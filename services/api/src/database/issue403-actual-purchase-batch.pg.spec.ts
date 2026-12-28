@@ -721,6 +721,34 @@ async function seedFixture(
       { id: comprehensiveDirectorUserId, name: "综合部主管" }
     ]
   });
+  const fdSigSha256 = createHash("sha256")
+    .update(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
+        "base64"
+      )
+    )
+    .digest("hex");
+  const fdSigFile = await prisma.fileObject.create({
+    data: {
+      bucket: "issue403-synthetic",
+      objectKey: `fd-sig-${prefix}.png`,
+      originalName: "fd-signature.png",
+      mimeType: "image/png",
+      sizeBytes: 68,
+      uploadedByUserId: financeDirectorUserId,
+      contentSha256: fdSigSha256,
+      storageStatus: "active"
+    }
+  });
+  await prisma.handwrittenSignatureVersion.create({
+    data: {
+      userId: financeDirectorUserId,
+      fileId: fdSigFile.id,
+      contentSha256: fdSigSha256,
+      source: "canvas"
+    }
+  });
   for (const [key, name] of [["material_staff", "物资员"], ["finance_staff", "财务人员"], ["finance_director", "财务主管"], ["comprehensive_director", "综合部主管"]] as const) {
     const existing = await prisma.position.findUnique({ where: { key } });
     positionIds[key] = existing?.id ?? (await prisma.position.create({ data: { key, name } })).id;

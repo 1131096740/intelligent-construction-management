@@ -22,6 +22,15 @@ import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employe
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
+import { startedAdditionalIndependentWorkItems } from "./started-independent-work-items";
+import { findApprovalInstanceIdsWithApprovals } from "../approval/approval-withdrawal-guard";
+import {
+  SUPPORTED_WITHDRAW_BUSINESS_TYPES,
+  isBusinessStatusWithdrawable,
+  isEligibleWithdrawalActor,
+  resolveApprovalWithdrawHint
+} from "../approval/approval-withdrawal-dispatcher.service";
+import { SOURCES as INDEPENDENT_PROGRESS_SOURCES } from "../approval/independent-approval-progress.sources";
 import {
   attachUpcomingCanRemindFlags,
   independentUpcomingApprovalWorkItems,
@@ -255,6 +264,7 @@ export type WorkItemKind =
   | "blocker";
 
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
+const workItemApprovalInstance = Symbol("approvalInstance");
 const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
 
 const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
@@ -277,6 +287,10 @@ const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
   spot_procurement_abnormal_termination: "abnormal_termination",
   contract_layout_template: "layout_template"
 };
+
+const VALID_INDEPENDENT_PROGRESS_KINDS: ReadonlySet<string> = new Set(
+  INDEPENDENT_PROGRESS_SOURCES.map((src) => src.kind)
+);
 
 function resolveWorkItemIndependentProgressKind(candidate: Pick<WorkItem, "id" | "businessType" | "progressBusinessType" | "currentNode">): string | null {
   if (candidate.progressBusinessType) return candidate.progressBusinessType;
@@ -311,6 +325,7 @@ export interface WorkItem {
   [workItemNoticeAt]?: Date;
   [workItemExpenseDutyIndexes]?: number[];
   [workItemApprovalInstanceId]?: string;
+  [workItemApprovalInstance]?: ApprovalInstanceForWorkItem;
   type: WorkItemKind;
   title: string;
   /** 清晰的事由/事项摘要，供工作台与审批中心主列直接展示。 */
@@ -383,6 +398,10 @@ export interface WorkItem {
   nodesAheadCount?: number | null;
   /** 当前用户此刻是否可直接发起催办（已综合校验权限、存在非本人待审人与节点冷却期）。 */
   canRemind?: boolean;
+  /** 当前用户是否可直接撤回（与后端撤回守卫一致，供审批中心「我发起的」不依赖分页补全直接展示撤回按钮）。 */
+  canWithdraw?: boolean;
+  /** 撤回确认弹窗附加业务提示（释放额度/预留等）。 */
+  withdrawHint?: string | null;
 }
 
 export interface WorkItemActionGroupView {
@@ -533,13 +552,30 @@ const LEGACY_APPROVAL_TYPES = [
   "project_financing_quota",
   "project_settlement_exception_quota",
   "outbound_loan",
-  "outbound_loan_write_off"
+  "outbound_loan_write_off",
+  "actual_purchase_batch_correction"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const RELEVANT_APPROVAL_TYPES = [
   ...LEGACY_APPROVAL_TYPES,
   ...SPOT_APPROVAL_TYPES
 ] as const;
+const HANDLED_APPROVAL_TYPES = [
+  ...RELEVANT_APPROVAL_TYPES,
+  "company_transfer",
+  "fund_account_balance_registration",
+  "registered_principal_return"
+] as const;
+const COMPANY_LEVEL_HANDLED_APPROVAL_TYPES = new Set<string>([
+  "fund_execution_case",
+  "general_procurement",
+  "outbound_loan",
+  "outbound_loan_write_off",
+  "company_transfer",
+  "fund_account_balance_registration",
+  "registered_principal_return",
+  "actual_purchase_batch_correction"
+]);
 
 const activeTakeoverStatuses = [
   "draft",
@@ -1348,6 +1384,7 @@ export class MeService {
       startedTakeovers,
       startedCompanyTransfers,
       startedIndependent,
+      startedAdditionalIndependent,
       handledByMe
     ] = await runBounded<unknown>(
       [
@@ -1400,6 +1437,14 @@ export class MeService {
             evaluatedAt,
             mode: "started"
           }),
+        () =>
+          startedAdditionalIndependentWorkItems({
+            prisma: this.prisma,
+            userId,
+            projectNameById,
+            evaluatedAt,
+            spotPilot: this.spotPilot
+          }),
         () => this.handledApprovalWorkItems(scopes, userId)
       ],
       4
@@ -1407,6 +1452,7 @@ export class MeService {
       WorkItem[],
       WorkItem[],
       Awaited<ReturnType<MeService["myDraftWorkItems"]>>,
+      WorkItem[],
       WorkItem[],
       WorkItem[],
       WorkItem[],
@@ -1420,12 +1466,20 @@ export class MeService {
       ...contractLifecycleItems.blocked
     ];
 
-    const started = [
+    const startedDedup = new Set<string>();
+    const started: WorkItem[] = [];
+    for (const item of [
       ...startedApprovals,
       ...startedTakeovers,
       ...startedCompanyTransfers,
-      ...startedIndependent
-    ];
+      ...startedIndependent,
+      ...startedAdditionalIndependent
+    ]) {
+      if (startedDedup.has(item.id)) continue;
+      startedDedup.add(item.id);
+      started.push(item);
+    }
+    await this.attachStartedWithdrawFlags(started, userId);
 
     // 红点与队列互斥：已在 pending（当前待我处理）中的同一审批实例/单据绝不重复出现在即将到我中。
     const pendingInstanceIds = new Set<string>();
@@ -4210,6 +4264,8 @@ export class MeService {
         frozenParties: true,
         sourceProjectId: true,
         destinationProjectId: true,
+        protocolVersion: true,
+        approvalInstanceId: true,
         requiresParallelRepaymentApproval: true,
         createdAt: true
       }
@@ -4222,12 +4278,20 @@ export class MeService {
       const pid = row.sourceProjectId ?? row.destinationProjectId;
       const itemTime = row.createdAt;
       const isRepayment = Boolean(row.requiresParallelRepaymentApproval);
+      const isV2 = (row.protocolVersion ?? 1) === 2;
       const summaryTags = buildSummaryTags([
         isRepayment ? "代付归还" : "内部互转",
         pid ? null : "公司自有资金"
       ]);
       return {
         id: `company-transfer-started:${row.id}`,
+        ...(row.approvalInstanceId
+          ? {
+              approvalInstanceId: row.approvalInstanceId,
+              progressInstanceId: row.approvalInstanceId,
+              [workItemApprovalInstanceId]: row.approvalInstanceId
+            }
+          : {}),
         type: "approval" as const,
         businessType: "company_transfer",
         businessTypeLabel: isRepayment ? "代付归还审批" : "公司互转审批",
@@ -4250,7 +4314,9 @@ export class MeService {
         [workItemNoticeAt]: itemTime,
         stayedText: this.stayedText(itemTime),
         nextAction: "查看审批进度",
-        targetPath: `/公司互转台账?transferId=${encodeURIComponent(row.id)}`,
+        targetPath: isV2
+          ? `/公司互转台账?recordId=${encodeURIComponent(row.id)}`
+          : `/公司互转台账?transferId=${encodeURIComponent(row.id)}`,
         tone: "primary" as const,
         applicantName,
         canHandle: false
@@ -5019,6 +5085,14 @@ export class MeService {
       const detailBusinessTypeLabel = cleanOptionalText(detail.businessTypeLabel);
       const workItem: WorkItem = {
         id: `approval:${instance.id}`,
+        ...(mode === "started"
+          ? {
+              approvalInstanceId: instance.id,
+              progressInstanceId: instance.id,
+              [workItemApprovalInstanceId]: instance.id,
+              [workItemApprovalInstance]: instance
+            }
+          : {}),
         type: "approval",
         title: detail.title,
         summary: cleanOptionalText(detail.summary) ?? deriveSummaryFromTitle(detail.title),
@@ -5497,6 +5571,606 @@ export class MeService {
     return [...formalItems, ...independentItems];
   }
 
+  /**
+   * 批量补齐「我发起的（startedByMe）」工作项的 `canWithdraw`、`withdrawHint` 与 `progressInstanceId`：
+   * - 21 类正式 ApprovalInstance 严格对齐后端 `ApprovalProgressService.withdraw` / `ApprovalWithdrawalDispatcherService` 规则；
+   * - 独立复核（`independent:*`）不支持通过 `/approval-progress/:id/withdraw` 统一撤回，显式标记 `canWithdraw: false`。
+   */
+  private async attachStartedWithdrawFlags(
+    started: WorkItem[],
+    userId: string
+  ): Promise<void> {
+    if (!started.length) return;
+    const preloadedById = new Map<string, ApprovalInstanceForWorkItem>();
+    const missingInstanceIds = new Set<string>();
+    const generalLookupBusinessIds = new Set<string>();
+
+    const extractFormalInstanceId = (item: WorkItem): string | null => {
+      if (item[workItemApprovalInstance]) return item[workItemApprovalInstance].id;
+      if (item[workItemApprovalInstanceId]) return item[workItemApprovalInstanceId];
+      if (item.approvalInstanceId && !item.approvalInstanceId.startsWith("independent:")) {
+        return item.approvalInstanceId;
+      }
+      if (item.progressInstanceId && !item.progressInstanceId.startsWith("independent:")) {
+        return item.progressInstanceId;
+      }
+      if (item.id.startsWith("approval:")) return item.id.slice("approval:".length);
+      if (item.id.startsWith("fund-review:")) return item.id.slice("fund-review:".length);
+      if (item.id.startsWith("principal-return-started:")) {
+        return item.id.slice("principal-return-started:".length);
+      }
+      return null;
+    };
+
+    for (const item of started) {
+      if (item[workItemApprovalInstance]) {
+        preloadedById.set(item[workItemApprovalInstance].id, item[workItemApprovalInstance]);
+      }
+      const instanceId = extractFormalInstanceId(item);
+      if (instanceId) {
+        if (!preloadedById.has(instanceId)) {
+          missingInstanceIds.add(instanceId);
+        }
+      } else if (
+        item.id.startsWith("general-request-started:") &&
+        item.businessId &&
+        item.currentNode !== "综合部采购"
+      ) {
+        generalLookupBusinessIds.add(item.businessId);
+      }
+    }
+
+    const [loadedByIds, loadedGeneral] = await Promise.all([
+      missingInstanceIds.size && typeof this.prisma.approvalInstance?.findMany === "function"
+        ? (this.prisma.approvalInstance.findMany({
+            where: { id: { in: [...missingInstanceIds] } }
+          }) as Promise<ApprovalInstanceForWorkItem[]>)
+        : Promise.resolve([] as ApprovalInstanceForWorkItem[]),
+      generalLookupBusinessIds.size && typeof this.prisma.approvalInstance?.findMany === "function"
+        ? (this.prisma.approvalInstance.findMany({
+            where: {
+              businessType: "general_procurement",
+              businessId: { in: [...generalLookupBusinessIds] },
+              status: { in: ["in_progress", "approval_pending"] }
+            },
+            orderBy: { updatedAt: "desc" }
+          }) as Promise<ApprovalInstanceForWorkItem[]>)
+        : Promise.resolve([] as ApprovalInstanceForWorkItem[])
+    ]);
+
+    for (const inst of loadedByIds) {
+      if (inst?.id) preloadedById.set(inst.id, inst);
+    }
+    const generalInstanceByBusinessId = new Map<string, ApprovalInstanceForWorkItem>();
+    for (const inst of loadedGeneral) {
+      if (
+        inst?.businessType === "general_procurement" &&
+        inst.businessId &&
+        ["in_progress", "approval_pending"].includes(inst.status) &&
+        !generalInstanceByBusinessId.has(inst.businessId)
+      ) {
+        generalInstanceByBusinessId.set(inst.businessId, inst);
+        preloadedById.set(inst.id, inst);
+      }
+    }
+
+    const formalItemInstances: Array<{ item: WorkItem; instance: ApprovalInstanceForWorkItem }> = [];
+    for (const item of started) {
+      const instanceId = extractFormalInstanceId(item);
+      const instance =
+        (instanceId ? preloadedById.get(instanceId) : undefined) ??
+        (item.id.startsWith("general-request-started:") && item.businessId && item.currentNode !== "综合部采购"
+          ? generalInstanceByBusinessId.get(item.businessId)
+          : undefined);
+      if (instance) {
+        item.approvalInstanceId ??= instance.id;
+        item.progressInstanceId ??= instance.id;
+        formalItemInstances.push({ item, instance });
+      } else {
+        item.canWithdraw = false;
+        if (!item.progressInstanceId && item.businessId) {
+          const independentKind = resolveWorkItemIndependentProgressKind(item);
+          const blockedByMissingProgressSource =
+            !independentKind ||
+            !VALID_INDEPENDENT_PROGRESS_KINDS.has(independentKind) ||
+            ((independentKind === "contract_archive" || independentKind === "external_contract_archive") &&
+              item.businessStatus === "seal_approved_pending_archive") ||
+            (independentKind === "settlement_archive" &&
+              !["pending_archive_confirm", "effective", "partially_paid", "paid"].includes(
+                item.businessStatus ?? ""
+              ));
+          if (!blockedByMissingProgressSource) {
+            item.progressInstanceId = `independent:${independentKind}:${item.businessId}`;
+          }
+        }
+      }
+    }
+
+    if (!formalItemInstances.length) return;
+
+    const approvedInstanceIds = await findApprovalInstanceIdsWithApprovals(
+      this.prisma,
+      formalItemInstances.map(({ instance }) => instance)
+    );
+
+    const candidateEntries: Array<{ item: WorkItem; instance: ApprovalInstanceForWorkItem }> = [];
+    for (const entry of formalItemInstances) {
+      const { item, instance } = entry;
+      const isActiveStatus = instance.status === "in_progress" || instance.status === "approval_pending";
+      const isSpotPilotBlocked =
+        (instance.businessType === "spot_procurement_version" ||
+          instance.businessType === "spot_procurement_payment") &&
+        Boolean(this.spotPilot && !this.spotPilot.isEnabled(item.projectId ?? null));
+      const isPostApprovalGeneral =
+        instance.businessType === "general_procurement" && item.currentNode === "综合部采购";
+      const passesPreCheck =
+        isActiveStatus &&
+        !isSpotPilotBlocked &&
+        !isPostApprovalGeneral &&
+        !isLegacySettlementApproval(instance) &&
+        SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(instance.businessType) &&
+        !approvedInstanceIds.has(instance.id);
+      if (passesPreCheck) {
+        candidateEntries.push(entry);
+      } else {
+        item.canWithdraw = false;
+      }
+    }
+
+    if (!candidateEntries.length) return;
+
+    const withdrawBusinessByKey = await this.loadWithdrawBusinessSnapshots(
+      candidateEntries.map(({ instance }) => instance)
+    );
+
+    for (const { item, instance } of candidateEntries) {
+      const business = withdrawBusinessByKey.get(`${instance.businessType}:${instance.businessId}`) ?? null;
+      const hasValidApplicantField =
+        Boolean(instance.applicantUserId) ||
+        instance.businessType === "expense_claim" ||
+        instance.businessType === "project_fund_plan";
+      const canWithdraw =
+        hasValidApplicantField &&
+        isEligibleWithdrawalActor(instance, business, userId) &&
+        isBusinessStatusWithdrawable(instance.businessType, instance.id, business);
+      item.canWithdraw = canWithdraw;
+      if (canWithdraw) {
+        const hint = resolveApprovalWithdrawHint(instance.businessType, business);
+        if (hint) item.withdrawHint = hint;
+      }
+    }
+  }
+
+  private async loadWithdrawBusinessSnapshots(
+    instances: ApprovalInstanceForWorkItem[]
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const result = new Map<string, Record<string, unknown>>();
+    const uniqueIdsByType = (businessType: string): string[] => {
+      const ids = new Set<string>();
+      for (const inst of instances) {
+        if (inst.businessType === businessType && inst.businessId) {
+          ids.add(inst.businessId);
+        }
+      }
+      return [...ids];
+    };
+
+    const tasks: Array<Promise<void>> = [];
+
+    const contractVersionIds = uniqueIdsByType("contract_version");
+    if (contractVersionIds.length && typeof this.prisma.contractVersion?.findMany === "function") {
+      tasks.push(
+        (async () => {
+          const versions = await this.prisma.contractVersion.findMany({
+            where: { id: { in: contractVersionIds } },
+            select: { id: true, status: true, contractId: true }
+          });
+          const contractIds = [...new Set(versions.map((v) => v.contractId).filter(Boolean))];
+          const contracts =
+            contractIds.length && typeof this.prisma.contract?.findMany === "function"
+              ? await this.prisma.contract.findMany({
+                  where: { id: { in: contractIds } },
+                  select: { id: true, voidedAt: true }
+                })
+              : [];
+          const voidedAtByContractId = new Map(contracts.map((c) => [c.id, c.voidedAt ?? null]));
+          for (const version of versions) {
+            result.set(`contract_version:${version.id}`, {
+              contractVersionStatus: version.status,
+              voidedAt: voidedAtByContractId.get(version.contractId) ?? null
+            });
+          }
+        })()
+      );
+    }
+
+    const expenseClaimIds = uniqueIdsByType("expense_claim");
+    if (expenseClaimIds.length && typeof this.prisma.expenseClaim?.findMany === "function") {
+      tasks.push(
+        this.prisma.expenseClaim
+          .findMany({
+            where: { id: { in: expenseClaimIds } },
+            select: {
+              id: true,
+              status: true,
+              approvalInstanceId: true,
+              applicantUserId: true,
+              handledByUserId: true
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`expense_claim:${row.id}`, row);
+          })
+      );
+    }
+
+    const externalContractIds = uniqueIdsByType("external_contract_application");
+    if (
+      externalContractIds.length &&
+      typeof this.prisma.externalContractApplication?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.externalContractApplication
+          .findMany({
+            where: { id: { in: externalContractIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`external_contract_application:${row.id}`, row);
+          })
+      );
+    }
+
+    const paymentRequestIds = uniqueIdsByType("payment_request");
+    if (paymentRequestIds.length && typeof this.prisma.paymentRequest?.findMany === "function") {
+      tasks.push(
+        this.prisma.paymentRequest
+          .findMany({
+            where: { id: { in: paymentRequestIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`payment_request:${row.id}`, row);
+          })
+      );
+    }
+
+    const tempAdvanceIds = uniqueIdsByType("temporary_contract_advance");
+    if (
+      tempAdvanceIds.length &&
+      typeof this.prisma.temporaryContractAdvance?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.temporaryContractAdvance
+          .findMany({
+            where: { id: { in: tempAdvanceIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`temporary_contract_advance:${row.id}`, row);
+          })
+      );
+    }
+
+    const projectExpenseIds = uniqueIdsByType("project_expense_request");
+    if (
+      projectExpenseIds.length &&
+      typeof this.prisma.projectExpenseRequest?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.projectExpenseRequest
+          .findMany({
+            where: { id: { in: projectExpenseIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`project_expense_request:${row.id}`, row);
+          })
+      );
+    }
+
+    const spotPaymentIds = uniqueIdsByType("spot_procurement_payment");
+    if (
+      spotPaymentIds.length &&
+      typeof this.prisma.spotProcurementPayment?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.spotProcurementPayment
+          .findMany({
+            where: { id: { in: spotPaymentIds } },
+            select: {
+              id: true,
+              status: true,
+              handlerUserId: true,
+              supplierBalanceAmountCents: true
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`spot_procurement_payment:${row.id}`, row);
+          })
+      );
+    }
+
+    const paymentPlanIds = uniqueIdsByType("project_fund_plan");
+    if (paymentPlanIds.length && typeof this.prisma.paymentPlan?.findMany === "function") {
+      tasks.push(
+        this.prisma.paymentPlan
+          .findMany({
+            where: { id: { in: paymentPlanIds } },
+            select: {
+              id: true,
+              status: true,
+              currentApprovalInstanceId: true,
+              submittedByUserId: true,
+              createdByUserId: true
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`project_fund_plan:${row.id}`, row);
+          })
+      );
+    }
+
+    const spotVersionIds = uniqueIdsByType("spot_procurement_version");
+    if (
+      spotVersionIds.length &&
+      typeof this.prisma.spotProcurementVersion?.findMany === "function"
+    ) {
+      tasks.push(
+        (async () => {
+          const versions = await this.prisma.spotProcurementVersion.findMany({
+            where: { id: { in: spotVersionIds } },
+            select: { id: true, status: true, procurementId: true }
+          });
+          const procurementIds = [...new Set(versions.map((v) => v.procurementId).filter(Boolean))];
+          const procurements =
+            procurementIds.length && typeof this.prisma.spotProcurement?.findMany === "function"
+              ? await this.prisma.spotProcurement.findMany({
+                  where: { id: { in: procurementIds } },
+                  select: { id: true, status: true }
+                })
+              : [];
+          const statusByProcurementId = new Map(procurements.map((p) => [p.id, p.status]));
+          for (const version of versions) {
+            result.set(`spot_procurement_version:${version.id}`, {
+              versionStatus: version.status,
+              procurementStatus: statusByProcurementId.get(version.procurementId)
+            });
+          }
+        })()
+      );
+    }
+
+    const generalProcurementIds = uniqueIdsByType("general_procurement");
+    if (
+      generalProcurementIds.length &&
+      typeof this.prisma.generalProcurement?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.generalProcurement
+          .findMany({
+            where: { id: { in: generalProcurementIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`general_procurement:${row.id}`, row);
+          })
+      );
+    }
+
+    const outboundLoanIds = uniqueIdsByType("outbound_loan");
+    if (outboundLoanIds.length && typeof this.prisma.outboundLoan?.findMany === "function") {
+      tasks.push(
+        this.prisma.outboundLoan
+          .findMany({
+            where: { id: { in: outboundLoanIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`outbound_loan:${row.id}`, row);
+          })
+      );
+    }
+
+    const outboundLoanWriteOffIds = uniqueIdsByType("outbound_loan_write_off");
+    if (
+      outboundLoanWriteOffIds.length &&
+      typeof this.prisma.outboundLoanWriteOff?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.outboundLoanWriteOff
+          .findMany({
+            where: { id: { in: outboundLoanWriteOffIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`outbound_loan_write_off:${row.id}`, row);
+          })
+      );
+    }
+
+    const companyTransferIds = uniqueIdsByType("company_transfer");
+    if (companyTransferIds.length && typeof this.prisma.companyTransfer?.findMany === "function") {
+      tasks.push(
+        this.prisma.companyTransfer
+          .findMany({
+            where: { id: { in: companyTransferIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`company_transfer:${row.id}`, row);
+          })
+      );
+    }
+
+    const fundExecutionCaseKeys = uniqueIdsByType("fund_execution_case");
+    if (
+      fundExecutionCaseKeys.length &&
+      typeof this.prisma.fundExecutionCase?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.fundExecutionCase
+          .findMany({
+            where: { caseKey: { in: fundExecutionCaseKeys } },
+            orderBy: { revision: "desc" },
+            select: {
+              caseKey: true,
+              revision: true,
+              status: true,
+              approvalInstanceId: true,
+              submittedByUserId: true
+            }
+          })
+          .then((rows) => {
+            const bestRevisionByCaseKey = new Map<string, number>();
+            for (const row of rows) {
+              const prev = bestRevisionByCaseKey.get(row.caseKey);
+              if (prev !== undefined && prev >= row.revision) continue;
+              bestRevisionByCaseKey.set(row.caseKey, row.revision);
+              result.set(`fund_execution_case:${row.caseKey}`, row);
+            }
+          })
+      );
+    }
+
+    const principalReturnIds = uniqueIdsByType("registered_principal_return");
+    if (
+      principalReturnIds.length &&
+      typeof this.prisma.registeredPrincipalReturnApplication?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.registeredPrincipalReturnApplication
+          .findMany({
+            where: { id: { in: principalReturnIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`registered_principal_return:${row.id}`, row);
+          })
+      );
+    }
+
+    const fundBalanceIds = uniqueIdsByType("fund_account_balance_registration");
+    if (
+      fundBalanceIds.length &&
+      typeof this.prisma.fundAccountBalanceRegistration?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.fundAccountBalanceRegistration
+          .findMany({
+            where: { id: { in: fundBalanceIds } },
+            select: { id: true, kind: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`fund_account_balance_registration:${row.id}`, row);
+          })
+      );
+    }
+
+    const workCompletionIds = uniqueIdsByType("contract_work_completion");
+    if (
+      workCompletionIds.length &&
+      typeof this.prisma.contractWorkCompletion?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.contractWorkCompletion
+          .findMany({
+            where: { id: { in: workCompletionIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`contract_work_completion:${row.id}`, row);
+          })
+      );
+    }
+
+    const tempConversionIds = uniqueIdsByType("temporary_contract_advance_expense_conversion");
+    if (
+      tempConversionIds.length &&
+      typeof this.prisma.temporaryContractAdvanceExpenseConversion?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.temporaryContractAdvanceExpenseConversion
+          .findMany({
+            where: { id: { in: tempConversionIds } },
+            select: { id: true, status: true, requestedByUserId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) {
+              result.set(`temporary_contract_advance_expense_conversion:${row.id}`, row);
+            }
+          })
+      );
+    }
+
+    const financingQuotaIds = uniqueIdsByType("project_financing_quota");
+    if (
+      financingQuotaIds.length &&
+      typeof this.prisma.projectFinancingQuota?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.projectFinancingQuota
+          .findMany({
+            where: { id: { in: financingQuotaIds } },
+            select: { id: true, status: true, requestedByUserId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`project_financing_quota:${row.id}`, row);
+          })
+      );
+    }
+
+    const settlementQuotaIds = uniqueIdsByType("project_settlement_exception_quota");
+    if (
+      settlementQuotaIds.length &&
+      typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.projectSettlementExceptionQuota
+          .findMany({
+            where: { id: { in: settlementQuotaIds } },
+            select: { id: true, status: true, requestedByUserId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) {
+              result.set(`project_settlement_exception_quota:${row.id}`, row);
+            }
+          })
+      );
+    }
+
+    const batchCorrectionIds = uniqueIdsByType("actual_purchase_batch_correction");
+    if (
+      batchCorrectionIds.length &&
+      typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.actualPurchaseBatchCorrection
+          .findMany({
+            where: { id: { in: batchCorrectionIds } },
+            select: {
+              id: true,
+              status: true,
+              requestedByUserId: true,
+              batch: { select: { status: true } }
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) {
+              result.set(`actual_purchase_batch_correction:${row.id}`, {
+                status: row.status,
+                requestedByUserId: row.requestedByUserId,
+                batchStatus: row.batch?.status
+              });
+            }
+          })
+      );
+    }
+
+    await Promise.all(tasks);
+    return result;
+  }
+
   private async handledApprovalWorkItems(
     scopes: ProjectRoleScope[],
     userId: string
@@ -5515,7 +6189,7 @@ export class MeService {
     const instances = (await this.prisma.approvalInstance.findMany({
       where: {
         id: { in: approvalInstanceIds },
-        businessType: { in: [...RELEVANT_APPROVAL_TYPES] }
+        businessType: { in: [...HANDLED_APPROVAL_TYPES] }
       }
     })) as ApprovalInstanceForWorkItem[];
     const instanceById = new Map(instances.map((instance) => [instance.id, instance]));
@@ -5545,8 +6219,8 @@ export class MeService {
         (
           (Boolean(detail.expenseApproval) &&
             instance.flowType === "expense_claim.approve" &&
-            ["approve", "reject"].includes(log.action)) ||
-          instance.businessType === "fund_execution_case"
+            ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"].includes(log.action)) ||
+          COMPANY_LEVEL_HANDLED_APPROVAL_TYPES.has(instance.businessType)
         );
       if (!companyLevelApprovalAction && (detail.projectId == null || !visibleProjectIds.has(detail.projectId))) continue;
       seen.add(log.approvalInstanceId);
@@ -6472,7 +7146,35 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const [fundCases, financingQuotas, settlementQuotas] = await Promise.all([
+    const batchCorrectionIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const companyTransferIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "company_transfer")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const fundBalanceRegIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "fund_account_balance_registration")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const principalReturnIds = [
+      ...new Set(
+        instances
+          .filter((instance) => instance.businessType === "registered_principal_return")
+          .map((instance) => instance.businessId)
+      )
+    ];
+    const [fundCases, financingQuotas, settlementQuotas, batchCorrections, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
       fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function"
         ? this.prisma.fundExecutionCase.findMany({
             where: { caseKey: { in: fundCaseKeys } },
@@ -6509,11 +7211,84 @@ export class MeService {
               reason: true
             }
           })
+        : Promise.resolve([]),
+      batchCorrectionIds.length && typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
+        ? this.prisma.actualPurchaseBatchCorrection.findMany({
+            where: { id: { in: batchCorrectionIds } },
+            select: {
+              id: true,
+              batchId: true,
+              correctedTotalAmountCents: true,
+              reason: true,
+              createdAt: true,
+              batch: {
+                select: {
+                  id: true,
+                  projectId: true,
+                  supplierName: true,
+                  status: true
+                }
+              }
+            }
+          })
+        : Promise.resolve([]),
+      companyTransferIds.length && typeof this.prisma.companyTransfer?.findMany === "function"
+        ? this.prisma.companyTransfer.findMany({
+            where: { id: { in: companyTransferIds } },
+            select: {
+              id: true,
+              code: true,
+              reason: true,
+              amountCents: true,
+              frozenParties: true,
+              sourceProjectId: true,
+              destinationProjectId: true,
+              protocolVersion: true,
+              requiresParallelRepaymentApproval: true,
+              createdAt: true
+            }
+          })
+        : Promise.resolve([]),
+      fundBalanceRegIds.length && typeof this.prisma.fundAccountBalanceRegistration?.findMany === "function"
+        ? this.prisma.fundAccountBalanceRegistration.findMany({
+            where: { id: { in: fundBalanceRegIds } },
+            select: {
+              id: true,
+              balanceYuan: true,
+              reason: true,
+              createdAt: true,
+              account: {
+                select: {
+                  kind: true,
+                  company: { select: { name: true } }
+                }
+              }
+            }
+          })
+        : Promise.resolve([]),
+      principalReturnIds.length && typeof this.prisma.registeredPrincipalReturnApplication?.findMany === "function"
+        ? this.prisma.registeredPrincipalReturnApplication.findMany({
+            where: { id: { in: principalReturnIds } },
+            select: {
+              id: true,
+              projectId: true,
+              contributorName: true,
+              requestedYuan: true,
+              reason: true,
+              createdAt: true
+            }
+          })
         : Promise.resolve([])
     ]);
     const extraProjectIds = [
       ...financingQuotas.map((row) => row.projectId),
-      ...settlementQuotas.map((row) => row.projectId)
+      ...settlementQuotas.map((row) => row.projectId),
+      ...batchCorrections.flatMap((row) => (row.batch?.projectId ? [row.batch.projectId] : [])),
+      ...companyTransfers.flatMap((row) => {
+        const pid = row.sourceProjectId ?? row.destinationProjectId;
+        return pid ? [pid] : [];
+      }),
+      ...principalReturns.flatMap((row) => (row.projectId ? [row.projectId] : []))
     ];
     const [fundExecutions, extraProjectNames] = await Promise.all([
       fundCases.length && typeof this.prisma.fundExecution?.findMany === "function"
@@ -6567,6 +7342,95 @@ export class MeService {
         title: `超结算例外额度审批：${row.reason || "超结算付款例外额度"}`,
         amountCents: row.amountCents,
         targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
+      });
+    }
+    for (const row of batchCorrections) {
+      if (row.batch?.status === "voided") continue;
+      const pid = row.batch?.projectId ?? null;
+      const supplierName = cleanOptionalText(row.batch?.supplierName);
+      result.set(`actual_purchase_batch_correction:${row.id}`, {
+        projectId: pid,
+        projectName: pid ? (extraProjectNames.get(pid) ?? pid) : "公司日常",
+        businessCode: "实际采购更正",
+        businessTypeLabel: "实际采购更正确认",
+        title: `实际采购更正确认：${supplierName || row.reason}`,
+        summary: cleanOptionalText(row.reason) ?? supplierName,
+        summaryTags: buildSummaryTags(["实际采购更正", pid ? null : "公司日常"]),
+        payeeName: supplierName,
+        submittedAt: toIsoDate(row.createdAt),
+        amountCents: row.correctedTotalAmountCents,
+        targetPath: "/零星采购工作台"
+      });
+    }
+    for (const row of companyTransfers) {
+      const pid = row.sourceProjectId ?? row.destinationProjectId ?? null;
+      const isRepayment = Boolean(row.requiresParallelRepaymentApproval);
+      const isV2 = (row.protocolVersion ?? 1) === 2;
+      result.set(`company_transfer:${row.id}`, {
+        projectId: pid,
+        projectName: pid ? (extraProjectNames.get(pid) ?? "项目资金") : "公司自有资金",
+        businessCode: row.code,
+        businessTypeLabel: isRepayment ? "代付归还审批" : "公司互转审批",
+        title: isRepayment
+          ? `公司代付款归还审批：${row.reason || row.code}`
+          : `公司互转审批：${row.reason || row.code}`,
+        summary: cleanOptionalText(row.reason) ?? row.code,
+        summaryTags: buildSummaryTags([
+          isRepayment ? "代付归还" : "内部互转",
+          pid ? null : "公司自有资金"
+        ]),
+        payerName: extractTransferPayerName(row.frozenParties),
+        payeeName: extractTransferPayeeName(row.frozenParties),
+        submittedAt: toIsoDate(row.createdAt),
+        amountCents: row.amountCents,
+        targetPath: isV2
+          ? `/公司互转台账?recordId=${encodeURIComponent(row.id)}`
+          : `/公司互转台账?transferId=${encodeURIComponent(row.id)}`
+      });
+    }
+    for (const row of fundBalanceRegs) {
+      const accountLabel =
+        row.account?.kind === "public_cash"
+          ? "公共现金"
+          : (cleanOptionalText(row.account?.company?.name) ?? "公司登记余额");
+      result.set(`fund_account_balance_registration:${row.id}`, {
+        projectId: null,
+        projectName: row.account?.kind === "public_cash" ? "公共现金" : "公司资金账户",
+        businessCode: "余额核对更正",
+        businessTypeLabel: "余额核对更正复核",
+        title: `${accountLabel}余额核对更正`,
+        summary: cleanOptionalText(row.reason) ?? `${accountLabel}余额核对更正`,
+        payerName: accountLabel,
+        submittedAt: toIsoDate(row.createdAt),
+        amountCents:
+          row.balanceYuan == null
+            ? null
+            : BigInt(
+                new Prisma.Decimal(row.balanceYuan.toString())
+                  .mul(100)
+                  .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                  .toFixed(0)
+              ),
+        targetPath: `/资金余额复核/${encodeURIComponent(row.id)}`
+      });
+    }
+    for (const row of principalReturns) {
+      result.set(`registered_principal_return:${row.id}`, {
+        projectId: row.projectId,
+        projectName: row.projectId ? (extraProjectNames.get(row.projectId) ?? "关联项目") : "公司日常",
+        businessCode: "垫资本金归还",
+        businessTypeLabel: "垫资本金归还审批",
+        title: `${row.contributorName} · 垫资本金归还`,
+        summary: cleanOptionalText(row.reason) ?? `${row.contributorName} · 垫资本金归还`,
+        payeeName: cleanOptionalText(row.contributorName),
+        submittedAt: toIsoDate(row.createdAt),
+        amountCents: BigInt(
+          new Prisma.Decimal(row.requestedYuan.toString())
+            .mul(100)
+            .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+            .toFixed(0)
+        ),
+        targetPath: `/垫资本金归还/${encodeURIComponent(row.id)}`
       });
     }
 
@@ -6853,6 +7717,9 @@ export class MeService {
       ) {
         counts.quota += 1;
       }
+      if (instance.businessType === "actual_purchase_batch_correction") {
+        counts.batchCorrection += 1;
+      }
       counts.total += 1;
     }
 
@@ -7103,6 +7970,22 @@ export class MeService {
         ids.set(`outbound_loan_write_off:${row.id}`, row.projectId);
       }
     }
+    const batchCorrectionIds = instances
+      .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
+      .map((instance) => instance.businessId);
+    if (
+      batchCorrectionIds.length &&
+      typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
+    ) {
+      const corrections = await this.prisma.actualPurchaseBatchCorrection.findMany({
+        where: { id: { in: batchCorrectionIds } },
+        select: { id: true, batch: { select: { projectId: true, status: true } } }
+      });
+      for (const row of corrections) {
+        if (row.batch?.status === "voided") continue;
+        ids.set(`actual_purchase_batch_correction:${row.id}`, row.batch?.projectId ?? null);
+      }
+    }
 
     return ids;
   }
@@ -7250,7 +8133,8 @@ export class MeService {
       businessType !== "expense_claim" &&
       businessType !== "project_expense_request" &&
       businessType !== "spot_procurement_version" &&
-      businessType !== "spot_procurement_payment"
+      businessType !== "spot_procurement_payment" &&
+      businessType !== "actual_purchase_batch_correction"
     );
   }
 

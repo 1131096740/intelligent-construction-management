@@ -112,7 +112,7 @@
         v-if="entry.approvalInstanceId || entry.status !== 'draft'"
         business-type="contract_work_completion"
         :business-id="entry.id"
-        :refresh-key="`${entry.id}:${entry.status}:${entry.approvalInstanceId ?? ''}`"
+        :refresh-key="`${entry.id}:${entry.status}:${entry.approvalInstanceId ?? ''}:${progressReloadNonceByEntryId[entry.id] ?? 0}`"
         @loaded="onApprovalProgressLoaded(entry.id, $event)"
       />
     </article>
@@ -296,6 +296,7 @@ const reviseTarget = ref<WorkCompletionEntry | null>(null);
 const reviseWork = ref("");
 const reviseAmount = ref("");
 const reviewTarget = ref<{ entry: WorkCompletionEntry; duty: WorkCompletionEntry["duties"][number] } | null>(null);
+const progressReloadNonceByEntryId = ref<Record<string, number>>({});
 const canReturnToPreviousByEntryId = ref<Record<string, boolean>>({});
 const canReturnToPreviousForReviewTarget = computed(() =>
   Boolean(reviewTarget.value && canReturnToPreviousByEntryId.value[reviewTarget.value.entry.id])
@@ -304,6 +305,18 @@ function onApprovalProgressLoaded(entryId: string, progress: ApprovalProgress | 
   canReturnToPreviousByEntryId.value = {
     ...canReturnToPreviousByEntryId.value,
     [entryId]: Boolean(progress?.canReturnToPrevious)
+  };
+}
+function resetEntryReturnToPrevious(entryId: string) {
+  canReturnToPreviousByEntryId.value = {
+    ...canReturnToPreviousByEntryId.value,
+    [entryId]: false
+  };
+}
+function bumpEntryProgressReloadNonce(entryId: string) {
+  progressReloadNonceByEntryId.value = {
+    ...progressReloadNonceByEntryId.value,
+    [entryId]: (progressReloadNonceByEntryId.value[entryId] ?? 0) + 1
   };
 }
 const comment = ref("");
@@ -323,10 +336,12 @@ async function reload(versionId = props.versionId) {
 watch(() => props.versionId, () => {
   entries.value = [];
   canRegister.value = false;
+  progressReloadNonceByEntryId.value = {};
+  canReturnToPreviousByEntryId.value = {};
   void reload().catch(() => { error.value = "履约记录加载失败，请刷新合同详情后重试"; });
 }, { immediate: true });
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, options?: { bumpProgressEntryId?: string }) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
@@ -334,6 +349,10 @@ async function run(action: () => Promise<void>) {
   try {
     await action();
     await reload().catch(() => { error.value = "履约操作已完成，记录刷新失败，请刷新合同详情"; });
+    if (options?.bumpProgressEntryId) {
+      resetEntryReturnToPrevious(options.bumpProgressEntryId);
+      bumpEntryProgressReloadNonce(options.bumpProgressEntryId);
+    }
   } catch (cause) {
     error.value = formatUnknownApiError(cause, "履约操作未完成，请刷新后重试");
   } finally {
@@ -402,7 +421,7 @@ async function submit(id: string) {
   await run(async () => {
     await submitWorkCompletion(props.versionId, id);
     notice.value = "已提交合同、项目和财务职责确认";
-  });
+  }, { bumpProgressEntryId: id });
 }
 
 function openWithdraw(entry: WorkCompletionEntry) {
@@ -422,7 +441,7 @@ async function confirmWithdraw() {
     withdrawTarget.value = null;
     withdrawReason.value = "";
     notice.value = "已撤回审批并退回草稿，可修改后重新提交";
-  });
+  }, { bumpProgressEntryId: target.id });
 }
 
 function openReview(entry: WorkCompletionEntry, duty: WorkCompletionEntry["duties"][number]) {
@@ -458,6 +477,8 @@ async function review(decision: "approve" | "reject" | "return_to_previous") {
         ? "已驳回并退回原草稿"
         : result.status === "confirmed" ? "三个职责已全部确认" : "本职责已确认，等待其他职责";
     await reload().catch(() => { error.value = "履约操作已完成，记录刷新失败，请刷新合同详情"; });
+    resetEntryReturnToPrevious(target.entry.id);
+    bumpEntryProgressReloadNonce(target.entry.id);
     emit("reviewed", { decision, entryId: target.entry.id });
   } catch (cause) {
     let stolenHandled = false;
@@ -471,6 +492,8 @@ async function review(decision: "approve" | "reject" | "return_to_previous") {
         reviewVisible.value = false;
         password.value = "";
         error.value = "";
+        resetEntryReturnToPrevious(target.entry.id);
+        bumpEntryProgressReloadNonce(target.entry.id);
       }
     } catch {
       // Ignore when continuous approval store is unavailable in isolated unit tests.

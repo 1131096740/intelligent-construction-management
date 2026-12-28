@@ -41,6 +41,7 @@ import {
 import { nextDailySequentialCode } from "../fund-account/fund-account-code";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
 import { assertFundVoucherFileBindable } from "../fund-account/fund-receipt-opening-policy";
+import { FundReceiptReviewNotificationService } from "../fund-account/fund-receipt-review-notification.service";
 import { RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
   loadInboundRollingDataWithBilateralOffsets,
@@ -157,7 +158,8 @@ export class LoanBilateralOffsetService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
-    @Optional() private readonly files?: FileService
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {}
 
   async options(actorId: string) {
@@ -381,10 +383,12 @@ export class LoanBilateralOffsetService {
       evidenceFileId
     });
 
+    let noticeQueued = false;
     const run = (onlyReplay: boolean) =>
       withSerializableRetry(
         this.prisma,
         async (tx) => {
+          noticeQueued = false;
           const roles = await this.activeRoles(tx, actorId);
           if (!roles.some((role) => LOAN_BILATERAL_OFFSET_WRITE_ROLES.includes(role))) {
             throw new ForbiddenException("仅财务主管或出纳可发起同人双向显式互抵");
@@ -505,6 +509,15 @@ export class LoanBilateralOffsetService {
             }
           });
 
+          if (!isFinanceDirector && this.reviewNotifications) {
+            noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+              reviewKind: "loan_bilateral_offset",
+              businessId: created.id,
+              revision: created.revision,
+              actorUserId: actorId
+            });
+          }
+
           const [afterOutbound, afterInbound] = await Promise.all([
             loadSingleOutboundLoanRollingSnapshot(tx, counterpartyKey),
             loadSingleInboundRollingSnapshotWithBilateralOffsets(tx, counterpartyKey)
@@ -521,10 +534,14 @@ export class LoanBilateralOffsetService {
       );
 
     try {
-      return await run(false);
+      const result = await run(false);
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        return run(true);
+        const result = await run(true);
+        if (noticeQueued) void this.reviewNotifications?.afterCommit();
+        return result;
       }
       translateBilateralConstraintError(error);
     }
@@ -635,10 +652,12 @@ export class LoanBilateralOffsetService {
     const id = requiredTrimmedText(recordId, "请提供有效的双向互抵单据编号");
     const returnReason = requiredTrimmedText(input.returnReason, "请填写退回原因");
 
+    let noticeQueued = false;
     try {
-      return await withSerializableRetry(
+      const result = await withSerializableRetry(
         this.prisma,
         async (tx) => {
+          noticeQueued = false;
           const roles = await this.activeRoles(tx, actorId);
           if (!roles.includes("finance_director")) {
             throw new ForbiddenException("仅财务主管可退回待复核双向显式互抵单据");
@@ -691,10 +710,22 @@ export class LoanBilateralOffsetService {
             }
           });
 
+          if (this.reviewNotifications) {
+            noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+              reviewKind: "loan_bilateral_offset",
+              businessId: updated.id,
+              revision: existing.revision,
+              recipientUserId: existing.createdByUserId,
+              actorUserId: actorId
+            });
+          }
+
           return this.formatRecordView(updated, actorId, roles);
         },
         { label: "loan_bilateral_offset.return", rethrowRawOnExhausted: true }
       );
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       translateBilateralConstraintError(error);
     }
@@ -928,10 +959,12 @@ export class LoanBilateralOffsetService {
     const note = optionalTrimmedText(input.note);
     const requestedCounterpartyKey = optionalTrimmedText(input.counterpartyKey);
 
+    let noticeQueued = false;
     try {
-      return await withSerializableRetry(
+      const result = await withSerializableRetry(
         this.prisma,
         async (tx) => {
+          noticeQueued = false;
           const roles = await this.activeRoles(tx, actorId);
           if (!roles.some((role) => LOAN_BILATERAL_OFFSET_WRITE_ROLES.includes(role))) {
             throw new ForbiddenException("仅财务主管或出纳可修改重提双向互抵单据");
@@ -1050,10 +1083,21 @@ export class LoanBilateralOffsetService {
             }
           });
 
+          if (this.reviewNotifications) {
+            noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+              reviewKind: "loan_bilateral_offset",
+              businessId: updated.id,
+              revision: updated.revision,
+              actorUserId: actorId
+            });
+          }
+
           return this.formatRecordView(updated, actorId, roles);
         },
         { label: "loan_bilateral_offset.resubmit", rethrowRawOnExhausted: true }
       );
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       translateBilateralConstraintError(error);
     }

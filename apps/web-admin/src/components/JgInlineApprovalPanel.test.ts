@@ -1749,6 +1749,47 @@ describe("JgInlineApprovalPanel", () => {
     app.unmount();
   });
 
+  it("passes custom approveLabel, returnLabel, and rejectLabel through to embedded mobile JgApprovalDecisionSheet", async () => {
+    const panelRef = ref<{
+      openDecisionSheet: (intent?: "approve" | "return" | "reject") => void;
+    } | null>(null);
+
+    const { root, app } = mountDynamic(() =>
+      h(JgInlineApprovalPanelClient, {
+        ref: panelRef,
+        title: "合同审批",
+        showApprove: true,
+        approveLabel: "同意并签署合同",
+        showReturn: true,
+        returnLabel: "退回重拟条款",
+        showReject: true,
+        rejectLabel: "驳回终止签约"
+      })
+    );
+
+    panelRef.value?.openDecisionSheet("approve");
+    await nextTick();
+
+    const sheet = walk(root).find(
+      (node) => node.props["data-testid"] === "jg-approval-decision-sheet"
+    )!;
+    const sheetApproveBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "approve"
+    )!;
+    const sheetReturnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "return"
+    )!;
+    const sheetRejectBtn = walk(sheet).find(
+      (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "reject"
+    )!;
+
+    expect(textOf(sheetApproveBtn).trim()).toBe("同意并签署合同");
+    expect(textOf(sheetReturnBtn).trim()).toBe("退回重拟条款");
+    expect(textOf(sheetRejectBtn).trim()).toBe("驳回终止签约");
+
+    app.unmount();
+  });
+
   it("enforces clean host architecture, modal UI governance, --jg-* tokens, and mobile <= 767px full-width 44px touch targets", () => {
     const panelSource = readFileSync(new URL("./JgInlineApprovalPanel.vue", import.meta.url), "utf8");
     expect(panelSource).not.toMatch(/<t-dialog\b/i);

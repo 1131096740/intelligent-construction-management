@@ -1,4 +1,4 @@
-import { supportsExpenseParallelApproval, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../../expense-claim/expense-claim-parallel-approval";
+import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../../expense-claim/expense-claim-parallel-approval";
 import { isLegacyContractParallelRound } from "../../contract/contract-approval-cutover";
 import { isOrdinaryPaymentParallelRound, loadOrdinaryPaymentDelegationPrincipals, resolveOrdinaryPaymentDuty } from "../../payment/ordinary-payment-parallel";
 import { matchesOwnFundReviewReceipt, type FundReviewDecision } from "../../fund-account/fund-account-receipt";
@@ -488,9 +488,28 @@ export class PermissionGuard implements CanActivate {
       select: { id: true, status: true, flowType: true, applicantUserId: true, frozenNodes: true, currentNodeIndex: true }
     });
     if (!instance || !Array.isArray(instance.frozenNodes)) return null;
-    if (requiredAction === "expense_claim.approve" && target.businessType === "expense_claim" &&
-        hasVersionedApprovalNodes(instance.frozenNodes)) {
-      if (!isParallelApprovalRound(instance.frozenNodes) || instance.flowType !== "expense_claim.approve") return false;
+    const hasExpenseDynamicScopeNode = instance.frozenNodes.some(
+      (node) =>
+        node &&
+        typeof node === "object" &&
+        !Array.isArray(node) &&
+        (node as Record<string, unknown>).candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE
+    );
+    if (
+      requiredAction === "expense_claim.approve" &&
+      target.businessType === "expense_claim" &&
+      (hasVersionedApprovalNodes(instance.frozenNodes) ||
+        isSerialApprovalRound(instance.frozenNodes) ||
+        hasExpenseDynamicScopeNode)
+    ) {
+      const isParallelExpense = isParallelApprovalRound(instance.frozenNodes);
+      const isSerialExpense = isSerialApprovalRound(instance.frozenNodes);
+      if (
+        (!isParallelExpense && !isSerialExpense && !hasExpenseDynamicScopeNode) ||
+        instance.flowType !== "expense_claim.approve"
+      ) {
+        return false;
+      }
       const [claim, actor] = await Promise.all([
         this.prisma.expenseClaim.findUnique({
           where: { id: target.businessId },
@@ -501,14 +520,18 @@ export class PermissionGuard implements CanActivate {
       if (!claim || !actor?.isActive || !supportsExpenseParallelApproval(claim) ||
           claim.status !== "approval_pending" || claim.approvalInstanceId !== instance.id) return false;
       const scopes = await loadExpenseApprovalRoleScopes(this.prisma, userId, claim.projectId);
+      const frozenNodes = instance.frozenNodes as FrozenApprovalNode[];
       const index = request.body?.approvalDutyIndex;
+      const activeIndexes = activeApprovalNodeIndexes(frozenNodes, instance.currentNodeIndex);
       const current = request.body?.approvalInstanceId === instance.id && typeof index === "number" &&
-        activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).includes(index);
+        activeIndexes.includes(index);
       // A currently authorized signer may receive the service's explicit stale-coordinate response.
       // The service repeats the identity check for the exact pending duty under the write lock.
       const nodes = current
-        ? [instance.frozenNodes[index]]
-        : instance.frozenNodes.map(node => ({ ...node, approvedRoleKeys: [] }));
+        ? [frozenNodes[index]]
+        : isParallelExpense
+          ? frozenNodes.map(node => ({ ...node, approvedRoleKeys: [] }))
+          : activeIndexes.map(activeIndex => frozenNodes[activeIndex]).filter(Boolean);
       return nodes.some(node => Boolean(resolveExpenseParallelDutyIdentity({
         node, actorUserId: userId, actorRoleScopes: scopes
       })));

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,7 +62,7 @@ vi.mock("../../stores/continuous-approval.store", () => ({
 reviewRuntime.route = reactive(reviewRuntime.route);
 
 type MutableValue<T> = { value: T };
-type ReviewDecision = "approve" | "reject" | "return_to_applicant";
+type ReviewDecision = "approve" | "reject" | "return_to_applicant" | "return_to_previous";
 type ReviewOperationContext = {
   ownerScope: string;
   routeGeneration: number;
@@ -114,11 +115,14 @@ type InlineApprovalPayload = {
   comment: string;
   selfReviewReason: string;
   confirmationPassword: string;
+  returnTarget?: "applicant" | "previous";
 };
 type ProcurementDetailPageBindings = {
   actionBusy: MutableValue<boolean>;
   actionMessage: MutableValue<string>;
   continuousApprovalSignal: MutableValue<number>;
+  latestApprovalFlow: MutableValue<{ canReturnToPrevious?: boolean } | null>;
+  progressReloadNonce: MutableValue<number>;
   reviewError: MutableValue<string>;
   reviewComment: MutableValue<string>;
   reviewSelfReviewReason: MutableValue<string>;
@@ -793,6 +797,40 @@ describe("spot procurement approve/reject page ownership", () => {
       bindings.handleApprovalProgressLoaded(endedFlow);
       await nextTick();
       expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("increments progressReloadNonce and resets latestApprovalFlow on mid-chain serial approve and return_to_previous", async () => {
+    const { bindings, scope } = setupReviewPage();
+    try {
+      const sameUpdatedAtDetail = reviewDetail();
+      reviewRuntime.fetchDetail.mockResolvedValue(sameUpdatedAtDetail);
+      bindings.latestApprovalFlow.value = { canReturnToPrevious: true };
+      const initialNonce = bindings.progressReloadNonce.value;
+
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.latestApprovalFlow.value).toBeNull();
+      expect(bindings.progressReloadNonce.value).toBe(initialNonce + 1);
+
+      bindings.latestApprovalFlow.value = { canReturnToPrevious: true };
+      await bindings.confirmReviewReturn({
+        comment: "退回上一节点复核数量",
+        selfReviewReason: "",
+        confirmationPassword: "",
+        returnTarget: "previous"
+      });
+      expect(bindings.latestApprovalFlow.value).toBeNull();
+      expect(bindings.progressReloadNonce.value).toBe(initialNonce + 2);
+
+      const sfc = readFileSync(new URL("./SpotProcurementDetailPage.vue", import.meta.url), "utf8");
+      expect(sfc).toContain(":refresh-key=\"`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}:${progressReloadNonce}`\"");
+      expect(sfc).toContain(":refresh-key=\"`${detail.currentVersion.id}:${detail.procurement.status}:${detail.procurement.updatedAt}:${progressReloadNonce}`\"");
     } finally {
       scope.stop();
     }

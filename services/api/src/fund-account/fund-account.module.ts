@@ -76,6 +76,12 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundPrincipalReturnNotificationService,
     FundReceiptReviewNotificationService
   ],
-  exports: [FundAccountService, FundAccountLedgerExcelService, InternalBankLedgerService, BankFeeService],
+  exports: [
+    FundAccountService,
+    FundAccountLedgerExcelService,
+    InternalBankLedgerService,
+    BankFeeService,
+    FundReceiptReviewNotificationService
+  ],
 })
 export class FundAccountModule {}

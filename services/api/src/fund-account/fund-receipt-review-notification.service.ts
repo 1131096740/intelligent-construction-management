@@ -21,7 +21,11 @@ export type FundReceiptReviewKind =
   | "non_operating_income"
   | "offline_paid_backfill"
   | "contract_legacy_debt_offset"
-  | "company_pool_receipt";
+  | "company_pool_receipt"
+  | "outbound_loan_backfill"
+  | "outbound_loan_repayment"
+  | "loan_bilateral_offset"
+  | "payment_execution_correction";
 
 const VALID_REVIEW_KINDS = new Set<string>([
   "project_cash_return",
@@ -29,7 +33,11 @@ const VALID_REVIEW_KINDS = new Set<string>([
   "non_operating_income",
   "offline_paid_backfill",
   "contract_legacy_debt_offset",
-  "company_pool_receipt"
+  "company_pool_receipt",
+  "outbound_loan_backfill",
+  "outbound_loan_repayment",
+  "loan_bilateral_offset",
+  "payment_execution_correction"
 ]);
 
 export interface QueueFundReceiptPendingReviewInput {
@@ -58,8 +66,71 @@ export class FundReceiptReviewNotificationService extends AuditDutyNotificationS
     return ["finance"];
   }
 
+  protected override isNoticeIntentFrozen(intent: AuditLog): boolean {
+    const data = intent.metadata as Prisma.JsonObject | null;
+    const reviewKind = typeof data?.reviewKind === "string" ? data.reviewKind : "";
+    if (reviewKind === "payment_execution_correction") {
+      try {
+        return this.writeFreeze.isFrozen("payment") || this.writeFreeze.isFrozen("finance");
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
   constructor(prisma: PrismaService, sms: ApprovalSmsService) {
     super(prisma, sms);
+  }
+
+  async currentPendingReviewRevision(
+    tx: Prisma.TransactionClient,
+    reviewKind: FundReceiptReviewKind,
+    businessId: string
+  ): Promise<number> {
+    if (typeof tx.auditLog?.findMany !== "function") return 1;
+    const queued = await tx.auditLog.findMany({
+      where: {
+        businessType: KIND,
+        businessId,
+        action: "queued"
+      },
+      select: { metadata: true }
+    });
+    let maxRevision = 0;
+    for (const row of queued) {
+      const data = row.metadata as Prisma.JsonObject | null;
+      if (data?.reviewKind !== reviewKind || data?.kind !== "duty") continue;
+      if (typeof data.revision === "number" && Number.isInteger(data.revision) && data.revision > maxRevision) {
+        maxRevision = data.revision;
+      }
+    }
+    return maxRevision > 0 ? maxRevision : 1;
+  }
+
+  async nextPendingReviewRevision(
+    tx: Prisma.TransactionClient,
+    reviewKind: FundReceiptReviewKind,
+    businessId: string
+  ): Promise<number> {
+    if (typeof tx.auditLog?.findMany !== "function") return 2;
+    const queued = await tx.auditLog.findMany({
+      where: {
+        businessType: KIND,
+        businessId,
+        action: "queued"
+      },
+      select: { metadata: true }
+    });
+    let maxRevision = 0;
+    for (const row of queued) {
+      const data = row.metadata as Prisma.JsonObject | null;
+      if (data?.reviewKind !== reviewKind || data?.kind !== "duty") continue;
+      if (typeof data.revision === "number" && Number.isInteger(data.revision) && data.revision > maxRevision) {
+        maxRevision = data.revision;
+      }
+    }
+    return Math.max(2, maxRevision + 1);
   }
 
   protected override resolveManualRemindMatch(intent: AuditLog): DutyManualRemindMatch | undefined {
@@ -178,13 +249,37 @@ export class FundReceiptReviewNotificationService extends AuditDutyNotificationS
     if (!record) return null;
 
     if (kind === "duty") {
-      if (record.status !== "pending_review") return null;
-      if (expectedRevision !== null && record.revision !== expectedRevision) return null;
+      if (record.status !== record.pendingStatus) return null;
+      if (record.revision !== null) {
+        if (expectedRevision !== null && record.revision !== expectedRevision) return null;
+      } else if (
+        expectedRevision !== null &&
+        (await this.hasNewerPendingReviewRevision(
+          tx,
+          reviewKind as FundReceiptReviewKind,
+          businessId,
+          expectedRevision
+        ))
+      ) {
+        return null;
+      }
       const directors = await this.loadActiveGlobalFinanceDirectorIds(tx);
       if (!directors.includes(recipientId)) return null;
     } else {
-      if (record.status !== "returned") return null;
-      if (expectedRevision !== null && record.revision !== expectedRevision) return null;
+      if (record.status !== record.returnedStatus) return null;
+      if (record.revision !== null) {
+        if (expectedRevision !== null && record.revision !== expectedRevision) return null;
+      } else if (
+        expectedRevision !== null &&
+        (await this.hasNewerPendingReviewRevision(
+          tx,
+          reviewKind as FundReceiptReviewKind,
+          businessId,
+          expectedRevision
+        ))
+      ) {
+        return null;
+      }
     }
 
     const user = await tx.user.findUnique({
@@ -199,42 +294,130 @@ export class FundReceiptReviewNotificationService extends AuditDutyNotificationS
     };
   }
 
+  private async hasNewerPendingReviewRevision(
+    tx: Prisma.TransactionClient,
+    reviewKind: FundReceiptReviewKind,
+    businessId: string,
+    expectedRevision: number
+  ): Promise<boolean> {
+    if (typeof tx.auditLog?.findMany !== "function") return false;
+    const queued = await tx.auditLog.findMany({
+      where: {
+        businessType: KIND,
+        businessId,
+        action: "queued"
+      },
+      select: { metadata: true }
+    });
+    return queued.some((row) => {
+      const data = row.metadata as Prisma.JsonObject | null;
+      return (
+        data?.reviewKind === reviewKind &&
+        data?.kind === "duty" &&
+        typeof data.revision === "number" &&
+        Number.isInteger(data.revision) &&
+        data.revision > expectedRevision
+      );
+    });
+  }
+
   private async loadRecordState(
     tx: Prisma.TransactionClient,
     reviewKind: FundReceiptReviewKind,
     businessId: string
-  ): Promise<{ status: string; revision: number } | null> {
+  ): Promise<{
+    status: string;
+    revision: number | null;
+    pendingStatus: string;
+    returnedStatus: string;
+  } | null> {
+    const withSixState = (row: { status: string; revision: number } | null) =>
+      row
+        ? {
+            status: row.status,
+            revision: row.revision,
+            pendingStatus: "pending_review",
+            returnedStatus: "returned"
+          }
+        : null;
     switch (reviewKind) {
       case "project_cash_return":
-        return tx.projectCashReturnRegistration.findUnique({
-          where: { id: businessId },
-          select: { status: true, revision: true }
-        });
+        return withSixState(
+          await tx.projectCashReturnRegistration.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
       case "fund_advance_receipt":
-        return tx.registeredFundAdvanceReceipt.findUnique({
-          where: { id: businessId },
-          select: { status: true, revision: true }
-        });
+        return withSixState(
+          await tx.registeredFundAdvanceReceipt.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
       case "non_operating_income":
-        return tx.nonOperatingIncomeRegistration.findUnique({
-          where: { id: businessId },
-          select: { status: true, revision: true }
-        });
+        return withSixState(
+          await tx.nonOperatingIncomeRegistration.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
       case "offline_paid_backfill":
-        return tx.offlinePaidBackfillRecord.findUnique({
-          where: { id: businessId },
-          select: { status: true, revision: true }
-        });
+        return withSixState(
+          await tx.offlinePaidBackfillRecord.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
       case "contract_legacy_debt_offset":
-        return tx.contractLegacyDebtOffset.findUnique({
-          where: { id: businessId },
-          select: { status: true, revision: true }
-        });
+        return withSixState(
+          await tx.contractLegacyDebtOffset.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
       case "company_pool_receipt":
-        return tx.companyPoolReceipt.findUnique({
+        return withSixState(
+          await tx.companyPoolReceipt.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
+      case "outbound_loan_backfill": {
+        const row = await tx.outboundLoan.findUnique({
           where: { id: businessId },
-          select: { status: true, revision: true }
+          select: { entryMode: true, status: true, revision: true }
         });
+        return row && row.entryMode === "backfill" ? withSixState(row) : null;
+      }
+      case "outbound_loan_repayment":
+        return withSixState(
+          await tx.outboundLoanRepayment.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
+      case "loan_bilateral_offset":
+        return withSixState(
+          await tx.loanBilateralOffsetRecord.findUnique({
+            where: { id: businessId },
+            select: { status: true, revision: true }
+          })
+        );
+      case "payment_execution_correction": {
+        const row = await tx.paymentExecutionCorrection.findUnique({
+          where: { id: businessId },
+          select: { status: true }
+        });
+        return row
+          ? {
+              status: row.status,
+              revision: null,
+              pendingStatus: "pending_confirm",
+              returnedStatus: "rejected"
+            }
+          : null;
+      }
       default:
         return null;
     }

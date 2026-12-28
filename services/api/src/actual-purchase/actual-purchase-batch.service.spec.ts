@@ -3,7 +3,31 @@ import { resolve } from "node:path";
 import type { Prisma } from "@prisma/client";
 
 import * as paymentFunding from "../payment/payment-financial-funding";
+import { finalApprovalEvidence } from "../approval/approval-evidence";
 import { ActualPurchaseBatchService } from "./actual-purchase-batch.service";
+
+function mockSignatureQueryRaw(
+  userId: string,
+  userName: string,
+  options: { hasSignature?: boolean } = {}
+) {
+  const sha256 = "a".repeat(64);
+  return jest.fn(async (sql: { strings?: readonly string[] }) => {
+    const text = sql?.strings?.join(" ") ?? "";
+    if (text.includes('FROM "User"')) {
+      return [{ id: userId, isActive: true, name: userName }];
+    }
+    if (text.includes('FROM "HandwrittenSignatureVersion"')) {
+      return options.hasSignature === false
+        ? []
+        : [{ id: "sig-ver-1", fileId: "sig-file-1", contentSha256: sha256 }];
+    }
+    if (text.includes('FROM "FileObject"')) {
+      return [{ id: "sig-file-1", contentSha256: sha256, storageStatus: "active" }];
+    }
+    return [{ id: "batch-1" }];
+  });
+}
 
 it.each(["company_direct", "handler_reimbursement"] as const)(
   "stores only the requested instalment in a %s payment and leaves batch cost to approval",
@@ -594,8 +618,13 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
       confirmedAt: data.confirmedAt,
       createdAt: new Date("2026-12-01T00:00:00Z")
     }));
+    const createApprovalLog = jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: "log-confirm-1",
+      ...data
+    }));
+    const updateApprovalInstances = jest.fn().mockResolvedValue({ count: 1 });
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ id: "batch-1" }]),
+      $queryRaw: mockSignatureQueryRaw("fd-1", "桂主管"),
       actualPurchaseBatch: {
         findUnique: jest.fn().mockResolvedValue({
           id: "batch-1",
@@ -634,8 +663,14 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
         ),
         update: updateCorrection
       },
-      approvalInstance: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      user: { findUnique: jest.fn().mockResolvedValue({ id: "fd-1", isActive: true }) },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([{ id: "round-corr-1" }]),
+        updateMany: updateApprovalInstances
+      },
+      approvalActionLog: {
+        create: createApprovalLog
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "fd-1", isActive: true, name: "桂主管" }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
       projectMember: { findMany: jest.fn().mockResolvedValue([]) }
@@ -682,6 +717,88 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
       where: { id: "batch-1" },
       data: expect.objectContaining({ effectiveTotalAmountCents: 85_000n, costVersion: 2 })
     });
+    expect(createApprovalLog).toHaveBeenCalledTimes(1);
+    const createdLogData = createApprovalLog.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(createdLogData).toMatchObject({
+      approvalInstanceId: "round-corr-1",
+      action: "approve",
+      actorUserId: "fd-1",
+      representedUserId: "fd-1",
+      approvedRoleKey: "finance_director",
+      signatureFileIdSnapshot: "sig-file-1",
+      signatureVersionIdSnapshot: "sig-ver-1",
+      signatureSha256Snapshot: "a".repeat(64),
+      metadata: expect.objectContaining({
+        nodeIndex: 0,
+        approverName: "桂主管",
+        selfReview: true
+      })
+    });
+    const approvedNodes = updateApprovalInstances.mock.calls[0]?.[0]?.data?.frozenNodes;
+    expect(
+      finalApprovalEvidence("approved", approvedNodes, [
+        { id: "log-confirm-1", ...(createdLogData as Record<string, unknown>) } as never
+      ])
+    ).toHaveLength(1);
+    expect(createApprovalLog.mock.invocationCallOrder[0]).toBeLessThan(
+      updateApprovalInstances.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it("blocks confirmCorrection when approver has no handwritten signature configured", async () => {
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const tx = {
+      $queryRaw: mockSignatureQueryRaw("fd-nosig", "无签主管", { hasSignature: false }),
+      actualPurchaseBatch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "batch-1",
+          kind: "spot_material",
+          procurementId: "proc-1",
+          procurementVersionId: "ver-1",
+          projectId: null,
+          companyEntityId: "company-1",
+          supplierName: "钢材供应商",
+          totalAmountCents: 100_000n,
+          effectiveTotalAmountCents: 100_000n,
+          costVersion: 1,
+          status: "cost_confirmed",
+          costFactId: null
+        })
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({ totalAmountCents: 100_000n })
+      },
+      actualPurchaseBatchCorrection: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id?: string; confirmationKey?: string } }) =>
+          where.id === "corr-1"
+            ? {
+                id: "corr-1",
+                batchId: "batch-1",
+                status: "pending_confirm",
+                originalTotalAmountCents: 100_000n,
+                correctedTotalAmountCents: 85_000n,
+                correctionDeltaCents: -15_000n,
+                reason: "结算扣减",
+                requestedByUserId: "other-fin",
+                createdAt: new Date("2026-12-01T00:00:00Z")
+              }
+            : null
+        )
+      },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "fd-nosig", isActive: true, name: "无签主管" }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
+    const service = new ActualPurchaseBatchService(prisma as never, { record: jest.fn() } as never, {} as never, auth as never);
+
+    await expect(
+      service.confirmCorrection("fd-nosig", "batch-1", "corr-1", {
+        confirmationKey: "ck-nosig-1",
+        confirmationPassword: "valid-password"
+      })
+    ).rejects.toThrow("审批手写签名未配置");
   });
 
   it("writes back parent SpotProcurementPayment and ExpenseClaim statuses in recordRefund and validates password after checks", async () => {
@@ -1028,7 +1145,7 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
       status: "recorded"
     };
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ id: "batch-self-1" }]),
+      $queryRaw: mockSignatureQueryRaw("director-1", "王财务主管"),
       spotProcurementPayment: {
         findUnique: jest.fn().mockResolvedValue({ actualPurchaseBatchId: "batch-self-1" })
       },
@@ -1094,7 +1211,13 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
           ...data
         }))
       },
-      approvalInstance: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([{ id: "round-self-corr-1" }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      approvalActionLog: {
+        create: jest.fn().mockResolvedValue({ id: "log-self-corr-1" })
+      }
     };
     const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
     const service = new ActualPurchaseBatchService(prisma as never, audit as never, ledger as never, auth as never);

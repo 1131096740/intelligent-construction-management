@@ -973,13 +973,23 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       const resubmitPrisma = {
         $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(resubmitTx))
       };
+      const submitTransitionNotices = {
+        queue: jest.fn().mockResolvedValue(true),
+        afterCommit: jest.fn().mockResolvedValue(undefined)
+      };
+      const submitSms = { sendDutyIntent: jest.fn() };
       const resubmitService = new PaymentPlanService(
         resubmitPrisma as never,
         { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
         { allocateDaily: jest.fn().mockResolvedValue("FK-20261218-001") } as never,
         { record: jest.fn() } as never,
         { confirmPassword: jest.fn() } as never,
-        new PaymentPlanBalanceService(resubmitPrisma as never)
+        new PaymentPlanBalanceService(resubmitPrisma as never),
+        undefined,
+        submitSms as never,
+        undefined,
+        undefined,
+        submitTransitionNotices as never
       );
       jest.spyOn(resubmitService, "detail").mockResolvedValue({} as never);
 
@@ -988,6 +998,15 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
         { expectedUpdatedAt: updatedAt.toISOString() },
         "u-submitter"
       );
+
+      expect(submitTransitionNotices.queue).toHaveBeenCalledWith(
+        resubmitTx,
+        "inst-2",
+        "u-submitter",
+        false
+      );
+      expect(submitTransitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+      expect(submitSms.sendDutyIntent).not.toHaveBeenCalled();
 
       expect(prReuseUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2863,6 +2882,219 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       const detail = await service.detail(planId, [projectId], "u-fd");
       expect(detail.ourCompanyItems[0]?.maxPayableCents).toBe("350000");
       expect(detail.ourCompanyItems[1]?.maxPayableCents).toBe("120000");
+    });
+
+    it("routes submit, serial return_to_previous, and terminal reject through ApprovalTransitionNotificationService outbox without direct duty SMS bypass", async () => {
+      const sms = { sendDutyIntent: jest.fn().mockResolvedValue({ status: "accepted" }) };
+      const transitionNotices = {
+        queue: jest.fn().mockResolvedValue(true),
+        afterCommit: jest.fn().mockResolvedValue(undefined)
+      };
+
+      const serialNodes = [
+        {
+          name: "综合部主管",
+          mode: "any",
+          roleKeys: ["comprehensive_director"],
+          approvedRoleKeys: ["comprehensive_director"],
+          candidateUserIds: ["u-comp"],
+          candidateUserIdsByRole: { comprehensive_director: ["u-comp"] },
+          protocolVersion: 1,
+          executionMode: "serial"
+        },
+        {
+          name: "财务主管",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["u-fd"],
+          candidateUserIdsByRole: { finance_director: ["u-fd"] },
+          protocolVersion: 1,
+          executionMode: "serial"
+        }
+      ];
+
+      const makeTx = () => ({
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-outbox-1",
+            code: "ZJJH-20261228-001",
+            title: "第 52 周资金计划",
+            projectId,
+            status: "in_approval",
+            currentApprovalInstanceId: "inst-outbox-1",
+            project: { name: "示范项目" },
+            items: [{ id: "item-1", paymentRequestId: "pr-1" }]
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-outbox-1",
+            applicantUserId: "u-submitter",
+            status: "in_progress",
+            currentNodeIndex: 1,
+            frozenNodes: serialNodes
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd", projectId: null }])
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findMany: jest.fn().mockResolvedValue([{ id: "u-fd", isActive: true }]),
+          findUnique: jest.fn().mockResolvedValue({
+            id: "u-submitter",
+            name: "经办人",
+            phone: "13800138000"
+          })
+        },
+        approvalActionLog: { create: jest.fn().mockResolvedValue({}) },
+        paymentPlanItem: { update: jest.fn().mockResolvedValue({}) },
+        paymentRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+      });
+
+      const txReturn = makeTx();
+      const serviceReturn = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(txReturn)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never,
+        undefined,
+        sms as never,
+        undefined,
+        undefined,
+        transitionNotices as never
+      );
+      jest.spyOn(serviceReturn, "detail").mockResolvedValue({} as never);
+
+      // 1. return_to_previous routes duty notification through transitionNotices (correction=false) and never calls direct sms.sendDutyIntent
+      await serviceReturn.reject(
+        "plan-outbox-1",
+        { reason: "请综合部主管补充核对", decision: "return_to_previous" },
+        "u-fd"
+      );
+      expect(transitionNotices.queue).toHaveBeenCalledWith(txReturn, "inst-outbox-1", "u-fd", false);
+      expect(transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+      expect(sms.sendDutyIntent).not.toHaveBeenCalled();
+
+      // 2. terminal reject routes correction notification through transitionNotices (correction=true) and never bypasses via direct sms.sendDutyIntent
+      transitionNotices.queue.mockClear();
+      transitionNotices.afterCommit.mockClear();
+      const txReject = makeTx();
+      const serviceReject = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(txReject)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never,
+        undefined,
+        sms as never,
+        undefined,
+        undefined,
+        transitionNotices as never
+      );
+      jest.spyOn(serviceReject, "detail").mockResolvedValue({} as never);
+
+      await serviceReject.reject("plan-outbox-1", { reason: "整体超预算驳回" }, "u-fd");
+      expect(transitionNotices.queue).toHaveBeenCalledWith(txReject, "inst-outbox-1", "u-fd", true);
+      expect(transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+      expect(sms.sendDutyIntent).not.toHaveBeenCalled();
+
+      // 3. serial intermediate approve (node 0 -> node 1) routes next-node duty through transitionNotices (correction=false) with zero direct sms bypass
+      transitionNotices.queue.mockClear();
+      transitionNotices.afterCommit.mockClear();
+      const validSha256 = "b".repeat(64);
+      const txApprove = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-outbox-1",
+            code: "ZJJH-20261228-001",
+            title: "第 52 周资金计划",
+            projectId,
+            status: "in_approval",
+            currentApprovalInstanceId: "inst-outbox-1",
+            project: { id: projectId, name: "示范项目", contractingMode: "direct" },
+            items: [{ id: "item-1", lineNo: 1, paymentRequestId: "pr-1", paymentSubjectType: "our_company", requestedAmountCents: 10000n }]
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-outbox-1",
+            applicantUserId: "u-submitter",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              { ...serialNodes[0], approvedRoleKeys: [] },
+              { ...serialNodes[1], approvedRoleKeys: [] }
+            ]
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([{ positionId: "pos-comp", projectId: null }])
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([{ id: "pos-comp", key: "comprehensive_director" }])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findMany: jest.fn().mockResolvedValue([{ id: "u-comp", isActive: true }]),
+          findUnique: jest.fn().mockResolvedValue({ id: "u-comp", name: "综合部主管", isActive: true })
+        },
+        handwrittenSignatureVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "sig-v1",
+            fileId: "sig-f1",
+            contentSha256: validSha256,
+            source: "canvas"
+          })
+        },
+        fileObject: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "sig-f1",
+            storageStatus: "active",
+            contentSha256: validSha256
+          })
+        },
+        approvalActionLog: { create: jest.fn().mockResolvedValue({ id: "act-approve-0" }) },
+        $queryRaw: jest.fn().mockImplementation((sqlObj: { strings?: string[] }) => {
+          const text = (sqlObj?.strings ?? []).join("");
+          if (text.includes('FROM "User"')) return Promise.resolve([{ id: "u-comp", isActive: true, name: "综合部主管" }]);
+          if (text.includes('FROM "HandwrittenSignatureVersion"')) return Promise.resolve([{ id: "sig-v1", fileId: "sig-f1", contentSha256: validSha256 }]);
+          if (text.includes('FROM "FileObject"')) return Promise.resolve([{ id: "sig-f1", contentSha256: validSha256, storageStatus: "active" }]);
+          return Promise.resolve([]);
+        })
+      };
+      const serviceApprove = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(txApprove)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["comprehensive_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never,
+        undefined,
+        sms as never,
+        undefined,
+        undefined,
+        transitionNotices as never
+      );
+      jest.spyOn(serviceApprove, "detail").mockResolvedValue({} as never);
+
+      await serviceApprove.approve("plan-outbox-1", { comment: "同意提交财务主管" }, "u-comp");
+      expect(transitionNotices.queue).toHaveBeenCalledWith(txApprove, "inst-outbox-1", "u-comp", false);
+      expect(transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+      expect(sms.sendDutyIntent).not.toHaveBeenCalled();
     });
   });
 });

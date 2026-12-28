@@ -414,7 +414,7 @@ async function resolveUnresolvedBusinesses(
       ? prisma.contractVersion.findMany({
           where: {
             id: { in: contractVersionIds },
-            status: { in: ["draft", "rejected"] }
+            status: { in: ["draft", "rejected", "approval_rejected"] }
           },
           select: {
             id: true,
@@ -431,7 +431,7 @@ async function resolveUnresolvedBusinesses(
       ? prisma.settlement.findMany({
           where: {
             id: { in: settlementIds },
-            status: { in: ["draft", "rejected"] }
+            status: { in: ["draft", "rejected", "approval_rejected"] }
           },
           select: {
             id: true,
@@ -448,7 +448,7 @@ async function resolveUnresolvedBusinesses(
       ? prisma.paymentRequest.findMany({
           where: {
             id: { in: paymentIds },
-            status: { in: ["draft", "rejected"] }
+            status: { in: ["draft", "rejected", "approval_rejected"] }
           },
           select: {
             id: true,
@@ -835,7 +835,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const version of contractVersions) {
-    if (!["draft", "rejected"].includes(version.status)) continue;
+    if (!["draft", "rejected", "approval_rejected"].includes(version.status)) continue;
     const contract = contractById.get(version.contractId);
     if (!contract) continue;
     const code = contract.code ?? contract.temporaryCode ?? contract.id;
@@ -858,7 +858,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const settlement of settlements) {
-    if (!["draft", "rejected"].includes(settlement.status)) continue;
+    if (!["draft", "rejected", "approval_rejected"].includes(settlement.status)) continue;
     const contract = contractById.get(settlement.contractId);
     result.set(`settlement:${settlement.id}`, {
       businessId: settlement.id,
@@ -875,7 +875,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const payment of payments) {
-    if (!["draft", "rejected"].includes(payment.status)) continue;
+    if (!["draft", "rejected", "approval_rejected"].includes(payment.status)) continue;
     const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
     const affiliateFact = !contract && payment.affiliateContractFactId
       ? affiliateFactById.get(payment.affiliateContractFactId)
@@ -892,7 +892,7 @@ async function resolveUnresolvedBusinesses(
       projectId: payment.projectId,
       amountText: formatAmount(payment.requestedAmountCents),
       targetPath: `/付款管理/${encodeURIComponent(payment.code)}`,
-      canResubmit: payment.status === "draft"
+      canResubmit: payment.status === "draft" || payment.status === "approval_rejected"
     });
   }
 
@@ -997,7 +997,7 @@ async function resolveUnresolvedBusinesses(
     }
   }
   for (const [caseKey, item] of latestFundCaseByKey.entries()) {
-    if (!["draft", "rejected", "returned"].includes(item.status)) continue;
+    if (!["draft", "rejected", "returned", "submitted"].includes(item.status)) continue;
     result.set(`fund_execution_case:${caseKey}`, {
       businessId: caseKey,
       businessCode: "资金执行申请",
@@ -1185,7 +1185,7 @@ async function resolveUnresolvedBusinesses(
         : "公司日常坏账损失",
       amountText: `¥${writeOff.amountYuan.toFixed(4)}`,
       targetPath: `/借款总台账/坏账核销/${encodeURIComponent(writeOff.id)}`,
-      canResubmit: false
+      canResubmit: true
     });
   }
 

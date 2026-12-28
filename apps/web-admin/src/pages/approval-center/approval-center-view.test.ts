@@ -17,6 +17,7 @@ import {
   approvalProgressToApprovalCenterRow,
   approvalResultLabel,
   approvalStatusLabel,
+  approvalStatusTheme,
   countApprovalActionGroups,
   defaultApprovalCenterSort,
   emptyApprovalCenterFilters,
@@ -24,6 +25,7 @@ import {
   filterAndSortApprovalCenterRows,
   filterApprovalItems,
   formatCentsToYuanText,
+  hasUnresolvedStartedByMeWithdrawRows,
   isRejectedWorkItem,
   isSummaryRiskTag,
   normalizeApprovalAmount,
@@ -1441,5 +1443,140 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
         "allActive"
       ).map((r) => r.id)
     ).toEqual(["act-1"]);
+  });
+
+  it("maps the 5 real backend businessStatus values cleanly without falling back to 审批中", () => {
+    const cases = [
+      {
+        status: "returned_for_revision",
+        expectedLabel: "已退回待修改",
+        expectedTheme: "danger",
+        expectedRejected: true
+      },
+      {
+        status: "needs_supplement",
+        expectedLabel: "待补充材料",
+        expectedTheme: "danger",
+        expectedRejected: true
+      },
+      {
+        status: "pending_cashier",
+        expectedLabel: "待出纳办理",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "pending_receipt",
+        expectedLabel: "待确认收款",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "seal_approved_pending_archive",
+        expectedLabel: "已批用章待归档",
+        expectedTheme: "warning",
+        expectedRejected: false
+      }
+    ] as const;
+
+    for (const c of cases) {
+      expect(approvalStatusLabel(c.status)).toBe(c.expectedLabel);
+      expect(approvalStatusLabel(c.status)).not.toBe("审批中");
+      expect(approvalResultLabel(c.status, null)).toBe(c.expectedLabel);
+      expect(approvalStatusTheme(c.status, null)).toBe(c.expectedTheme);
+      expect(isRejectedWorkItem(item({ businessStatus: c.status }))).toBe(c.expectedRejected);
+
+      const workRow = workItemToApprovalCenterRow(
+        item({ id: `approval:${c.status}`, businessStatus: c.status })
+      );
+      expect(workRow.statusLabel).toBe(c.expectedLabel);
+      expect(workRow.statusTheme).toBe(c.expectedTheme);
+      expect(workRow.isRejected).toBe(c.expectedRejected);
+
+      const progressRow = approvalProgressToApprovalCenterRow(
+        progressItem({ id: `prog-${c.status}`, status: c.status, resultLabel: null })
+      );
+      expect(progressRow.statusLabel).toBe(c.expectedLabel);
+      expect(progressRow.statusTheme).toBe(c.expectedTheme);
+      expect(progressRow.isRejected).toBe(c.expectedRejected);
+    }
+  });
+
+  it("prefers direct boolean canWithdraw from GET /me/work-items past 30 rows and detects unresolved fallback rows", () => {
+    const directTrueRow = workItemToApprovalCenterRow(
+      item({
+        id: "started:approval:inst-35",
+        businessType: "expense_claim",
+        businessId: "ec-35",
+        canHandle: false,
+        canWithdraw: true,
+        withdrawHint: "撤回后将释放关联单据"
+      })
+    );
+    const directFalseRow = workItemToApprovalCenterRow(
+      item({
+        id: "approval:inst-36",
+        businessType: "payment_request",
+        businessId: "pay-36",
+        canHandle: false,
+        canWithdraw: false
+      })
+    );
+    const fallbackRow = workItemToApprovalCenterRow(
+      item({
+        id: "approval:inst-37",
+        businessType: "settlement",
+        businessId: "set-37",
+        canHandle: false
+      })
+    );
+
+    expect(directTrueRow.progressInstanceId).toBe("inst-35");
+    expect(directTrueRow.canWithdraw).toBe(true);
+    expect(directTrueRow.withdrawHint).toBe("撤回后将释放关联单据");
+    expect(directFalseRow.canWithdraw).toBe(false);
+    expect(fallbackRow.canWithdraw).toBeUndefined();
+
+    // Direct boolean rows work even when progressItems is empty (e.g. item 35 past page 1)
+    const enrichedEmpty = enrichStartedByMeRowsWithWithdraw([directTrueRow, directFalseRow], []);
+    expect(enrichedEmpty[0]?.canWithdraw).toBe(true);
+    expect(enrichedEmpty[1]?.canWithdraw).toBe(false);
+    expect(hasUnresolvedStartedByMeWithdrawRows([directTrueRow, directFalseRow], [])).toBe(false);
+
+    // Direct boolean false wins even if progressItems has a conflicting canWithdraw=true
+    const enrichedOverride = enrichStartedByMeRowsWithWithdraw(
+      [directFalseRow],
+      [progressItem({ id: "inst-36", businessType: "payment_request", businessId: "pay-36", canWithdraw: true })]
+    );
+    expect(enrichedOverride[0]?.canWithdraw).toBe(false);
+
+    // Fallback row without boolean canWithdraw requires paging when missing from page 1
+    expect(hasUnresolvedStartedByMeWithdrawRows([directTrueRow, fallbackRow], [])).toBe(true);
+    const page2Progress = [
+      progressItem({ id: "inst-37", businessType: "settlement", businessId: "set-37", canWithdraw: true })
+    ];
+    expect(hasUnresolvedStartedByMeWithdrawRows([directTrueRow, fallbackRow], page2Progress)).toBe(false);
+    const enrichedFallback = enrichStartedByMeRowsWithWithdraw([fallbackRow], page2Progress);
+    expect(enrichedFallback[0]?.canWithdraw).toBe(true);
+
+    // Direct canWithdraw=true without progressInstanceId (e.g. company-transfer-started:ct-35) still resolves via progressItems
+    const transferWithoutInstanceId = workItemToApprovalCenterRow(
+      item({
+        id: "company-transfer-started:ct-35",
+        businessType: "company_transfer",
+        businessId: "ct-35",
+        canHandle: false,
+        canWithdraw: true
+      })
+    );
+    expect(transferWithoutInstanceId.progressInstanceId).toBeUndefined();
+    expect(hasUnresolvedStartedByMeWithdrawRows([transferWithoutInstanceId], [])).toBe(true);
+    const transferProgress = [
+      progressItem({ id: "inst-ct-35", businessType: "company_transfer", businessId: "ct-35", canWithdraw: true })
+    ];
+    expect(hasUnresolvedStartedByMeWithdrawRows([transferWithoutInstanceId], transferProgress)).toBe(false);
+    const enrichedTransfer = enrichStartedByMeRowsWithWithdraw([transferWithoutInstanceId], transferProgress);
+    expect(enrichedTransfer[0]?.progressInstanceId).toBe("inst-ct-35");
+    expect(enrichedTransfer[0]?.canWithdraw).toBe(true);
   });
 });

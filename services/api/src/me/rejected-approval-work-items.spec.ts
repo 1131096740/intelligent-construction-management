@@ -501,4 +501,169 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       ])
     );
   });
+
+  it("retains approval_rejected contract/settlement/payment, submitted fund_execution_case on returned_to_applicant, and sets canResubmit=true for outbound_loan_write_off", async () => {
+    const mkRound = (
+      id: string,
+      businessType: string,
+      businessId: string,
+      status: string,
+      minutesAgo: number
+    ) => ({
+      id,
+      applicantUserId: "user-applicant",
+      flowType: `${businessType}.approve`,
+      businessType,
+      businessId,
+      status,
+      currentNodeIndex: 0,
+      frozenNodes: [{ name: "财务主管", roleKeys: ["finance_director"] }],
+      createdAt: new Date(now.getTime() - (minutesAgo + 15) * 60_000),
+      updatedAt: new Date(now.getTime() - minutesAgo * 60_000)
+    });
+
+    const rounds = [
+      mkRound("r-cv-ar", "contract_version", "cv-ar-1", "rejected", 10),
+      mkRound("r-st-ar", "settlement", "st-ar-1", "rejected", 20),
+      mkRound("r-pr-ar", "payment_request", "pr-ar-1", "rejected", 30),
+      mkRound("r-fec-sub", "fund_execution_case", "fec-key-1", "returned_to_applicant", 40),
+      mkRound("r-wo-rej", "outbound_loan_write_off", "wo-rej-1", "rejected", 50)
+    ];
+
+    const contractVersionFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "cv-ar-1",
+        contractId: "con-ar-1",
+        status: "approval_rejected",
+        amountCents: 100_000n,
+        signingSubjectType: "our_company",
+        companyEntityNameSnapshot: "甲建工有限公司",
+        affiliateNameSnapshot: null
+      }
+    ]);
+    const settlementFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "st-ar-1",
+        code: "JS-AR-001",
+        projectId: "proj-1",
+        contractId: "con-ar-1",
+        periodLabel: "2026年12月第1期",
+        status: "approval_rejected",
+        amountCents: 80_000n
+      }
+    ]);
+    const paymentRequestFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "pr-ar-1",
+        code: "FK-AR-001",
+        projectId: "proj-1",
+        contractId: "con-ar-1",
+        affiliateContractFactId: null,
+        paymentMatter: "进度款",
+        amountCalculationExplanation: null,
+        status: "approval_rejected",
+        requestedAmountCents: 50_000n
+      }
+    ]);
+
+    const prisma = makePrisma({
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValueOnce(rounds).mockResolvedValueOnce(rounds)
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue(
+          rounds.map((r) => ({
+            id: `log-${r.id}`,
+            approvalInstanceId: r.id,
+            actorUserId: "user-reviewer",
+            approvedRoleKey: "finance_director",
+            action: r.status === "returned_to_applicant" ? "return_to_applicant" : "reject",
+            comment: "需修改补充",
+            metadata: {},
+            createdAt: r.updatedAt
+          }))
+        )
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-reviewer", name: "财务主管" }])
+      },
+      contractVersion: { findMany: contractVersionFindMany },
+      settlement: { findMany: settlementFindMany },
+      paymentRequest: { findMany: paymentRequestFindMany },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "con-ar-1",
+            projectId: "proj-1",
+            code: "HT-AR-001",
+            temporaryCode: null,
+            name: "测试分包合同",
+            companyEntityName: "甲建工有限公司",
+            counterparty: "乙分包公司"
+          }
+        ])
+      },
+      fundExecutionCase: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "fec-row-1",
+            caseKey: "fec-key-1",
+            status: "submitted",
+            reason: "待退回修改资金执行"
+          }
+        ])
+      },
+      outboundLoanWriteOff: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "wo-rej-1",
+            code: "HZHX-20261228-001",
+            status: "rejected",
+            borrowerNameSnapshot: "王五",
+            fundingChannel: "public_cash",
+            sourceCompanyEntity: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号项目",
+            amountYuan: { toFixed: () => "1000.0000" }
+          }
+        ])
+      }
+    });
+
+    const items = await rejectedApprovalCorrectionWorkItems(
+      prisma as never,
+      "user-applicant",
+      new Map([["proj-1", "一号项目"]]),
+      now
+    );
+
+    expect(contractVersionFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: ["draft", "rejected", "approval_rejected"] } })
+      })
+    );
+    expect(settlementFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: ["draft", "rejected", "approval_rejected"] } })
+      })
+    );
+    expect(paymentRequestFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: ["draft", "rejected", "approval_rejected"] } })
+      })
+    );
+
+    expect(items.map((item) => item.businessType)).toEqual([
+      "contract_version",
+      "settlement",
+      "payment_request",
+      "fund_execution_case",
+      "outbound_loan_write_off"
+    ]);
+    expect(items.find((i) => i.businessType === "contract_version")?.nextAction).toBe("查看驳回意见");
+    expect(items.find((i) => i.businessType === "settlement")?.nextAction).toBe("查看驳回意见");
+    expect(items.find((i) => i.businessType === "payment_request")?.nextAction).toBe("查看驳回意见并修改重提");
+    expect(items.find((i) => i.businessType === "fund_execution_case")?.nextAction).toBe("查看驳回意见并修改重提");
+    expect(items.find((i) => i.businessType === "outbound_loan_write_off")?.nextAction).toBe("查看驳回意见并修改重提");
+  });
 });

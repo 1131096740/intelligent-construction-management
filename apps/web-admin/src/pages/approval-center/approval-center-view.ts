@@ -191,9 +191,12 @@ export const approvalStatusLabels: Record<string, string> = {
   pending_confirm: "待确认",
   pending_finance: "待财务复核",
   pending_finance_review: "待财务复核",
+  pending_cashier: "待出纳办理",
+  pending_receipt: "待确认收款",
   pending_contract_confirmation: "待合同确认",
   pending_archive_confirm: "待归档确认",
   approved_pending_seal: "待用印",
+  seal_approved_pending_archive: "已批用章待归档",
   pending: "待审核",
   chairman_review: "待董事长审核",
   submitted: "待复核",
@@ -205,6 +208,8 @@ export const approvalStatusLabels: Record<string, string> = {
   rejected: "已驳回",
   returned: "已退回",
   returned_to_applicant: "已退回",
+  returned_for_revision: "已退回待修改",
+  needs_supplement: "待补充材料",
   approval_rejected: "已退回",
   withdrawn: "已撤回",
   draft: "草稿",
@@ -249,7 +254,14 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
   archive: "归档复核"
 };
 
-const REJECTED_STATUSES = new Set(["rejected", "returned", "returned_to_applicant", "approval_rejected"]);
+const REJECTED_STATUSES = new Set([
+  "rejected",
+  "returned",
+  "returned_to_applicant",
+  "returned_for_revision",
+  "needs_supplement",
+  "approval_rejected"
+]);
 const APPROVED_STATUSES = new Set(["approved", "completed", "effective"]);
 const MUTED_STATUSES = new Set(["draft", "withdrawn", "abandoned", "voided", "cancelled", "canceled", "terminated"]);
 const WARNING_STATUSES = new Set([
@@ -257,9 +269,12 @@ const WARNING_STATUSES = new Set([
   "pending_confirm",
   "pending_finance",
   "pending_finance_review",
+  "pending_cashier",
+  "pending_receipt",
   "pending_contract_confirmation",
   "pending_archive_confirm",
   "approved_pending_seal",
+  "seal_approved_pending_archive",
   "pending",
   "chairman_review",
   "submitted",
@@ -714,7 +729,11 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
   const progressInstanceId =
     cleanText(item.progressInstanceId) ||
     cleanText(item.approvalInstanceId) ||
-    (item.id.startsWith("approval:") ? item.id.slice("approval:".length) : undefined);
+    (item.id.startsWith("approval:")
+      ? item.id.slice("approval:".length)
+      : item.id.startsWith("started:approval:")
+        ? item.id.slice("started:approval:".length)
+        : undefined);
   const rawProgressBusinessType = cleanText(item.progressBusinessType);
   const resolvedProgressBusinessType = resolveWorkItemProgressBusinessType({
     id: item.id,
@@ -789,6 +808,8 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     overdue: item.overdue === true,
     overdueText: overdueBadgeText(item),
     canHandle: hasUpcomingMeta ? false : Boolean(item.canHandle),
+    canWithdraw: typeof item.canWithdraw === "boolean" ? item.canWithdraw : undefined,
+    withdrawHint: cleanText(item.withdrawHint) || null,
     viewerOnly: false,
     actionGroup: resolveApprovalActionGroup(item),
     parallelCompletion: item.parallelCompletion,
@@ -1050,10 +1071,59 @@ export function enrichStartedByMeRowsWithWithdraw(
       peoplePrimaryText: nextPeople.peoplePrimaryText,
       peopleSubText: nextPeople.peopleSubText,
       applicantRoleLabel: nextPeople.applicantRoleLabel,
-      canWithdraw: matched.canWithdraw === true,
-      withdrawHint: cleanText(matched.withdrawHint) || null,
+      canWithdraw:
+        typeof row.workItem?.canWithdraw === "boolean"
+          ? row.workItem.canWithdraw
+          : typeof row.canWithdraw === "boolean"
+            ? row.canWithdraw
+            : matched.canWithdraw === true,
+      withdrawHint: row.withdrawHint ?? (cleanText(matched.withdrawHint) || null),
       progressItem: row.progressItem ?? matched
     };
+  });
+}
+
+/**
+ * 判断「我发起的」工作项中是否仍有需要从审批进度流回退补齐 canWithdraw / progressInstanceId 的记录。
+ * 当 GET /me/work-items 已直接返回布尔 canWithdraw 且可撤回项已有 progressInstanceId 时返回 false，避免多余翻页。
+ */
+export function hasUnresolvedStartedByMeWithdrawRows(
+  rows: readonly ApprovalCenterRow[],
+  progressItems: readonly ApprovalProgress[]
+): boolean {
+  if (!rows.length) return false;
+  const matchedInstanceIds = new Set<string>();
+  const matchedBusinessKeys = new Set<string>();
+  for (const item of progressItems) {
+    matchedInstanceIds.add(item.id);
+    if (item.businessType && item.businessId) {
+      matchedBusinessKeys.add(`${item.businessType}:${item.businessId}`);
+    }
+  }
+  return rows.some((row) => {
+    const hasAuthoritativeWithdraw = typeof row.workItem?.canWithdraw === "boolean";
+    const needsProgressInstanceId =
+      row.workItem?.canWithdraw === true && !row.progressInstanceId;
+    if (hasAuthoritativeWithdraw && !needsProgressInstanceId) {
+      return false;
+    }
+    const effectiveType = row.progressBusinessType || row.businessType;
+    const hasMatchKey = Boolean(
+      row.progressInstanceId ||
+      (effectiveType && row.businessId) ||
+      (row.businessType && row.businessId)
+    );
+    if (!hasMatchKey) return false;
+    if (row.progressInstanceId && matchedInstanceIds.has(row.progressInstanceId)) {
+      return false;
+    }
+    if (effectiveType && row.businessId && matchedBusinessKeys.has(`${effectiveType}:${row.businessId}`)) {
+      return false;
+    }
+    if (row.businessType && row.businessId && matchedBusinessKeys.has(`${row.businessType}:${row.businessId}`)) {
+      return false;
+    }
+    return true;
   });
 }
 

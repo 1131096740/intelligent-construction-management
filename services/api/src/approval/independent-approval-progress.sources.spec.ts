@@ -1003,4 +1003,109 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(bankFeeRes?.payerName).toBe("云南建工智管基本户");
     expect(bankFeeRes?.payeeName).toBe("开户银行");
   });
+
+  it("PR3 FSM fixes: registered_fund_transfer uses received, takeoverSide cancels abandoned/voided, retired sources skip listActiveIds, signed_contract_settlement requires active project", async () => {
+    // 1. registered_fund_transfer: confirmed state is "received" (never "confirmed")
+    const receivedTransfer = row({
+      status: "received",
+      createdByUserId: "creator",
+      sourceAccountId: "acc-src",
+      destinationAccountId: "acc-dst",
+      evidenceReference: "TR-RECV"
+    });
+    const transferData = {
+      registeredFundTransfer: [receivedTransfer],
+      registeredFundAccount: [
+        row({ id: "acc-src", kind: "company_bank" }),
+        row({ id: "acc-dst", kind: "public_cash" })
+      ]
+    };
+    const loadedReceived = await load("registered_fund_transfer", transferData);
+    expect(loadedReceived?.status).toBe("approved");
+    expect(loadedReceived?.nodes[0]?.status).toBe("已通过");
+
+    receivedTransfer.status = "confirmed";
+    expect(await load("registered_fund_transfer", transferData)).toBeNull();
+
+    // 2. takeoverSide: abandoned/voided takeovers are cancelled (not in_progress) and excluded from listActiveIds
+    const contractFacts = {
+      takeoverId: "item",
+      revision: 1,
+      financeBasisRevision: 1,
+      confirmedRevision: null,
+      updatedByUserId: "contract-author",
+      updatedAt: at
+    };
+    const financeFacts = {
+      takeoverId: "item",
+      revision: 1,
+      basedOnFinanceBasisRevision: 1,
+      confirmedRevision: null,
+      updatedByUserId: "finance-author",
+      updatedAt: at
+    };
+    for (const terminalStatus of ["abandoned", "voided"] as const) {
+      const takeoverData = {
+        contractTakeover: [row({ contractId: "contract", createdByUserId: "author", activatedAt: null, takeoverStatus: terminalStatus })],
+        contract: [row({ id: "contract" })],
+        contractTakeoverContractFacts: [contractFacts],
+        contractTakeoverFinanceFacts: [financeFacts]
+      };
+      for (const sideKind of ["takeover_contract_confirmation", "takeover_finance_confirmation"] as const) {
+        const projected = await load(sideKind, takeoverData);
+        expect(projected?.status).toBe("cancelled");
+        expect(projected?.nodes.map((node) => node.status)).toEqual(["未执行", "未执行"]);
+      }
+    }
+
+    const client = db({});
+    const delegates = client as unknown as Record<string, { findMany: jest.Mock }>;
+    await source("takeover_contract_confirmation").listActiveIds!(client);
+    expect(delegates.contractTakeover.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { activatedAt: null, takeoverStatus: { notIn: ["abandoned", "voided"] } }
+      })
+    );
+
+    // 3. 4 retired sources return [] from listActiveIds with 0 DB queries while layout_template remains active
+    for (const [retiredKind, modelName] of [
+      ["fund_movement", "fundMovement"],
+      ["contract_template", "contractBusinessTemplateVersion"],
+      ["standard_clause", "standardClauseVersion"],
+      ["settlement_template", "settlementTemplateVersion"]
+    ] as const) {
+      delegates[modelName].findMany.mockClear();
+      expect(await source(retiredKind).listActiveIds!(client)).toEqual([]);
+      expect(delegates[modelName].findMany).not.toHaveBeenCalled();
+    }
+    delegates.contractLayoutTemplateVersion.findMany.mockClear();
+    await source("layout_template").listActiveIds!(client);
+    expect(delegates.contractLayoutTemplateVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "submitted" } })
+    );
+
+    // 4. signed_contract_settlement sets requiresActiveProject = true so inactive projects never emit overdue candidates
+    const signedRow = row({ state: "pending_review", ownerUserId: "staff", number: "JS-INACTIVE" });
+    const signedSubject = await load("signed_contract_settlement", { signedContractSettlement: [signedRow] });
+    expect(signedSubject?.requiresActiveProject).toBe(true);
+
+    const inactiveProjectDb = db({
+      signedContractSettlement: [signedRow],
+      project: [row({ id: "project", isActive: false })],
+      user: [row({ id: "dir-1", name: "合同主管", isActive: true })],
+      position: [row({ id: "pos-cd", key: "contract_director" })],
+      userPosition: [row({ userId: "dir-1", positionId: "pos-cd", projectId: "project" })],
+      projectMember: []
+    });
+    const service = new IndependentApprovalProgressService(
+      inactiveProjectDb as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+    const overdue = await service.listActiveOverdueCandidates(
+      inactiveProjectDb,
+      24 * 3_600_000,
+      new Date("2026-12-10T02:00:00.000Z")
+    );
+    expect(overdue.filter((c) => c.dutyKey.includes("signed_contract_settlement"))).toEqual([]);
+  });
 });

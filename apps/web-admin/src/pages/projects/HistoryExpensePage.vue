@@ -1117,11 +1117,16 @@ function closeHistoryActionDialog() {
   historyActionMode.value = null;
 }
 
+const currentBatchBusinessType = computed(() =>
+  scopeKind.value === "company" ? "company_history_expense_batch" : "operating_takeover_batch"
+);
+
 async function submitConfirm(values: { reason: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.confirm;
   if (!operationAllowed || !detail.value) return;
   const batchId = detail.value.id;
+  const batchBusinessType = currentBatchBusinessType.value;
   actionLoading.value = true;
   historyActionError.value = "";
   try {
@@ -1137,7 +1142,7 @@ async function submitConfirm(values: { reason: string }) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
-          businessType: "company_history_expense_batch",
+          businessType: batchBusinessType,
           businessId: batchId,
           routeFullPath: route.fullPath ?? ""
         },
@@ -1148,7 +1153,7 @@ async function submitConfirm(values: { reason: string }) {
     if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: "confirm",
-        businessType: "company_history_expense_batch",
+        businessType: batchBusinessType,
         businessId: batchId,
         routeFullPath: route.fullPath ?? ""
       });
@@ -1171,6 +1176,7 @@ async function submitActivate(values: { password: string }) {
   const operationAllowed = currentCapability?.actions.activate;
   if (!operationAllowed || !detail.value) return;
   const batchId = detail.value.id;
+  const batchBusinessType = currentBatchBusinessType.value;
   actionLoading.value = true;
   historyActionError.value = "";
   try {
@@ -1190,7 +1196,7 @@ async function submitActivate(values: { password: string }) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "activate",
-          businessType: "company_history_expense_batch",
+          businessType: batchBusinessType,
           businessId: batchId,
           routeFullPath: route.fullPath ?? ""
         },
@@ -1201,7 +1207,7 @@ async function submitActivate(values: { password: string }) {
     if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: "activate",
-        businessType: "company_history_expense_batch",
+        businessType: batchBusinessType,
         businessId: batchId,
         routeFullPath: route.fullPath ?? ""
       });

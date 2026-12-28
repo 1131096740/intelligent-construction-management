@@ -533,7 +533,8 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ApprovalProgressPanel.vue",
-        "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue"
+        "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue",
+        "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -566,7 +567,8 @@
         "apps/web-admin/src/components/ApprovalProgressPanel.vue",
         "apps/web-admin/src/components/ApprovalRejectionBanner.vue",
         "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue",
-        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
+        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
+        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
       ],
       "unreachableConsumers": []
     },

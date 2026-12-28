@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { chinaDateOnly, requiredPastChinaDate, resolveEffectiveRoleKeys } from "@jiangkong/shared-domain";
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction, withSerializableRetry } from "../database/serializable-transaction";
+import { FundReceiptReviewNotificationService } from "../fund-account/fund-receipt-review-notification.service";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import type {
   AbandonPaymentCorrectionDto,
@@ -163,7 +164,8 @@ export class PaymentCorrectionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly auth: AuthService
+    private readonly auth: AuthService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
     this.visibility = new ProjectVisibilityService(prisma);
@@ -293,7 +295,9 @@ export class PaymentCorrectionService {
     const idempotencyKey = input.idempotencyKey?.trim();
     if (!idempotencyKey) throw new BadRequestException("请提供更正申请幂等键");
 
-    return withSerializableRetry(this.prisma, async tx => {
+    let noticeQueued = false;
+    const result = await withSerializableRetry(this.prisma, async tx => {
+      noticeQueued = false;
       const actorRoles = await this.requireRequestActor(tx, actorUserId);
       const payment = await tx.paymentRequest.findFirst({ where: { OR: [{ id: paymentId }, { code: paymentId }] } });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
@@ -501,8 +505,18 @@ export class PaymentCorrectionService {
           originalPaidAt, correctedPaidAt: chinaDateOnly(correctedPaidAt), correctionReason, idempotencyKey
         }
       });
+      if (this.reviewNotifications) {
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "payment_execution_correction",
+          businessId: correction.id,
+          revision: 1,
+          actorUserId
+        });
+      }
       return this.view(tx, correction, false, actorUserId, actorRoles);
     }, { timeout: 15_000 });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async confirm(correctionId: string, actorUserId: string, input: ConfirmPaymentCorrectionDto) {
@@ -861,7 +875,9 @@ export class PaymentCorrectionService {
     const rejectionKey = input.idempotencyKey?.trim();
     if (!rejectionKey) throw new BadRequestException("请提供更正驳回幂等键");
 
-    return withSerializableRetry(this.prisma, async tx => {
+    let noticeQueued = false;
+    const result = await withSerializableRetry(this.prisma, async tx => {
+      noticeQueued = false;
       const actorRoles = await this.requireDirector(tx, actorUserId);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
@@ -922,8 +938,25 @@ export class PaymentCorrectionService {
         }
       });
 
+      if (this.reviewNotifications) {
+        const currentRevision = await this.reviewNotifications.currentPendingReviewRevision(
+          tx,
+          "payment_execution_correction",
+          correction.id
+        );
+        noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+          reviewKind: "payment_execution_correction",
+          businessId: correction.id,
+          revision: currentRevision,
+          recipientUserId: correction.requestedByUserId,
+          actorUserId
+        });
+      }
+
       return this.view(tx, updated, false, actorUserId, actorRoles);
     }, { timeout: 15_000 });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async withdraw(correctionId: string, actorUserId: string, input: WithdrawPaymentCorrectionDto = {}) {
@@ -1211,7 +1244,9 @@ export class PaymentCorrectionService {
   }
 
   async resubmit(correctionId: string, actorUserId: string, input: ResubmitPaymentCorrectionDto = {}) {
-    return withSerializableRetry(this.prisma, async tx => {
+    let noticeQueued = false;
+    const result = await withSerializableRetry(this.prisma, async tx => {
+      noticeQueued = false;
       const actorRoles = await this.requireRequestActor(tx, actorUserId);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
@@ -1270,8 +1305,23 @@ export class PaymentCorrectionService {
           correctionReason: prepared.correctionReason
         }
       });
+      if (this.reviewNotifications) {
+        const nextRevision = await this.reviewNotifications.nextPendingReviewRevision(
+          tx,
+          "payment_execution_correction",
+          correction.id
+        );
+        noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+          reviewKind: "payment_execution_correction",
+          businessId: correction.id,
+          revision: nextRevision,
+          actorUserId
+        });
+      }
       return this.view(tx, updated, false, actorUserId, actorRoles);
     }, { timeout: 15_000 });
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async abandon(correctionId: string, actorUserId: string, input: AbandonPaymentCorrectionDto = {}) {

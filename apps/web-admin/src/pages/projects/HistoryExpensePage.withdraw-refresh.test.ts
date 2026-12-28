@@ -10,15 +10,23 @@ const mocks = vi.hoisted(() => ({
   fetchHistoryExpenseBatches: vi.fn(),
   fetchCompanyHistoryExpenseLedger: vi.fn(),
   fetchHistoryExpenseBatch: vi.fn(),
+  confirmHistoryExpenseBatch: vi.fn(),
+  activateHistoryExpenseBatch: vi.fn(),
   withdrawHistoryExpenseBatch: vi.fn(),
   updateHistoryExpenseDraftRow: vi.fn(),
   resubmitHistoryExpenseBatch: vi.fn(),
   abandonHistoryExpenseBatch: vi.fn(),
-  routerReplace: vi.fn()
+  routerReplace: vi.fn(),
+  notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+  handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
+    handledAsStolen: false,
+    errorMessage: "操作失败"
+  })
 }));
 
-const route = reactive<{ path: string; query: Record<string, string>; hash: string }>({
+const route = reactive<{ path: string; fullPath: string; query: Record<string, string>; hash: string }>({
   path: "/公司历史费用",
+  fullPath: "/公司历史费用",
   query: {},
   hash: ""
 });
@@ -56,8 +64,10 @@ vi.mock("../../api/company-entity.api", () => ({
 vi.mock("../../api/history-expense.api", () => ({
   abandonHistoryExpenseBatch: (...args: unknown[]) =>
     mocks.abandonHistoryExpenseBatch(...args),
-  activateHistoryExpenseBatch: vi.fn(),
-  confirmHistoryExpenseBatch: vi.fn(),
+  activateHistoryExpenseBatch: (...args: unknown[]) =>
+    mocks.activateHistoryExpenseBatch(...args),
+  confirmHistoryExpenseBatch: (...args: unknown[]) =>
+    mocks.confirmHistoryExpenseBatch(...args),
   correctHistoryExpenseRow: vi.fn(),
   createHistoryExpenseBatch: vi.fn(),
   downloadHistoryExpenseTemplate: vi.fn(),
@@ -78,6 +88,13 @@ vi.mock("../../api/history-expense.api", () => ({
   verifyHistoryExpenseBatch: vi.fn(),
   withdrawHistoryExpenseBatch: (...args: unknown[]) =>
     mocks.withdrawHistoryExpenseBatch(...args)
+}));
+
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => ({
+    notifyActionCompleted: mocks.notifyActionCompleted,
+    handleActionErrorAndCheckStolen: mocks.handleActionErrorAndCheckStolen
+  })
 }));
 
 import HistoryExpensePage from "./HistoryExpensePage.vue";
@@ -205,6 +222,103 @@ describe("HistoryExpensePage safe refresh after withdraw/resubmit/abandon (Wave 
     await flush();
     expect(vm.historyTab.value).toBe("batches");
     expect(vm.detail.value).toBeNull();
+    scope.stop();
+  });
+
+  it("reports scope-matched businessType (operating_takeover_batch for project vs company_history_expense_batch for company) on confirm/activate completion and stolen checks", async () => {
+    const auth = useAuthStore();
+    auth.verifyUnlockPassword = vi.fn().mockResolvedValue(undefined) as never;
+
+    const scope = effectScope();
+    const vm = scope.run(() =>
+      (HistoryExpensePage as unknown as {
+        setup: (p: Record<string, unknown>, ctx: Record<string, unknown>) => Record<string, unknown>;
+      }).setup({}, { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined })
+    ) as unknown as {
+      scopeKind: Ref<"project" | "company">;
+      selectedProjectId: Ref<string>;
+      selectedCompanyId: Ref<string>;
+      capability: Ref<{ actions: { confirm?: boolean; activate?: boolean } } | null>;
+      detail: Ref<Record<string, unknown> | null>;
+      submitConfirm: (values: { reason: string }) => Promise<void>;
+      submitActivate: (values: { password: string }) => Promise<void>;
+    };
+
+    const batch = {
+      id: "batch-proj-1",
+      batchNo: "XMFY-2026-001",
+      status: "pending_confirm",
+      revision: 1,
+      rows: []
+    };
+    vm.capability.value = { actions: { confirm: true, activate: true } };
+    vm.detail.value = batch;
+
+    // 1) Project scope -> operating_takeover_batch (confirm + activate success)
+    vm.scopeKind.value = "project";
+    vm.selectedProjectId.value = "proj-1";
+    mocks.confirmHistoryExpenseBatch.mockResolvedValueOnce(batch);
+    mocks.fetchHistoryExpenseBatch.mockResolvedValueOnce(batch);
+    await vm.submitConfirm({ reason: "核对无误" });
+    expect(mocks.notifyActionCompleted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "confirm",
+        businessType: "operating_takeover_batch",
+        businessId: "batch-proj-1"
+      }),
+      expect.any(Object)
+    );
+
+    mocks.activateHistoryExpenseBatch.mockResolvedValueOnce({ ...batch, status: "activated" });
+    await vm.submitActivate({ password: "secret" });
+    expect(mocks.notifyActionCompleted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "activate",
+        businessType: "operating_takeover_batch",
+        businessId: "batch-proj-1"
+      }),
+      expect.any(Object)
+    );
+
+    // 2) Project scope error -> handleActionErrorAndCheckStolen also uses operating_takeover_batch
+    mocks.confirmHistoryExpenseBatch.mockRejectedValueOnce(new Error("409 conflict"));
+    await vm.submitConfirm({ reason: "核对无误" });
+    expect(mocks.handleActionErrorAndCheckStolen).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        action: "confirm",
+        businessType: "operating_takeover_batch",
+        businessId: "batch-proj-1"
+      })
+    );
+
+    mocks.activateHistoryExpenseBatch.mockRejectedValueOnce(new Error("409 conflict"));
+    await vm.submitActivate({ password: "secret" });
+    expect(mocks.handleActionErrorAndCheckStolen).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        action: "activate",
+        businessType: "operating_takeover_batch",
+        businessId: "batch-proj-1"
+      })
+    );
+
+    // 3) Company scope -> company_history_expense_batch
+    vm.scopeKind.value = "company";
+    vm.selectedCompanyId.value = "co-1";
+    vm.detail.value = { ...batch, id: "batch-co-1" };
+    mocks.confirmHistoryExpenseBatch.mockResolvedValueOnce({ ...batch, id: "batch-co-1" });
+    mocks.fetchHistoryExpenseBatch.mockResolvedValueOnce({ ...batch, id: "batch-co-1" });
+    await vm.submitConfirm({ reason: "公司费用复核" });
+    expect(mocks.notifyActionCompleted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "confirm",
+        businessType: "company_history_expense_batch",
+        businessId: "batch-co-1"
+      }),
+      expect.any(Object)
+    );
+
     scope.stop();
   });
 });

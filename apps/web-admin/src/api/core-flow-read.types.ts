@@ -2431,6 +2431,8 @@ export interface WorkItemReadModel {
   businessStatus?: string;
   overdue?: boolean;
   canHandle?: boolean;
+  canWithdraw?: boolean;
+  withdrawHint?: string | null;
   parallelCompletion?: { completed: number; total: number };
   actionGroup?: WorkItemActionGroupKey;
 }

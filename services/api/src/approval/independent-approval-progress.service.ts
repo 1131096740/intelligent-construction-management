@@ -2,8 +2,15 @@ import { contractReminderIntent, independentFinancialReminderIntent } from "./ap
 import { settlementArchiveDutySmsIntent } from "../settlement/settlement-archive-notification.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from '@jiangkong/shared-domain';
+import {
+  FUND_ACCOUNT_READ_ROLE_KEYS,
+  GLOBAL_BUSINESS_ROLE_KEYS,
+  LOAN_LEDGER_READ_ROLE_KEYS,
+  resolveEffectiveRoleKeys,
+  type RoleKey
+} from '@jiangkong/shared-domain';
 import { createHash } from 'node:crypto';
+import { SENSITIVE_LEDGER_READ_ROLE_KEYS } from '../auth/sensitive-business-read';
 import { PrismaService } from '../database/prisma.service';
 import { SpotProcurementPilotService } from '../spot-procurement/spot-procurement-pilot.service';
 import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from './approval-sms.service';
@@ -40,6 +47,56 @@ const EMPLOYEE_REGISTRATION_VIEW_ROLES = new Set<RoleKey>([
   'general_manager',
   'deputy_general_manager',
   'comprehensive_director'
+]);
+const OUTBOUND_LOAN_VIEW_ROLES = new Set<RoleKey>(LOAN_LEDGER_READ_ROLE_KEYS);
+const FUND_ACCOUNT_VIEW_ROLES = new Set<RoleKey>(FUND_ACCOUNT_READ_ROLE_KEYS);
+const PROJECT_FINANCE_VIEW_ROLES = new Set<RoleKey>([
+  'finance_staff',
+  'finance_accountant',
+  'finance_director'
+]);
+const SENSITIVE_FINANCIAL_VIEW_ROLES = new Set<RoleKey>(SENSITIVE_LEDGER_READ_ROLE_KEYS);
+const OUTBOUND_LOAN_INDEPENDENT_KINDS = new Set<string>([
+  'outbound_loan_backfill',
+  'outbound_loan_repayment',
+  'loan_bilateral_offset'
+]);
+const FUND_ACCOUNT_CONFIDENTIAL_INDEPENDENT_KINDS = new Set<string>([
+  'project_cash_return',
+  'fund_advance_receipt',
+  'non_operating_income',
+  'offline_paid_backfill',
+  'principal_repayment_backfill',
+  'bank_fee_registration',
+  'company_pool_receipt',
+  'registered_fund_transfer',
+  'public_cash_handover',
+  'company_history_expense_batch'
+]);
+const SENSITIVE_FINANCIAL_INDEPENDENT_KINDS = new Set<string>([
+  'settlement_archive',
+  'signed_contract_settlement',
+  'payment_execution_correction',
+  'contract_bank_verification',
+  'contract_proxy_execution',
+  'upward_receipt_match',
+  'contract_legacy_debt_offset',
+  'operating_cost_attribution',
+  'clearing_event',
+  'affiliate_clearing_authority',
+  'fund_movement',
+  'necessary_expense_reserve',
+  'project_fund_dispute',
+  'project_close_profit',
+  'loan_repayment',
+  'upstream_fund',
+  'affiliate_settlement',
+  'affiliate_payment',
+  'upstream_settlement',
+  'no_invoice',
+  'invoice_exception',
+  'tax_fact_review',
+  'takeover_finance_confirmation'
 ]);
 const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
 const compareIdsDesc = (a: string, b: string) => (a === b ? 0 : b > a ? 1 : -1);
@@ -572,8 +629,30 @@ export class IndependentApprovalProgressService {
     const actorRoles = directory.rolesByUser.get(actorId);
     if (!actorRoles) return false;
     const globalRoles = [...actorRoles.global] as RoleKey[];
+    if (globalRoles.includes('super_admin')) return false;
     if (subject.kind === 'employee_registration') {
       return globalRoles.some(role => EMPLOYEE_REGISTRATION_VIEW_ROLES.has(role));
+    }
+    if (OUTBOUND_LOAN_INDEPENDENT_KINDS.has(subject.kind)) {
+      return globalRoles.some(role => OUTBOUND_LOAN_VIEW_ROLES.has(role));
+    }
+    if (FUND_ACCOUNT_CONFIDENTIAL_INDEPENDENT_KINDS.has(subject.kind)) {
+      return globalRoles.some(role => FUND_ACCOUNT_VIEW_ROLES.has(role));
+    }
+    if (subject.kind === 'company_transfer_original_debt_correction') {
+      if (globalRoles.some(role => FUND_ACCOUNT_VIEW_ROLES.has(role))) return true;
+      if (subject.projectId) {
+        const projectRoles = actorRoles.projects.get(subject.projectId);
+        return Boolean(projectRoles && [...projectRoles].some(role => PROJECT_FINANCE_VIEW_ROLES.has(role as RoleKey)));
+      }
+      return false;
+    }
+    if (SENSITIVE_FINANCIAL_INDEPENDENT_KINDS.has(subject.kind)) {
+      const projectRoles = subject.projectId
+        ? ([...(actorRoles.projects.get(subject.projectId) ?? [])] as RoleKey[])
+        : [];
+      const effectiveRoles = resolveEffectiveRoleKeys(globalRoles, projectRoles);
+      return effectiveRoles.some(role => SENSITIVE_FINANCIAL_VIEW_ROLES.has(role));
     }
     const hasGlobalViewRole = globalRoles.some(role => GLOBAL_VIEW_ROLES.has(role));
     if (hasGlobalViewRole) return true;

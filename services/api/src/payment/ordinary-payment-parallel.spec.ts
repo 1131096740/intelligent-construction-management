@@ -31,3 +31,27 @@ it("renders only the effective original signature and the new duty-bound signatu
     id: "foreign", action: "system_notification", metadata: { kind: "other_notice" }
   }])).toThrow("通知");
 });
+
+it("accepts return_to_previous alongside reject_previous in legacy cutover rounds and rejects it in non-legacy parallel rounds", () => {
+  const legacy = approve("effective", "comprehensive_director");
+  const later = approve("later", "finance_director", 1);
+  const legacyLogs = [
+    approve("superseded", "comprehensive_director"),
+    { id: "rewind-modern", action: "return_to_previous" },
+    legacy,
+    later
+  ];
+  expect(paymentParallelRoundEvidence("approved", nodes, legacyLogs)).toEqual([legacy, later]);
+
+  const pureParallelNodes = ordinaryPaymentParallelNodes([
+    { name: "原综合岗", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: ["comprehensive_director"] },
+    { name: "原财务岗", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"] }
+  ]);
+  expect(() =>
+    paymentParallelRoundEvidence("approved", pureParallelNodes, [
+      approve("a1", "comprehensive_director", 0),
+      { id: "rewind-illegal", action: "return_to_previous" },
+      approve("a2", "finance_director", 1)
+    ])
+  ).toThrow("签批");
+});

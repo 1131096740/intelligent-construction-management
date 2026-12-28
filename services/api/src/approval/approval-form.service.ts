@@ -204,34 +204,134 @@ function normalizeApprovalFrozenNodes(businessType: string, frozenNodes: unknown
   return frozenNodes;
 }
 
-function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
+export function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
   frozenNodes: unknown,
   logs: readonly T[]
 ): T[] {
   if (!Array.isArray(frozenNodes) || !frozenNodes.length) return [];
-  const approvals: T[] = [];
+  const nodes = frozenNodes.map((raw) => {
+    const node = approvalEvidenceMetadata(raw);
+    const mode = node.mode === "all" ? "all" : "any";
+    const roleKeys = Array.isArray(node.roleKeys)
+      ? node.roleKeys.filter((role): role is string => typeof role === "string" && role.trim().length > 0)
+      : [];
+    return { mode, roleKeys };
+  });
+  const buckets: T[][] = nodes.map(() => []);
+  const completedRoles: Set<string>[] = nodes.map(() => new Set<string>());
+  let cursor = 0;
+
+  const clearFrom = (startIndex: number) => {
+    const from = Math.max(0, Math.min(startIndex, nodes.length));
+    for (let i = from; i < nodes.length; i += 1) {
+      buckets[i].length = 0;
+      completedRoles[i].clear();
+    }
+  };
+
+  const hasRenderableSignature = (log: T): boolean => {
+    const meta = approvalEvidenceMetadata(log.metadata);
+    return Boolean(
+      log.actorUserId &&
+      log.signatureFileIdSnapshot &&
+      log.signatureVersionIdSnapshot &&
+      /^[a-f0-9]{64}$/iu.test(log.signatureSha256Snapshot ?? "") &&
+      typeof meta.approverName === "string" &&
+      meta.approverName.trim()
+    );
+  };
+
   for (const log of logs) {
     if (["submit", "resubmit", "payer_changed_reapproval"].includes(log.action)) {
-      approvals.length = 0;
+      clearFrom(0);
+      cursor = 0;
     } else if (isReturnToPreviousAction(log.action)) {
-      if (approvals.length > 0) approvals.pop();
+      const meta = approvalEvidenceMetadata(log.metadata);
+      const explicitTarget =
+        typeof meta.returnToNodeIndex === "number" && Number.isInteger(meta.returnToNodeIndex)
+          ? meta.returnToNodeIndex
+          : typeof meta.toNodeIndex === "number" && Number.isInteger(meta.toNodeIndex)
+            ? meta.toNodeIndex
+            : typeof meta.targetNodeIndex === "number" && Number.isInteger(meta.targetNodeIndex)
+              ? meta.targetNodeIndex
+              : null;
+      const targetIndex =
+        explicitTarget !== null && explicitTarget >= 0 && explicitTarget < nodes.length
+          ? Math.min(explicitTarget, Math.max(0, cursor - 1))
+          : Math.max(0, cursor - 1);
+      cursor = targetIndex;
+      clearFrom(cursor);
     } else if (["reject", "return_to_applicant", "withdraw", "terminate", "void", "abandon"].includes(log.action)) {
-      approvals.length = 0;
+      clearFrom(0);
+      cursor = 0;
+    } else if (log.action === "node_skipped") {
+      if (cursor < nodes.length) {
+        cursor += 1;
+      }
     } else if (log.action === "approve") {
       const meta = approvalEvidenceMetadata(log.metadata);
+      const rawMetaIdx =
+        typeof meta.nodeIndex === "number" && Number.isInteger(meta.nodeIndex)
+          ? meta.nodeIndex
+          : typeof meta.paymentPlanNodeIndex === "number" && Number.isInteger(meta.paymentPlanNodeIndex)
+            ? meta.paymentPlanNodeIndex
+            : null;
+      const roleKey =
+        typeof log.approvedRoleKey === "string" && log.approvedRoleKey.trim()
+          ? log.approvedRoleKey.trim()
+          : null;
+      let targetIdx = cursor;
       if (
-        log.actorUserId &&
-        log.signatureFileIdSnapshot &&
-        log.signatureVersionIdSnapshot &&
-        /^[a-f0-9]{64}$/iu.test(log.signatureSha256Snapshot ?? "") &&
-        typeof meta.approverName === "string" &&
-        meta.approverName.trim()
+        rawMetaIdx !== null &&
+        rawMetaIdx >= 0 &&
+        rawMetaIdx < nodes.length &&
+        (!roleKey || nodes[rawMetaIdx].roleKeys.length === 0 || nodes[rawMetaIdx].roleKeys.includes(roleKey))
       ) {
-        approvals.push(log);
+        targetIdx = rawMetaIdx;
+      } else if (targetIdx >= nodes.length) {
+        continue;
+      } else if (
+        roleKey &&
+        nodes[targetIdx].roleKeys.length > 0 &&
+        !nodes[targetIdx].roleKeys.includes(roleKey)
+      ) {
+        const matchedIdx = nodes.findIndex(
+          (node, idx) => idx >= cursor && node.roleKeys.includes(roleKey)
+        );
+        if (matchedIdx >= 0) {
+          targetIdx = matchedIdx;
+        }
+      }
+      if (targetIdx < 0 || targetIdx >= nodes.length) continue;
+
+      const node = nodes[targetIdx];
+      if (roleKey) {
+        if (node.mode === "all" && completedRoles[targetIdx].has(roleKey)) {
+          continue;
+        }
+        completedRoles[targetIdx].add(roleKey);
+      }
+
+      if (hasRenderableSignature(log)) {
+        if (node.mode === "any") {
+          buckets[targetIdx] = [log];
+        } else if (!roleKey || !buckets[targetIdx].some((entry) => entry.approvedRoleKey === roleKey)) {
+          buckets[targetIdx].push(log);
+        }
+      }
+
+      const nodeComplete =
+        node.mode === "any" ||
+        node.roleKeys.length === 0 ||
+        node.roleKeys.every((role) => completedRoles[targetIdx].has(role));
+      if (nodeComplete) {
+        cursor = Math.max(cursor, targetIdx + 1);
+      } else {
+        cursor = Math.max(cursor, targetIdx);
       }
     }
   }
-  return approvals;
+  return buckets.flat();
 }
 
 function approvalFormEvidence<T extends ApprovalEvidenceAction>(

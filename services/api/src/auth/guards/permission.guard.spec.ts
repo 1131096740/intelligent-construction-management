@@ -3499,5 +3499,113 @@ describe("PermissionGuard", () => {
         "当前账号缺少执行该项目操作所需的岗位权限"
       );
     });
+
+    it("allows newly appointed dynamic-scope (EXPENSE_CURRENT_ROLE_SCOPE) serial v1 expense_claim approver while blocking downstream and super_admin", async () => {
+      const serialNodes = [
+        {
+          name: "项目经理审批",
+          protocolVersion: 1,
+          executionMode: "serial",
+          mode: "any",
+          candidatePolicy: "current_role_scope",
+          roleKeys: ["project_manager"],
+          roleScopesByRole: { project_manager: "project" },
+          candidateUserIds: ["old-pm-user"],
+          approvedRoleKeys: []
+        },
+        {
+          name: "财务主管审批",
+          protocolVersion: 1,
+          executionMode: "serial",
+          mode: "any",
+          candidatePolicy: "current_role_scope",
+          roleKeys: ["finance_director"],
+          roleScopesByRole: { finance_director: "global" },
+          candidateUserIds: ["old-fd-user"],
+          approvedRoleKeys: []
+        }
+      ];
+
+      const makeGuard = (roleConfig: { globalRoles?: string[]; projectRoles?: string[] }) => {
+        const globalRoles = roleConfig.globalRoles ?? [];
+        const projectRoles = roleConfig.projectRoles ?? [];
+        const prisma = {
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue(
+              globalRoles.map((_role, idx) => ({ positionId: `gp-${idx}`, projectId: null }))
+            )
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue(
+              globalRoles.map((role, idx) => ({ id: `gp-${idx}`, key: role }))
+            )
+          },
+          projectMember: {
+            findMany: jest.fn().mockResolvedValue(
+              projectRoles.map((role) => ({ positionKey: role, projectId: "proj-1" }))
+            )
+          },
+          user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+          expenseClaim: {
+            findUnique: jest.fn().mockResolvedValue({
+              projectId: "proj-1",
+              claimType: "reimbursement",
+              status: "approval_pending",
+              approvalInstanceId: "round-serial-v1"
+            })
+          },
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "round-serial-v1",
+              flowType: "expense_claim.approve",
+              currentNodeIndex: 0,
+              frozenNodes: serialNodes
+            })
+          }
+        };
+        return new PermissionGuard(
+          {
+            getAllAndOverride: jest
+              .fn()
+              .mockReturnValueOnce(undefined)
+              .mockReturnValueOnce("expense_claim.approve")
+          } as never,
+          prisma as never
+        );
+      };
+
+      // Newly appointed project_manager (NOT in submission-time candidateUserIds) MUST be allowed
+      await expect(
+        makeGuard({ projectRoles: ["project_manager"] }).canActivate(
+          contextWithRequest({
+            user: { id: "new-pm-user" },
+            params: { claimId: "claim-serial-1" },
+            body: { decision: "approve" }
+          })
+        )
+      ).resolves.toBe(true);
+
+      // Downstream finance_director at node 1 MUST be blocked while currentNodeIndex === 0
+      await expect(
+        makeGuard({ globalRoles: ["finance_director"] }).canActivate(
+          contextWithRequest({
+            user: { id: "new-fd-user" },
+            params: { claimId: "claim-serial-1" },
+            body: { decision: "approve" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+
+      // Global super_admin even with project_manager MUST be blocked
+      await expect(
+        makeGuard({ globalRoles: ["super_admin"], projectRoles: ["project_manager"] }).canActivate(
+          contextWithRequest({
+            user: { id: "dual-sa-pm" },
+            params: { claimId: "claim-serial-1" },
+            body: { decision: "approve" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+    });
   });
 });

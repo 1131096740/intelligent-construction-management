@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
-import type { ApprovalProgress } from "../../api/approval-progress.api";
+import { fetchRelatedApprovals, type ApprovalProgress } from "../../api/approval-progress.api";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
@@ -702,11 +702,138 @@ const hasTransferLink = computed(() => isTransferDetail.value);
 const hasOriginalLink = computed(() => !hasTransferLink.value && linkedSources.value.length > 0);
 const approvalDuty = ref<TransferApprovalDuty | null>(null);
 const canReturnToPreviousById = ref<Record<string, boolean>>({});
+let lastProgressRefreshKeyById: Record<string, string> = {};
+const RETURN_TO_PREVIOUS_LOOKUP_CONCURRENCY = 4;
+let returnToPreviousGeneration = 0;
+let returnToPreviousController: AbortController | null = null;
+
+function transferProgressRefreshKey(row: TransferRow): string {
+  return `${auth.user?.id ?? ""}:${row.id}:${row.status}:${row.approvalActions?.length ?? 0}`;
+}
+
+function resolveProgressCanReturnToPrevious(
+  progress: ApprovalProgress | null | undefined
+): boolean {
+  if (!progress || progress.canReturnToPrevious !== true) return false;
+  if (progress.executionMode === "parallel") return false;
+  if (typeof progress.currentNodeIndex === "number" && progress.currentNodeIndex < 1) {
+    return false;
+  }
+  return true;
+}
+
+function canReturnToPreviousForDuty(row: TransferRow, duty: TransferApprovalDuty): boolean {
+  if (duty.nodeIndex < 1) return false;
+  return Boolean(canReturnToPreviousById.value[row.id]);
+}
+
+function isTransferRowPendingReturnToPreviousLookup(row: TransferRow): boolean {
+  if (row.status !== "submitted") return false;
+  if (isParallelApprovalRow(row) && (row.approvalDuties?.length ?? 0) > 0) {
+    return row.approvalDuties!.some((duty) => duty.nodeIndex >= 1);
+  }
+  return Boolean(row.canApprove);
+}
+
+function isRowProgressPanelMounted(rowId: string): boolean {
+  if (isTransferDetail.value) return true;
+  return isMobile.value
+    ? isMobileApprovalProgressVisible(rowId)
+    : isApprovalProgressVisible(rowId);
+}
+
+function abortReturnToPreviousLookups() {
+  returnToPreviousGeneration += 1;
+  returnToPreviousController?.abort();
+  returnToPreviousController = null;
+}
+
+async function refreshCollapsedReturnToPrevious(
+  rows: readonly TransferRow[],
+  options: { reset: boolean }
+) {
+  const own = ++returnToPreviousGeneration;
+  returnToPreviousController?.abort();
+  const controller = new AbortController();
+  returnToPreviousController = controller;
+
+  if (options.reset) {
+    const nextMap: Record<string, boolean> = {};
+    const nextRefreshKeys: Record<string, string> = {};
+    for (const row of rows) {
+      const currentKey = transferProgressRefreshKey(row);
+      if (
+        isRowProgressPanelMounted(row.id) &&
+        Object.prototype.hasOwnProperty.call(canReturnToPreviousById.value, row.id) &&
+        lastProgressRefreshKeyById[row.id] === currentKey
+      ) {
+        nextMap[row.id] = canReturnToPreviousById.value[row.id];
+        nextRefreshKeys[row.id] = currentKey;
+      }
+    }
+    canReturnToPreviousById.value = nextMap;
+    lastProgressRefreshKeyById = nextRefreshKeys;
+  }
+
+  const candidates = rows.filter((row) => {
+    if (!isTransferRowPendingReturnToPreviousLookup(row)) return false;
+    if (isRowProgressPanelMounted(row.id)) return false;
+    if (!options.reset && Object.prototype.hasOwnProperty.call(canReturnToPreviousById.value, row.id)) {
+      return false;
+    }
+    return true;
+  });
+
+  if (!candidates.length) return;
+
+  const isCurrent = () =>
+    own === returnToPreviousGeneration && !controller.signal.aborted;
+  let cursor = 0;
+  const workerCount = Math.min(RETURN_TO_PREVIOUS_LOOKUP_CONCURRENCY, candidates.length);
+
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (isCurrent()) {
+      const index = cursor++;
+      if (index >= candidates.length) break;
+      const row = candidates[index];
+      try {
+        const result = await fetchRelatedApprovals(
+          { businessType: "company_transfer", businessId: row.id },
+          controller.signal
+        );
+        if (!isCurrent()) return;
+        const activeFlow =
+          result.items.find(
+            (item) => item.status === "in_progress" || item.status === "approval_pending"
+          ) ?? result.items[0] ?? null;
+        canReturnToPreviousById.value = {
+          ...canReturnToPreviousById.value,
+          [row.id]: resolveProgressCanReturnToPrevious(activeFlow)
+        };
+        lastProgressRefreshKeyById[row.id] = transferProgressRefreshKey(row);
+      } catch {
+        if (!isCurrent()) return;
+        canReturnToPreviousById.value = {
+          ...canReturnToPreviousById.value,
+          [row.id]: false
+        };
+        lastProgressRefreshKeyById[row.id] = transferProgressRefreshKey(row);
+      }
+    }
+  });
+
+  await Promise.all(workers);
+}
+
 function onApprovalProgressLoaded(transferId: string, progress: ApprovalProgress | null) {
   canReturnToPreviousById.value = {
     ...canReturnToPreviousById.value,
-    [transferId]: Boolean(progress?.canReturnToPrevious)
+    [transferId]: resolveProgressCanReturnToPrevious(progress)
   };
+  const matchedRow = visibleRows.value.find((row) => row.id === transferId);
+  if (matchedRow) {
+    lastProgressRefreshKeyById[transferId] = transferProgressRefreshKey(matchedRow);
+  }
 }
 function dutyName(duty: TransferApprovalDuty) {
   return duty.roleKeys.flatMap(k => k in roleLabels ? [roleLabels[k as keyof typeof roleLabels]] : []).join("、") || "本次审批职责";
@@ -1377,10 +1504,23 @@ watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], 
   detail.value = null;
   expandedApprovalIds.value = {};
   expandedFilePreviews.value = {};
+  abortReturnToPreviousLookups();
+  canReturnToPreviousById.value = {};
+  lastProgressRefreshKeyById = {};
   abortAllFilePreviews();
   page.value = 1;
   void load();
 }, { flush: "sync" });
+watch(
+  visibleRows,
+  (rows) => {
+    void refreshCollapsedReturnToPrevious(rows, { reset: true });
+  },
+  { immediate: true }
+);
+watch(isMobile, () => {
+  void refreshCollapsedReturnToPrevious(visibleRows.value, { reset: false });
+});
 watch(
   [isTransferDetail, detail],
   ([isDetail, row]) => {
@@ -1406,6 +1546,7 @@ watch(
 );
 onBeforeUnmount(() => {
   generation++;
+  abortReturnToPreviousLookups();
   abortAllFilePreviews();
   password.value = "";
   form.accountRemark = "";
@@ -1845,7 +1986,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
             <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
               <t-button theme="primary" size="small" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
-              <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" size="small" @click="startDuty('return_to_previous', r, duty)">退回上一位审批人</t-button>
+              <t-button v-if="canReturnToPreviousForDuty(r, duty)" variant="outline" size="small" @click="startDuty('return_to_previous', r, duty)">退回上一位审批人</t-button>
               <t-button variant="outline" size="small" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
             </template>
           </template>
@@ -1962,7 +2103,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
             <t-button theme="primary" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
-            <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一位审批人</t-button>
+            <t-button v-if="canReturnToPreviousForDuty(r, duty)" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一位审批人</t-button>
             <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
           </template>
         </template>

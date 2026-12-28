@@ -243,8 +243,8 @@
       <ApprovalProgressPanel
         v-if="reviewTarget?.id || detail.changes.length"
         business-type="contract_signed_change"
-        :business-id="reviewTarget?.id || detail.changes[detail.changes.length - 1]?.id"
-        :refresh-key="`${detail.changes.length}:${reviewTarget?.id ?? ''}:${detail.changes[detail.changes.length - 1]?.status ?? ''}`"
+        :business-id="reviewTarget?.id || detail.changes[0]?.id"
+        :refresh-key="`${detail.changes.length}:${reviewTarget?.id ?? ''}:${detail.changes[0]?.id ?? ''}:${detail.changes[0]?.status ?? ''}`"
       />
     </template>
     </div>

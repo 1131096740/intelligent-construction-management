@@ -14,7 +14,8 @@ import {
 import { evaluateContractAdvanceWarning } from "../payment/contract-advance-capacity";
 import {
   ApprovalFormService,
-  buildProjectPaymentApprovalRows
+  buildProjectPaymentApprovalRows,
+  pendingSerialApprovalEvidence
 } from "./approval-form.service";
 import { createHash } from "node:crypto";
 import { FileService } from "../file/file.service";
@@ -4396,5 +4397,127 @@ describe("Wave D: parallel purchase notification whitelist, pending spot payment
     const service = new ApprovalFormService(prisma as never, files as never);
     await expect(service.downloadAvailability(businessType, "biz-1", "u-fin"))
       .resolves.toEqual({ available: true });
+  });
+
+  describe("pendingSerialApprovalEvidence (serial node-bucketed rollback)", () => {
+    const validHash = createHash("sha256").update(PNG_1X1).digest("hex");
+    const signed = (
+      id: string,
+      role: string,
+      extraMetadata: Record<string, unknown> = {}
+    ) => ({
+      id,
+      action: "approve",
+      actorUserId: `user-${id}`,
+      approvedRoleKey: role,
+      signatureFileIdSnapshot: `file-${id}`,
+      signatureVersionIdSnapshot: `ver-${id}`,
+      signatureSha256Snapshot: validHash,
+      metadata: { approverName: `审批人-${id}`, ...extraMetadata }
+    });
+
+    const nodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "会签复核", mode: "all", roleKeys: ["contract_director", "finance_director"] },
+      { name: "终审", mode: "any", roleKeys: ["chairman", "general_manager"] }
+    ];
+
+    it("clears ALL signatures of a completed countersign (mode: all) node when reverted by return_to_previous or reject_previous", () => {
+      const n0 = signed("n0", "project_manager");
+      const n1a = signed("n1a", "contract_director");
+      const n1b = signed("n1b", "finance_director");
+      const n1aRetry = signed("n1a-retry", "contract_director");
+
+      // Node 2 returns to Node 1 -> both n1a and n1b must be cleared, keeping only n0
+      expect(
+        pendingSerialApprovalEvidence(nodes, [
+          n0,
+          n1a,
+          n1b,
+          { id: "ret-1", action: "return_to_previous", metadata: { nodeIndex: 2, returnToNodeIndex: 1 } }
+        ]).map((l) => l.id)
+      ).toEqual(["n0"]);
+
+      // Legacy reject_previous behaves identically and subsequent re-approval populates clean bucket
+      expect(
+        pendingSerialApprovalEvidence(nodes, [
+          n0,
+          n1a,
+          n1b,
+          { id: "ret-legacy", action: "reject_previous" },
+          n1aRetry
+        ]).map((l) => l.id)
+      ).toEqual(["n0", "n1a-retry"]);
+    });
+
+    it("clears BOTH the partially signed countersign node K and the reverted preceding node K-1", () => {
+      const n0 = signed("n0", "project_manager");
+      const n1Partial = signed("n1-partial", "contract_director");
+
+      // Node 1 is partially signed (cursor stays at 1); finance_director returns to Node 0
+      expect(
+        pendingSerialApprovalEvidence(nodes, [
+          n0,
+          n1Partial,
+          { id: "ret-0", action: "return_to_previous", metadata: { nodeIndex: 1, returnToNodeIndex: 0 } }
+        ])
+      ).toEqual([]);
+    });
+
+    it("preserves node 0 signature when reverting an unsigned approval on node 1 and handles double rollback & node_skipped", () => {
+      const n0 = signed("n0", "project_manager");
+      const n1Unsigned = {
+        id: "n1-unsigned",
+        action: "approve",
+        actorUserId: "u-fin",
+        approvedRoleKey: "finance_director",
+        signatureFileIdSnapshot: null,
+        signatureVersionIdSnapshot: null,
+        signatureSha256Snapshot: null,
+        metadata: { approverName: "无签名审批" }
+      };
+      const anyNodes = [
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+        { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+        { name: "董事长", mode: "any", roleKeys: ["chairman"] }
+      ];
+
+      // Blind flat pop() would have dropped n0! Per-node bucket clears node 1 and preserves n0.
+      expect(
+        pendingSerialApprovalEvidence(anyNodes, [
+          n0,
+          n1Unsigned,
+          { id: "ret-1", action: "return_to_previous" }
+        ]).map((l) => l.id)
+      ).toEqual(["n0"]);
+
+      // Double rollback (node 2 -> node 1 -> node 0) clears everything cleanly
+      const n1 = signed("n1", "finance_director");
+      expect(
+        pendingSerialApprovalEvidence(anyNodes, [
+          n0,
+          n1,
+          { id: "ret-a", action: "return_to_previous" },
+          { id: "ret-b", action: "return_to_previous" }
+        ])
+      ).toEqual([]);
+
+      // node_skipped advances cursor without leaving ghost entries, and targetNodeIndex rewinds across skipped nodes cleanly
+      const n2 = signed("n2", "chairman");
+      expect(
+        pendingSerialApprovalEvidence(anyNodes, [
+          n0,
+          { id: "skip-1", action: "node_skipped" },
+          n2
+        ]).map((l) => l.id)
+      ).toEqual(["n0", "n2"]);
+      expect(
+        pendingSerialApprovalEvidence(anyNodes, [
+          n0,
+          { id: "skip-1", action: "node_skipped" },
+          { id: "ret-target-0", action: "return_to_previous", metadata: { targetNodeIndex: 0 } }
+        ])
+      ).toEqual([]);
+    });
   });
 });

@@ -1403,13 +1403,19 @@ export class SettlementReadService {
     if (!filters.projectId && !filters.status && !filters.archiveStatus && !filters.keyword) {
       return rows;
     }
+    const normalizedFilterStatus = filters.status
+      ? normalizeSettlementStatus(filters.status)
+      : undefined;
     const normalizedKeyword = filters.keyword?.toLocaleLowerCase();
     return rows.filter((row) => {
       if (filters.projectId && row.projectId !== filters.projectId) {
         return false;
       }
       const rowStatus = typeof row.status === "string" ? row.status : "";
-      if (filters.status && rowStatus !== filters.status) {
+      if (
+        normalizedFilterStatus &&
+        normalizeSettlementStatus(rowStatus) !== normalizedFilterStatus
+      ) {
         return false;
       }
       if (

@@ -255,7 +255,7 @@
       <ApprovalRejectionBanner
         business-type="contract_version"
         :business-id="contractDetail.contractVersionId"
-        :active="['draft', 'rejected', 'returned', 'returned_to_applicant'].includes(contractDetailVersionStatus ?? '')"
+        :active="['draft', 'approval_rejected', 'rejected', 'returned', 'returned_to_applicant'].includes(contractDetailVersionStatus ?? '')"
         :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
       />
       <MultiDutySmsStatusPanel

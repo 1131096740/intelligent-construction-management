@@ -42,7 +42,23 @@ function compileClientSignedChanges(): Vue.Component {
     vue: Vue,
     "@jiangkong/shared-domain": sharedDomain,
     "../../api/error-message": errorMessageModule,
-    "../../components/ApprovalProgressPanel.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/ApprovalProgressPanel.vue": {
+      default: defineComponent({
+        props: {
+          businessType: { type: String, default: "" },
+          businessId: { type: String, default: "" },
+          refreshKey: { type: String, default: "" }
+        },
+        setup(props) {
+          return () =>
+            h("approval-progress-panel", {
+              businessType: props.businessType,
+              businessId: props.businessId,
+              refreshKey: props.refreshKey
+            });
+        }
+      })
+    },
     "../../components/ApprovalWithdrawDialog.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../app/work-item-sync": { broadcastWorkItemsMutated: vi.fn() },
     "../../auth/auth.store": { useAuthStore: () => ({ user: { id: "user-1" } }) },
@@ -371,6 +387,105 @@ describe("SignedContractChanges submit reset (P0-23)", () => {
       selfReviewReason: "合同部主管本人经办自审",
       confirmationPassword: "  secret-pass  "
     });
+    app.unmount();
+  });
+
+  it("tracks detail.changes[0] (newest by sequenceNo DESC) in ApprovalProgressPanel instead of the oldest change", async () => {
+    const descOrderedDetail = {
+      baseVersionId: "ver-1",
+      originalAmountYuan: "100000.0000",
+      effectiveAmountYuan: "110000.0000",
+      currentPaymentAgreementText: null,
+      canSubmit: false,
+      canReview: true,
+      canDownloadOriginals: false,
+      changes: [
+        {
+          id: "chg-newest-2",
+          baseVersionId: "ver-1",
+          sequenceNo: 2,
+          status: "pending_review" as const,
+          summary: "第2次最新增补",
+          amountDeltaYuan: "5000.0000",
+          effectiveAmountYuan: "115000.0000",
+          paymentAgreementText: null,
+          reviewReason: null,
+          appendixFileId: null,
+          requiresSelfReview: false
+        },
+        {
+          id: "chg-oldest-1",
+          baseVersionId: "ver-1",
+          sequenceNo: 1,
+          status: "approved" as const,
+          summary: "第1次历史增补",
+          amountDeltaYuan: "10000.0000",
+          effectiveAmountYuan: "110000.0000",
+          paymentAgreementText: null,
+          reviewReason: null,
+          appendixFileId: null,
+          requiresSelfReview: false
+        }
+      ]
+    };
+    const afterApproveDetail = {
+      ...descOrderedDetail,
+      changes: [
+        { ...descOrderedDetail.changes[0]!, status: "approved" as const },
+        descOrderedDetail.changes[1]!
+      ]
+    };
+    vi.spyOn(coreFlowReadApi, "fetchSignedContractChanges")
+      .mockResolvedValueOnce(descOrderedDetail as never)
+      .mockResolvedValueOnce(afterApproveDetail as never);
+    vi.spyOn(coreFlowReadApi, "reviewSignedContractChange").mockResolvedValue({ id: "chg-newest-2" } as never);
+
+    const root = mk("root");
+    const app = renderer.createApp(SignedContractChanges, { versionId: "ver-1" });
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      setup(_, { slots, emit }) {
+        return () => h("button", { onClick: () => emit("click") }, slots.default?.());
+      }
+    }));
+    app.component("t-dialog", defineComponent({
+      props: { visible: Boolean },
+      setup(props, { slots }) {
+        return () => (props.visible ? h("div", { class: "dialog" }, slots.default?.()) : null);
+      }
+    }));
+    app.component("t-alert", defineComponent({ setup: () => () => h("alert") }));
+    app.component("t-upload", defineComponent({ setup: () => () => h("upload") }));
+    app.component("t-textarea", defineComponent({ setup: () => () => h("textarea") }));
+    app.component("t-input", defineComponent({ setup: () => () => h("input") }));
+    app.component("t-select", defineComponent({ setup: () => () => h("select") }));
+    app.component("t-popconfirm", defineComponent({ setup: (_, { slots }) => () => h("div", slots.default?.()) }));
+    app.mount(root);
+
+    const openBtn = walk(root).find((n) => n.tag === "button")!;
+    (openBtn.props.onClick as () => void)();
+    await flush();
+
+    const panel = walk(root).find((n) => n.tag === "approval-progress-panel")!;
+    expect(panel.props.businessType).toBe("contract_signed_change");
+    expect(panel.props.businessId).toBe("chg-newest-2");
+    expect(panel.props.refreshKey).toBe("2::chg-newest-2:pending_review");
+
+    // Click "复核" -> reviewTarget focuses chg-newest-2 and refreshes key
+    const reviewBtn = walk(root).find(
+      (n) => n.tag === "button" && walk(n).some((c) => c.text.includes("复核"))
+    )!;
+    (reviewBtn.props.onClick as () => void)();
+    await flush();
+    expect(panel.props.refreshKey).toBe("2:chg-newest-2:chg-newest-2:pending_review");
+
+    // Submit review -> newest status transitions to approved, refreshKey updates accordingly
+    const form = walk(root).find((n) => n.tag === "form")!;
+    await (form.props.onSubmit as (e: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} });
+    await flush();
+    expect(panel.props.businessId).toBe("chg-newest-2");
+    expect(panel.props.refreshKey).toBe("2::chg-newest-2:approved");
+
     app.unmount();
   });
 });

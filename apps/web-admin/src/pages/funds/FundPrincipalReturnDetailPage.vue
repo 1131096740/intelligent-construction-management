@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
       :key="applicationId"
       :application-id="applicationId"
       :can-return-to-previous="canReturnToPrevious"
-      @approval-completed="handleApprovalCompleted"
+      @mutated="handleApprovalCompleted"
     />
     <ApprovalProgressPanel
       v-if="applicationId"

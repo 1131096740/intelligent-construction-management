@@ -1,10 +1,23 @@
 import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix, isContractQualificationObjectKey, isContractRichBodyObjectKey } from "./contract-rich-body-file";
 import { optimizeUploadedImageFallback } from "./image-upload-optimizer";
-import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
+import { isLegacyContractParallelRound, isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
-import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "../contract/contract-parallel-duty-access";
-import { generalRequestActor, generalRequestCanRead } from "../general-procurement/general-procurement-request-access";
+import {
+  CONTRACT_PARALLEL_DUTY_RESOURCE,
+  contractApprovalFormHasReaderRole,
+  contractParallelDutyId,
+  contractPendingApprovalSnapshot,
+  contractRoundSubmissionSnapshot,
+  pendingContractApprovalFormHasReaderRole
+} from "../contract/contract-parallel-duty-access";
+import {
+  GENERAL_REQUEST_DUTY_RESOURCE,
+  generalRequestActor,
+  generalRequestCanRead,
+  generalRequestDutyId
+} from "../general-procurement/general-procurement-request-access";
+import { SPOT_APPROVAL_DUTY_RESOURCE, spotApprovalDutyId } from "../approval/spot-approval-duty-access";
 import { ModuleRef } from "@nestjs/core";
 import { assertGeneratedContractFileAccess } from "../contract-document/contract-generated-file-access";
 import {
@@ -15,9 +28,9 @@ import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES } from "../approval
 import { resolveLayoutTemplateFileAccess } from "../contract-template/layout-template-file-access";
 import {companyTransferRoles} from "../company-transfer/company-transfer.access";
 import { companyRepaymentApprovals } from "../company-transfer/company-transfer-repayment-approval";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
-import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
-import { loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../expense-claim/expense-claim-parallel-approval";
+import { activeApprovalNodeIndexes, isApprovalDutyComplete, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import { frozenCandidateUserIds, isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type ApprovalActorRoleScopes, type FrozenApprovalNode } from "../approval/approval-review-identity";
+import { EXPENSE_CURRENT_ROLE_SCOPE, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../expense-claim/expense-claim-parallel-approval";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { canReadGeneralProcurement, generalProcurementActor } from "../general-procurement/general-procurement-access";
 import {
@@ -36,7 +49,9 @@ import {
 import { type FileObject, Prisma } from "@prisma/client";
 import {
   ACTION_REQUIRED_ROLES,
+  GLOBAL_BUSINESS_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
+  LOAN_LEDGER_READ_ROLE_KEYS,
   canUseCurrentContractApprovalForm,
   resolveEffectiveRoleKeys,
   type RoleKey
@@ -52,7 +67,7 @@ import { zipExportConcurrencyGate } from "../common/concurrency-gate";
 import { fileContentDisposition } from "./download-content-disposition";
 import { AuditService } from "../audit/audit.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { COMPANY_ROLE_RESOLUTION_ERROR, CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "../spot-procurement/spot-procurement-form.constants";
@@ -306,6 +321,7 @@ const APPROVAL_FLOW_REVIEW_ACTIONS = [
   "transfer",
   "delegate"
 ] as const;
+const LOAN_LEDGER_READ_ROLE_SET = new Set<RoleKey>(LOAN_LEDGER_READ_ROLE_KEYS);
 const APPROVAL_FLOW_ACTIVE_STATUSES = new Set(["in_progress", "approval_pending"]);
 const EXTRA_APPROVAL_FORM_TYPES = new Set([
   "necessary_expense_reserve",
@@ -3788,9 +3804,12 @@ export class FileService {
         return;
       }
       if (pending) {
-        const scopes = await new ProjectVisibilityService(this.prisma)
-          .effectiveRoleScopesInTransaction(tx, actorUserId, contract.projectId);
+        const visibility = new ProjectVisibilityService(this.prisma);
+        const scopes = await visibility.effectiveRoleScopesInTransaction(tx, actorUserId, contract.projectId);
         if (pendingContractApprovalFormHasReaderRole(instance.frozenNodes, scopes, actorUserId)) return;
+        if (await this.hasActivePendingContractFormDelegation(tx, visibility, instance, contract.projectId, actorUserId, scopes)) {
+          return;
+        }
       } else if (contractApprovalFormHasReaderRole(await this.loadActorRoleKeys(tx, actorUserId, contract.projectId))) {
         return;
       }
@@ -3838,6 +3857,8 @@ export class FileService {
       businessType !== "payment_request" &&
       businessType !== "project_fund_plan" &&
       businessType !== "expense_claim" &&
+      businessType !== "spot_procurement_version" &&
+      businessType !== "spot_procurement_payment" &&
       !ADDITIONAL_APPROVAL_TITLES[businessType] &&
       !EXTRA_APPROVAL_FORM_TYPES.has(businessType)
     ) {
@@ -3851,6 +3872,24 @@ export class FileService {
       });
       if (!instance || (requireApproved && instance.status !== "approved")) {
         throw new BadRequestException("当前业务尚未完成审批，暂不能下载审批单");
+      }
+      // P2-2: 报销草稿态（含未提交放弃草稿）仅经办人本人可查，必须先于 instance.applicantUserId 检查，
+      // 防止代填报销退回/撤回草稿后由被代填人绕过草稿隐私边界。
+      if (businessType === "expense_claim" && typeof tx.expenseClaim?.findUnique === "function") {
+        const draftCheckClaim = await tx.expenseClaim.findUnique({
+          where: { id: businessId },
+          select: { status: true, submittedAt: true, approvalInstanceId: true, handledByUserId: true }
+        });
+        if (
+          draftCheckClaim &&
+          (draftCheckClaim.status === "draft" ||
+            (draftCheckClaim.status === "abandoned" &&
+              !draftCheckClaim.submittedAt &&
+              !draftCheckClaim.approvalInstanceId))
+        ) {
+          if (draftCheckClaim.handledByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该报销审批单");
+        }
       }
       // 1. 先统一判定业务表制单/经办人与全部流程参与人（含委托人、转交/委派/驳回、活跃待办人与受托人），
       // 避免前置特判误拦申请人或已签审批人本人。
@@ -4042,6 +4081,7 @@ export class FileService {
           select: {
             id: true,
             status: true,
+            submittedAt: true,
             linkedProcurementKind: true,
             projectId: true,
             applicantUserId: true,
@@ -4053,6 +4093,180 @@ export class FileService {
           return;
         }
         throw new ForbiddenException("当前账号无权下载该报销审批单");
+      }
+      if (businessType === "spot_procurement_version") {
+        const version =
+          typeof tx.spotProcurementVersion?.findUnique === "function"
+            ? await tx.spotProcurementVersion.findUnique({
+                where: { id: businessId },
+                select: { id: true, procurementId: true, handlerUserId: true, status: true, submittedAt: true }
+              })
+            : null;
+        const procurement =
+          version && typeof tx.spotProcurement?.findUnique === "function"
+            ? await tx.spotProcurement.findUnique({
+                where: { id: version.procurementId },
+                select: { id: true, projectId: true, applicantUserId: true, handlerUserId: true, status: true }
+              })
+            : null;
+        if (!version || !procurement) {
+          throw new ForbiddenException("当前账号无权下载该零星采购审批单");
+        }
+        if (
+          procurement.status === "draft" ||
+          version.status === "draft" ||
+          ((procurement.status === "abandoned" || version.status === "abandoned") && !version.submittedAt)
+        ) {
+          if (procurement.applicantUserId === actorUserId || procurement.handlerUserId === actorUserId) {
+            return;
+          }
+          throw new ForbiddenException("当前账号无权下载该零星采购审批单");
+        }
+        if (
+          procurement.applicantUserId === actorUserId ||
+          procurement.handlerUserId === actorUserId ||
+          version.handlerUserId === actorUserId
+        ) {
+          return;
+        }
+        if (
+          await this.hasGlobalRole(tx, actorUserId, [
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "material_director"
+          ])
+        ) {
+          return;
+        }
+        if (
+          await this.hasProjectRole(tx, actorUserId, procurement.projectId, [
+            "project_manager",
+            "material_staff",
+            "material_director",
+            "comprehensive_staff",
+            "comprehensive_director",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ])
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该零星采购审批单");
+      }
+      if (businessType === "spot_procurement_payment") {
+        const payment =
+          typeof tx.spotProcurementPayment?.findUnique === "function"
+            ? await tx.spotProcurementPayment.findUnique({
+                where: { id: businessId },
+                select: { id: true, projectId: true, handlerUserId: true, status: true, submittedAt: true }
+              })
+            : null;
+        if (!payment) {
+          throw new ForbiddenException("当前账号无权下载该零星采购付款审批单");
+        }
+        if (payment.status === "draft" || (payment.status === "abandoned" && !payment.submittedAt)) {
+          if (payment.handlerUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该零星采购付款审批单");
+        }
+        if (payment.handlerUserId === actorUserId) {
+          return;
+        }
+        if (
+          await this.hasGlobalRole(tx, actorUserId, [
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "material_director"
+          ])
+        ) {
+          return;
+        }
+        if (
+          await this.hasProjectRole(tx, actorUserId, payment.projectId, [
+            "project_manager",
+            "material_staff",
+            "material_director",
+            "comprehensive_staff",
+            "comprehensive_director",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ])
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该零星采购付款审批单");
+      }
+      if (businessType === "outbound_loan") {
+        const loan =
+          typeof tx.outboundLoan?.findUnique === "function"
+            ? await tx.outboundLoan.findUnique({
+                where: { id: businessId },
+                select: { id: true, entryMode: true, status: true, projectId: true, createdByUserId: true }
+              })
+            : null;
+        if (!loan) {
+          throw new ForbiddenException("当前账号无权下载该对外出借审批单");
+        }
+        if (loan.status === "draft" || loan.status === "abandoned") {
+          if (loan.createdByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该对外出借审批单");
+        }
+        if (await this.hasGlobalRole(tx, actorUserId, LOAN_LEDGER_READ_ROLE_KEYS)) {
+          return;
+        }
+        if (
+          loan.entryMode === "approval" &&
+          loan.projectId &&
+          (await this.hasProjectRole(tx, actorUserId, loan.projectId, ["project_manager"]))
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该对外出借审批单");
+      }
+      if (businessType === "outbound_loan_write_off") {
+        const writeOff =
+          typeof tx.outboundLoanWriteOff?.findUnique === "function"
+            ? await tx.outboundLoanWriteOff.findUnique({
+                where: { id: businessId },
+                select: { id: true, status: true, projectId: true, requestedByUserId: true }
+              })
+            : null;
+        if (!writeOff) {
+          throw new ForbiddenException("当前账号无权下载该对外出借坏账核销审批单");
+        }
+        if (writeOff.status === "draft" || writeOff.status === "abandoned") {
+          if (writeOff.requestedByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该对外出借坏账核销审批单");
+        }
+        if (await this.hasGlobalRole(tx, actorUserId, LOAN_LEDGER_READ_ROLE_KEYS)) {
+          return;
+        }
+        if (
+          writeOff.projectId &&
+          (await this.hasProjectRole(tx, actorUserId, writeOff.projectId, ["project_manager"]))
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该对外出借坏账核销审批单");
       }
       const facts = ADDITIONAL_APPROVAL_TITLES[businessType]
         ? await additionalApprovalFacts(tx, businessType, businessId, evidence ?? [], instance.id)
@@ -4585,29 +4799,51 @@ export class FileService {
     const outboundLoanEvidence = typeof outboundLoanClients.outboundLoan?.findUnique === "function"
       ? await outboundLoanClients.outboundLoan.findUnique({
           where: { evidenceFileId: file.id },
-          select: { id: true, entryMode: true, projectId: true, createdByUserId: true }
+          select: { id: true, entryMode: true, status: true, projectId: true, createdByUserId: true, approvalInstanceId: true }
         })
       : null;
     if (outboundLoanEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      const hasLedgerRole = globalRoles.some((role) => [
-        "comprehensive_director",
-        "finance_staff",
-        "finance_accountant",
-        "finance_director",
-        "chairman",
-        "general_manager",
-        "deputy_general_manager"
-      ].includes(role));
-      let hasProjectApprovalRole = false;
-      if (!hasLedgerRole && outboundLoanEvidence.entryMode === "approval" && outboundLoanEvidence.projectId) {
-        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanEvidence.projectId);
-        hasProjectApprovalRole = projectRoles.includes("project_manager");
-      }
-      if (!hasLedgerRole && outboundLoanEvidence.createdByUserId !== actorUserId && !hasProjectApprovalRole) {
+      if (outboundLoanEvidence.status === "draft" || outboundLoanEvidence.status === "abandoned") {
+        if (outboundLoanEvidence.createdByUserId === actorUserId) return;
         throw new ForbiddenException("当前账号无权读取对外出借附件");
       }
-      return;
+      if (outboundLoanEvidence.createdByUserId === actorUserId) return;
+      let globalRoles: RoleKey[] = [];
+      try {
+        globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      } catch (error) {
+        if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
+          throw error;
+        }
+        const actorRow = typeof tx.user?.findUnique === "function"
+          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
+          : null;
+        if (!actorRow || !actorRow.isActive) {
+          throw new ForbiddenException("当前账号无权读取对外出借附件");
+        }
+      }
+      const hasLedgerRole = globalRoles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role));
+      if (hasLedgerRole) return;
+      if (outboundLoanEvidence.entryMode === "approval") {
+        if (outboundLoanEvidence.projectId) {
+          const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanEvidence.projectId);
+          if (projectRoles.includes("project_manager")) return;
+        }
+        const approval = outboundLoanEvidence.approvalInstanceId && typeof tx.approvalInstance?.findUnique === "function"
+          ? await tx.approvalInstance.findUnique({
+              where: { id: outboundLoanEvidence.approvalInstanceId }
+            })
+          : typeof tx.approvalInstance?.findFirst === "function"
+            ? await tx.approvalInstance.findFirst({
+                where: { businessType: "outbound_loan", businessId: outboundLoanEvidence.id },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+              })
+            : null;
+        if (approval && await this.isApprovalParticipantOrPending(tx, approval, outboundLoanEvidence.projectId, actorUserId)) {
+          return;
+        }
+      }
+      throw new ForbiddenException("当前账号无权读取对外出借附件");
     }
 
     const outboundLoanDisbVoucher = typeof outboundLoanClients.outboundLoanDisbursement?.findUnique === "function"
@@ -4620,15 +4856,7 @@ export class FileService {
       const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
       if (
         outboundLoanDisbVoucher.outboundLoan?.createdByUserId !== actorUserId &&
-        !roles.some((role) => [
-          "comprehensive_director",
-          "finance_staff",
-          "finance_accountant",
-          "finance_director",
-          "chairman",
-          "general_manager",
-          "deputy_general_manager"
-        ].includes(role))
+        !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
       ) {
         throw new ForbiddenException("当前账号无权读取对外出借放款回单");
       }
@@ -4638,20 +4866,22 @@ export class FileService {
     const outboundLoanRepaymentEvidence = typeof outboundLoanClients.outboundLoanRepayment?.findUnique === "function"
       ? await outboundLoanClients.outboundLoanRepayment.findUnique({
           where: { evidenceFileId: file.id },
-          select: { id: true }
+          select: { id: true, status: true, createdByUserId: true }
         })
       : null;
     if (outboundLoanRepaymentEvidence) {
+      if (
+        outboundLoanRepaymentEvidence.status === "draft" ||
+        outboundLoanRepaymentEvidence.status === "abandoned"
+      ) {
+        if (outboundLoanRepaymentEvidence.createdByUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权读取对外出借收回本金凭证");
+      }
       const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      if (!roles.some((role) => [
-        "comprehensive_director",
-        "finance_staff",
-        "finance_accountant",
-        "finance_director",
-        "chairman",
-        "general_manager",
-        "deputy_general_manager"
-      ].includes(role))) {
+      if (
+        outboundLoanRepaymentEvidence.createdByUserId !== actorUserId &&
+        !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
+      ) {
         throw new ForbiddenException("当前账号无权读取对外出借收回本金凭证");
       }
       return;
@@ -4697,48 +4927,73 @@ export class FileService {
     const outboundLoanWriteOffEvidence = typeof outboundLoanBatch2Clients.outboundLoanWriteOff?.findUnique === "function"
       ? await outboundLoanBatch2Clients.outboundLoanWriteOff.findUnique({
           where: { evidenceFileId: file.id },
-          select: { id: true, projectId: true, requestedByUserId: true }
+          select: { id: true, status: true, projectId: true, requestedByUserId: true, approvalInstanceId: true }
         })
       : null;
     if (outboundLoanWriteOffEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      const hasLedgerRole = globalRoles.some((role) => [
-        "comprehensive_director",
-        "finance_staff",
-        "finance_accountant",
-        "finance_director",
-        "chairman",
-        "general_manager",
-        "deputy_general_manager"
-      ].includes(role));
-      let hasProjectApprovalRole = false;
-      if (!hasLedgerRole && outboundLoanWriteOffEvidence.projectId) {
-        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanWriteOffEvidence.projectId);
-        hasProjectApprovalRole = projectRoles.includes("project_manager");
-      }
-      if (!hasLedgerRole && outboundLoanWriteOffEvidence.requestedByUserId !== actorUserId && !hasProjectApprovalRole) {
+      if (
+        outboundLoanWriteOffEvidence.status === "draft" ||
+        outboundLoanWriteOffEvidence.status === "abandoned"
+      ) {
+        if (outboundLoanWriteOffEvidence.requestedByUserId === actorUserId) return;
         throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
       }
-      return;
+      if (outboundLoanWriteOffEvidence.requestedByUserId === actorUserId) return;
+      let globalRoles: RoleKey[] = [];
+      try {
+        globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      } catch (error) {
+        if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
+          throw error;
+        }
+        const actorRow = typeof tx.user?.findUnique === "function"
+          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
+          : null;
+        if (!actorRow || !actorRow.isActive) {
+          throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
+        }
+      }
+      const hasLedgerRole = globalRoles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role));
+      if (hasLedgerRole) return;
+      if (outboundLoanWriteOffEvidence.projectId) {
+        const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, outboundLoanWriteOffEvidence.projectId);
+        if (projectRoles.includes("project_manager")) return;
+      }
+      const approval = outboundLoanWriteOffEvidence.approvalInstanceId && typeof tx.approvalInstance?.findUnique === "function"
+        ? await tx.approvalInstance.findUnique({
+            where: { id: outboundLoanWriteOffEvidence.approvalInstanceId }
+          })
+        : typeof tx.approvalInstance?.findFirst === "function"
+          ? await tx.approvalInstance.findFirst({
+              where: { businessType: "outbound_loan_write_off", businessId: outboundLoanWriteOffEvidence.id },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+            })
+          : null;
+      if (approval && await this.isApprovalParticipantOrPending(tx, approval, outboundLoanWriteOffEvidence.projectId, actorUserId)) {
+        return;
+      }
+      throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
     }
 
     const loanBilateralOffsetEvidence = typeof outboundLoanBatch2Clients.loanBilateralOffsetRecord?.findUnique === "function"
       ? await outboundLoanBatch2Clients.loanBilateralOffsetRecord.findUnique({
           where: { evidenceFileId: file.id },
-          select: { id: true }
+          select: { id: true, status: true, createdByUserId: true }
         })
       : null;
     if (loanBilateralOffsetEvidence) {
+      if (
+        loanBilateralOffsetEvidence.status === "draft" ||
+        loanBilateralOffsetEvidence.status === "abandoned"
+      ) {
+        if (loanBilateralOffsetEvidence.createdByUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权读取双向显式互抵确认单");
+      }
       const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      if (!roles.some((role) => [
-        "comprehensive_director",
-        "finance_staff",
-        "finance_accountant",
-        "finance_director",
-        "chairman",
-        "general_manager",
-        "deputy_general_manager"
-      ].includes(role))) {
+      if (
+        loanBilateralOffsetEvidence.createdByUserId !== actorUserId &&
+        !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
+      ) {
         throw new ForbiddenException("当前账号无权读取双向显式互抵确认单");
       }
       return;
@@ -5019,18 +5274,56 @@ export class FileService {
       externalContractApplicationFile?: {
         findFirst: (args: {
           where: { fileId: string };
-          select: { application: { select: { id: true; projectId: true; applicantUserId: true } } };
-        }) => Promise<{ application: { id: string; projectId: string; applicantUserId: string } } | null>;
+          select: {
+            application: {
+              select: {
+                id: true;
+                projectId: true;
+                status: true;
+                submittedAt: true;
+                approvalInstanceId: true;
+                applicantUserId: true;
+              };
+            };
+          };
+        }) => Promise<{
+          application: {
+            id: string;
+            projectId: string;
+            status?: string;
+            submittedAt?: Date | null;
+            approvalInstanceId?: string | null;
+            applicantUserId: string;
+          };
+        } | null>;
       };
     }).externalContractApplicationFile;
     const externalAppFile = externalAppFileClient
       ? await externalAppFileClient.findFirst({
           where: { fileId: file.id },
-          select: { application: { select: { id: true, projectId: true, applicantUserId: true } } }
+          select: {
+            application: {
+              select: {
+                id: true,
+                projectId: true,
+                status: true,
+                submittedAt: true,
+                approvalInstanceId: true,
+                applicantUserId: true
+              }
+            }
+          }
         })
       : null;
     if (externalAppFile) {
       const appMeta = externalAppFile.application;
+      if (
+        appMeta.status === "draft" ||
+        (appMeta.status === "abandoned" && !appMeta.submittedAt && !appMeta.approvalInstanceId)
+      ) {
+        if (appMeta.applicantUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权下载该表外/对上合同审批资料");
+      }
       const externalAppReadRoles: readonly RoleKey[] = [
         ...CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES,
         "material_director",
@@ -5047,16 +5340,8 @@ export class FileService {
         where: { businessType: "external_contract_application", businessId: appMeta.id },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }]
       });
-      if (approval) {
-        const participated = await tx.approvalActionLog.findFirst({
-          where: {
-            approvalInstanceId: approval.id,
-            actorUserId,
-            action: { in: ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"] }
-          },
-          select: { id: true }
-        });
-        if (participated) return;
+      if (approval && await this.isApprovalParticipantOrPending(tx, approval, appMeta.projectId, actorUserId)) {
+        return;
       }
       throw new ForbiddenException("当前账号无权下载该表外/对上合同审批资料");
     }
@@ -5127,14 +5412,33 @@ export class FileService {
       ? await tx.generalProcurement.findFirst({ where: { archiveFileId: file.id } })
       : null;
     if (procurement) {
+      if (
+        procurement.status === "draft" ||
+        (procurement.status === "abandoned" && !procurement.approvalInstanceId)
+      ) {
+        if (procurement.applicantUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权下载该采购归档资料");
+      }
       if (procurement.requestProtocolVersion === 2) {
         const actor = await generalRequestActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, procurement.projectId);
         if (generalRequestCanRead(procurement, actor)) return;
-        throw new ForbiddenException("当前账号无权下载该采购归档资料");
+      } else if (procurement.projectId) {
+        const actor = await generalProcurementActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, procurement.projectId);
+        if (canReadGeneralProcurement(procurement, actor)) return;
       }
-      if (!procurement.projectId) throw new ForbiddenException("当前账号无权下载该采购归档资料");
-      const actor = await generalProcurementActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, procurement.projectId);
-      if (canReadGeneralProcurement(procurement, actor)) return;
+      if (!["draft", "returned", "abandoned"].includes(procurement.status)) {
+        const approval = procurement.approvalInstanceId && typeof tx.approvalInstance?.findUnique === "function"
+          ? await tx.approvalInstance.findUnique({ where: { id: procurement.approvalInstanceId } })
+          : typeof tx.approvalInstance?.findFirst === "function"
+            ? await tx.approvalInstance.findFirst({
+                where: { businessType: "general_procurement", businessId: procurement.id },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+              })
+            : null;
+        if (approval && await this.isApprovalParticipantOrPending(tx, approval, procurement.projectId, actorUserId)) {
+          return;
+        }
+      }
       throw new ForbiddenException("当前账号无权下载该采购归档资料");
     }
 
@@ -5163,16 +5467,33 @@ export class FileService {
       if (!closedProcurement) {
         throw new ForbiddenException("当前账号无权下载该采购完成附件");
       }
+      if (
+        closedProcurement.status === "draft" ||
+        (closedProcurement.status === "abandoned" && !closedProcurement.approvalInstanceId)
+      ) {
+        if (closedProcurement.applicantUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权下载该采购完成附件");
+      }
       if (closedProcurement.requestProtocolVersion === 2) {
         const actor = await generalRequestActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
         if (generalRequestCanRead(closedProcurement, actor)) return;
-        throw new ForbiddenException("当前账号无权下载该采购完成附件");
+      } else if (closedProcurement.projectId) {
+        const actor = await generalProcurementActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
+        if (canReadGeneralProcurement(closedProcurement, actor)) return;
       }
-      if (!closedProcurement.projectId) {
-        throw new ForbiddenException("当前账号无权下载该采购完成附件");
+      if (!["draft", "returned", "abandoned"].includes(closedProcurement.status)) {
+        const approval = closedProcurement.approvalInstanceId && typeof tx.approvalInstance?.findUnique === "function"
+          ? await tx.approvalInstance.findUnique({ where: { id: closedProcurement.approvalInstanceId } })
+          : typeof tx.approvalInstance?.findFirst === "function"
+            ? await tx.approvalInstance.findFirst({
+                where: { businessType: "general_procurement", businessId: closedProcurement.id },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+              })
+            : null;
+        if (approval && await this.isApprovalParticipantOrPending(tx, approval, closedProcurement.projectId, actorUserId)) {
+          return;
+        }
       }
-      const actor = await generalProcurementActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
-      if (canReadGeneralProcurement(closedProcurement, actor)) return;
       throw new ForbiddenException("当前账号无权下载该采购完成附件");
     }
 
@@ -5201,15 +5522,37 @@ export class FileService {
       status: true, applicantUserId: true, approvalInstanceId: true,
     } });
     if (transferEvidence) {
+      if (transferEvidence.status === "draft" || transferEvidence.status === "abandoned") {
+        if (transferEvidence.applicantUserId === actorUserId) return;
+        throw new ForbiddenException("无权查看互转申请依据");
+      }
+      if (transferEvidence.applicantUserId === actorUserId) return;
       const roles = await companyTransferRoles(tx, actorUserId);
       if (roles.some(role => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
       const projects = [transferEvidence.sourceProjectId, transferEvidence.destinationProjectId];
       if (projects.every(Boolean) &&
           (await Promise.all(projects.map(p => this.hasProjectRole(tx, actorUserId, p!, ["finance_staff", "finance_accountant", "finance_director"])))).every(Boolean)) return;
       const projectId = transferEvidence.sourceProjectId;
+      const sameProjectId =
+        projectId && projectId === transferEvidence.destinationProjectId ? projectId : null;
+      const approval = transferEvidence.approvalInstanceId && typeof tx.approvalInstance?.findUnique === "function"
+        ? await tx.approvalInstance.findUnique({
+            where: { id: transferEvidence.approvalInstanceId },
+            select: { id: true, businessType: true, businessId: true, status: true, frozenNodes: true, currentNodeIndex: true }
+          })
+        : typeof tx.approvalInstance?.findFirst === "function"
+          ? await tx.approvalInstance.findFirst({
+              where: { businessType: "company_transfer", businessId: transferEvidence.id },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              select: { id: true, businessType: true, businessId: true, status: true, frozenNodes: true, currentNodeIndex: true }
+            })
+          : null;
+      if (approval && await this.isApprovalParticipantOrPending(tx, approval, sameProjectId, actorUserId)) {
+        return;
+      }
       const comprehensiveCanQualify = roles.includes("comprehensive_director") &&
         (transferEvidence.applicantUserId === actorUserId || transferEvidence.status === "approved");
-      if (projectId && projectId === transferEvidence.destinationProjectId && transferEvidence.approvalInstanceId &&
+      if (sameProjectId && transferEvidence.approvalInstanceId &&
           (comprehensiveCanQualify || transferEvidence.status === "submitted")) {
         const parallel = await tx.companyTransfer.findFirst({
           where: { ...transferEvidence, evidenceFileId: file.id },
@@ -5220,14 +5563,15 @@ export class FileService {
         }
         const visibility = new ProjectVisibilityService(this.prisma);
         if (comprehensiveCanQualify &&
-            (await visibility.visibleProjectIdsInTransaction(tx, actorUserId)).includes(projectId)) return;
-        if (transferEvidence.status === "submitted") {
-          const approval = await tx.approvalInstance.findUnique({
-            where: { id: transferEvidence.approvalInstanceId }, select: { status: true, frozenNodes: true, currentNodeIndex: true },
-          });
-          if (approval?.status === "in_progress" && isParallelApprovalRound(approval.frozenNodes) &&
-              (await companyRepaymentApprovals(tx, visibility, actorUserId, projectId, transferEvidence.applicantUserId,
-                approval.frozenNodes, approval.currentNodeIndex)).length) return;
+            (await visibility.visibleProjectIdsInTransaction(tx, actorUserId)).includes(sameProjectId)) return;
+        if (
+          transferEvidence.status === "submitted" &&
+          approval?.status === "in_progress" &&
+          (isParallelApprovalRound(approval.frozenNodes) || isSerialApprovalRound(approval.frozenNodes)) &&
+          (await companyRepaymentApprovals(tx, visibility, actorUserId, sameProjectId, transferEvidence.applicantUserId,
+            approval.frozenNodes, approval.currentNodeIndex)).length
+        ) {
+          return;
         }
       }
       throw new ForbiddenException("无权查看互转申请依据");
@@ -5784,7 +6128,12 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载待审核的双方签章原件");
     }
 
-    const tempFileProjectId = await (async (): Promise<string | null> => {
+    const tempFileAdvance = await (async (): Promise<{
+      id?: string;
+      projectId: string;
+      status?: string;
+      applicantUserId?: string;
+    } | null> => {
       const tempClient = tx as unknown as {
         temporaryContractAdvanceAttachment?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceAttachment"]["findFirst"] };
         temporaryContractAdvanceExecution?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceExecution"]["findFirst"] };
@@ -5794,38 +6143,57 @@ export class FileService {
         if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
           const hit = await tempClient.temporaryContractAdvanceAttachment.findFirst({
             where: { fileId: file.id },
-            select: { advance: { select: { projectId: true } } }
+            select: { advance: { select: { id: true, projectId: true, status: true, applicantUserId: true } } }
           });
-          if (hit) return hit.advance.projectId;
+          if (hit) return hit.advance;
         }
         if (typeof tempClient.temporaryContractAdvanceExecution?.findFirst === "function") {
           const hit = await tempClient.temporaryContractAdvanceExecution.findFirst({
             where: { voucherFileId: file.id },
-            select: { advance: { select: { projectId: true } } }
+            select: { advance: { select: { id: true, projectId: true, status: true, applicantUserId: true } } }
           });
-          if (hit) return hit.advance.projectId;
+          if (hit) return hit.advance;
         }
         if (typeof tempClient.temporaryContractAdvanceRefund?.findFirst === "function") {
           const hit = await tempClient.temporaryContractAdvanceRefund.findFirst({
             where: { voucherFileId: file.id },
-            select: { advance: { select: { projectId: true } } }
+            select: { advance: { select: { id: true, projectId: true, status: true, applicantUserId: true } } }
           });
-          if (hit) return hit.advance.projectId;
+          if (hit) return hit.advance;
         }
       } catch {
         return null;
       }
       return null;
     })();
-    if (tempFileProjectId) {
+    if (tempFileAdvance) {
+      if (tempFileAdvance.status === "draft") {
+        if (tempFileAdvance.applicantUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权下载该项目的待补合同暂付款凭证或附件");
+      }
+      const tempApproval =
+        tempFileAdvance.id && typeof tx.approvalInstance?.findFirst === "function"
+          ? await tx.approvalInstance.findFirst({
+              where: { businessType: "temporary_contract_advance", businessId: tempFileAdvance.id },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+            })
+          : null;
+      if (tempFileAdvance.status === "abandoned" && !tempApproval) {
+        if (tempFileAdvance.applicantUserId === actorUserId) return;
+        throw new ForbiddenException("当前账号无权下载该项目的待补合同暂付款凭证或附件");
+      }
       if (
-        await this.hasProjectRole(
+        tempFileAdvance.applicantUserId === actorUserId ||
+        (await this.hasProjectRole(
           tx,
           actorUserId,
-          tempFileProjectId,
+          tempFileAdvance.projectId,
           ACTION_REQUIRED_ROLES["temporary_contract_advance.read"]
-        )
+        ))
       ) {
+        return;
+      }
+      if (tempApproval && await this.isApprovalParticipantOrPending(tx, tempApproval, tempFileAdvance.projectId, actorUserId)) {
         return;
       }
       throw new ForbiddenException("当前账号无权下载该项目的待补合同暂付款凭证或附件");
@@ -5940,6 +6308,12 @@ export class FileService {
         approvalForm.businessType,
         approvalForm.businessId
       );
+      if (
+        instance &&
+        (await this.isApprovalParticipantOrPending(tx, instance, projectId, actorUserId))
+      ) {
+        return;
+      }
       if (
         projectId &&
         (await this.hasProjectRole(tx, actorUserId, projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))
@@ -6109,6 +6483,7 @@ export class FileService {
           select: {
             id?: true;
             status?: true;
+            submittedAt?: true;
             linkedProcurementKind?: true;
             projectId: true;
             applicantUserId: true;
@@ -6118,6 +6493,7 @@ export class FileService {
         }) => Promise<{
           id?: string;
           status?: string;
+          submittedAt?: Date | null;
           linkedProcurementKind?: string | null;
           projectId: string | null;
           applicantUserId: string | null;
@@ -6132,6 +6508,7 @@ export class FileService {
           select: {
             id: true,
             status: true,
+            submittedAt: true,
             linkedProcurementKind: true,
             projectId: true,
             applicantUserId: true,
@@ -6199,6 +6576,7 @@ export class FileService {
           where: { id: string };
           select: {
             status?: true;
+            submittedAt?: true;
             projectId: true;
             applicantUserId: true;
             handledByUserId: true;
@@ -6206,6 +6584,7 @@ export class FileService {
           };
         }) => Promise<{
           status?: string;
+          submittedAt?: Date | null;
           projectId: string | null;
           applicantUserId: string | null;
           handledByUserId: string;
@@ -6224,7 +6603,7 @@ export class FileService {
       const claim = typeof typedTx.expenseClaim?.findUnique === "function"
         ? await typedTx.expenseClaim.findUnique({
             where: { id: paymentExecution.expenseClaimId },
-            select: { status: true, projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+            select: { status: true, submittedAt: true, projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
           })
         : null;
       if (!claim) return paymentExecution.recordedByUserId === actorUserId;
@@ -6255,7 +6634,7 @@ export class FileService {
       if (loanEntry.sourceExpenseClaimId && typeof typedTx.expenseClaim?.findUnique === "function") {
         const claim = await typedTx.expenseClaim.findUnique({
           where: { id: loanEntry.sourceExpenseClaimId },
-          select: { status: true, projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+          select: { status: true, submittedAt: true, projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
         });
         if (claim) {
           return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, loanEntry.createdByUserId);
@@ -6444,6 +6823,7 @@ export class FileService {
     claim: {
       id?: string;
       status?: string;
+      submittedAt?: Date | null;
       linkedProcurementKind?: string | null;
       projectId: string | null;
       applicantUserId: string | null;
@@ -6455,8 +6835,11 @@ export class FileService {
     attachmentFileId?: string,
     forApprovalForm = false
   ): Promise<boolean> {
-    // 草稿态附件严格仅经办人本人可下载（代填报销提交前实际报销人及其他岗位均不可下载）
-    if (claim.status === "draft") {
+    // 草稿态（含未提交放弃草稿）附件严格仅经办人本人可下载（代填报销提交前实际报销人及其他岗位均不可下载）
+    if (
+      claim.status === "draft" ||
+      (claim.status === "abandoned" && !claim.submittedAt && !claim.approvalInstanceId)
+    ) {
       return claim.handledByUserId === actorUserId;
     }
     if (
@@ -6614,39 +6997,105 @@ export class FileService {
       approvalInstance?: {
         findUnique?: (args: {
           where: { id: string };
-          select: { status: true; currentNodeIndex: true; frozenNodes: true };
-        }) => Promise<{ status: string; currentNodeIndex: number; frozenNodes: unknown } | null>;
+          select: { id?: true; businessType?: true; businessId?: true; status: true; currentNodeIndex: true; frozenNodes: true };
+        }) => Promise<{ id?: string; businessType?: string; businessId?: string; status: string; currentNodeIndex: number; frozenNodes: unknown } | null>;
       };
     }).approvalInstance;
     if (claim.approvalInstanceId && typeof approvalClient?.findUnique === "function") {
       const instance = await approvalClient.findUnique({
         where: { id: claim.approvalInstanceId },
-        select: { status: true, currentNodeIndex: true, frozenNodes: true }
+        select: { id: true, businessType: true, businessId: true, status: true, currentNodeIndex: true, frozenNodes: true }
       });
       if (instance && Array.isArray(instance.frozenNodes)) {
         const nodes = instance.frozenNodes as FrozenApprovalNode[];
-        const activeIndexes = instance.status === "in_progress"
+        const isActiveInstance = APPROVAL_FLOW_ACTIVE_STATUSES.has(instance.status);
+        const activeIndexes = isActiveInstance
           ? activeApprovalNodeIndexes(nodes, instance.currentNodeIndex)
           : [];
-        if (isParallelApprovalRound(nodes)) {
-          const scopes = await loadExpenseApprovalRoleScopes(tx, actorUserId, claim.projectId);
-          if (
-            activeIndexes.some((index) => {
+        const isParallel = isParallelApprovalRound(nodes);
+        const isSerial = isSerialApprovalRound(nodes);
+        const hasDynamicExpenseScope =
+          isParallel ||
+          isSerial ||
+          nodes.some((node) => (node as { candidatePolicy?: unknown }).candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE);
+        const actorUserClient = (tx as unknown as {
+          user?: {
+            findUnique?: (args: { where: { id: string }; select: { isActive: true } }) => Promise<{ isActive: boolean } | null>;
+          };
+        }).user;
+        if (typeof actorUserClient?.findUnique === "function") {
+          const actorRow = await actorUserClient.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+          if (actorRow && actorRow.isActive === false) {
+            return false;
+          }
+        }
+        const scopes = await loadExpenseApprovalRoleScopes(tx, actorUserId, claim.projectId);
+        const isActorSuperAdmin =
+          scopes.isGlobalSuperAdmin === true || roles.includes("super_admin");
+        if (!isActorSuperAdmin && isActiveInstance) {
+          const checkIndexes = isParallel
+            ? activeIndexes
+            : nodes.flatMap((node, index) =>
+                index >= instance.currentNodeIndex &&
+                !(
+                  Array.isArray(node.roleKeys) &&
+                  node.roleKeys.length > 0 &&
+                  isApprovalDutyComplete(node as unknown as Record<string, unknown>)
+                )
+                  ? [index]
+                  : []
+              );
+          if (hasDynamicExpenseScope) {
+            if (
+              checkIndexes.some((index) => {
+                const node = nodes[index];
+                if (!node) return false;
+                return Boolean(
+                  resolveExpenseParallelDutyIdentity({
+                    node,
+                    actorUserId,
+                    actorRoleScopes: scopes
+                  })
+                );
+              })
+            ) {
+              return true;
+            }
+          } else if (
+            checkIndexes.some((index) => {
               const node = nodes[index];
-              return Boolean(node && resolveExpenseParallelDutyIdentity({ node, actorUserId, actorRoleScopes: scopes }));
+              if (!node) return false;
+              return Boolean(
+                resolveApprovalReviewIdentity({
+                  node,
+                  actorUserId,
+                  actorRoleKeys: roles,
+                  actorRoleScopes: scopes
+                })
+              );
             })
           ) {
             return true;
           }
-        } else if (
-          activeIndexes.some((index) => {
-            const node = nodes[index];
-            return Boolean(node && resolveApprovalReviewIdentity({ node, actorUserId, actorRoleKeys: roles }));
-          })
-        ) {
-          return true;
+          if (
+            await this.isApprovalParticipantOrPending(
+              tx,
+              {
+                id: instance.id ?? claim.approvalInstanceId,
+                businessType: instance.businessType ?? "expense_claim",
+                businessId: instance.businessId ?? claim.id,
+                status: instance.status,
+                currentNodeIndex: instance.currentNodeIndex,
+                frozenNodes: instance.frozenNodes
+              },
+              claim.projectId,
+              actorUserId
+            )
+          ) {
+            return true;
+          }
         }
-        if (!roles.includes("super_admin") && nodes.some((node) => frozenCandidateUserIds(node).includes(actorUserId))) {
+        if (!isActorSuperAdmin && nodes.some((node) => frozenCandidateUserIds(node).includes(actorUserId))) {
           return true;
         }
       }
@@ -6734,7 +7183,7 @@ export class FileService {
 
     const version = await tx.contractVersion.findUnique({
       where: { id: versionId },
-      select: { id: true, contractId: true }
+      select: { id: true, contractId: true, status: true }
     });
     const contract = version ? await tx.contract.findUnique({
       where: { id: version.contractId },
@@ -6751,6 +7200,13 @@ export class FileService {
     if (instance && await tx.approvalActionLog.findFirst({
       where: { approvalInstanceId: instance.id, actorUserId, action: "approve" }
     })) return true;
+    if (
+      instance &&
+      version!.status !== "draft" &&
+      (await this.isApprovalParticipantOrPending(tx, instance, contract.projectId, actorUserId))
+    ) {
+      return true;
+    }
 
     const sealTask = await clients.contractSealTask.findFirst({
       where: { contractVersionId: version!.id, status: { not: "cancelled" } },
@@ -6782,6 +7238,8 @@ export class FileService {
     tx: Prisma.TransactionClient,
     instance: {
       id: string;
+      businessType?: string;
+      businessId?: string;
       status: string;
       currentNodeIndex?: number | null;
       frozenNodes?: unknown;
@@ -6805,65 +7263,604 @@ export class FileService {
         )
       : [];
     if (!nodes.length) return false;
+
+    const userClient = (tx as unknown as {
+      user?: {
+        findUnique?: (args: { where: { id: string }; select: { isActive: true } }) => Promise<{ isActive: boolean } | null>;
+      };
+    }).user;
+    if (typeof userClient?.findUnique === "function") {
+      const actorRow = await userClient.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+      if (actorRow && actorRow.isActive === false) return false;
+    }
+
+    const visibility = new ProjectVisibilityService(this.prisma);
+    const scopeCache = new Map<string, ApprovalActorRoleScopes>();
+    const loadScopes = async (userId: string): Promise<ApprovalActorRoleScopes> => {
+      const cached = scopeCache.get(userId);
+      if (cached) return cached;
+      const loaded = await visibility.effectiveRoleScopesInTransaction(
+        tx,
+        userId,
+        projectId ?? "__company_scope__"
+      );
+      const scopes: ApprovalActorRoleScopes = {
+        globalRoleKeys: loaded.globalRoleKeys,
+        projectRoleKeys: projectId ? loaded.projectRoleKeys : []
+      };
+      scopeCache.set(userId, scopes);
+      return scopes;
+    };
+    const isSuperAdminScopes = (scopes: ApprovalActorRoleScopes) =>
+      scopes.globalRoleKeys.includes("super_admin") || scopes.projectRoleKeys.includes("super_admin");
+
+    const actorScopes = await loadScopes(actorUserId);
+    if (isSuperAdminScopes(actorScopes)) return false;
+
+    const businessType = instance.businessType ?? "";
+    const isParallel = isParallelApprovalRound(nodes);
+    const isSerial = isSerialApprovalRound(nodes);
+    const isLegacyContractCutover =
+      businessType === "contract_version" && isLegacyContractParallelRound(nodes);
+    const isV2ContractRound =
+      businessType === "contract_version" &&
+      !isLegacyContractCutover &&
+      contractRoundSubmissionSnapshot(nodes) !== null;
+    const isScopedSpotRound =
+      businessType === "spot_procurement_version" && (isParallel || isSerial);
+    const isScopedGeneralRound =
+      businessType === "general_procurement" && (isParallel || isSerial);
+    const isScopedFundBalanceReview = businessType === "fund_account_balance_registration";
+    const isScopedPrincipalReturn = businessType === "registered_principal_return";
+    const isScopedOutboundLoan = businessType === "outbound_loan";
+    const isScopedOutboundLoanWriteOff = businessType === "outbound_loan_write_off";
+    const isFundExecutionCase = businessType === "fund_execution_case";
+    const supportsGlobalDelegation =
+      !isLegacyContractCutover &&
+      !isV2ContractRound &&
+      [
+        "contract_version",
+        "external_contract_application",
+        "settlement",
+        "payment_request",
+        "project_fund_plan",
+        "fund_execution_case",
+        "contract_work_completion"
+      ].includes(businessType);
+
+    const expectedScopedRuleForNode = (
+      nodeIndex: number
+    ): { actionKey: string; resourceType: string; resourceId: string } | null => {
+      if (isV2ContractRound) {
+        return {
+          actionKey: "contract.approve",
+          resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE,
+          resourceId: contractParallelDutyId(instance.id, nodeIndex)
+        };
+      }
+      if (isScopedSpotRound) {
+        return {
+          actionKey: "spot_procurement.approve",
+          resourceType: SPOT_APPROVAL_DUTY_RESOURCE,
+          resourceId: spotApprovalDutyId(instance.id, nodeIndex)
+        };
+      }
+      if (isScopedGeneralRound) {
+        return {
+          actionKey: "general_procurement.approve",
+          resourceType: GENERAL_REQUEST_DUTY_RESOURCE,
+          resourceId: generalRequestDutyId(instance.id, nodeIndex)
+        };
+      }
+      if (isScopedFundBalanceReview) {
+        return nodeIndex === 0
+          ? {
+              actionKey: "fund_account.balance.review",
+              resourceType: "fund_account_balance_review_duty",
+              resourceId: `${instance.id}:0`
+            }
+          : null;
+      }
+      if (isScopedPrincipalReturn) {
+        return {
+          actionKey: "fund_account.principal_return.review",
+          resourceType: "registered_principal_return",
+          resourceId: `${instance.id}:${nodeIndex}`
+        };
+      }
+      if (isScopedOutboundLoan) {
+        return {
+          actionKey: "outbound_loan.review",
+          resourceType: "outbound_loan",
+          resourceId: `${instance.id}:${nodeIndex}`
+        };
+      }
+      if (isScopedOutboundLoanWriteOff) {
+        return {
+          actionKey: "outbound_loan_write_off.review",
+          resourceType: "outbound_loan_write_off",
+          resourceId: `${instance.id}:${nodeIndex}`
+        };
+      }
+      if (isFundExecutionCase && instance.businessId) {
+        return {
+          actionKey: "fund_execution_case.approve",
+          resourceType: "fund_execution_case",
+          resourceId: instance.businessId
+        };
+      }
+      return null;
+    };
+
+    const startIndex = isParallel
+      ? 0
+      : Math.max(0, typeof instance.currentNodeIndex === "number" ? instance.currentNodeIndex : 0);
+    const hasScopedDelegationSupport =
+      isV2ContractRound ||
+      isScopedSpotRound ||
+      isScopedGeneralRound ||
+      isScopedFundBalanceReview ||
+      isScopedPrincipalReturn ||
+      isScopedOutboundLoan ||
+      isScopedOutboundLoanWriteOff ||
+      (isFundExecutionCase && Boolean(instance.businessId));
+
     const now = new Date();
     const delegationClient = (tx as unknown as {
       approvalDelegation?: {
         findMany?: (args: {
-          where: {
-            toUserId: string;
-            enabled: boolean;
-            startsAt: { lte: Date };
-            endsAt: { gte: Date };
+          where: Record<string, unknown>;
+          select: {
+            fromUserId: true;
+            toUserId: true;
+            enabled: true;
+            startsAt: true;
+            endsAt: true;
+            actionKey: true;
+            resourceType: true;
+            resourceId: true;
           };
-          select: { fromUserId: true };
-        }) => Promise<Array<{ fromUserId: string }>>;
+        }) => Promise<Array<{
+          fromUserId: string;
+          toUserId?: string;
+          enabled?: boolean;
+          startsAt?: Date;
+          endsAt?: Date;
+          actionKey?: string | null;
+          resourceType?: string | null;
+          resourceId?: string | null;
+        }>>;
       };
     }).approvalDelegation;
-    const delegations = typeof delegationClient?.findMany === "function"
-      ? await delegationClient.findMany({
-          where: {
-            toUserId: actorUserId,
-            enabled: true,
-            startsAt: { lte: now },
-            endsAt: { gte: now }
-          },
-          select: { fromUserId: true }
-        })
-      : [];
-    const delegatedFromIds = new Set(delegations.map((row) => row.fromUserId));
-    const candidateCheckIds = new Set([actorUserId, ...delegatedFromIds]);
-    // 扫描全链路全部节点（含未到达的后续串联节点），确保后续审批人可查看办理中审批单与进度。
-    if (
-      nodes.some((node) => {
-        if (frozenCandidateUserIds(node).some((id) => candidateCheckIds.has(id))) return true;
-        if (Array.isArray(node.assignments)) {
-          for (const assignment of node.assignments) {
-            if (!assignment || typeof assignment !== "object" || Array.isArray(assignment)) continue;
-            const rec = assignment as { fromUserId?: unknown; toUserId?: unknown };
-            if (
-              (typeof rec.toUserId === "string" && candidateCheckIds.has(rec.toUserId)) ||
-              (typeof rec.fromUserId === "string" && candidateCheckIds.has(rec.fromUserId))
-            ) {
-              return true;
-            }
-          }
-        }
-        return false;
-      })
-    ) {
-      return true;
+
+    const delegationOrClauses: Array<Record<string, unknown>> = [];
+    if (supportsGlobalDelegation) {
+      delegationOrClauses.push({ actionKey: null, resourceType: null, resourceId: null });
     }
-    const checkUsers = [actorUserId, ...delegatedFromIds];
-    for (const userId of checkUsers) {
-      const roles = projectId
-        ? await this.loadActorRoleKeys(tx, userId, projectId)
-        : await this.loadActorRoleKeys(tx, userId, "__company_scope__");
-      if (roles.includes("super_admin")) continue;
+    if (hasScopedDelegationSupport) {
+      for (let idx = startIndex; idx < nodes.length; idx += 1) {
+        const rule = expectedScopedRuleForNode(idx);
+        if (rule) {
+          delegationOrClauses.push(rule);
+        }
+      }
+    }
+
+    const rawDelegations =
+      delegationOrClauses.length > 0 && typeof delegationClient?.findMany === "function"
+        ? await delegationClient.findMany({
+            where: {
+              toUserId: actorUserId,
+              enabled: true,
+              startsAt: { lte: now },
+              endsAt: { gt: now },
+              OR: delegationOrClauses
+            },
+            select: {
+              fromUserId: true,
+              toUserId: true,
+              enabled: true,
+              startsAt: true,
+              endsAt: true,
+              actionKey: true,
+              resourceType: true,
+              resourceId: true
+            }
+          })
+        : [];
+
+    const globalDelegatorIds = new Set<string>();
+    const scopedDelegatorsByNodeIndex = new Map<number, Set<string>>();
+    const activeDelegatorCache = new Map<string, boolean>();
+    const isDelegatorActive = async (fromUserId: string): Promise<boolean> => {
+      const cached = activeDelegatorCache.get(fromUserId);
+      if (cached !== undefined) return cached;
+      let active = true;
+      if (typeof userClient?.findUnique === "function") {
+        const row = await userClient.findUnique({ where: { id: fromUserId }, select: { isActive: true } });
+        active = row ? row.isActive !== false : false;
+      }
+      activeDelegatorCache.set(fromUserId, active);
+      return active;
+    };
+
+    for (const row of rawDelegations) {
+      if (!row?.fromUserId || row.fromUserId === actorUserId) continue;
+      if (row.enabled === false) continue;
+      if (row.toUserId !== undefined && row.toUserId !== actorUserId) continue;
+      if (row.startsAt instanceof Date && row.startsAt.getTime() > now.getTime()) continue;
+      if (row.endsAt instanceof Date && row.endsAt.getTime() <= now.getTime()) continue;
+      if (!(await isDelegatorActive(row.fromUserId))) continue;
+      const isGlobalScope =
+        (row.actionKey === null || row.actionKey === undefined) &&
+        (row.resourceType === null || row.resourceType === undefined) &&
+        (row.resourceId === null || row.resourceId === undefined);
+      if (isGlobalScope) {
+        if (supportsGlobalDelegation) {
+          globalDelegatorIds.add(row.fromUserId);
+        }
+        continue;
+      }
+      if (!hasScopedDelegationSupport) continue;
+      for (let idx = startIndex; idx < nodes.length; idx += 1) {
+        const rule = expectedScopedRuleForNode(idx);
+        if (
+          rule &&
+          row.actionKey === rule.actionKey &&
+          row.resourceType === rule.resourceType &&
+          row.resourceId === rule.resourceId
+        ) {
+          const bucket = scopedDelegatorsByNodeIndex.get(idx) ?? new Set<string>();
+          bucket.add(row.fromUserId);
+          scopedDelegatorsByNodeIndex.set(idx, bucket);
+        }
+      }
+    }
+
+    const matchesDirectNode = (
+      userId: string,
+      scopes: ApprovalActorRoleScopes,
+      node: FrozenApprovalNode
+    ): boolean => {
+      if (isSuperAdminScopes(scopes)) return false;
+      const roleKeys = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      const pendingRoles = Array.isArray(node.roleKeys)
+        ? (node.roleKeys as unknown[])
+            .filter((r): r is RoleKey => typeof r === "string" && r !== "super_admin")
+            .filter((r) => !(Array.isArray(node.approvedRoleKeys) && (node.approvedRoleKeys as unknown[]).includes(r)))
+        : [];
+      if (!pendingRoles.length) return false;
+      if ((node as { candidatePolicy?: unknown }).candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE) {
+        return Boolean(
+          resolveExpenseParallelDutyIdentity({
+            node,
+            actorUserId: userId,
+            actorRoleScopes: scopes
+          })
+        );
+      }
+      if (Object.prototype.hasOwnProperty.call(node, "selectedUserId")) {
+        if (typeof node.selectedUserId !== "string" || node.selectedUserId !== userId) {
+          return false;
+        }
+      }
+      if (isGovernedFrozenApprovalNode(node as unknown)) {
+        const identity = resolveApprovalReviewIdentity({
+          node,
+          actorUserId: userId,
+          actorRoleKeys: roleKeys,
+          actorRoleScopes: scopes,
+          legacyContractRoute: businessType === "contract_version"
+        });
+        return Boolean(identity && !identity.viaAssignment);
+      }
+      const scopesByRole =
+        node.roleScopesByRole && typeof node.roleScopesByRole === "object" && !Array.isArray(node.roleScopesByRole)
+          ? (node.roleScopesByRole as Record<string, unknown>)
+          : null;
+      return pendingRoles.some((role) => {
+        const declaredScope = scopesByRole ? scopesByRole[role] : undefined;
+        if (declaredScope === "global") {
+          return (
+            (role === "employee" || GLOBAL_BUSINESS_ROLE_KEYS.includes(role)) &&
+            scopes.globalRoleKeys.includes(role)
+          );
+        }
+        if (declaredScope === "project") return Boolean(projectId) && scopes.projectRoleKeys.includes(role);
+        return roleKeys.includes(role);
+      });
+    };
+
+    const assignmentSupportedBusinessTypes = new Set([
+      "contract_version",
+      "external_contract_application",
+      "settlement",
+      "payment_request",
+      "project_fund_plan",
+      "expense_claim",
+      "fund_execution_case",
+      "contract_work_completion"
+    ]);
+    let assignmentLogsPromise: Promise<Array<{
+      action: string;
+      actorUserId: string;
+      representedUserId: string | null;
+      metadata: unknown;
+    }>> | null = null;
+    const loadAssignmentLogs = () => {
+      if (!assignmentLogsPromise) {
+        assignmentLogsPromise =
+          typeof tx.approvalActionLog?.findMany === "function"
+            ? tx.approvalActionLog.findMany({
+                where: {
+                  approvalInstanceId: instance.id,
+                  action: { in: ["transfer", "delegate"] }
+                },
+                select: { action: true, actorUserId: true, representedUserId: true, metadata: true }
+              })
+            : Promise.resolve([]);
+      }
+      return assignmentLogsPromise;
+    };
+
+    const hasDirectAssignmentToActor = async (node: FrozenApprovalNode): Promise<boolean> => {
       if (
-        nodes.some((node) =>
-          Array.isArray(node.roleKeys) && node.roleKeys.some((role) => role !== "super_admin" && roles.includes(role))
-        )
+        isLegacyContractCutover ||
+        (node as { candidatePolicy?: unknown }).candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE ||
+        !assignmentSupportedBusinessTypes.has(businessType) ||
+        !Array.isArray(node.assignments)
       ) {
+        return false;
+      }
+      const pendingRoles = Array.isArray(node.roleKeys)
+        ? (node.roleKeys as unknown[])
+            .filter((r): r is RoleKey => typeof r === "string" && r !== "super_admin")
+            .filter((r) => !(Array.isArray(node.approvedRoleKeys) && (node.approvedRoleKeys as unknown[]).includes(r)))
+        : [];
+      if (!pendingRoles.length) return false;
+      for (const rawAssignment of node.assignments) {
+        if (!rawAssignment || typeof rawAssignment !== "object" || Array.isArray(rawAssignment)) continue;
+        const rec = rawAssignment as { fromUserId?: unknown; toUserId?: unknown; fromRoleKey?: unknown };
+        if (
+          typeof rec.fromUserId !== "string" ||
+          typeof rec.toUserId !== "string" ||
+          typeof rec.fromRoleKey !== "string"
+        ) {
+          continue;
+        }
+        if (rec.toUserId !== actorUserId) continue;
+        if (!pendingRoles.includes(rec.fromRoleKey as RoleKey)) continue;
+        if (isGovernedFrozenApprovalNode(node as unknown)) {
+          const identity = resolveApprovalReviewIdentity({
+            node: { ...node, assignments: [rawAssignment] },
+            actorUserId: rec.toUserId,
+            actorRoleKeys: []
+          });
+          if (identity?.viaAssignment === true && identity.representedUserId === rec.fromUserId) {
+            return true;
+          }
+          continue;
+        }
+        const fromScopes = await loadScopes(rec.fromUserId);
+        const fromRoles = resolveEffectiveRoleKeys(fromScopes.globalRoleKeys, fromScopes.projectRoleKeys);
+        if (!isSuperAdminScopes(fromScopes) && fromRoles.includes(rec.fromRoleKey as RoleKey)) {
+          return true;
+        }
+        const transferLogs = await loadAssignmentLogs();
+        const hasReceipt = transferLogs.some((log) => {
+          const meta =
+            log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+              ? (log.metadata as Record<string, unknown>)
+              : null;
+          return (
+            Boolean(meta) &&
+            (log.actorUserId === rec.fromUserId || log.representedUserId === rec.fromUserId) &&
+            meta?.fromUserId === rec.fromUserId &&
+            meta?.toUserId === rec.toUserId &&
+            meta?.fromRoleKey === rec.fromRoleKey
+          );
+        });
+        if (hasReceipt) return true;
+      }
+      return false;
+    };
+
+    // 扫描从当前节点起的未完成节点（含未到达的后续串联节点），确保后续审批人与按业务白名单授权的有效受托人可查看办理中审批单与附件。
+    for (let nodeIndex = startIndex; nodeIndex < nodes.length; nodeIndex += 1) {
+      const node = nodes[nodeIndex];
+      if (
+        Array.isArray(node.roleKeys) &&
+        node.roleKeys.length > 0 &&
+        ["any", "all"].includes(String(node.mode)) &&
+        isApprovalDutyComplete(node as unknown as Record<string, unknown>)
+      ) {
+        continue;
+      }
+      if (await hasDirectAssignmentToActor(node)) return true;
+      if (matchesDirectNode(actorUserId, actorScopes, node)) return true;
+
+      const eligibleDelegators = new Set<string>([
+        ...(supportsGlobalDelegation ? globalDelegatorIds : []),
+        ...(scopedDelegatorsByNodeIndex.get(nodeIndex) ?? [])
+      ]);
+      for (const delegatorId of eligibleDelegators) {
+        const delegatorScopes = await loadScopes(delegatorId);
+        if (matchesDirectNode(delegatorId, delegatorScopes, node)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private async hasActivePendingContractFormDelegation(
+    tx: Prisma.TransactionClient,
+    visibility: ProjectVisibilityService,
+    instance: { id: string; status: string; currentNodeIndex?: number | null; frozenNodes?: unknown },
+    projectId: string,
+    actorUserId: string,
+    actorScopes: ApprovalActorRoleScopes
+  ): Promise<boolean> {
+    if (
+      actorScopes.globalRoleKeys.includes("super_admin") ||
+      actorScopes.projectRoleKeys.includes("super_admin")
+    ) {
+      return false;
+    }
+    if (
+      !APPROVAL_FLOW_ACTIVE_STATUSES.has(instance.status) ||
+      (!isParallelApprovalRound(instance.frozenNodes) && !isSerialApprovalRound(instance.frozenNodes))
+    ) {
+      return false;
+    }
+    const nodes = instance.frozenNodes as FrozenApprovalNode[];
+    // 仅 V2 新版合同支持按节点定向委托（contract.approve / contract_approval_duty / `${instance.id}:${nodeIndex}`）；
+    // 旧合同并联切换轮与所有待审 V2 轮均不接受全局长期委托。
+    if (isLegacyContractParallelRound(nodes) || !contractRoundSubmissionSnapshot(nodes)) {
+      return false;
+    }
+    const delegationClient = (tx as unknown as {
+      approvalDelegation?: {
+        findMany?: (args: {
+          where: Record<string, unknown>;
+          select: {
+            fromUserId: true;
+            toUserId: true;
+            enabled: true;
+            startsAt: true;
+            endsAt: true;
+            actionKey: true;
+            resourceType: true;
+            resourceId: true;
+          };
+        }) => Promise<Array<{
+          fromUserId: string;
+          toUserId?: string;
+          enabled?: boolean;
+          startsAt?: Date;
+          endsAt?: Date;
+          actionKey?: string | null;
+          resourceType?: string | null;
+          resourceId?: string | null;
+        }>>;
+      };
+    }).approvalDelegation;
+    if (typeof delegationClient?.findMany !== "function") return false;
+    const isParallel = isParallelApprovalRound(nodes);
+    const startIndex = isParallel
+      ? 0
+      : Math.max(0, typeof instance.currentNodeIndex === "number" ? instance.currentNodeIndex : 0);
+    const allowedResourceIds = nodes
+      .map((_, idx) => (idx >= startIndex ? contractParallelDutyId(instance.id, idx) : null))
+      .filter((value): value is string => Boolean(value));
+    if (!allowedResourceIds.length) return false;
+
+    const now = new Date();
+    const rawDelegations = await delegationClient.findMany({
+      where: {
+        toUserId: actorUserId,
+        enabled: true,
+        startsAt: { lte: now },
+        endsAt: { gt: now },
+        actionKey: "contract.approve",
+        resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE,
+        resourceId: { in: allowedResourceIds }
+      },
+      select: {
+        fromUserId: true,
+        toUserId: true,
+        enabled: true,
+        startsAt: true,
+        endsAt: true,
+        actionKey: true,
+        resourceType: true,
+        resourceId: true
+      }
+    });
+    if (!rawDelegations.length) return false;
+
+    const userClient = (tx as unknown as {
+      user?: {
+        findUnique?: (args: { where: { id: string }; select: { isActive: true } }) => Promise<{ isActive: boolean } | null>;
+      };
+    }).user;
+    const prefix = `${instance.id}:`;
+    const delegatorMatchesDutyNode = (
+      delegatorScopes: ApprovalActorRoleScopes,
+      node: FrozenApprovalNode
+    ): boolean => {
+      if (
+        delegatorScopes.globalRoleKeys.includes("super_admin") ||
+        delegatorScopes.projectRoleKeys.includes("super_admin")
+      ) {
+        return false;
+      }
+      if (
+        Array.isArray(node.roleKeys) &&
+        node.roleKeys.length > 0 &&
+        ["any", "all"].includes(String(node.mode)) &&
+        isApprovalDutyComplete(node as unknown as Record<string, unknown>)
+      ) {
+        return false;
+      }
+      const roleScopesByRole =
+        node.roleScopesByRole && typeof node.roleScopesByRole === "object" && !Array.isArray(node.roleScopesByRole)
+          ? (node.roleScopesByRole as Record<string, unknown>)
+          : null;
+      const pendingRoleKeys = Array.isArray(node.roleKeys)
+        ? (node.roleKeys as unknown[])
+            .filter((r): r is RoleKey => typeof r === "string" && r !== "super_admin")
+            .filter((r) => !(Array.isArray(node.approvedRoleKeys) && (node.approvedRoleKeys as unknown[]).includes(r)))
+        : [];
+      return pendingRoleKeys.some((role) => {
+        const declared = roleScopesByRole?.[role];
+        if (declared === "global") return delegatorScopes.globalRoleKeys.includes(role);
+        if (declared === "project") return delegatorScopes.projectRoleKeys.includes(role);
+        return false;
+      });
+    };
+
+    const scopeCache = new Map<string, ApprovalActorRoleScopes>();
+    const activeCache = new Map<string, boolean>();
+    for (const row of rawDelegations) {
+      if (!row?.fromUserId || row.fromUserId === actorUserId) continue;
+      if (row.enabled === false) continue;
+      if (row.toUserId !== undefined && row.toUserId !== actorUserId) continue;
+      if (row.startsAt instanceof Date && row.startsAt.getTime() > now.getTime()) continue;
+      if (row.endsAt instanceof Date && row.endsAt.getTime() <= now.getTime()) continue;
+      if (
+        row.actionKey !== "contract.approve" ||
+        row.resourceType !== CONTRACT_PARALLEL_DUTY_RESOURCE ||
+        typeof row.resourceId !== "string" ||
+        !row.resourceId.startsWith(prefix)
+      ) {
+        continue;
+      }
+      const suffix = row.resourceId.slice(prefix.length);
+      if (!/^\d+$/u.test(suffix)) continue;
+      const idx = Number(suffix);
+      if (idx < startIndex || idx >= nodes.length) continue;
+      const node = nodes[idx];
+      if (!node) continue;
+
+      let isActive = activeCache.get(row.fromUserId);
+      if (isActive === undefined) {
+        if (typeof userClient?.findUnique === "function") {
+          const u = await userClient.findUnique({ where: { id: row.fromUserId }, select: { isActive: true } });
+          isActive = u ? u.isActive !== false : false;
+        } else {
+          isActive = true;
+        }
+        activeCache.set(row.fromUserId, isActive);
+      }
+      if (!isActive) continue;
+
+      let delegatorScopes = scopeCache.get(row.fromUserId);
+      if (!delegatorScopes) {
+        delegatorScopes = await visibility.effectiveRoleScopesInTransaction(tx, row.fromUserId, projectId);
+        scopeCache.set(row.fromUserId, delegatorScopes);
+      }
+      if (delegatorMatchesDutyNode(delegatorScopes, node)) {
         return true;
       }
     }
@@ -6878,7 +7875,10 @@ export class FileService {
   ): Promise<boolean> {
     const db = tx as unknown as Record<
       string,
-      { findUnique?: (args: { where: { id: string }; select: Record<string, boolean> }) => Promise<Record<string, unknown> | null> } | undefined
+      {
+        findUnique?: (args: { where: { id: string }; select: Record<string, unknown> }) => Promise<Record<string, unknown> | null>;
+        findFirst?: (args: { where: Record<string, unknown>; orderBy?: Record<string, unknown>; select: Record<string, unknown> }) => Promise<Record<string, unknown> | null>;
+      } | undefined
     >;
     const hasActor = (row: Record<string, unknown> | null, keys: readonly string[]) =>
       Boolean(row && keys.some((key) => row[key] === actorUserId));
@@ -6891,23 +7891,94 @@ export class FileService {
       return hasActor(row, ["handlerUserId", "approvedByUserId", "completedByUserId"]);
     }
     if (businessType === "outbound_loan" && typeof db.outboundLoan?.findUnique === "function") {
-      const row = await db.outboundLoan.findUnique({ where: { id: businessId }, select: { createdByUserId: true, borrowerUserId: true, custodianUserId: true, confirmedByUserId: true } });
+      const row = await db.outboundLoan.findUnique({ where: { id: businessId }, select: { status: true, createdByUserId: true, borrowerUserId: true, custodianUserId: true, confirmedByUserId: true } });
+      if (row?.status === "draft" || row?.status === "abandoned") return row.createdByUserId === actorUserId;
       return hasActor(row, ["createdByUserId", "borrowerUserId", "custodianUserId", "confirmedByUserId"]);
     }
     if (businessType === "outbound_loan_write_off" && typeof db.outboundLoanWriteOff?.findUnique === "function") {
-      const row = await db.outboundLoanWriteOff.findUnique({ where: { id: businessId }, select: { requestedByUserId: true } });
+      const row = await db.outboundLoanWriteOff.findUnique({ where: { id: businessId }, select: { status: true, requestedByUserId: true } });
+      if (row?.status === "draft" || row?.status === "abandoned") return row.requestedByUserId === actorUserId;
       return hasActor(row, ["requestedByUserId"]);
     }
     if (businessType === "project_fund_plan" && typeof db.paymentPlan?.findUnique === "function") {
       const row = await db.paymentPlan.findUnique({ where: { id: businessId }, select: { createdByUserId: true, submittedByUserId: true } });
       return hasActor(row, ["createdByUserId", "submittedByUserId"]);
     }
+    if (businessType === "project_expense_request" && typeof db.projectExpenseRequest?.findUnique === "function") {
+      const row = await db.projectExpenseRequest.findUnique({
+        where: { id: businessId },
+        select: { status: true, applicantUserId: true, handlerUserId: true, purchaseExecutedByUserId: true, receiptConfirmedByUserId: true }
+      });
+      if (row?.status === "draft" || row?.status === "abandoned") return hasActor(row, ["applicantUserId", "handlerUserId"]);
+      return hasActor(row, ["applicantUserId", "handlerUserId", "purchaseExecutedByUserId", "receiptConfirmedByUserId"]);
+    }
+    if (businessType === "project_financing_quota" && typeof db.projectFinancingQuota?.findUnique === "function") {
+      const row = await db.projectFinancingQuota.findUnique({
+        where: { id: businessId },
+        select: { status: true, requestedByUserId: true, approvedByUserId: true }
+      });
+      if (row?.status === "draft" || row?.status === "abandoned") return row.requestedByUserId === actorUserId;
+      return hasActor(row, ["requestedByUserId", "approvedByUserId"]);
+    }
+    if (businessType === "project_settlement_exception_quota" && typeof db.projectSettlementExceptionQuota?.findUnique === "function") {
+      const row = await db.projectSettlementExceptionQuota.findUnique({
+        where: { id: businessId },
+        select: { status: true, requestedByUserId: true, approvedByUserId: true }
+      });
+      if (row?.status === "draft" || row?.status === "abandoned") return row.requestedByUserId === actorUserId;
+      return hasActor(row, ["requestedByUserId", "approvedByUserId"]);
+    }
+    if (businessType === "spot_procurement_version" && typeof db.spotProcurementVersion?.findUnique === "function") {
+      const version = await db.spotProcurementVersion.findUnique({
+        where: { id: businessId },
+        select: { status: true, submittedAt: true, procurementId: true, handlerUserId: true, createdByUserId: true }
+      });
+      const procurementId = typeof version?.procurementId === "string" ? version.procurementId : null;
+      const procurement =
+        procurementId && typeof db.spotProcurement?.findUnique === "function"
+          ? await db.spotProcurement.findUnique({
+              where: { id: procurementId },
+              select: { status: true, applicantUserId: true, handlerUserId: true }
+            })
+          : null;
+      if (
+        version?.status === "draft" ||
+        procurement?.status === "draft" ||
+        ((version?.status === "abandoned" || procurement?.status === "abandoned") && !version?.submittedAt)
+      ) {
+        return hasActor(procurement, ["applicantUserId", "handlerUserId"]) || version?.createdByUserId === actorUserId;
+      }
+      return (
+        hasActor(version, ["handlerUserId", "createdByUserId"]) ||
+        hasActor(procurement, ["applicantUserId", "handlerUserId"])
+      );
+    }
+    if (businessType === "spot_procurement_payment" && typeof db.spotProcurementPayment?.findUnique === "function") {
+      const row = await db.spotProcurementPayment.findUnique({
+        where: { id: businessId },
+        select: { status: true, submittedAt: true, handlerUserId: true, createdByUserId: true }
+      });
+      if (row?.status === "draft" || (row?.status === "abandoned" && !row?.submittedAt)) {
+        return hasActor(row, ["handlerUserId", "createdByUserId"]);
+      }
+      return hasActor(row, ["handlerUserId", "createdByUserId"]);
+    }
+    if (businessType === "fund_execution_case" && typeof db.fundExecutionCase?.findFirst === "function") {
+      const row = await db.fundExecutionCase.findFirst({
+        where: { caseKey: businessId },
+        orderBy: { revision: "desc" },
+        select: { status: true, createdByUserId: true, submittedByUserId: true, confirmedByUserId: true }
+      });
+      if (row?.status === "draft" || row?.status === "abandoned") return hasActor(row, ["createdByUserId", "submittedByUserId"]);
+      return hasActor(row, ["createdByUserId", "submittedByUserId", "confirmedByUserId"]);
+    }
     if (businessType === "general_procurement" && typeof db.generalProcurement?.findUnique === "function") {
       const row = await db.generalProcurement.findUnique({ where: { id: businessId }, select: { applicantUserId: true } });
       return hasActor(row, ["applicantUserId"]);
     }
     if (businessType === "expense_claim" && typeof db.expenseClaim?.findUnique === "function") {
-      const row = await db.expenseClaim.findUnique({ where: { id: businessId }, select: { applicantUserId: true, handledByUserId: true } });
+      const row = await db.expenseClaim.findUnique({ where: { id: businessId }, select: { status: true, applicantUserId: true, handledByUserId: true } });
+      if (row?.status === "draft") return row.handledByUserId === actorUserId;
       return hasActor(row, ["applicantUserId", "handledByUserId"]);
     }
     if (businessType === "temporary_contract_advance" && typeof db.temporaryContractAdvance?.findUnique === "function") {
@@ -6923,7 +7994,8 @@ export class FileService {
       return hasActor(row, ["applicantUserId"]);
     }
     if (businessType === "company_transfer" && typeof db.companyTransfer?.findUnique === "function") {
-      const row = await db.companyTransfer.findUnique({ where: { id: businessId }, select: { applicantUserId: true, approvedByUserId: true } });
+      const row = await db.companyTransfer.findUnique({ where: { id: businessId }, select: { status: true, applicantUserId: true, approvedByUserId: true } });
+      if (row?.status === "draft") return row.applicantUserId === actorUserId;
       return hasActor(row, ["applicantUserId", "approvedByUserId"]);
     }
     if (businessType === "fund_account_balance_registration" && typeof db.fundAccountBalanceRegistration?.findUnique === "function") {
@@ -7006,6 +8078,86 @@ export class FileService {
         ? await tx.contract.findUnique({ where: { id: version.contractId } })
         : null;
       return contract?.projectId ?? null;
+    }
+    if (businessType === "spot_procurement_version" && typeof tx.spotProcurementVersion?.findUnique === "function") {
+      const version = await tx.spotProcurementVersion.findUnique({
+        where: { id: businessId },
+        select: { procurementId: true }
+      });
+      if (version?.procurementId && typeof tx.spotProcurement?.findUnique === "function") {
+        const procurement = await tx.spotProcurement.findUnique({
+          where: { id: version.procurementId },
+          select: { projectId: true }
+        });
+        return procurement?.projectId ?? null;
+      }
+      return null;
+    }
+    if (businessType === "spot_procurement_payment" && typeof tx.spotProcurementPayment?.findUnique === "function") {
+      const payment = await tx.spotProcurementPayment.findUnique({
+        where: { id: businessId },
+        select: { projectId: true }
+      });
+      return payment?.projectId ?? null;
+    }
+    if (businessType === "temporary_contract_advance_expense_conversion" && typeof tx.temporaryContractAdvanceExpenseConversion?.findUnique === "function") {
+      const conversion = await tx.temporaryContractAdvanceExpenseConversion.findUnique({
+        where: { id: businessId },
+        select: { temporaryAdvanceId: true, advance: { select: { projectId: true } } }
+      });
+      if (conversion?.advance?.projectId) return conversion.advance.projectId;
+      if (conversion?.temporaryAdvanceId && typeof tx.temporaryContractAdvance?.findUnique === "function") {
+        const advance = await tx.temporaryContractAdvance.findUnique({
+          where: { id: conversion.temporaryAdvanceId },
+          select: { projectId: true }
+        });
+        return advance?.projectId ?? null;
+      }
+      return null;
+    }
+    if (businessType === "project_financing_quota" && typeof tx.projectFinancingQuota?.findUnique === "function") {
+      const quota = await tx.projectFinancingQuota.findUnique({
+        where: { id: businessId },
+        select: { projectId: true }
+      });
+      return quota?.projectId ?? null;
+    }
+    if (businessType === "project_settlement_exception_quota" && typeof tx.projectSettlementExceptionQuota?.findUnique === "function") {
+      const quota = await tx.projectSettlementExceptionQuota.findUnique({
+        where: { id: businessId },
+        select: { projectId: true }
+      });
+      return quota?.projectId ?? null;
+    }
+    if (businessType === "contract_seal" && typeof tx.contractSealTask?.findUnique === "function") {
+      const task = await tx.contractSealTask.findUnique({
+        where: { id: businessId },
+        select: { contractVersionId: true }
+      });
+      if (task?.contractVersionId && typeof tx.contractVersion?.findUnique === "function") {
+        const version = await tx.contractVersion.findUnique({
+          where: { id: task.contractVersionId },
+          select: { contractId: true }
+        });
+        if (version?.contractId && typeof tx.contract?.findUnique === "function") {
+          const contract = await tx.contract.findUnique({
+            where: { id: version.contractId },
+            select: { projectId: true }
+          });
+          return contract?.projectId ?? null;
+        }
+      }
+      return null;
+    }
+    if (businessType === "company_transfer" && typeof tx.companyTransfer?.findUnique === "function") {
+      const transfer = await tx.companyTransfer.findUnique({
+        where: { id: businessId },
+        select: { sourceProjectId: true, destinationProjectId: true }
+      });
+      if (transfer?.sourceProjectId && transfer.sourceProjectId === transfer.destinationProjectId) {
+        return transfer.sourceProjectId;
+      }
+      return null;
     }
     if (businessType === "general_procurement" && typeof tx.generalProcurement?.findUnique === "function") {
       const gp = await tx.generalProcurement.findUnique({ where: { id: businessId }, select: { projectId: true } });

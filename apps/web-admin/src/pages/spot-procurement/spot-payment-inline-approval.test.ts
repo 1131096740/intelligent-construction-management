@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +72,7 @@ type InlinePayload = {
   comment: string;
   selfReviewReason: string;
   confirmationPassword: string;
+  returnTarget?: "applicant" | "previous";
 };
 type ReviewContext = {
   ownerScope: string;
@@ -80,7 +82,7 @@ type ReviewContext = {
   operationId: number;
   paymentId: string;
   paymentForm: "real_payment" | "legacy";
-  decision: "approve" | "return_to_applicant";
+  decision: "approve" | "return_to_applicant" | "return_to_previous";
   comment?: string;
   requiresSelfReviewConfirmation: boolean;
   requiresLegacySupplierBalanceAdjustment: boolean;
@@ -92,7 +94,7 @@ type PrepareInput = ReviewContext & {
   isCurrent: (context: ReviewContext) => boolean;
 };
 type ExecuteInput = {
-  decision: "approve" | "return_to_applicant";
+  decision: "approve" | "return_to_applicant" | "return_to_previous";
   capture: () => ReviewContext | null;
   preflight: (context: ReviewContext) => Promise<{
     status: "ready" | "stale";
@@ -119,6 +121,8 @@ type PaymentDetailBindings = {
   actionMessage: MutableValue<string>;
   approvalError: MutableValue<string>;
   continuousApprovalSignal: MutableValue<number>;
+  latestApprovalFlow: MutableValue<{ canReturnToPrevious?: boolean } | null>;
+  progressReloadNonce: MutableValue<number>;
   inlineApprovalComment: MutableValue<string>;
   inlineSelfReviewReason: MutableValue<string>;
   inlineConfirmationPassword: MutableValue<string>;
@@ -573,6 +577,39 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
       bindings.handleApprovalProgressLoaded(endedFlow);
       await nextTick();
       expect(paymentReviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("increments progressReloadNonce and resets latestApprovalFlow on mid-chain serial approve and return_to_previous", async () => {
+    const { bindings, scope } = setupPaymentPage({ form: "real_payment" });
+    try {
+      await bindings.loadDetail();
+      bindings.latestApprovalFlow.value = { canReturnToPrevious: true };
+      const initialNonce = bindings.progressReloadNonce.value;
+
+      await bindings.confirmA5PaymentApprove({
+        comment: "核对一致",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.latestApprovalFlow.value).toBeNull();
+      expect(bindings.progressReloadNonce.value).toBe(initialNonce + 1);
+
+      bindings.latestApprovalFlow.value = { canReturnToPrevious: true };
+      await bindings.confirmA5PaymentReturn({
+        comment: "退回上一审批节点复核",
+        selfReviewReason: "",
+        confirmationPassword: "",
+        returnTarget: "previous"
+      });
+      expect(bindings.latestApprovalFlow.value).toBeNull();
+      expect(bindings.progressReloadNonce.value).toBe(initialNonce + 2);
+
+      const sfc = readFileSync(new URL("./SpotProcurementPaymentDetailPage.vue", import.meta.url), "utf8");
+      expect(sfc).toContain(":refresh-key=\"`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}:${progressReloadNonce}`\"");
+      expect(sfc).toContain(":refresh-key=\"`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}:${progressReloadNonce}`\"");
     } finally {
       scope.stop();
     }
