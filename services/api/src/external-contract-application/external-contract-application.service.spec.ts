@@ -1861,7 +1861,9 @@ describe("ExternalContractApplicationService", () => {
     });
     const submitted = await h.service.submit(created.id, "staff-1");
     const round = h.approvalInstances.get(submitted.approvalInstanceId!)!;
-    const nodes = (round.frozenNodes as Array<Record<string, unknown>>).map((node) => ({
+    const nodes: Array<Record<string, unknown>> = (
+      round.frozenNodes as Array<Record<string, unknown>>
+    ).map((node) => ({
       ...node,
       executionMode: "serial",
       protocolVersion: 1

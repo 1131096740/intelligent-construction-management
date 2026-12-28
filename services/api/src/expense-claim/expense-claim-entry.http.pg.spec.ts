@@ -1109,7 +1109,7 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     });
     expect(queued.filter(row => (row.metadata as { approvalDutyIndex: number }).approvalDutyIndex === 0)).toEqual([
       expect.objectContaining({ metadata: {
-        recipientId: assignedManager.user.id, approvalInstanceId: roundId, approvalDutyIndex: 0
+        recipientId: assignedManager.user.id, approvalInstanceId: roundId, approvalDutyIndex: 0, returnEpoch: 0
       } })
     ]);
     const signature = new FormData();

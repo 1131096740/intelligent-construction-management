@@ -135,8 +135,8 @@ it("uses newly configured current-scope recipients and omits completed historica
   await service.queueApprovalDuties(client, claim, round, "submitter");
   expect(auditLog.createMany.mock.calls[0]).toEqual(auditLog.createMany.mock.calls[1]);
   expect(auditLog.createMany).toHaveBeenCalledWith({ skipDuplicates: true, data: [
-    expect.objectContaining({ metadata: { recipientId: "new-finance", approvalInstanceId: "round", approvalDutyIndex: 1 } }),
-    expect.objectContaining({ metadata: { recipientId: "frozen-manager", approvalInstanceId: "round", approvalDutyIndex: 2 } })
+    expect.objectContaining({ metadata: { recipientId: "new-finance", approvalInstanceId: "round", approvalDutyIndex: 1, returnEpoch: 0 } }),
+    expect.objectContaining({ metadata: { recipientId: "frozen-manager", approvalInstanceId: "round", approvalDutyIndex: 2, returnEpoch: 0 } })
   ] });
 });
 
@@ -483,13 +483,22 @@ describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜�
         count: jest.fn(async () => returnCount)
       },
       expenseClaim: {
-        findUnique: jest.fn(async () => ({ ...claim, lines: [{ expenseCategory: "差旅费", amountCents: 10000n }] }))
+        findUnique: jest.fn(async (args?: { where?: { id?: string } }) => {
+          void args;
+          return {
+            ...claim,
+            lines: [{ expenseCategory: "差旅费", amountCents: 10000n }]
+          };
+        })
       },
       expenseClaimLine: {
         findMany: jest.fn(async () => [{ expenseCategory: "差旅费", amountCents: 10000n }])
       },
       approvalInstance: {
-        findUnique: jest.fn(async () => ({ ...round }))
+        findUnique: jest.fn(async (args?: { where?: { id?: string } }) => {
+          void args;
+          return { ...round };
+        })
       },
       project: {
         findUnique: jest.fn(async () => ({ id: "proj-1", isActive: true, name: "测试项目" }))
@@ -613,7 +622,7 @@ describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜�
       (r) => r.action === "queued" && (r.metadata as Record<string, unknown>).approvalDutyIndex === 1
     );
     expect(firstNode1?.id).toBe(auditDutyNoticeId(approvalKind, claim.id, round.id, "1", "u-fin"));
-    expect((firstNode1?.metadata as Record<string, unknown>).returnEpoch).toBeUndefined();
+    expect((firstNode1?.metadata as Record<string, unknown>).returnEpoch).toBe(0);
     expect(sendDutyIntent).toHaveBeenCalledTimes(1);
     expect(sendDutyIntent.mock.calls[0]?.[0]).toBe("13911110002");
 
@@ -664,6 +673,41 @@ describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜�
     expect(statusAfterRetry).toMatchObject({ status: "accepted", canRetry: false });
     expect(sendDutyIntent).toHaveBeenCalledTimes(4);
     expect(sendDutyIntent.mock.calls[3]?.[0]).toBe("13911110002");
+
+    // Step 4: An undispatched epoch-0 intent on Node 0 is cancelled once returnCount advances to 1 (zero duplicate SMS)
+    returnCount = 0;
+    round.currentNodeIndex = 0;
+    nodes[0]!.approvedRoleKeys = [];
+    nodes[1]!.approvedRoleKeys = [];
+    const staleClaim = { ...claim, id: "claim-stale-e0", approvalInstanceId: "round-stale-e0" };
+    const staleRound = { ...round, id: "round-stale-e0", businessId: staleClaim.id, currentNodeIndex: 0 };
+    tx.expenseClaim.findUnique.mockImplementation(async (args?: { where?: { id?: string } }) => ({
+      ...(args?.where?.id === staleClaim.id ? staleClaim : claim),
+      lines: [{ expenseCategory: "差旅费", amountCents: 10000n }]
+    }));
+    tx.approvalInstance.findUnique.mockImplementation(async (args?: { where?: { id?: string } }) =>
+      args?.where?.id === staleRound.id ? { ...staleRound } : { ...round }
+    );
+    await expect(service.queueApprovalDuties(tx as never, staleClaim, staleRound, "u-applicant")).resolves.toBe(true);
+    const staleEpoch0 = rows.find(
+      (r) => r.action === "queued" && r.businessId === staleClaim.id
+    )!;
+    expect((staleEpoch0.metadata as Record<string, unknown>).returnEpoch).toBe(0);
+
+    // Before dispatch runs, Node 0 approves and Node 1 returns to Node 0 -> returnCount=1, queues epoch-1 ("0:r1")
+    returnCount = 1;
+    await expect(service.queueApprovalDuties(tx as never, staleClaim, staleRound, "u-fin")).resolves.toBe(true);
+    await service.afterCommit();
+
+    expect(
+      rows.some(
+        (r) =>
+          r.action === "cancelled" &&
+          (r.metadata as Record<string, unknown> | null)?.intentId === staleEpoch0.id
+      )
+    ).toBe(true);
+    expect(sendDutyIntent).toHaveBeenCalledTimes(5);
+    expect(sendDutyIntent.mock.calls[4]?.[0]).toBe("13911110001");
   });
 });
 

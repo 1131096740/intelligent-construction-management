@@ -128,7 +128,7 @@ export class TemporaryContractAdvanceNotificationService extends AuditDutyNotifi
             projectId: target.projectId,
             nodeIndex,
             recipientId,
-            ...(returnEpoch > 0 ? { returnEpoch } : {})
+            returnEpoch
           }
         });
       }

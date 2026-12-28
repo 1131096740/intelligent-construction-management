@@ -321,7 +321,7 @@ describe("TemporaryContractAdvanceNotificationService", () => {
     expect(firstNode1Intent?.id).toBe(
       auditDutyNoticeId(TEMPORARY_CONTRACT_ADVANCE_NOTIFICATION_KIND, round.id, "duty", "1", "fin-1")
     );
-    expect((firstNode1Intent?.metadata as Record<string, unknown>).returnEpoch).toBeUndefined();
+    expect((firstNode1Intent?.metadata as Record<string, unknown>).returnEpoch).toBe(0);
     expect(sendForRoute).toHaveBeenCalledTimes(1);
     expect(sendForRoute).toHaveBeenLastCalledWith("13900000002", { domain: "payment", kind: "duty" });
 
@@ -408,5 +408,58 @@ describe("TemporaryContractAdvanceNotificationService", () => {
       )
     ).toBe(true);
     expect(sendForRoute).toHaveBeenCalledTimes(3);
+  });
+
+  it("P1-11 (P2 hardening): cancels an undispatched returnEpoch=0 intent once return_to_previous advances returnEpoch to 1", async () => {
+    let returnCount = 0;
+    const serialNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], protocolVersion: 1, executionMode: "serial", approvedRoleKeys: [] as string[] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial", approvedRoleKeys: [] as string[] }
+    ];
+    const { service, tx, store, sendForRoute, round } = buildFixture({
+      round: {
+        id: "round-stale-epoch0",
+        businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+        businessId: "adv-1",
+        status: "in_progress",
+        applicantUserId: "maker-1",
+        currentNodeIndex: 0,
+        frozenNodes: serialNodes
+      }
+    });
+    Object.assign(tx, {
+      approvalActionLog: {
+        count: jest.fn(async () => returnCount)
+      }
+    });
+
+    // Queue Node 0 at epoch 0, DO NOT dispatch yet
+    await expect(
+      service.queueDuty(tx as never, { roundId: round.id, actorUserId: "maker-1" })
+    ).resolves.toBe(true);
+    const epoch0Intent = store.rows.find((row) => row.action === "queued")!;
+    expect(epoch0Intent.id).toBe(
+      auditDutyNoticeId(TEMPORARY_CONTRACT_ADVANCE_NOTIFICATION_KIND, round.id, "duty", "0", "pm-1")
+    );
+    expect((epoch0Intent.metadata as Record<string, unknown>).returnEpoch).toBe(0);
+
+    // Node 0 approves and Node 1 returns to Node 0 -> returnCount=1, queues epoch-1 intent ("0:r1")
+    returnCount = 1;
+    round.currentNodeIndex = 0;
+    await expect(
+      service.queueDuty(tx as never, { roundId: round.id, actorUserId: "fin-1" })
+    ).resolves.toBe(true);
+
+    // Dispatch now: stale epoch-0 intent must cancel cleanly, and ONLY the epoch-1 intent sends (1 SMS total!)
+    await service.afterCommit();
+    expect(
+      store.rows.some(
+        (row) =>
+          row.action === "cancelled" &&
+          (row.metadata as Record<string, unknown> | null)?.intentId === epoch0Intent.id
+      )
+    ).toBe(true);
+    expect(sendForRoute).toHaveBeenCalledTimes(1);
+    expect(sendForRoute).toHaveBeenCalledWith("13900000001", { domain: "payment", kind: "duty" });
   });
 });

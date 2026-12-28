@@ -204,7 +204,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
           recipientId,
           approvalInstanceId: round.id,
           approvalDutyIndex: index,
-          ...(returnEpoch > 0 ? { returnEpoch } : {})
+          returnEpoch
         }
       }));
     });
