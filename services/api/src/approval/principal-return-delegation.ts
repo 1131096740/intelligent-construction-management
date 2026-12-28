@@ -15,6 +15,8 @@ import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRou
 
 type Tx = Prisma.TransactionClient;
 
+const PRINCIPAL_RETURN_ACTIVE_APPROVAL_STATUSES = ["approval_pending", "in_progress"] as const;
+
 export async function loadPrincipalReturnDelegationDuty(tx: Tx, actorId: string, resourceId: string, direct = true) {
   const coordinates = /^([^:]+):(\d+)$/.exec(resourceId);
   if (!coordinates || typeof tx.approvalInstance?.findUnique !== "function") return null;
@@ -22,7 +24,7 @@ export async function loadPrincipalReturnDelegationDuty(tx: Tx, actorId: string,
   const index = Number(slot);
   const round = await tx.approvalInstance.findUnique({ where: { id: roundId } });
   if (round?.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE) return null;
-  if (resourceId !== `${roundId}:${index}` || !["approval_pending", "in_progress"].includes(round.status) ||
+  if (resourceId !== `${roundId}:${index}` || !(PRINCIPAL_RETURN_ACTIVE_APPROVAL_STATUSES as readonly string[]).includes(round.status) ||
       (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) ||
       !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(index)) {
     throw new ForbiddenException("该本金归还审批职责已结束或不匹配");
@@ -49,8 +51,11 @@ export async function loadPrincipalReturnDelegationDuty(tx: Tx, actorId: string,
 export async function principalReturnDelegationOptions(tx: Tx, actorId: string) {
   if (!tx.registeredPrincipalReturnApplication?.findMany) return [];
   const rounds = await tx.approvalInstance.findMany({
-    where: { businessType: PRINCIPAL_RETURN_BUSINESS_TYPE, status: "approval_pending" },
-    orderBy: { createdAt: "desc" },
+    where: {
+      businessType: PRINCIPAL_RETURN_BUSINESS_TYPE,
+      status: { in: [...PRINCIPAL_RETURN_ACTIVE_APPROVAL_STATUSES] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   const options = [];
   for (const round of rounds) {
