@@ -1911,13 +1911,15 @@ export class ApprovalProgressService {
       project_financing_quota: ["project_financing_quota.approve"],
       project_settlement_exception_quota: ["settlement_exception_quota.approve"],
       fund_execution_case: ["fund_execution_case.approve"],
-      external_contract_application: ["external_contract_outside", "external_contract_upward"]
+      external_contract_application: ["external_contract_outside", "external_contract_upward"],
+      project_fund_plan: ["payment_plan.approve"]
     };
     if (!round || !Object.hasOwn(flowTypes, round.businessType) || !flowTypes[round.businessType].includes(round.flowType)) return [];
     const fundExecution = round.businessType === "fund_execution_case";
     const externalContract = round.businessType === "external_contract_application";
+    const paymentPlan = round.businessType === "project_fund_plan";
     if (externalContract) {
-      if (correction ? !["returned_to_applicant", "rejected"].includes(round.status) : round.status !== "in_progress") return [];
+      if (correction ? !["returned", "returned_to_applicant", "rejected"].includes(round.status) : round.status !== "in_progress") return [];
     } else if (round.status !== (correction ? (fundExecution ? "returned_to_applicant" : "rejected") : "in_progress")) {
       return [];
     }
@@ -1934,11 +1936,14 @@ export class ApprovalProgressService {
     } else if (externalContract) {
       if (!("approvalInstanceId" in ctx.business) || ctx.business.approvalInstanceId !== id ||
           !(correction ? ["returned_for_revision", "rejected"].includes(ctx.business.status) : ctx.business.status === "in_approval")) return [];
+    } else if (paymentPlan) {
+      if (!("currentApprovalInstanceId" in ctx.business) || ctx.business.currentApprovalInstanceId !== id ||
+          ctx.business.status !== (correction ? "rejected" : "in_approval")) return [];
     } else if (ctx.business.status !== (correction ? "rejected" : "approval_pending")) {
       return [];
     }
     if (correction) {
-      const action = fundExecution || (externalContract && round.status === "returned_to_applicant") ? "return_to_applicant" : "reject";
+      const action = fundExecution || (externalContract && ["returned", "returned_to_applicant"].includes(round.status)) ? "return_to_applicant" : "reject";
       if (!ctx.logs.some(log => log.action === action)) return [];
       const applicant = ctx.byId.get(round.applicantUserId);
       return applicant?.isActive ? [{ duty: "correction", recipients: [applicant] }] : [];

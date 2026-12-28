@@ -71,6 +71,7 @@ import {
 } from "../approval/approval-withdrawal-guard";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
 import { pickPendingHandlerFields } from "../approval/pending-handler-display";
@@ -226,7 +227,8 @@ export class PaymentPlanService {
     @Optional() private readonly businessEntry?: BusinessEntryTransactionService,
     @Optional() private readonly sms?: ApprovalSmsService,
     @Optional() private readonly approvalForms?: ApprovalFormService,
-    @Optional() private readonly registeredNotifications?: RegisteredPaymentNotificationService
+    @Optional() private readonly registeredNotifications?: RegisteredPaymentNotificationService,
+    @Optional() private readonly transitionNotices?: ApprovalTransitionNotificationService
   ) {}
 
   async createCapability(
@@ -1049,26 +1051,19 @@ export class PaymentPlanService {
         }
       });
 
+      let noticeQueued = false;
+      if (this.transitionNotices) {
+        noticeQueued = await this.transitionNotices.queue(tx, instance.id, actorUserId, false);
+      }
+
       return {
-        planCode: plan.code,
-        planTitle: plan.title,
-        projectName: plan.project.name,
-        approvalInstanceId: instance.id,
-        frozenNodes
+        noticeQueued
       };
     });
 
-    // Best-effort duty SMS to active approver node(s) (payment domain)
-    await this.notifyApproverNodesBestEffort(
-      {
-        ...submittedInfo,
-        targetNodes: activeApprovalNodeIndexes(submittedInfo.frozenNodes, 0)
-          .map((idx) => submittedInfo.frozenNodes[idx])
-          .filter((n): n is PaymentPlanFrozenApprovalNode => Boolean(n))
-      },
-      planId,
-      actorUserId
-    );
+    if (submittedInfo.noticeQueued) {
+      void this.transitionNotices?.afterCommit();
+    }
 
     return this.detail(planId, null, actorUserId);
   }
@@ -1345,29 +1340,21 @@ export class PaymentPlanService {
         }
       });
 
+      let noticeQueued = false;
+      if (!allComplete && !parallel && updatedNodes[nextNodeIndex] && this.transitionNotices) {
+        noticeQueued = await this.transitionNotices.queue(tx, instance.id, actorUserId, false);
+      }
+
       return {
         flowCompleted: allComplete,
         approvalInstanceId: instance.id,
         ourCompanyPaymentIds,
-        nextNotify: !allComplete && !parallel && updatedNodes[nextNodeIndex]
-          ? {
-              planCode: plan.code,
-              planTitle: plan.title,
-              projectName: plan.project.name,
-              approvalInstanceId: instance.id,
-              targetNodes: [updatedNodes[nextNodeIndex]]
-            }
-          : null,
-        applicantUserId: instance.applicantUserId
+        noticeQueued
       };
     });
 
-    if (commitOutcome.nextNotify) {
-      await this.notifyApproverNodesBestEffort(
-        commitOutcome.nextNotify,
-        planId,
-        commitOutcome.applicantUserId
-      );
+    if (commitOutcome.noticeQueued) {
+      void this.transitionNotices?.afterCommit();
     }
 
     if (commitOutcome.flowCompleted) {
@@ -1499,14 +1486,13 @@ export class PaymentPlanService {
             reason
           }
         });
+        let noticeQueued = false;
+        if (this.transitionNotices) {
+          noticeQueued = await this.transitionNotices.queue(tx, instance.id, actorUserId, false);
+        }
         return {
           kind: "return_to_previous" as const,
-          planCode: plan.code,
-          planTitle: plan.title,
-          projectName: plan.project.name,
-          approvalInstanceId: instance.id,
-          applicantUserId: instance.applicantUserId,
-          targetNodes: [nextNodes[previousNodeIndex]]
+          noticeQueued
         };
       }
 
@@ -1550,30 +1536,43 @@ export class PaymentPlanService {
         }
       });
 
-      const applicant = await tx.user.findUnique({
-        where: { id: instance.applicantUserId },
-        select: { id: true, name: true, phone: true }
-      });
+      let noticeQueued = false;
+      if (this.transitionNotices) {
+        noticeQueued = await this.transitionNotices.queue(tx, instance.id, actorUserId, true);
+      }
+
+      const applicant = !this.transitionNotices
+        ? await tx.user.findUnique({
+            where: { id: instance.applicantUserId },
+            select: { id: true, name: true, phone: true }
+          })
+        : null;
 
       return {
         kind: "reject" as const,
         planCode: plan.code,
         planTitle: plan.title,
         projectName: plan.project.name,
-        applicant
+        applicant,
+        noticeQueued
       };
     });
 
     if (rejectedInfo.kind === "return_to_previous") {
-      await this.notifyApproverNodesBestEffort(
-        rejectedInfo,
-        planId,
-        rejectedInfo.applicantUserId
-      );
+      if (rejectedInfo.noticeQueued) {
+        void this.transitionNotices?.afterCommit();
+      }
       return this.detail(planId, null, actorUserId);
     }
 
-    // Immediate rejection SMS via "payment" domain (zero new templates)
+    if (this.transitionNotices) {
+      if (rejectedInfo.noticeQueued) {
+        void this.transitionNotices.afterCommit();
+      }
+      return this.detail(planId, null, actorUserId);
+    }
+
+    // Fallback immediate rejection SMS for isolated tests without ApprovalTransitionNotificationService
     if (this.sms && rejectedInfo.applicant?.phone) {
       try {
         await this.sms.sendDutyIntent(
@@ -3057,57 +3056,5 @@ export class PaymentPlanService {
         retainedFileId: retainedPdf?.fileId ?? null
       }
     };
-  }
-
-  private async notifyApproverNodesBestEffort(
-    info: {
-      planCode: string;
-      planTitle: string;
-      projectName: string;
-      approvalInstanceId: string;
-      targetNodes: readonly PaymentPlanFrozenApprovalNode[];
-    },
-    planId: string,
-    applicantUserId: string
-  ) {
-    if (!this.sms) return;
-    try {
-      const candidateIds = [
-        ...new Set(info.targetNodes.flatMap((n) => n.candidateUserIds))
-      ];
-      if (candidateIds.length === 0) return;
-
-      const [applicant, recipients] = await Promise.all([
-        this.prisma.user.findUnique({
-          where: { id: applicantUserId },
-          select: { name: true }
-        }),
-        this.prisma.user.findMany({
-          where: { id: { in: candidateIds }, isActive: true, phone: { not: null } },
-          select: { id: true, phone: true }
-        })
-      ]);
-
-      const dutyName = info.targetNodes.length === 1 ? info.targetNodes[0].name : "并联审批";
-      for (const recipient of recipients) {
-        if (!recipient.phone) continue;
-        await this.sms.sendDutyIntent(recipient.phone, {
-          businessLabel: "项目资金计划审批",
-          dutyName,
-          businessCode: info.planCode,
-          scopeName: info.projectName,
-          initiatorName: applicant?.name ?? "",
-          subject: info.planTitle,
-          participants: [],
-          amountText: "",
-          targetPath: `/项目资金计划/${encodeURIComponent(planId)}`,
-          smsRoute: { domain: "payment", kind: "duty" }
-        });
-      }
-    } catch (error) {
-      this.logger.warn(
-        `项目资金计划 ${planId} 提交审批短信发送失败: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
   }
 }

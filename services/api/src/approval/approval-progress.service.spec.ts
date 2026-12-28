@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { ApprovalActionLog } from '@prisma/client';
 import { ApprovalProgressService } from './approval-progress.service';
+import { ApprovalTransitionNotificationService } from './approval-transition-notification.service';
 import type { PrismaService } from '../database/prisma.service';
 import type { FrozenApprovalNode } from './approval-review-identity';
 import type { ApprovalSmsService } from './approval-sms.service';
@@ -2853,5 +2854,334 @@ describe('PR2 Plan A: 下游即将到我、后续节点催办、V2 节点解析�
     const legacyViewable = await svc.list('later', undefined, undefined, undefined, 'viewable');
     expect(legacyViewable.items.every(i => i.viewerOnly)).toBe(true);
     expect(legacyViewable.items.map(i => i.id)).not.toContain('active-upcoming');
+  });
+
+  it('transitionSmsDuties 兼容 external_contract_application 的 returned 状态并输出退回申请人短信职责', async () => {
+    const { service, db, instance, logs } = fixture();
+    (db.approvalInstance as unknown as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue({ id: 'flow' });
+    instance.businessType = 'external_contract_application';
+    instance.flowType = 'external_contract_outside';
+    instance.businessId = 'ext-app-returned-1';
+    instance.status = 'returned';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      {
+        name: '合同部主管',
+        mode: 'any',
+        roleKeys: ['contract_director'],
+        approvedRoleKeys: [],
+        protocolVersion: 1,
+        executionMode: 'serial',
+        candidateUserIdsByRole: { contract_director: ['first'] }
+      }
+    ] as unknown as FrozenApprovalNode[];
+    (db as unknown as Record<string, unknown>).externalContractApplication = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'ext-app-returned-1',
+        code: 'BW-2026-RET-01',
+        projectId: 'project',
+        status: 'returned_for_revision',
+        approvalInstanceId: 'flow',
+        applicantUserId: 'owner',
+        contractName: '测试表外合同',
+        createdAt: new Date('2026-12-28T01:00:00.000Z')
+      })
+    };
+    logs.push({
+      id: 'ext-ret-1',
+      approvalInstanceId: 'flow',
+      actorUserId: 'first',
+      action: 'return_to_applicant',
+      approvedRoleKey: 'contract_director',
+      createdAt: new Date('2026-12-28T02:00:00.000Z'),
+      comment: '请补充合同附件',
+      signatureFileIdSnapshot: null,
+      signatureSha256Snapshot: null,
+      signatureVersionIdSnapshot: null,
+      representedUserId: 'first',
+      metadata: {}
+    });
+
+    const returnedDuties = await service.transitionSmsDuties(db as never, 'flow', true);
+    expect(returnedDuties).toEqual([
+      { duty: 'correction', recipients: [expect.objectContaining({ id: 'owner', phone: '13800000001' })] }
+    ]);
+
+    // Also accepts canonical returned_to_applicant and terminal rejected
+    instance.status = 'returned_to_applicant';
+    await expect(service.transitionSmsDuties(db as never, 'flow', true)).resolves.toEqual([
+      { duty: 'correction', recipients: [expect.objectContaining({ id: 'owner' })] }
+    ]);
+
+    instance.status = 'rejected';
+    (db as unknown as { externalContractApplication: { findUnique: jest.Mock } }).externalContractApplication.findUnique
+      .mockResolvedValueOnce({
+        id: 'ext-app-returned-1',
+        code: 'BW-2026-RET-01',
+        projectId: 'project',
+        status: 'rejected',
+        approvalInstanceId: 'flow',
+        applicantUserId: 'owner',
+        contractName: '测试表外合同',
+        createdAt: new Date('2026-12-28T01:00:00.000Z')
+      });
+    // Without a reject action log, correction duty must not emit
+    await expect(service.transitionSmsDuties(db as never, 'flow', true)).resolves.toEqual([]);
+  });
+
+  it('transitionSmsDuties 支持 project_fund_plan 的串联待办、退回上一节点、驳回与撤回/停用自动取消', async () => {
+    const { service, db, instance, logs } = fixture();
+    (db.approvalInstance as unknown as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue({ id: 'flow' });
+    instance.businessType = 'project_fund_plan';
+    instance.flowType = 'payment_plan.approve';
+    instance.businessId = 'plan-sms-1';
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      {
+        name: '综合部主管',
+        mode: 'any',
+        roleKeys: ['comprehensive_director'],
+        approvedRoleKeys: [],
+        protocolVersion: 1,
+        executionMode: 'serial',
+        candidateUserIds: ['first'],
+        candidateUserIdsByRole: { comprehensive_director: ['first'] }
+      },
+      {
+        name: '财务主管',
+        mode: 'any',
+        roleKeys: ['finance_director'],
+        approvedRoleKeys: [],
+        protocolVersion: 1,
+        executionMode: 'serial',
+        candidateUserIds: ['later'],
+        candidateUserIdsByRole: { finance_director: ['later'] }
+      }
+    ] as unknown as FrozenApprovalNode[];
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'finance_director' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', projectId: null, positionId: 'p1' },
+      { userId: 'later', projectId: null, positionId: 'p2' }
+    ]);
+    let planState = {
+      projectId: 'project',
+      code: 'ZJJH-20261228-001',
+      status: 'in_approval',
+      currentApprovalInstanceId: 'flow',
+      title: '第 52 周资金计划',
+      periodStartDate: '2026-12-28',
+      periodEndDate: '2027-01-03',
+      ourCompanyTotalCents: 100000n,
+      affiliateTotalCents: 0n,
+      itemCount: 1,
+      createdByUserId: 'owner',
+      submittedByUserId: 'owner',
+      submittedAt: new Date('2026-12-28T01:00:00.000Z'),
+      createdAt: new Date('2026-12-28T01:00:00.000Z')
+    };
+    (db as unknown as Record<string, unknown>).paymentPlan = {
+      findUnique: jest.fn(async () => planState)
+    };
+
+    // 1. Active node 0 duty
+    await expect(service.transitionSmsDuties(db as never, 'flow', false)).resolves.toEqual([
+      { duty: 0, recipients: [expect.objectContaining({ id: 'first' })] }
+    ]);
+
+    // 2. Advance to node 1 -> only node 1 recipient
+    instance.currentNodeIndex = 1;
+    await expect(service.transitionSmsDuties(db as never, 'flow', false)).resolves.toEqual([
+      { duty: 1, recipients: [expect.objectContaining({ id: 'later' })] }
+    ]);
+
+    // 3. Withdrawn -> empty (cancels stale queued intents)
+    instance.status = 'withdrawn';
+    planState = { ...planState, status: 'draft' };
+    await expect(service.transitionSmsDuties(db as never, 'flow', false)).resolves.toEqual([]);
+
+    // 4. Rejected -> correction duty emitted to applicant
+    instance.status = 'rejected';
+    planState = { ...planState, status: 'rejected' };
+    logs.push({
+      id: 'plan-rej-1',
+      approvalInstanceId: 'flow',
+      actorUserId: 'later',
+      action: 'reject',
+      approvedRoleKey: 'finance_director',
+      createdAt: new Date('2026-12-28T03:00:00.000Z'),
+      comment: '金额需核对',
+      signatureFileIdSnapshot: null,
+      signatureSha256Snapshot: null,
+      signatureVersionIdSnapshot: null,
+      representedUserId: 'later',
+      metadata: {}
+    });
+    await expect(service.transitionSmsDuties(db as never, 'flow', true)).resolves.toEqual([
+      { duty: 'correction', recipients: [expect.objectContaining({ id: 'owner', phone: '13800000001' })] }
+    ]);
+
+    // 5. Inactive project suppresses duties
+    db.project.findUnique.mockResolvedValueOnce({ name: '测试项目', isActive: false });
+    await expect(service.transitionSmsDuties(db as never, 'flow', true)).resolves.toEqual([]);
+  });
+
+  it('ApprovalTransitionNotificationService 将 project_fund_plan 接入 Outbox/Digest（含 lockRound、manualRemindMatch、return_to_previous 纪元与撤回自动取消）', async () => {
+    const { service, db, instance, logs } = fixture();
+    (db.approvalInstance as unknown as Record<string, unknown>).findFirst = jest.fn().mockResolvedValue({ id: 'flow' });
+    instance.businessType = 'project_fund_plan';
+    instance.flowType = 'payment_plan.approve';
+    instance.businessId = 'plan-outbox-e2e';
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      {
+        name: '综合部主管',
+        mode: 'any',
+        roleKeys: ['comprehensive_director'],
+        approvedRoleKeys: [],
+        protocolVersion: 1,
+        executionMode: 'serial',
+        candidateUserIds: ['first'],
+        candidateUserIdsByRole: { comprehensive_director: ['first'] }
+      },
+      {
+        name: '财务主管',
+        mode: 'any',
+        roleKeys: ['finance_director'],
+        approvedRoleKeys: [],
+        protocolVersion: 1,
+        executionMode: 'serial',
+        candidateUserIds: ['later'],
+        candidateUserIdsByRole: { finance_director: ['later'] }
+      }
+    ] as unknown as FrozenApprovalNode[];
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'finance_director' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', projectId: null, positionId: 'p1' },
+      { userId: 'later', projectId: null, positionId: 'p2' }
+    ]);
+    let planStatus = 'in_approval';
+    (db as unknown as Record<string, unknown>).paymentPlan = {
+      findUnique: jest.fn(async () => ({
+        projectId: 'project',
+        code: 'ZJJH-E2E-001',
+        status: planStatus,
+        currentApprovalInstanceId: 'flow',
+        title: '周度资金计划',
+        periodStartDate: '2026-12-28',
+        periodEndDate: '2027-01-03',
+        ourCompanyTotalCents: 100000n,
+        affiliateTotalCents: 0n,
+        itemCount: 1,
+        createdByUserId: 'owner',
+        submittedByUserId: 'owner',
+        submittedAt: new Date('2026-12-28T01:00:00.000Z'),
+        createdAt: new Date('2026-12-28T01:00:00.000Z')
+      }))
+    };
+
+    const auditRows: Array<Record<string, unknown>> = [];
+    const rawSqlCalls: string[] = [];
+    (db.approvalActionLog as unknown as Record<string, unknown>).count = jest.fn(async () =>
+      logs.filter((l) => l.action === 'return_to_previous' || l.action === 'reject_previous').length
+    );
+    (db as unknown as Record<string, unknown>).auditLog = {
+      createMany: jest.fn(async ({ data, skipDuplicates }: { data: Array<Record<string, unknown>>; skipDuplicates?: boolean }) => {
+        let count = 0;
+        for (const item of data) {
+          if (skipDuplicates && auditRows.some((r) => r.id === item.id)) continue;
+          auditRows.push({ createdAt: new Date('2026-12-28T01:00:00.000Z'), ...item });
+          count += 1;
+        }
+        return { count };
+      }),
+      findFirst: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        auditRows.find((r) => where.id.in.includes(String(r.id))) ?? null
+      )
+    };
+    (db.$queryRaw as jest.Mock).mockImplementation(async (sqlObj: unknown) => {
+      const text = Array.isArray((sqlObj as { strings?: string[] })?.strings)
+        ? (sqlObj as { strings: string[] }).strings.join(' ')
+        : '';
+      rawSqlCalls.push(text);
+      if (text.includes('FROM "AuditLog" queued')) {
+        return auditRows.filter(
+          (q) =>
+            q.businessType === 'approval_transition_duty_notification' &&
+            q.action === 'queued' &&
+            !auditRows.some(
+              (o) =>
+                o.businessType === 'approval_transition_duty_notification' &&
+                (o.metadata as Record<string, unknown> | null)?.intentId === q.id
+            )
+        );
+      }
+      return [];
+    });
+    (db as unknown as Record<string, unknown>).$transaction = jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(db));
+
+    const sms = {
+      available: jest.fn().mockReturnValue(true),
+      send: jest.fn().mockResolvedValue({ status: 'accepted' }),
+      sendForRoute: jest.fn().mockResolvedValue({ status: 'accepted' })
+    } as unknown as ApprovalSmsService;
+    const transitionService = new ApprovalTransitionNotificationService(db as never, sms, service);
+
+    // 1. Initial submit queues node 0 intent
+    expect(await transitionService.queue(db as never, 'flow', 'owner', false)).toBe(true);
+    expect(auditRows.filter((r) => r.action === 'queued')).toHaveLength(1);
+
+    // 2. Digest collector locks PaymentPlan before ApprovalInstance and exposes approval_instance manualRemindMatch + payment domain
+    const candidates = await (
+      transitionService as unknown as {
+        collectDigestCandidates: () => Promise<Array<{ recipientId: string; domain: string; manualRemindMatch?: unknown }>>;
+      }
+    ).collectDigestCandidates();
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      recipientId: 'first',
+      domain: 'payment',
+      manualRemindMatch: { kind: 'approval_instance', approvalInstanceId: 'flow', nodeIndex: 0 }
+    });
+    const planLockIdx = rawSqlCalls.findIndex((q) => q.includes('FROM "PaymentPlan"') && q.includes('FOR UPDATE'));
+    const roundLockIdx = rawSqlCalls.findIndex((q) => q.includes('FROM "ApprovalInstance"') && q.includes('FOR UPDATE'));
+    expect(planLockIdx).toBeGreaterThanOrEqual(0);
+    expect(roundLockIdx).toBeGreaterThan(planLockIdx);
+
+    // 3. After return_to_previous back to node 0, returnEpoch increments so a brand-new dedup key is queued
+    logs.push({
+      id: 'ret-prev-1',
+      approvalInstanceId: 'flow',
+      actorUserId: 'later',
+      action: 'return_to_previous',
+      approvedRoleKey: 'finance_director',
+      createdAt: new Date('2026-12-28T02:00:00.000Z'),
+      comment: '退回核对',
+      signatureFileIdSnapshot: null,
+      signatureSha256Snapshot: null,
+      signatureVersionIdSnapshot: null,
+      representedUserId: 'later',
+      metadata: { nodeIndex: 1, returnToNodeIndex: 0 }
+    });
+    expect(await transitionService.queue(db as never, 'flow', 'later', false)).toBe(true);
+    expect(auditRows.filter((r) => r.action === 'queued')).toHaveLength(2);
+
+    // 4. Withdrawing plan cancels all queued intents during digest scan (0 candidates emitted)
+    instance.status = 'withdrawn';
+    planStatus = 'draft';
+    const afterWithdraw = await (
+      transitionService as unknown as {
+        collectDigestCandidates: () => Promise<unknown[]>;
+      }
+    ).collectDigestCandidates();
+    expect(afterWithdraw).toEqual([]);
+    expect(auditRows.filter((r) => r.action === 'cancelled')).toHaveLength(2);
   });
 });

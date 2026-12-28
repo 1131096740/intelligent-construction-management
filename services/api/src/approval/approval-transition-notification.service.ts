@@ -133,6 +133,9 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
       case "external_contract_application":
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExternalContractApplication" WHERE "id" = ${businessId} FOR UPDATE`);
         break;
+      case "project_fund_plan":
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentPlan" WHERE "id" = ${businessId} FOR UPDATE`);
+        break;
       default:
         return;
     }

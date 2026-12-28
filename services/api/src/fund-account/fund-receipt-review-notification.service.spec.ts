@@ -1,5 +1,7 @@
 import { Prisma, type AuditLog } from "@prisma/client";
 import type { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyDigestSmsService } from "../approval/duty-digest-sms.service";
+import type { DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import type { PrismaService } from "../database/prisma.service";
 import { FundAccountAdvanceService } from "./fund-account-advance.service";
 import {
@@ -34,6 +36,15 @@ function createInMemoryAuditStore() {
   const findFirst = jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
     rows.find((row) => where.id.in.includes(row.id)) ?? null
   );
+  const findMany = jest.fn(
+    async ({ where }: { where?: { businessType?: string; businessId?: string; action?: string } }) =>
+      rows.filter(
+        (row) =>
+          (!where?.businessType || row.businessType === where.businessType) &&
+          (!where?.businessId || row.businessId === where.businessId) &&
+          (!where?.action || row.action === where.action)
+      )
+  );
   const pendingQueued = () =>
     rows.filter(
       (queued) =>
@@ -45,7 +56,7 @@ function createInMemoryAuditStore() {
             (outcome.metadata as Record<string, unknown> | null)?.intentId === queued.id
         )
     );
-  return { rows, createMany, findFirst, pendingQueued };
+  return { rows, createMany, findFirst, findMany, pendingQueued };
 }
 
 describe("FundReceiptReviewNotificationService (4 historical receipt / offline backfill review types)", () => {
@@ -61,16 +72,25 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
   });
 
   function buildFixture(options?: {
-    recordState?: Record<FundReceiptReviewKind, { status: string; revision: number }>;
+    recordState?: Partial<
+      Record<FundReceiptReviewKind, { status: string; revision: number; entryMode?: string }>
+    >;
   }) {
     const store = createInMemoryAuditStore();
-    const recordState: Record<FundReceiptReviewKind, { status: string; revision: number }> = {
+    const recordState: Record<
+      FundReceiptReviewKind,
+      { status: string; revision: number; entryMode?: string }
+    > = {
       project_cash_return: { status: "pending_review", revision: 1 },
       fund_advance_receipt: { status: "pending_review", revision: 1 },
       non_operating_income: { status: "pending_review", revision: 1 },
       offline_paid_backfill: { status: "pending_review", revision: 1 },
       contract_legacy_debt_offset: { status: "pending_review", revision: 1 },
       company_pool_receipt: { status: "pending_review", revision: 1 },
+      outbound_loan_backfill: { status: "pending_review", revision: 1, entryMode: "backfill" },
+      outbound_loan_repayment: { status: "pending_review", revision: 1 },
+      loan_bilateral_offset: { status: "pending_review", revision: 1 },
+      payment_execution_correction: { status: "pending_confirm", revision: 1 },
       ...(options?.recordState ?? {})
     };
     const users: Record<string, { isActive: boolean; phone: string }> = {
@@ -83,7 +103,8 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
     const tx = {
       auditLog: {
         createMany: store.createMany,
-        findFirst: store.findFirst
+        findFirst: store.findFirst,
+        findMany: store.findMany
       },
       position: {
         findMany: jest.fn().mockResolvedValue([{ id: "pos-fin-dir" }])
@@ -120,6 +141,18 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
       },
       companyPoolReceipt: {
         findUnique: jest.fn(async () => recordState.company_pool_receipt)
+      },
+      outboundLoan: {
+        findUnique: jest.fn(async () => recordState.outbound_loan_backfill)
+      },
+      outboundLoanRepayment: {
+        findUnique: jest.fn(async () => recordState.outbound_loan_repayment)
+      },
+      loanBilateralOffsetRecord: {
+        findUnique: jest.fn(async () => recordState.loan_bilateral_offset)
+      },
+      paymentExecutionCorrection: {
+        findUnique: jest.fn(async () => ({ status: recordState.payment_execution_correction.status }))
       },
       $executeRaw: jest.fn().mockResolvedValue(1)
     };
@@ -469,5 +502,213 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
       actorUserId: "u-fs"
     });
     expect(reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<FundReceiptReviewKind>([
+    "outbound_loan_backfill",
+    "outbound_loan_repayment",
+    "loan_bilateral_offset",
+    "payment_execution_correction"
+  ])(
+    "routes %s through outbox digest with manualRemindMatch and suppresses redundant SMS when manually reminded",
+    async (reviewKind) => {
+      process.env.APPROVAL_SMS_DIGEST_ENABLED = "true";
+      const { service, tx, store, sendForRoute } = buildFixture();
+      const bizId = `${reviewKind}-biz-1`;
+      const enqueuedAt = new Date("2026-12-28T01:00:00.000Z"); // 09:00 Shanghai (Monday)
+      const remindAt = new Date("2026-12-28T01:15:00.000Z");
+      const digestNow = new Date("2026-12-28T01:30:00.000Z"); // 09:30 Shanghai (Monday)
+
+      await service.queuePendingReview(tx as never, {
+        reviewKind,
+        businessId: bizId,
+        revision: 1,
+        actorUserId: "staff-1"
+      });
+      for (const row of store.rows) row.createdAt = enqueuedAt;
+
+      // Digest mode defers duty intents on afterCommit()
+      await service.afterCommit();
+      expect(sendForRoute).not.toHaveBeenCalled();
+
+      const candidates = await (
+        service as unknown as {
+          collectDigestCandidates: () => Promise<readonly DutyDigestCandidate[]>;
+        }
+      ).collectDigestCandidates();
+
+      expect(candidates).toHaveLength(2);
+      expect(candidates.map((c) => c.manualRemindMatch)).toEqual([
+        { kind: "independent_review", independentId: `independent:${reviewKind}:${bizId}`, nodeIndex: 0 },
+        { kind: "independent_review", independentId: `independent:${reviewKind}:${bizId}`, nodeIndex: 0 }
+      ]);
+
+      // Manual remind sent to fin-dir-1 suppresses digest for fin-dir-1 while fin-dir-2 still receives digest
+      const digestPrisma = {
+        auditLog: {
+          findMany: jest.fn(async () => [
+            {
+              id: "req-1",
+              action: "approval_progress.sms_request",
+              metadata: { currentNodeIndex: 0 },
+              createdAt: remindAt
+            },
+            {
+              id: "res-1",
+              action: "approval_progress.sms_recipient_result",
+              metadata: { requestId: "req-1", userId: "fin-dir-1", status: "accepted" },
+              createdAt: remindAt
+            }
+          ]),
+          createMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) =>
+          cb({
+            $executeRaw: jest.fn().mockResolvedValue(1),
+            auditLog: {
+              findFirst: jest.fn().mockResolvedValue(null),
+              createMany: jest.fn().mockResolvedValue({ count: 1 })
+            },
+            user: {
+              findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+                isActive: true,
+                phone: where.id === "fin-dir-2" ? "13700000002" : "13700000001"
+              }))
+            }
+          })
+        )
+      };
+      const digestSms = {
+        available: () => true,
+        sendForRoute: jest.fn().mockResolvedValue({ status: "accepted" as const })
+      };
+      const digestService = new DutyDigestSmsService(digestPrisma as never, digestSms as never);
+      const run = await digestService.runDueWindow(digestNow, {
+        collectCandidates: async () => candidates
+      });
+      expect(run.supersededCount).toBe(1);
+      expect(run.sentCount).toBe(1);
+      expect(digestSms.sendForRoute).toHaveBeenCalledTimes(1);
+      expect(digestSms.sendForRoute).toHaveBeenCalledWith("13700000002", {
+        domain: "fund_ledger",
+        kind: "duty"
+      });
+      expect(
+        store.rows.some(
+          (row) =>
+            row.action === "cancelled" &&
+            (row.metadata as Record<string, unknown> | null)?.reason === "superseded_by_manual_remind"
+        )
+      ).toBe(true);
+    }
+  );
+
+  it("cancels stale outbound-loan dual-track and payment_execution_correction intents on confirm, withdraw, cancel, entryMode mismatch, or resubmit", async () => {
+    const { service, tx, store, sendForRoute, recordState } = buildFixture();
+
+    // 1. outbound_loan_backfill: non-backfill entryMode or withdrawn draft -> cancelled
+    await service.queuePendingReview(tx as never, {
+      reviewKind: "outbound_loan_backfill",
+      businessId: "bf-1",
+      revision: 1,
+      actorUserId: "staff-1"
+    });
+    recordState.outbound_loan_backfill.entryMode = "approval";
+    await service.afterCommit();
+    expect(sendForRoute).not.toHaveBeenCalled();
+    expect(store.rows.filter((r) => r.businessId === "bf-1" && r.action === "cancelled")).toHaveLength(2);
+
+    // 2. outbound_loan_repayment: withdrawn to draft -> cancelled
+    await service.queuePendingReview(tx as never, {
+      reviewKind: "outbound_loan_repayment",
+      businessId: "rp-1",
+      revision: 1,
+      actorUserId: "staff-1"
+    });
+    recordState.outbound_loan_repayment.status = "draft";
+    await service.afterCommit();
+    expect(sendForRoute).not.toHaveBeenCalled();
+    expect(store.rows.filter((r) => r.businessId === "rp-1" && r.action === "cancelled")).toHaveLength(2);
+
+    // 3. loan_bilateral_offset: confirmed -> cancelled; returned -> immediate rejected SMS
+    await service.queuePendingReview(tx as never, {
+      reviewKind: "loan_bilateral_offset",
+      businessId: "bo-1",
+      revision: 1,
+      actorUserId: "staff-1"
+    });
+    recordState.loan_bilateral_offset.status = "returned";
+    await service.queueReturned(tx as never, {
+      reviewKind: "loan_bilateral_offset",
+      businessId: "bo-1",
+      revision: 1,
+      recipientUserId: "staff-1",
+      actorUserId: "fin-dir-1"
+    });
+    await service.afterCommit();
+    expect(store.rows.filter((r) => r.businessId === "bo-1" && r.action === "cancelled")).toHaveLength(2);
+    expect(sendForRoute).toHaveBeenCalledTimes(1);
+    expect(sendForRoute).toHaveBeenCalledWith("13700000099", { domain: "fund_ledger", kind: "rejected" });
+
+    // 4. payment_execution_correction: withdraw -> resubmit supersedes rev:1 while delivering rev:2, and reject dispatches immediate rejected SMS
+    sendForRoute.mockClear();
+    await service.queuePendingReview(tx as never, {
+      reviewKind: "payment_execution_correction",
+      businessId: "corr-1",
+      revision: 1,
+      actorUserId: "staff-1"
+    });
+    const nextRev = await service.nextPendingReviewRevision(tx as never, "payment_execution_correction", "corr-1");
+    expect(nextRev).toBe(2);
+    await service.queuePendingReview(tx as never, {
+      reviewKind: "payment_execution_correction",
+      businessId: "corr-1",
+      revision: nextRev,
+      actorUserId: "staff-1"
+    });
+    await service.afterCommit();
+    // rev:1 intents (2) cancelled as superseded; rev:2 intents (2) dispatched
+    expect(store.rows.filter((r) => r.businessId === "corr-1" && r.action === "cancelled")).toHaveLength(2);
+    expect(sendForRoute).toHaveBeenCalledTimes(2);
+
+    sendForRoute.mockClear();
+    recordState.payment_execution_correction.status = "rejected";
+    const curRev = await service.currentPendingReviewRevision(tx as never, "payment_execution_correction", "corr-1");
+    expect(curRev).toBe(2);
+    await service.queueReturned(tx as never, {
+      reviewKind: "payment_execution_correction",
+      businessId: "corr-1",
+      revision: curRev,
+      recipientUserId: "staff-1",
+      actorUserId: "fin-dir-1"
+    });
+    await service.afterCommit();
+    expect(sendForRoute).toHaveBeenCalledTimes(1);
+    expect(sendForRoute).toHaveBeenCalledWith("13700000099", { domain: "fund_ledger", kind: "rejected" });
+  });
+
+  it("defers payment_execution_correction intents under payment module write freeze without cancelling them", async () => {
+    const prevMode = process.env.OPERATIONAL_WRITE_FREEZE_MODE;
+    const prevModules = process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+    try {
+      process.env.OPERATIONAL_WRITE_FREEZE_MODE = "modules";
+      process.env.OPERATIONAL_WRITE_FREEZE_MODULES = "payment";
+      const { service, tx, store, sendForRoute } = buildFixture();
+      await service.queuePendingReview(tx as never, {
+        reviewKind: "payment_execution_correction",
+        businessId: "corr-freeze-1",
+        revision: 1,
+        actorUserId: "staff-1"
+      });
+      await service.afterCommit();
+      expect(sendForRoute).not.toHaveBeenCalled();
+      expect(store.rows.filter((r) => r.action === "cancelled")).toHaveLength(0);
+    } finally {
+      if (prevMode === undefined) delete process.env.OPERATIONAL_WRITE_FREEZE_MODE;
+      else process.env.OPERATIONAL_WRITE_FREEZE_MODE = prevMode;
+      if (prevModules === undefined) delete process.env.OPERATIONAL_WRITE_FREEZE_MODULES;
+      else process.env.OPERATIONAL_WRITE_FREEZE_MODULES = prevModules;
+    }
   });
 });

@@ -67,6 +67,7 @@ import {
   type DiskOrMemoryUploadedFile
 } from "../file/uploaded-file";
 import { BankFeeService } from "../fund-account/bank-fee.service";
+import { FundReceiptReviewNotificationService } from "../fund-account/fund-receipt-review-notification.service";
 import { planAccountSourceAllocations } from "../fund-account/fund-source-auto-allocation.helper";
 import {
   assertAttachedBankFeeAccountEligible,
@@ -377,7 +378,8 @@ export class OutboundLoanService {
     private readonly auth: AuthService,
     private readonly audit: AuditService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly bankFees?: BankFeeService
+    @Optional() private readonly bankFees?: BankFeeService,
+    @Optional() private readonly reviewNotifications?: FundReceiptReviewNotificationService
   ) {}
 
   // ===========================================================================
@@ -2833,10 +2835,12 @@ export class OutboundLoanService {
       ...(bankFeeCents > 0n ? { bankFeeCents: bankFeeCents.toString() } : {})
     });
 
+    let noticeQueued = false;
     const run = (onlyReplay: boolean) =>
       withSerializableRetry(
         this.prisma,
         async (tx) => {
+          noticeQueued = false;
           const replay = await tx.outboundLoan.findUnique({
             where: { idempotencyKey },
             include: LOAN_DETAIL_INCLUDE
@@ -3210,6 +3214,15 @@ export class OutboundLoanService {
             }
           });
 
+          if (!governance.directConfirm && this.reviewNotifications) {
+            noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+              reviewKind: "outbound_loan_backfill",
+              businessId: recordId,
+              revision: 1,
+              actorUserId: actorId
+            });
+          }
+
           const created = await tx.outboundLoan.findUniqueOrThrow({
             where: { id: recordId },
             include: LOAN_DETAIL_INCLUDE
@@ -3235,10 +3248,14 @@ export class OutboundLoanService {
       );
 
     try {
-      return await run(false);
+      const result = await run(false);
+      if (noticeQueued) void this.reviewNotifications?.afterCommit();
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        return run(true);
+        const result = await run(true);
+        if (noticeQueued) void this.reviewNotifications?.afterCommit();
+        return result;
       }
       throw error;
     }
@@ -3506,9 +3523,11 @@ export class OutboundLoanService {
     const id = requiredTrimmedText(recordId, "请提供有效的补录已出借单据编号");
     const returnReason = requiredTrimmedText(input.returnReason, "请填写退回原因");
 
-    return withSerializableRetry(
+    let noticeQueued = false;
+    const result = await withSerializableRetry(
       this.prisma,
       async (tx) => {
+        noticeQueued = false;
         const roles = await this.activeRoles(tx, actorId);
         if (!roles.includes("finance_director")) {
           throw new ForbiddenException("只有财务主管可以退回待复核的补录已出借单据");
@@ -3556,6 +3575,16 @@ export class OutboundLoanService {
           metadata: { code: existing.code, revision: existing.revision, returnReason }
         });
 
+        if (this.reviewNotifications) {
+          noticeQueued = await this.reviewNotifications.queueReturned(tx, {
+            reviewKind: "outbound_loan_backfill",
+            businessId: existing.id,
+            revision: existing.revision,
+            recipientUserId: existing.createdByUserId,
+            actorUserId: actorId
+          });
+        }
+
         const updated = await tx.outboundLoan.findUniqueOrThrow({
           where: { id: existing.id },
           include: LOAN_DETAIL_INCLUDE
@@ -3579,6 +3608,8 @@ export class OutboundLoanService {
       },
       { label: "outbound_loan.return_backfill", rethrowRawOnExhausted: true }
     );
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async withdrawBackfill(
@@ -4003,9 +4034,11 @@ export class OutboundLoanService {
       borrowerName: input.borrowerName
     });
 
-    return withSerializableRetry(
+    let noticeQueued = false;
+    const result = await withSerializableRetry(
       this.prisma,
       async (tx) => {
+        noticeQueued = false;
         const roles = await this.activeRoles(tx, actorId);
         if (!roles.some((role) => OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role))) {
           throw new ForbiddenException("当前账号无权修改重提补录已出借单据");
@@ -4234,6 +4267,15 @@ export class OutboundLoanService {
           }
         });
 
+        if (this.reviewNotifications) {
+          noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
+            reviewKind: "outbound_loan_backfill",
+            businessId: existing.id,
+            revision: nextRevision,
+            actorUserId: actorId
+          });
+        }
+
         const updated = await tx.outboundLoan.findUniqueOrThrow({
           where: { id: existing.id },
           include: LOAN_DETAIL_INCLUDE
@@ -4257,6 +4299,8 @@ export class OutboundLoanService {
       },
       { label: "outbound_loan.resubmit_backfill", rethrowRawOnExhausted: true }
     );
+    if (noticeQueued) void this.reviewNotifications?.afterCommit();
+    return result;
   }
 
   async cancelBackfill(

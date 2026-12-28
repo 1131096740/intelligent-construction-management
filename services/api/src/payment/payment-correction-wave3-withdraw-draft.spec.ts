@@ -109,6 +109,9 @@ function createF10bHarness(options?: { status?: string; requestedByUserId?: stri
       if (text.includes("jg_read_payment_refund_capacity_v1")) {
         return [{ first_refund_day: null }];
       }
+      if (text.includes("clock_timestamp()")) {
+        return [{ rejectedAt: new Date("2026-10-08T00:00:00.000Z") }];
+      }
       return [{ id: CORR_ID }];
     }),
     user: {
@@ -140,20 +143,28 @@ function createF10bHarness(options?: { status?: string; requestedByUserId?: stri
       })
     },
     paymentExecutionCorrection: {
-      findUnique: jest.fn(async () => ({ ...correction })),
+      findUnique: jest.fn(async ({ where }: { where?: { id?: string; idempotencyKey?: string } }) =>
+        where?.idempotencyKey ? null : { ...correction }
+      ),
       findFirst: jest.fn(async ({ where }: { where: { status?: string } }) =>
         where?.status === correction.status ? { ...correction } : null
       ),
       findMany: jest.fn(async () => []),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        correction = { ...correction, ...data, id: CORR_ID };
+        return { ...correction };
+      }),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         correction = { ...correction, ...data };
         return { ...correction };
       })
     },
     paymentRequest: {
+      findFirst: jest.fn(async () => ({ ...payment })),
       findUniqueOrThrow: jest.fn(async () => ({ ...payment }))
     },
     paymentExecution: {
+      findFirst: jest.fn(async () => ({ ...execution })),
       findUniqueOrThrow: jest.fn(async () => ({ ...execution }))
     },
     paymentExecutionRefund: {
@@ -178,13 +189,21 @@ function createF10bHarness(options?: { status?: string; requestedByUserId?: stri
       auditLogs.push(entry);
     })
   };
+  const reviewNotifications = {
+    queuePendingReview: jest.fn().mockResolvedValue(true),
+    queueReturned: jest.fn().mockResolvedValue(true),
+    currentPendingReviewRevision: jest.fn().mockResolvedValue(2),
+    nextPendingReviewRevision: jest.fn().mockResolvedValue(2),
+    afterCommit: jest.fn().mockResolvedValue(undefined)
+  };
   const service = new PaymentCorrectionService(
     prisma as never,
     audit as never,
-    { confirmPassword: jest.fn() } as never
+    { confirmPassword: jest.fn() } as never,
+    reviewNotifications as never
   );
 
-  return { service, getCorrection: () => correction, auditLogs, rawQueries };
+  return { service, tx, reviewNotifications, getCorrection: () => correction, auditLogs, rawQueries };
 }
 
 describe("Wave 3 F10b: PaymentExecutionCorrection withdraw -> draft -> edit -> resubmit -> abandon", () => {
@@ -245,5 +264,57 @@ describe("Wave 3 F10b: PaymentExecutionCorrection withdraw -> draft -> edit -> r
 
     const confirmed = createF10bHarness({ status: "confirmed" });
     await expect(confirmed.service.withdraw(CORR_ID, "finance-1", {})).rejects.toThrow(ConflictException);
+  });
+
+  it("wires request, resubmit, and reject transitions into FundReceiptReviewNotificationService outbox", async () => {
+    const hReq = createF10bHarness({ status: "draft" });
+    await hReq.service.request(PAY_ID, EXEC_ID, "finance-1", {
+      correctedAmountCents: "95000",
+      correctedPaidAt: "2026-10-06",
+      correctionReason: "银行回单金额核对差异",
+      idempotencyKey: "req-outbox-1"
+    });
+    expect(hReq.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(hReq.tx, {
+      reviewKind: "payment_execution_correction",
+      businessId: CORR_ID,
+      revision: 1,
+      actorUserId: "finance-1"
+    });
+    expect(hReq.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    const h = createF10bHarness({ status: "draft" });
+
+    await h.service.resubmit(CORR_ID, "finance-1", {});
+    expect(h.reviewNotifications.nextPendingReviewRevision).toHaveBeenCalledWith(
+      h.tx,
+      "payment_execution_correction",
+      CORR_ID
+    );
+    expect(h.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(h.tx, {
+      reviewKind: "payment_execution_correction",
+      businessId: CORR_ID,
+      revision: 2,
+      actorUserId: "finance-1"
+    });
+    expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+    h.reviewNotifications.afterCommit.mockClear();
+    await h.service.reject(CORR_ID, "director-1", {
+      rejectionReason: "更正依据不足",
+      idempotencyKey: "rej-outbox-1"
+    });
+    expect(h.reviewNotifications.currentPendingReviewRevision).toHaveBeenCalledWith(
+      h.tx,
+      "payment_execution_correction",
+      CORR_ID
+    );
+    expect(h.reviewNotifications.queueReturned).toHaveBeenCalledWith(h.tx, {
+      reviewKind: "payment_execution_correction",
+      businessId: CORR_ID,
+      revision: 2,
+      recipientUserId: "finance-1",
+      actorUserId: "director-1"
+    });
+    expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
   });
 });

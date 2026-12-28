@@ -243,8 +243,20 @@ function createBackfillHarness(initialRow = makeBackfillRow()) {
     })
   };
 
-  const service = new OutboundLoanService(prisma as never, auth as never, audit as never);
-  return { service, tx, auditLogs, getRow: () => row, getAllocations: () => allocations };
+  const reviewNotifications = {
+    queuePendingReview: jest.fn().mockResolvedValue(true),
+    queueReturned: jest.fn().mockResolvedValue(true),
+    afterCommit: jest.fn().mockResolvedValue(undefined)
+  };
+  const service = new OutboundLoanService(
+    prisma as never,
+    auth as never,
+    audit as never,
+    undefined,
+    undefined,
+    reviewNotifications as never
+  );
+  return { service, tx, auditLogs, reviewNotifications, getRow: () => row, getAllocations: () => allocations };
 }
 
 function makeRepaymentRow(overrides: Record<string, unknown> = {}) {
@@ -379,12 +391,19 @@ function createRepaymentHarness(initialRow = makeRepaymentRow()) {
     })
   };
 
+  const reviewNotifications = {
+    queuePendingReview: jest.fn().mockResolvedValue(true),
+    queueReturned: jest.fn().mockResolvedValue(true),
+    afterCommit: jest.fn().mockResolvedValue(undefined)
+  };
   const service = new OutboundLoanRepaymentService(
     prisma as never,
     auth as never,
-    audit as never
+    audit as never,
+    undefined,
+    reviewNotifications as never
   );
-  return { service, tx, auditLogs, getRow: () => row };
+  return { service, tx, auditLogs, reviewNotifications, getRow: () => row };
 }
 
 function makeBilateralRow(overrides: Record<string, unknown> = {}) {
@@ -492,12 +511,19 @@ function createBilateralHarness(initialRow = makeBilateralRow()) {
     })
   };
 
+  const reviewNotifications = {
+    queuePendingReview: jest.fn().mockResolvedValue(true),
+    queueReturned: jest.fn().mockResolvedValue(true),
+    afterCommit: jest.fn().mockResolvedValue(undefined)
+  };
   const service = new LoanBilateralOffsetService(
     prisma as never,
     auth as never,
-    audit as never
+    audit as never,
+    undefined,
+    reviewNotifications as never
   );
-  return { service, tx, auditLogs, getRow: () => row };
+  return { service, tx, auditLogs, reviewNotifications, getRow: () => row };
 }
 
 describe("Wave 3: OutboundLoan Backfill (D6), Repayment (D7), Bilateral Offset (D8) withdraw-to-draft & counterparty edit", () => {
@@ -1192,6 +1218,129 @@ describe("Wave 3: OutboundLoan Backfill (D6), Repayment (D7), Bilateral Offset (
           confirmationPassword: "pwd"
         })
       ).rejects.toThrow("仅已生效状态的双向互抵记录可以冲销");
+    });
+  });
+
+  describe("Dual-track review DutyNotificationOutbox wiring (backfill, repayment, bilateral offset)", () => {
+    it("wires outbound_loan_backfill returnBackfill and resubmitBackfill to FundReceiptReviewNotificationService", async () => {
+      const h = createBackfillHarness(makeBackfillRow({ status: "pending_review", revision: 1 }));
+      await h.service.returnBackfill("director-1", "bf-1", {
+        expectedRevision: 1,
+        returnReason: "请补全凭证说明"
+      });
+      expect(h.reviewNotifications.queueReturned).toHaveBeenCalledWith(h.tx, {
+        reviewKind: "outbound_loan_backfill",
+        businessId: "bf-1",
+        revision: 1,
+        recipientUserId: "cashier-1",
+        actorUserId: "director-1"
+      });
+      expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+      h.reviewNotifications.afterCommit.mockClear();
+      await h.service.resubmitBackfill("cashier-1", "bf-1", {
+        expectedRevision: 1,
+        borrowerKind: "person",
+        borrowerName: "张三",
+        amountYuan: "50000.00",
+        disbursedOn: "2026-12-15",
+        fundingChannel: "company",
+        openingTreatment: "post_opening_deduct",
+        scopeKey: "company:co-1",
+        reason: "补全后的事由",
+        evidenceReference: "银行回单 BH-002"
+      });
+      expect(h.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(h.tx, {
+        reviewKind: "outbound_loan_backfill",
+        businessId: "bf-1",
+        revision: 2,
+        actorUserId: "cashier-1"
+      });
+      expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it("wires outbound_loan_repayment returnRecord and resubmit to FundReceiptReviewNotificationService", async () => {
+      jest.spyOn(rollingLedger, "loadSingleOutboundLoanRollingSnapshot").mockResolvedValue({
+        meta: { borrowerKind: "person", borrowerName: "张三", borrowerBusinessPartyId: null, borrowerUserId: null },
+        ledger: { counterpartyKey: "person:张三", origins: [], summary: { netRemainingPrincipalYuan: "50000.0000" } }
+      } as never);
+      const h = createRepaymentHarness(makeRepaymentRow({ status: "pending_review", revision: 1 }));
+      await h.service.returnRecord("director-1", "repay-1", {
+        expectedRevision: 1,
+        returnReason: "收款凭据不清晰"
+      });
+      expect(h.reviewNotifications.queueReturned).toHaveBeenCalledWith(h.tx, {
+        reviewKind: "outbound_loan_repayment",
+        businessId: "repay-1",
+        revision: 1,
+        recipientUserId: "cashier-1",
+        actorUserId: "director-1"
+      });
+      expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+      h.reviewNotifications.afterCommit.mockClear();
+      await h.service.resubmit("cashier-1", "repay-1", {
+        expectedRevision: 1,
+        borrowerKind: "person",
+        borrowerName: "张三",
+        amountYuan: "15000.00",
+        receivedOn: "2026-12-08",
+        receiptChannel: "external_channel",
+        openingTreatment: "included_in_opening",
+        externalChannelLabel: "老现金手工账",
+        evidenceReference: "补全收款凭据 R-002"
+      });
+      expect(h.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(h.tx, {
+        reviewKind: "outbound_loan_repayment",
+        businessId: "repay-1",
+        revision: 2,
+        actorUserId: "cashier-1"
+      });
+      expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it("wires loan_bilateral_offset returnRecord and resubmit to FundReceiptReviewNotificationService", async () => {
+      jest.spyOn(rollingLedger, "acquireContributorLocksInOrder").mockResolvedValue(undefined);
+      jest.spyOn(rollingLedger, "loadSingleOutboundLoanRollingSnapshot").mockResolvedValue({
+        meta: { borrowerKind: "person", borrowerName: "李四", borrowerBusinessPartyId: null, borrowerUserId: null },
+        ledger: { counterpartyKey: "person:李四", origins: [], summary: { netRemainingPrincipalYuan: "30000.0000" } }
+      } as never);
+      jest.spyOn(inboundRollingLedger, "loadSingleInboundRollingSnapshotWithBilateralOffsets").mockResolvedValue({
+        ledger: {
+          origins: [],
+          summary: { totalAvailableForFormalApplyYuan: "30000.0000", netRemainingPrincipalYuan: "30000.0000" }
+        },
+        bilateralSummary: { totalConfirmedYuan: "0.0000", confirmedCount: 0, totalPendingYuan: "0.0000", pendingCount: 0 }
+      } as never);
+
+      const h = createBilateralHarness(makeBilateralRow({ status: "pending_review", revision: 1 }));
+      await h.service.returnRecord("director-1", "bi-1", {
+        expectedRevision: 1,
+        returnReason: "互抵依据需补充"
+      });
+      expect(h.reviewNotifications.queueReturned).toHaveBeenCalledWith(h.tx, {
+        reviewKind: "loan_bilateral_offset",
+        businessId: "bi-1",
+        revision: 1,
+        recipientUserId: "cashier-1",
+        actorUserId: "director-1"
+      });
+      expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
+
+      h.reviewNotifications.afterCommit.mockClear();
+      await h.service.resubmit("cashier-1", "bi-1", {
+        expectedRevision: 1,
+        amountYuan: "10000.00",
+        offsetOn: "2026-12-20",
+        basisText: "补充后的互抵依据"
+      });
+      expect(h.reviewNotifications.queuePendingReview).toHaveBeenCalledWith(h.tx, {
+        reviewKind: "loan_bilateral_offset",
+        businessId: "bi-1",
+        revision: 2,
+        actorUserId: "cashier-1"
+      });
+      expect(h.reviewNotifications.afterCommit).toHaveBeenCalledTimes(1);
     });
   });
 });
