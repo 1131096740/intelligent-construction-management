@@ -404,6 +404,42 @@ export class IndependentApprovalProgressService {
         projectActiveCache.set(projectId, project?.isActive === true);
       }
     };
+    const preloadHistoryExpenseEntryAt = async (subjectsToCheck: readonly IndependentReviewSubject[]) => {
+      const batchIds = unique(
+        subjectsToCheck
+          .filter(subject => subject.kind === 'company_history_expense_batch')
+          .map(subject => subject.id)
+      );
+      if (!batchIds.length || typeof db.auditLog?.findMany !== 'function') {
+        return new Map<string, Date>();
+      }
+      const batchIdSet = new Set(batchIds);
+      const logs = await db.auditLog.findMany({
+        where: {
+          businessType: 'company_history_expense_batch',
+          businessId: { in: batchIds },
+          action: { in: ['company_history_expense.verify', 'company_history_expense.resubmit'] }
+        },
+        select: { businessType: true, businessId: true, action: true, createdAt: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+      });
+      const latestByBatchId = new Map<string, Date>();
+      for (const log of logs) {
+        if (log.businessType && log.businessType !== 'company_history_expense_batch') continue;
+        if (
+          log.action !== 'company_history_expense.verify' &&
+          log.action !== 'company_history_expense.resubmit'
+        ) {
+          continue;
+        }
+        if (!log.businessId || !batchIdSet.has(log.businessId) || !(log.createdAt instanceof Date)) continue;
+        const existing = latestByBatchId.get(log.businessId);
+        if (!existing || log.createdAt.getTime() > existing.getTime()) {
+          latestByBatchId.set(log.businessId, log.createdAt);
+        }
+      }
+      return latestByBatchId;
+    };
     for (const source of SOURCES) {
       let after: string | undefined;
       for (;;) {
@@ -419,13 +455,29 @@ export class IndependentApprovalProgressService {
           if (!subject || subject.status !== 'in_progress') continue;
           subjects.push(subject);
         }
-        await preloadProjects(
-          subjects
-            .filter(subject => subject.projectId != null && subject.requiresActiveProject !== false)
-            .map(subject => subject.projectId!)
-        );
+        const [, historyExpenseEntryAt] = await Promise.all([
+          preloadProjects(
+            subjects
+              .filter(subject => subject.projectId != null && subject.requiresActiveProject !== false)
+              .map(subject => subject.projectId!)
+          ),
+          preloadHistoryExpenseEntryAt(subjects)
+        ]);
         for (const subject of subjects) {
-          const enteredAt = resolveIndependentOverdueEnteredAt(subject);
+          let enteredAt = resolveIndependentOverdueEnteredAt(subject);
+          if (subject.kind === 'company_history_expense_batch') {
+            const priorConfirmAt = subject.history
+              .filter(event => event.action === '批次复核确认')
+              .at(-1)?.createdAt ?? null;
+            const latestEntryAt = historyExpenseEntryAt.get(subject.id) ?? null;
+            if (priorConfirmAt) {
+              // partially_activated 批次再次进入复核时，绝不能把旧版本 confirmedAt 当作新版本进入待复核时间。
+              if (!latestEntryAt || latestEntryAt.getTime() <= priorConfirmAt.getTime()) continue;
+              enteredAt = latestEntryAt;
+            } else if (latestEntryAt && latestEntryAt.getTime() > enteredAt.getTime()) {
+              enteredAt = latestEntryAt;
+            }
+          }
           if (now.getTime() - enteredAt.getTime() < minElapsedMs) continue;
           const projectBlocked = Boolean(
             subject.projectId != null &&

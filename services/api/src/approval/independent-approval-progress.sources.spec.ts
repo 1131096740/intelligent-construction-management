@@ -1283,4 +1283,94 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(takeoverCandidate?.dutyKey).toBe("independent:takeover_review:to-overdue-r1:node:0:r1");
     expect(takeoverCandidate?.enteredAt.toISOString()).toBe("2026-12-07T00:00:00.000Z");
   });
+
+  it("P2: companyHistoryExpenseBatch partially_activated never uses stale prior-revision confirmedAt as overdue enteredAt", async () => {
+    const now = new Date("2026-12-10T12:00:00.000Z");
+    const createdAt = new Date("2026-12-01T00:00:00.000Z");
+    const staleConfirmedAt = new Date("2026-12-02T00:00:00.000Z");
+    const activatedAt = new Date("2026-12-02T01:00:00.000Z");
+    const recentVerifyAt = new Date("2026-12-10T10:00:00.000Z"); // 2h ago -> must NOT trigger 24h overdue
+    const overdueVerifyAt = new Date("2026-12-08T06:00:00.000Z"); // 54h ago -> MUST trigger 24h overdue
+
+    const overdueDb = db({
+      companyHistoryExpenseBatch: [
+        row({
+          id: "he-recent-verify",
+          batchNo: "HE-PA-1",
+          status: "partially_activated",
+          revision: 4,
+          confirmedRevision: 2,
+          confirmedByUserId: "fd-1",
+          confirmedAt: staleConfirmedAt,
+          activatedAt,
+          createdByUserId: "staff",
+          createdAt
+        }),
+        row({
+          id: "he-no-post-verify",
+          batchNo: "HE-PA-2",
+          status: "partially_activated",
+          revision: 3,
+          confirmedRevision: 2,
+          confirmedByUserId: "fd-1",
+          confirmedAt: staleConfirmedAt,
+          activatedAt,
+          createdByUserId: "staff",
+          createdAt
+        }),
+        row({
+          id: "he-overdue-verify",
+          batchNo: "HE-PA-3",
+          status: "partially_activated",
+          revision: 4,
+          confirmedRevision: 2,
+          confirmedByUserId: "fd-1",
+          confirmedAt: staleConfirmedAt,
+          activatedAt,
+          createdByUserId: "staff",
+          createdAt
+        })
+      ],
+      auditLog: [
+        {
+          id: "al-he-1",
+          businessType: "company_history_expense_batch",
+          businessId: "he-recent-verify",
+          action: "company_history_expense.verify",
+          actorUserId: "staff",
+          metadata: {},
+          createdAt: recentVerifyAt
+        },
+        {
+          id: "al-he-2",
+          businessType: "company_history_expense_batch",
+          businessId: "he-overdue-verify",
+          action: "company_history_expense.verify",
+          actorUserId: "staff",
+          metadata: {},
+          createdAt: overdueVerifyAt
+        }
+      ],
+      user: [row({ id: "fd-1", name: "财务主管", isActive: true })],
+      position: [row({ id: "pos-fd", key: "finance_director" })],
+      userPosition: [{ userId: "fd-1", positionId: "pos-fd", projectId: null }],
+      projectMember: []
+    });
+
+    const service = new IndependentApprovalProgressService(
+      overdueDb as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+    const overdue = await service.listActiveOverdueCandidates(overdueDb, 24 * 3_600_000, now);
+
+    // Newly verified row (2h ago) on a 8-day-old partially_activated batch MUST NOT fire false overdue SMS
+    expect(overdue.find((c) => c.dutyKey.includes("he-recent-verify"))).toBeUndefined();
+    // Partially activated batch with no post-confirm verify/resubmit MUST NOT fire from stale confirmedAt
+    expect(overdue.find((c) => c.dutyKey.includes("he-no-post-verify"))).toBeUndefined();
+    // Row verified 54h ago DOES fire with :rev:4 and enteredAt = verify timestamp (NOT stale confirmedAt)
+    const overdueCandidate = overdue.find((c) => c.dutyKey.includes("he-overdue-verify"));
+    expect(overdueCandidate).toBeDefined();
+    expect(overdueCandidate?.dutyKey).toBe("independent:company_history_expense_batch:he-overdue-verify:node:0:rev:4");
+    expect(overdueCandidate?.enteredAt.toISOString()).toBe(overdueVerifyAt.toISOString());
+  });
 });

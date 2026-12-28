@@ -36,6 +36,7 @@ import { shanghaiDateKey } from "../core-flow/ledger-export-query";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
   EXPENSE_FORM_V7_MARKER,
+  formalApprovalMarkerForBusinessType,
   isCurrentFormalApprovalPdf,
   markFormalApprovalPdf,
   watermarkApprovalPdf,
@@ -978,6 +979,9 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
       if (!pendingContract && !pendingActiveRound && !pendingSpotRound && instance.status !== "approved") return { available: false };
       if (instance.status === "approved" && await this.missingRetiredArchiveReason(this.prisma, instance)) return { available: false };
+      if (instance.status === "approved" && await this.isVoidedTemporaryAdvance(this.prisma, businessType, businessId)) {
+        return { available: false };
+      }
       if (isParallelApprovalRound(instance.frozenNodes)) await this.currentParallelApplication(businessType, businessId);
       const logs = await this.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
       const incomplete = pendingContract || pendingActiveRound || pendingSpotRound;
@@ -1224,7 +1228,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     actorUserId: string,
     expectedApprovalInstanceId: string | undefined,
     auditAction: "approval.form.download" | "approval.form.preview"
-  ): Promise<{ buffer: Buffer; fileName: string; approvalInstanceId: string }> {
+  ): Promise<{ buffer: Buffer; fileName: string; approvalInstanceId: string; businessType: string; businessId: string }> {
     const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
     businessType = target.businessType;
     businessId = target.businessId;
@@ -1268,7 +1272,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       businessId,
       metadata: { approvalInstanceId: instance.id, originalName: result.fileName, deliveryMode: "retained_form" }
     });
-    return { buffer: result.buffer, fileName: result.fileName, approvalInstanceId: instance.id };
+    return { buffer: result.buffer, fileName: result.fileName, approvalInstanceId: instance.id, businessType, businessId };
   }
 
   async readRetainedForm(
@@ -1297,9 +1301,17 @@ export class ApprovalFormService implements OnModuleDestroy {
       expectedApprovalInstanceId,
       disposition === "attachment" ? "approval.form.download" : "approval.form.preview"
     );
-    const buffer = disposition === "attachment"
-      ? (await applyDynamicPdfWatermark(result.buffer, { name: actor.name, phone: actor.phone })).buffer
-      : result.buffer;
+    const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(prisma, result.businessType, result.businessId);
+    const buffer = voidedTemporaryAdvance
+      ? await watermarkApprovalPdf(
+          result.buffer,
+          disposition === "attachment"
+            ? ["已作废 · 严禁作为付款依据", ...buildDynamicPdfWatermarkLines({ name: actor.name, phone: actor.phone })]
+            : ["已作废 · 严禁作为付款依据"]
+        )
+      : disposition === "attachment"
+        ? (await applyDynamicPdfWatermark(result.buffer, { name: actor.name, phone: actor.phone })).buffer
+        : result.buffer;
     return { buffer, fileName: result.fileName };
   }
 
@@ -1326,7 +1338,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
 
     // 有限并发（上限 6）校验并读取无水印留存原件，同时保持原勾选顺序。
-    const fetched = new Array<{ buffer: Buffer; approvalInstanceId: string }>(items.length);
+    const fetched = new Array<{ buffer: Buffer; approvalInstanceId: string; voidedTemporaryAdvance: boolean }>(items.length);
     const concurrency = Math.min(6, items.length);
     let nextIndex = 0;
     const worker = async () => {
@@ -1343,7 +1355,16 @@ export class ApprovalFormService implements OnModuleDestroy {
           item.expectedApprovalInstanceId,
           "approval.form.download"
         );
-        fetched[index] = { buffer: original.buffer, approvalInstanceId: original.approvalInstanceId };
+        const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(
+          prisma,
+          original.businessType,
+          original.businessId
+        );
+        fetched[index] = {
+          buffer: original.buffer,
+          approvalInstanceId: original.approvalInstanceId,
+          voidedTemporaryAdvance
+        };
       }
     };
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
@@ -1354,7 +1375,10 @@ export class ApprovalFormService implements OnModuleDestroy {
     for (const entry of fetched) {
       if (seenApprovalInstanceIds.has(entry.approvalInstanceId)) continue;
       seenApprovalInstanceIds.add(entry.approvalInstanceId);
-      const source = await PdfLibDocument.load(entry.buffer, { ignoreEncryption: true, updateMetadata: false });
+      const sourceBuffer = entry.voidedTemporaryAdvance
+        ? await watermarkApprovalPdf(entry.buffer, ["已作废 · 严禁作为付款依据"])
+        : entry.buffer;
+      const source = await PdfLibDocument.load(sourceBuffer, { ignoreEncryption: true, updateMetadata: false });
       const copied = await merged.copyPages(source, source.getPageIndices());
       for (const page of copied) {
         merged.addPage(page);
@@ -1523,9 +1547,10 @@ export class ApprovalFormService implements OnModuleDestroy {
       actorUserId: string;
       buffer: Buffer;
       fileName: string;
+      voidedTemporaryAdvance: boolean;
     }
   ): Promise<string> {
-    const { pdfDocument, instance, actorUserId, buffer, fileName } = params;
+    const { pdfDocument, instance, actorUserId, buffer, fileName, voidedTemporaryAdvance } = params;
     if (
       instance.businessType !== "temporary_contract_advance" ||
       typeof files.uploadPrivateFile !== "function" ||
@@ -1594,7 +1619,9 @@ export class ApprovalFormService implements OnModuleDestroy {
             previousFileId: pdfDocument.fileId,
             fileId: uploaded.id,
             approvalInstanceId: instance.id,
-            marker: VOIDED_TEMPORARY_ADVANCE_PDF_MARKER
+            marker: voidedTemporaryAdvance
+              ? VOIDED_TEMPORARY_ADVANCE_PDF_MARKER
+              : formalApprovalMarkerForBusinessType(instance.businessType)
           }
         });
         return { swapped: true as const, fileId: uploaded.id };
@@ -1692,7 +1719,8 @@ export class ApprovalFormService implements OnModuleDestroy {
             instance,
             actorUserId,
             buffer: refreshedBuffer,
-            fileName: refreshedFileName
+            fileName: refreshedFileName,
+            voidedTemporaryAdvance: true
           });
         }
         return { buffer: refreshedBuffer, fileName: refreshedFileName };
@@ -2136,7 +2164,8 @@ export class ApprovalFormService implements OnModuleDestroy {
         instance,
         actorUserId: effectiveActorId,
         buffer,
-        fileName
+        fileName,
+        voidedTemporaryAdvance
       });
       return { ...existing, fileId: swappedFileId };
     }
@@ -2487,7 +2516,8 @@ export class ApprovalFormService implements OnModuleDestroy {
             instance,
             actorUserId: downloaderUserId,
             buffer: original,
-            fileName
+            fileName,
+            voidedTemporaryAdvance: true
           });
         }
       }

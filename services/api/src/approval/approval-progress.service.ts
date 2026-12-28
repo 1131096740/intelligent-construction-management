@@ -145,6 +145,12 @@ const NEW_APPROVAL_FINANCE_VIEW_ROLES = new Set<RoleKey>([
   "finance_staff",
   "comprehensive_director"
 ]);
+const D11_CONFIDENTIAL_BUSINESS_TYPES = new Set<string>([
+  "fund_account_balance_registration",
+  "registered_principal_return",
+  "outbound_loan",
+  "outbound_loan_write_off"
+]);
 const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
 interface ProgressKeyset {
   updatedAt: string;
@@ -1804,7 +1810,7 @@ export class ApprovalProgressService {
         const row = await db.outboundLoan.findUnique({
           where: { id },
           select: {
-            projectId: true, code: true, borrowerNameSnapshot: true,
+            projectId: true, code: true, entryMode: true, borrowerNameSnapshot: true,
             accountNameSnapshot: true, fundingChannel: true, preferredFundingChannel: true, externalChannelLabel: true,
             reason: true, amountYuan: true, status: true, approvalInstanceId: true, createdByUserId: true, createdAt: true
           }
@@ -2434,16 +2440,26 @@ export class ApprovalProgressService {
       (instance.businessType === "general_procurement" &&
         "status" in business &&
         business.status === "returned");
+    const isD11ConfidentialBusinessType = D11_CONFIDENTIAL_BUSINESS_TYPES.has(instance.businessType);
     const canViewNewBusinessType = actorId !== null && !isActorSuperAdmin && !isDraftBusinessRecord && (() => {
       const actorScopes = roles.get(actorId);
       if (!actorScopes) return false;
-      if (
-        instance.businessType === "fund_account_balance_registration" ||
-        instance.businessType === "registered_principal_return" ||
-        instance.businessType === "outbound_loan" ||
-        instance.businessType === "outbound_loan_write_off"
-      ) {
-        return actorScopes.globalRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role));
+      if (isD11ConfidentialBusinessType) {
+        if (actorScopes.globalRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role))) {
+          return true;
+        }
+        // D11 规范（organization-roles-and-access.md）：项目经理仅可在审批中心查看所辖项目关联的对外出借审批单（非补录）与坏账核销审批单；
+        // 资金余额核对更正、垫资本金归还及项目级财务/其他角色一律拦截，且绝不回退到 files.canViewApprovalFlow。
+        if (
+          projectId &&
+          actorScopes.projectRoleKeys.includes("project_manager") &&
+          (instance.businessType === "outbound_loan_write_off" ||
+            (instance.businessType === "outbound_loan" &&
+              (!("entryMode" in business) || business.entryMode !== "backfill")))
+        ) {
+          return true;
+        }
+        return false;
       }
       if (instance.businessType === "actual_purchase_batch_correction") {
         if (actorScopes.globalRoleKeys.some(role => GLOBAL_VIEW_ROLES.has(role))) return true;
@@ -2457,7 +2473,9 @@ export class ApprovalProgressService {
         isGlobalRemindLeader ||
         canViewGeneralProcurement ||
         canViewNewBusinessType ||
-        (this.files ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId) : false)
+        (!isD11ConfidentialBusinessType && this.files
+          ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId)
+          : false)
       );
       if (!viewerAllowed) throw new NotFoundException("审批流程不存在或无权查看");
     }

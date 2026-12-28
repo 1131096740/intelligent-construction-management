@@ -7,7 +7,8 @@ import { pdfPublicTextItems } from "./approval-pdf-text.test-support";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
-import { markFormalApprovalPdf } from "./approval-pdf-watermark";
+import * as approvalPdfWatermark from "./approval-pdf-watermark";
+const { markFormalApprovalPdf } = approvalPdfWatermark;
 import {
   buildV3DocumentFromRenderInput
 } from "./approval-pdf-v3-mapper";
@@ -4810,6 +4811,168 @@ describe("Wave D: parallel purchase notification whitelist, pending spot payment
           "inline"
         )
       ).rejects.toThrow("审批状态或签名记录已变化");
+    });
+
+    it("hides downloadAvailability for voided temporary_contract_advance, enforces void watermark in readRetainedForm/mergeRetainedForms, and records non-void marker when not voided", async () => {
+      const basePdf = await makePdfBufferWithKeywords("建工智管审批单V6");
+      const sigSha = createHash("sha256").update(PNG_1X1).digest("hex");
+      const now = new Date("2026-12-28T09:00:00.000Z");
+      const instance = {
+        id: "inst-adv-2",
+        businessType: "temporary_contract_advance",
+        businessId: "adv-2",
+        flowType: "temporary_contract_advance.approve",
+        status: "approved",
+        applicantUserId: "u-app",
+        frozenNodes: [{ name: "董事长", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: ["chairman"] }],
+        createdAt: now,
+        updatedAt: now
+      };
+      let advanceStatus: "abandoned" | "approved_pending_payment" = "abandoned";
+      const pdfDoc = {
+        id: "pdf-2",
+        businessType: "temporary_contract_advance",
+        businessId: "adv-2",
+        fileId: "file-init",
+        templateKey: "approval_form",
+        approvalInstanceId: "inst-adv-2",
+        createdAt: now
+      };
+      const auditRecords: Array<Record<string, unknown>> = [];
+      const prisma = {
+        approvalInstance: {
+          findFirst: jest.fn(async () => instance),
+          findUnique: jest.fn(async () => instance)
+        },
+        approvalActionLog: {
+          findFirst: jest.fn(async () => ({ id: "log-1" })),
+          findMany: jest.fn(async () => [
+            {
+              id: "log-1",
+              approvalInstanceId: "inst-adv-2",
+              actorUserId: "u-chair",
+              action: "approve",
+              approvedRoleKey: "chairman",
+              signatureFileIdSnapshot: "sig-file-1",
+              signatureVersionIdSnapshot: "sig-ver-1",
+              signatureSha256Snapshot: sigSha,
+              metadata: { approverName: "赵董" },
+              createdAt: now
+            }
+          ])
+        },
+        pdfDocument: {
+          findFirst: jest.fn(async () => pdfDoc),
+          updateMany: jest.fn(async ({ data }: { data: { fileId: string } }) => {
+            pdfDoc.fileId = data.fileId;
+            return { count: 1 };
+          })
+        },
+        approvalFormGenerationClaim: {
+          findUnique: jest.fn(async () => null),
+          updateMany: jest.fn(async () => ({ count: 1 }))
+        },
+        temporaryContractAdvance: {
+          findUnique: jest.fn(async () => ({
+            id: "adv-2",
+            status: advanceStatus,
+            updatedAt: now
+          })),
+          findUniqueOrThrow: jest.fn(async () => ({
+            id: "adv-2",
+            code: "ZFK-2026-991",
+            status: advanceStatus,
+            projectId: "proj-1",
+            applicantUserId: "u-app",
+            payerCompanyNameSnapshot: "建工公司",
+            payeeNameSnapshot: "收款方",
+            payeeBankName: "中行",
+            payeeBankAccount: "6222",
+            expectedContractSummary: "主体钢筋",
+            urgencyReason: "急付",
+            expectedSignDate: now,
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            updatedAt: now
+          }))
+        },
+        user: {
+          findUnique: jest.fn(async () => ({ id: "u-fin", isActive: true, name: "财务", phone: "13800001111" })),
+          findMany: jest.fn(async () => [{ id: "u-app", name: "经办人" }, { id: "u-chair", name: "赵董" }])
+        },
+        project: {
+          findUniqueOrThrow: jest.fn(async () => ({ id: "proj-1", name: "示范项目" }))
+        }
+      };
+      const files = {
+        assertCanDownloadApprovalFormByBusiness: jest.fn(async () => undefined),
+        assertApprovalFormArchiveAnchor: jest.fn(async () => undefined),
+        getFileBuffer: jest.fn(async (fileId: string) => ({
+          buffer: fileId === "sig-file-1" ? PNG_1X1 : basePdf,
+          file: { originalName: "审批单-ZFK-2026-991.pdf" }
+        })),
+        uploadPrivateFile: jest.fn(async () => ({ id: `file-up-${auditRecords.length + 1}` })),
+        discardUnlinkedGeneratedFile: jest.fn(async () => undefined)
+      };
+      const audit = {
+        record: jest.fn(async (_tx: unknown, payload: Record<string, unknown>) => {
+          auditRecords.push(payload);
+        })
+      };
+      const client = Object.assign(prisma, {
+        $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma))
+      });
+      const service = new ApprovalFormService(client as never, files as never, audit as never);
+      jest
+        .spyOn(service as unknown as { renderPdf: (input: unknown) => Promise<Buffer> }, "renderPdf")
+        .mockResolvedValue(basePdf);
+
+      // 1. downloadAvailability returns { available: false } when abandoned, and { available: true } when approved_pending_payment
+      await expect(
+        service.downloadAvailability("temporary_contract_advance", "adv-2", "u-fin")
+      ).resolves.toEqual({ available: false });
+      await expect(
+        service.readRetainedForm("temporary_contract_advance", "adv-2", "u-fin", "attachment", "inst-adv-2")
+      ).rejects.toThrow("当前审批单不可查看");
+      await expect(
+        service.mergeRetainedForms(
+          [{ businessType: "temporary_contract_advance", businessId: "adv-2", expectedApprovalInstanceId: "inst-adv-2" }],
+          "u-fin"
+        )
+      ).rejects.toThrow("当前审批单不可查看");
+
+      // 2. Defense-in-depth: even if downloadAvailability is bypassed, readRetainedForm & mergeRetainedForms stamp the voided watermark
+      const watermarkSpy = jest.spyOn(approvalPdfWatermark, "watermarkApprovalPdf").mockResolvedValue(basePdf);
+      const availSpy = jest.spyOn(service, "downloadAvailability").mockResolvedValue({ available: true });
+      await service.readRetainedForm("temporary_contract_advance", "adv-2", "u-fin", "attachment", "inst-adv-2");
+      expect(watermarkSpy).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        expect.arrayContaining(["已作废 · 严禁作为付款依据"])
+      );
+      watermarkSpy.mockClear();
+      await service.mergeRetainedForms(
+        [{ businessType: "temporary_contract_advance", businessId: "adv-2", expectedApprovalInstanceId: "inst-adv-2" }],
+        "u-fin"
+      );
+      expect(watermarkSpy).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        ["已作废 · 严禁作为付款依据"]
+      );
+      availSpy.mockRestore();
+      watermarkSpy.mockRestore();
+
+      // 3. refreshLatestForBusiness logs VOIDED marker when abandoned, and formal V6 marker when NOT abandoned
+      auditRecords.length = 0;
+      advanceStatus = "abandoned";
+      await service.refreshLatestForBusiness("temporary_contract_advance", "adv-2", "u-fin");
+      expect(auditRecords.at(-1)?.metadata).toMatchObject({ marker: "建工智管审批单V6-已作废" });
+
+      advanceStatus = "approved_pending_payment";
+      await expect(
+        service.downloadAvailability("temporary_contract_advance", "adv-2", "u-fin")
+      ).resolves.toEqual({ available: true });
+      await service.refreshLatestForBusiness("temporary_contract_advance", "adv-2", "u-fin");
+      expect(auditRecords.at(-1)?.metadata).toMatchObject({ marker: "建工智管审批单V6" });
     });
   });
 });

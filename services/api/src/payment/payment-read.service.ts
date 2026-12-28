@@ -1096,7 +1096,9 @@ export class PaymentReadService {
       return [{
         id: latestApproval.id,
         businessId: payment.id,
+        businessType: "payment_request",
         projectId: payment.projectId,
+        applicantUserId: latestApproval.applicantUserId ?? null,
         status: latestApproval.status,
         currentNodeIndex: latestApproval.currentNodeIndex ?? 0,
         frozenNodes: latestApproval.frozenNodes

@@ -3467,4 +3467,132 @@ describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b
     expect(page2.items.map((item) => item.id)).toEqual(['independent:contract_seal:visible-201']);
     expect(page2.nextCursor).toBeNull();
   });
+
+  it('P0-2 (audit follow-up): never falls through to files.canViewApprovalFlow for D11 confidential types and enforces project_manager D11 boundary', async () => {
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    const { service, db, instance, users } = fixture(files);
+    users.push(
+      { id: 'proj-fd', name: '项目级财务主管', isActive: true, phone: '13800000011' },
+      { id: 'proj-cd', name: '项目级综合主管', isActive: true, phone: '13800000012' },
+      { id: 'proj-pm', name: '项目经理', isActive: true, phone: '13800000013' },
+      { id: 'other-pm', name: '他项目经理', isActive: true, phone: '13800000014' },
+      { id: 'global-fa', name: '公司会计', isActive: true, phone: '13800000015' }
+    );
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'finance_director' },
+      { id: 'p3', key: 'finance_accountant' },
+      { id: 'p4', key: 'project_manager' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: null },
+      { userId: 'proj-fd', positionId: 'p2', projectId: 'project' },
+      { userId: 'proj-cd', positionId: 'p1', projectId: 'project' },
+      { userId: 'proj-pm', positionId: 'p4', projectId: 'project' },
+      { userId: 'other-pm', positionId: 'p4', projectId: 'other-project' },
+      { userId: 'global-fa', positionId: 'p3', projectId: null }
+    ]);
+    let outboundLoanEntryMode: 'approval' | 'backfill' = 'approval';
+    Object.assign(db, {
+      fundAccountBalanceRegistration: {
+        findUnique: jest.fn(async () => ({
+          accountId: 'acc-1',
+          status: 'pending_review',
+          kind: 'reconciliation',
+          approvalInstanceId: 'flow',
+          createdByUserId: 'owner',
+          evidenceReference: 'YE-001',
+          reason: '核对',
+          balanceYuan: { toString: () => '1000.00' },
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      },
+      registeredPrincipalReturnApplication: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          contributorName: '出资人甲',
+          status: 'pending',
+          approvalInstanceId: 'flow',
+          createdByUserId: 'owner',
+          requestedYuan: { toString: () => '5000.00' },
+          reason: '归还本金',
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      },
+      outboundLoan: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'CJ-001',
+          entryMode: outboundLoanEntryMode,
+          borrowerNameSnapshot: '外部借款人',
+          accountNameSnapshot: '公司户',
+          fundingChannel: 'company',
+          preferredFundingChannel: 'company',
+          externalChannelLabel: null,
+          reason: '临时拆借',
+          amountYuan: { toString: () => '20000.00' },
+          status: 'approval_pending',
+          approvalInstanceId: 'flow',
+          createdByUserId: 'owner',
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      },
+      outboundLoanWriteOff: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'HX-001',
+          borrowerNameSnapshot: '外部借款人',
+          fundingChannel: 'public_cash',
+          sourceCompanyEntity: null,
+          reason: '坏账核销',
+          amountYuan: { toString: () => '1000.00' },
+          status: 'approval_pending',
+          approvalInstanceId: 'flow',
+          requestedByUserId: 'owner',
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      }
+    });
+    instance.frozenNodes = [
+      { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], candidateUserIdsByRole: { comprehensive_director: ['first'] } }
+    ] as FrozenApprovalNode[];
+
+    for (const businessType of [
+      'fund_account_balance_registration',
+      'registered_principal_return',
+      'outbound_loan',
+      'outbound_loan_write_off'
+    ] as const) {
+      instance.businessType = businessType;
+      // Even when files.canViewApprovalFlow returns true, project-scoped finance/comprehensive MUST be denied AND canViewApprovalFlow must NOT be called
+      await expect(service.detail('flow', 'proj-fd', true)).rejects.toThrow('审批流程不存在或无权查看');
+      await expect(service.detail('flow', 'proj-cd', true)).rejects.toThrow('审批流程不存在或无权查看');
+      await expect(service.detail('flow', 'other-pm', true)).rejects.toThrow('审批流程不存在或无权查看');
+      expect(files.canViewApprovalFlow).not.toHaveBeenCalled();
+
+      // Global D11 role remains allowed
+      const globalAllowed = await service.detail('flow', 'global-fa', true);
+      expect(globalAllowed.viewerOnly).toBe(true);
+    }
+
+    // D11 project_manager boundary: allowed for own project's outbound_loan (approval) & outbound_loan_write_off,
+    // DENIED for backfill outbound_loan, fund_account_balance_registration, and registered_principal_return.
+    instance.businessType = 'outbound_loan';
+    outboundLoanEntryMode = 'approval';
+    expect((await service.detail('flow', 'proj-pm', true)).viewerOnly).toBe(true);
+
+    outboundLoanEntryMode = 'backfill';
+    await expect(service.detail('flow', 'proj-pm', true)).rejects.toThrow('审批流程不存在或无权查看');
+
+    instance.businessType = 'outbound_loan_write_off';
+    expect((await service.detail('flow', 'proj-pm', true)).viewerOnly).toBe(true);
+
+    instance.businessType = 'fund_account_balance_registration';
+    await expect(service.detail('flow', 'proj-pm', true)).rejects.toThrow('审批流程不存在或无权查看');
+
+    instance.businessType = 'registered_principal_return';
+    await expect(service.detail('flow', 'proj-pm', true)).rejects.toThrow('审批流程不存在或无权查看');
+
+    expect(files.canViewApprovalFlow).not.toHaveBeenCalled();
+  });
 });

@@ -88,7 +88,9 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
       return [{
         id: round.id,
         businessId: round.businessId,
+        businessType: round.businessType || "general_procurement",
         projectId: row.projectId ?? null,
+        applicantUserId: round.applicantUserId ?? row.applicantUserId ?? null,
         status: round.status,
         currentNodeIndex: round.currentNodeIndex,
         frozenNodes: round.frozenNodes

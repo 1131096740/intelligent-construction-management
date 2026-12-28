@@ -96,7 +96,9 @@ export async function principalReturnWorkItems(
           rounds.map((round) => ({
             id: round.id,
             businessId: round.businessId,
+            businessType: round.businessType || PRINCIPAL_RETURN_BUSINESS_TYPE,
             projectId: projectIdByRoundId.get(round.id) ?? null,
+            applicantUserId: round.applicantUserId ?? null,
             status: round.status,
             currentNodeIndex: round.currentNodeIndex,
             frozenNodes: round.frozenNodes

@@ -2728,7 +2728,9 @@ export class SpotProcurementReadService {
       return [{
         id: approval.id,
         businessId: version.id,
+        businessType: approval.businessType || SPOT_PROCUREMENT_BUSINESS_TYPES.application,
         projectId: row.projectId,
+        applicantUserId: approval.applicantUserId ?? row.applicantUserId ?? null,
         status: approval.status,
         currentNodeIndex: approval.currentNodeIndex,
         frozenNodes: approval.frozenNodes
@@ -3281,7 +3283,9 @@ export class SpotProcurementReadService {
       return [{
         id: approval.id,
         businessId: row.id,
+        businessType: approval.businessType || SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
         projectId: row.projectId,
+        applicantUserId: approval.applicantUserId ?? row.handlerUserId ?? null,
         status: approval.status,
         currentNodeIndex: approval.currentNodeIndex,
         frozenNodes: approval.frozenNodes

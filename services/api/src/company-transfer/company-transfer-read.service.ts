@@ -208,7 +208,9 @@ return this.prisma.$transaction(async tx => {
         return [{
           id: approval.id,
           businessId: r.id,
+          businessType: approval.businessType || "company_transfer",
           projectId: r.sourceProjectId ?? r.destinationProjectId ?? null,
+          applicantUserId: approval.applicantUserId ?? r.applicantUserId ?? null,
           status: approval.status,
           currentNodeIndex: approval.currentNodeIndex,
           frozenNodes: approval.frozenNodes
