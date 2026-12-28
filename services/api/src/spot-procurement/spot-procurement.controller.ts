@@ -421,6 +421,28 @@ export class SpotProcurementController {
     );
   }
 
+  @Post(":procurementId/refund-voucher-file-uploads")
+  @RequireProjectRole("spot_procurement.refund.record")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadRefundVoucherFile(
+    @Param("procurementId") procurementId: string,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
+  ) {
+    return this.uploadPrivateFile(
+      () => this.settlements.assertRefundActionAvailable(procurementId, user.id),
+      user.id,
+      file,
+      body.idempotencyKey,
+      "退款凭证"
+    );
+  }
+
   @Post(":procurementId/refunds")
   @RequireProjectRole("spot_procurement.refund.record")
   recordRefund(

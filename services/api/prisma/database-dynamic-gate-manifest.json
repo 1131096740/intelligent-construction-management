@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 107,
-    "fullyPendingSuites": 89,
+    "pendingFiles": 105,
+    "fullyPendingSuites": 87,
     "partiallyPendingSuites": 18,
-    "pendingTests": 589,
-    "coveredFiles": 107,
-    "coveredTests": 589,
+    "pendingTests": 585,
+    "coveredFiles": 105,
+    "coveredTests": 585,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -247,28 +247,6 @@
         "kind": "workspaceScript",
         "script": "verify:pol108-operating-projection:impacts:local",
         "path": "services/api/prisma/run-pol108-operating-projection-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "project_close_profit_pol109",
-      "pendingTests": 4,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/project-close-profit-postgresql.spec.ts",
-          "pendingTests": 3,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/project-close-profit/project-close-profit.http.pg.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "workspaceScript",
-        "script": "verify:pol109-project-close-profit:local",
-        "path": "services/api/prisma/run-pol109-project-close-profit-local.cjs"
       },
       "state": "executable_local_runner"
     },
@@ -1114,9 +1092,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 41,
-      "files": 105,
-      "tests": 587
+      "groups": 40,
+      "files": 103,
+      "tests": 583
     },
     "manualOnly": {
       "groups": 2,

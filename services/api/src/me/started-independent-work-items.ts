@@ -1167,29 +1167,7 @@ export async function startedAdditionalIndependentWorkItems(
         return new Set(rows.filter((p) => p.status === "approved_in_progress").map((p) => p.id));
       };
 
-      const [receiptRows, noInvoiceRows, exceptionRows] = await Promise.all([
-        hasFindMany(prisma, "spotProcurementReceipt")
-          ? prisma.spotProcurementReceipt.findMany({
-              where: {
-                status: "submitted",
-                firstSubmittedAt: { not: null },
-                OR: [{ submittedByUserId: userId }, { handlerUserId: userId }]
-              },
-              orderBy: { updatedAt: "desc" },
-              take: 100,
-              select: {
-                id: true,
-                projectId: true,
-                procurementId: true,
-                status: true,
-                note: true,
-                handlerUserId: true,
-                submittedByUserId: true,
-                firstSubmittedAt: true,
-                updatedAt: true
-              }
-            })
-          : Promise.resolve([]),
+      const [noInvoiceRows, exceptionRows] = await Promise.all([
         hasFindMany(prisma, "noInvoiceConfirmation")
           ? prisma.noInvoiceConfirmation.findMany({
               where: { status: "pending_review", submittedByUserId: userId },
@@ -1209,7 +1187,6 @@ export async function startedAdditionalIndependentWorkItems(
       ]);
 
       const activeProcurementIds = await loadActiveSpotProcurementIds([
-        ...receiptRows.map((r) => r.procurementId),
         ...noInvoiceRows.map((r) => r.procurementId),
         ...exceptionRows.map((r) => r.procurementId)
       ]);
@@ -1218,38 +1195,6 @@ export async function startedAdditionalIndependentWorkItems(
         if (activeProcurementIds !== null && !activeProcurementIds.has(procurementId)) return false;
         return true;
       };
-
-      for (const row of receiptRows) {
-        if (
-          row.status !== "submitted" ||
-          !row.firstSubmittedAt ||
-          (row.submittedByUserId !== userId && row.handlerUserId !== userId) ||
-          !isSpotRecordActive(row.projectId, row.procurementId)
-        ) {
-          continue;
-        }
-        pushStarted({
-          id: `started:receipt_review:${row.id}`,
-          type: "approval",
-          actionGroup: "review",
-          businessType: "receipt_review",
-          progressBusinessType: "receipt_review",
-          progressBusinessId: row.id,
-          progressInstanceId: `independent:receipt_review:${row.id}`,
-          businessId: row.id,
-          businessCode: "零采收货复核",
-          businessStatus: row.status,
-          title: "零星采购收货复核",
-          summary: cleanText(row.note) ?? "零星采购收货复核",
-          projectId: row.projectId,
-          projectName: projectName(row.projectId),
-          amountText: "详见收货单",
-          currentNode: "待材料主管复核",
-          nextAction: "查看收货复核进度",
-          targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
-          stayedAt: row.updatedAt
-        });
-      }
 
       for (const row of noInvoiceRows) {
         if (

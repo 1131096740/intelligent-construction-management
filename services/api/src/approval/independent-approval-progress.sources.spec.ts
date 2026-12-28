@@ -40,7 +40,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(60);
+    expect(SOURCES).toHaveLength(59);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -596,12 +596,7 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(d1?.nodes[1]).toMatchObject({ roleKeys: ["finance_director"], excludeUserIds: ["prep", "sub", "pm"], status: "处理中" });
   });
 
-  it("projects project_close_profit, operating_takeover_batch, and company_history_expense_batch", async () => {
-    const closeSub = await load("project_close_profit", {
-      projectCloseDecisionSubmission: [row({ status: "submitted", decisionKind: "final_profit", preparedByUserId: "prep", submittedByUserId: "sub", submittedAt: at })]
-    });
-    expect(closeSub?.nodes[0]).toMatchObject({ roleKeys: ["chairman", "general_manager"], status: "处理中" });
-
+  it("projects operating_takeover_batch and company_history_expense_batch", async () => {
     const opBatch = await load("operating_takeover_batch", {
       operatingTakeoverBatch: [row({ status: "under_review", createdByUserId: "creator", batchNo: "OP-B1" })]
     });
@@ -810,47 +805,6 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(abandonedMovement?.nodes[0]?.status).toBe("未执行");
     expect(abandonedMovement?.history).toEqual([
       { actorUserId: "acc", action: "发起人放弃", createdAt: abandonedAt, comment: "方案取消" }
-    ]);
-
-    // 5. ProjectCloseDecisionSubmission: withdrawn/confirmed/submitted read from explicit columns (zero AuditLog reads)
-    const withdrawnClose = await assertZeroAuditReads("project_close_profit", {
-      projectCloseDecisionSubmission: [
-        row({
-          status: "withdrawn",
-          decisionKind: "final_profit",
-          preparedByUserId: "prep",
-          submittedByUserId: "sub",
-          submittedAt: at,
-          withdrawnByUserId: "sub",
-          withdrawnAt,
-          withdrawReason: "成本口径调整"
-        })
-      ]
-    });
-    expect(withdrawnClose?.status).toBe("cancelled");
-    expect(withdrawnClose?.history).toEqual([
-      { actorUserId: "sub", action: "发起人撤回", createdAt: withdrawnAt, comment: "成本口径调整" }
-    ]);
-    expect(withdrawnClose?.updatedAt).toEqual(withdrawnAt);
-
-    const confirmedClose = await assertZeroAuditReads("project_close_profit", {
-      projectCloseDecisionSubmission: [
-        row({
-          status: "confirmed",
-          decisionKind: "distribution",
-          preparedByUserId: "prep",
-          submittedByUserId: "sub",
-          submittedAt: at
-        })
-      ],
-      projectCloseDistribution: [
-        { submissionId: "item", confirmedByUserId: "chair", confirmedAt: withdrawnAt }
-      ]
-    });
-    expect(confirmedClose?.status).toBe("approved");
-    expect(confirmedClose?.businessCode).toBe("盈亏分配确认");
-    expect(confirmedClose?.history).toEqual([
-      { actorUserId: "chair", action: "确认盈亏分配", createdAt: withdrawnAt, comment: null }
     ]);
 
     // 6. CompanyHistoryExpenseBatch: draft/never-submitted abandoned -> null, under_review / unconfirmed partially_activated -> in_progress, confirmed partially_activated / activated -> approved, withdrawn+abandoned -> cancelled

@@ -3,21 +3,21 @@
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
     "hardcodedFontSize": 59,
-    "hardcodedSpacing": 217,
+    "hardcodedSpacing": 188,
     "legacyTokenAlias": 0,
     "directTdVar": 7,
     "nonstandardBreakpoints": 0,
-    "unsafeCurrencyConcat": 75,
-    "hardcodedFontWeight": 42,
+    "unsafeCurrencyConcat": 74,
+    "hardcodedFontWeight": 38,
     "hardcodedLineHeight": 26,
     "deprecatedWordBreak": 11,
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
     "pagesMissingResponsiveSkeleton": 2,
     "pageScopedStyleLines": 12064,
-    "rawTagInPages": 314,
-    "warningButtonInPages": 55,
-    "brandColorInPages": 104,
+    "rawTagInPages": 310,
+    "warningButtonInPages": 53,
+    "brandColorInPages": 102,
     "pseudoIconOrAbbrev": 0
   },
   "ratchets": {
@@ -86,7 +86,6 @@
       "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 7,
       "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 5,
       "src/pages/projects/components/OwnerContractPanel.vue": 3,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 29,
       "src/pages/settings/SettingsPage.vue": 37,
       "src/pages/settlement-templates/SettlementTemplateListPage.vue": 2,
       "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3
@@ -126,7 +125,6 @@
       "src/pages/payments/payment-list.config.ts": 1,
       "src/pages/payments/payment-outbound-loan-offset.helpers.ts": 3,
       "src/pages/projects/ProjectOperatingOverviewPage.vue": 1,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 1,
       "src/pages/projects/components/ProjectContractsTabPanel.vue": 2,
       "src/pages/projects/components/UpwardRemittanceFundLinkagePanel.vue": 2,
       "src/pages/search/global-search.config.ts": 2,
@@ -155,11 +153,9 @@
       "src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue": 1,
       "src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue": 2,
       "src/pages/organization/OrganizationManagementPage.vue": 2,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 3,
       "src/pages/settings/SettingsPage.vue": 9,
       "src/pages/settlement-templates/SettlementTemplateListPage.vue": 1,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 1,
-      "src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue": 1
+      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 1
     },
     "hardcodedLineHeight": {
       "src/app/WorkItemNotifications.vue": 1,
@@ -367,7 +363,6 @@
       "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 2,
       "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 2,
       "src/pages/projects/components/OwnerContractPanel.vue": 4,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 1,
       "src/pages/projects/components/ProjectContractDrilldownTable.vue": 3,
       "src/pages/projects/components/ProjectContractsTabPanel.vue": 4,
       "src/pages/projects/components/ProjectExecutiveSummaryPanel.vue": 1,
@@ -384,8 +379,6 @@
       "src/pages/settlements/SettlementDetailPage.vue": 5,
       "src/pages/settlements/SignedContractSettlementPage.vue": 1,
       "src/pages/settlements/components/FullSettlementLedgerPanel.vue": 4,
-      "src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue": 2,
-      "src/pages/settlements/components/SettlementSignatureEvidencePanel.vue": 1,
       "src/pages/spot-procurement/SpotProcurementDetailPage.vue": 6
     },
     "warningButtonInPages": {
@@ -410,7 +403,6 @@
       "src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue": 1,
       "src/pages/projects/HistoryExpensePage.vue": 1,
       "src/pages/projects/ProjectOperatingTakeoverPage.vue": 1,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 2,
       "src/pages/projects/components/ProjectFinancingQuotaPanel.vue": 5,
       "src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue": 2,
       "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue": 1
@@ -459,7 +451,6 @@
       "src/pages/payments/components/PaymentOutboundLoanOffsetSection.vue": 2,
       "src/pages/projects/HistoryExpensePage.vue": 2,
       "src/pages/projects/ProjectOperatingTakeoverPage.vue": 2,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 2,
       "src/pages/settings/ApprovalFlowReadonlyPanel.vue": 1,
       "src/pages/settings/SettingsPage.vue": 2,
       "src/pages/settlement-templates/SettlementTemplateListPage.vue": 1,

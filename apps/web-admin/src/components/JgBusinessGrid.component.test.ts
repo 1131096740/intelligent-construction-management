@@ -524,13 +524,6 @@ describe("JgBusinessGrid native architecture & governance", () => {
       "utf8"
     );
     expect(expenseDetail).toContain("draftEditViewRef.value?.commitActiveEdit?.()");
-
-    const projectClose = readFileSync(
-      new URL("../pages/projects/components/ProjectCloseProfitPanel.vue", import.meta.url),
-      "utf8"
-    );
-    expect(projectClose).toContain("distributionGridRef.value?.commitActiveEdit?.()");
-    expect(projectClose).toContain('@live-edit="distributionLiveEdit = $event"');
   });
 
   it("renders semantic ARIA grid markup in SSR without errors", async () => {

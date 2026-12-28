@@ -16,7 +16,6 @@ import type { BankVerificationData } from "../src/api/contract-bank-verification
 import type { ProxyData, fetchCompanyBankEvents } from "../src/api/contract-proxy-execution.api";
 import type { EconomicReviewData } from "../src/api/contract-economic-review.api";
 import type { UpwardAmountData } from "../src/api/upward-contract-amount.api";
-import type { ProjectCloseProfitWorkbenchReadModel } from "../src/api/project-close-profit.api";
 import type { ProjectParticipatingCompanyOption } from "../src/api/project-operating-profile.api";
 import {
   expectBusinessContentWithinViewport,
@@ -154,32 +153,6 @@ const fundDefinition = {
   rules: []
 } satisfies BusinessEntrySceneDefinition;
 
-const closeProfit = {
-  schema: "project_close_profit/V1", projectId: projectOverview.project.id,
-  canReconcileImpacts: false, availableActions: [],
-  projection: {
-    readAt: projection.asOf.readAt, cutoffAt: projection.asOf.readAt, fingerprint: "responsive-projection",
-    view: projection
-  },
-  stages: [
-    ["construction_completed", "施工完成", "项目负责人"],
-    ["owner_settlement_completed", "业主结算完成", "合同负责人"],
-    ["downstream_cost_confirmed", "下游成本确认", "合同负责人、财务负责人分别确认"],
-    ["tax_and_enterprise_clearing_completed", "税务及施工企业清算完成", "财务负责人"],
-    ["final_profit_confirmed", "最终盈亏确认", "董事长或总经理"],
-    ["profit_distribution_completed", "盈亏分配完成", "董事长或总经理"],
-    ["project_funds_cleared", "项目资金清算", "财务负责人"]
-  ].map(([key, label, responsibility]) => ({
-    key: key!, label: label!, status: "pending" as const,
-    responsibility: responsibility!, blockedReason: "尚未提交收口确认",
-    currentVersion: null, availableActions: []
-  })),
-  currentProfitConfirmation: null, currentDistribution: null,
-  currentDecisionSubmissions: { finalProfit: null, distribution: null },
-  participatingCompanies: [], downstreamCostAttestations: [], temporaryDistributions: [], impacts: [],
-  history: { stageVersions: [], profitConfirmations: [], distributions: [], decisionSubmissions: [] }
-} satisfies ProjectCloseProfitWorkbenchReadModel;
-
 async function mockSession(page: Page) {
   const unexpectedRequests: string[] = [];
   await page.route("**/api/**", (route) => {
@@ -280,7 +253,6 @@ async function mockSession(page: Page) {
     } satisfies ProjectUpstreamFundReferenceOptionsReadModel
   }));
   await page.route("**/api/business-entry-definitions/project_upstream_fund_fact?*", (route) => route.fulfill({ json: fundDefinition }));
-  await page.route("**/api/projects/project-responsive/close-profit", (route) => route.fulfill({ json: closeProfit }));
   await page.route("**/api/contract-relationship-ledger?*", (route) => route.fulfill({
     json: {
       readAt: projection.asOf.readAt, asOf: projection.asOf.businessDate, companies: [company], notice: "按合同分类分别核对金额。",

@@ -185,7 +185,6 @@ function context(roleKey = "material_staff", notifications?: unknown) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const pilot = { assertEnabled: jest.fn() };
   const approvalForms = { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) };
-  const balances = { releaseForShortage: jest.fn().mockResolvedValue({}) };
   const entryTransactions = {
     freezeSubmissionSnapshotInTransaction: jest.fn().mockResolvedValue({ revision: 1 })
   };
@@ -195,7 +194,6 @@ function context(roleKey = "material_staff", notifications?: unknown) {
   return {
     tx,
     audit,
-    balances,
     pilot,
     approvalForms,
     entryTransactions,
@@ -206,7 +204,6 @@ function context(roleKey = "material_staff", notifications?: unknown) {
       pilot as never,
       approvalForms as never,
       undefined,
-      balances as never,
       entryTransactions as never,
       entryDefinitions as never,
       notifications as never,
@@ -2086,8 +2083,8 @@ describe("SpotProcurementApplicationService real-form application", () => {
     });
   });
 
-  it("releases only the residual reserved balance once before deleting a child draft", async () => {
-    const { service, tx, balances } = context("material_staff");
+  it("fails closed when a child draft retains an active legacy supplier-balance reservation", async () => {
+    const { service, tx } = context("material_staff");
     mockAbandonmentLocks(tx, {
       root: { ...procurement(), supplierKey: "party:supplier-1" } as never,
       payments: [{
@@ -2105,21 +2102,11 @@ describe("SpotProcurementApplicationService real-form application", () => {
       }]
     });
 
-    tx.$queryRaw.mockResolvedValueOnce([{ deleted: true }]);
-    await service.abandonDraft("procurement-1", "material-1", {
-      action: "delete_pristine_draft"
-    });
-
-    expect(balances.releaseForShortage).toHaveBeenCalledTimes(1);
-    expect(balances.releaseForShortage).toHaveBeenCalledWith(tx, {
-      paymentId: "payment-draft",
-      expectedReservedAmountCents: 100n,
-      releaseAmountCents: 60n,
-      expectedProjectId: "project-1",
-      expectedSupplierKey: "party:supplier-1",
-      actorUserId: "material-1",
-      reason: "删除从未提交的采购草稿"
-    });
+    await expect(
+      service.abandonDraft("procurement-1", "material-1", {
+        action: "delete_pristine_draft"
+      })
+    ).rejects.toThrow("供应商余额预留信息异常");
   });
 
   it.each([
@@ -2140,8 +2127,8 @@ describe("SpotProcurementApplicationService real-form application", () => {
     expect(tx.spotProcurement.updateMany).not.toHaveBeenCalled();
   });
 
-  it("returns an existing abandonment without releasing or auditing twice", async () => {
-    const { service, tx, audit, balances } = context("material_staff");
+  it("returns an existing abandonment without auditing twice", async () => {
+    const { service, tx, audit } = context("material_staff");
     tx.$queryRaw.mockResolvedValueOnce([{
       ...procurement("abandoned"),
       abandonedAt: new Date("2026-07-19T10:00:00.000Z"),
@@ -2155,7 +2142,6 @@ describe("SpotProcurementApplicationService real-form application", () => {
         reason: "现场取消"
       })
     ).resolves.toMatchObject({ status: "abandoned", idempotent: true });
-    expect(balances.releaseForShortage).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 

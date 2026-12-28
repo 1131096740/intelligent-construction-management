@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 711,
+    "registeredActionCount": 697,
     "pageActionCount": 101,
-    "backgroundActionCount": 610,
-    "reachableVueFileCount": 327,
+    "backgroundActionCount": 596,
+    "reachableVueFileCount": 324,
     "routeRootCount": 120,
-    "totalVueFileCount": 329,
-    "parsedVueFileCount": 329,
-    "reachableProductionModuleCount": 601,
-    "templateEventDirectiveCount": 3223,
+    "totalVueFileCount": 326,
+    "parsedVueFileCount": 326,
+    "reachableProductionModuleCount": 595,
+    "templateEventDirectiveCount": 3199,
     "propCallbackDirectiveCount": 1,
-    "coveredProductionMutationConsumerCount": 705,
-    "candidateProductionMutationConsumerCount": 705,
-    "acceptedProductionMutationConsumerCount": 705,
-    "productionMutationConsumerPairCount": 705,
+    "coveredProductionMutationConsumerCount": 690,
+    "candidateProductionMutationConsumerCount": 690,
+    "acceptedProductionMutationConsumerCount": 690,
+    "productionMutationConsumerPairCount": 690,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 605,
-    "reachableProductionModuleCount": 601,
-    "totalVueFileCount": 329,
-    "parsedVueFileCount": 329
+    "totalProductionModuleCount": 599,
+    "reachableProductionModuleCount": 595,
+    "totalVueFileCount": 326,
+    "parsedVueFileCount": 326
   },
   "actions": [
     {
@@ -13308,7 +13308,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2889,
+        "sourceLine": 2799,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13375,7 +13375,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2932,
+        "sourceLine": 2842,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38854,678 +38854,6 @@
       ]
     },
     {
-      "id": "project-close-profit.distribution.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmProjectProfitDistributionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 979,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_distribution",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "confirmProjectProfitDistribution",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/distributions/confirm",
-          "normalizedKey": "POST /projects/:param/close-profit/distributions/confirm",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/distributions/confirm",
-            "normalizedKey": "POST /projects/:param/close-profit/distributions/confirm",
-            "controller": "ProjectCloseProfitController",
-            "handler": "confirmDistribution",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "chairman",
-              "general_manager"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectProfitDistributionWithCapability",
-              "confirmProjectProfitDistribution"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.distribution.submit",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitProjectProfitDistributionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 957,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "submit_distribution",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "submitProjectProfitDistribution",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/distributions/submissions",
-          "normalizedKey": "POST /projects/:param/close-profit/distributions/submissions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/distributions/submissions",
-            "normalizedKey": "POST /projects/:param/close-profit/distributions/submissions",
-            "controller": "ProjectCloseProfitController",
-            "handler": "submitDistribution",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitProjectProfitDistributionWithCapability",
-              "submitProjectProfitDistribution"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.downstream-cost.attest",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "attestProjectDownstreamContractCostWithCapability",
-        "kind": "background_call",
-        "sourceLine": 927,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "attest_contract_cost",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "attestProjectDownstreamContractCost",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/downstream-cost/attestations/contract",
-          "normalizedKey": "POST /projects/:param/close-profit/downstream-cost/attestations/contract",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/downstream-cost/attestations/contract",
-            "normalizedKey": "POST /projects/:param/close-profit/downstream-cost/attestations/contract",
-            "controller": "ProjectCloseProfitController",
-            "handler": "attestContractDownstreamCost",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "attestProjectDownstreamContractCostWithCapability",
-              "attestProjectDownstreamContractCost"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.downstream-cost.attest-finance",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "attestProjectDownstreamFinanceCostWithCapability",
-        "kind": "background_call",
-        "sourceLine": 934,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "attest_finance_cost",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "attestProjectDownstreamFinanceCost",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/downstream-cost/attestations/finance",
-          "normalizedKey": "POST /projects/:param/close-profit/downstream-cost/attestations/finance",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/downstream-cost/attestations/finance",
-            "normalizedKey": "POST /projects/:param/close-profit/downstream-cost/attestations/finance",
-            "controller": "ProjectCloseProfitController",
-            "handler": "attestFinanceDownstreamCost",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "attestProjectDownstreamFinanceCostWithCapability",
-              "attestProjectDownstreamFinanceCost"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.final-profit.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmProjectFinalProfitWithCapability",
-        "kind": "background_call",
-        "sourceLine": 941,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_final_profit",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "confirmProjectFinalProfit",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/final-profit/confirm",
-          "normalizedKey": "POST /projects/:param/close-profit/final-profit/confirm",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/final-profit/confirm",
-            "normalizedKey": "POST /projects/:param/close-profit/final-profit/confirm",
-            "controller": "ProjectCloseProfitController",
-            "handler": "confirmFinalProfit",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "chairman",
-              "general_manager"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectFinalProfitWithCapability",
-              "confirmProjectFinalProfit"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.final-profit.submit",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitProjectFinalProfitWithCapability",
-        "kind": "background_call",
-        "sourceLine": 950,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "submit_final_profit",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "submitProjectFinalProfit",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/final-profit/submissions",
-          "normalizedKey": "POST /projects/:param/close-profit/final-profit/submissions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/final-profit/submissions",
-            "normalizedKey": "POST /projects/:param/close-profit/final-profit/submissions",
-            "controller": "ProjectCloseProfitController",
-            "handler": "submitFinalProfit",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitProjectFinalProfitWithCapability",
-              "submitProjectFinalProfit"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.impacts.reconcile",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reconcileProjectCloseImpactsWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2677,
-        "sourceColumn": 0
-      },
-      "semantic": "technical_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReconcileImpacts",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "reconcileProjectCloseImpacts",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/impacts/reconcile",
-          "normalizedKey": "POST /projects/:param/close-profit/impacts/reconcile",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/impacts/reconcile",
-            "normalizedKey": "POST /projects/:param/close-profit/impacts/reconcile",
-            "controller": "ProjectCloseProfitController",
-            "handler": "reconcileImpacts",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "reconcileProjectCloseImpactsWithCapability",
-              "reconcileProjectCloseImpacts"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.stage.complete",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "completeProjectCloseStageWithCapability",
-        "kind": "background_call",
-        "sourceLine": 920,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "complete",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "completeProjectCloseStage",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/stages/:param/complete",
-          "normalizedKey": "POST /projects/:param/close-profit/stages/:param/complete",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/stages/:stageKey/complete",
-            "normalizedKey": "POST /projects/:param/close-profit/stages/:param/complete",
-            "controller": "ProjectCloseProfitController",
-            "handler": "completeStage",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director",
-              "finance_director",
-              "project_manager"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "completeProjectCloseStageWithCapability",
-              "completeProjectCloseStage"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.submission.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawProjectCloseSubmissionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 429,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReconcileImpacts",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "withdrawProjectCloseSubmission",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/submissions/:param/withdraw",
-          "normalizedKey": "POST /projects/:param/close-profit/submissions/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/submissions/:submissionId/withdraw",
-            "normalizedKey": "POST /projects/:param/close-profit/submissions/:param/withdraw",
-            "controller": "ProjectCloseProfitController",
-            "handler": "withdrawDecisionSubmission",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawProjectCloseSubmissionWithCapability",
-              "withdrawProjectCloseSubmission"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-close-profit.temporary-distribution.create",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "persistTemporaryProfitWithCapability",
-        "kind": "background_call",
-        "sourceLine": 902,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_temporary_distribution",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
-          "wrapper": "postTemporaryProfitDistribution",
-          "method": "POST",
-          "path": "/projects/:param/close-profit/temporary-distributions",
-          "normalizedKey": "POST /projects/:param/close-profit/temporary-distributions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/close-profit/temporary-distributions",
-            "normalizedKey": "POST /projects/:param/close-profit/temporary-distributions",
-            "controller": "ProjectCloseProfitController",
-            "handler": "createTemporaryDistribution",
-            "sourceFile": "services/api/src/project-close-profit/project-close-profit.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "persistTemporaryProfitWithCapability",
-              "postTemporaryProfitDistribution"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "project-create.validate",
       "usage": "background",
       "routePaths": [
@@ -41700,7 +41028,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 727,
+        "sourceLine": 712,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -43171,7 +42499,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2610,
+        "sourceLine": 2582,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -43613,7 +42941,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2139,
+        "sourceLine": 2115,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -43678,7 +43006,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2127,
+        "sourceLine": 2103,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44091,7 +43419,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2617,
+        "sourceLine": 2589,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44156,7 +43484,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3607,
+        "sourceLine": 3488,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44223,7 +43551,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3549,
+        "sourceLine": 3430,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44292,7 +43620,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3501,
+        "sourceLine": 3382,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44359,7 +43687,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3513,
+        "sourceLine": 3394,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45327,7 +44655,7 @@
         "event": "call",
         "handler": "downloadSettlementApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 1489,
+        "sourceLine": 1412,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45392,7 +44720,7 @@
         "event": "call",
         "handler": "confirmSettlementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1523,
+        "sourceLine": 1446,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45457,7 +44785,7 @@
         "event": "call",
         "handler": "uploadSettlementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1506,
+        "sourceLine": 1429,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45558,7 +44886,7 @@
         "event": "call",
         "handler": "downloadSettlementPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1576,
+        "sourceLine": 1472,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45609,71 +44937,6 @@
       ]
     },
     {
-      "id": "settlement-detail.generation-retry",
-      "usage": "background",
-      "routePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "ownerRoutePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "retrySettlementSignedDocumentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1554,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "retry_signed_document_generation",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-          "wrapper": "retrySettlementSignedDocumentGeneration",
-          "method": "POST",
-          "path": "/settlements/:param/signed-document-generation-retry",
-          "normalizedKey": "POST /settlements/:param/signed-document-generation-retry",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/settlements/:settlementId/signed-document-generation-retry",
-            "normalizedKey": "POST /settlements/:param/signed-document-generation-retry",
-            "controller": "SettlementController",
-            "handler": "retrySignedDocumentGeneration",
-            "sourceFile": "services/api/src/settlement/settlement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "settlement.archive.confirm"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "retrySettlementSignedDocumentWithCapability",
-              "retrySettlementSignedDocumentGeneration"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "settlement-detail.pdf-generation",
       "usage": "background",
       "routePaths": [
@@ -45688,7 +44951,7 @@
         "event": "call",
         "handler": "generateSettlementPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1565,
+        "sourceLine": 1461,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45732,71 +44995,6 @@
             "localCallChain": [
               "generateSettlementPdfArchiveWithCapability",
               "generateSettlementPdfArchive"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "settlement-detail.signed-document-regenerate",
-      "usage": "background",
-      "routePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "ownerRoutePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "regenerateSettlementSignedDocumentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1538,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_archive",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-          "wrapper": "regenerateSettlementSignedDocument",
-          "method": "POST",
-          "path": "/settlements/:param/signed-document-regeneration",
-          "normalizedKey": "POST /settlements/:param/signed-document-regeneration",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/settlements/:settlementId/signed-document-regeneration",
-            "normalizedKey": "POST /settlements/:param/signed-document-regeneration",
-            "controller": "SettlementController",
-            "handler": "regenerateSignedDocument",
-            "sourceFile": "services/api/src/settlement/settlement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "settlement.archive.confirm"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "regenerateSettlementSignedDocumentWithCapability",
-              "regenerateSettlementSignedDocument"
             ]
           },
           "ticketFollowups": []
@@ -45862,216 +45060,6 @@
             "localCallChain": [
               "createHistoricalDownloadTicketWithCapability",
               "createPrivateFileDownloadTicket"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "settlement-recovery.record",
-      "usage": "background",
-      "routePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "ownerRoutePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "recordSettlementRecoveryWithCapability",
-        "kind": "background_call",
-        "sourceLine": 382,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "record_recovery",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-          "wrapper": "uploadSettlementRecoveryPrivateFile",
-          "method": "POST",
-          "path": "/settlements/:param/recovery-file-uploads",
-          "normalizedKey": "POST /settlements/:param/recovery-file-uploads",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/settlements/:settlementId/recovery-file-uploads",
-            "normalizedKey": "POST /settlements/:param/recovery-file-uploads",
-            "controller": "SettlementController",
-            "handler": "uploadRecoveryFile",
-            "sourceFile": "services/api/src/settlement/settlement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "recordSettlementRecoveryWithCapability",
-              "uploadSettlementRecoveryPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-recovery.api.ts",
-          "wrapper": "recordSettlementRecovery",
-          "method": "POST",
-          "path": "/settlements/:param/recovery-entries",
-          "normalizedKey": "POST /settlements/:param/recovery-entries",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/settlements/:settlementId/recovery-entries",
-            "normalizedKey": "POST /settlements/:param/recovery-entries",
-            "controller": "SettlementController",
-            "handler": "recordRecovery",
-            "sourceFile": "services/api/src/settlement/settlement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "recordSettlementRecoveryWithCapability",
-              "recordSettlementRecovery"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "settlement-recovery.reverse",
-      "usage": "background",
-      "routePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "ownerRoutePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reverseSettlementRecoveryWithCapability",
-        "kind": "background_call",
-        "sourceLine": 405,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "reverse_recovery",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-          "wrapper": "uploadSettlementRecoveryPrivateFile",
-          "method": "POST",
-          "path": "/settlements/:param/recovery-file-uploads",
-          "normalizedKey": "POST /settlements/:param/recovery-file-uploads",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/settlements/:settlementId/recovery-file-uploads",
-            "normalizedKey": "POST /settlements/:param/recovery-file-uploads",
-            "controller": "SettlementController",
-            "handler": "uploadRecoveryFile",
-            "sourceFile": "services/api/src/settlement/settlement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "reverseSettlementRecoveryWithCapability",
-              "uploadSettlementRecoveryPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-recovery.api.ts",
-          "wrapper": "reverseSettlementRecovery",
-          "method": "POST",
-          "path": "/settlements/:param/recovery-entries/:param/reversal",
-          "normalizedKey": "POST /settlements/:param/recovery-entries/:param/reversal",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/settlements/:settlementId/recovery-entries/:entryId/reversal",
-            "normalizedKey": "POST /settlements/:param/recovery-entries/:param/reversal",
-            "controller": "SettlementController",
-            "handler": "reverseRecovery",
-            "sourceFile": "services/api/src/settlement/settlement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "reverseSettlementRecoveryWithCapability",
-              "reverseSettlementRecovery"
             ]
           },
           "ticketFollowups": []
@@ -46796,7 +45784,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 533,
+        "sourceLine": 524,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -46917,7 +45905,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2331,
+        "sourceLine": 2270,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -46982,7 +45970,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 2247,
+        "sourceLine": 2186,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47047,7 +46035,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 2219,
+        "sourceLine": 2158,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47112,7 +46100,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 2350,
+        "sourceLine": 2289,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47177,7 +46165,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 2274,
+        "sourceLine": 2213,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47242,7 +46230,7 @@
         "event": "call",
         "handler": "uploadSpotPaymentInvoiceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 471,
+        "sourceLine": 462,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47306,7 +46294,7 @@
         "event": "approve",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 3517,
+        "sourceLine": 3456,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -47372,7 +46360,7 @@
         "event": "return",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 3518,
+        "sourceLine": 3457,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -47437,7 +46425,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 2233,
+        "sourceLine": 2172,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47502,7 +46490,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2315,
+        "sourceLine": 2254,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47569,7 +46557,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 3556,
+        "sourceLine": 3478,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -47700,9 +46688,9 @@
             "method": "POST",
             "path": "/spot-procurements/:procurementId/refund-voucher-file-uploads",
             "normalizedKey": "POST /spot-procurements/:param/refund-voucher-file-uploads",
-            "controller": "SpotProcurementReceiptController",
+            "controller": "SpotProcurementController",
             "handler": "uploadRefundVoucherFile",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement-receipt.controller.ts",
+            "sourceFile": "services/api/src/spot-procurement/spot-procurement.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
             "guardAuthorization": "project_action",
@@ -47742,7 +46730,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 3489,
+        "sourceLine": 3428,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -47808,7 +46796,7 @@
         "event": "return",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 3490,
+        "sourceLine": 3429,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -47873,7 +46861,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2288,
+        "sourceLine": 2227,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -47938,7 +46926,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2301,
+        "sourceLine": 2240,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -48003,7 +46991,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2261,
+        "sourceLine": 2200,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -48395,7 +47383,7 @@
         "event": "call",
         "handler": "createSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1042,
+        "sourceLine": 1036,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -48460,7 +47448,7 @@
         "event": "call",
         "handler": "updateSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1059,
+        "sourceLine": 1053,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -48525,7 +47513,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementCreateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1079,
+        "sourceLine": 1073,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -49109,7 +48097,7 @@
         "event": "call",
         "handler": "appendSpotPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 485,
+        "sourceLine": 476,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -49134,42 +48122,6 @@
             "controller": "SpotProcurementPaymentController",
             "handler": "detail",
             "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "appendSpotPaymentInvoiceWithCapability",
-              "executeSpotProcurementInvoiceAppend"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "wrapper": "executeSpotProcurementInvoiceAppend",
-          "method": "GET",
-          "path": "/spot-procurements/:param/receipt",
-          "normalizedKey": "GET /spot-procurements/:param/receipt",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/spot-procurements/:procurementId/receipt",
-            "normalizedKey": "GET /spot-procurements/:param/receipt",
-            "controller": "SpotProcurementReceiptController",
-            "handler": "detail",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement-receipt.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
             "guardAuthorization": "authenticated_only",
@@ -49245,7 +48197,7 @@
         "event": "call",
         "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 545,
+        "sourceLine": 536,
         "sourceColumn": 0
       },
       "semantic": "business_write",

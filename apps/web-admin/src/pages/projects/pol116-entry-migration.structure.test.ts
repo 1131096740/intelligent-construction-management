@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { PROJECT_CLOSE_BASIS_ENTRY_DEFINITION } from "./components/project-close-entry-definitions";
-
 function read(relativePath: string) {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");
 }
@@ -33,21 +31,5 @@ describe("POL-19D unified user entry migration", () => {
     expect(clearing).not.toContain("客户端 JSON");
     expect(clearing).toContain("已按系统核验资料冻结");
     expect(clearing).toContain("协议、返还条件和金额上限由系统确认");
-  });
-
-  it("migrates stage basis and distribution rows while retaining server actions", () => {
-    const close = read("./components/ProjectCloseProfitPanel.vue");
-    expect(close).toContain("<BusinessEntryForm");
-    expect(close).toContain("<BusinessEntryGrid");
-    expect(close).toContain(":definition=\"PROJECT_TEMPORARY_PROFIT_DISTRIBUTION_ENTRY_DEFINITION\"");
-    expect(close).toContain('availableActions.includes("confirm_distribution")');
-    expect(close).not.toContain("<span>参与公司</span>");
-    expect(close).not.toContain("<span>暂分金额（元）</span>");
-  });
-
-  it("preserves the project-close basis prompt used by the real browser workflow", () => {
-    expect(PROJECT_CLOSE_BASIS_ENTRY_DEFINITION.fields[0]?.display.formHint).toBe(
-      "请说明核对范围、依据和结论；系统会与当前经营数据一起留存"
-    );
   });
 });

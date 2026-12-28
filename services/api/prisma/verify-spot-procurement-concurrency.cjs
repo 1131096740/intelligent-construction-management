@@ -10,9 +10,6 @@ const {
   hasNonReceiptBusinessFileBinding
 } = require("../dist/file/file-business-binding");
 const {
-  SpotProcurementBalanceService
-} = require("../dist/spot-procurement/spot-procurement-balance.service");
-const {
   SpotProcurementApplicationService
 } = require("../dist/spot-procurement/spot-procurement-application.service");
 const {
@@ -27,9 +24,6 @@ const {
 const {
   SpotProcurementPilotService
 } = require("../dist/spot-procurement/spot-procurement-pilot.service");
-const {
-  SpotProcurementReceiptPdfService
-} = require("../dist/spot-procurement/spot-procurement-receipt-pdf.service");
 const {
   calculateProjectCashPoolBigInt,
   spotProcurementPaymentToMoneyRequestValue
@@ -416,8 +410,6 @@ function fileAccessFor(prisma) {
 }
 
 function paymentServicesFor(prisma, audit, dependencies = {}) {
-  const balances = dependencies.balances ??
-    new SpotProcurementBalanceService(prisma, audit);
   const closure = dependencies.closure ??
     new SpotProcurementClosureService(audit);
   const pilot = dependencies.pilot ??
@@ -428,7 +420,6 @@ function paymentServicesFor(prisma, audit, dependencies = {}) {
     prisma,
     audit,
     pilot,
-    balances,
     {
       confirmPassword: async (_actorUserId, password) => {
         if (password !== "current-password") {
@@ -443,22 +434,20 @@ function paymentServicesFor(prisma, audit, dependencies = {}) {
     closure,
     projectFunding
   );
-  return { balances, payment };
+  return { payment };
 }
 
 function servicesFor(prisma) {
   const audit = new AuditService();
-  const balances = new SpotProcurementBalanceService(prisma, audit);
   const closure = new SpotProcurementClosureService(audit);
   const pilot = new SpotProcurementPilotService();
   const projectFunding = new ProjectFundingAvailabilityService();
   const { payment } = paymentServicesFor(prisma, audit, {
-    balances,
     closure,
     pilot,
     projectFunding
   });
-  return { balances, payment };
+  return { payment };
 }
 
 function applicationReviewSignatureFixture(userId) {
@@ -3866,439 +3855,6 @@ async function verifyCumulativeCapacityCompetition(servicesA, servicesB) {
   );
 }
 
-async function verifyBalanceCompetitionAndRelease(servicesA, servicesB) {
-  const competingSupplierKey =
-    "spot-concurrency-balance-over-capacity-supplier";
-  const competingSupplierName = "余额超额竞争验收供应商";
-  const competingAccount =
-    await clientA.supplierBalanceAccount.create({
-      data: {
-        id: "spot-concurrency-balance-over-capacity-account",
-        projectId: PROJECT_ID,
-        supplierKey: competingSupplierKey,
-        supplierNameSnapshot: competingSupplierName,
-        availableAmountCents: 10_000n,
-        reservedAmountCents: 0n
-      }
-    });
-  const competingPayments = [];
-  for (const suffix of ["a", "b"]) {
-    const procurementId = `spot-concurrency-balance-${suffix}`;
-    const versionId = `${procurementId}-v1`;
-    await createApprovedProcurement(clientA, {
-      procurementId,
-      versionId,
-      code: `LXCG-CONC-BAL-${suffix.toUpperCase()}`,
-      supplierKey: competingSupplierKey,
-      supplierName: competingSupplierName,
-      totalAmountCents: 10_000n
-    });
-    competingPayments.push(
-      await createPaymentDraft(clientA, {
-        paymentId: `${procurementId}-payment`,
-        procurementId,
-        versionId,
-        code: `LXCG-CONC-BAL-${suffix.toUpperCase()}-P001`,
-        supplierName: competingSupplierName,
-        settlementAmountCents: 6_000n,
-        supplierBalanceAmountCents: 6_000n
-      })
-    );
-  }
-
-  const competitionResults = await runBehindDatabaseLock({
-    blockerClient: clientA,
-    observerClient: clientB,
-    acquireLock: (tx) =>
-      tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "SupplierBalanceAccount" WHERE "id" = ${competingAccount.id} FOR UPDATE`
-      ),
-    queryNeedle: "SupplierBalanceAccount",
-    start: () => [
-      servicesA.payment.submit(
-        competingPayments[0].id,
-        HANDLER_USER_ID
-      ),
-      servicesB.payment.submit(
-        competingPayments[1].id,
-        HANDLER_USER_ID
-      )
-    ]
-  });
-  assertOneWinner(competitionResults, "同一供应商余额账户超额竞争");
-
-  const afterCompetition =
-    await clientA.supplierBalanceAccount.findUniqueOrThrow({
-      where: { id: competingAccount.id }
-    });
-  assertBigint(
-    afterCompetition.reservedAmountCents,
-    6_000n,
-    "余额超额竞争后的预留金额"
-  );
-  assert(
-    (await clientA.supplierBalanceReservation.count({
-      where: {
-        accountId: competingAccount.id,
-        status: "reserved"
-      }
-    })) === 1,
-    "余额超额竞争只能留下一个有效 reservation"
-  );
-
-  const sequenceSupplierKey =
-    "spot-concurrency-balance-sequence-supplier";
-  const sequenceSupplierName = "余额流水并发验收供应商";
-  const sequenceAccount =
-    await clientA.supplierBalanceAccount.create({
-      data: {
-        id: "spot-concurrency-balance-sequence-account",
-        projectId: PROJECT_ID,
-        supplierKey: sequenceSupplierKey,
-        supplierNameSnapshot: sequenceSupplierName,
-        availableAmountCents: 10_000n,
-        reservedAmountCents: 0n
-      }
-    });
-  const sequenceInputs = [];
-  for (const suffix of ["a", "b"]) {
-    const procurementId = `spot-concurrency-sequence-${suffix}`;
-    const versionId = `${procurementId}-v1`;
-    await createApprovedProcurement(clientA, {
-      procurementId,
-      versionId,
-      code: `LXCG-CONC-SEQ-${suffix.toUpperCase()}`,
-      supplierKey: sequenceSupplierKey,
-      supplierName: sequenceSupplierName,
-      totalAmountCents: 5_000n
-    });
-    const payment = await createPaymentDraft(clientA, {
-      paymentId: `${procurementId}-payment`,
-      procurementId,
-      versionId,
-      code: `LXCG-CONC-SEQ-${suffix.toUpperCase()}-P001`,
-      supplierName: sequenceSupplierName,
-      settlementAmountCents: 3_000n,
-      supplierBalanceAmountCents: 3_000n
-    });
-    sequenceInputs.push({
-      projectId: PROJECT_ID,
-      supplierKey: sequenceSupplierKey,
-      paymentId: payment.id,
-      procurementId,
-      amountCents: 3_000n,
-      actorUserId: HANDLER_USER_ID
-    });
-  }
-
-  const reserveClients = [clientA, clientB];
-  const reserveServices = [servicesA.balances, servicesB.balances];
-  const reserveResults = await runBehindDatabaseLock({
-    blockerClient: clientA,
-    observerClient: clientB,
-    acquireLock: (tx) =>
-      tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "SupplierBalanceAccount" WHERE "id" = ${sequenceAccount.id} FOR UPDATE`
-      ),
-    queryNeedle: "SupplierBalanceAccount",
-    start: () =>
-      sequenceInputs.map((input, index) =>
-        reserveClients[index].$transaction(
-          (tx) => reserveServices[index].reserve(tx, input),
-          {
-            isolationLevel:
-              Prisma.TransactionIsolationLevel.Serializable
-          }
-        )
-      )
-  });
-  const reserveWinner = assertOneWinner(
-    reserveResults,
-    "同一余额账户两笔可容纳预留并发竞争",
-    { allowRawPostgresSerialization: true }
-  );
-  const reserveLoser = reserveWinner === 0 ? 1 : 0;
-  await reserveClients[reserveLoser].$transaction(
-    (tx) =>
-      reserveServices[reserveLoser].reserve(
-        tx,
-        sequenceInputs[reserveLoser]
-      ),
-    {
-      isolationLevel:
-        Prisma.TransactionIsolationLevel.Serializable
-    }
-  );
-
-  const reserveEntries =
-    await clientA.supplierBalanceEntry.findMany({
-      where: {
-        accountId: sequenceAccount.id,
-        entryType: "reserve"
-      },
-      orderBy: { sequenceNo: "asc" }
-    });
-  assert(
-    reserveEntries.length === 2 &&
-      reserveEntries[0].sequenceNo === 1n &&
-      reserveEntries[1].sequenceNo === 2n,
-    "同一余额账户的 reserve sequenceNo 必须唯一且连续为 1、2"
-  );
-
-  const releaseResults = await runBehindDatabaseLock({
-    blockerClient: clientA,
-    observerClient: clientB,
-    acquireLock: (tx) =>
-      tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "SupplierBalanceAccount" WHERE "id" = ${sequenceAccount.id} FOR UPDATE`
-      ),
-    queryNeedle: "SupplierBalanceAccount",
-    start: () => [
-      clientA.$transaction(
-        (tx) =>
-          servicesA.balances.releaseReservation(
-            tx,
-            {
-              paymentId: sequenceInputs[0].paymentId,
-              expectedAmountCents: 3_000n,
-              expectedProjectId: PROJECT_ID,
-              expectedSupplierKey: sequenceSupplierKey,
-              actorUserId: HANDLER_USER_ID,
-              reason: "本地并发释放验收 A"
-            }
-          ),
-        {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
-        }
-      ),
-      clientB.$transaction(
-        (tx) =>
-          servicesB.balances.releaseReservation(
-            tx,
-            {
-              paymentId: sequenceInputs[0].paymentId,
-              expectedAmountCents: 3_000n,
-              expectedProjectId: PROJECT_ID,
-              expectedSupplierKey: sequenceSupplierKey,
-              actorUserId: HANDLER_USER_ID,
-              reason: "本地并发释放验收 B"
-            }
-          ),
-        {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
-        }
-      )
-    ]
-  });
-  assertOneWinner(releaseResults, "同一 reservation 严格并发释放", {
-    allowRawPostgresSerialization: true
-  });
-
-  const [finalAccount, releasedReservation, entries] =
-    await Promise.all([
-      clientA.supplierBalanceAccount.findUniqueOrThrow({
-        where: { id: sequenceAccount.id }
-      }),
-      clientA.supplierBalanceReservation.findUniqueOrThrow({
-        where: { paymentId: sequenceInputs[0].paymentId }
-      }),
-      clientA.supplierBalanceEntry.findMany({
-        where: { accountId: sequenceAccount.id },
-        orderBy: { sequenceNo: "asc" }
-      })
-    ]);
-  assertBigint(
-    finalAccount.reservedAmountCents,
-    3_000n,
-    "并发释放后的账户预留余额"
-  );
-  assert(
-    releasedReservation.status === "released",
-    "并发释放成功方必须把 reservation 标记为 released"
-  );
-  assert(
-    entries.filter((entry) => entry.entryType === "release").length ===
-      1,
-    "并发释放只能生成一条 release 流水"
-  );
-  assert(
-    entries.length === 3 &&
-      entries.every(
-        (entry, index) => entry.sequenceNo === BigInt(index + 1)
-      ) &&
-      new Set(entries.map((entry) => entry.sequenceNo.toString()))
-        .size === entries.length,
-    "同一余额账户的全部 sequenceNo 必须唯一且连续为 1、2、3"
-  );
-  assertBigint(
-    entries.reduce(
-      (sum, entry) => sum + entry.reservedDeltaCents,
-      0n
-    ),
-    finalAccount.reservedAmountCents,
-    "余额流水预留净额"
-  );
-  console.log(
-    "ok supplier balance concurrency: over-capacity race, continuous sequenceNo, strict one-shot release"
-  );
-}
-
-async function verifyMismatchedReservationReleaseFailsClosed(
-  servicesA
-) {
-  const procurementId = "spot-concurrency-mismatched-payment";
-  const versionId = `${procurementId}-v1`;
-  const expectedSupplierKey =
-    "spot-concurrency-mismatched-supplier-a";
-  const expectedSupplierName = "错账验收供应商 A";
-  const wrongProjectId = "concurrency-project-b";
-  const wrongSupplierKey = "spot-concurrency-mismatched-supplier-b";
-  const wrongSupplierName = "错账验收供应商 B";
-  const amountCents = 2_500n;
-
-  await clientA.project.create({
-    data: {
-      id: wrongProjectId,
-      code: "CONCURRENCY-VERIFY-B",
-      name: "零星采购错账验收临时项目 B"
-    }
-  });
-  await createApprovedProcurement(clientA, {
-    procurementId,
-    versionId,
-    code: "LXCG-CONC-MISMATCH-A",
-    supplierKey: expectedSupplierKey,
-    supplierName: expectedSupplierName,
-    totalAmountCents: 5_000n
-  });
-  const payment = await createPaymentDraft(clientA, {
-    paymentId: `${procurementId}-payment`,
-    procurementId,
-    versionId,
-    code: "LXCG-CONC-MISMATCH-A-P001",
-    supplierName: expectedSupplierName,
-    settlementAmountCents: amountCents,
-    supplierBalanceAmountCents: amountCents
-  });
-  await clientA.spotProcurementPayment.update({
-    where: { id: payment.id },
-    data: { status: "approval_pending", submittedAt: new Date() }
-  });
-  const expectedAccount =
-    await clientA.supplierBalanceAccount.create({
-      data: {
-        id: "spot-concurrency-mismatched-account-a",
-        projectId: PROJECT_ID,
-        supplierKey: expectedSupplierKey,
-        supplierNameSnapshot: expectedSupplierName,
-        availableAmountCents: 5_000n,
-        reservedAmountCents: 0n
-      }
-    });
-  const wrongAccount =
-    await clientA.supplierBalanceAccount.create({
-      data: {
-        id: "spot-concurrency-mismatched-account-b",
-        projectId: wrongProjectId,
-        supplierKey: wrongSupplierKey,
-        supplierNameSnapshot: wrongSupplierName,
-        availableAmountCents: 5_000n,
-        reservedAmountCents: amountCents
-      }
-    });
-  const reservation =
-    await clientA.supplierBalanceReservation.create({
-      data: {
-        id: "spot-concurrency-mismatched-reservation",
-        accountId: wrongAccount.id,
-        paymentId: payment.id,
-        amountCents,
-        status: "reserved",
-        reservedByUserId: HANDLER_USER_ID
-      }
-    });
-  await clientA.supplierBalanceEntry.create({
-    data: {
-      accountId: wrongAccount.id,
-      sequenceNo: 1n,
-      reservationId: reservation.id,
-      paymentId: payment.id,
-      procurementId,
-      entryType: "reserve",
-      availableDeltaCents: 0n,
-      reservedDeltaCents: amountCents,
-      availableAmountAfterCents: 5_000n,
-      reservedAmountAfterCents: amountCents,
-      actorUserId: HANDLER_USER_ID,
-      reason: "构造同金额跨项目跨供应商错账"
-    }
-  });
-
-  const readFacts = () =>
-    Promise.all([
-      clientA.spotProcurementPayment.findUniqueOrThrow({
-        where: { id: payment.id }
-      }),
-      clientA.spotProcurementVersion.findUniqueOrThrow({
-        where: { id: versionId }
-      }),
-      clientA.supplierBalanceReservation.findUniqueOrThrow({
-        where: { paymentId: payment.id }
-      }),
-      clientA.supplierBalanceAccount.findMany({
-        where: {
-          id: { in: [expectedAccount.id, wrongAccount.id] }
-        },
-        orderBy: { id: "asc" }
-      }),
-      clientA.supplierBalanceEntry.findMany({
-        where: { accountId: wrongAccount.id },
-        orderBy: { sequenceNo: "asc" }
-      })
-    ]);
-  const before = await readFacts();
-  const error = await clientA
-    .$transaction(
-      (tx) =>
-        servicesA.balances.releaseReservation(tx, {
-          paymentId: payment.id,
-          expectedAmountCents: amountCents,
-          expectedProjectId: PROJECT_ID,
-          expectedSupplierKey,
-          actorUserId: HANDLER_USER_ID,
-          reason: "错账释放必须失败"
-        }),
-      {
-        isolationLevel:
-          Prisma.TransactionIsolationLevel.Serializable
-      }
-    )
-    .then(
-      () => null,
-      (caught) => caught
-    );
-  assert(
-    typeof error?.getStatus === "function" &&
-      error.getStatus() === 409,
-    `同金额错账释放必须返回 Conflict，实际 ${errorText(error)}`
-  );
-  assert(
-    error.message === "供应商余额预留状态异常，请联系财务处理",
-    `同金额错账释放必须返回固定中文提示，实际 ${errorText(error)}`
-  );
-  const after = await readFacts();
-  assertUnchanged(before[0], after[0], "付款申请 A");
-  assertUnchanged(before[1], after[1], "采购版本 A");
-  assertUnchanged(before[2], after[2], "错误 reservation B");
-  assertUnchanged(before[3], after[3], "供应商余额账户 A/B");
-  assertUnchanged(before[4], after[4], "供应商余额流水");
-  console.log(
-    "ok mismatched reservation fail-closed: payment/version A cannot release same-amount reservation/account B"
-  );
-}
-
 async function verifyExecutionRemainingCompetition(
   servicesA,
   servicesB
@@ -5087,164 +4643,6 @@ async function verifyRawP2034Sentinel() {
   );
 }
 
-async function verifyReceiptPdfLatestPointerConcurrency(
-  receiptId
-) {
-  const snapshotTime = new Date(
-    "2026-07-17T10:00:00.000Z"
-  );
-  const snapshot = {
-    token: {
-      receiptId,
-      receiptUpdatedAt: snapshotTime.toISOString(),
-      currentRevisionNo: 2,
-      receiptStatus: "review_revoked",
-      sourceRevisionNo: 1,
-      sourceRevisionUpdatedAt: snapshotTime.toISOString(),
-      reviewId: "concurrency-revoked-review",
-      latestReviewId: "concurrency-revoked-review",
-      factFingerprint: "c".repeat(64)
-    },
-    renderInput: {
-      procurementCode: "LXCG-RECEIPT-LIVE",
-      receiptRevisionNo: 1
-    },
-    photoFacts: []
-  };
-  const sequence = { value: 0 };
-  const fileServiceFor = (prisma) => ({
-    getFileBuffer: async () => {
-      throw new Error("PDF 指针并发验收不应读取照片");
-    },
-    uploadPrivateFile: async (input) => {
-      sequence.value += 1;
-      const id = `spot-receipt-pdf-race-${sequence.value}`;
-      return prisma.fileObject.create({
-        data: {
-          id,
-          bucket: "local-private",
-          objectKey: `spot-receipt-pdf-race/${id}.pdf`,
-          originalName: input.originalName,
-          mimeType: input.mimeType,
-          sizeBytes: input.sizeBytes,
-          uploadedByUserId: input.uploadedByUserId,
-          contentSha256: createHash("sha256")
-            .update(input.buffer)
-            .digest("hex"),
-          storageStatus: "active"
-        }
-      });
-    },
-    linkFileReplacement: async (
-      tx,
-      { newFileId, oldFileId }
-    ) =>
-      tx.fileObject.update({
-        where: { id: newFileId },
-        data: { supersedesFileObjectId: oldFileId }
-      })
-  });
-  const serviceA = new SpotProcurementReceiptPdfService(
-    clientA,
-    fileServiceFor(clientA),
-    new AuditService()
-  );
-  const serviceB = new SpotProcurementReceiptPdfService(
-    clientB,
-    fileServiceFor(clientB),
-    new AuditService()
-  );
-  const phaseABarrier = createBarrier(2);
-  for (const service of [serviceA, serviceB]) {
-    service.loadSourceSnapshot = async () => snapshot;
-    service.loadWatermarkedEvidence = async () => [];
-    service.renderPdf = async () =>
-      Buffer.from("%PDF-1.7 receipt pointer race");
-    const findCurrent =
-      service.findCurrentPdfForSnapshot.bind(service);
-    let findCount = 0;
-    service.findCurrentPdfForSnapshot = async (...args) => {
-      const current = await findCurrent(...args);
-      findCount += 1;
-      if (findCount === 1) {
-        await phaseABarrier();
-      }
-      return current;
-    };
-  }
-
-  const results = await Promise.allSettled([
-    serviceA.refreshLatest(
-      receiptId,
-      MATERIAL_DIRECTOR_USER_ID,
-      "receipt.review.revoked",
-      {
-        sourceRevisionNo: 1,
-        reviewId: "concurrency-revoked-review"
-      }
-    ),
-    serviceB.refreshLatest(
-      receiptId,
-      MATERIAL_DIRECTOR_USER_ID,
-      "receipt.review.revoked",
-      {
-        sourceRevisionNo: 1,
-        reviewId: "concurrency-revoked-review"
-      }
-    )
-  ]);
-  assert(
-    results.every((result) => result.status === "fulfilled"),
-    `收货 PDF 并发刷新应幂等成功，实际 ${results
-      .map((result) => result.status)
-      .join("/")}`
-  );
-  const [documents, generatedFiles, refreshAuditCount] =
-    await Promise.all([
-      clientA.pdfDocument.findMany({
-        where: {
-          businessType: "spot_procurement_receipt",
-          businessId: receiptId,
-          templateKey: "spot_procurement_receipt_v1"
-        }
-      }),
-      clientA.fileObject.findMany({
-        where: {
-          objectKey: {
-            startsWith: "spot-receipt-pdf-race/"
-          }
-        }
-      }),
-      clientA.auditLog.count({
-        where: {
-          action: "spot_procurement.receipt.pdf.refresh",
-          businessType: "spot_procurement_receipt",
-          businessId: receiptId
-        }
-      })
-    ]);
-  assert(
-    documents.length === 1 &&
-      generatedFiles.length === 2 &&
-      generatedFiles.filter(
-        (file) => file.storageStatus === "active"
-      ).length === 1 &&
-      generatedFiles.filter(
-        (file) => file.storageStatus === "quarantined"
-      ).length === 1 &&
-      generatedFiles.some(
-        (file) =>
-          file.id === documents[0].fileId &&
-          file.storageStatus === "active"
-      ) &&
-      refreshAuditCount === 1,
-    "并发刷新必须只留下一个当前 PDF 指针，并隔离未关联派生文件"
-  );
-  console.log(
-    "ok spot receipt PDF concurrency: one current pointer, one refresh audit and orphan quarantine"
-  );
-}
-
 async function main() {
   assertLocalRuntime();
   await Promise.all([
@@ -5289,8 +4687,6 @@ async function main() {
   await verifyLegacyApplicationReturnToApplicantFailsClosed();
   await verifyApplicationWithdrawalVsNodeAdvanceCompetition();
   await verifyCumulativeCapacityCompetition(servicesA, servicesB);
-  await verifyBalanceCompetitionAndRelease(servicesA, servicesB);
-  await verifyMismatchedReservationReleaseFailsClosed(servicesA);
   await verifyExecutionRemainingCompetition(
     servicesA,
     servicesB

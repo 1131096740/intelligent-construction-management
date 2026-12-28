@@ -189,9 +189,6 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
     const overviewSection = readPage("./components/ContractDetailOverviewSection.vue");
     expect(overviewSection).toContain(':loading="documentBusy && activeDocumentKey === `${file.id}:download`"');
 
-    const recoveryPanel = readPage("../settlements/components/SettlementRecoveryLedgerPanel.vue");
-    expect(recoveryPanel).toContain(':loading="downloadBusy && activeDownloadFileId === row.evidenceFileId"');
-
     expect(readPage("../settlements/SettlementDetailPage.vue")).not.toMatch(/>\s*刷新\s*<\/t-button>/);
     expect(readPage("../payments/PaymentDetailPage.vue")).not.toMatch(/>\s*刷新\s*<\/t-button>/);
     expect(readPage("./ContractTakeoverPage.vue")).not.toMatch(/>\s*刷新\s*<\/t-button>/);

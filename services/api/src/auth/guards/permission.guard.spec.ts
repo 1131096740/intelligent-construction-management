@@ -2359,34 +2359,6 @@ describe("PermissionGuard", () => {
     expect(access.requirePaymentProjectId).toHaveBeenCalledWith("spot-payment-1");
   });
 
-  it("resolves receiptId project scope from the persisted receipt", async () => {
-    const access = {
-      requireReceiptProjectId: jest.fn().mockResolvedValue("project-real")
-    };
-    const prisma = buildPrisma("material_director");
-    const guard = new PermissionGuard(
-      {
-        getAllAndOverride: jest
-          .fn()
-          .mockReturnValueOnce(undefined)
-          .mockReturnValueOnce("spot_procurement.receipt.confirm")
-      } as never,
-      prisma as never,
-      access as never
-    );
-
-    await expect(
-      guard.canActivate(
-        contextWithRequest({
-          user: { id: "material-director-1" },
-          params: { receiptId: "receipt-1" },
-          body: { projectId: "project-real" }
-        })
-      )
-    ).resolves.toBe(true);
-    expect(access.requireReceiptProjectId).toHaveBeenCalledWith("receipt-1");
-  });
-
   it("resolves allocationId project scope from the persisted invoice allocation", async () => {
     const access = {
       requireInvoiceAllocationProjectId: jest
@@ -2422,13 +2394,11 @@ describe("PermissionGuard", () => {
   it.each([
     ["procurementId", "missing-procurement"],
     ["procurementPaymentId", "missing-payment"],
-    ["receiptId", "future-receipt"],
     ["allocationId", "missing-allocation"]
   ])("fails closed for a missing %s without using a forged projectId", async (parameter, id) => {
     const access = {
       requireProcurementProjectId: jest.fn().mockRejectedValue(new ForbiddenException()),
       requirePaymentProjectId: jest.fn().mockRejectedValue(new ForbiddenException()),
-      requireReceiptProjectId: jest.fn().mockRejectedValue(new ForbiddenException()),
       requireInvoiceAllocationProjectId: jest
         .fn()
         .mockRejectedValue(new ForbiddenException())

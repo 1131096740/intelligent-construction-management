@@ -50,15 +50,15 @@ it("isolates a submission permission failure to the attachment freeze node", () 
   expect(projectA24SignatureFailure(failure, operation)).not.toHaveProperty("node");
 });
 
-it("isolates a final approval failure to the proved project-close operation", () => {
+it("isolates a final approval failure to the proved operating impact operation", () => {
   const failure = new Prisma.PrismaClientUnknownRequestError(
-    'PostgresError { code: "42501", message: "permission denied for relation ProjectCloseAggregate" }',
+    'PostgresError { code: "42501", message: "permission denied for relation OperatingImpactEntry" }',
     { clientVersion }
   );
-  const operation = { model: "ProjectCloseAggregate", action: "upsert" } as const;
+  const operation = { model: "OperatingImpactEntry", action: "findUnique" } as const;
   expect(projectA24ApprovalFailure(failure, operation)).toEqual({
-    serverErrorKind: "UNKNOWN_REQUEST_ERROR", serverSqlState: "42501", node: "APPROVAL_CLOSE_AGGREGATE",
-    relation: "ProjectCloseAggregate"
+    serverErrorKind: "UNKNOWN_REQUEST_ERROR", serverSqlState: "42501", node: "APPROVAL_IMPACT_READ",
+    relation: "OperatingImpactEntry"
   });
   expect(projectA24SubmissionFailure(failure, operation)).not.toHaveProperty("node");
 });

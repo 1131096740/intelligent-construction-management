@@ -572,7 +572,6 @@ function createHarness(options?: {
     prisma as never,
     audit as never,
     pilot as never,
-    balances as never,
     files as never,
     approvalForms as never,
     closure as never,
@@ -873,7 +872,6 @@ describe("SpotProcurementSettlementService discrepancy workflow", () => {
       status: "awaiting_replenishment",
       resolutionType: "replenishment"
     });
-    expect(harness.balances.releaseForShortage).not.toHaveBeenCalled();
   });
 
   it("cancels no approved capacity when partial payment coverage is already below actual cost", async () => {
@@ -899,9 +897,6 @@ describe("SpotProcurementSettlementService discrepancy workflow", () => {
     expect(
       harness.tx.spotProcurementPayment.updateMany
     ).not.toHaveBeenCalled();
-    expect(
-      harness.balances.releaseForShortage
-    ).not.toHaveBeenCalled();
     expect(result.settlement).toMatchObject({
       approvedPaymentCoverageAmountCents: "5000",
       actualCostCents: "8000",
@@ -910,19 +905,19 @@ describe("SpotProcurementSettlementService discrepancy workflow", () => {
     });
   });
 
-  it("cancels only excess approved capacity from the newest payment and company funds before balance", async () => {
+  it("cancels only excess approved company payment capacity from the newest payment", async () => {
     const oldPayment = paymentRow({
       id: "payment-old",
       settlementAmountCents: 5_000n,
-      companyPaymentAmountCents: 4_000n,
-      supplierBalanceAmountCents: 1_000n,
+      companyPaymentAmountCents: 5_000n,
+      supplierBalanceAmountCents: 0n,
       createdAt: new Date("2026-07-16T08:00:00.000Z")
     });
     const newestPayment = paymentRow({
       id: "payment-new",
       settlementAmountCents: 5_000n,
-      companyPaymentAmountCents: 3_000n,
-      supplierBalanceAmountCents: 2_000n,
+      companyPaymentAmountCents: 5_000n,
+      supplierBalanceAmountCents: 0n,
       createdAt: new Date("2026-07-17T08:00:00.000Z")
     });
     const harness = createHarness({
@@ -950,20 +945,10 @@ describe("SpotProcurementSettlementService discrepancy workflow", () => {
       where: expect.objectContaining({ id: "payment-new" }),
       data: expect.objectContaining({
         canceledAmountCents: 4_000n,
-        canceledCompanyPaymentAmountCents: 3_000n,
-        canceledSupplierBalanceAmountCents: 1_000n
+        canceledCompanyPaymentAmountCents: 4_000n,
+        canceledSupplierBalanceAmountCents: 0n
       })
     });
-    expect(
-      harness.balances.releaseForShortage
-    ).toHaveBeenCalledWith(
-      harness.tx,
-      expect.objectContaining({
-        paymentId: "payment-new",
-        expectedReservedAmountCents: 2_000n,
-        releaseAmountCents: 1_000n
-      })
-    );
     expect(oldPayment.canceledAmountCents).toBe(0n);
     expect(result.settlement).toMatchObject({
       approvedPaymentCoverageAmountCents: "6000",

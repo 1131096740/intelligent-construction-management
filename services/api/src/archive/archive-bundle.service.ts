@@ -17,7 +17,6 @@ import { FileService } from "../file/file.service";
 import { collectReadableToBuffer, StreamingZipWriter } from "../file/streaming-zip";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
-import { SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY } from "../spot-procurement/spot-procurement.constants";
 import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "../spot-procurement/spot-procurement-form-renderer";
 
 const MAX_FILES = 200;
@@ -478,7 +477,7 @@ export class ArchiveBundleService {
     const procurementIds = procurements.map(({ id }) => id);
     const procurementIdSet = new Set(procurementIds);
     const paymentIds = payments.filter((row) => procurementIdSet.has(row.procurementId)).map(({ id }) => id);
-    const [versions, paymentInvoices, executions, receipts] = await Promise.all([
+    const [versions, paymentInvoices, executions] = await Promise.all([
       this.prisma.spotProcurementVersion.findMany({
         where: { procurementId: { in: procurementIds }, approvedAt: { not: null } }, select: { id: true }
       }),
@@ -487,13 +486,10 @@ export class ArchiveBundleService {
       }),
       this.prisma.spotProcurementPaymentExecution.findMany({
         where: { paymentId: { in: paymentIds }, voidedAt: null }, select: { id: true, voucherFileId: true }
-      }),
-      this.prisma.spotProcurementReceipt.findMany({
-        where: { projectId, procurementId: { in: procurementIds }, invalidatedAt: null }, select: { id: true }
       })
     ]);
     const versionIds = versions.map(({ id }) => id);
-    const [attachments, vouchers, approvals, paymentApprovals, receiptPdfs] = await Promise.all([
+    const [attachments, vouchers, approvals, paymentApprovals] = await Promise.all([
       this.prisma.spotProcurementAttachment.findMany({
         where: { versionId: { in: versionIds } }, select: { fileId: true }
       }),
@@ -501,19 +497,11 @@ export class ArchiveBundleService {
         where: { paymentExecutionId: { in: executions.map(({ id }) => id) } }, select: { fileId: true }
       }),
       this.approvalFiles("spot_procurement_version", versionIds, actorUserId),
-      this.approvalFiles("spot_procurement_payment", paymentIds, actorUserId),
-      this.prisma.pdfDocument.findMany({
-        where: {
-          businessType: "spot_procurement_receipt",
-          businessId: { in: receipts.map(({ id }) => id) },
-          templateKey: SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
-        },
-        select: { fileId: true }
-      })
+      this.approvalFiles("spot_procurement_payment", paymentIds, actorUserId)
     ]);
     return [...invoices, ...paymentInvoices, ...attachments, ...vouchers,
       ...executions.flatMap(({ voucherFileId }) => voucherFileId ? [{ fileId: voucherFileId }] : []),
-      ...approvals, ...paymentApprovals, ...receiptPdfs];
+      ...approvals, ...paymentApprovals];
   }
 
   private async loadFileObjectsBatch(fileIds: readonly string[]): Promise<Map<string, FileObject>> {

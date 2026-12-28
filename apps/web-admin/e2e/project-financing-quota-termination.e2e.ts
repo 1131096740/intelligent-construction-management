@@ -617,15 +617,6 @@ function projectCompanionReply(pathname: string, query: URLSearchParams) {
       return { projectId: project.id, affiliateCompanyContracts: [], affiliateSettlements: [], invoices: [], upstreamSettlements: [] };
     case "upstream-fund-facts":
       return { items: [], page: { pageSize: 50, readAt: projection.asOf.readAt, nextCursor: null } };
-    case "close-profit":
-      return {
-        schema: "project_close_profit/V1", projectId: project.id, canReconcileImpacts: false, availableActions: [],
-        projection: { readAt: projection.asOf.readAt, cutoffAt: projection.asOf.readAt, fingerprint: "quota-termination", view: projection },
-        stages: [], currentProfitConfirmation: null, currentDistribution: null,
-        currentDecisionSubmissions: { finalProfit: null, distribution: null },
-        participatingCompanies: [], downstreamCostAttestations: [], temporaryDistributions: [], impacts: [],
-        history: { stageVersions: [], profitConfirmations: [], distributions: [], decisionSubmissions: [] }
-      };
     default:
       return undefined;
   }

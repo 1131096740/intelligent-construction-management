@@ -45,7 +45,6 @@ import {
 } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
-import { invalidateProjectCloseForContractLegacyDebtOffset } from "../project-close-profit/project-close-impact-invalidation";
 import {
   type CancelContractLegacyDebtOffsetDto,
   type ConfirmContractLegacyDebtOffsetDto,
@@ -864,16 +863,6 @@ export class ContractLegacyDebtOffsetService {
 
           if (record.status === "confirmed" && record.confirmedAt) {
             await bumpProjectLedgerWatermarks(tx, [record.projectId]);
-            await invalidateProjectCloseForContractLegacyDebtOffset(tx, {
-              id: record.id,
-              projectId: record.projectId,
-              sourceKind: record.sourceKind,
-              linkedCompanyEntityId: record.linkedCompanyEntityId,
-              amountCents: record.amountCents,
-              event: "confirmed",
-              observedAt: record.confirmedAt,
-              actorUserId: actorId
-            });
           }
 
           if (record.status === "pending_review" && this.reviewNotifications) {
@@ -983,16 +972,6 @@ export class ContractLegacyDebtOffsetService {
         });
 
         await bumpProjectLedgerWatermarks(tx, [existing.projectId]);
-        await invalidateProjectCloseForContractLegacyDebtOffset(tx, {
-          id: existing.id,
-          projectId: existing.projectId,
-          sourceKind: existing.sourceKind,
-          linkedCompanyEntityId: existing.linkedCompanyEntityId,
-          amountCents: existing.amountCents,
-          event: "confirmed",
-          observedAt: now,
-          actorUserId: actorId
-        });
 
         return this.formatRowView(updated, actorId, roles);
       },
@@ -1550,16 +1529,6 @@ export class ContractLegacyDebtOffsetService {
         });
 
         await bumpProjectLedgerWatermarks(tx, [existing.projectId]);
-        await invalidateProjectCloseForContractLegacyDebtOffset(tx, {
-          id: existing.id,
-          projectId: existing.projectId,
-          sourceKind: existing.sourceKind,
-          linkedCompanyEntityId: existing.linkedCompanyEntityId,
-          amountCents: existing.amountCents,
-          event: "reversed",
-          observedAt: now,
-          actorUserId: actorId
-        });
 
         return this.formatRowView(updated, actorId, roles);
       },

@@ -96,7 +96,6 @@ import {
 } from "./contract-settlement-capacity";
 import { freezeSettlementParticipants } from "./settlement-participant-freeze";
 import { SettlementSignedDocumentService } from "./settlement-signed-document.service";
-import { SettlementRecoveryService } from "./settlement-recovery.service";
 import {
   missingOperatingSourceReplayService,
   OperatingSourceReplayService,
@@ -405,8 +404,6 @@ export class SettlementService {
     private readonly settlementTemplates?: SettlementTemplateService,
     @Optional()
     private readonly signedDocuments?: SettlementSignedDocumentService,
-    @Optional()
-    private readonly recoveries?: SettlementRecoveryService,
     @Optional()
     private readonly processes?: ContractSettlementProcessService,
     @Inject(OperatingSourceReplayService)
@@ -2290,7 +2287,6 @@ export class SettlementService {
             actorUserId
           );
         }
-        await this.ensureRecoveryBalance(tx, effectiveSettlement, actorUserId);
         await this.closeContractAfterFinalSettlement(tx, effectiveSettlement, actorUserId);
         await this.useSettlementExceptionQuotaUsage(tx, settlement.id, actorUserId);
         await this.appendOperatingSettlement(
@@ -2355,7 +2351,6 @@ export class SettlementService {
           actorUserId
         );
       }
-      await this.ensureRecoveryBalance(tx, effectiveSettlement, actorUserId);
 
       await this.closeContractAfterFinalSettlement(tx, effectiveSettlement, actorUserId);
       await this.useSettlementExceptionQuotaUsage(tx, settlement.id, actorUserId);
@@ -2451,18 +2446,6 @@ export class SettlementService {
       businessId: settlement.contractId,
       metadata: { finalSettlementId: settlement.id, settlementClosedAt: closedAt.toISOString() }
     });
-  }
-
-  private async ensureRecoveryBalance(
-    tx: Prisma.TransactionClient,
-    settlement: Pick<Settlement, "id" | "projectId" | "contractId" | "amountCents">,
-    actorUserId: string
-  ) {
-    if (settlement.amountCents >= 0n) return;
-    if (!this.recoveries) {
-      throw new BadRequestException("负结算回收余额服务暂不可用，不能确认归档");
-    }
-    await this.recoveries.ensureBalanceForEffectiveSettlement(tx, settlement, actorUserId);
   }
 
   async generatePdfArchive(

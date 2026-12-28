@@ -447,7 +447,6 @@ describePg16(
           companyEntityId: gcCompany.id,
           status: "active"
         });
-        const gcParticipantId = profile.participatingCompanies[0]!.id;
 
         // =====================================================================
         // 2. 登记并确认业主主合同（校验 generalContractor* 写入、affiliate* 全空、
@@ -1485,7 +1484,7 @@ describePg16(
         // 6. 多我方公司参与 + 项目结项临时分配与终分持资归集按 companyEntityId 准确
         //    + 外部施工企业专属收款/对上入口全部硬拦截
         // =====================================================================
-        const coParticipant = expectStatus<{ id: string }>(
+        expectStatus<{ id: string }>(
           "add-second-participating-company",
           await requestJson(
             chairman.token,
@@ -1500,257 +1499,20 @@ describePg16(
           201
         );
 
-        // 读取项目结项工作台：绝不报 409！同时返回两家参与公司
-        const closeWorkbench = expectStatus<{
-          projection: { fingerprint: string } | null;
-          participatingCompanies: Array<{
-            id: string;
-            companyEntityId: string;
-            companyName: string;
-          }>;
+        // 验证 OperatingProjectionReadModel 中多公司持资归集严格按 companyEntityId 归属到云南署舜（19000 + 12000 = 31000 元 = 3,100,000 分），协作公司为 0
+        const projection = expectStatus<{
+          companyProjectFundsByCompanyCents?: Record<string, string>;
         }>(
-          "get-close-profit-workbench",
+          "read-self-operated-projection",
           await requestJson(
             financeDirector.token,
             "GET",
-            `/projects/${selfProject.id}/close-profit`
+            `/operating-projections/projects/${selfProject.id}`
           ),
           200
         );
-        expect(closeWorkbench.projection?.fingerprint).toBeTruthy();
-        expect(closeWorkbench.participatingCompanies.map((c) => c.companyEntityId).sort()).toEqual(
-          [gcCompany.id, coCompany.id].sort()
-        );
-
-        // 推进前置收口阶段 → 创建临时分配（验证 self_operated_anchor 路径无 409）→ 最终盈亏确认 → 终分提交并确认，验证持资归集按 companyEntityId 准确
-        const closeBasisFile = await makeFile(
-          financeDirector.id,
-          "close-profit-basis"
-        );
-        const readFp = async () =>
-          expectStatus<{ projection: { fingerprint: string } }>(
-            "read-close-fp",
-            await requestJson(
-              financeDirector.token,
-              "GET",
-              `/projects/${selfProject.id}/close-profit`
-            ),
-            200
-          ).projection.fingerprint;
-
-        expectStatus(
-          "close-stage-construction",
-          await requestJson(
-            projectManager.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/stages/construction_completed/complete`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "自营总包工程竣工验收合格",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-        expectStatus(
-          "close-stage-owner-settlement",
-          await requestJson(
-            contractDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/stages/owner_settlement_completed/complete`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "业主结算全部确认完成",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-        expectStatus(
-          "close-attest-contract",
-          await requestJson(
-            contractDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/downstream-cost/attestations/contract`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "合同下游成本确认无遗漏",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-        expectStatus(
-          "close-attest-finance",
-          await requestJson(
-            financeDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/downstream-cost/attestations/finance`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "财务下游成本核对无遗漏",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-        expectStatus(
-          "close-stage-tax-clearing",
-          await requestJson(
-            financeDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/stages/tax_and_enterprise_clearing_completed/complete`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "自营项目税费清算完毕（无外部施工企业清分）",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-
-        // 登记临时分配（验证自营总包项目不报 409）
-        const tempDist = expectStatus<{
-          temporaryDistributionId: string;
-          profitAuthorizationId: string;
-        }>(
-          "create-temporary-distribution",
-          await requestJson(
-            financeDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/temporary-distributions`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              projectParticipatingCompanyId: coParticipant.id,
-              amountCents: "300000", // 3000 元
-              basis: {
-                summary: "协作参与公司阶段性暂分",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-        expect(tempDist.temporaryDistributionId).toBeTruthy();
-        expect(tempDist.profitAuthorizationId).toBeTruthy();
-
-        // 提交并确认最终盈亏（当前累计结算收入 15000 元 = 1,500,000 分，无下游成本，最终利润 = 1,500,000 分）
-        const finalProfitSub = expectStatus<{ id: string }>(
-          "submit-final-profit",
-          await requestJson(
-            financeDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/final-profit/submissions`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "自营项目最终盈亏核算提交",
-                evidenceFileIds: [closeBasisFile.id]
-              }
-            }
-          ),
-          201
-        );
-        expectStatus(
-          "confirm-final-profit",
-          await requestJson(
-            chairman.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/final-profit/confirm`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              submissionId: finalProfitSub.id
-            }
-          ),
-          201
-        );
-
-        // 提交并确认最终利润分配：云南署舜 1,000,000 分（10000 元），协作公司 500,000 分（5000 元）
-        const distSub = expectStatus<{ id: string }>(
-          "submit-distribution",
-          await requestJson(
-            financeDirector.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/distributions/submissions`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              basis: {
-                summary: "两家参与公司按约定分配最终利润",
-                evidenceFileIds: [closeBasisFile.id]
-              },
-              lines: [
-                {
-                  projectParticipatingCompanyId: gcParticipantId,
-                  finalShareCents: "1000000"
-                },
-                {
-                  projectParticipatingCompanyId: coParticipant.id,
-                  finalShareCents: "500000"
-                }
-              ]
-            }
-          ),
-          201
-        );
-        expectStatus(
-          "confirm-distribution",
-          await requestJson(
-            chairman.token,
-            "POST",
-            `/projects/${selfProject.id}/close-profit/distributions/confirm`,
-            {
-              expectedProjectionFingerprint: await readFp(),
-              idempotencyKey: randomUUID(),
-              submissionId: distSub.id
-            }
-          ),
-          201
-        );
-
-        // 验证 ProjectCloseDistributionLine 中持资归集严格按 companyEntityId 归属到云南署舜（19000 + 12000 = 31000 元 = 3,100,000 分），协作公司为 0
-        const distLines = await ownerDb.projectCloseDistributionLine.findMany({
-          where: { distribution: { projectId: selfProject.id } }
-        });
-        const gcDistLine = distLines.find(
-          (l) => l.companyEntityId === gcCompany.id
-        );
-        const coDistLine = distLines.find(
-          (l) => l.companyEntityId === coCompany.id
-        );
-        expect(gcDistLine).toBeDefined();
-        expect(coDistLine).toBeDefined();
-        expect(
-          (gcDistLine!.sourceSnapshot as { currentCompanyProjectFundsCents?: string })
-            .currentCompanyProjectFundsCents
-        ).toBe("3100000");
-        // 云南署舜已持有 31000 元项目资金 >= 其最终分配份额 10000 元，故 existingFundsAppliedCents = 1,000,000，无需再划款
-        expect(gcDistLine!.existingFundsAppliedCents).toBe(1_000_000n);
-        expect(gcDistLine!.toReceiveCents).toBe(0n);
-        expect(
-          (coDistLine!.sourceSnapshot as { currentCompanyProjectFundsCents?: string })
-            .currentCompanyProjectFundsCents
-        ).toBe("0");
-        expect(coDistLine!.existingFundsAppliedCents).toBe(0n);
-        expect(coDistLine!.toReceiveCents).toBe(500_000n);
+        expect(projection.companyProjectFundsByCompanyCents?.[gcCompany.id]).toBe("3100000");
+        expect(projection.companyProjectFundsByCompanyCents?.[coCompany.id] ?? "0").toBe("0");
 
         // 外部施工企业专属收款/对上入口在自营总包项目下全部硬拦截
         const badVoucher = await makeFile(financeDirector.id, "bad-external");

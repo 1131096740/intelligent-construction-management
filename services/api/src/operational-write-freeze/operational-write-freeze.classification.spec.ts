@@ -115,12 +115,6 @@ describe("operational write freeze classification", () => {
     );
   });
 
-  it("keeps project close and profit mutations in the finance control plane", () => {
-    expect(OPERATIONAL_WRITE_CONTROLLER_MODULES.ProjectCloseProfitController).toBe(
-      "finance"
-    );
-  });
-
   it("partitions every real ProjectController mutation between finance+project and project-only without prototype drift", () => {
     const projectMutations = mutationActions().filter(
       ({ controller }) => controller === "ProjectController"

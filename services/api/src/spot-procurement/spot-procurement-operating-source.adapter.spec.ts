@@ -2,56 +2,11 @@ import {
   SpotProcurementInvoiceOperatingSourceAdapter,
   SpotProcurementPaymentApprovalOperatingSourceAdapter,
   SpotProcurementPaymentExecutionOperatingSourceAdapter,
-  SpotProcurementRefundOperatingSourceAdapter,
-  SpotProcurementReceiptOperatingSourceAdapter
+  SpotProcurementRefundOperatingSourceAdapter
 } from "./spot-procurement-operating-source.adapter";
 import type { OperatingSourceSnapshot } from "../operating-ledger/operating-source-adapter";
 
 describe("POL-07 spot procurement operating sources", () => {
-  it("maps an approved receipt exactly once to material cost without cash movement", () => {
-    const mapped = new SpotProcurementReceiptOperatingSourceAdapter().toOperatingFactInput(
-      snapshot("spot_procurement_receipt_review", "receipt-review-1", {
-        receiptId: "receipt-1",
-        procurementId: "procurement-1",
-        procurementCode: "LXCG-2026-0001",
-        receiptRevisionNo: "2",
-        actualCostCents: "8800",
-        reviewedAt: "2026-08-15T02:00:00.000Z",
-        confirmedAt: "2026-08-15T02:00:00.000Z",
-        reviewedByUserId: "material-director-1"
-      })
-    );
-
-    expect(mapped.entryKind).toBe("original");
-    expect(mapped.input).toEqual(
-      expect.objectContaining({
-        factKind: "expense",
-        amountCents: 8800n,
-        subjects: {
-          costBearingCompany: {
-            kind: "construction_enterprise",
-            id: "affiliate-version-1"
-          }
-        }
-      })
-    );
-    expect(mapped.input.impacts).toEqual([
-      expect.objectContaining({
-        impactKind: "confirmed_cost",
-        direction: "increase",
-        amountCents: 8800n,
-        costCategoryCode: "material"
-      })
-    ]);
-    expect(mapped.input.impacts).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          impactKind: "company_project_funds_decrease"
-        })
-      ])
-    );
-  });
-
   it("maps a real payment to company funds without a second material cost", () => {
     const mapped =
       new SpotProcurementPaymentExecutionOperatingSourceAdapter().toOperatingFactInput(
@@ -393,30 +348,7 @@ describe("POL-07 spot procurement operating sources", () => {
     );
   });
 
-  it("maps self_operated receipt, approval, payment fallback, and refund to general contractor participating_company", () => {
-    const receipt = new SpotProcurementReceiptOperatingSourceAdapter().toOperatingFactInput(
-      snapshot("spot_procurement_receipt_review", "receipt-self-1", {
-        contractingMode: "self_operated",
-        generalContractorCompanyEntityId: "company-gc-1",
-        receiptId: "receipt-1",
-        procurementId: "procurement-1",
-        procurementCode: "LXCG-2026-0001",
-        receiptRevisionNo: "1",
-        actualCostCents: "5000",
-        reviewedAt: "2026-08-15T02:00:00.000Z",
-        confirmedAt: "2026-08-15T02:00:00.000Z",
-        reviewedByUserId: "material-director-1"
-      })
-    );
-    expect(receipt.input.subjects.costBearingCompany).toEqual({
-      kind: "participating_company",
-      id: "company-gc-1"
-    });
-    expect(receipt.input.impacts[0]?.subject).toEqual({
-      kind: "participating_company",
-      id: "company-gc-1"
-    });
-
+  it("maps self_operated approval, payment fallback, and refund to general contractor participating_company", () => {
     const approval =
       new SpotProcurementPaymentApprovalOperatingSourceAdapter().toOperatingFactInput(
         snapshot("spot_procurement_payment_approval", "pay-approval-self-1", {

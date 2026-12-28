@@ -1266,7 +1266,6 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
       ["project_upstream_settlement", "upstream_settlement"],
       ["project_owner_contract", "owner_contract"],
       ["project_owner_contract_supplement", "owner_contract_supplement"],
-      ["project_close_decision_submission", "project_close_profit"],
       ["contract_tax_fact_revision", "tax_fact_review"],
       ["contract_takeover_batch", "takeover_batch_review"],
       ["contract_takeover_contract_facts", "takeover_contract_confirmation"],

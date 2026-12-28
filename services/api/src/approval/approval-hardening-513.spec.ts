@@ -522,6 +522,8 @@ describe("issue #513 approval delegation, super_admin, self-review and legacy ar
         undefined as never,
         undefined as never,
         undefined as never,
+        undefined as never,
+        undefined as never,
         { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
       );
 

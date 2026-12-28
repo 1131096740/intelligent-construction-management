@@ -87,7 +87,6 @@ const SENSITIVE_FINANCIAL_INDEPENDENT_KINDS = new Set<string>([
   'fund_movement',
   'necessary_expense_reserve',
   'project_fund_dispute',
-  'project_close_profit',
   'loan_repayment',
   'upstream_fund',
   'affiliate_settlement',

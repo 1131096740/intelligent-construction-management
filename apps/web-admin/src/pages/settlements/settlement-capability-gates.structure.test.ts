@@ -6,7 +6,6 @@ const read = (relativePath: string) =>
 
 const detailPage = read("./SettlementDetailPage.vue");
 const listPage = read("./SettlementListPage.vue");
-const recoveryPanel = read("./components/SettlementRecoveryLedgerPanel.vue");
 const coreApi = read("../../api/settlement-core.api.ts");
 const draftApi = read("../../api/settlement-drafts.api.ts");
 
@@ -15,7 +14,7 @@ describe("settlement capability gates", () => {
     expect(draftApi).not.toContain("fetchSettlementProjectCapability");
     expect(draftApi).not.toContain("uploadSettlementDraftPrivateFile");
     expect(coreApi).toContain("uploadSettlementArchivePrivateFile");
-    expect(coreApi).toContain("uploadSettlementRecoveryPrivateFile");
+    expect(coreApi).not.toContain("uploadSettlementRecoveryPrivateFile");
     expect(coreApi).toContain("fetchSettlementActionCapability");
     expect(coreApi).toContain("`/settlements/${encodeURIComponent(settlementId)}/capability`");
   });
@@ -29,8 +28,6 @@ describe("settlement capability gates", () => {
     ["download_approval_form", "downloadSettlementApprovalPdfWithCapability"],
     ["upload_archive", "uploadSettlementArchiveWithCapability"],
     ["confirm_archive", "confirmSettlementArchiveWithCapability"],
-    ["confirm_archive", "regenerateSettlementSignedDocumentWithCapability"],
-    ["retry_signed_document_generation", "retrySettlementSignedDocumentWithCapability"],
     ["generate_pdf_archive", "generateSettlementPdfArchiveWithCapability"]
   ])("rechecks the fresh %s detail action before mutation", (action, helper) => {
     expect(detailPage).toContain(`async function ${helper}(`);
@@ -48,14 +45,5 @@ describe("settlement capability gates", () => {
     expect(listPage).not.toContain('"copy_abandoned_draft"');
     expect(draftApi).not.toContain("attachSettlementDraftLineFile");
     expect(draftApi).not.toContain("invalidateSettlementDraftLineAttachment");
-  });
-
-  it.each([
-    ["record_recovery", "recordSettlementRecoveryWithCapability"],
-    ["reverse_recovery", "reverseSettlementRecoveryWithCapability"]
-  ])("rechecks the fresh %s recovery action before mutation", (action, helper) => {
-    expect(recoveryPanel).toContain(`async function ${helper}(`);
-    expect(recoveryPanel).toContain(`"${action}"`);
-    expect(recoveryPanel).toContain("fetchSettlementActionCapability");
   });
 });

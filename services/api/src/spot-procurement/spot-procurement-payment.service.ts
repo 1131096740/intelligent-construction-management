@@ -83,7 +83,6 @@ import {
   type SpotProcurementPaymentPath,
   type UpdateSpotProcurementPaymentDraftDto
 } from "./dto/update-spot-procurement-payment-draft.dto";
-import { SpotProcurementBalanceService } from "./spot-procurement-balance.service";
 import { SpotProcurementClosureService } from "./spot-procurement-closure.service";
 import {
   batchPaymentApprovalNodes,
@@ -266,7 +265,6 @@ export class SpotProcurementPaymentService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly pilot: SpotProcurementPilotService,
-    private readonly balances: SpotProcurementBalanceService,
     private readonly auth: AuthService,
     private readonly files: FileService,
     private readonly approvalForms: ApprovalFormService,
@@ -1590,15 +1588,7 @@ export class SpotProcurementPaymentService {
         if (reservation?.status === "reserved") {
           const remaining = reservation.amountCents - reservation.releasedAmountCents;
           if (remaining > 0n) {
-            await this.balances.releaseForShortage(tx, {
-              paymentId: payment.id,
-              expectedReservedAmountCents: reservation.amountCents,
-              releaseAmountCents: remaining,
-              expectedProjectId: version.projectId,
-              expectedSupplierKey: version.supplierKey,
-              actorUserId,
-              reason: `放弃付款草稿：${reason}`
-            });
+            throw new ConflictException("供应商余额预留状态异常，请联系财务处理");
           }
         }
         const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
@@ -1643,18 +1633,21 @@ export class SpotProcurementPaymentService {
           input,
           actorUserId
         );
-        const suggestion = await this.balances.suggestionWithClient(
-          tx,
-          version.projectId,
-          version.supplierKey,
-          paymentFacts.settlementAmountCents
-        );
-        const prepared = this.applyBalanceOverridePolicy(
-          payment,
-          paymentFacts,
-          suggestion,
-          false
-        );
+        if (paymentFacts.supplierBalanceAmountCents > 0n) {
+          throw new BadRequestException(
+            "零星材料付款已停用供应商余额抵扣，请直接按公司应付金额填报"
+          );
+        }
+        const suggestion = {
+          availableBalanceAmountCents: "0",
+          suggestedBalanceAmountCents: "0"
+        };
+        const prepared = {
+          ...paymentFacts,
+          supplierBalanceAmountCents: 0n,
+          companyPaymentAmountCents: paymentFacts.settlementAmountCents,
+          balanceOverrideReason: null
+        };
         const capacityLimit =
           await this.paymentCapacityLimit(tx, version);
         if (
@@ -1665,41 +1658,10 @@ export class SpotProcurementPaymentService {
             "收货差异确认后付款申请金额不能超过本次采购实际成本"
           );
         }
-        const systemAdjustedBalance =
-          Boolean(payment.balanceOverrideReason) &&
-          paymentFacts.settlementAmountCents ===
-            payment.settlementAmountCents &&
-          paymentFacts.supplierBalanceAmountCents <
-            payment.supplierBalanceAmountCents &&
-          paymentFacts.supplierBalanceAmountCents ===
-            BigInt(suggestion.suggestedBalanceAmountCents) &&
-          prepared.balanceOverrideReason === null;
         const updated = await tx.spotProcurementPayment.update({
           where: { id: payment.id },
           data: prepared
         });
-        if (systemAdjustedBalance) {
-          await this.audit.record(tx, {
-            actorUserId,
-            action:
-              "spot_procurement.payment.balance.system_adjust",
-            businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
-            businessId: payment.id,
-            metadata: {
-              actorUserId,
-              procurementId: version.procurementId,
-              procurementVersionId: version.id,
-              oldSupplierBalanceAmountCents:
-                payment.supplierBalanceAmountCents.toString(),
-              financeFloorAmountCents:
-                payment.supplierBalanceAmountCents.toString(),
-              latestSuggestedBalanceAmountCents:
-                suggestion.suggestedBalanceAmountCents,
-              reason:
-                "供应商可用余额变化，按最新系统建议同步降低抵扣金额"
-            }
-          });
-        }
         await this.audit.record(tx, {
           actorUserId,
           action: "spot_procurement.payment.draft.update",
@@ -2057,18 +2019,21 @@ export class SpotProcurementPaymentService {
           actorUserId,
           true
         );
-        const suggestion = await this.balances.suggestionWithClient(
-          tx,
-          version.projectId,
-          version.supplierKey,
-          paymentFacts.settlementAmountCents
-        );
-        const prepared = this.applyBalanceOverridePolicy(
-          payment,
-          paymentFacts,
-          suggestion,
-          true
-        );
+        if (paymentFacts.supplierBalanceAmountCents > 0n) {
+          throw new BadRequestException(
+            "零星材料付款已停用供应商余额抵扣，请直接按公司应付金额填报"
+          );
+        }
+        const suggestion = {
+          availableBalanceAmountCents: "0",
+          suggestedBalanceAmountCents: "0"
+        };
+        const prepared = {
+          ...paymentFacts,
+          supplierBalanceAmountCents: 0n,
+          companyPaymentAmountCents: paymentFacts.settlementAmountCents,
+          balanceOverrideReason: null
+        };
         const occupied = this.activeSettlementTotal(
           payments.filter((row) => row.id !== payment.id),
           version.id
@@ -2085,14 +2050,7 @@ export class SpotProcurementPaymentService {
               : "收货差异确认后有效付款申请累计不能超过本次采购实际成本"
           );
         }
-        const reservation = await this.balances.reserve(tx, {
-          projectId: version.projectId,
-          supplierKey: version.supplierKey,
-          paymentId: payment.id,
-          procurementId: version.procurementId,
-          amountCents: prepared.supplierBalanceAmountCents,
-          actorUserId
-        });
+        const reservation = { reserved: false, reservationId: null as string | null };
         await assertProjectApprovalNodesConfigured(tx, payment.projectId, paymentApprovalNodes(), payment.handlerUserId);
         const now = new Date();
         const approval = await tx.approvalInstance.create({
@@ -2170,10 +2128,7 @@ export class SpotProcurementPaymentService {
             "项目零星付款只允许通过或退回申请人修改"
           );
         }
-        if (
-          realPaymentForm &&
-          input.adjustedSupplierBalanceAmountCents !== undefined
-        ) {
+        if (input.adjustedSupplierBalanceAmountCents !== undefined) {
           throw new BadRequestException(
             "项目零星付款不支持调整供应商余额抵扣金额"
           );
@@ -2261,38 +2216,7 @@ export class SpotProcurementPaymentService {
                 "退回付款申请时必须填写原因"
               )
           : optionalText(input.comment);
-        const adjustedBalanceText =
-          input.adjustedSupplierBalanceAmountCents;
-        const isFinanceDirectorNode =
-          approvedRoleKey === "finance_director";
-        if (!realPaymentForm && adjustedBalanceText !== undefined) {
-          if (!isFinanceDirectorNode) {
-            throw new BadRequestException(
-              "只有财务主管在退回申请人时可以指定调整后的供应商余额抵扣金额"
-            );
-          }
-          if (input.decision !== "return_to_applicant") {
-            throw new BadRequestException(
-              "财务调整后的供应商余额抵扣金额只能随退回申请人动作提交"
-            );
-          }
-        }
-        if (
-          !realPaymentForm &&
-          isFinanceDirectorNode &&
-          input.decision === "return_to_applicant"
-        ) {
-          if (adjustedBalanceText === undefined) {
-            throw new BadRequestException(
-              "财务主管退回付款申请时必须指定调整后的供应商余额抵扣金额"
-            );
-          }
-          if (!comment) {
-            throw new BadRequestException(
-              "财务主管调整供应商余额抵扣时必须填写原因"
-            );
-          }
-        } else if (input.decision !== "approve" && !comment) {
+        if (input.decision !== "approve" && !comment) {
           throw new BadRequestException(
             "驳回或退回付款申请时必须填写审批意见"
           );
@@ -2360,14 +2284,6 @@ export class SpotProcurementPaymentService {
                 ...(legacyParallelRound
                   ? { parallel: true, nodeIndex: reviewNodeIndex }
                   : {}),
-                ...(adjustedBalanceText !== undefined
-                  ? {
-                      originalSupplierBalanceAmountCents:
-                        payment.supplierBalanceAmountCents.toString(),
-                      adjustedSupplierBalanceAmountCents:
-                        adjustedBalanceText
-                    }
-                  : {}),
                 ...selfReviewMetadata
               }
             }, signature)
@@ -2418,15 +2334,9 @@ export class SpotProcurementPaymentService {
         }
 
         if (input.decision === "reject") {
-          await this.balances.releaseReservation(tx, {
-            paymentId: payment.id,
-            expectedAmountCents:
-              payment.supplierBalanceAmountCents,
-            expectedProjectId: version.projectId,
-            expectedSupplierKey: version.supplierKey,
-            actorUserId,
-            reason: `付款申请被驳回：${comment}`
-          });
+          if (payment.supplierBalanceAmountCents > 0n) {
+            throw new ConflictException("供应商余额预留状态异常，请联系财务处理");
+          }
           await recordApprovalAction();
           await tx.approvalInstance.update({
             where: { id: approval.id },
@@ -2457,120 +2367,9 @@ export class SpotProcurementPaymentService {
         }
 
         if (input.decision === "return_to_applicant") {
-          if (!realPaymentForm && isFinanceDirectorNode) {
-            const adjustedSupplierBalanceAmountCents = parseMoney(
-              adjustedBalanceText,
-              0n
-            );
-            if (
-              adjustedSupplierBalanceAmountCents >
-              payment.settlementAmountCents
-            ) {
-              throw new BadRequestException(
-                "调整后的供应商余额抵扣金额不能超过本次结算金额"
-              );
-            }
-            if (
-              adjustedSupplierBalanceAmountCents >
-              payment.supplierBalanceAmountCents
-            ) {
-              throw new BadRequestException(
-                "财务主管指定的供应商余额抵扣金额不能高于原申请抵扣金额"
-              );
-            }
-            const released =
-              await this.balances.releaseReservation(tx, {
-                paymentId: payment.id,
-                expectedAmountCents:
-                  payment.supplierBalanceAmountCents,
-                expectedProjectId: version.projectId,
-                expectedSupplierKey: version.supplierKey,
-                actorUserId,
-                reason: `付款申请退回经办人：${comment}`
-              });
-            const suggestion =
-              await this.balances.suggestionWithClient(
-                tx,
-                version.projectId,
-                version.supplierKey,
-                payment.settlementAmountCents
-              );
-            if (
-              adjustedSupplierBalanceAmountCents >
-              BigInt(suggestion.availableBalanceAmountCents)
-            ) {
-              throw new BadRequestException(
-                "调整后的供应商余额抵扣金额不能超过当前可用供应商余额"
-              );
-            }
-            await recordApprovalAction();
-            await tx.approvalInstance.update({
-              where: { id: approval.id },
-              data: { status: "returned_to_applicant" }
-            });
-            const updated = await tx.spotProcurementPayment.update({
-              where: { id: payment.id },
-              data: { status: "returned" }
-            });
-            const newDraft =
-              await this.cloneSubmittedPaymentToDraft(
-                tx,
-                version,
-                payments,
-                payment,
-                actorUserId,
-                {
-                  supplierBalanceAmountCents:
-                    adjustedSupplierBalanceAmountCents,
-                  reason: comment as string
-                }
-              );
-            await this.recordReviewAudit(
-              tx,
-              actorUserId,
-              payment,
-              approval.id,
-              input.decision,
-              approvedRoleKey,
-              {
-                oldPaymentId: payment.id,
-                newDraftPaymentId: newDraft.id,
-                originalSupplierBalanceAmountCents:
-                  payment.supplierBalanceAmountCents.toString(),
-                adjustedSupplierBalanceAmountCents:
-                  adjustedSupplierBalanceAmountCents.toString(),
-                availableBalanceAmountCents:
-                  suggestion.availableBalanceAmountCents,
-                suggestedBalanceAmountCents:
-                  suggestion.suggestedBalanceAmountCents,
-                balanceOverrideReason: comment as string,
-                reservationReleased: released.released,
-                releasedReservationAmountCents:
-                  released.amountCents.toString(),
-                ...selfReviewMetadata
-              }
-            );
-            await this.rejectionNotifications?.queueRejection(tx, {
-              domain: "payment",
-              reviewKind: "spot_procurement_payment",
-              businessId: payment.id,
-              recipientUserId: approval.applicantUserId,
-              actorUserId,
-              eventKey: `${approval.id}:return_to_applicant`
-            });
-            return this.paymentReadModel(updated, undefined, {
-              newDraftPaymentId: newDraft.id
-            });
+          if (payment.supplierBalanceAmountCents > 0n) {
+            throw new ConflictException("供应商余额预留状态异常，请联系财务处理");
           }
-          await this.balances.releaseReservation(tx, {
-            paymentId: payment.id,
-            expectedAmountCents:
-              payment.supplierBalanceAmountCents,
-            expectedProjectId: version.projectId,
-            expectedSupplierKey: version.supplierKey,
-            actorUserId,
-            reason: `付款申请退回经办人：${comment}`
-          });
           await recordApprovalAction();
           await tx.approvalInstance.update({
             where: { id: approval.id },
@@ -2756,15 +2555,9 @@ export class SpotProcurementPaymentService {
         }
         await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
         const withdrawReason = reason?.trim() || "采购经办人撤回付款审批";
-        await this.balances.releaseReservation(tx, {
-          paymentId: payment.id,
-          expectedAmountCents:
-            payment.supplierBalanceAmountCents,
-          expectedProjectId: version.projectId,
-          expectedSupplierKey: version.supplierKey,
-          actorUserId,
-          reason: withdrawReason
-        });
+        if (payment.supplierBalanceAmountCents > 0n) {
+          throw new ConflictException("供应商余额预留状态异常，请联系财务处理");
+        }
         await tx.approvalInstance.update({
           where: { id: approval.id },
           data: { status: "withdrawn" }
@@ -2879,17 +2672,9 @@ export class SpotProcurementPaymentService {
         if (payment.status === "approval_pending") {
           approval = await this.requireLockedApproval(tx, payment.id);
         }
-        await this.balances.releaseReservation(tx, {
-          paymentId: payment.id,
-          expectedAmountCents:
-            payment.status === "draft"
-              ? 0n
-              : payment.supplierBalanceAmountCents,
-          expectedProjectId: version.projectId,
-          expectedSupplierKey: version.supplierKey,
-          actorUserId,
-          reason: `付款申请作废：${reason}`
-        });
+        if (payment.status !== "draft" && payment.supplierBalanceAmountCents > 0n) {
+          throw new ConflictException("供应商余额预留状态异常，请联系财务处理");
+        }
         if (approval) {
           const approvalVoided =
             await tx.approvalInstance.updateMany({
@@ -3204,66 +2989,6 @@ export class SpotProcurementPaymentService {
         paymentPath === "handler_reimbursement"
           ? merchantPaymentProofFileId
           : null,
-      balanceOverrideReason: payment.balanceOverrideReason
-    };
-  }
-
-  private applyBalanceOverridePolicy(
-    payment: PaymentLockRow,
-    prepared: PreparedPayment,
-    suggestion: {
-      availableBalanceAmountCents: string;
-      suggestedBalanceAmountCents: string;
-    },
-    requireComplete: boolean
-  ): PreparedPayment {
-    const suggestedBalanceAmountCents = BigInt(
-      suggestion.suggestedBalanceAmountCents
-    );
-    const matchesLatestSuggestion =
-      prepared.supplierBalanceAmountCents ===
-      suggestedBalanceAmountCents;
-    const isSystemConstrainedDecrease =
-      Boolean(payment.balanceOverrideReason) &&
-      prepared.settlementAmountCents ===
-        payment.settlementAmountCents &&
-      prepared.supplierBalanceAmountCents <
-        payment.supplierBalanceAmountCents &&
-      matchesLatestSuggestion &&
-      suggestedBalanceAmountCents <
-        payment.supplierBalanceAmountCents;
-    if (
-      payment.balanceOverrideReason &&
-      prepared.supplierBalanceAmountCents <
-        payment.supplierBalanceAmountCents &&
-      !isSystemConstrainedDecrease
-    ) {
-      throw new BadRequestException(
-        "经办人不能把供应商余额抵扣金额降到财务主管指定金额以下，请再次提交财务主管调整"
-      );
-    }
-    if (matchesLatestSuggestion) {
-      return { ...prepared, balanceOverrideReason: null };
-    }
-    if (
-      requireComplete &&
-      prepared.supplierBalanceAmountCents >
-        suggestedBalanceAmountCents
-    ) {
-      throw new BadRequestException(
-        "供应商可用余额已变化，请将抵扣金额调整为最新系统建议后重新提交"
-      );
-    }
-    if (!payment.balanceOverrideReason) {
-      if (requireComplete) {
-        throw new BadRequestException(
-          "本次供应商余额抵扣低于系统建议，请先由财务主管退回并指定调整金额"
-        );
-      }
-      return { ...prepared, balanceOverrideReason: null };
-    }
-    return {
-      ...prepared,
       balanceOverrideReason: payment.balanceOverrideReason
     };
   }
@@ -4125,21 +3850,18 @@ export class SpotProcurementPaymentService {
     if (remaining <= 0n) {
       throw new ConflictException("当前采购已没有可新建的付款申请金额");
     }
-    const suggestion = await this.balances.suggestionWithClient(
-      tx,
-      version.projectId,
-      version.supplierKey,
-      remaining
-    );
-    const suggestedBalanceAmountCents = BigInt(suggestion.suggestedBalanceAmountCents);
+    const suggestion = {
+      availableBalanceAmountCents: "0",
+      suggestedBalanceAmountCents: "0"
+    };
     const payment = await this.createDraftFromFacts(
       tx,
       version,
       payments,
       {
         settlementAmountCents: remaining,
-        supplierBalanceAmountCents: suggestedBalanceAmountCents,
-        companyPaymentAmountCents: remaining - suggestedBalanceAmountCents,
+        supplierBalanceAmountCents: 0n,
+        companyPaymentAmountCents: remaining,
         paymentPath: null,
         paymentMethod: null,
         payeePartyId: version.supplierPartyId,

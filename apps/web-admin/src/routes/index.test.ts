@@ -169,9 +169,7 @@ describe("web admin routes", () => {
     expect(changePasswordRoute?.meta?.passwordChange).toBe(true);
   });
 
-  it("redirects legacy receipt and spot payment workbench routes into the merged spot procurement workbench while preserving query", () => {
-    expect(redirectOf("零星采购收货/:procurementId")).toBe("/零星采购工作台");
-    expect(redirectOf("收货确认工作台")).toBe("/零星采购工作台");
+  it("redirects legacy spot payment workbench route into the merged spot procurement workbench while preserving query", () => {
     expect(redirectOf("零星材料付款工作台")).toEqual({
       path: "/零星采购工作台",
       query: { tab: "payments" }
@@ -751,7 +749,6 @@ describe("web admin routes", () => {
       "零星采购/:procurementId",
       "零星材料付款工作台",
       "零星材料付款/:paymentId",
-      "收货确认工作台",
       "费用与报销工作台",
       "费用与报销工作台/新建",
       "费用与报销/:claimId",
@@ -818,9 +815,6 @@ describe("web admin routes", () => {
         paymentId: "LXFK-1"
       })
     ).toBe("/零星材料付款/LXFK-1");
-    expect(redirectOf("spot-procurement-receipts")).toBe(
-      "/零星采购工作台"
-    );
     expect(redirectOf("archives")).toBe("/资料库");
     expect(redirectOf("project-roster")).toBe("/项目花名册");
     expect(redirectOf("search")).toBe("/全局搜索");

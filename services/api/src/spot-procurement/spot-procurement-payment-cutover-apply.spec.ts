@@ -108,7 +108,6 @@ function fixture() {
     new AuditService(),
     { assertEnabled: jest.fn() } as never,
     {} as never,
-    {} as never,
     files as never,
     {} as never,
     {} as never,

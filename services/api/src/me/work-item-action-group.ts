@@ -80,7 +80,6 @@ export interface WorkItemActionGroupProjection<T extends WorkItemActionGroupInpu
  * 不属于审批动作。其余类型沿用 `type` 的默认分组。
  */
 const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
-  receipt_review: "review",
   contract_economic_review: "review",
   upward_contract_amount_revision: "review",
   contract_bank_verification: "review",
@@ -125,7 +124,6 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   contract_takeover_correction: "review",
   operating_takeover_batch: "review",
   company_history_expense_batch: "review",
-  spot_procurement_receipt: "review",
   spot_procurement_abnormal_termination: "review",
   no_invoice_confirmation: "review",
   invoice_exception_confirmation: "review",
@@ -134,8 +132,7 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   standard_clause: "review",
   settlement_template: "review",
   contract_seal: "approval",
-  employee_registration: "approval",
-  project_close_decision_submission: "approval"
+  employee_registration: "approval"
 };
 
 const UPLOAD_OR_SIGNATURE = /上传|签署|盖章|补录|填写|补充/;

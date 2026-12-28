@@ -158,7 +158,6 @@ export async function independentPendingWorkItems(
     "project_manager",
     "contract_director"
   ]);
-  const leaderProjects = projectIdsWithAnyRole(scopes, ["chairman", "general_manager"]);
   const operatingTakeoverConfirmProjects = projectIdsWithAnyRole(scopes, [
     "contract_director",
     "finance_director"
@@ -1229,79 +1228,6 @@ export async function independentPendingWorkItems(
             stayedAt: (isAttest ? row.submittedAt : row.attestedAt) ?? row.updatedAt
           },
           row.submittedByUserId ?? row.preparedByUserId
-        );
-      }
-    },
-
-    // 12. ProjectCloseDecisionSubmission (awaiting chairman/general_manager final profit or distribution confirmation)
-    async () => {
-      if (!hasFindMany(prisma, "projectCloseDecisionSubmission")) return;
-      if (mode === "pending" && !leaderProjects.length) return;
-      if (mode === "started" && !visibleProjectIds.length) return;
-      const rows = await prisma.projectCloseDecisionSubmission.findMany({
-        where:
-          mode === "pending"
-            ? {
-                projectId: { in: leaderProjects },
-                status: "submitted",
-                nextSubmissions: { none: {} },
-                OR: [
-                  { decisionKind: "final_profit", profitConfirmation: null },
-                  { decisionKind: { in: ["distribution", "profit_distribution"] }, distribution: null }
-                ]
-              }
-            : {
-                projectId: { in: visibleProjectIds },
-                submittedByUserId: userId,
-                status: "submitted",
-                nextSubmissions: { none: {} },
-                OR: [
-                  { decisionKind: "final_profit", profitConfirmation: null },
-                  { decisionKind: { in: ["distribution", "profit_distribution"] }, distribution: null }
-                ]
-              },
-        orderBy: { submittedAt: "desc" },
-        select: {
-          id: true,
-          projectId: true,
-          decisionKind: true,
-          revision: true,
-          status: true,
-          submittedByUserId: true,
-          submittedAt: true,
-          profitConfirmation: { select: { id: true } },
-          distribution: { select: { id: true } }
-        }
-      });
-      for (const row of rows) {
-        if (row.status !== "submitted") continue;
-        const isProfit = row.decisionKind === "final_profit";
-        const isDistribution =
-          row.decisionKind === "distribution" || row.decisionKind === "profit_distribution";
-        if (isProfit && row.profitConfirmation) continue;
-        if (isDistribution && row.distribution) continue;
-        if (!isProfit && !isDistribution) continue;
-        pushItem(
-          {
-            id: `${mode === "started" ? "started:" : ""}project-close-decision:${row.id}`,
-            type: "approval",
-            actionGroup: "approval",
-            businessType: "project_close_decision_submission",
-            businessId: row.id,
-            businessCode: isProfit ? "项目终结利润确认" : "项目利润分配确认",
-            businessStatus: "submitted",
-            title: isProfit
-              ? `项目终结利润审批确认（第 ${row.revision} 版）`
-              : `项目利润分配审批确认（第 ${row.revision} 版）`,
-            projectId: row.projectId,
-            projectName: projectName(row.projectId),
-            amountText: "详见收口方案",
-            currentNode: "董事长/总经理确认",
-            nextAction: mode === "started" ? "等待董事长或总经理确认" : "审阅项目收口方案并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
-            stayedAt: row.submittedAt
-          },
-          row.submittedByUserId
         );
       }
     },

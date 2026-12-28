@@ -37,9 +37,8 @@
     {
       "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
       "classification": "test_only",
-      "reason": "Internal helpers called by active spot-procurement.api.ts refund and invoice append flows (PAY-14~16).",
+      "reason": "Internal helper called by active recordSpotProcurementRefundForPayment in spot-procurement.api.ts (PAY-14~16).",
       "wrappers": [
-        "fetchSpotProcurementReceipt",
         "recordSpotProcurementRefund"
       ]
     },

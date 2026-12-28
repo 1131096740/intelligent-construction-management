@@ -72,7 +72,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   MeController: "account",
   NecessaryExpenseReserveController: "finance",
   ProjectFundDisputeController: "finance",
-  ProjectCloseProfitController: "finance",
   OrganizationController: "organization",
   ProjectRosterManagementController: "organization",
   EmployeeOnboardingController: "organization",
@@ -92,7 +91,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   SpotProcurementController: "procurement",
   SpotProcurementInvoiceController: "procurement",
   SpotProcurementPaymentController: "procurement",
-  SpotProcurementReceiptController: "procurement",
   TemporaryContractAdvanceController: "payment",
   UserFormDraftController: "account"
 });

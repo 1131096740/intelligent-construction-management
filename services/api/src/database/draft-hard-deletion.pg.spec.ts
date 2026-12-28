@@ -6,7 +6,6 @@ import { OperatingTakeoverService } from "../operating-takeover/operating-takeov
 import { AuditService } from "../audit/audit.service";
 import { SettlementDraftService } from "../settlement/settlement-draft.service";
 import { ContractTakeoverService } from "../contract-takeover/contract-takeover.service";
-import { SpotProcurementBalanceService } from "../spot-procurement/spot-procurement-balance.service";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
@@ -209,35 +208,22 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
     await db.spotProcurementVersion.update({ where: { id: v.id }, data: { submittedAt: new Date() } });
     expect(await db.$queryRaw(Prisma.sql`SELECT public.jg_delete_unsubmitted_spot_procurement(${p.id},${actor}) AS deleted`)).toEqual([{ deleted: false }]);
   });
-  run("付款删除通过原余额服务释放预占；余额、完整账序和审计引用保留", async () => {
+  run("未提交付款草稿硬删并保留完整审计引用", async () => {
     const { p, pay } = await payment();
-    const balances = new SpotProcurementBalanceService(db as never, new AuditService());
-    const account = await db.supplierBalanceAccount.upsert({ where: { projectId_supplierKey: { projectId: project, supplierKey: "test-supplier" } }, create: { projectId: project, supplierKey: "test-supplier", supplierNameSnapshot: "合成供应商", availableAmountCents: 1000n }, update: {} });
-    await db.$transaction(tx => balances.reserve(tx, { projectId: project, supplierKey: "test-supplier", paymentId: pay.id, procurementId: p.id, amountCents: 100n, actorUserId: actor }));
     await expect(db.spotProcurementPayment.delete({ where: { id: pay.id } })).rejects.toThrow();
-    const service = new SpotProcurementPaymentService(db as never, new AuditService(), { assertEnabled: () => undefined } as never, balances, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new SpotProcurementPaymentService(db as never, new AuditService(), { assertEnabled: () => undefined } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     expect(await service.abandonDraft(pay.id, actor, { expectedUpdatedAt: pay.updatedAt.toISOString(), reason: "不再申请" })).toMatchObject({ deleted: true });
     expect(await db.spotProcurementPayment.count({ where: { id: pay.id } })).toBe(0);
-    expect(await db.supplierBalanceAccount.findUnique({ where: { id: account.id } })).toMatchObject({ availableAmountCents: 1000n, reservedAmountCents: 0n });
-    const entries = await db.supplierBalanceEntry.findMany({ where: { paymentId: pay.id }, orderBy: { sequenceNo: "asc" } });
-    expect(entries.map(e => [e.entryType,e.reservedDeltaCents])).toEqual([["reserve",100n],["release",-100n]]);
-    expect(await db.supplierBalanceReservation.findUnique({ where: { paymentId: pay.id } })).toMatchObject({ status: "released", releasedAmountCents: 100n });
     expect(await db.spotPaymentAuditSource.findUnique({ where: { id: pay.id } })).toMatchObject({ code: pay.code, procurementId: p.id });
     expect(await db.auditLog.count({ where: { businessId: pay.id, action: "spot_procurement.payment.draft.delete" } })).toBe(1);
-    await expect(db.supplierBalanceEntry.create({ data: { ...entries[0], id: randomUUID(), sequenceNo: 999n } })).rejects.toThrow();
     await expect(db.spotPaymentAuditSource.delete({ where: { id: pay.id } })).rejects.toThrow();
   });
-  run("删除末端校验失败时原预占释放与审计同事务回滚", async () => {
-    const { p, pay } = await payment();
-    const balances = new SpotProcurementBalanceService(db as never, new AuditService());
-    await db.$transaction(tx => balances.reserve(tx, { projectId: project, supplierKey: "test-supplier", paymentId: pay.id, procurementId: p.id, amountCents: 100n, actorUserId: actor }));
-    const before = await db.supplierBalanceAccount.findUniqueOrThrow({ where: { projectId_supplierKey: { projectId: project, supplierKey: "test-supplier" } } });
+  run("删除末端校验失败时付款草稿与审计同事务回滚", async () => {
+    const { pay } = await payment();
     const changed = await db.spotProcurementPayment.update({ where: { id: pay.id }, data: { approvedAt: new Date() } });
-    const service = new SpotProcurementPaymentService(db as never, new AuditService(), { assertEnabled: () => undefined } as never, balances, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const service = new SpotProcurementPaymentService(db as never, new AuditService(), { assertEnabled: () => undefined } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     await expect(service.abandonDraft(pay.id, actor, { expectedUpdatedAt: changed.updatedAt.toISOString(), reason: "合成删除失败" })).rejects.toThrow();
-    expect(await db.supplierBalanceAccount.findUnique({ where: { id: before.id } })).toMatchObject({ availableAmountCents: before.availableAmountCents, reservedAmountCents: before.reservedAmountCents });
-    expect(await db.supplierBalanceReservation.findUnique({ where: { paymentId: pay.id } })).toMatchObject({ status: "reserved", releasedAmountCents: 0n });
-    expect(await db.supplierBalanceEntry.count({ where: { paymentId: pay.id } })).toBe(1);
+    expect(await db.spotProcurementPayment.count({ where: { id: pay.id } })).toBe(1);
     expect(await db.auditLog.count({ where: { businessId: pay.id, action: "spot_procurement.payment.draft.delete" } })).toBe(0);
   });
   run("已有付款金额或审批时间的付款草稿禁止删除", async () => {

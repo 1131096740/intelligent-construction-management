@@ -224,7 +224,6 @@ export async function resolveRetainedApprovalTargetPath(
     businessType === "project_financing_quota" ||
     businessType === "project_settlement_exception_quota" ||
     businessType === "operating_cost_attribution" ||
-    businessType === "project_close_profit" ||
     businessType === "upstream_fund" ||
     businessType === "affiliate_contract" ||
     businessType === "affiliate_settlement" ||

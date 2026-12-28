@@ -138,13 +138,9 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   // Procurement
   spot_procurement_version: "procurement",
   general_procurement: "procurement",
-  receipt_review: "procurement",
-  spot_procurement_receipt: "procurement",
   abnormal_termination: "procurement",
   general_request_duty_notification_v2: "procurement",
   spot_parallel_notification_v1: "procurement",
-  spot_procurement_receipt_review_duty_notification: "procurement",
-  spot_receipt_review_duty_notification: "procurement",
   // Expense (approval)
   expense_claim: "expense",
   loan_repayment: "expense",
@@ -205,7 +201,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   fund_movement: "fund_ledger",
   necessary_expense_reserve: "fund_ledger",
   project_fund_dispute: "fund_ledger",
-  project_close_profit: "fund_ledger",
   operating_takeover_batch: "fund_ledger",
   company_history_expense_batch: "fund_ledger",
   contract_legacy_debt_offset: "fund_ledger",
@@ -263,7 +258,7 @@ export function inferSmsDomainFromLabel(label?: string, targetPath?: string, dut
     if (targetPath.startsWith("/合同管理/")) return "contract";
     if (targetPath.startsWith("/结算管理/")) return "settlement";
     if (targetPath.startsWith("/付款管理/") || targetPath.startsWith("/零星材料付款/") || targetPath.startsWith("/待补合同暂付款") || targetPath.startsWith("/项目资金计划")) return "payment";
-    if (targetPath.startsWith("/零星采购/") || targetPath.startsWith("/零星采购收货/") || targetPath.startsWith("/综合采购申请/")) {
+    if (targetPath.startsWith("/零星采购/") || targetPath.startsWith("/综合采购申请/")) {
       return "procurement";
     }
     if (targetPath.startsWith("/费用与报销/")) return "expense";

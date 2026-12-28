@@ -136,52 +136,6 @@ export interface SpotProcurementInvoiceLedgerReadModel {
   invoiceExceptions: Array<Record<string, unknown> & { id: string; amountCents: string; status: string; reason: string }>;
 }
 
-export interface SpotProcurementReceiptDetailReadModel {
-  receipt: {
-    id: string;
-    projectId: string;
-    procurementId: string;
-    procurementCode: string;
-    procurementVersionId: string;
-    procurementVersionNo: number;
-    procurementVersionStatus: string;
-    status: string;
-    currentRevisionNo: number;
-    receiptOpen: boolean;
-    firstActualPayment: { executionId: string; paidAt: string } | null;
-    blockedReason: string | null;
-    handler: SpotProcurementUserSummary;
-    note: string | null;
-    actualCostCents: string;
-    firstSubmittedAt: string | null;
-    submittedAt: string | null;
-    submittedBy: SpotProcurementUserSummary | null;
-    lockedAt: string | null;
-  };
-  delegation: null | {
-    id: string;
-    delegatorUserId: string;
-    delegateUserId: string;
-    delegateName: string;
-    delegatedAt: string;
-  };
-  latestPdf: null | { documentId: string; fileId: string; templateKey: string; createdAt: string };
-  lines: SpotProcurementReceiptLineReadModel[];
-  photos: SpotProcurementReceiptPhotoReadModel[];
-  reviews: SpotProcurementReceiptReviewReadModel[];
-  discrepancy: {
-    id?: string;
-    status: string;
-    resolutionType?: "replenishment" | "full_refund";
-    replenishedAt?: string | null;
-    refundExpectedAmountCents?: string;
-    resolvedAt?: string | null;
-    nextStep: string | null;
-  };
-  availableActions: DetailActionReadModel[];
-  removablePhotoIds: string[];
-}
-
 export interface SpotProcurementInvoiceAppendActionContext {
   procurementId: string;
   paymentId: string;
@@ -194,7 +148,7 @@ export interface ExecuteSpotProcurementInvoiceAppendInput<
   TContext extends SpotProcurementInvoiceAppendActionContext =
     SpotProcurementInvoiceAppendActionContext
 > {
-  preflightMode?: "receipt" | "payment";
+  preflightMode?: "payment";
   capture: () => TContext | null;
   upload: (
     file: Blob,
@@ -203,7 +157,7 @@ export interface ExecuteSpotProcurementInvoiceAppendInput<
   ) => Promise<{ id: string }>;
   current: (
     context: TContext,
-    freshReceipt?: SpotProcurementReceiptDetailReadModel,
+    freshReceipt?: undefined,
     freshPayment?: SpotProcurementPaymentDetailReadModel
   ) => boolean;
   stale: (context: TContext) => void | Promise<void>;
@@ -226,48 +180,6 @@ export type ExecuteSpotProcurementInvoiceAppendResult<
   | { status: "completed_detached"; context: TContext }
   | { status: "completed_with_refresh_error"; context: TContext }
   | { status: "failed"; context: TContext };
-
-export interface SpotProcurementReceiptLineReadModel {
-  procurementLineId: string;
-  sortOrder: number;
-  materialName: string;
-  specification: string | null;
-  unit: string;
-  approvedQuantity: string;
-  frozenUnitPrice: string;
-  qualifiedQuantity: string | null;
-  unqualifiedQuantity: string | null;
-  unqualifiedReason: string | null;
-  freeGiftQuantity: string | null;
-  replenishmentPending: boolean | null;
-  discrepancyNote: string | null;
-  actualCostCents: string | null;
-}
-
-export interface SpotProcurementReceiptPhotoReadModel {
-  id: string;
-  watermarkedFileId: string;
-  primaryFileId: string;
-  source: "camera" | "album";
-  category: "material_scene" | "delivery_note";
-  note: string | null;
-  appendReason: string | null;
-  uploadedByUserId: string;
-  serverRecordedAt: string;
-  locked: boolean;
-}
-
-export interface SpotProcurementReceiptReviewReadModel {
-  id: string;
-  sequenceNo: number;
-  receiptRevisionNo: number;
-  decision: "approved" | "returned" | "revoked";
-  comment: string | null;
-  reviewedBy: SpotProcurementUserSummary;
-  submissionDelegationId: string | null;
-  targetReviewId: string | null;
-  createdAt: string;
-}
 
 export interface SpotProcurementHandlerOptionReadModel {
   id: string;
@@ -1220,7 +1132,6 @@ export type ExecuteSpotProcurementWithdrawalActionResult =
 export interface ReviewSpotProcurementPaymentPayload {
   decision: SpotProcurementA5ReviewDecision;
   comment?: string;
-  adjustedSupplierBalanceAmountCents?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;
 }
@@ -1236,8 +1147,6 @@ export interface SpotProcurementPaymentReviewActionContext {
   decision: SpotProcurementA5ReviewDecision;
   comment?: string;
   requiresSelfReviewConfirmation: boolean;
-  requiresLegacySupplierBalanceAdjustment: boolean;
-  adjustedSupplierBalanceAmountCents?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;
 }
@@ -1747,12 +1656,6 @@ export function updateSpotProcurementPaymentPayer(
   );
 }
 
-export function fetchSpotProcurementReceipt(procurementId: string) {
-  return readJson<SpotProcurementReceiptDetailReadModel>(
-    `/spot-procurements/${encodeURIComponent(procurementId)}/receipt`
-  );
-}
-
 export function recordSpotProcurementRefund(
   procurementId: string,
   body: {
@@ -1853,50 +1756,18 @@ export async function executeSpotProcurementInvoiceAppend<
       await input.stale(context);
       return { status: "stale", context };
     }
-    let freshReceipt: SpotProcurementReceiptDetailReadModel | undefined;
-    if (input.preflightMode !== "payment") {
-      freshReceipt = await fetchSpotProcurementReceipt(context.procurementId);
-      const appendActions = freshReceipt.availableActions.filter(
-        (action) => action.key === "append_invoice"
-      );
-      if (
-        freshReceipt.receipt.procurementId !== context.procurementId ||
-        appendActions.length !== 1 ||
-        appendActions[0]?.enabled !== true
-      ) {
-        throw new Error(
-          "发票追加权限或采购坐标已变化，请刷新当前收货单后重试"
-        );
-      }
-      if (!input.current(context, freshReceipt)) {
-        await input.stale(context);
-        return { status: "stale", context };
-      }
-    }
     const freshPayment = await fetchSpotProcurementPaymentDetail(
       context.paymentId
     );
-    if (input.preflightMode === "payment") {
-      if (
-        freshPayment.payment.id !== context.paymentId ||
-        freshPayment.invoice?.canAppend !== true
-      ) {
-        throw new Error(
-          "发票上传权限或付款状态已变化，请刷新付款详情后重试"
-        );
-      }
-    } else if (
+    if (
       freshPayment.payment.id !== context.paymentId ||
-      freshPayment.payment.procurement.id !== context.procurementId ||
-      freshPayment.payment.status === "invalidated" ||
-      !freshPayment.payment.paymentType ||
-      !freshPayment.executions.some((execution) => execution.active)
+      freshPayment.invoice?.canAppend !== true
     ) {
       throw new Error(
-        "发票对应付款已变化或尚无有效实付，请刷新当前收货单后重试"
+        "发票上传权限或付款状态已变化，请刷新付款详情后重试"
       );
     }
-    if (!input.current(context, freshReceipt, freshPayment)) {
+    if (!input.current(context, undefined, freshPayment)) {
       await input.stale(context);
       return { status: "stale", context };
     }
@@ -1905,13 +1776,13 @@ export async function executeSpotProcurementInvoiceAppend<
       context.fileName,
       context.uploadIdempotencyKey
     );
-    if (!input.current(context, freshReceipt, freshPayment)) {
+    if (!input.current(context, undefined, freshPayment)) {
       await input.stale(context);
       return { status: "stale", context };
     }
     await postSpotProcurementPaymentInvoice(context.paymentId, uploaded.id);
     appendCompleted = true;
-    if (!input.current(context, freshReceipt, freshPayment)) {
+    if (!input.current(context, undefined, freshPayment)) {
       return { status: "completed_detached", context };
     }
     await input.complete(context);
@@ -2406,12 +2277,6 @@ function spotProcurementPaymentReviewPayload(
   return {
     decision,
     ...(context.comment ? { comment: context.comment } : {}),
-    ...(context.requiresLegacySupplierBalanceAdjustment
-      ? {
-          adjustedSupplierBalanceAmountCents:
-            context.adjustedSupplierBalanceAmountCents
-        }
-      : {}),
     ...(context.requiresSelfReviewConfirmation
       ? {
           selfReviewReason: context.selfReviewReason,
@@ -2433,11 +2298,6 @@ function normalizeSpotProcurementPaymentReviewAction(
   const confirmationPassword = input.requiresSelfReviewConfirmation
     ? input.confirmationPassword
     : undefined;
-  const adjustedSupplierBalanceAmountCents =
-    input.adjustedSupplierBalanceAmountCents?.trim();
-  const validAdjustedSupplierBalanceAmount =
-    adjustedSupplierBalanceAmountCents !== undefined &&
-    /^(0|[1-9]\d*)$/u.test(adjustedSupplierBalanceAmountCents);
   if (
     !ownerScope ||
     !paymentId ||
@@ -2453,15 +2313,6 @@ function normalizeSpotProcurementPaymentReviewAction(
       input.paymentForm !== "legacy") ||
     !["approve", "return_to_applicant", "return_to_previous"].includes(input.decision) ||
     (input.decision !== "approve" && !comment) ||
-    (input.paymentForm === "real_payment" &&
-      (input.requiresLegacySupplierBalanceAdjustment ||
-        input.adjustedSupplierBalanceAmountCents !== undefined)) ||
-    (input.requiresLegacySupplierBalanceAdjustment &&
-      (input.paymentForm !== "legacy" ||
-        input.decision !== "return_to_applicant" ||
-        !validAdjustedSupplierBalanceAmount)) ||
-    (!input.requiresLegacySupplierBalanceAdjustment &&
-      input.adjustedSupplierBalanceAmountCents !== undefined) ||
     (input.requiresSelfReviewConfirmation &&
       (!selfReviewReason || !confirmationPassword?.trim()))
   ) {
@@ -2480,14 +2331,6 @@ function normalizeSpotProcurementPaymentReviewAction(
     decision: input.decision,
     requiresSelfReviewConfirmation:
       input.requiresSelfReviewConfirmation,
-    requiresLegacySupplierBalanceAdjustment:
-      input.requiresLegacySupplierBalanceAdjustment,
-    ...(validAdjustedSupplierBalanceAmount
-      ? {
-          adjustedSupplierBalanceAmountCents:
-            BigInt(adjustedSupplierBalanceAmountCents).toString()
-        }
-      : {}),
     ...(comment ? { comment } : {}),
     ...(selfReviewReason ? { selfReviewReason } : {}),
     ...(confirmationPassword ? { confirmationPassword } : {})
@@ -2505,17 +2348,10 @@ function assertSpotProcurementPaymentReviewPreflight(
     preflight.payment.form === "real_payment"
       ? "real_payment"
       : "legacy";
-  const requiresLegacySupplierBalanceAdjustment =
-    paymentForm === "legacy" &&
-    context.decision === "return_to_applicant" &&
-    preflight.approval.currentRoleKeys.length === 1 &&
-    preflight.approval.currentRoleKeys[0] === "finance_director";
   if (
     preflight.payment.id !== context.paymentId ||
     paymentForm !== context.paymentForm ||
     enabledReviewActions.length !== 1 ||
-    requiresLegacySupplierBalanceAdjustment !==
-      context.requiresLegacySupplierBalanceAdjustment ||
     (enabledReviewActions[0]?.requiresSelfReviewConfirmation === true) !==
       context.requiresSelfReviewConfirmation
   ) {

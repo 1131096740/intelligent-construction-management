@@ -364,15 +364,8 @@ describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () =
       targetPath: "/公司互转台账?recordId=ct-started-1"
     });
 
-    // P1-1 & P2-3: SpotProcurementReceipt uses status="submitted" and filters closed parent procurement
-    expect(started).toContainEqual(
-      expect.objectContaining({
-        id: "started:receipt_review:rec-open",
-        progressInstanceId: "independent:receipt_review:rec-open",
-        canWithdraw: false
-      })
-    );
-    expect(started.some((item) => item.id === "started:receipt_review:rec-closed")).toBe(false);
+    // Retired SpotProcurementReceipt review items are no longer emitted in startedByMe
+    expect(started.some((item) => item.id.startsWith("started:receipt_review:"))).toBe(false);
 
     // P1-3: Exact valid template routes (zero invalid /合同模板管理 or /费用与报销 routes)
     expect(started.find((item) => item.id === "started:contract_template:cbt-1")?.targetPath).toBe("/合同模板库");

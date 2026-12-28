@@ -425,7 +425,6 @@ export class TemplateSyntheticStore {
     businessParty: this.table("businessParty"), businessPartyVersion: this.table("businessPartyVersion"),
     projectAffiliateAssignment: this.table("projectAffiliateAssignment"),
     operatingFact: this.table("operatingFact"), operatingImpactEntry: this.table("operatingImpactEntry"),
-    projectCloseAggregate: this.table("projectCloseAggregate"), projectCloseImpact: this.table("projectCloseImpact"), projectCloseStageVersion: this.table("projectCloseStageVersion"),
     contractBusinessScenario: this.table("contractBusinessScenario"),
     contract: this.table("contract"), contractPartySnapshot: this.table("contractPartySnapshot"), contractBill: this.table("contractBill"), contractBillRow: this.table("contractBillRow"),
     contractSettlementProcess: this.table("contractSettlementProcess"),
@@ -457,7 +456,7 @@ export class TemplateSyntheticStore {
         return (await this.table("contractDraftAttachment").createMany({ data })).count;
       }
       if (text === "SELECT pg_advisory_xact_lock(190731, 43)" && query.values.length === 0) return 1;
-      if (!['SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', 'SELECT 1 FROM "ProjectCloseAggregate" WHERE "projectId" = ? FOR UPDATE'].includes(text) || query.values.length !== 1 || typeof query.values[0] !== "string") throw new Error("合成经营锁拒绝未知形状");
+      if (text !== 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))' || query.values.length !== 1 || typeof query.values[0] !== "string") throw new Error("合成经营锁拒绝未知形状");
       return 1;
     },
     // Only explicitly registered business/file lock and read projections are modeled.

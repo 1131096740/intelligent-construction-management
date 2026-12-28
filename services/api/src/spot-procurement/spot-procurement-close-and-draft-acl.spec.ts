@@ -98,7 +98,6 @@ describe("SpotProcurement close optional attachments & strict draft ACL", () => 
         undefined,
         undefined,
         undefined,
-        undefined,
         files as never
       );
       return { service, tx, audit, files };

@@ -4,8 +4,6 @@ import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { SpotProcurementApprovalNotificationService } from "./spot-procurement-approval-notification.service";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
-import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
-import { SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE } from "./spot-procurement-operating-source.adapter";
 import { SpotProcurementSettlementService } from "./spot-procurement-settlement.service";
 import { runPreparedParallelPgHttpCases, runPreparedParallelNotificationClaimPgCase, type PreparedParallelPgHttp } from "../database/spot-procurement-parallel.http.pg.prepared";
 import { verifyApprovedPdf } from "../database/approval-pdf-acceptance.test-support";
@@ -482,15 +480,6 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
           createdAt: reviewedAt
         }
       });
-      await app.get(OperatingSourceReplayService).appendConfirmedSourceIfEnabledInTransaction(
-        tx,
-        {
-          projectId,
-          sourceType: SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE,
-          sourceBusinessId: createdReview.id
-        },
-        reviewerId
-      );
       await recordIndependentApproval(tx, {
         businessType: "spot_procurement_receipt",
         businessId: createdReview.id,

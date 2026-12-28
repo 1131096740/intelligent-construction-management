@@ -120,7 +120,6 @@ export const VALID_OPERATING_TABS = new Set([
   "personnel",
   "operations",
   "affiliate-business",
-  "close-profit",
   "settings"
 ]);
 

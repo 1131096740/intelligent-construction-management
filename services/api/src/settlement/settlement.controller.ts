@@ -48,10 +48,6 @@ import {
   SettlementAttachmentTemplateService
 } from "./settlement-attachment-template.service";
 import { SettlementService } from "./settlement.service";
-import { SettlementSignedDocumentService } from "./settlement-signed-document.service";
-import { RegenerateSettlementSignedDocumentDto } from "./dto/settlement-signed-document-action.dto";
-import { RecordSettlementRecoveryDto, ReverseSettlementRecoveryDto } from "./dto/record-settlement-recovery.dto";
-import { SettlementRecoveryService } from "./settlement-recovery.service";
 import { FileService } from "../file/file.service";
 import {
   type DiskOrMemoryUploadedFile,
@@ -66,8 +62,6 @@ export class SettlementController {
     private readonly attachmentTemplates: SettlementAttachmentTemplateService,
     private readonly settlements: SettlementService,
     private readonly projectVisibility: ProjectVisibilityService,
-    @Optional() private readonly signedDocuments?: SettlementSignedDocumentService,
-    @Optional() private readonly recoveries?: SettlementRecoveryService,
     @Optional() private readonly files?: FileService,
     @Optional() private readonly dutyNotifications?: SettlementArchiveNotificationService,
     @Optional() private readonly signedSettlementLedger?: SignedSettlementLedgerService
@@ -254,66 +248,6 @@ export class SettlementController {
     return new StreamableFile(result.buffer);
   }
 
-  @Get(":settlementId/recovery")
-  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
-  async recovery(@Param("settlementId") settlementId: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.requireRecoveries().listForSettlement(
-      settlementId,
-      await this.projectVisibility.visibleProjectIds(user.id),
-      user.id
-    );
-  }
-
-  @Post(":settlementId/recovery-entries")
-  @RequireScopedPositions("finance_staff")
-  recordRecovery(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RecordSettlementRecoveryDto
-  ) {
-    return this.requireRecoveries().record(settlementId, user.id, body);
-  }
-
-  @Post(":settlementId/recovery-file-uploads")
-  @RequireScopedPositions("finance_staff")
-  @UseInterceptors(
-    FileInterceptor("file", {
-      limits: {
-        fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)
-      }
-    })
-  )
-  async uploadRecoveryFile(
-    @Param("settlementId") settlementId: string,
-    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
-  ) {
-    await this.requireSettlementUploadAction(
-      settlementId,
-      user,
-      ["record_recovery", "reverse_recovery"],
-      "当前结算状态或操作权限不允许上传回收凭证"
-    );
-    return this.uploadPrivateFile(file, user, idempotencyKey);
-  }
-
-  @Post(":settlementId/recovery-entries/:entryId/reversal")
-  @RequireScopedPositions("finance_staff")
-  reverseRecovery(
-    @Param("settlementId") settlementId: string,
-    @Param("entryId") entryId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ReverseSettlementRecoveryDto
-  ) {
-    return this.requireRecoveries().reverse(settlementId, entryId, user.id, body);
-  }
-
-  private requireRecoveries() {
-    if (!this.recoveries) throw new BadRequestException("结算回收台账服务暂不可用，请稍后重试");
-    return this.recoveries;
-  }
-
   @Get(":settlementId")
   @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
   async detail(@Param("settlementId") settlementId: string, @CurrentUser() user: AuthenticatedUser) {
@@ -396,36 +330,6 @@ export class SettlementController {
     @Body() body: ConfirmSettlementArchiveDto
   ) {
     return this.settlements.confirmArchiveFile(settlementId, user.id, body);
-  }
-
-  @Post(":settlementId/signed-document-regeneration")
-  @RequireProjectRole("settlement.archive.confirm")
-  regenerateSignedDocument(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RegenerateSettlementSignedDocumentDto
-  ) {
-    if (!body.confirmPureRenderingIssue || !body.reason.trim() || !body.confirmationPassword?.trim()) {
-      throw new BadRequestException("请确认仅修复渲染问题并填写重新生成原因");
-    }
-    if (!this.signedDocuments) {
-      throw new BadRequestException("结算签名合成服务暂不可用，请稍后重试");
-    }
-    return this.signedDocuments.generateFinal(
-      settlementId, user.id, true, body.reason.trim(), undefined, body.confirmationPassword
-    );
-  }
-
-  @Post(":settlementId/signed-document-generation-retry")
-  @RequireProjectRole("settlement.archive.confirm")
-  retrySignedDocumentGeneration(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    if (!this.signedDocuments) {
-      throw new BadRequestException("结算签名合成服务暂不可用，请稍后重试");
-    }
-    return this.signedDocuments.generateFinal(settlementId, user.id, false);
   }
 
   @Post(":settlementId/pdf-generation")

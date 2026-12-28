@@ -843,21 +843,6 @@ describe("Site-wide draft visibility isolation regressions", () => {
             }
           ])
         },
-        projectCloseDecisionSubmission: {
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: "pcds-w",
-              projectId: "p1",
-              decisionKind: "final_profit",
-              revision: 1,
-              status: "withdrawn",
-              submittedByUserId: "u-owner",
-              submittedAt: t1,
-              profitConfirmation: null,
-              distribution: null
-            }
-          ])
-        },
         companyHistoryExpenseBatch: {
           findMany: jest.fn().mockResolvedValue([
             {

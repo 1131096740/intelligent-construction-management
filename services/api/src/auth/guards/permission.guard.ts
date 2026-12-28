@@ -863,7 +863,6 @@ export class PermissionGuard implements CanActivate {
     const expenseClaimId = this.readOptionalStringResourceId(request.params, "claimId");
     const procurementId = this.readOptionalStringResourceId(request.params, "procurementId");
     const procurementPaymentId = this.readOptionalStringResourceId(request.params, "procurementPaymentId");
-    const receiptId = this.readOptionalStringResourceId(request.params, "receiptId");
     const clearingAllocationId = this.readOptionalStringResourceId(request.params, "clearingAllocationId");
     const evidenceRepairImpactId = this.readOptionalStringResourceId(request.params, "impactId");
     const allocationId = this.readOptionalStringResourceId(request.params, "allocationId");
@@ -930,10 +929,6 @@ export class PermissionGuard implements CanActivate {
 
     if (procurementPaymentId) {
       recordProjectId(await this.spotAccess.requirePaymentProjectId(procurementPaymentId));
-    }
-
-    if (receiptId) {
-      recordProjectId(await this.spotAccess.requireReceiptProjectId(receiptId));
     }
 
     if (clearingAllocationId) {

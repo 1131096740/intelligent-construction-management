@@ -13,7 +13,6 @@ const runtime = vi.hoisted(() => ({
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
   fetchProjectUpstreamFundFacts: vi.fn(),
   fetchCostAttributions: vi.fn(),
-  fetchProjectCloseProfitWorkbench: vi.fn(),
   fetchProjectUpstreamFundRecordCapability: vi.fn(),
   fetchProjectUpstreamFundConfirmationCapability: vi.fn(),
   recordProjectUpstreamFundFact: vi.fn(),
@@ -113,14 +112,6 @@ vi.mock("../../api/cost-attribution.api", async (importOriginal) => {
   return {
     ...original,
     fetchCostAttributions: runtime.fetchCostAttributions
-  };
-});
-
-vi.mock("../../api/project-close-profit.api", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../api/project-close-profit.api")>();
-  return {
-    ...original,
-    fetchProjectCloseProfitWorkbench: runtime.fetchProjectCloseProfitWorkbench
   };
 });
 
@@ -401,7 +392,6 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       page: { pageSize: 50, readAt: "2026-12-16T00:00:00Z", nextCursor: null }
     });
     runtime.fetchCostAttributions.mockResolvedValue(null);
-    runtime.fetchProjectCloseProfitWorkbench.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundRecordCapability.mockResolvedValue({
       projectId: "proj-self",
       availableActions: ["record_upstream_fund_fact"]

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { SpotProcurementController } from "./spot-procurement.controller";
 import { SpotProcurementInvoiceController } from "./spot-procurement-invoice.controller";
-import { SpotProcurementReceiptController } from "./spot-procurement-receipt.controller";
 
 const realFormScenarios = [
   "无价采购审批后生成唯一付款草稿",
@@ -29,16 +28,14 @@ describe("spot procurement real-form complete-chain contracts", () => {
     expect(realFormScenarios.join("\n")).not.toMatch(/供应商余额|票据覆盖|无票确认|票据异常/u);
   });
 
-  it("exposes the independent A4, A5, receipt, refund and payment-level invoice routes", () => {
+  it("exposes the independent A4, A5, refund and payment-level invoice routes", () => {
     expect(Reflect.getMetadata(PATH_METADATA, SpotProcurementController)).toBe("spot-procurements");
-    expect(Reflect.getMetadata(PATH_METADATA, SpotProcurementReceiptController)).toBe("spot-procurements");
     expect(Reflect.getMetadata(PATH_METADATA, SpotProcurementInvoiceController)).toBe("spot-procurement-payments");
     const methods = [
       SpotProcurementController.prototype.create,
       SpotProcurementController.prototype.createOrConfirmDiscrepancy,
+      SpotProcurementController.prototype.uploadRefundVoucherFile,
       SpotProcurementController.prototype.recordRefund,
-      SpotProcurementReceiptController.prototype.detail,
-      SpotProcurementReceiptController.prototype.retryFormalPdf,
       SpotProcurementInvoiceController.prototype.append,
       SpotProcurementInvoiceController.prototype.invalidate
     ];
@@ -50,7 +47,6 @@ describe("spot procurement real-form complete-chain contracts", () => {
     const source = [
       "spot-procurement-application.service.ts",
       "spot-procurement-payment.service.ts",
-      "spot-procurement-receipt.service.ts",
       "spot-procurement-settlement.service.ts",
       "spot-procurement-invoice.service.ts"
     ].map((file) => readFileSync(join(root, file), "utf8")).join("\n");

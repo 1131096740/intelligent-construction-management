@@ -6,9 +6,11 @@ import sharpModule = require("sharp");
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { FileService } from "../file/file.service";
 import { createApiValidationPipe } from "../validation/api-validation";
+import { SpotProcurementApplicationService } from "./spot-procurement-application.service";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
-import { SpotProcurementReceiptController } from "./spot-procurement-receipt.controller";
-import { SpotProcurementReceiptService } from "./spot-procurement-receipt.service";
+import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
+import { SpotProcurementReadService } from "./spot-procurement-read.service";
+import { SpotProcurementSettlementService } from "./spot-procurement-settlement.service";
 import { SpotProcurementController } from "./spot-procurement.controller";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
@@ -138,31 +140,30 @@ describe("spot procurement business file upload controllers", () => {
     );
   });
 
-  it.each([
-    ["uploadRefundVoucherFile", "record_refund"],
-    ["uploadInvoiceFile", "append_invoice"]
-  ] as const)("checks exact receipt capability before %s storage", async (method, action) => {
+  it("checks exact refund capability before uploadRefundVoucherFile storage", async () => {
     const order: string[] = [];
-    const receipts = {
-      assertActionAvailable: jest.fn(async () => order.push("capability"))
+    const settlements = {
+      assertRefundActionAvailable: jest.fn(async () => order.push("capability"))
     };
     const files = {
       uploadPrivateFile: jest.fn(async () => {
         order.push("storage");
-        return { id: "file-receipt" };
+        return { id: "file-refund" };
       })
     };
-    const controller = new SpotProcurementReceiptController(
-      receipts as never,
+    const controller = new SpotProcurementController(
+      {} as never,
+      {} as never,
+      settlements as never,
+      {} as never,
       files as never
     );
 
-    await controller[method]("procurement-1", file, actor);
+    await controller.uploadRefundVoucherFile("procurement-1", file, actor);
     expect(order).toEqual(["capability", "storage"]);
-    expect(receipts.assertActionAvailable).toHaveBeenCalledWith(
+    expect(settlements.assertRefundActionAvailable).toHaveBeenCalledWith(
       "procurement-1",
-      "user-1",
-      action
+      "user-1"
     );
   });
 
@@ -172,8 +173,7 @@ describe("spot procurement business file upload controllers", () => {
       [SpotProcurementController.prototype.uploadDraftFile, ":procurementId/draft-file-uploads", "spot_procurement.create"],
       [SpotProcurementPaymentController.prototype.uploadDraftFile, ":paymentId/draft-file-uploads", undefined],
       [SpotProcurementPaymentController.prototype.uploadExecutionVoucherFile, ":paymentId/execution-voucher-file-uploads", "spot_procurement.payment.execute"],
-      [SpotProcurementReceiptController.prototype.uploadRefundVoucherFile, ":procurementId/refund-voucher-file-uploads", "spot_procurement.refund.record"],
-      [SpotProcurementReceiptController.prototype.uploadInvoiceFile, ":procurementId/invoice-file-uploads", "spot_procurement.invoice.append"]
+      [SpotProcurementController.prototype.uploadRefundVoucherFile, ":procurementId/refund-voucher-file-uploads", "spot_procurement.refund.record"]
     ] as const;
 
     for (const [target, path, permission] of routes) {
@@ -185,16 +185,19 @@ describe("spot procurement business file upload controllers", () => {
   });
 });
 
-describe("spot procurement receipt multipart upload HTTP validation", () => {
+describe("spot procurement refund multipart upload HTTP validation", () => {
   let app: INestApplication;
-  const receipts = { assertActionAvailable: jest.fn().mockResolvedValue(undefined) };
+  const settlements = { assertRefundActionAvailable: jest.fn().mockResolvedValue(undefined) };
   const files = { uploadPrivateFile: jest.fn(async (input: { idempotencyKey?: string }) => ({ id: `file-${input.idempotencyKey}` })) };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [SpotProcurementReceiptController],
+      controllers: [SpotProcurementController],
       providers: [
-        { provide: SpotProcurementReceiptService, useValue: receipts },
+        { provide: SpotProcurementApplicationService, useValue: {} },
+        { provide: SpotProcurementReadService, useValue: {} },
+        { provide: SpotProcurementSettlementService, useValue: settlements },
+        { provide: SpotProcurementPaymentService, useValue: {} },
         { provide: FileService, useValue: files }
       ]
     }).compile();

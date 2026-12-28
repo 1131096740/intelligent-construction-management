@@ -456,14 +456,12 @@ describe("Batch 2: site-wide returned document abandonment & ended views", () =>
         };
         const prisma = { $transaction: jest.fn(async (cb: (c: unknown) => unknown) => cb(tx)) };
         const pilot = { assertEnabled: jest.fn() };
-        const balances = { releaseReservation: jest.fn().mockResolvedValue(undefined) };
         const audit = { record: jest.fn().mockResolvedValue(undefined) };
         const approvalForms = { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) };
         const service = new SpotProcurementPaymentService(
           prisma as never,
           audit as never,
           pilot as never,
-          balances as never,
           {} as never,
           {} as never,
           approvalForms as never,

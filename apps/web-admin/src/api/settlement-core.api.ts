@@ -3,7 +3,6 @@ import type {
   SettlementWorkbenchLedgerPage,
   SettlementWorkbenchView
 } from "@jiangkong/shared-domain";
-import type { SettlementSignedDocumentRecordReadModel } from "./settlement-drafts.api";
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
 import {
@@ -257,20 +256,6 @@ export function uploadSettlementArchivePrivateFile(
   );
 }
 
-export function uploadSettlementRecoveryPrivateFile(
-  settlementId: string,
-  file: Blob,
-  fileName: string,
-  idempotencyKey?: string
-) {
-  return uploadSettlementPrivateFile(
-    `/settlements/${encodeURIComponent(settlementId)}/recovery-file-uploads`,
-    file,
-    fileName,
-    idempotencyKey
-  );
-}
-
 
 export function uploadSettlementArchiveFile(
   settlementId: string,
@@ -284,28 +269,6 @@ export function confirmSettlementArchive(
   body: ConfirmSettlementArchivePayload
 ) {
   return postJson<unknown>(`/settlements/${settlementId}/archive-confirmation`, body);
-}
-
-export interface RegenerateSettlementSignedDocumentPayload {
-  confirmPureRenderingIssue: true;
-  reason: string;
-  confirmationPassword: string;
-}
-
-export function retrySettlementSignedDocumentGeneration(settlementId: string) {
-  return postJson<SettlementSignedDocumentRecordReadModel | null>(
-    `/settlements/${encodeURIComponent(settlementId)}/signed-document-generation-retry`
-  );
-}
-
-export function regenerateSettlementSignedDocument(
-  settlementId: string,
-  body: RegenerateSettlementSignedDocumentPayload
-) {
-  return postJson<SettlementSignedDocumentRecordReadModel>(
-    `/settlements/${encodeURIComponent(settlementId)}/signed-document-regeneration`,
-    body
-  );
 }
 
 
