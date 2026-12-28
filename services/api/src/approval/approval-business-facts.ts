@@ -14,7 +14,6 @@ export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   upward_contract_amount_revision: "对上合同金额修订单",
   upward_receipt_match: "对上到账核销单",
   general_procurement: "综合采购申请单",
-  project_expense_request: "项目费用审批单",
   project_settlement_exception_quota: "结算例外额度审批单",
   project_financing_quota: "融资额度审批单",
   fund_execution_case: "资金执行审批单",
@@ -116,11 +115,6 @@ export async function additionalApprovalFacts(
         summary.push({ label: `采购清单第 ${index + 1} 项`, value: parts.join(" · ") });
       }
     }
-  } else if (businessType === "project_expense_request") {
-    const row = await tx.projectExpenseRequest.findUniqueOrThrow({ where: { id: businessId } });
-    projectId = row.projectId; code = row.code;
-    summary.push({ label: "申请事由", value: row.reason }, { label: "申请金额", value: money(row.requestedAmountCents) },
-      { label: "批准金额", value: money(row.approvedAmountCents ?? row.requestedAmountCents) });
   } else if (businessType === "project_financing_quota" || businessType === "project_settlement_exception_quota") {
     const row = businessType === "project_financing_quota"
       ? await tx.projectFinancingQuota.findUniqueOrThrow({ where: { id: businessId } })

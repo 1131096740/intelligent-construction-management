@@ -14,7 +14,6 @@ import { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
 import { PaymentRequestService } from "../payment/payment-request.service";
 import { PaymentPlanService } from "../payment-plan/payment-plan.service";
 import { ProjectService } from "../project/project.service";
-import { ProjectExpenseService } from "../project-expense/project-expense.service";
 import { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
@@ -393,7 +392,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
             .mockResolvedValue({ ok: "temporary_contract_advance_expense_conversion" })
         }
       ],
-      [ProjectExpenseService, { withdrawApproval: jest.fn().mockResolvedValue({ ok: "project_expense_request" }) }],
       [CompanyTransferService, { decide: jest.fn().mockResolvedValue({ ok: "company_transfer" }) }],
       [FundPrincipalReturnService, { act: jest.fn().mockResolvedValue({ ok: "registered_principal_return" }) }],
       [OutboundLoanService, { actApproval: jest.fn().mockResolvedValue({ ok: "outbound_loan" }) }],
@@ -421,7 +419,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", updatedAt: UPDATED_AT }) },
       spotProcurementVersion: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", procurementId: "spot-1" }) },
       generalProcurement: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", revision: 3 }) },
-      projectExpenseRequest: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", projectId: "proj-1", updatedAt: UPDATED_AT }) },
       registeredPrincipalReturnApplication: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", revision: 2 }) },
       outboundLoan: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", revision: 4 }) },
       fundAccountBalanceRegistration: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", version: 5 }) },
@@ -448,7 +445,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       ["spot_procurement_payment", SpotProcurementPaymentService, "withdrawApproval"],
       ["general_procurement", GeneralProcurementService, "withdraw"],
       ["temporary_contract_advance", TemporaryContractAdvanceService, "withdrawApproval"],
-      ["project_expense_request", ProjectExpenseService, "withdrawApproval"],
       ["company_transfer", CompanyTransferService, "decide"],
       ["registered_principal_return", FundPrincipalReturnService, "act"],
       ["outbound_loan", OutboundLoanService, "actApproval"],
@@ -469,8 +465,8 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       ]
     ];
 
-    expect(cases).toHaveLength(20);
-    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(20);
+    expect(cases).toHaveLength(19);
+    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(19);
 
     for (const [businessType, token, method] of cases) {
       expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(businessType)).toBe(true);

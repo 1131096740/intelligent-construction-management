@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 110,
-    "fullyPendingSuites": 92,
+    "pendingFiles": 107,
+    "fullyPendingSuites": 89,
     "partiallyPendingSuites": 18,
-    "pendingTests": 594,
-    "coveredFiles": 110,
-    "coveredTests": 594,
+    "pendingTests": 589,
+    "coveredFiles": 107,
+    "coveredTests": 589,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -107,54 +107,6 @@
       "runner": {
         "kind": "node",
         "path": "services/api/prisma/run-payment-execution-concurrency-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "project_expense_execution",
-      "pendingTests": 1,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/project-expense-execution-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "node",
-        "path": "services/api/prisma/run-project-expense-execution-concurrency-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "project_expense_finance",
-      "pendingTests": 1,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/project-expense-finance-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "node",
-        "path": "services/api/prisma/run-project-expense-finance-concurrency-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "project_expense_receipt",
-      "pendingTests": 1,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/project-expense-receipt-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "node",
-        "path": "services/api/prisma/run-project-expense-receipt-concurrency-local.cjs"
       },
       "state": "executable_local_runner"
     },
@@ -322,7 +274,7 @@
     },
     {
       "id": "pol113_pol115_business_entries",
-      "pendingTests": 191,
+      "pendingTests": 189,
       "testFiles": [
         {
           "path": "services/api/src/database/base-entry-http-postgres.spec.ts",
@@ -346,7 +298,7 @@
         },
         {
           "path": "services/api/src/approval/issue430-notification.pg.spec.ts",
-          "pendingTests": 4,
+          "pendingTests": 3,
           "suiteStatus": "fully_pending"
         },
         {
@@ -371,7 +323,7 @@
         },
         {
           "path": "services/api/src/database/approval-v6-independent-http-postgres.spec.ts",
-          "pendingTests": 9,
+          "pendingTests": 8,
           "suiteStatus": "fully_pending"
         },
         {
@@ -1162,9 +1114,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 44,
-      "files": 108,
-      "tests": 592
+      "groups": 41,
+      "files": 105,
+      "tests": 587
     },
     "manualOnly": {
       "groups": 2,

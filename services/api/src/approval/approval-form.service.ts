@@ -8,7 +8,6 @@ import {
 } from "../payment/contract-advance-capacity";
 import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit } from "../payment/payment-text-agreement";
-import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { isPendingLegacyContractCutover, readLegacyContractSignature } from "../contract/contract-approval-cutover";
 import { isDeepStrictEqual } from "node:util";
 import { isReturnToPreviousAction } from "@jiangkong/shared-domain";
@@ -91,7 +90,6 @@ import {
 
 const APPROVAL_FORM_TEMPLATE_KEY = "approval_form";
 const VOIDED_TEMPORARY_ADVANCE_PDF_MARKER = "建工智管审批单V6-已作废";
-const RETIRED_EMPLOYEE_LOAN_ARCHIVE = "历史员工借款缺少归档审批单，已停止补生成";
 const RETIRED_WAGE_OUTFLOW_ARCHIVE = "历史工资出款缺少归档审批单，已停止补生成";
 const SPOT_PROCUREMENT_APPROVAL_TYPES = new Set([
   "spot_procurement_version",
@@ -1720,20 +1718,6 @@ export class ApprovalFormService implements OnModuleDestroy {
     };
   }
 
-  private async isEmployeeLoanApproval(
-    client: ApprovalFormClient,
-    instance: Pick<ApprovalInstance, "businessType" | "businessId">
-  ) {
-    if (instance.businessType === "project_expense_request") {
-      const expense = await client.projectExpenseRequest.findUnique({
-        where: { id: instance.businessId },
-        select: { expenseType: true, expenseSubtype: true }
-      });
-      return isRetiredProjectEmployeeLoan(expense);
-    }
-    return false;
-  }
-
   private async retiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {
     if (instance.businessType === "fund_execution_case") {
       const row = await client.fundExecutionCase.findFirst({
@@ -1748,7 +1732,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       });
       return isRetiredWageOutflow(execution) ? RETIRED_WAGE_OUTFLOW_ARCHIVE : null;
     }
-    return await this.isEmployeeLoanApproval(client, instance) ? RETIRED_EMPLOYEE_LOAN_ARCHIVE : null;
+    return null;
   }
 
   private async missingRetiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {

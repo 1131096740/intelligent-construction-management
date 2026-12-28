@@ -64,8 +64,7 @@ function transactionClient(data: Fixture) {
     contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
     contract: { findMany: jest.fn().mockResolvedValue([]) },
     settlement: { findMany: jest.fn().mockImplementation(() => Promise.resolve(data.settlements)) },
-    paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
-    projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) }
+    paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
   };
 }
 

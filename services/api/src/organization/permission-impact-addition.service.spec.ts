@@ -176,7 +176,7 @@ function addSettlement(
   });
 }
 
-function addProjectExpense(
+function addContractVersion(
   data: Fixture,
   input: {
     id: string;
@@ -188,14 +188,18 @@ function addProjectExpense(
 ) {
   data.instances.push({
     id: input.id,
-    businessType: "project_expense_request",
-    businessId: `expense-${input.id}`,
+    businessType: "contract_version",
+    businessId: `version-${input.id}`,
     applicantUserId: input.applicantUserId ?? "applicant",
     currentNodeIndex: input.currentNodeIndex ?? 0,
     frozenNodes: input.frozenNodes
   });
-  data.expenses.push({
-    id: `expense-${input.id}`,
+  data.contractVersions.push({
+    id: `version-${input.id}`,
+    contractId: `contract-${input.id}`
+  });
+  data.contracts.push({
+    id: `contract-${input.id}`,
     projectId: input.projectId ?? "project-1"
   });
 }
@@ -466,7 +470,7 @@ describe("PermissionImpactService role addition", () => {
       positionId: "position-chairman",
       projectId: null
     });
-    addProjectExpense(data, {
+    addContractVersion(data, {
       id: "future-self-review",
       applicantUserId: "target",
       frozenNodes: [
@@ -517,7 +521,7 @@ describe("PermissionImpactService role addition", () => {
         projectId: null
       }
     );
-    addProjectExpense(data, {
+    addContractVersion(data, {
       id: "self-review-capability-regression",
       applicantUserId: "target",
       frozenNodes: [
@@ -899,82 +903,6 @@ describe("PermissionImpactService role addition", () => {
     expect(result.preview.impacts).toEqual([]);
   });
 
-  it("项目支出节点继续忽略 assignment/delegation，只计新增后 direct", async () => {
-    const data = fixture();
-    data.userPositions.push({ id: "finance-role", userId: "finance", positionId: "position-finance", projectId: null });
-    data.delegations.push({
-      id: "delegation",
-      fromUserId: "finance",
-      toUserId: "target",
-      startsAt: new Date("2026-07-12T00:00:00.000Z"),
-      endsAt: new Date("2026-07-13T00:00:00.000Z"),
-      enabled: true
-    });
-    data.instances.push({
-      id: "expense",
-      businessType: "project_expense_request",
-      businessId: "expense-1",
-      applicantUserId: "applicant",
-      currentNodeIndex: 0,
-      frozenNodes: [
-        {
-          name: "expense",
-          mode: "any",
-          roleKeys: ["project_manager", "finance_director"],
-          assignments: [{ toUserId: "target", fromRoleKey: "finance_director" }]
-        }
-      ]
-    });
-    data.expenses.push({ id: "expense-1", projectId: "project-1" });
-    const { result } = await evaluate(data, {
-      operation: "add",
-      userId: "target",
-      scope: "project",
-      projectId: "project-1",
-      roleKey: "project_manager"
-    });
-    expect(result.preview.canApply).toBe(true);
-    expect(result.preview.impacts[0]).toMatchObject({
-      targetBefore: { channel: null, roleKey: null },
-      targetAfter: { channel: "direct", roleKey: "project_manager" }
-    });
-  });
-
-  it.each([
-    ["malformed", { legacy: "not-an-array" }],
-    [
-      "非法岗位",
-      [{ toUserId: "target", fromRoleKey: "super_admin" }]
-    ]
-  ])("项目支出无条件忽略 %s assignment", async (_label, assignments) => {
-    const data = fixture();
-    addProjectExpense(data, {
-      id: `ignored-${_label}`,
-      frozenNodes: [
-        {
-          name: "expense",
-          mode: "any",
-          roleKeys: ["project_manager", "finance_director"],
-          assignments
-        }
-      ]
-    });
-
-    const { result } = await evaluate(data, {
-      operation: "add",
-      userId: "target",
-      scope: "project",
-      projectId: "project-1",
-      roleKey: "project_manager"
-    });
-
-    expect(result.preview).toMatchObject({ canApply: true });
-    expect(result.preview.impacts[0]).toMatchObject({
-      blocking: false,
-      targetAfter: { channel: "direct", roleKey: "project_manager" }
-    });
-  });
-
   it("多岗位 all、非法业务映射和 super_admin 冻结节点统一 fail closed", async () => {
     const all = fixture();
     addSettlement(all, {
@@ -1010,8 +938,8 @@ describe("PermissionImpactService role addition", () => {
     const data = fixture();
     data.userPositions.push({ id: "chairman", userId: "target", positionId: "position-chairman", projectId: null });
     data.projectMembers.push({ id: "budget-p1", userId: "target", projectId: "project-1", positionKey: "budget_director" });
-    addProjectExpense(data, { id: "p1", projectId: "project-1", frozenNodes: [{ name: "p1", mode: "any", roleKeys: ["budget_director", "chairman", "finance_director", "project_manager"] }] });
-    addProjectExpense(data, { id: "p2", projectId: "project-2", frozenNodes: [{ name: "p2", mode: "any", roleKeys: ["chairman", "finance_director"] }] });
+    addContractVersion(data, { id: "p1", projectId: "project-1", frozenNodes: [{ name: "p1", mode: "any", roleKeys: ["budget_director", "chairman", "finance_director", "project_manager"] }] });
+    addContractVersion(data, { id: "p2", projectId: "project-2", frozenNodes: [{ name: "p2", mode: "any", roleKeys: ["chairman", "finance_director"] }] });
 
     const global = await evaluate(data, { operation: "add", userId: "target", scope: "global", roleKey: "finance_director" });
     expect(global.result.preview.impacts.map((row) => row.approvalInstanceId)).toEqual(["p1", "p2"]);

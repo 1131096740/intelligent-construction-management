@@ -352,37 +352,6 @@ describe('短信催办', () => {
   });
 });
 
-it.each(["project_expense_request"])(
-  "keeps the historic %s loan round readable and closes live reminder sends",
-  async (businessType) => {
-  const { service, db, sms, logs, instance } = fixture();
-  instance.businessType = businessType;
-  const claim = { projectId: "project", code: "JK-001", applicantUserId: "owner", handledByUserId: "owner", claimType: "loan" };
-  if (businessType === "expense_claim") {
-    db.expenseClaim.findUnique.mockResolvedValue(claim);
-  } else {
-    Object.assign(db, { projectExpenseRequest: { findUnique: jest.fn().mockResolvedValue({
-      projectId: "project", code: "JK-001", expenseType: "loan_reserve", expenseSubtype: "employee_loan"
-    }) } });
-  }
-  const previousRequest = "22222222-2222-4222-8222-222222222222";
-  logs.push({
-    id: previousRequest, approvalInstanceId: "flow", actorUserId: "owner", action: "remind", createdAt: new Date(),
-    metadata: { kind: "sms_request", currentNodeIndex: 0, recipientIds: ["first"] },
-    comment: null, approvedRoleKey: null, representedUserId: null, signatureFileIdSnapshot: null,
-    signatureSha256Snapshot: null, signatureVersionIdSnapshot: null
-  });
-  const detail = await service.detail("flow", "first");
-  expect(detail).toMatchObject({ businessCode: "JK-001", canHandle: false, canRemind: false, pendingRecipients: [] });
-  await expect(service.remind("flow", "owner", requestId, detail.reminderToken)).rejects.toMatchObject({ status: 410 });
-  await expect(service.remind("flow", "stranger", requestId, detail.reminderToken)).rejects.toMatchObject({ status: 404 });
-  await expect(service.remind("flow", "owner", previousRequest, detail.reminderToken)).resolves
-    .toMatchObject({ businessCode: "JK-001", reminders: [{ id: previousRequest }] });
-  expect(db.approvalActionLog.create).not.toHaveBeenCalled();
-  expect(sms.send).not.toHaveBeenCalled();
-  expect(sms.sendDutyIntent).not.toHaveBeenCalled();
-});
-
 it.each([
   ["bank_transaction", "outflow", false],
   ["bank_transaction", "inflow", true],
@@ -702,7 +671,7 @@ it('费用流程不支持全局委托时，不向没有审批权的受托人泄�
   expect((await service.detail('flow', 'later')).pendingRecipients.map(p => p.id)).toEqual(['first']);
 });
 
-it.each(['contract_version', 'settlement', 'payment_request', 'project_expense_request', 'expense_claim', 'spot_procurement_version', 'spot_procurement_payment', 'project_financing_quota', 'project_settlement_exception_quota'])('%s 使用同一参与人查看与催办规则', async businessType => {
+it.each(['contract_version', 'settlement', 'payment_request', 'expense_claim', 'spot_procurement_version', 'spot_procurement_payment', 'project_financing_quota', 'project_settlement_exception_quota'])('%s 使用同一参与人查看与催办规则', async businessType => {
   const { service, db, instance } = fixture();
   instance.businessType = businessType;
   const business = { findUnique: jest.fn(async () => ({ projectId: 'project', code: 'LOCAL-001' })) };
@@ -914,15 +883,6 @@ describe('latest-main approval identity compatibility',()=>{
     await expect(f.service.detail('flow','stranger')).rejects.toThrow('无权查看');
     current.approvalInstanceId='new-flow';
     expect((await f.service.detail('flow','first')).pendingRecipients).toEqual([]);
-  });
-  it('project expense ignores unsupported assignments and ineffective global project-only positions',async()=>{
-    const f=fixture();f.instance.businessType='project_expense_request';
-    Object.assign(f.db,{projectExpenseRequest:{findUnique:jest.fn(async()=>({projectId:'project',code:'ZC-001'}))}});
-    f.db.position.findMany.mockResolvedValue([{id:'p1',key:'project_manager'},{id:'p2',key:'project_manager'}]);
-    f.instance.frozenNodes=[{name:'项目经理',mode:'any',roleKeys:['project_manager'],assignments:[{fromUserId:'later',toUserId:'stranger',fromRoleKey:'project_manager'}]}];
-    expect((await f.service.detail('flow','owner')).pendingRecipients.map(p=>p.id)).toEqual(['later']);
-    await expect(f.service.detail('flow','stranger')).rejects.toThrow('无权查看');
-    await expect(f.service.detail('flow','first')).rejects.toThrow('无权查看');
   });
 });
 

@@ -1056,13 +1056,6 @@ export class AuditService {
         return `/综合采购申请/${encodeURIComponent(businessId)}`;
       case "temporary_contract_advance":
         return `/待补合同暂付款/${encodeURIComponent(businessId)}`;
-      case "project_expense":
-      case "project_expense_request": {
-        const projectId = stringFromMetadata(metadata, "projectId");
-        return projectId
-          ? `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(businessId)}`
-          : null;
-      }
       case "fund_account_balance":
       case "fund_balance_review":
       case "fund_account_balance_registration":

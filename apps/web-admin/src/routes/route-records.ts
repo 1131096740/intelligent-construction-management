@@ -276,11 +276,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
-        path: "项目支出/:projectId/:expenseRequestId",
-        component: () => import("../pages/projects/ProjectExpenseApprovalDetailPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "项目支出审批详情", activeNavigationPath: "/项目经营" }
-      },
-      {
         path: "项目花名册",
         component: () => import("../pages/projects/ProjectRosterPage.vue"),
         meta: { accessMode: "authenticated_any", title: "项目花名册" }

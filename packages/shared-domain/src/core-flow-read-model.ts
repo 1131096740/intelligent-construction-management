@@ -213,42 +213,6 @@ export interface ApprovalTimelineItemReadModel {
   createdAt: string;
 }
 
-export interface ProjectExpenseApprovalDetailReadModel {
-  id: string;
-  projectId: string;
-  code: string;
-  title: string;
-  status: string;
-  statusLabel: string;
-  expenseTypeLabel: string;
-  expenseSubtypeLabel: string;
-  paymentSubject: string;
-  reason: string;
-  requestedAmountCents: MoneyCents;
-  approvedAmountCents: MoneyCents | null;
-  paidAmountCents: MoneyCents;
-  remainingAmountCents: MoneyCents;
-  financeRecordedAmountCents: MoneyCents;
-  financeRemainingAmountCents: MoneyCents;
-  receiptConfirmedAt: string | null;
-  receiptConfirmedByUserId: string | null;
-  receiptConfirmationIdempotencyKey: string | null;
-  receiptConfirmationNote: string | null;
-  currentNodeName: string | null;
-  canSetApprovedAmount: boolean;
-  reviewAction: DetailActionReadModel;
-  approvalTimeline: ApprovalTimelineItemReadModel[];
-  executionContext: {
-    expectedExpenseUpdatedAt: string;
-  } | null;
-  financeContext: {
-    expectedExpenseUpdatedAt: string;
-  } | null;
-  receiptContext: {
-    expectedExpenseUpdatedAt: string;
-  } | null;
-}
-
 export interface ContractV2LifecycleActionReadModel {
   key: "confirm_seal_v2" | "archive_signed_v2" | "submit_archive_v2" | "confirm_archive_v2" | "return_archive_v2";
   eligible: boolean;

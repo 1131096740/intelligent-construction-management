@@ -1,6 +1,5 @@
 import "reflect-metadata";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
-import { ProjectExpenseController } from "../project-expense/project-expense.controller";
 import { ProjectController } from "./project.controller";
 
 describe("project stage D capability controller wiring", () => {
@@ -50,25 +49,6 @@ describe("project stage D capability controller wiring", () => {
     );
     expect(updateTypes).toEqual(expect.arrayContaining([expect.any(Function)]));
     expect(participantTypes).toEqual(expect.arrayContaining([expect.any(Function)]));
-  });
-
-  it.each([
-    ["createCapability", "project_expense.create"],
-    ["uploadCreatePrivateFile", "project_expense.create"]
-  ])("guards expense %s with %s", (method, action) => {
-    const handler = (ProjectExpenseController.prototype as unknown as Record<string, object>)[
-      method
-    ];
-    expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBe(action);
-  });
-
-  it("derives expense action capability in the service instead of a coarse decorator", () => {
-    expect(
-      Reflect.getMetadata(
-        REQUIRED_PROJECT_ACTION_KEY,
-        ProjectExpenseController.prototype.actionCapability
-      )
-    ).toBeUndefined();
   });
 
   it("rejects affiliate evidence upload before the file service stores anything", async () => {

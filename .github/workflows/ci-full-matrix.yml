@@ -236,9 +236,6 @@ jobs:
           - contract_template_scenario
           - contract_settlement_v2
           - payment_execution
-          - project_expense_execution
-          - project_expense_finance
-          - project_expense_receipt
           - settlement_draft_lifecycle
           - fund_execution_v7
           - clearing_reconciliation_pol275
@@ -510,9 +507,6 @@ jobs:
               task398_shared_standard) lane=task398-standard ;;
               task407_public_cash_handover) lane=cash-handover ;;
               task409_principal_return) lane=principal-return ;;
-              project_expense_execution) lane=expense-execution ;;
-              project_expense_finance) lane=expense-finance ;;
-              project_expense_receipt) lane=expense-receipt ;;
               payment_execution) lane=payment-execution ;;
               task410_company_proxy_repayment) lane=company-proxy ;;
               task398_browser) lane=browser-partial ;;
@@ -558,9 +552,6 @@ jobs:
           if [[ "$TASK12_289_PR" == true && -z "$DYNAMIC_SHARD" ]]; then
             if [[ -f .github/task12-install-290/profile.json ]]; then
               case "$DYNAMIC_GROUP" in
-                project_expense_execution) exec bash .github/task12-install-290/run.sh expense-execution ;;
-                project_expense_finance) exec bash .github/task12-install-290/run.sh expense-finance ;;
-                project_expense_receipt) exec bash .github/task12-install-290/run.sh expense-receipt ;;
                 payment_execution) exec bash .github/task12-install-290/run.sh payment-execution ;;
                 fund_execution_v7) exec bash .github/task12-install-290/run.sh v7 ;;
                 necessary_expense_reserve_pol279) exec bash .github/task12-install-290/run.sh pol279 ;;

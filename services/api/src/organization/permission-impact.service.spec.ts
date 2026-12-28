@@ -541,18 +541,16 @@ describe("PermissionImpactService approval impacts", () => {
     });
   });
 
-  it("批量映射四类审批的 projectId 且不逐实例查询", async () => {
+  it("批量映射三类审批的 projectId 且不逐实例查询", async () => {
     const fixture = baseFixture();
     addProjectInstance(fixture, { id: "approval-contract", businessType: "contract_version", businessId: "version-1" });
     addProjectInstance(fixture, { id: "approval-settlement", businessType: "settlement", businessId: "settlement-1" });
     addProjectInstance(fixture, { id: "approval-payment", businessType: "payment_request", businessId: "payment-1" });
-    addProjectInstance(fixture, { id: "approval-expense", businessType: "project_expense_request", businessId: "expense-1" });
 
     const { prisma, result } = await preview(fixture, projectManagerRemoval);
 
     expect(result.impacts.map((impact) => impact.approvalInstanceId)).toEqual([
       "approval-contract",
-      "approval-expense",
       "approval-payment",
       "approval-settlement"
     ]);
@@ -561,7 +559,6 @@ describe("PermissionImpactService approval impacts", () => {
     expect(prisma.contract.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.settlement.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.paymentRequest.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.projectExpenseRequest.findMany).toHaveBeenCalledTimes(1);
   });
 
   it("业务记录缺失时返回 fail-closed 阻断 impact", async () => {
@@ -897,38 +894,16 @@ describe("PermissionImpactService approval impacts", () => {
     });
   });
 
-  it("冻结 assignment 独立于撤岗后委托人岗位，但项目支出必须忽略", async () => {
+  it("冻结 assignment 独立于撤岗后委托人岗位", async () => {
     const fixture = baseFixture();
     const node = pendingManagerNode({ assignments: [{ fromRoleKey: "project_manager", toUserId: "approver" }] });
     addProjectInstance(fixture, { id: "approval-contract", businessType: "contract_version", businessId: "version-1", node });
-    addProjectInstance(fixture, { id: "approval-expense", businessType: "project_expense_request", businessId: "expense-1", node });
 
     const { result } = await preview(fixture, projectManagerRemoval);
     expect(result.impacts.find((impact) => impact.approvalInstanceId === "approval-contract")?.roleCoverage[0]).toMatchObject({
       assignmentApproverUserIds: ["approver"],
       executable: true
     });
-    expect(result.impacts.find((impact) => impact.approvalInstanceId === "approval-expense")?.roleCoverage[0]).toMatchObject({
-      assignmentApproverUserIds: [],
-      executable: false
-    });
-  });
-
-  it("项目支出对 assignments 字段完全忽略，不因遗留脏数据误判实例无效", async () => {
-    const fixture = baseFixture();
-    addProjectInstance(fixture, {
-      id: "approval-expense-dirty-assignment",
-      businessType: "project_expense_request",
-      businessId: "expense-dirty-assignment",
-      node: pendingManagerNode({ assignments: "legacy-dirty-value" })
-    });
-    const { result } = await preview(fixture, projectManagerRemoval);
-    expect(result.impacts[0]).toMatchObject({
-      blocking: true,
-      reasonCode: "no_executable_current_approver",
-      pendingRoleKeys: ["project_manager"]
-    });
-    expect(result.impacts[0]?.roleCoverage).toHaveLength(1);
   });
 
   it("常驻委托随 fromUser 撤岗失效，仍有直接岗位事实时保留", async () => {
@@ -974,14 +949,6 @@ describe("PermissionImpactService approval impacts", () => {
       businessType: "payment_request" as const,
       expectedDelegates: [],
       executable: false
-    },
-    {
-      label: "项目支出忽略常驻委托",
-      fromUserActive: true,
-      toUserId: "approver",
-      businessType: "project_expense_request" as const,
-      expectedDelegates: [],
-      executable: false
     }
   ])("$label 不会产生错误的委托可执行人", async ({
     fromUserActive,
@@ -1022,9 +989,9 @@ describe("PermissionImpactService approval impacts", () => {
     });
   });
 
-  it("委托只批量读取 evaluatedAt 有效集合，项目支出不使用委托", async () => {
+  it("委托只批量读取 evaluatedAt 有效集合，零采付款不使用委托", async () => {
     const fixture = baseFixture();
-    addProjectInstance(fixture, { id: "approval-expense", businessType: "project_expense_request", businessId: "expense-1" });
+    addProjectInstance(fixture, { id: "approval-spot-payment", businessType: "spot_procurement_payment", businessId: "spot-payment-1" });
     const { prisma, result } = await preview(fixture, projectManagerRemoval);
     expect(prisma.approvalDelegation.findMany).toHaveBeenCalledWith({
       where: { enabled: true, startsAt: { lte: EVALUATED_AT }, endsAt: { gte: EVALUATED_AT } },

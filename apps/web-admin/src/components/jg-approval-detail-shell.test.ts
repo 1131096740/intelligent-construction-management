@@ -96,8 +96,7 @@ describe("JgApprovalDetailShell", () => {
       "../pages/settlements/SettlementDetailPage.vue",
       "../pages/expense-claims/ExpenseClaimDetailPage.vue",
       "../pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
-      "../pages/spot-procurement/SpotProcurementDetailPage.vue",
-      "../pages/projects/ProjectExpenseApprovalDetailPage.vue"
+      "../pages/spot-procurement/SpotProcurementDetailPage.vue"
     ];
 
     for (const pagePath of detailPages) {

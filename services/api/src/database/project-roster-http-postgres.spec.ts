@@ -234,31 +234,33 @@ describePostgres("项目花名册维护 HTTP / PostgreSQL 16", () => {
     const body = { operation: "leave", projectId: projectRow.id, userId: employee.id, reason: "项目经理交接" };
     const oldPreview = await request("/organization/project-roster/preview", chairman.token, body);
     expect(oldPreview.body.canApply).toBe(true);
-    const expense = await db.projectExpenseRequest.create({ data: { projectId: projectRow.id, code: `ROSTER-EXP-${sequence++}`,
-      expenseType: "comprehensive_expense", expenseSubtype: "travel", paymentSubject: "合成费用", reason: "仅隔离测试",
-      requestedAmountCents: 100n, paymentMethod: "bank_transfer", handlerUserId: applicant.id, applicantUserId: applicant.id, status: "approval_pending" } });
-    const approval = await db.approvalInstance.create({ data: { flowType: "project_expense.approve", businessType: "project_expense_request",
-      businessId: expense.id, status: "in_progress", currentNodeIndex: 0, applicantUserId: applicant.id,
-      // 已退役入口的历史冻结单，保持真实候选结构；后续通过实际审批/撤回 HTTP 核验。
+    const contract = await db.contract.create({ data: { projectId: projectRow.id, code: `ROSTER-HT-${sequence++}`,
+      name: "合成花名册交接合同", counterparty: "合成相对方", ownerUserId: applicant.id } });
+    const contractVersion = await db.contractVersion.create({ data: { contractId: contract.id, versionNo: 1,
+      changeType: "original", status: "in_approval", amountCents: 100n, draftData: {}, templateSnapshot: {}, clauseSnapshot: {} } });
+    const approval = await db.approvalInstance.create({ data: { flowType: "contract.approve", businessType: "contract_version",
+      businessId: contractVersion.id, status: "in_progress", currentNodeIndex: 0, applicantUserId: applicant.id,
+      // 保持真实冻结候选结构；后续通过实际审批/撤回 HTTP 核验。
       frozenNodes: [{ name: "项目经理审批", mode: "any", roleKeys: ["project_manager"],
-        candidateUserIds: [employee.id], candidateUserIdsByRole: { project_manager: [employee.id] } }] } });
+        candidateUserIds: [employee.id], candidateUserIdsByRole: { project_manager: [employee.id] },
+        roleScopesByRole: { project_manager: "project" } }] } });
     expect((await apply(chairman.token, body, oldPreview.body.snapshotHash)).status).toBe(409);
     const blocked = await request("/organization/project-roster/preview", chairman.token, body);
     expect(blocked.body).toMatchObject({ canApply: false, affectedApprovals: 1 });
     expect((await apply(chairman.token, body, blocked.body.snapshotHash)).status).toBe(409);
     await assign(successor.id, projectRow.id, "project_manager");
-    const version = { expectedExpenseUpdatedAt: expense.updatedAt.toISOString(), expectedApprovalInstanceId: approval.id,
+    const version = { expectedContractUpdatedAt: contractVersion.updatedAt.toISOString(), expectedApprovalInstanceId: approval.id,
       expectedNodeIndex: 0, expectedApprovalUpdatedAt: approval.updatedAt.toISOString() };
-    expect((await request(`/projects/${projectRow.id}/expense-requests/${expense.id}/approval`, successor.token,
+    expect((await request(`/contracts/${contractVersion.id}/approval`, successor.token,
       { ...version, decision: "reject", comment: "合成交接验证" })).status).toBe(403);
     const stillBlocked = await request("/organization/project-roster/preview", chairman.token, body);
     expect(stillBlocked.body).toMatchObject({ canApply: false, affectedApprovals: 1 });
     expect((await apply(chairman.token, body, stillBlocked.body.snapshotHash)).status).toBe(409);
-    expect((await request(`/projects/${projectRow.id}/expense-requests/${expense.id}/approval-withdrawal`, applicant.token, version)).status).toBe(201);
+    expect((await request(`/contracts/${contractVersion.id}/approval-withdrawal`, applicant.token, version)).status).toBe(201);
     const ready = await request("/organization/project-roster/preview", chairman.token, body);
     expect(ready.body.canApply).toBe(true);
     expect((await apply(chairman.token, body, ready.body.snapshotHash)).status).toBe(201);
-    expect(await db.approvalInstance.findUnique({ where: { id: approval.id } })).toMatchObject({ status: "withdrawn", businessId: expense.id });
+    expect(await db.approvalInstance.findUnique({ where: { id: approval.id } })).toMatchObject({ status: "withdrawn", businessId: contractVersion.id });
     expect(await db.auditLog.count({ where: { actorUserId: chairman.id, action: "project.roster.leave", businessId: projectRow.id } })).toBe(1);
   });
 

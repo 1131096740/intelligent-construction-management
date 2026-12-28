@@ -86,12 +86,6 @@ describe("resolveBusinessRecordRoute", () => {
     expect(
       resolveBusinessRecordRoute("temporary_contract_advance", "tca-1")
     ).toBe("/待补合同暂付款/tca-1");
-    expect(
-      resolveBusinessRecordRoute("project_expense", "pe-1", {
-        projectId: "proj-9"
-      })
-    ).toBe("/项目支出/proj-9/pe-1");
-    expect(resolveBusinessRecordRoute("project_expense", "pe-1")).toBeNull();
     expect(resolveBusinessRecordRoute("fund_account_balance", "reg-1")).toBe(
       "/资金余额复核/reg-1"
     );
@@ -401,13 +395,6 @@ describe("resolveBusinessRecordRoute", () => {
         targetPath: "/费用与报销/claim-100"
       })
     ).toBe("/费用与报销/claim-100");
-    expect(
-      resolveArchiveBusinessRecordRoute({
-        documentType: "项目支出PDF留档",
-        businessRef: "ZC-001",
-        targetPath: "/项目支出/proj-1/exp-1"
-      })
-    ).toBe("/项目支出/proj-1/exp-1");
     expect(
       resolveArchiveBusinessRecordRoute({
         documentType: "费用报销凭证",

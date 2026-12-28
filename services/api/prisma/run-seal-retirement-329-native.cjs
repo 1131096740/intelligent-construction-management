@@ -768,12 +768,12 @@ async function main(args) {
           FILE_DOWNLOAD_SECRET: secret(), JWT_ACCESS_SECRET: secret(), JWT_REFRESH_SECRET: secret()
         }, undefined, 300_000);
         const report = JSON.parse(fs.readFileSync(reportFile, "utf8"));
-        assert.equal(report.numPassedTests, 5);
+        assert.equal(report.numPassedTests, 4);
         assert.equal(report.numFailedTests, 0);
         assert.equal(report.numPendingTests, 1); // Existing optional browser regression.
         const scenarios = [...outcome.matchAll(/\{"scenario":"([a-z_]+)","mockedCorrectionSends":3,"unknownResends":0,"externalSends":0\}/gu)]
           .map(match => match[1]).sort();
-        assert.deepEqual(scenarios, ["expense_claim", "fund_execution_case", "project_expense_request",
+        assert.deepEqual(scenarios, ["expense_claim", "fund_execution_case",
           "project_financing_quota", "project_settlement_exception_quota"]);
         receipt.proof = { candidate: source.candidate, passed: report.numPassedTests, scenarios, externalSends: 0 };
       } catch (error) {

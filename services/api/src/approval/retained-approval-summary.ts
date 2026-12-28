@@ -180,11 +180,6 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "registered_principal_return") {
     return `/垫资本金归还/${encodeURIComponent(businessId)}`;
   }
-  if (businessType === "project_expense_request") {
-    const projectId = text(facts?.projectId)
-      ?? text((await db.projectExpenseRequest?.findUnique?.({ where: { id: businessId }, select: { projectId: true } }))?.projectId);
-    return projectId ? `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(businessId)}` : null;
-  }
   if (businessType === "contract_seal") {
     const seal = await db.contractSealTask?.findUnique?.({ where: { id: businessId }, select: { contractVersionId: true } });
     const versionId = text(seal?.contractVersionId) ?? businessId;

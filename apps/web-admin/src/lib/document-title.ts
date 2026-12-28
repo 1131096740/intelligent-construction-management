@@ -57,8 +57,7 @@ const DETAIL_PREFIX_TITLES: ReadonlyArray<readonly [prefix: string, title: strin
   ["/费用与报销/", "费用与报销详情"],
   ["/线下已付补录/", "线下已付补录详情"],
   ["/资金余额复核/", "本次余额核对复核"],
-  ["/垫资本金归还/", "垫资本金归还"],
-  ["/项目支出/", "项目支出审批详情"]
+  ["/垫资本金归还/", "垫资本金归还"]
 ];
 
 function safeDecodeSegment(segment: string): string {

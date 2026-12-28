@@ -1049,15 +1049,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
         };
       }
       if (name === "../../../components/file-upload-policy.config") return { PRIVATE_FILE_UPLOAD_MAX_BYTES: 1024 };
-      if (name === "../project-expense.config") {
-        return {
-          expensePaymentMethodLabel: (v: string) => v,
-          expenseSubtypeLabel: (v: string) => v,
-          expenseTypeLabel: (v: string) => v,
-          expenseTypeOptions: [],
-          projectExpenseApprovalDetailPath: () => "/detail"
-        };
-      }
       if (name === "../project-operating-metrics") {
         return {
           formatOperatingCents: (v: string) => v,
@@ -1073,8 +1064,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
       projectId: "proj-1",
       ownerId: "user-1",
       canRecordUpstreamFunds: true,
-      canReadProjectExpenseLedger: false,
-      canCreateProjectExpense: false,
       receiptSubmitting: false,
       pendingReceiptAttempt: false,
       directUpstreamReceipt: true,

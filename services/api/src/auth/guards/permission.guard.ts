@@ -230,8 +230,7 @@ export class PermissionGuard implements CanActivate {
                 projectId &&
                 (await this.scopedSpotDutyAccess(request, request.user.id, projectId))) ||
               governedApprovalAccess === true ||
-              (requiredAction !== "project_expense.approve" &&
-                projectId &&
+              (projectId &&
                 this.isDelegatedApprovalAction(requiredAction) &&
                 (await this.hasDelegatedProjectActionRole(request.user.id, projectId, requiredAction)))));
         if (!delegatedApprovalAllowed) {
@@ -240,8 +239,7 @@ export class PermissionGuard implements CanActivate {
       }
 
       if (
-        (requiredAction === "project_expense.create" ||
-          requiredAction === "project.operating_profile.manage") &&
+        requiredAction === "project.operating_profile.manage" &&
         projectId &&
         !this.hasProjectScopedActionRole(requiredAction, roleScopes)
       ) {
@@ -385,7 +383,6 @@ export class PermissionGuard implements CanActivate {
       action === "contract.approve" ||
       action === "settlement.approve" ||
       action === "payment.approve" ||
-      action === "project_expense.approve" ||
       action === "expense_claim.approve"
     );
   }
@@ -454,12 +451,6 @@ export class PermissionGuard implements CanActivate {
         ? { businessType: "settlement", businessId: request.params.settlementId }
       : request.params?.paymentId
         ? await this.resolvePaymentApprovalTarget(request.params.paymentId)
-        : request.params?.expenseRequestId
-          ? {
-              businessType: "project_expense_request",
-              businessId: request.params.expenseRequestId,
-              flowType: "project_expense.approve"
-            }
         : request.params?.claimId
           ? { businessType: "expense_claim", businessId: request.params.claimId }
           : null;
@@ -568,15 +559,6 @@ export class PermissionGuard implements CanActivate {
     }
     const node = instance.frozenNodes[instance.currentNodeIndex] as FrozenApprovalNode | undefined;
     if (!ordinaryParallelPayment && (!node || !isGovernedFrozenApprovalNode(node))) return null;
-
-    if (target.businessType === "project_expense_request") {
-      return Boolean(resolveApprovalReviewIdentity({
-        node: { ...node, assignments: [] },
-        actorUserId: userId,
-        actorRoleKeys: roleKeys,
-        actorRoleScopes: roleScopes
-      }));
-    }
 
     const delegationClient = this.prisma as Partial<ActiveApprovalDelegationClient>;
     const delegatorIds = delegationClient.approvalDelegation && delegationClient.user

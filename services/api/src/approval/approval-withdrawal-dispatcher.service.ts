@@ -23,7 +23,6 @@ import type { OutboundLoanService } from "../outbound-loan/outbound-loan.service
 import type { PaymentRequestService } from "../payment/payment-request.service";
 import type { PaymentPlanService } from "../payment-plan/payment-plan.service";
 import type { ProjectService } from "../project/project.service";
-import type { ProjectExpenseService } from "../project-expense/project-expense.service";
 import type { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
 import type { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import type { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
@@ -38,7 +37,6 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "spot_procurement_payment",
   "general_procurement",
   "temporary_contract_advance",
-  "project_expense_request",
   "company_transfer",
   "registered_principal_return",
   "outbound_loan",
@@ -51,7 +49,7 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "project_settlement_exception_quota"
 ]);
 
-/** 全部 20 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
+/** 全部 19 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
 export const RESERVED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set();
 
 export function resolveApprovalWithdrawHint(
@@ -63,8 +61,6 @@ export function resolveApprovalWithdrawHint(
       return "撤回后原关联的采购单和暂支冲账预留将立即释放（如需关联请在草稿中重新勾选）。";
     case "payment_request":
       return "撤回后本次付款申请占用的可付额度将立即释放。";
-    case "project_expense_request":
-      return "撤回后本次项目支出占用的融资/资金额度将立即释放。";
     case "spot_procurement_payment": {
       const rawBalance = business?.supplierBalanceAmountCents;
       const usesSupplierBalance =
@@ -174,7 +170,6 @@ export function isBusinessStatusWithdrawable(
       );
     case "payment_request":
     case "temporary_contract_advance":
-    case "project_expense_request":
     case "spot_procurement_payment":
       return status === undefined || status === "approval_pending";
     case "project_fund_plan": {
@@ -352,24 +347,6 @@ export class ApprovalWithdrawalDispatcherService {
           "待补合同暂付款"
         );
         return service.withdrawApproval(instance.businessId, actorId, instance.id, trimmedReason);
-      }
-      case "project_expense_request": {
-        const row = await this.prisma.projectExpenseRequest.findUnique({
-          where: { id: instance.businessId },
-          select: { id: true, projectId: true, updatedAt: true }
-        });
-        if (!row) throw new NotFoundException("项目支出申请不存在");
-        const service = this.resolveService<ProjectExpenseService>(
-          "ProjectExpenseService",
-          "项目支出申请"
-        );
-        return service.withdrawApproval(row.projectId, row.id, actorId, {
-          expectedExpenseUpdatedAt: row.updatedAt.toISOString(),
-          expectedApprovalInstanceId: instance.id,
-          expectedNodeIndex: instance.currentNodeIndex,
-          expectedApprovalUpdatedAt: instance.updatedAt.toISOString(),
-          ...(trimmedReason ? { reason: trimmedReason } : {})
-        });
       }
       case "company_transfer": {
         const service = this.resolveService<CompanyTransferService>(

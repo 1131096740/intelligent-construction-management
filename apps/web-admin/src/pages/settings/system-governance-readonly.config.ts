@@ -9,16 +9,15 @@ import {
   PAYMENT_REQUEST_STATUSES,
   SETTLEMENT_STATUSES
 } from "@jiangkong/shared-domain";
-import {
-  comprehensiveExpenseSubtypeOptions,
-  expensePaymentMethodOptions,
-  expenseTypeOptions,
-  loanReserveSubtypeOptions,
-  reimbursementSubtypeOptions,
-  sporadicSubtypeOptions,
-  spotPurchaseSubtypeOptions
-} from "../projects/project-expense.config";
 import { roleLabels } from "./approval-flow-readonly.config";
+
+const paymentMethodOptions = [
+  { value: "cash", label: "现金" },
+  { value: "wechat", label: "微信" },
+  { value: "alipay", label: "支付宝" },
+  { value: "bank_transfer", label: "网银转账" },
+  { value: "other", label: "其他" }
+] as const;
 
 export interface ReadonlyDictionaryEntry {
   key: string;
@@ -209,36 +208,10 @@ export const readonlyDictionaryGroups: ReadonlyDictionaryGroup[] = [
     )
   },
   {
-    id: "project_expense",
-    title: "项目支出类型",
-    description: "非合同类付款申请字典，包含报销和零星采购完整闭环。",
-    entries: expenseTypeOptions.map((option) => ({
-      key: option.value,
-      label: option.label,
-      description: option.value === "spot_purchase" ? "物资员发起，审批通过后进入采购执行和付款链路。" : "审批通过后自动进入已批待付。"
-    }))
-  },
-  {
-    id: "project_expense_subtype",
-    title: "项目支出明细",
-    description: "项目支出的二级分类，用于申请说明、审批单和后续统计。",
-    entries: [
-      ...sporadicSubtypeOptions,
-      ...loanReserveSubtypeOptions,
-      ...comprehensiveExpenseSubtypeOptions,
-      ...reimbursementSubtypeOptions,
-      ...spotPurchaseSubtypeOptions
-    ].map((option) => ({
-      key: option.value,
-      label: option.label,
-      description: "随项目支出申请冻结到业务记录。"
-    }))
-  },
-  {
     id: "payment_method",
     title: "付款方式",
-    description: "出纳实付和项目支出申请使用的付款方式字典。",
-    entries: expensePaymentMethodOptions.map((option) => ({
+    description: "出纳实付、报销和零星采购付款使用的付款方式字典。",
+    entries: paymentMethodOptions.map((option) => ({
       key: option.value,
       label: option.label,
       description: "仅作为业务记录方式，不代表系统直接付款。"
@@ -314,7 +287,7 @@ export const readonlyConfigGroups: ReadonlyConfigGroup[] = [
       },
       {
         name: "付款凭证",
-        value: "付款详情或项目支出付款动作上传",
+        value: "付款详情或费用/零采付款动作上传",
         description: "用于出纳实付、财务入账和最终归档文件。"
       }
     ]

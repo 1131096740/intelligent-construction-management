@@ -7,7 +7,6 @@ export * from "./contract-legacy-debt-offset.api";
 export * from "./contract-takeover.api";
 export * from "./payment-core.api";
 export * from "./private-file.api";
-export * from "./project-expense.api";
 export * from "./project-operating.api";
 export * from "./project-owner-contract.api";
 export * from "./settlement-core.api";

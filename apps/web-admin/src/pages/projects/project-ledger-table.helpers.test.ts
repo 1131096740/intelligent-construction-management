@@ -176,11 +176,9 @@ describe("project ledger table helpers and Batch 3 JgLedgerTable migrations", ()
   it("migrates ProjectUpstreamAndExpenseTab, AffiliateBusinessLedgerPanel, HistoryExpensePage, ProjectOperatingTakeoverPage, and ProjectRosterPage to JgLedgerTable", () => {
     const upstreamTab = readLocal("./components/ProjectUpstreamAndExpenseTab.vue");
     expect(upstreamTab).not.toContain("<t-table");
-    expect(upstreamTab.match(/<JgLedgerTable\b/g)?.length).toBe(2);
-    expect(upstreamTab).toContain('pageId: "project-expense-ledger"');
-    expect(upstreamTab).toContain('key: "reason"');
-    expect(upstreamTab).toContain('key: "handlerName"');
-    expect(upstreamTab).toContain('<JgLedgerSummaryCell :text="row.reason"');
+    expect(upstreamTab.match(/<JgLedgerTable\b/g)?.length).toBe(1);
+    expect(upstreamTab).toContain('pageId: "project-upstream-fund-ledger"');
+    expect(upstreamTab).toContain('<JgLedgerSummaryCell :text="row.description"');
 
     const affiliate = readLocal("./components/AffiliateBusinessLedgerPanel.vue");
     expect(affiliate).not.toContain("<t-table");

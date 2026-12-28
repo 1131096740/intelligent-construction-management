@@ -116,7 +116,7 @@ type Actor = { id: string; token: string };
     await request(financeDirector, `${prefix()}/${takeoverId}/corrections/${created.id}/review`, { decision: "apply", reviewComment: "退款依据一致", currentPassword: password });
     await verify(financeDirector, "contract_takeover_correction", created.id, ["finance_director"], "历史承接更正");
   });
-  it.each(["project_expense_request", "project_settlement_exception_quota", "no_invoice_confirmation", "invoice_exception_confirmation"])("历史审批日志 %s 缺冻结签名时禁止下载，也不借用当前签名补造", async businessType => {
+  it.each(["project_settlement_exception_quota", "no_invoice_confirmation", "invoice_exception_confirmation"])("历史审批日志 %s 缺冻结签名时禁止下载，也不借用当前签名补造", async businessType => {
     // Imported legacy log fixture, not an active-flow approval: intentionally lacks historical signature evidence.
     const businessId = randomUUID();
     const instance = await db.approvalInstance.create({ data: { businessType, businessId,

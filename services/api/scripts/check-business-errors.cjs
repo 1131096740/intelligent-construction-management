@@ -118,14 +118,7 @@ const ALLOWED_INTERNAL_ERRORS = [
   { file: "src/project/project.service.ts", kind: "Error", message: "Auth service is required to confirm upstream settlement", expectedOccurrences: 1, reason: "对上结算认证依赖缺失时的内部保护" },
   { file: "src/project/project.service.ts", kind: "Error", message: "Auth service is required to confirm project owner contract", expectedOccurrences: 1, reason: "业主主合同认证依赖缺失时的内部保护" },
   { file: "src/project/project.service.ts", kind: "Error", message: "Auth service is required to review settlement exception quota", expectedOccurrences: 1, reason: "结算例外额度认证依赖缺失时的内部保护" },
-  { file: "src/project/project.service.ts", kind: "Error", message: "Auth service is required to review project financing quota", expectedOccurrences: 1, reason: "融资额度认证依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense attachment download", expectedOccurrences: 1, reason: "支出附件下载认证依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "File service is required to create project expense attachment download ticket", expectedOccurrences: 1, reason: "支出附件下载文件依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "File service is required to create project expense approval PDF download ticket", expectedOccurrences: 1, reason: "支出审批单下载文件依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense execution", expectedOccurrences: 1, reason: "支出实付认证依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense purchase execution", expectedOccurrences: 1, reason: "采购执行认证依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense purchase receipt", expectedOccurrences: 1, reason: "采购收货认证依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "File service is required to generate project expense finance PDF", expectedOccurrences: 1, reason: "支出财务 PDF 文件依赖缺失时的内部保护" }
+  { file: "src/project/project.service.ts", kind: "Error", message: "Auth service is required to review project financing quota", expectedOccurrences: 1, reason: "融资额度认证依赖缺失时的内部保护" }
 ];
 
 function isExcludedTypeScriptFile(fileName) {

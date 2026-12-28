@@ -39,14 +39,16 @@ describe("system governance readonly configuration", () => {
     ).toMatchObject({ label: "已放弃" });
   });
 
-  it("documents reimbursement and spot purchase as project expense dictionaries", () => {
-    const projectExpenseGroup = dictionaryGroupById("project_expense");
+  it("documents payment method dictionary entries without retired project expense groups", () => {
+    expect(dictionaryGroupById("project_expense")).toBeUndefined();
+    expect(dictionaryGroupById("project_expense_subtype")).toBeUndefined();
+    const paymentMethodGroup = dictionaryGroupById("payment_method");
 
-    expect(projectExpenseGroup?.entries.map((entry) => entry.key)).toEqual(
-      expect.arrayContaining(["reimbursement", "spot_purchase"])
+    expect(paymentMethodGroup?.entries.map((entry) => entry.key)).toEqual(
+      expect.arrayContaining(["cash", "bank_transfer"])
     );
-    expect(projectExpenseGroup?.entries.find((entry) => entry.key === "spot_purchase")).toMatchObject({
-      label: "零星采购"
+    expect(paymentMethodGroup?.entries.find((entry) => entry.key === "bank_transfer")).toMatchObject({
+      label: "网银转账"
     });
   });
 

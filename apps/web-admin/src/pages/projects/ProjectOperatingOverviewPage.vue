@@ -94,11 +94,10 @@
     />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
+      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs jg-surface-panel"
-      @change="handleOperatingTabChange"
     >
       <t-tab-panel
         value="overview"
@@ -388,7 +387,7 @@
       </t-tab-panel>
 
       <t-tab-panel
-        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
+        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
         value="operations"
         label="资金办理"
       >
@@ -402,8 +401,6 @@
           :can-record-upstream-funds="canRecordUpstreamFunds"
           :can-write-upstream-funds="canWriteCurrentProjectUpstreamFunds"
           :is-accountant-readonly="isAccountantReadonly"
-          :can-read-project-expense-ledger="canReadProjectExpenseLedger"
-          :can-create-project-expense="canCreateProjectExpense"
           :receipt-submitting="receiptSubmitting"
           :pending-receipt-attempt="Boolean(pendingReceiptAttempt)"
           :direct-upstream-receipt="directUpstreamReceipt"
@@ -434,22 +431,6 @@
           :upstream-fund-facts-loading-more="upstreamFundFactsLoadingMore"
           :upstream-fund-confirmation-busy="upstreamFundConfirmationBusy"
           :can-confirm-upstream-fund-fact="canConfirmUpstreamFundFact"
-          :expense-message="expenseMessage"
-          :expense-message-tone="expenseMessageTone"
-          :expense-ledger-view="expenseLedgerView"
-          :expense-ledger-loading="expenseLedgerLoading"
-          :formal-view-count="projectExpenseViewCount('formal_ledger')"
-          :ended-view-count="projectExpenseViewCount('ended')"
-          :project-expense-summary-items="projectExpenseSummaryItems"
-          :project-expense-rows="projectExpenseRows"
-          :project-expense-pagination="projectExpensePagination"
-          :selected-expense-row="selectedExpenseRow"
-          :expense-action-form="expenseActionForm"
-          :expense-action-busy="expenseActionBusy"
-          :expense-action-message="expenseActionMessage"
-          :expense-action-message-tone="expenseActionMessageTone"
-          :can-record-purchase-execution="canRecordPurchaseExecution"
-          :expense-status-label="expenseStatusLabel"
           @submit-receipt="submitReceipt"
           @update:receipt-entry-payload="receiptEntryPayload = $event"
           @update:receipt-bank-observation-reference="receiptForm.bankObservationReference = $event"
@@ -458,16 +439,6 @@
           @update:receipt-voucher-files="handleReceiptVoucherFilesChange"
           @open-upstream-fund-confirmation="openUpstreamFundConfirmation"
           @load-more-upstream-fund-facts="loadMoreUpstreamFundFacts"
-          @update:expense-ledger-view="handleExpenseLedgerViewUpdate"
-          @change-expense-ledger-page="changeExpenseLedgerPage"
-          @select-expense-row="selectExpenseRow"
-          @clear-selected-expense-row="clearSelectedExpenseRow"
-          @update:purchase-executed-at="expenseActionForm.purchaseExecutedAt = $event"
-          @update:purchase-execution-note="expenseActionForm.purchaseExecutionNote = $event"
-          @open-expense-approval-detail="openExpenseApprovalDetail"
-          @open-purchase-execution-confirm="openPurchaseExecutionConfirm"
-          @download-expense-attachment="downloadExpenseAttachment"
-          @download-expense-approval-pdf="downloadExpenseApprovalPdf"
         >
           <template #financing-quota>
             <ProjectFinancingQuotaPanel
@@ -567,113 +538,6 @@
                 />
               </label>
             </div>
-          </template>
-
-          <template #expense-header-actions>
-            <t-button
-              v-if="expenseFormDirty"
-              variant="outline"
-              theme="danger"
-              size="medium"
-              :disabled="expenseSubmitting"
-              @click="discardExpenseFilling"
-            >
-              放弃填写
-            </t-button>
-            <t-button
-              theme="primary"
-              size="medium"
-              :loading="expenseSubmitting"
-              :disabled="expenseSubmitting"
-              @click="openExpenseSubmitConfirm"
-            >
-              {{ expenseSubmitting ? "提交中" : "发起支出" }}
-            </t-button>
-          </template>
-
-          <template #expense-create-form>
-            <form
-              v-if="canCreateProjectExpense"
-              class="receipt-form expense-create-grid"
-              @submit.prevent="openExpenseSubmitConfirm"
-            >
-              <div class="field-item">
-                <span class="jg-field-label">支出单号</span>
-                <t-input
-                  v-model.trim="expenseForm.code"
-                  placeholder="请输入支出单号"
-                />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">一级类型</span>
-                <t-select
-                  v-model="expenseForm.expenseType"
-                  :options="visibleExpenseTypeOptions"
-                  @change="syncExpenseSubtype"
-                />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">明细类型</span>
-                <t-select
-                  v-model="expenseForm.expenseSubtype"
-                  :options="currentExpenseSubtypeOptions"
-                />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "采购事项" : "付款主体" }}</span>
-                <t-input v-model.trim="expenseForm.paymentSubject" />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "预算金额(元)" : "申请金额(元)" }}</span>
-                <JgMoneyInput
-                  v-model="expenseForm.amountYuan"
-                  unit="yuan"
-                  required
-                  placeholder="0.00"
-                />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">付款方式</span>
-                <t-select
-                  v-model="expenseForm.paymentMethod"
-                  :options="expensePaymentMethodOptions"
-                />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "供应商" : "对方名称" }}</span>
-                <t-input v-model.trim="expenseForm.counterpartyName" />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">对方户名</span>
-                <t-input v-model.trim="expenseForm.counterpartyAccountName" />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">开户银行</span>
-                <t-input v-model.trim="expenseForm.counterpartyBankName" />
-              </div>
-              <div class="field-item">
-                <span class="jg-field-label">银行账号</span>
-                <t-input v-model.trim="expenseForm.counterpartyBankAccount" />
-              </div>
-              <div class="field-item receipt-description">
-                <span class="jg-field-label">附件/发票</span>
-                <DurableFilePicker
-                  ref="expenseAttachmentPickerRef"
-                  :model-value="expenseAttachmentFiles"
-                  :owner="auth.user?.id ?? 'guest'"
-                  :scope="selectedProjectId ? `project-operating:${selectedProjectId}:expense-attachment` : ''"
-                  accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-                  :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
-                  :disabled="expenseSubmitting"
-                  :run-mutation="runPickerMutation"
-                  @update:model-value="handleExpenseAttachmentFilesChange"
-                />
-              </div>
-              <div class="field-item receipt-description">
-                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "采购用途" : "付款事由" }}</span>
-                <t-input v-model.trim="expenseForm.reason" />
-              </div>
-            </form>
           </template>
         </ProjectUpstreamAndExpenseTab>
       </t-tab-panel>
@@ -976,43 +840,6 @@
       :can-confirm-oral="canConfirmConstructionDeductionOral"
       @saved="loadOverview"
     />
-
-    <SensitiveActionDialog
-      v-model="expenseSubmitDialogVisible"
-      title="确认发起项目支出审批"
-      description="项目支出提交后将直接进入审批流程并占用项目可用资金，不会产生可删除的草稿。请核对以下支出要素后确认提交。"
-      :facts="expenseSubmitConfirmFacts"
-      confirm-text="确认发起支出"
-      confirm-theme="primary"
-      :loading="expenseSubmitting"
-      :error="expenseSubmitDialogError"
-      @confirm="submitProjectExpense"
-      @cancel="expenseSubmitDialogError = ''"
-    />
-
-    <SensitiveActionDialog
-      v-model="purchaseExecutionConfirmVisible"
-      title="确认登记采购执行"
-      description="采购执行确认后将记录该零星采购的实际执行状态，请输入当前登录密码确认本人操作。"
-      :facts="purchaseExecutionConfirmFacts"
-      confirm-text="确认登记执行"
-      confirm-theme="primary"
-      :require-password="true"
-      :loading="expenseActionBusy === 'purchase-execution'"
-      :error="purchaseExecutionConfirmError"
-      @confirm="confirmExpensePurchaseExecution"
-      @cancel="purchaseExecutionConfirmError = ''"
-    />
-
-    <SensitiveActionDialog
-      v-model="expenseLeaveDialogVisible"
-      title="放弃未提交的项目支出填写？"
-      description="当前内容仅保存在本页。继续后会清空未提交的表单，不会创建、删除或修改任何系统业务记录。"
-      confirm-text="确认放弃填写"
-      confirm-theme="danger"
-      @confirm="resolveExpenseLeave(true)"
-      @cancel="resolveExpenseLeave(false)"
-    />
   </section>
 
   <t-dialog
@@ -1107,7 +934,6 @@ import {
   hasNavigationEntryAccess,
   type BusinessEntryDraftPayload,
   type BusinessEntrySceneDefinition,
-  type DraftLedgerView,
   type OperatingProjectionRowStatus
 } from "@jiangkong/shared-domain";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
@@ -1115,14 +941,8 @@ import { CoreFlowApiError } from "../../api/core-flow-http.helpers";
 import {
   confirmProjectUpstreamFundFact,
   createProject,
-  createProjectExpenseRequest,
   downloadOperatingProjectionExport,
-  downloadProjectExpenseApprovalPdf,
-  downloadProjectExpenseAttachment,
   fetchProjectCreateCapability,
-  fetchProjectExpenseActionCapability,
-  fetchProjectExpenseCreateCapability,
-  fetchProjectExpenseRequests,
   fetchProjectOperatingOverview,
   fetchProjectOwnerSettlementCapability,
   fetchProjectSetOperatingProjection,
@@ -1132,15 +952,12 @@ import {
   fetchProjectUpstreamFundReferenceOptions,
   fetchProjectUpdateCapability,
   fetchProjects,
-  recordProjectExpensePurchaseExecution,
   recordProjectOwnerSettlement,
   recordProjectUpstreamFundFact,
   updateProject,
-  uploadProjectExpensePrivateFile,
   uploadProjectOwnerSettlementFile,
   uploadProjectUpstreamFundPrivateFile,
   type OperatingProjectionExportKind,
-  type ProjectExpenseRequestListReadModel,
   type ProjectOperatingOverviewReadModel,
   type ProjectOptionReadModel,
   type ProjectUpstreamFundFactReadModel,
@@ -1148,7 +965,6 @@ import {
   type RecordProjectOwnerSettlementPayload
 } from "../../api/core-flow-read.api";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
-import { fetchSpotProcurementCapabilities } from "../../api/spot-procurement.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchCostAttributions,
@@ -1193,7 +1009,6 @@ import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
-import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./components/AffiliateCompanyContractPanel.vue";
 import ConstructionEnterpriseDeductionDrawer from "./components/ConstructionEnterpriseDeductionDrawer.vue";
@@ -1215,12 +1030,6 @@ import ProjectUpstreamAndExpenseTab from "./components/ProjectUpstreamAndExpense
 import { useUpwardRemittanceFundLinkage } from "./components/useUpwardRemittanceFundLinkage";
 import { loadOptionalProjectUpstreamFundFacts } from "./project-operating-overview.loader";
 import {
-  expensePaymentMethodOptions,
-  expenseTypeOptions,
-  projectExpenseApprovalDetailPath,
-  subtypeOptionsFor
-} from "./project-expense.config";
-import {
   buildExecutiveProjectOverview,
   buildProjectBusinessEntries,
   type ExecutiveProjectOverview
@@ -1228,21 +1037,17 @@ import {
 import {
   GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS,
   VALID_OPERATING_TABS,
-  apiDownloadUrl,
   buildBusinessItems,
   buildCashItems,
   buildCashWaterfall,
   buildCockpitHeroKpis,
   buildEvidenceItems,
   buildExecutiveSummaryItems,
-  buildExpenseSubmitConfirmFacts,
   buildOperatingProjectionExportOptions,
   buildProfitAndLossItems,
   buildReceivablePayableItems,
   buildSubjectFundsItems,
   buildSummaryItems,
-  createProjectExpenseActionForm,
-  createProjectExpenseForm,
   createReceiptForm,
   filterOperatingMetricItems,
   isCollapsibleZeroOperatingMetricItem,
@@ -1251,19 +1056,13 @@ import {
   glossaryTermForOperatingLabel,
   operatingProjectionExportOptions,
   parseYuanToCents,
-  projectExpenseFormSnapshot,
   requiredText,
-  triggerFileDownload,
-  type ProjectExpenseActionFormState,
-  type ProjectExpenseFormState,
   type ReceiptFormState
 } from "./project-operating-metrics";
 
 const ContractRelationshipLedger = defineAsyncComponent(() =>
   import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
 );
-
-type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -1302,7 +1101,6 @@ const costAttributionReviewDecision = ref<"confirm" | "return">("confirm");
 const costAttributionReviewReason = ref("");
 const costAttributionReviewPassword = ref("");
 const executiveOverview = ref<ExecutiveProjectOverview | null>(null);
-const projectExpenses = ref<ProjectExpenseRequestListReadModel | null>(null);
 const financingQuotaWorkbench = ref<ProjectFinancingQuotaWorkbenchReadModel | null>(null);
 const financingQuotaError = ref("");
 const closeProfitWorkbench = ref<ProjectCloseProfitWorkbenchReadModel | null>(null);
@@ -1368,7 +1166,6 @@ usePageTitle(
 );
 
 const operationsTabRef = ref<InstanceType<typeof ProjectUpstreamAndExpenseTab> | null>(null);
-const expenseAttachmentPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
 const ownerSettlementPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
 
 const receiptSubmitting = ref(false);
@@ -1395,26 +1192,6 @@ const upstreamFundConfirmationVisible = ref(false);
 const upstreamFundConfirmationBusy = ref(false);
 const upstreamFundConfirmationError = ref("");
 
-const expenseSubmitting = ref(false);
-const expenseMessage = ref("");
-const expenseMessageTone = ref<"success" | "danger">("success");
-const expenseAttachmentFiles = ref<UploadFile[]>([]);
-const expenseForm = ref<ProjectExpenseFormState>(createProjectExpenseForm());
-const selectedExpenseRow = ref<ProjectExpenseRow | null>(null);
-const expenseActionForm = ref<ProjectExpenseActionFormState>(createProjectExpenseActionForm());
-const expenseActionBusy = ref("");
-const expenseActionMessage = ref("");
-const expenseActionMessageTone = ref<"success" | "danger">("success");
-const purchaseExecutionConfirmVisible = ref(false);
-const purchaseExecutionConfirmError = ref("");
-const expenseLedgerView = ref<DraftLedgerView>("formal_ledger");
-const expenseLedgerLoading = ref(false);
-const expenseLedgerPage = ref(1);
-const expenseLedgerPageSize = 20;
-const expenseFormBaseline = ref(projectExpenseFormSnapshot(expenseForm.value));
-const expenseLeaveDialogVisible = ref(false);
-let resolvePendingExpenseLeave: ((decision: boolean) => void) | null = null;
-
 const operatingExportDialogVisible = ref(false);
 const operatingProjectionExportKind = ref<OperatingProjectionExportKind>(
   "project_operating_ledger_detail"
@@ -1436,19 +1213,6 @@ const operatingProjectionExportBusy = ref(false);
 const operatingProjectionExportError = ref("");
 const operatingProjectionExportMessage = ref("");
 const operatingProjectionExportProjectId = ref("");
-
-const expenseFormDirty = computed(
-  () => projectExpenseFormSnapshot(expenseForm.value) !== expenseFormBaseline.value
-);
-const expenseLeaveGuard = useUnsavedChangesGuard({
-  isDirty: expenseFormDirty,
-  confirmLeave: () =>
-    new Promise<boolean>((resolve) => {
-      resolvePendingExpenseLeave?.(false);
-      resolvePendingExpenseLeave = resolve;
-      expenseLeaveDialogVisible.value = true;
-    })
-});
 
 const hasOverview = computed(() => Boolean(overview.value?.project.id));
 const isSelfOperatedProject = computed(
@@ -2044,7 +1808,6 @@ const projectBusinessEntries = computed(() => {
   }));
 });
 
-const projectExpenseRows = computed<ProjectExpenseRow[]>(() => projectExpenses.value?.rows ?? []);
 const upstreamFundRows = computed<ProjectUpstreamFundFactReadModel[]>(() => upstreamFundFacts.value);
 
 const upstreamFundConfirmationDescription = computed(() => {
@@ -2088,37 +1851,6 @@ const operatingExportConfirmFacts = computed<SensitiveActionFact[]>(() => {
   }
   return facts;
 });
-
-function projectExpenseViewCount(view: "formal_ledger" | "ended") {
-  return projectExpenses.value?.viewCounts?.[view] ?? 0;
-}
-
-const projectExpensePagination = computed(() =>
-  projectExpenses.value?.pagination ?? {
-    page: expenseLedgerPage.value,
-    pageSize: expenseLedgerPageSize,
-    total: 0,
-    totalPages: 0
-  }
-);
-
-const projectExpenseSummaryItems = computed(() => {
-  const statistics = projectExpenses.value?.statistics;
-  return [
-    { label: "正式支出单", value: String(statistics?.formalTotal ?? 0) },
-    { label: "审批中", value: String(statistics?.pendingApproval ?? 0) },
-    { label: "已批待付", value: String(statistics?.pendingPayment ?? 0) },
-    { label: "已实付", value: formatCents(statistics?.formalPaidAmountCents ?? "0") }
-  ];
-});
-
-const currentExpenseSubtypeOptions = computed(() => subtypeOptionsFor(expenseForm.value.expenseType));
-const spotProcurementEnabled = ref(false);
-const visibleExpenseTypeOptions = computed(() =>
-  spotProcurementEnabled.value
-    ? expenseTypeOptions.filter((option) => option.value !== "spot_purchase")
-    : expenseTypeOptions
-);
 
 const canManageProjects = computed(
   () =>
@@ -2327,11 +2059,6 @@ function handleOwnerSettlementVoucherFilesChange(files: UploadFile[]) {
 function handleReceiptVoucherFilesChange(files: UploadFile[]) {
   receiptVoucherFiles.value = files;
   receiptForm.value.voucherFile = files[0]?.raw instanceof File ? files[0].raw : null;
-}
-
-function handleExpenseAttachmentFilesChange(files: UploadFile[]) {
-  expenseAttachmentFiles.value = files;
-  expenseForm.value.attachmentFile = files[0]?.raw instanceof File ? files[0].raw : null;
 }
 
 async function openOwnerSettlement() {
@@ -2661,23 +2388,6 @@ const canReadProjectOverview = computed(
       ].includes(role)
     ) ?? false
 );
-const canReadProjectExpenseLedger = computed(
-  () =>
-    auth.user?.roleKeys.some((role) =>
-      [
-        "chairman",
-        "general_manager",
-        "deputy_general_manager",
-        "project_manager",
-        "finance_director",
-        "finance_staff",
-        "finance_accountant",
-        "material_director",
-        "material_staff"
-      ].includes(role)
-    ) ?? false
-);
-const canCreateProjectExpense = computed(() => false);
 const canReadCostAttribution = computed(() =>
   canPerform("operating_cost_attribution.read", [...actorRoleSet.value] as RoleKey[])
 );
@@ -2819,14 +2529,6 @@ async function loadProjects() {
       constructionDeductionVisible.value = true;
     }
     loadedProjectId.value = selectedProjectId.value;
-    if (
-      !canReadProjectOverview.value &&
-      canCreateProjectExpense.value &&
-      !requestedTab &&
-      !routeAffiliatePaymentRequestId.value
-    ) {
-      activeTab.value = "operations";
-    }
     syncSelectedProjectName();
     if (selectedProjectId.value) {
       await Promise.all([loadExecutiveOverview(), loadOverview()]);
@@ -2842,11 +2544,6 @@ async function loadProjects() {
 }
 
 async function prepareProjectStatusChange() {
-  if (expenseFormDirty.value) {
-    if (!(await expenseLeaveGuard.requestClose())) return false;
-    resetExpenseForm();
-    expenseMessage.value = "";
-  }
   return true;
 }
 
@@ -2855,18 +2552,11 @@ async function refreshProjectStatus() {
   overview.value = null;
   financingQuotaWorkbench.value = null;
   closeProfitWorkbench.value = null;
-  projectExpenses.value = null;
   await loadProjects();
 }
 
 async function submitProject(values: Parameters<typeof createProject>[0]) {
   if (!canManageProjects.value) return;
-  if (expenseFormDirty.value) {
-    const confirmed = await expenseLeaveGuard.requestClose();
-    if (!confirmed) return;
-    resetExpenseForm();
-    expenseMessage.value = "";
-  }
 
   projectSubmitting.value = true;
   projectMessage.value = "";
@@ -2960,34 +2650,14 @@ async function requestProjectChange(projectId: string) {
   syncSelectedProjectName();
   projectSwitching.value = true;
   try {
-    const confirmed = await expenseLeaveGuard.requestClose();
-    if (!confirmed) return;
-
-    if (expenseFormDirty.value) {
-      resetExpenseForm();
-      expenseMessage.value = "";
-    }
     selectedProjectId.value = projectId;
     loadedProjectId.value = projectId;
-    expenseLedgerPage.value = 1;
     syncSelectedProjectName();
     syncOperatingRouteQuery(projectId, activeTab.value);
     await loadOverview();
   } finally {
     projectSwitching.value = false;
   }
-}
-
-async function handleOperatingTabChange(value: string | number) {
-  const nextTab = String(value);
-  if (nextTab === "operations" || !expenseFormDirty.value) return;
-
-  activeTab.value = "operations";
-  const confirmed = await expenseLeaveGuard.requestClose();
-  if (!confirmed) return;
-  resetExpenseForm();
-  expenseMessage.value = "";
-  activeTab.value = nextTab;
 }
 
 async function fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId: string) {
@@ -3039,12 +2709,9 @@ async function loadCloseProfitTabData(projectId: string) {
 
 async function loadOperationsTabData(projectId: string) {
   if (!projectId) return;
-  const selectedExpenseId = selectedExpenseRow.value?.id ?? "";
   try {
     const [
       nextUpstreamFundFacts,
-      nextExpenses,
-      spotCapability,
       nextFinancingQuota,
       nextParticipatingCompanies,
       nextUpstreamFundReferenceOptions,
@@ -3055,16 +2722,6 @@ async function loadOperationsTabData(projectId: string) {
         canRecordUpstreamFunds.value,
         fetchProjectUpstreamFundFacts
       ),
-      canReadProjectExpenseLedger.value
-        ? fetchProjectExpenseRequests(projectId, {
-            view: expenseLedgerView.value,
-            page: expenseLedgerPage.value,
-            pageSize: expenseLedgerPageSize
-          })
-        : Promise.resolve(null),
-      canCreateProjectExpense.value
-        ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
-        : Promise.resolve({ enabled: false }),
       canReadProjectOverview.value
         ? fetchProjectFinancingQuotaWorkbench(projectId)
             .then((workbench) => ({ workbench, error: "" }))
@@ -3117,21 +2774,8 @@ async function loadOperationsTabData(projectId: string) {
     receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
     receiptEntryForbidden.value = nextReceiptEntryDefinition.forbidden;
     normalizeReceiptReferenceSelections();
-    projectExpenses.value = nextExpenses;
     financingQuotaWorkbench.value = nextFinancingQuota.workbench;
     financingQuotaError.value = nextFinancingQuota.error;
-    spotProcurementEnabled.value = spotCapability.enabled;
-    if (
-      spotCapability.enabled &&
-      expenseForm.value.expenseType === "spot_purchase" &&
-      !expenseFormDirty.value
-    ) {
-      expenseForm.value = createProjectExpenseForm("sporadic_payment");
-      syncExpenseFormBaseline();
-    }
-    selectedExpenseRow.value = selectedExpenseId
-      ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
-      : null;
   } catch {
     // Individual companion requests capture their own error states above.
   }
@@ -3329,7 +2973,6 @@ async function loadOverview() {
   overviewAbortController = controller;
   const requestOwner = overviewRequestOwner.begin();
   const projectId = selectedProjectId.value;
-  const selectedExpenseId = selectedExpenseRow.value?.id ?? "";
   visitedTabs.value = new Set([activeTab.value]);
   operationsLoadedForProject.value = "";
   closeProfitLoadedForProject.value = "";
@@ -3339,7 +2982,6 @@ async function loadOverview() {
   upstreamFundFactsLoadingMore.value = false;
   participatingCompanyOptions.value = [];
   upstreamFundReferenceOptions.value = null;
-  projectExpenses.value = null;
   financingQuotaWorkbench.value = null;
   financingQuotaError.value = "";
   closeProfitWorkbench.value = null;
@@ -3347,7 +2989,6 @@ async function loadOverview() {
   const shouldLoadOperations = activeTab.value === "operations" || !canReadProjectOverview.value;
   const shouldLoadCloseProfit = activeTab.value === "close-profit";
   closeProfitLoading.value = shouldLoadCloseProfit;
-  spotProcurementEnabled.value = false;
   receiptMessage.value = "";
   receiptOpeningRequiredError.value = false;
   upstreamReceiptPassword.value = "";
@@ -3358,11 +2999,8 @@ async function loadOverview() {
   participatingCompanyError.value = "";
   upstreamFundFactsError.value = "";
   upstreamFundReferenceOptionsError.value = "";
-  expenseMessage.value = "";
-  expenseActionMessage.value = "";
   if (!projectId) {
     overview.value = null;
-    selectedExpenseRow.value = null;
     loadingOverview.value = false;
     closeProfitLoading.value = false;
     return;
@@ -3384,16 +3022,6 @@ async function loadOverview() {
             canRecordUpstreamFunds.value,
             fetchProjectUpstreamFundFacts
           ),
-          canReadProjectExpenseLedger.value
-            ? fetchProjectExpenseRequests(projectId, {
-                view: expenseLedgerView.value,
-                page: expenseLedgerPage.value,
-                pageSize: expenseLedgerPageSize
-              })
-            : Promise.resolve(null),
-          canCreateProjectExpense.value
-            ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
-            : Promise.resolve({ enabled: false }),
           canReadProjectOverview.value
             ? fetchProjectFinancingQuotaWorkbench(projectId)
                 .then((workbench) => ({ workbench, error: "" }))
@@ -3435,8 +3063,6 @@ async function loadOverview() {
         ])
       : Promise.resolve([
           { facts: [] as ProjectUpstreamFundFactReadModel[], nextCursor: null as string | null, error: "" },
-          null,
-          { enabled: false },
           { workbench: null, error: "" },
           { options: [] as ProjectParticipatingCompanyOption[], error: "" },
           { options: null, error: "" },
@@ -3453,8 +3079,6 @@ async function loadOverview() {
     }
     const [
       nextUpstreamFundFacts,
-      nextExpenses,
-      spotCapability,
       nextFinancingQuota,
       nextParticipatingCompanies,
       nextUpstreamFundReferenceOptions,
@@ -3494,21 +3118,8 @@ async function loadOverview() {
         receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
         receiptEntryForbidden.value = nextReceiptEntryDefinition.forbidden;
         normalizeReceiptReferenceSelections();
-        projectExpenses.value = nextExpenses;
         financingQuotaWorkbench.value = nextFinancingQuota.workbench;
         financingQuotaError.value = nextFinancingQuota.error;
-        spotProcurementEnabled.value = spotCapability.enabled;
-        if (
-          spotCapability.enabled &&
-          expenseForm.value.expenseType === "spot_purchase" &&
-          !expenseFormDirty.value
-        ) {
-          expenseForm.value = createProjectExpenseForm("sporadic_payment");
-          syncExpenseFormBaseline();
-        }
-        selectedExpenseRow.value = selectedExpenseId
-          ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
-          : null;
       }
       if (shouldLoadCloseProfit) {
         closeProfitLoadedForProject.value = projectId;
@@ -3533,7 +3144,6 @@ async function loadOverview() {
       closeProfitWorkbench.value = null;
       closeProfitError.value = "";
       closeProfitLoading.value = false;
-      selectedExpenseRow.value = null;
       message.value = formatUnknownApiError(error, "加载项目经营数据失败");
     }
   } finally {
@@ -3582,188 +3192,6 @@ function handleFinancingQuotaUpdated(nextWorkbench: ProjectFinancingQuotaWorkben
   if (nextWorkbench.project.id !== selectedProjectId.value) return;
   financingQuotaWorkbench.value = nextWorkbench;
   financingQuotaError.value = "";
-}
-
-const expenseSubmitDialogVisible = ref(false);
-const expenseSubmitDialogError = ref("");
-
-const expenseSubmitConfirmFacts = computed<SensitiveActionFact[]>(() => {
-  const form = expenseForm.value;
-  const typeLabel =
-    visibleExpenseTypeOptions.value.find((option) => option.value === form.expenseType)?.label ??
-    form.expenseType;
-  const projectLabel =
-    overview.value?.project.name ||
-    projects.value.find((item) => item.id === selectedProjectId.value)?.name ||
-    "";
-  return buildExpenseSubmitConfirmFacts({ form, typeLabel, projectLabel });
-});
-
-function openExpenseSubmitConfirm() {
-  if (expenseSubmitting.value) return;
-  const projectId = selectedProjectId.value;
-  if (!projectId) {
-    setExpenseError("请先选择项目");
-    return;
-  }
-  expenseMessage.value = "";
-  expenseSubmitDialogError.value = "";
-  try {
-    const form = expenseForm.value;
-    requiredText(form.code, "支出单号");
-    const isSpotPurchase = form.expenseType === "spot_purchase";
-    requiredText(form.paymentSubject, isSpotPurchase ? "采购事项" : "付款主体");
-    requiredText(form.reason, isSpotPurchase ? "采购用途" : "付款事由");
-    parseYuanToCents(form.amountYuan, isSpotPurchase ? "预算金额" : "申请金额");
-    if (isSpotPurchase) {
-      requiredText(form.counterpartyName, "供应商");
-      if (!form.attachmentFile) {
-        throw new Error("请上传零星采购附件");
-      }
-    }
-    expenseSubmitDialogVisible.value = true;
-  } catch (error) {
-    setExpenseError(formatUnknownApiError(error, "请完善项目支出必填信息"));
-  }
-}
-
-async function submitProjectExpense() {
-  const projectId = selectedProjectId.value;
-  if (!projectId) {
-    setExpenseError("请先选择项目");
-    return;
-  }
-
-  expenseSubmitting.value = true;
-  expenseMessage.value = "";
-  expenseSubmitDialogError.value = "";
-  try {
-    const form = expenseForm.value;
-    const code = requiredText(form.code, "支出单号");
-    const isSpotPurchase = form.expenseType === "spot_purchase";
-    const paymentSubject = requiredText(form.paymentSubject, isSpotPurchase ? "采购事项" : "付款主体");
-    const reason = requiredText(form.reason, isSpotPurchase ? "采购用途" : "付款事由");
-    const requestedAmountCents = parseYuanToCents(
-      form.amountYuan,
-      isSpotPurchase ? "预算金额" : "申请金额"
-    );
-    if (isSpotPurchase) {
-      requiredText(form.counterpartyName, "供应商");
-      if (!form.attachmentFile) {
-        throw new Error("请上传零星采购附件");
-      }
-    }
-    const attachmentFileId = form.attachmentFile
-      ? (await uploadProjectExpenseAttachmentWithCapability(projectId, form.attachmentFile)).id
-      : undefined;
-    await createProjectExpenseRequestWithCapability(projectId, {
-      code,
-      expenseType: form.expenseType,
-      expenseSubtype: form.expenseSubtype,
-      paymentSubject,
-      reason,
-      requestedAmountCents,
-      paymentMethod: form.paymentMethod,
-      counterpartyName: form.counterpartyName.trim() || undefined,
-      counterpartyAccountName: form.counterpartyAccountName.trim() || undefined,
-      counterpartyBankName: form.counterpartyBankName.trim() || undefined,
-      counterpartyBankAccount: form.counterpartyBankAccount.trim() || undefined,
-      attachmentFileId
-    });
-    const confirmedIds = extractUploadRequestKeys(expenseAttachmentFiles.value);
-    expenseAttachmentFiles.value = [];
-    void expenseAttachmentPickerRef.value?.removeConfirmed(confirmedIds);
-    expenseSubmitDialogVisible.value = false;
-    expenseForm.value = createProjectExpenseForm(form.expenseType);
-    syncExpenseFormBaseline();
-    expenseLedgerView.value = "formal_ledger";
-    expenseLedgerPage.value = 1;
-    await loadOverview();
-    expenseMessageTone.value = "success";
-    expenseMessage.value = "项目支出已提交审批，资金占用已刷新。";
-  } catch (error) {
-    const errorText = formatUnknownApiError(error, "提交项目支出失败");
-    expenseSubmitDialogError.value = errorText;
-    setExpenseError(errorText);
-  } finally {
-    expenseSubmitting.value = false;
-  }
-}
-
-async function createProjectExpenseRequestWithCapability(
-  projectId: string,
-  body: Parameters<typeof createProjectExpenseRequest>[1]
-) {
-  const capability = await fetchProjectExpenseCreateCapability(projectId);
-  const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
-  const operationAllowed = capability.availableActions.includes("create_project_expense_request");
-  if (!operationAllowed) throw new Error("当前用户不能提交该项目支出申请");
-  return createProjectExpenseRequest(projectId, body);
-}
-
-async function uploadProjectExpenseAttachmentWithCapability(projectId: string, file: File) {
-  const capability = await fetchProjectExpenseCreateCapability(projectId);
-  const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
-  const operationAllowed = capability.availableActions.includes("create_project_expense_request");
-  if (!operationAllowed) throw new Error("当前用户不能上传该项目支出附件");
-  return uploadProjectExpensePrivateFile(projectId, file, file.name);
-}
-
-async function loadProjectExpenses() {
-  const projectId = selectedProjectId.value;
-  if (!projectId || !canReadProjectExpenseLedger.value) return;
-  expenseLedgerLoading.value = true;
-  expenseMessage.value = "";
-  try {
-    projectExpenses.value = await fetchProjectExpenseRequests(projectId, {
-      view: expenseLedgerView.value,
-      page: expenseLedgerPage.value,
-      pageSize: expenseLedgerPageSize
-    });
-    selectedExpenseRow.value = null;
-  } catch (error) {
-    projectExpenses.value = null;
-    setExpenseError(formatUnknownApiError(error, "读取项目支出台账失败，请重试。"));
-  } finally {
-    expenseLedgerLoading.value = false;
-  }
-}
-
-function handleExpenseLedgerViewUpdate(view: DraftLedgerView) {
-  expenseLedgerView.value = view;
-  expenseLedgerPage.value = 1;
-  void loadProjectExpenses();
-}
-
-function changeExpenseLedgerPage(page: number) {
-  expenseLedgerPage.value = page;
-  void loadProjectExpenses();
-}
-
-async function discardExpenseFilling() {
-  const confirmed = await expenseLeaveGuard.requestClose();
-  if (!confirmed) return;
-  resetExpenseForm();
-  expenseMessage.value = "";
-}
-
-function resolveExpenseLeave(decision: boolean) {
-  expenseLeaveDialogVisible.value = false;
-  const resolve = resolvePendingExpenseLeave;
-  resolvePendingExpenseLeave = null;
-  resolve?.(decision);
-}
-
-function resetExpenseForm() {
-  expenseForm.value = createProjectExpenseForm();
-  expenseAttachmentFiles.value = [];
-  syncExpenseFormBaseline();
-}
-
-function syncExpenseFormBaseline() {
-  expenseFormBaseline.value = projectExpenseFormSnapshot(expenseForm.value);
 }
 
 const directUpstreamReceipt = computed(
@@ -4191,201 +3619,9 @@ async function confirmProjectUpstreamFundFactWithCapability(
   return confirmProjectUpstreamFundFact(projectId, fundFactId, body);
 }
 
-function selectExpenseRow(row: ProjectExpenseRow) {
-  selectedExpenseRow.value = row;
-  expenseActionForm.value = createProjectExpenseActionForm();
-  expenseActionMessage.value = "";
-}
-
-function clearSelectedExpenseRow() {
-  selectedExpenseRow.value = null;
-  expenseActionForm.value = createProjectExpenseActionForm();
-  expenseActionMessage.value = "";
-}
-
-function syncExpenseSubtype() {
-  const options = subtypeOptionsFor(expenseForm.value.expenseType);
-  if (!options.some((option) => option.value === expenseForm.value.expenseSubtype)) {
-    expenseForm.value.expenseSubtype = options[0].value;
-  }
-}
-
-function expenseStatusLabel(status: string) {
-  const labels: Record<string, string> = {
-    approval_pending: "审批中",
-    withdrawn: "已撤回",
-    rejected: "已驳回",
-    approved_pending_payment: "已批待付款",
-    partially_paid: "部分付款",
-    paid: "已付款",
-    voided: "已作废",
-    payment_blocked: "付款阻断"
-  };
-  return labels[status] ?? "状态待确认";
-}
-
-function canRecordPurchaseExecution(row: ProjectExpenseRow) {
-  return (
-    row.expenseType === "spot_purchase" &&
-    row.status === "approved_pending_payment" &&
-    !row.isPurchaseExecuted
-  );
-}
-
-const purchaseExecutionConfirmFacts = computed<SensitiveActionFact[]>(() => {
-  const row = selectedExpenseRow.value;
-  if (!row) return [];
-  const facts: SensitiveActionFact[] = [
-    { label: "支出单号", value: row.code },
-    { label: "采购事项", value: row.paymentSubject },
-    { label: "已批金额", value: formatCents(row.approvedAmountCents), emphasis: true },
-    { label: "采购执行日期", value: expenseActionForm.value.purchaseExecutedAt || "—" }
-  ];
-  if (expenseActionForm.value.purchaseExecutionNote.trim()) {
-    facts.push({ label: "执行备注", value: expenseActionForm.value.purchaseExecutionNote.trim() });
-  }
-  return facts;
-});
-
-function openPurchaseExecutionConfirm() {
-  if (!selectedExpenseRow.value || expenseActionBusy.value !== "") return;
-  expenseActionMessage.value = "";
-  purchaseExecutionConfirmError.value = "";
-  if (!expenseActionForm.value.purchaseExecutedAt.trim()) {
-    setExpenseActionError("请填写采购执行日期");
-    return;
-  }
-  purchaseExecutionConfirmVisible.value = true;
-}
-
-async function confirmExpensePurchaseExecution(values: { password: string }) {
-  purchaseExecutionConfirmError.value = "";
-  expenseActionForm.value.purchaseExecutionPassword = values.password;
-  await submitExpensePurchaseExecution();
-  if (expenseActionMessageTone.value === "danger" && expenseActionMessage.value) {
-    purchaseExecutionConfirmError.value = expenseActionMessage.value;
-    return;
-  }
-  purchaseExecutionConfirmVisible.value = false;
-}
-
 function setReceiptError(messageText: string) {
   receiptMessageTone.value = "danger";
   receiptMessage.value = messageText;
-}
-
-function setExpenseError(messageText: string) {
-  expenseMessageTone.value = "danger";
-  expenseMessage.value = messageText;
-}
-
-async function runExpenseAction(actionKey: string, action: (row: ProjectExpenseRow) => Promise<void>) {
-  const row = selectedExpenseRow.value;
-  if (!row) {
-    setExpenseActionError("请先选择支出单");
-    return;
-  }
-  expenseActionBusy.value = actionKey;
-  expenseActionMessage.value = "";
-  try {
-    await action(row);
-    await loadOverview();
-    if (selectedExpenseRow.value) {
-      expenseActionForm.value = createProjectExpenseActionForm();
-    }
-    expenseActionMessageTone.value = "success";
-    expenseActionMessage.value = "支出单处理完成，项目经营数据已刷新。";
-  } catch (error) {
-    setExpenseActionError(formatUnknownApiError(error, "支出单处理失败"));
-  } finally {
-    expenseActionBusy.value = "";
-  }
-}
-
-function openExpenseApprovalDetail(row: ProjectExpenseRow) {
-  openRouteInNewTab(router, projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
-}
-
-async function submitExpensePurchaseExecution() {
-  await runExpenseAction("purchase-execution", async (row) => {
-    const form = expenseActionForm.value;
-    await recordProjectExpensePurchaseExecutionWithCapability(selectedProjectId.value, row.id, {
-      executedAt: requiredText(form.purchaseExecutedAt, "采购执行日期"),
-      note: form.purchaseExecutionNote.trim() || undefined,
-      confirmationPassword: requiredText(form.purchaseExecutionPassword, "采购执行确认密码")
-    });
-  });
-}
-
-async function recordProjectExpensePurchaseExecutionWithCapability(
-  projectId: string,
-  expenseRequestId: string,
-  body: Parameters<typeof recordProjectExpensePurchaseExecution>[2]
-) {
-  const capability = await fetchProjectExpenseActionCapability(projectId, expenseRequestId);
-  const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) throw new Error("项目支出已变化，请刷新后重试");
-  const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
-  if (!matchesRequestedExpense) throw new Error("项目支出已变化，请刷新后重试");
-  const operationAllowed = capability.availableActions.includes("record_purchase_execution");
-  if (!operationAllowed) throw new Error("当前用户不能登记该项目支出的采购执行");
-  return recordProjectExpensePurchaseExecution(projectId, expenseRequestId, body);
-}
-
-async function downloadExpenseAttachment() {
-  await runExpenseAction("download", async (row) => {
-    if (!row.hasAttachment) throw new Error("该支出单未上传申请附件");
-    const ticket = await downloadProjectExpenseAttachmentWithCapability(
-      selectedProjectId.value,
-      row.id,
-      { downloadReason: "项目支出附件下载" }
-    );
-    triggerFileDownload(apiDownloadUrl(ticket.downloadUrl), ticket.fileName);
-  });
-}
-
-async function downloadProjectExpenseAttachmentWithCapability(
-  projectId: string,
-  expenseRequestId: string,
-  body: Parameters<typeof downloadProjectExpenseAttachment>[2]
-) {
-  const capability = await fetchProjectExpenseActionCapability(projectId, expenseRequestId);
-  const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) throw new Error("项目支出已变化，请刷新后重试");
-  const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
-  if (!matchesRequestedExpense) throw new Error("项目支出已变化，请刷新后重试");
-  const operationAllowed = capability.availableActions.includes("download_attachment");
-  if (!operationAllowed) throw new Error("当前用户不能下载该项目支出附件");
-  return downloadProjectExpenseAttachment(projectId, expenseRequestId, body);
-}
-
-async function downloadExpenseApprovalPdf() {
-  await runExpenseAction("approval-pdf", async (row) => {
-    if (!row.hasApprovalPdf) throw new Error("该支出单审批单文件尚未生成");
-    await downloadProjectExpenseApprovalPdfWithCapability(selectedProjectId.value, row.id, {
-      downloadReason: "项目支出审批单下载"
-    });
-  });
-}
-
-async function downloadProjectExpenseApprovalPdfWithCapability(
-  projectId: string,
-  expenseRequestId: string,
-  body: Parameters<typeof downloadProjectExpenseApprovalPdf>[2]
-) {
-  const capability = await fetchProjectExpenseActionCapability(projectId, expenseRequestId);
-  const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) throw new Error("项目支出已变化，请刷新后重试");
-  const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
-  if (!matchesRequestedExpense) throw new Error("项目支出已变化，请刷新后重试");
-  const operationAllowed = capability.availableActions.includes("download_approval_pdf");
-  if (!operationAllowed) throw new Error("当前用户不能下载该项目支出审批单");
-  return downloadProjectExpenseApprovalPdf(projectId, expenseRequestId, body);
-}
-
-function setExpenseActionError(messageText: string) {
-  expenseActionMessageTone.value = "danger";
-  expenseActionMessage.value = messageText;
 }
 </script>
 
@@ -4587,10 +3823,6 @@ dt,
   gap: var(--jg-space-md);
 }
 
-.expense-create-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .field-item {
   display: grid;
   gap: var(--jg-space-xs);
@@ -4697,8 +3929,7 @@ dt,
 @container jg-page (max-width: 620px) {
   .summary-strip,
   .project-entry-grid,
-  .overview-metrics,
-  .expense-create-grid {
+  .overview-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -4725,8 +3956,7 @@ dt,
   .overview-grid:not(.overview-metrics),
   .summary-strip,
   .project-entry-grid,
-  .overview-metrics,
-  .expense-create-grid {
+  .overview-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
 

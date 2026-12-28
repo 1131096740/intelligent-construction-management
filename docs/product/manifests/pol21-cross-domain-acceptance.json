@@ -224,7 +224,7 @@
       "id": "POL21-MAINLINE-04",
       "statement": "新业务完成合同、结算、付款审批、实际付款、零星采购、报销、凭证和归档",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["contract_settlement_v2", "payment_execution", "project_expense_execution", "project_expense_receipt", "pol113_pol115_business_entries"],
+      "dynamicGroups": ["contract_settlement_v2", "payment_execution", "pol113_pol115_business_entries"],
       "releaseChecks": ["exact-sha-postgresql-16", "playwright-p0"]
     },
     {

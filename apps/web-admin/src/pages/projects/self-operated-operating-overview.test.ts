@@ -12,8 +12,6 @@ const runtime = vi.hoisted(() => ({
   fetchProjectOperatingProfile: vi.fn(),
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
   fetchProjectUpstreamFundFacts: vi.fn(),
-  fetchProjectExpenseRequests: vi.fn(),
-  fetchSpotProcurementCapabilities: vi.fn(),
   fetchCostAttributions: vi.fn(),
   fetchProjectCloseProfitWorkbench: vi.fn(),
   fetchProjectUpstreamFundRecordCapability: vi.fn(),
@@ -87,7 +85,6 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     fetchProjectSetOperatingProjection: runtime.fetchProjectSetOperatingProjection,
     fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
     fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
-    fetchProjectExpenseRequests: runtime.fetchProjectExpenseRequests,
     fetchProjectUpstreamFundRecordCapability: runtime.fetchProjectUpstreamFundRecordCapability,
     fetchProjectUpstreamFundConfirmationCapability: runtime.fetchProjectUpstreamFundConfirmationCapability,
     recordProjectUpstreamFundFact: runtime.recordProjectUpstreamFundFact
@@ -124,14 +121,6 @@ vi.mock("../../api/project-close-profit.api", async (importOriginal) => {
   return {
     ...original,
     fetchProjectCloseProfitWorkbench: runtime.fetchProjectCloseProfitWorkbench
-  };
-});
-
-vi.mock("../../api/spot-procurement.api", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../api/spot-procurement.api")>();
-  return {
-    ...original,
-    fetchSpotProcurementCapabilities: runtime.fetchSpotProcurementCapabilities
   };
 });
 
@@ -411,19 +400,6 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       items: [],
       page: { pageSize: 50, readAt: "2026-12-16T00:00:00Z", nextCursor: null }
     });
-    runtime.fetchProjectExpenseRequests.mockResolvedValue({
-      rows: [],
-      summary: {
-        total: 0,
-        approvalPending: 0,
-        approvedPendingPayment: 0,
-        paid: 0,
-        paymentBlocked: 0,
-        totalRequestedCents: "0",
-        totalPaidCents: "0"
-      }
-    });
-    runtime.fetchSpotProcurementCapabilities.mockResolvedValue({ enabled: false });
     runtime.fetchCostAttributions.mockResolvedValue(null);
     runtime.fetchProjectCloseProfitWorkbench.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundRecordCapability.mockResolvedValue({

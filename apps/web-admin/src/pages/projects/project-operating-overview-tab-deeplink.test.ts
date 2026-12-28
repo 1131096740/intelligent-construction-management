@@ -11,13 +11,10 @@ const runtime = vi.hoisted(() => ({
   fetchProjectParticipatingCompanies: vi.fn(),
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
   fetchProjectUpstreamFundFacts: vi.fn(),
-  fetchProjectExpenseRequests: vi.fn(),
-  fetchSpotProcurementCapabilities: vi.fn(),
   fetchCostAttributions: vi.fn(),
   fetchProjectCloseProfitWorkbench: vi.fn(),
   fetchProjectUpstreamFundRecordCapability: vi.fn(),
   fetchProjectUpstreamFundConfirmationCapability: vi.fn(),
-  fetchProjectExpenseCreateCapability: vi.fn(),
   fetchProjectCreateCapability: vi.fn(),
   fetchProjectUpdateCapability: vi.fn(),
   fetchBusinessEntryDefinition: vi.fn(),
@@ -32,8 +29,7 @@ const runtime = vi.hoisted(() => ({
     id: "user-1",
     roleKeys: ["contract_director"],
     globalRoleKeys: [],
-    projectMemberships: [{ projectId: "project-2", roleKeys: ["contract_director"] }],
-    capabilities: { canCreateProjectExpense: true }
+    projectMemberships: [{ projectId: "project-2", roleKeys: ["contract_director"] }]
   }
 }));
 
@@ -89,13 +85,10 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     fetchProjectParticipatingCompanies: runtime.fetchProjectParticipatingCompanies,
     fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
     fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
-    fetchProjectExpenseRequests: runtime.fetchProjectExpenseRequests,
-    fetchSpotProcurementCapabilities: runtime.fetchSpotProcurementCapabilities,
     fetchCostAttributions: runtime.fetchCostAttributions,
     fetchProjectCloseProfitWorkbench: runtime.fetchProjectCloseProfitWorkbench,
     fetchProjectUpstreamFundRecordCapability: runtime.fetchProjectUpstreamFundRecordCapability,
     fetchProjectUpstreamFundConfirmationCapability: runtime.fetchProjectUpstreamFundConfirmationCapability,
-    fetchProjectExpenseCreateCapability: runtime.fetchProjectExpenseCreateCapability,
     fetchProjectCreateCapability: runtime.fetchProjectCreateCapability,
     fetchProjectUpdateCapability: runtime.fetchProjectUpdateCapability
   };
@@ -139,13 +132,10 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
     runtime.fetchProjectParticipatingCompanies.mockResolvedValue([]);
     runtime.fetchProjectUpstreamFundReferenceOptions.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundFacts.mockResolvedValue({ facts: [], nextCursor: null });
-    runtime.fetchProjectExpenseRequests.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20, statistics: null });
-    runtime.fetchSpotProcurementCapabilities.mockResolvedValue({ enabled: false });
     runtime.fetchCostAttributions.mockResolvedValue(null);
     runtime.fetchProjectCloseProfitWorkbench.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundRecordCapability.mockResolvedValue({ availableActions: [] });
     runtime.fetchProjectUpstreamFundConfirmationCapability.mockResolvedValue({ availableActions: [] });
-    runtime.fetchProjectExpenseCreateCapability.mockResolvedValue({ availableActions: [] });
     runtime.fetchProjectCreateCapability.mockResolvedValue({ availableActions: [] });
     runtime.fetchProjectUpdateCapability.mockResolvedValue({ availableActions: [] });
     runtime.fetchBusinessEntryDefinition.mockResolvedValue(null);

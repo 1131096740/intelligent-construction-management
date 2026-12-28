@@ -2,7 +2,6 @@ import {
   isUpwardContractTypeKey,
   normalizeContractTypeKey,
   type BusinessEntryValidationResult,
-  type DraftLedgerView,
   type OperatingProjectionExportFilters,
   type OperatingProjectionExportKind,
   type UpwardContractTypeKey
@@ -35,7 +34,6 @@ import type {
   ProjectAffiliateSettlementFactReadModel,
   ProjectConstructionEnterprisePaidEntryReadModel,
   ProjectConstructionEnterprisePaidSummaryReadModel,
-  ProjectExpenseRequestListReadModel,
   ProjectOperatingOverviewReadModel,
   ProjectOptionReadModel,
   ProjectRosterRowReadModel,
@@ -240,23 +238,6 @@ export function fetchProjectUpstreamFundFacts(
   const suffix = search.size ? `?${search.toString()}` : "";
   return readJson<ProjectUpstreamFundFactPageReadModel>(
     `/projects/${encodeURIComponent(projectId)}/upstream-fund-facts${suffix}`
-  );
-}
-
-export function fetchProjectExpenseRequests(
-  projectId: string,
-  query?: { view: DraftLedgerView; page: number; pageSize: number }
-) {
-  const encodedProjectId = encodeURIComponent(projectId);
-  const suffix = query
-    ? `?${new URLSearchParams({
-        view: query.view,
-        page: String(query.page),
-        pageSize: String(query.pageSize)
-      }).toString()}`
-    : "";
-  return readJson<ProjectExpenseRequestListReadModel>(
-    `/projects/${encodedProjectId}/expense-requests${suffix}`
   );
 }
 

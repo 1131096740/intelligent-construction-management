@@ -207,9 +207,6 @@ export class ArchiveService {
         .filter((row) => row.businessType === "payment_request")
         .map((row) => row.businessId)
     ];
-    const expenseIds = archiveRecords
-      .filter((row) => row.businessType === "project_expense_request")
-      .map((row) => row.businessId);
     const takeoverIds = archiveRecords
       .filter((row) => row.businessType === "contract_takeover")
       .map((row) => row.businessId);
@@ -246,11 +243,10 @@ export class ArchiveService {
       ])
     ].filter(Boolean) as string[];
 
-    const [contractVersions, settlements, payments, expenses, takeovers, files, users] = await Promise.all([
+    const [contractVersions, settlements, payments, takeovers, files, users] = await Promise.all([
       this.findContractVersions(contractVersionIds),
       this.findSettlements(settlementIds),
       this.findPayments(paymentIds),
-      this.findProjectExpenses(expenseIds),
       this.findContractTakeovers(takeoverIds),
       this.findFiles(fileIds),
       this.findUsers(userIds)
@@ -263,7 +259,6 @@ export class ArchiveService {
       ...contracts.map((row) => row.projectId),
       ...settlements.map((row) => row.projectId),
       ...payments.map((row) => row.projectId),
-      ...expenses.map((row) => row.projectId),
       ...takeovers.map((row) => row.projectId),
       ...spotArchives.procurements.map((row) => row.projectId),
       ...spotArchives.payments.map((row) => row.projectId)
@@ -277,7 +272,6 @@ export class ArchiveService {
     const contractById = new Map(contracts.map((row) => [row.id, row]));
     const settlementById = new Map(settlements.map((row) => [row.id, row]));
     const paymentById = new Map(payments.map((row) => [row.id, row]));
-    const expenseById = new Map(expenses.map((row) => [row.id, row]));
     const takeoverById = new Map(takeovers.map((row) => [row.id, row]));
     const projectById = new Map(projects.map((row) => [row.id, row]));
     const fileById = new Map(files.map((row) => [row.id, row]));
@@ -538,7 +532,6 @@ export class ArchiveService {
           contractById,
           settlementById,
           paymentById,
-          expenseById,
           takeoverById
         });
         const recordTakeover =
@@ -561,13 +554,11 @@ export class ArchiveService {
           contractById,
           settlementById,
           paymentById,
-          expenseById,
           takeoverById
         });
         const archiveTargetPath = this.resolveArchiveRecordTargetPath(
           row.businessType,
           row.businessId,
-          archiveProjectId,
           recordContract?.id
         );
         const isPaymentArchiveRecord = row.businessType === "payment_request";
@@ -594,7 +585,7 @@ export class ArchiveService {
           documentNo: row.id,
           fileId: row.fileId,
           fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
-          documentType: this.archiveType(row.businessType, expenseById.get(row.businessId)),
+          documentType: this.archiveType(row.businessType),
           businessRef: ref,
           targetPath: archiveTargetPath,
           project: this.archiveProject(row.businessType, row.businessId, {
@@ -602,7 +593,6 @@ export class ArchiveService {
             contractById,
             settlementById,
             paymentById,
-            expenseById,
             takeoverById,
             projectById
           }),
@@ -1628,13 +1618,6 @@ export class ArchiveService {
       : Promise.resolve([]);
   }
 
-  private findProjectExpenses(ids: string[]) {
-    const uniqueIds = [...new Set(ids)];
-    return uniqueIds.length
-      ? this.prisma.projectExpenseRequest.findMany({ where: { id: { in: uniqueIds } } })
-      : Promise.resolve([]);
-  }
-
   private findContractTakeovers(ids: string[]) {
     const uniqueIds = [...new Set(ids)];
     const contractTakeover = (this.prisma as unknown as {
@@ -1738,7 +1721,6 @@ export class ArchiveService {
   private resolveArchiveRecordTargetPath(
     businessType: string,
     businessId: string,
-    projectId: string | undefined,
     contractId: string | undefined
   ): string | null {
     if (!businessId) return null;
@@ -1757,11 +1739,6 @@ export class ArchiveService {
         return `/付款管理/${encodeURIComponent(businessId)}`;
       case "expense_claim":
         return `/费用与报销/${encodeURIComponent(businessId)}`;
-      case "project_expense":
-      case "project_expense_request":
-        return projectId
-          ? `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(businessId)}`
-          : null;
       case "general_procurement":
         return `/综合采购申请/${encodeURIComponent(businessId)}`;
       case "spot_procurement":
@@ -1775,15 +1752,10 @@ export class ArchiveService {
     }
   }
 
-  private archiveType(businessType: string, expense?: { expenseType: string } | null) {
+  private archiveType(businessType: string) {
     if (businessType === "contract_version") return "合同PDF留档";
     if (businessType === "settlement") return "结算PDF留档";
     if (businessType === "payment_request") return "付款凭证 PDF";
-    if (businessType === "project_expense_request") {
-      if (expense?.expenseType === "reimbursement") return "报销凭证 PDF";
-      if (expense?.expenseType === "spot_purchase") return "零星采购凭证 PDF";
-      return "项目支出凭证 PDF";
-    }
     if (businessType === "contract_takeover") return "历史接管资料";
     return "PDF留档";
   }
@@ -1802,7 +1774,6 @@ export class ArchiveService {
       contractById: Map<string, { code: string | null; temporaryCode: string | null; name: string }>;
       settlementById: Map<string, { code: string; periodLabel: string }>;
       paymentById: Map<string, { code: string }>;
-      expenseById: Map<string, { code: string }>;
       takeoverById: Map<string, { id: string; contractId: string }>;
     }
   ) {
@@ -1816,9 +1787,6 @@ export class ArchiveService {
     }
     if (businessType === "payment_request") {
       return maps.paymentById.get(businessId)?.code ?? businessId;
-    }
-    if (businessType === "project_expense_request") {
-      return maps.expenseById.get(businessId)?.code ?? businessId;
     }
     if (businessType === "contract_takeover") {
       const takeover = maps.takeoverById.get(businessId);
@@ -1836,7 +1804,6 @@ export class ArchiveService {
       contractById: Map<string, { projectId: string }>;
       settlementById: Map<string, { projectId: string }>;
       paymentById: Map<string, { projectId: string }>;
-      expenseById: Map<string, { projectId: string }>;
       takeoverById: Map<string, { projectId: string }>;
       projectById: Map<string, { name: string }>;
     }
@@ -1854,9 +1821,6 @@ export class ArchiveService {
     if (businessType === "payment_request") {
       return this.projectName(maps.projectById, maps.paymentById.get(businessId)?.projectId);
     }
-    if (businessType === "project_expense_request") {
-      return this.projectName(maps.projectById, maps.expenseById.get(businessId)?.projectId);
-    }
     if (businessType === "contract_takeover") {
       return this.projectName(maps.projectById, maps.takeoverById.get(businessId)?.projectId);
     }
@@ -1871,7 +1835,6 @@ export class ArchiveService {
       contractById: Map<string, { id: string; projectId: string }>;
       settlementById: Map<string, { id: string; projectId: string }>;
       paymentById: Map<string, { id: string; projectId: string }>;
-      expenseById: Map<string, { id: string; projectId: string }>;
       takeoverById: Map<string, { id: string; projectId: string }>;
     }
   ) {
@@ -1885,9 +1848,6 @@ export class ArchiveService {
     }
     if (type === "payment_request") {
       return maps.paymentById.get(id)?.projectId;
-    }
-    if (type === "project_expense_request") {
-      return maps.expenseById.get(id)?.projectId;
     }
     if (type === "contract_takeover") {
       return maps.takeoverById.get(id)?.projectId;

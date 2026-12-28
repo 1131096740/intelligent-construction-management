@@ -158,7 +158,6 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
       "pages/general-procurement/GeneralProcurementDetailPage.vue",
       "pages/expense-claims/ExpenseClaimDetailPage.vue",
       "pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
-      "pages/projects/ProjectExpenseApprovalDetailPage.vue",
       "pages/funds/FundAdvanceDetailPage.vue",
       "pages/funds/FundCashReturnDetailPage.vue",
       "pages/funds/NonOperatingIncomeDetailPage.vue",

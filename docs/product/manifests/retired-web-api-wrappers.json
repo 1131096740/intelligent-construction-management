@@ -11,15 +11,6 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "classification": "test_only",
-      "reason": "Internal helpers called by project-expense.api.ts composite flows; deferred to PR-S5 full project-expense retirement.",
-      "wrappers": [
-        "recordProjectExpenseExecution",
-        "recordProjectExpenseFinance"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "classification": "test_only",
       "reason": "Internal helper called by active recordProjectAffiliateCompanyContractWithUpload in project-operating.api.ts.",
@@ -33,14 +24,6 @@
       "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13.",
       "wrappers": [
         "uploadPaymentExecutionPrivateFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "classification": "unreferenced",
-      "reason": "Internal helper called by recordProjectExpenseExecutionWithUpload in project-expense.api.ts; deferred to PR-S5 full project-expense retirement.",
-      "wrappers": [
-        "uploadProjectExpenseExecutionPrivateFile"
       ]
     },
     {
