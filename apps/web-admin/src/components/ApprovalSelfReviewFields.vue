@@ -12,6 +12,7 @@ export const DEFAULT_SELF_REVIEW_QUICK_REASONS = [
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { createImeCompositionGuard } from "../lib/ime";
 
 let selfReviewFieldSeq = 0;
 
@@ -60,8 +61,7 @@ const passwordFieldRef = ref<HTMLElement | null>(null);
 const reasonInputRef = ref<FocusableControlRef | null>(null);
 const passwordInputRef = ref<FocusableControlRef | null>(null);
 
-const passwordComposing = ref(false);
-let lastPasswordCompositionEndAt = 0;
+const imeGuard = createImeCompositionGuard();
 
 const resolvedMessage = computed(() => props.message?.trim() || DEFAULT_SELF_REVIEW_MESSAGE);
 const normalizedReasonError = computed(() => props.reasonError.trim());
@@ -100,24 +100,16 @@ function selectQuickReason(phrase: string) {
 }
 
 function handlePasswordCompositionStart() {
-  passwordComposing.value = true;
+  imeGuard.onCompositionStart();
 }
 
 function handlePasswordCompositionEnd() {
-  passwordComposing.value = false;
-  lastPasswordCompositionEndAt = Date.now();
-}
-
-function isImeEnterEvent(event?: KeyboardEvent | null): boolean {
-  if (passwordComposing.value) return true;
-  if (Date.now() - lastPasswordCompositionEndAt < 50) return true;
-  if (!event) return false;
-  return Boolean(event.isComposing || event.keyCode === 229);
+  imeGuard.onCompositionEnd();
 }
 
 function handlePasswordEnter(_value: string | number, context?: { e?: KeyboardEvent }) {
   if (props.disabled) return;
-  if (isImeEnterEvent(context?.e)) return;
+  if (imeGuard.shouldIgnoreEnter(context?.e)) return;
   emit("enter-submit");
 }
 

@@ -5,6 +5,7 @@ import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import * as imeModule from "../lib/ime";
 import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import {
   DEFAULT_APPROVAL_QUICK_COMMENTS,
@@ -107,7 +108,10 @@ function compileSfc(
   return exports.default;
 }
 
-const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
+const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue", (name: string) => {
+  if (name === "../lib/ime") return imeModule;
+  throw new Error(`Unexpected dependency in ApprovalSelfReviewFields: ${name}`);
+});
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
 const JgStatusTagClient = compileSfc("./JgStatusTag.vue", (name: string) => {
   if (name === "./jg-status-tag.config") return jgStatusTagConfig;

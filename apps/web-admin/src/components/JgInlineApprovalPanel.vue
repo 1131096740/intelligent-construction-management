@@ -200,11 +200,26 @@ let lastNotifiedInTickKey = "";
 
 const injectedRoute = inject(routeLocationKey, null);
 
-function pauseContinuousCountdown(reason: string) {
+let releaseModalCountdownHold: (() => void) | null = null;
+
+function releaseContinuousCountdownHold() {
+  if (!releaseModalCountdownHold) return;
+  const release = releaseModalCountdownHold;
+  releaseModalCountdownHold = null;
+  release();
+}
+
+function acquireContinuousCountdownHold(reason: string) {
+  releaseContinuousCountdownHold();
   if (!getActiveStoreRegistry()) return;
   const store = useContinuousApprovalStore() as {
+    acquireModalCountdownHold?: (pauseReason?: string) => () => void;
     pauseCountdown?: (pauseReason: string) => void;
   };
+  if (typeof store.acquireModalCountdownHold === "function") {
+    releaseModalCountdownHold = store.acquireModalCountdownHold(reason);
+    return;
+  }
   if (typeof store.pauseCountdown === "function") {
     store.pauseCountdown(reason);
   }
@@ -259,6 +274,7 @@ function reset() {
   selfReviewDialogVisible.value = false;
   selfReviewDialogIntent.value = "approve";
   submittedInModal.value = false;
+  releaseContinuousCountdownHold();
 
   clearConfirmationPassword();
   if (hadComment) {
@@ -291,7 +307,7 @@ function openDecisionSheet(intent: ApprovalDecisionSheetIntent = "approve") {
   submittedInModal.value = false;
   clearConfirmationPassword();
   decisionSheetPasswordInputKey.value += 1;
-  pauseContinuousCountdown("正在办理审批确认");
+  acquireContinuousCountdownHold("正在办理审批确认");
   decisionSheetIntent.value = intent;
   decisionSheetVisible.value = true;
 }
@@ -340,6 +356,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  releaseContinuousCountdownHold();
   clearConfirmationPassword();
   unregisterDraftHandler?.();
   unregisterDraftHandler = null;
@@ -545,6 +562,15 @@ watch(selfReviewDialogVisible, (visible, prevVisible) => {
   }
 });
 
+watch(
+  () => selfReviewDialogVisible.value || decisionSheetVisible.value,
+  (anyModalOpen) => {
+    if (!anyModalOpen) {
+      releaseContinuousCountdownHold();
+    }
+  }
+);
+
 const normalizedNodeLabel = computed(() => props.nodeLabel.trim());
 const normalizedNextStepHint = computed(() => props.nextStepHint.trim());
 
@@ -728,7 +754,7 @@ function openSelfReviewDialog(intent: SelfReviewConfirmIntent) {
   dismissServerError();
   clearConfirmationPassword();
   selfReviewPasswordInputKey.value += 1;
-  pauseContinuousCountdown("正在办理自审确认");
+  acquireContinuousCountdownHold("正在办理自审确认");
   selfReviewDialogIntent.value = intent;
   selfReviewDialogVisible.value = true;
 }

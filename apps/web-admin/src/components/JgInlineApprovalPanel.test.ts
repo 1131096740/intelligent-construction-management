@@ -7,6 +7,7 @@ import * as vueRouter from "vue-router";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import * as useUnsavedChangesGuardModule from "../lib/use-unsaved-changes-guard";
+import * as imeModule from "../lib/ime";
 import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import {
   DEFAULT_SELF_REVIEW_MESSAGE,
@@ -109,12 +110,20 @@ function compileSfc(
 }
 
 const pauseCountdownSpy = vi.fn();
+const releaseModalCountdownHoldSpy = vi.fn();
+const acquireModalCountdownHoldSpy = vi.fn(() => releaseModalCountdownHoldSpy);
 const continuousApprovalSignalState = Vue.reactive({
   sameRecordNextStepSignal: 0,
-  pauseCountdown: pauseCountdownSpy
+  pauseCountdown: pauseCountdownSpy,
+  acquireModalCountdownHold: acquireModalCountdownHoldSpy
 });
 const toastWarningSpy = vi.fn();
-const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
+const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue", (name: string) => {
+  if (name === "../lib/ime") {
+    return imeModule;
+  }
+  throw new Error(`Unexpected dependency in ApprovalSelfReviewFields: ${name}`);
+});
 const ApprovalSelfReviewFieldsModule = {
   __esModule: true,
   default: ApprovalSelfReviewFieldsClient,
@@ -727,6 +736,8 @@ describe("JgInlineApprovalPanel", () => {
     focusControlSpy.mockClear();
     scrollIntoViewSpy.mockClear();
     pauseCountdownSpy.mockClear();
+    acquireModalCountdownHoldSpy.mockClear();
+    releaseModalCountdownHoldSpy.mockClear();
 
     const onApprove = vi.fn();
     const onReturn = vi.fn();
@@ -794,7 +805,7 @@ describe("JgInlineApprovalPanel", () => {
     expect(dialog.props.attach).toBe("body");
     expect(Number(dialog.props.zIndex)).toBeLessThanOrEqual(2600);
     expect(dialog.props.destroyOnClose).toBe(true);
-    expect(pauseCountdownSpy).toHaveBeenCalledWith("正在办理自审确认");
+    expect(acquireModalCountdownHoldSpy).toHaveBeenCalledWith("正在办理自审确认");
     expect(
       textOf(walk(dialog).find((n) => n.props["data-testid"] === "self-review-compact-notice")!).trim()
     ).toBe(DEFAULT_SELF_REVIEW_MESSAGE);
@@ -860,6 +871,10 @@ describe("JgInlineApprovalPanel", () => {
       "Secret#123",
       { e: { keyCode: 229 } }
     );
+    (pwdInput.props.onTriggerEnter as (val: string, ctx?: { e?: Partial<KeyboardEvent> & { which?: number } }) => void)(
+      "Secret#123",
+      { e: { which: 229 } }
+    );
     await nextTick();
     expect(onApprove).not.toHaveBeenCalled();
 
@@ -876,6 +891,7 @@ describe("JgInlineApprovalPanel", () => {
     });
 
     app.unmount();
+    expect(releaseModalCountdownHoldSpy).toHaveBeenCalledTimes(1);
   });
 
   it("preserves selfReviewReason on cancel while immediately clearing plaintext password (controlled single source of truth & passwordInputKey remount)", async () => {
@@ -928,6 +944,7 @@ describe("JgInlineApprovalPanel", () => {
     await nextTick();
 
     expect(findSelfReviewDialog(root)).toBeUndefined();
+    expect(releaseModalCountdownHoldSpy).toHaveBeenCalled();
     expect(controlledReason.value).toBe("回头核对发票后继续审批");
     expect(controlledPassword.value).toBe("");
 
