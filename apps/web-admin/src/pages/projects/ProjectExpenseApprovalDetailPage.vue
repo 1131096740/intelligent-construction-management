@@ -614,7 +614,7 @@
       </div>
 
       <SensitiveActionDialog
-        v-if="projectExpenseReviewEnabled && reviewConfirmation.kind === 'approve'"
+        v-if="projectExpenseReviewActionEnabled('review_approval') && projectExpenseReviewEnabled && reviewConfirmation.kind === 'approve'"
         :key="`project-expense-review-approve-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认通过项目支出审批？"
@@ -628,7 +628,7 @@
         @cancel="cancelProjectExpenseReview"
       />
       <SensitiveActionDialog
-        v-if="projectExpenseReviewEnabled && reviewConfirmation.kind === 'return_to_previous'"
+        v-if="projectExpenseReviewActionEnabled('review_approval') && projectExpenseReviewEnabled && reviewConfirmation.kind === 'return_to_previous'"
         :key="`project-expense-review-return-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认退回上一审批节点重审？"
@@ -642,7 +642,7 @@
         @cancel="cancelProjectExpenseReview"
       />
       <SensitiveActionDialog
-        v-if="projectExpenseReviewEnabled && reviewConfirmation.kind === 'reject'"
+        v-if="projectExpenseReviewActionEnabled('review_approval') && projectExpenseReviewEnabled && reviewConfirmation.kind === 'reject'"
         :key="`project-expense-review-reject-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认驳回项目支出审批？"
