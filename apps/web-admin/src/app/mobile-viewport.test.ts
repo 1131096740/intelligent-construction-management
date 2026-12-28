@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { installMobileViewport, mobileViewportLayout } from "./mobile-viewport";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  EDITING_ELEMENT_SELECTOR,
+  installMobileViewport,
+  KEYBOARD_BLUR_GRACE_MS,
+  mobileViewportLayout
+} from "./mobile-viewport";
 
 const normal = { width: 390, layoutHeight: 844, visibleHeight: 844, top: 0, scale: 1, editing: false, wasOpen: false };
 
@@ -61,12 +66,33 @@ function createMockViewportEnv(options: {
     removeEventListener: vi.fn((type: string, cb: () => void) => remove(docListeners, type, cb))
   };
 
-  const focusTag = (tag: "input" | "textarea" | "select" | "contenteditable") => {
+  const matchesElement = (
+    selector: string,
+    tag: "input" | "textarea" | "select" | "contenteditable",
+    attrs: { type?: string; readOnly?: boolean } = {}
+  ) => {
+    const parts = selector.split(",").map((part) => part.trim());
+    if (tag === "contenteditable") {
+      return parts.some((part) => part.startsWith("[contenteditable"));
+    }
+    return parts.some((part) => {
+      if (!part.startsWith(tag)) return false;
+      if (part !== tag && !part.startsWith(`${tag}:`)) return false;
+      const excludedTypes = [...part.matchAll(/:not\(\[type="?([^"\]]+)"?\]\)/g)].map(
+        (match) => match[1]
+      );
+      if (attrs.type && excludedTypes.includes(attrs.type)) return false;
+      if (part.includes(":not([readonly])") && attrs.readOnly) return false;
+      return true;
+    });
+  };
+
+  const focusTag = (
+    tag: "input" | "textarea" | "select" | "contenteditable",
+    attrs: { type?: string; readOnly?: boolean } = {}
+  ) => {
     docState.activeElement = {
-      matches: (selector: string) =>
-        tag === "contenteditable"
-          ? selector.includes("[contenteditable")
-          : selector.split(",").some((part) => part.trim() === tag)
+      matches: (selector: string) => matchesElement(selector, tag, attrs)
     };
     emit(docListeners, "focusin");
   };
@@ -333,4 +359,195 @@ describe("mobile viewport keyboard detection", () => {
     expect(env.docState.removeEventListener).toHaveBeenCalledWith("focusin", expect.any(Function));
     expect(env.docState.removeEventListener).toHaveBeenCalledWith("focusout", expect.any(Function));
   });
+
+  it("narrows EDITING_ELEMENT_SELECTOR to exclude non-text and readonly controls", () => {
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="checkbox"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="radio"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="file"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="button"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="submit"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="reset"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="range"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(':not([type="color"])');
+    expect(EDITING_ELEMENT_SELECTOR).toContain(":not([readonly])");
+
+    const env = createMockViewportEnv({ width: 360, layoutHeight: 780, visibleHeight: 780 });
+    const cleanup = installMobileViewport(env.win, env.doc);
+
+    // Focusing checkbox/radio/file/readonly input does NOT enter editing mode or trigger keyboardOpen on shrink
+    for (const nonEditable of [
+      { type: "checkbox" },
+      { type: "radio" },
+      { type: "file" },
+      { type: "button" },
+      { type: "submit" },
+      { type: "reset" },
+      { type: "range" },
+      { type: "color" },
+      { type: "text", readOnly: true }
+    ]) {
+      env.focusTag("input", nonEditable);
+      env.winState.innerHeight = 480;
+      env.visualViewport!.height = 480;
+      env.emitWin("resize");
+      expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+      env.winState.innerHeight = 780;
+      env.visualViewport!.height = 780;
+      env.emitWin("resize");
+    }
+
+    env.focusTag("textarea", { readOnly: true });
+    env.winState.innerHeight = 480;
+    env.visualViewport!.height = 480;
+    env.emitWin("resize");
+    expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+    cleanup();
+  });
+
+  it("breaks Android resizes-content self-lock after bounded 400ms blur grace period and recalibrates baseline", () => {
+    vi.useFakeTimers();
+    try {
+      const env = createMockViewportEnv({ width: 360, layoutHeight: 780, visibleHeight: 780 });
+      const cleanup = installMobileViewport(env.win, env.doc);
+
+      // Open keyboard on Android resizes-content (layoutHeight === visibleHeight)
+      env.focusTag("textarea");
+      env.winState.innerHeight = 420;
+      env.visualViewport!.height = 420;
+      env.emitWin("resize");
+      expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+      // Enter split-screen / expanded toolbar (480px < 780 - 120) and blur
+      env.winState.innerHeight = 480;
+      env.visualViewport!.height = 480;
+      env.blur();
+      // Within 400ms grace window, stays open to bridge focus switching between inputs
+      vi.advanceTimersByTime(KEYBOARD_BLUR_GRACE_MS - 1);
+      expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+      // At 400ms, forced exit from self-lock and baseline for width=360 recalibrates to 480
+      vi.advanceTimersByTime(1);
+      expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+      // Focusing input at split-screen height 480 must NOT false-trigger keyboardOpen
+      env.focusTag("input", { type: "text" });
+      expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+      // Actually opening soft keyboard inside split-screen (480 -> 240) still detects keyboard
+      env.winState.innerHeight = 240;
+      env.visualViewport!.height = 240;
+      env.emitWin("resize");
+      expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+      // cleanup() cancels any pending blur grace timer cleanly
+      env.blur();
+      cleanup();
+      vi.advanceTimersByTime(KEYBOARD_BLUR_GRACE_MS * 2);
+      expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps iOS geometric keyboard open across 400ms blur grace when layoutDelta > 120", () => {
+    vi.useFakeTimers();
+    try {
+      expect(
+        mobileViewportLayout({
+          ...normal,
+          layoutHeight: 844,
+          visibleHeight: 480,
+          editing: false,
+          wasOpen: true,
+          graceExpired: true
+        }).keyboardOpen
+      ).toBe(true);
+      expect(
+        mobileViewportLayout({
+          ...normal,
+          width: 360,
+          layoutHeight: 480,
+          visibleHeight: 480,
+          baselineHeight: 780,
+          editing: false,
+          wasOpen: true,
+          graceExpired: true
+        }).keyboardOpen
+      ).toBe(false);
+
+      const env = createMockViewportEnv({ width: 390, layoutHeight: 844, visibleHeight: 844 });
+      const cleanup = installMobileViewport(env.win, env.doc);
+
+      env.focusTag("textarea");
+      env.visualViewport!.height = 480;
+      env.emitViewport("resize");
+      expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+      // Blur while iOS visualViewport is still geometrically shrunk -> stays open past 400ms
+      env.blur();
+      vi.advanceTimersByTime(KEYBOARD_BLUR_GRACE_MS * 2);
+      expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+      // Once iOS restores visualViewport height -> closes immediately
+      env.visualViewport!.height = 844;
+      env.emitViewport("resize");
+      expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves per-width max unobstructed baseline Map across rotation and foldable screen transitions while keyboard is open", () => {
+    const env = createMockViewportEnv({ width: 360, layoutHeight: 780, visibleHeight: 780 });
+    const cleanup = installMobileViewport(env.win, env.doc);
+
+    // Record landscape unobstructed baseline 375 for width=667
+    env.winState.innerWidth = 667;
+    env.winState.innerHeight = 375;
+    env.visualViewport!.height = 375;
+    env.emitWin("orientationchange");
+    expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+    // Back to portrait 360x780, focus input and open keyboard (420px)
+    env.winState.innerWidth = 360;
+    env.winState.innerHeight = 780;
+    env.visualViewport!.height = 780;
+    env.emitWin("orientationchange");
+    env.focusTag("input", { type: "password" });
+    env.winState.innerHeight = 420;
+    env.visualViewport!.height = 420;
+    env.emitWin("resize");
+    expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+    // Rotate to landscape 667 while keyboard stays open (160px) -> must use stored 375 baseline, NOT overwrite with 160
+    env.winState.innerWidth = 667;
+    env.winState.innerHeight = 160;
+    env.visualViewport!.height = 160;
+    env.emitWin("orientationchange");
+    expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+    // Foldable unfold to tablet width (>767px) -> keyboardOpen=false, then fold back to 360x420 while still editing
+    env.winState.innerWidth = 840;
+    env.winState.innerHeight = 780;
+    env.visualViewport!.height = 780;
+    env.emitWin("resize");
+    expect(env.docState.documentElement.dataset.keyboard).toBe("closed");
+
+    env.winState.innerWidth = 360;
+    env.winState.innerHeight = 420;
+    env.visualViewport!.height = 420;
+    env.emitWin("resize");
+    // Stored portrait baseline 780 is preserved -> immediately detects keyboardOpen=true
+    expect(env.docState.documentElement.dataset.keyboard).toBe("open");
+
+    cleanup();
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });

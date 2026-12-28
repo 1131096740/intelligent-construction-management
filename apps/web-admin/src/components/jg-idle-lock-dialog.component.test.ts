@@ -8,6 +8,7 @@ import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authStoreModule from "../auth/auth.store";
 import * as errorMessageModule from "../api/error-message";
+import * as imeModule from "../lib/ime";
 
 const { AuthRequestError, TwoFactorChallengeError, useAuthStore } = authStoreModule;
 
@@ -70,7 +71,8 @@ function compileClientSfc(file: string, dependencies: Record<string, unknown>): 
 
 const JgIdleLockDialog = compileClientSfc("./JgIdleLockDialog.vue", {
   "../auth/auth.store": authStoreModule,
-  "../api/error-message": errorMessageModule
+  "../api/error-message": errorMessageModule,
+  "../lib/ime": imeModule
 });
 
 const cleanup: Array<() => void> = [];
@@ -503,5 +505,61 @@ describe("JgIdleLockDialog", () => {
     expect(allText(root)).not.toContain("短信验证码");
     const pwdInput = findInput(root, "请输入当前账号密码");
     expect(pwdInput.props.modelValue).toBe("");
+  });
+
+  it("uses destroy-on-close, guards IME Enter, stays in place on 401 sessionExpired upgrade, and states honest reload copy", async () => {
+    const auth = useAuthStore();
+    auth.$patch({
+      accessToken: "stale-access",
+      refreshToken: "stale-refresh",
+      cookieMode: false,
+      sessionExpired: false
+    });
+    const verifySpy = vi.spyOn(auth, "verifyUnlockPassword").mockImplementation(async () => {
+      auth.markSessionExpired();
+      throw new AuthRequestError("登录状态已过期，请重新验证密码后继续", 401);
+    });
+
+    const onUnlocked = vi.fn();
+    const onLogout = vi.fn();
+    const root = mountDialog({
+      visible: true,
+      mode: "manual",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked,
+      onLogout
+    });
+
+    const dialog = walk(root).find((node) => node.tag === "dialog")!;
+    expect(dialog.props.destroyOnClose ?? dialog.props["destroy-on-close"]).toBe(true);
+    expect(allText(root)).toContain("重新加载当前页面");
+    expect(allText(root)).not.toContain("保留未保存表单");
+
+    const pwdInput = findInput(root, "请输入当前账号密码");
+    setInput(pwdInput, "ValidPass@123");
+
+    // IME enter events (isComposing / keyCode=229 / post-compositionend) MUST NOT submit
+    const preventDefault = vi.fn();
+    (pwdInput.props.onEnter as (v: string, ctx: { e: Partial<KeyboardEvent> }) => void)(
+      "ValidPass@123",
+      { e: { key: "Enter", isComposing: true, keyCode: 13, preventDefault } }
+    );
+    (pwdInput.props.onEnter as (v: string, ctx: { e: Partial<KeyboardEvent> }) => void)(
+      "ValidPass@123",
+      { e: { key: "Enter", isComposing: false, keyCode: 229, preventDefault } }
+    );
+    (pwdInput.props.onCompositionstart as () => void)();
+    (pwdInput.props.onCompositionend as () => void)();
+    await submitForm(root);
+    expect(verifySpy).not.toHaveBeenCalled();
+
+    // Wait past IME grace window and submit -> 401 marks sessionExpired without double-kicking logout
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await submitForm(root);
+    expect(verifySpy).toHaveBeenCalledTimes(1);
+    expect(auth.sessionExpired).toBe(true);
+    expect(onLogout).not.toHaveBeenCalled();
+    expect(onUnlocked).not.toHaveBeenCalled();
   });
 });

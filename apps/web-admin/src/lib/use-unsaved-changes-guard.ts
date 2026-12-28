@@ -9,6 +9,26 @@ import {
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { DialogPlugin } from "tdesign-vue-next";
+import { useAuthStore } from "../auth/auth.store";
+import { getActiveStoreRegistry } from "../stores/reactive-store";
+
+export const UNSAVED_CHANGES_CONFIRM_Z_INDEX = 2560;
+const AUTH_BYPASS_PATHS = new Set(["/login", "/change-password"]);
+
+function shouldBypassRouteGuardForAuth(to?: { path?: string } | null): boolean {
+  if (to?.path && AUTH_BYPASS_PATHS.has(to.path)) {
+    return true;
+  }
+  const registry = getActiveStoreRegistry();
+  if (!registry || !registry.stores.has("auth")) {
+    return false;
+  }
+  try {
+    return !useAuthStore(registry).isAuthenticated;
+  } catch {
+    return false;
+  }
+}
 
 export const DEFAULT_UNSAVED_CHANGES_TITLE = "确认离开当前页面";
 export const DEFAULT_UNSAVED_CHANGES_MESSAGE =
@@ -149,23 +169,42 @@ export function confirmLeaveWithDialog(options: {
   confirmText?: string;
   cancelText?: string;
   confirmTheme?: "danger" | "warning" | "primary";
+  zIndex?: number;
+  signal?: AbortSignal;
 } = {}): Promise<boolean> {
   if (typeof window === "undefined" || typeof DialogPlugin?.confirm !== "function") {
+    return Promise.resolve(false);
+  }
+  if (options.signal?.aborted) {
     return Promise.resolve(false);
   }
   return new Promise<boolean>((resolve) => {
     let settled = false;
     let instance: ReturnType<typeof DialogPlugin.confirm> | null = null;
-    const finish = (decision: boolean) => {
-      if (settled) return;
-      settled = true;
+    const cleanupDialog = () => {
+      const current = instance;
+      instance = null;
+      if (!current) return;
       try {
-        instance?.destroy?.();
+        current.hide?.();
+      } catch {
+        // Ignore dialog hide errors when unmounting.
+      }
+      try {
+        current.destroy?.();
       } catch {
         // Ignore dialog cleanup errors when unmounting.
       }
+    };
+    const onAbort = () => finish(false);
+    const finish = (decision: boolean) => {
+      if (settled) return;
+      settled = true;
+      options.signal?.removeEventListener("abort", onAbort);
+      cleanupDialog();
       resolve(decision);
     };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
     instance = DialogPlugin.confirm({
       header: options.title ?? DEFAULT_UNSAVED_CHANGES_TITLE,
       body: options.message ?? DEFAULT_UNSAVED_CHANGES_MESSAGE,
@@ -177,11 +216,15 @@ export function confirmLeaveWithDialog(options: {
         content: options.cancelText ?? "继续编辑",
         variant: "outline"
       },
+      zIndex: options.zIndex ?? UNSAVED_CHANGES_CONFIRM_Z_INDEX,
       closeOnOverlayClick: false,
       onConfirm: () => finish(true),
       onCancel: () => finish(false),
       onClose: () => finish(false)
     });
+    if (settled) {
+      cleanupDialog();
+    }
   });
 }
 
@@ -190,21 +233,22 @@ export function createUnsavedChangesGuard(
 ): UnsavedChangesGuard {
   let target: BeforeUnloadTarget | null = null;
   let pending: PendingDecision | null = null;
+  let activeConfirmController: AbortController | null = null;
   let disposed = false;
   let submitted = false;
   let bypassNext = false;
 
-  const confirmLeave =
-    options.confirmLeave ??
-    (() =>
-      confirmLeaveWithDialog({
-        title: options.title,
-        message: options.message
-      }));
+  const abortActiveConfirmDialog = () => {
+    if (!activeConfirmController) return;
+    const controller = activeConfirmController;
+    activeConfirmController = null;
+    controller.abort();
+  };
 
   function settle(current: PendingDecision, decision: boolean) {
     if (pending !== current) return;
     pending = null;
+    activeConfirmController = null;
     current.resolve(decision);
   }
 
@@ -225,8 +269,19 @@ export function createUnsavedChangesGuard(
 
     let confirmation: boolean | Promise<boolean>;
     try {
-      confirmation = confirmLeave();
+      if (options.confirmLeave) {
+        confirmation = options.confirmLeave();
+      } else {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        activeConfirmController = controller;
+        confirmation = confirmLeaveWithDialog({
+          title: options.title,
+          message: options.message,
+          signal: controller?.signal
+        });
+      }
     } catch {
+      abortActiveConfirmDialog();
       settle(current, false);
       return promise;
     }
@@ -261,6 +316,7 @@ export function createUnsavedChangesGuard(
     disposed = true;
     if (target) target.removeEventListener("beforeunload", beforeUnload);
     target = null;
+    abortActiveConfirmDialog();
     if (pending) settle(pending, false);
   }
 
@@ -314,8 +370,18 @@ export function useUnsavedChangesGuard(options: UnsavedChangesGuardOptions) {
         clearAllowNextNavigation: () => guard.clearAllowNextNavigation()
       };
       try {
-        onBeforeRouteLeave((): Promise<boolean> => guard.requestLeave());
-        onBeforeRouteUpdate((): Promise<boolean> => guard.requestLeave());
+        onBeforeRouteLeave((to): boolean | Promise<boolean> => {
+          if (shouldBypassRouteGuardForAuth(to)) {
+            return true;
+          }
+          return guard.requestLeave();
+        });
+        onBeforeRouteUpdate((to): boolean | Promise<boolean> => {
+          if (shouldBypassRouteGuardForAuth(to)) {
+            return true;
+          }
+          return guard.requestLeave();
+        });
       } catch {
         // Mounted outside an active router context; beforeunload and requestClose stay active.
       }

@@ -1,6 +1,6 @@
 import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_STORAGE_KEY, useAuthStore } from "./auth.store";
+import { AUTH_REQUEST_TIMEOUT_MS, AUTH_STORAGE_KEY, AuthRequestError, useAuthStore } from "./auth.store";
 import { AUTH_REFRESH_LOCK_NAME } from "./refresh-lock";
 import { EMPLOYEE_APPLICATION_STORAGE_KEY } from "../lib/employee-application-session";
 import { SCREEN_LOCK_STORAGE_KEY, writeScreenLockState } from "../lib/screen-lock-state";
@@ -826,5 +826,74 @@ describe("useAuthStore", () => {
     await store.logout();
 
     expect(records).toHaveLength(0);
+  });
+
+  it("aborts stalled postAuth(refresh) after 15s timeout so refreshTokens and navigator.locks never deadlock", async () => {
+    vi.useFakeTimers();
+    try {
+      let lockReleased = false;
+      vi.stubGlobal("navigator", {
+        locks: {
+          request: vi.fn(async (_name: string, task: () => Promise<boolean>) => {
+            try {
+              return await task();
+            } finally {
+              lockReleased = true;
+            }
+          })
+        }
+      });
+
+      const store = await seedSession();
+      let capturedSignal: AbortSignal | undefined;
+      globalThis.fetch = vi.fn((_url: string, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted", "AbortError"));
+          });
+        });
+      }) as never;
+
+      const refreshPromise = store.refreshTokens({ clearSessionOnFailure: false });
+      await vi.advanceTimersByTimeAsync(AUTH_REQUEST_TIMEOUT_MS - 1);
+      expect(capturedSignal?.aborted).toBe(false);
+      expect(lockReleased).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(refreshPromise).resolves.toBe(false);
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(lockReleased).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("switches to in-place session_expired instead of clearing user on verifyUnlockPassword 401 when refresh fails", async () => {
+    const store = await seedSession();
+    const paths: string[] = [];
+    globalThis.fetch = vi.fn(async (input) => {
+      paths.push(String(input));
+      return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
+    }) as never;
+
+    await expect(store.verifyUnlockPassword("Jgzg@2026")).rejects.toBeInstanceOf(AuthRequestError);
+    expect(paths).toEqual(["/api/auth/verify-password", "/api/auth/refresh"]);
+    expect(store.sessionExpired).toBe(true);
+    expect(store.user?.id).toBe("u1");
+    expect(store.accessToken).toBeNull();
+    expect(store.refreshToken).toBeNull();
+    expect(localStorage.getItem(SCREEN_LOCK_STORAGE_KEY)).toContain("session_expired");
+
+    // Subsequent logout still revokes server session with the captured refreshToken
+    const logoutFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    globalThis.fetch = logoutFetch as never;
+    await store.logout();
+    expect(logoutFetch).toHaveBeenCalledWith(
+      "/api/auth/logout",
+      expect.objectContaining({
+        body: JSON.stringify({ refreshToken: "refresh-1" })
+      })
+    );
   });
 });

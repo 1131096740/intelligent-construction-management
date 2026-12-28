@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isPasswordFieldErrorCode } from "@jiangkong/shared-domain";
 import { computed, ref, watch } from "vue";
+import { createImeCompositionGuard } from "../lib/ime";
 import {
   sensitiveActionValidationErrors,
   type SensitiveActionFact
@@ -38,6 +39,7 @@ const emit = defineEmits<{
   "update:modelValue": [value: boolean];
   confirm: [values: { reason: string; password: string }];
   cancel: [];
+  "clear-error": [];
 }>();
 
 const reason = ref("");
@@ -45,39 +47,88 @@ const password = ref("");
 const localError = ref("");
 const reasonError = ref("");
 const passwordError = ref("");
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => emit("update:modelValue", value)
-});
+const passwordInputKey = ref(0);
+const dismissedParentError = ref(false);
+const imeGuard = createImeCompositionGuard();
+
+const effectiveParentError = computed(() => (dismissedParentError.value ? "" : props.error));
+const effectiveParentErrorCode = computed(() =>
+  dismissedParentError.value ? null : props.errorCode
+);
+const effectiveParentErrorField = computed(() =>
+  dismissedParentError.value ? null : props.errorField
+);
 const visibleFacts = computed(() =>
   (props.facts ?? []).filter((fact) => fact.label.trim() && fact.value.trim())
 );
 const reasonStatus = computed(() =>
-  reasonError.value || (props.requireReason && props.errorField === "reason")
+  reasonError.value || (props.requireReason && effectiveParentErrorField.value === "reason")
     ? "error"
     : "default"
 );
 const passwordStatus = computed(() =>
   passwordError.value ||
   (props.requirePassword &&
-    (props.errorField === "password" || isPasswordFieldErrorCode(props.errorCode)))
+    (effectiveParentErrorField.value === "password" ||
+      isPasswordFieldErrorCode(effectiveParentErrorCode.value)))
     ? "error"
     : "default"
+);
+
+function hasParentError(): boolean {
+  return Boolean(props.error || props.errorCode || props.errorField);
+}
+
+function dismissParentError() {
+  if (!dismissedParentError.value && hasParentError()) {
+    dismissedParentError.value = true;
+    emit("clear-error");
+  }
+}
+
+watch(
+  () => [props.error, props.errorCode, props.errorField] as const,
+  ([nextError, nextCode, nextField]) => {
+    if (nextError || nextCode || nextField) {
+      dismissedParentError.value = false;
+    }
+  }
+);
+
+watch(
+  () => props.loading,
+  (isLoading, wasLoading) => {
+    if (wasLoading && !isLoading && hasParentError()) {
+      dismissedParentError.value = false;
+    }
+  }
 );
 
 watch(
   () => props.modelValue,
   (isVisible) => {
-    if (!isVisible) return;
     reason.value = "";
     password.value = "";
     localError.value = "";
     reasonError.value = "";
     passwordError.value = "";
+    imeGuard.reset();
+    if (hasParentError()) {
+      dismissedParentError.value = true;
+      emit("clear-error");
+    } else {
+      dismissedParentError.value = false;
+    }
+    if (isVisible) {
+      passwordInputKey.value += 1;
+    }
   }
 );
 
 watch(reason, () => {
+  if (props.modelValue) {
+    dismissParentError();
+  }
   if (!reasonError.value) return;
   if (reason.value.trim()) {
     reasonError.value = "";
@@ -86,6 +137,9 @@ watch(reason, () => {
 });
 
 watch(password, () => {
+  if (props.modelValue) {
+    dismissParentError();
+  }
   if (!passwordError.value) return;
   if (password.value.trim()) {
     passwordError.value = "";
@@ -94,9 +148,14 @@ watch(password, () => {
 });
 
 function close() {
-  if (props.loading) return;
-  visible.value = false;
+  if (props.loading || !props.modelValue) return;
+  emit("update:modelValue", false);
   emit("cancel");
+}
+
+function handlePasswordEnter(_value?: string | number, context?: { e?: KeyboardEvent }) {
+  if (imeGuard.shouldIgnoreEnter(context?.e)) return;
+  confirm();
 }
 
 function confirm() {
@@ -117,13 +176,14 @@ function confirm() {
 
 <template>
   <t-dialog
-    v-model:visible="visible"
+    :visible="props.modelValue"
     attach="body"
     :header="title"
     :placement="placement"
     :close-btn="!loading"
     :close-on-overlay-click="false"
     :close-on-esc-keydown="!loading"
+    :destroy-on-close="true"
     width="520px"
     @close="close"
   >
@@ -168,13 +228,16 @@ function confirm() {
       <label v-if="requirePassword">
         <span>当前登录密码 <b aria-hidden="true">*</b></span>
         <t-input
+          :key="passwordInputKey"
           v-model="password"
           type="password"
           autocomplete="current-password"
           :disabled="loading"
           :status="passwordStatus"
           placeholder="用于确认当前操作者身份"
-          @enter="confirm"
+          @compositionstart="imeGuard.onCompositionStart"
+          @compositionend="imeGuard.onCompositionEnd"
+          @enter="handlePasswordEnter"
         />
         <span
           v-if="passwordError"
@@ -183,10 +246,10 @@ function confirm() {
         >{{ passwordError }}</span>
       </label>
       <t-alert
-        v-if="error || localError"
+        v-if="effectiveParentError || localError"
         theme="error"
         title="暂时无法提交"
-        :message="error || localError"
+        :message="effectiveParentError || localError"
       />
     </div>
     <template #footer>

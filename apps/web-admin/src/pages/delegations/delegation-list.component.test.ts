@@ -15,6 +15,7 @@ import * as mobileShellHeaderLib from "../../lib/mobile-shell-header";
 import * as errors from "../../api/error-message";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import * as sensitiveDialogConfig from "../../components/sensitive-action-dialog.config";
+import * as imeModule from "../../lib/ime";
 import * as tablePrefsModule from "../../app/use-table-preferences";
 import * as jgLedgerConfig from "../../components/jg-ledger-table.config";
 type Node = { tag: string; text: string; props: Record<string, unknown>; children: Node[]; parent: Node | null };
@@ -142,7 +143,8 @@ const page = compile("./DelegationListPage.vue", {
   "../../components/SensitiveActionDialog.vue": {
     default: compile("../../components/SensitiveActionDialog.vue", {
       "@jiangkong/shared-domain": sharedDomain,
-      "./sensitive-action-dialog.config": sensitiveDialogConfig
+      "./sensitive-action-dialog.config": sensitiveDialogConfig,
+      "../lib/ime": imeModule
     })
   },
   "./delegation-list.config": config

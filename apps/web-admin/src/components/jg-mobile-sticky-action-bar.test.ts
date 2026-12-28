@@ -103,6 +103,22 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(noSummaryHtml).not.toContain("jg-mobile-sticky-bar__summary");
     expect(noSummaryHtml).toContain("jg-mobile-sticky-bar__slot--secondary");
     expect(noSummaryHtml).toContain("jg-mobile-sticky-bar__slot--primary");
+
+    // hiddenByTarget=true keeps spacer mounted (prevents scrollHeight bounce) while visually hiding bar
+    const hiddenByTargetApp = createSSRApp(JgMobileStickyActionBar, {
+      visible: true,
+      hiddenByTarget: true,
+      summaryLabel: "付款审批 · ¥50,000.00",
+      primaryLabel: "通过",
+      secondaryLabel: "驳回"
+    });
+    hiddenByTargetApp.component("t-button", TButtonStub);
+    hiddenByTargetApp.component("t-tooltip", TTooltipStub);
+    const hiddenByTargetHtml = await renderToString(hiddenByTargetApp);
+    expect(hiddenByTargetHtml).toContain("jg-mobile-sticky-bar__spacer");
+    expect(hiddenByTargetHtml).toContain("jg-mobile-sticky-bar--target-in-view");
+    expect(hiddenByTargetHtml).toContain('aria-hidden="true"');
+    expect(hiddenByTargetHtml).toContain("inert");
   });
 
   it("enforces < 768px mobile display, non-overlapping bottom nav offset, safe-area inset, >= 44px tap targets, and print hiding", () => {
@@ -125,6 +141,11 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(source).toContain("IntersectionObserver");
     expect(source).toContain("flex: 1 1 0;");
     expect(source).toContain("flex: 2 1 0;");
+    expect(source).toContain(".jg-mobile-sticky-bar--target-in-view");
+    expect(source).toContain("opacity: 0;");
+    expect(source).toContain("visibility: hidden;");
+    expect(source).toContain("pointer-events: none;");
+    expect(source).toContain("var(--jg-duration-fast)");
   });
 
   it("wires JgMobileStickyActionBar onto core approval and fund detail pages", () => {

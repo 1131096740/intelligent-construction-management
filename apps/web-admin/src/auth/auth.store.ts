@@ -25,6 +25,7 @@ function pauseContinuousApprovalOnSessionExpired() {
 }
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
+export const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 
 export interface AuthUser {
   id: string;
@@ -102,28 +103,56 @@ function getSessionStorage(): Storage | null {
   }
 }
 
-async function postAuth<T>(path: string, body: unknown): Promise<T> {
-  let response: Response;
+async function postAuth<T>(
+  path: string,
+  body: unknown,
+  timeoutMs = AUTH_REQUEST_TIMEOUT_MS
+): Promise<T> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timedOut = false;
+  const timer = controller
+    ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs)
+    : null;
+
   try {
-    response = await fetch(`/api/auth/${path}`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
+    let response: Response;
+    try {
+      response = await fetch(`/api/auth/${path}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new Error("请求超时，请检查网络或稍后重试。");
+      }
+      throw new Error(formatUnknownApiError(error, "登录请求失败"));
+    }
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new AuthRequestError(
+        formatAuthError(text, response.status, "登录请求失败", extractResponseRequestId(response)),
+        response.status
+      );
+    }
+
+    return (await response.json()) as T;
   } catch (error) {
-    throw new Error(formatUnknownApiError(error, "登录请求失败"));
+    if (timedOut && !(error instanceof AuthRequestError)) {
+      throw new Error("请求超时，请检查网络或稍后重试。");
+    }
+    throw error;
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
   }
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new AuthRequestError(
-      formatAuthError(text, response.status, "登录请求失败", extractResponseRequestId(response)),
-      response.status
-    );
-  }
-
-  return response.json() as Promise<T>;
 }
 
 function formatAuthError(
@@ -622,13 +651,23 @@ export const useAuthStore = defineReactiveStore("auth", {
       let response: Response;
       try {
         response = await send();
-        if (response.status === 401 && await this.refreshTokens()) {
+        if (response.status === 401 && await this.refreshTokens({ clearSessionOnFailure: false })) {
           response = await send();
         }
       } catch (error) {
         throw new Error(formatUnknownApiError(error, "密码校验失败，请重新输入"));
       }
       if (response.status === 401) {
+        if (this.user) {
+          this.markSessionExpired();
+          if (initialRefreshToken || initialCookieMode) {
+            pendingServerLogoutByStore.set(this, {
+              refreshToken: initialRefreshToken,
+              cookieMode: initialCookieMode
+            });
+          }
+          throw new AuthRequestError("登录状态已过期，请重新验证密码后继续", 401);
+        }
         if (initialRefreshToken || initialCookieMode) {
           pendingServerLogoutByStore.set(this, {
             refreshToken: initialRefreshToken,

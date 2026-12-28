@@ -43,6 +43,7 @@ import JgActionButton from "./JgActionButton.vue";
 const props = withDefaults(
   defineProps<{
     visible?: boolean;
+    hiddenByTarget?: boolean;
     summaryLabel?: string;
     summaryAmount?: string;
     showSummary?: boolean;
@@ -62,6 +63,7 @@ const props = withDefaults(
   }>(),
   {
     visible: true,
+    hiddenByTarget: false,
     summaryLabel: "",
     summaryAmount: "",
     showSummary: true,
@@ -185,6 +187,16 @@ const spacerStyle = computed(() =>
 
 watch([() => props.visible, barRef, shouldRenderSummary], bindBarObserver, { flush: "post" });
 watch(
+  () => props.hiddenByTarget,
+  (hidden) => {
+    if (!hidden || typeof document === "undefined") return;
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && barRef.value?.contains(activeEl) && typeof activeEl.blur === "function") {
+      activeEl.blur();
+    }
+  }
+);
+watch(
   [() => props.visible, () => props.showSummary, () => props.summaryVisibility],
   bindDetailHeaderObserver,
   { flush: "post" }
@@ -210,8 +222,11 @@ onBeforeUnmount(() => {
     <div
       ref="barRef"
       class="jg-mobile-sticky-bar jg-no-print"
+      :class="{ 'jg-mobile-sticky-bar--target-in-view': hiddenByTarget }"
       role="region"
       :aria-label="ariaLabel"
+      :aria-hidden="hiddenByTarget ? 'true' : undefined"
+      :inert="hiddenByTarget ? true : undefined"
     >
       <div
         v-if="shouldRenderSummary"
@@ -300,6 +315,15 @@ onBeforeUnmount(() => {
       max(var(--jg-space-md), env(safe-area-inset-left));
     background: var(--jg-color-bg-panel);
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+    transition:
+      opacity var(--jg-duration-fast) var(--jg-ease-standard),
+      visibility var(--jg-duration-fast) var(--jg-ease-standard);
+  }
+
+  .jg-mobile-sticky-bar--target-in-view {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
 
   .jg-mobile-sticky-bar__summary {

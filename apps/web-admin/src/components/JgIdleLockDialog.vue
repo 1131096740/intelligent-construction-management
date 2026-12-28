@@ -10,6 +10,7 @@
     :close-on-overlay-click="false"
     :close-on-esc-keydown="false"
     :footer="false"
+    :destroy-on-close="true"
     width="420px"
     class="jg-idle-lock-dialog"
   >
@@ -34,11 +35,16 @@
         <label class="jg-idle-lock-field">
           <span>当前登录密码</span>
           <t-input
+            :key="passwordInputKey"
             v-model="password"
             type="password"
             placeholder="请输入当前账号密码"
             autocomplete="current-password"
             :disabled="busy"
+            @compositionstart="imeGuard.onCompositionStart"
+            @compositionend="imeGuard.onCompositionEnd"
+            @keydown="handleImeEnterKeydown"
+            @enter="handlePasswordEnter"
           />
         </label>
 
@@ -88,6 +94,10 @@
               inputmode="numeric"
               :maxlength="6"
               :disabled="busy"
+              @compositionstart="imeGuard.onCompositionStart"
+              @compositionend="imeGuard.onCompositionEnd"
+              @keydown="handleImeEnterKeydown"
+              @enter="handleTwoFactorEnter"
             />
             <t-button
               variant="outline"
@@ -142,6 +152,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { AuthRequestError, TwoFactorChallengeError, useAuthStore } from "../auth/auth.store";
 import { formatUnknownApiError } from "../api/error-message";
+import { createImeCompositionGuard } from "../lib/ime";
 
 export type LockDialogMode = "idle" | "manual" | "session_expired";
 
@@ -166,12 +177,14 @@ const emit = defineEmits<{
 
 const auth = useAuthStore();
 const password = ref("");
+const passwordInputKey = ref(0);
 const twoFactorState = ref<TwoFactorChallengeState | null>(null);
 const twoFactorCode = ref("");
 const resendCooldown = ref(0);
 const resending = ref(false);
 const busy = ref(false);
 const errorMessage = ref("");
+const imeGuard = createImeCompositionGuard();
 let cooldownTimer: ReturnType<typeof setInterval> | undefined;
 
 const isSessionExpiredMode = computed(() => props.mode === "session_expired");
@@ -183,12 +196,12 @@ const dialogHeader = computed(() => {
 });
 const noticeText = computed(() => {
   if (isSessionExpiredMode.value) {
-    return "当前页面业务视图已隐藏（已保存的草稿仍为您保留），请输入登录密码重新验证后继续操作；如需更换账号，可点击下方按钮退出重新登录。";
+    return "为保护业务数据安全，当前页面业务视图已隐藏。请输入登录密码重新验证，解锁后将重新加载当前页面（已保存的草稿不受影响，未保存的页面输入需重新填写）；如需更换账号，可点击下方按钮退出重新登录。";
   }
   if (isManualMode.value) {
-    return "为防止办公电脑无人值守导致财务资料泄露，屏幕已锁定且业务视图已隐藏。请输入当前登录密码解锁继续工作。";
+    return "为防止办公电脑无人值守导致财务资料泄露，屏幕已锁定并保护隐藏当前页面。请输入当前登录密码，解锁后将重新加载当前页面继续工作。";
   }
-  return "为防止办公电脑无人值守导致财务资料泄露，系统已自动锁屏且业务视图已隐藏。请输入登录密码解锁继续工作。";
+  return "为防止办公电脑无人值守导致财务资料泄露，系统已自动锁屏并保护隐藏当前页面。请输入登录密码，解锁后将重新加载当前页面继续工作。";
 });
 const submitLabel = computed(() =>
   isSessionExpiredMode.value ? "重新验证并继续" : "解锁继续工作"
@@ -232,6 +245,7 @@ function resetDialogState() {
   twoFactorCode.value = "";
   resendCooldown.value = 0;
   errorMessage.value = "";
+  imeGuard.reset();
 }
 
 watch(
@@ -241,6 +255,9 @@ watch(
     const prevMode = prev?.[1];
     if (!isOpen || !wasOpen) {
       resetDialogState();
+      if (isOpen) {
+        passwordInputKey.value += 1;
+      }
       return;
     }
     if (nextMode !== prevMode && !twoFactorState.value) {
@@ -253,8 +270,33 @@ onBeforeUnmount(() => {
   clearCooldownTimer();
 });
 
+function handleImeEnterKeydown(_value: string | number, context?: { e?: KeyboardEvent }) {
+  const event = context?.e;
+  if (event && event.key === "Enter" && imeGuard.shouldIgnoreEnter(event)) {
+    event.preventDefault();
+  }
+}
+
+function handlePasswordEnter(_value?: string | number, context?: { e?: KeyboardEvent }) {
+  if (imeGuard.shouldIgnoreEnter(context?.e)) {
+    context?.e?.preventDefault?.();
+    return;
+  }
+  context?.e?.preventDefault?.();
+  void submitUnlock();
+}
+
+function handleTwoFactorEnter(_value?: string | number, context?: { e?: KeyboardEvent }) {
+  if (imeGuard.shouldIgnoreEnter(context?.e)) {
+    context?.e?.preventDefault?.();
+    return;
+  }
+  context?.e?.preventDefault?.();
+  void submitTwoFactor();
+}
+
 async function submitUnlock() {
-  if (busy.value) return;
+  if (busy.value || imeGuard.isComposingOrRecent()) return;
   if (!password.value) {
     errorMessage.value = "请输入当前登录密码";
     return;
@@ -289,6 +331,10 @@ async function submitUnlock() {
       return;
     }
     if (!sessionExpiredMode && error instanceof AuthRequestError && error.status === 401) {
+      if (auth.sessionExpired && auth.user) {
+        errorMessage.value = formatUnknownApiError(error, "登录状态已过期，请重新验证密码后继续");
+        return;
+      }
       emit("logout");
       return;
     }
@@ -299,7 +345,7 @@ async function submitUnlock() {
 }
 
 async function submitTwoFactor() {
-  if (!twoFactorState.value || busy.value) return;
+  if (!twoFactorState.value || busy.value || imeGuard.isComposingOrRecent()) return;
   const code = twoFactorCode.value.trim();
   if (!/^\d{6}$/u.test(code)) {
     errorMessage.value = "请输入 6 位数字短信验证码";

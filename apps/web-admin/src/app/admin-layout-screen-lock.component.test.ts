@@ -11,6 +11,7 @@ import * as errorMessageModule from "../api/error-message";
 import * as continuousApprovalStoreModule from "../stores/continuous-approval.store";
 import * as workItemsStoreModule from "../stores/work-items.store";
 import * as idleLockModule from "../lib/idle-lock";
+import * as imeModule from "../lib/ime";
 import * as screenLockStateModule from "../lib/screen-lock-state";
 import * as commandPaletteLib from "../lib/command-palette";
 import * as mobileShellHeaderLib from "../lib/mobile-shell-header";
@@ -158,7 +159,8 @@ const passthrough = (tag = "div") =>
 
 const JgIdleLockDialog = compileClientSfc("../components/JgIdleLockDialog.vue", {
   "../auth/auth.store": authStoreModule,
-  "../api/error-message": errorMessageModule
+  "../api/error-message": errorMessageModule,
+  "../lib/ime": imeModule
 });
 
 const fetchWorkItemsSpy = vi.fn(async () => ({

@@ -306,4 +306,36 @@ describe("JgModalDialog & JgSlideDrawer (zero business drawers)", () => {
     expect(locked.emitted).toContainEqual(["close"]);
     locked.unmount();
   });
+
+  it("passes closeOnOverlayClick && !busy to t-dialog and emits close strictly once when overlayClick + close fire together", async () => {
+    const enabled = mountComponent(compileModalDialog(), {
+      visible: true,
+      title: "可点击遮罩关闭",
+      closeOnOverlayClick: true,
+      busy: false
+    });
+    await nextTick();
+    const enabledDialog = walk(enabled.root).find((node) => node.tag === "t-dialog")!;
+    expect(enabledDialog.props.closeOnOverlayClick).toBe(true);
+
+    // Simulate real TDesign firing onOverlayClick followed synchronously by onClose({ trigger: "overlay" })
+    (enabledDialog.props.onOverlayClick as () => void)();
+    (enabledDialog.props.onClose as (ctx?: { trigger?: string }) => void)({ trigger: "overlay" });
+    await nextTick();
+    expect(enabled.emitted.filter(([event]) => event === "update:visible")).toHaveLength(1);
+    expect(enabled.emitted.filter(([event]) => event === "close")).toHaveLength(1);
+    enabled.unmount();
+
+    // Busy locks closeOnOverlayClick to false on t-dialog even when prop is true
+    const busyOverlay = mountComponent(compileModalDialog(), {
+      visible: true,
+      title: "提交中不可点击遮罩",
+      closeOnOverlayClick: true,
+      busy: true
+    });
+    await nextTick();
+    const busyDialog = walk(busyOverlay.root).find((node) => node.tag === "t-dialog")!;
+    expect(busyDialog.props.closeOnOverlayClick).toBe(false);
+    busyOverlay.unmount();
+  });
 });
