@@ -1,8 +1,8 @@
 import { buildSummaryTags, cleanSummaryText } from "../common/document-summary-metadata";
-import { workItemNoticeAt } from "../me/work-item-notice-order";
+import { workItemApprovalInstanceId, workItemNoticeAt } from "../me/work-item-notice-order";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
-import { workItemApprovalInstanceId, type WorkItem } from "../me/me.service";
+import type { WorkItem } from "../me/me.service";
 import type { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { companyTransferRoles } from "./company-transfer.access";

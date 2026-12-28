@@ -33,7 +33,7 @@ import { SpotProcurementPilotService } from "../spot-procurement/spot-procuremen
 import { IndependentApprovalProgressService } from "../approval/independent-approval-progress.service";
 import { parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
 import { expenseClaimFundingDuty, expenseFundingFacets } from "../expense-claim/expense-claim-funding-duty";
-import { workItemNoticeAt } from "./work-item-notice-order";
+import { workItemApprovalInstanceId, workItemNoticeAt } from "./work-item-notice-order";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "../contract/contract-parallel-duty-access";
 import { resolveContractOriginators } from "../contract/contract-originators";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
@@ -249,7 +249,6 @@ export type WorkItemKind =
   | "blocker";
 
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
-export const workItemApprovalInstanceId = Symbol("approvalInstanceId");
 const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
 
 const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
