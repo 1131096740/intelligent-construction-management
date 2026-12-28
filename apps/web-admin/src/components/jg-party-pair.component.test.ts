@@ -244,6 +244,41 @@ describe("JgPartyPair", () => {
     expect(style).not.toMatch(/box-shadow\s*:/i);
   });
 
+  it("adapts compact label column width for long labels like 付款/承担方 and 收款/报销人 without hardcoded 3.2em overlap", async () => {
+    const html = await renderPair({
+      payerName: "昆明市西山区市政建设工程有限公司",
+      payeeName: "李建国",
+      payerLabel: "付款/承担方",
+      payeeLabel: "收款/报销人",
+      payeeSubtext: "尾号 4321",
+      layout: "compact"
+    });
+    expect(html).toContain("jg-party-pair--compact");
+    expect(html).toContain('data-layout="compact"');
+    expect(html).toContain("付款/承担方");
+    expect(html).toContain("昆明市西山区市政建设工程有限公司");
+    expect(html).toContain("收款/报销人");
+    expect(html).toContain("李建国");
+    expect(html).toContain("尾号 4321");
+    expect(html).toContain(
+      'title="付款/承担方：昆明市西山区市政建设工程有限公司 / 收款/报销人：李建国 尾号 4321"'
+    );
+
+    const source = readFileSync(new URL("./JgPartyPair.vue", import.meta.url), "utf8");
+    const style = source.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+    expect(style).toContain("display: grid;");
+    expect(style).toContain("grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr);");
+    expect(style).toContain("display: contents;");
+    expect(style).toContain("grid-column: 1 / -1;");
+    expect(style).toContain("min-width: 3.2em;");
+    expect(style).not.toMatch(/(?:^|[^\w-])width\s*:\s*3\.2em\b/);
+    expect(style).not.toMatch(/\bflex\s*:\s*0\s+0\s+3\.2em\b/);
+    expect(style).toMatch(/\.jg-party-pair--compact:not\(\.is-expanded\)\s+\.jg-party-pair__name\s*\{[^}]*min-width:\s*0;/);
+    expect(style).toMatch(/\.jg-party-pair--compact:not\(\.is-expanded\)\s+\.jg-party-pair__value\s*\{[^}]*overflow:\s*hidden;/);
+    expect(style).toContain("white-space: normal;");
+    expect(style).toContain("overflow-wrap: anywhere;");
+  });
+
   it("omits empty side without fallback when allowSingleSide is enabled for unilateral records", async () => {
     const html = await renderPair({
       payerName: null,

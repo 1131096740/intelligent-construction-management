@@ -242,9 +242,17 @@ function handleCompactKeydown(event: KeyboardEvent) {
 }
 
 .jg-party-pair--compact {
-  gap: var(--jg-space-xs);
+  display: grid;
+  grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr);
+  column-gap: var(--jg-space-sm);
+  row-gap: var(--jg-space-xs);
+  align-items: baseline;
   cursor: pointer;
   border-radius: var(--jg-radius-tag);
+}
+
+.jg-party-pair--compact .jg-party-pair__empty {
+  grid-column: 1 / -1;
 }
 
 .jg-party-pair--compact:focus-visible {
@@ -253,35 +261,35 @@ function handleCompactKeydown(event: KeyboardEvent) {
 }
 
 .jg-party-pair--compact .jg-party-pair__row {
-  align-items: baseline;
-  gap: var(--jg-space-sm);
+  display: contents;
 }
 
 .jg-party-pair--compact .jg-party-pair__label {
-  flex: 0 0 3.2em;
-  width: 3.2em;
+  min-width: 3.2em;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-tight);
 }
 
 .jg-party-pair--compact .jg-party-pair__value {
-  flex: 1 1 0;
   min-width: 0;
 }
 
 .jg-party-pair--compact .jg-party-pair__name {
+  min-width: 0;
   font-size: var(--jg-font-size-compact);
   line-height: var(--jg-line-height-tight);
 }
 
 .jg-party-pair--compact:not(.is-expanded) .jg-party-pair__value {
   flex-wrap: nowrap;
+  min-width: 0;
   overflow: hidden;
 }
 
 .jg-party-pair--compact:not(.is-expanded) .jg-party-pair__name {
   flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
