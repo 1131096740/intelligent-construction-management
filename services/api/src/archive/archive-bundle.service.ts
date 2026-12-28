@@ -433,25 +433,29 @@ export class ArchiveBundleService {
     const [claims, legacy] = await Promise.all([
       this.prisma.expenseClaim.findMany({
         where: { projectId, claimType: "reimbursement", approvedAt: { not: null }, voidedAt: null },
-        select: { id: true }
+        select: { id: true, status: true }
       }),
       this.prisma.projectExpenseRequest.findMany({
         where: { projectId, voidedAt: null }, select: { id: true }
       })
     ]);
     const ids = claims.map(({ id }) => id);
+    const paidIds = claims
+      .filter((claim) => claim.status === undefined || claim.status === "paid")
+      .map(({ id }) => id);
     const legacyIds = legacy.map(({ id }) => id);
     const [records, attachments, vouchers, legacyVouchers, approvals] = await Promise.all([
       this.prisma.archiveRecord.findMany({
-        where: { OR: [{ businessType: "expense_claim", businessId: { in: ids } }, { businessType: "project_expense_request", businessId: { in: legacyIds } }] },
+        where: { OR: [{ businessType: "expense_claim", businessId: { in: paidIds } }, { businessType: "project_expense_request", businessId: { in: legacyIds } }] },
         select: { fileId: true }
       }),
       this.prisma.expenseClaimAttachment.findMany({
         where: { expenseClaimId: { in: ids }, removedAt: null, frozenAt: { not: null } }, select: { fileId: true }
       }),
       this.prisma.expenseClaimPaymentExecution.findMany({
-        where: { expenseClaimId: { in: ids } },
+        where: { expenseClaimId: { in: ids }, status: "confirmed" },
         select: {
+          status: true,
           voucherFileId: true,
           paymentBatch: { select: { voucherFileId: true } }
         }
@@ -464,6 +468,7 @@ export class ArchiveBundleService {
     const voucherFiles: BundleFile[] = [];
     const seenVoucherIds = new Set<string>();
     for (const row of vouchers) {
+      if (row.status && row.status !== "confirmed") continue;
       const fileId = row.voucherFileId ?? row.paymentBatch?.voucherFileId ?? null;
       if (fileId && !seenVoucherIds.has(fileId)) {
         seenVoucherIds.add(fileId);
