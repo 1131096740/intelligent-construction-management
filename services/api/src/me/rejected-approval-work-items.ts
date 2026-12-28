@@ -732,7 +732,7 @@ async function resolveUnresolvedBusinesses(
       ? prisma.outboundLoanWriteOff.findMany({
           where: {
             id: { in: outboundLoanWriteOffIds },
-            status: "rejected"
+            status: { in: ["draft", "rejected", "returned"] }
           },
           select: {
             id: true,
@@ -1168,7 +1168,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const writeOff of outboundLoanWriteOffs) {
-    if (writeOff.status !== "rejected") continue;
+    if (!["draft", "rejected", "returned"].includes(writeOff.status)) continue;
     const payerName =
       writeOff.fundingChannel === "public_cash"
         ? "公共现金"
@@ -1185,7 +1185,7 @@ async function resolveUnresolvedBusinesses(
         : "公司日常坏账损失",
       amountText: `¥${writeOff.amountYuan.toFixed(4)}`,
       targetPath: `/借款总台账/坏账核销/${encodeURIComponent(writeOff.id)}`,
-      canResubmit: true
+      canResubmit: writeOff.status !== "rejected"
     });
   }
 

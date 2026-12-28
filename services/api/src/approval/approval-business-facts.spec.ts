@@ -93,5 +93,45 @@ describe("new main approval PDF coverage", () => {
         { label: "收款账号", value: "6216610000123456" }
       ])
     );
+    expect(result?.title).toBe("待补合同暂付款审批单");
+    expect(result?.summary.some((item) => item.label === "暂付款状态")).toBe(false);
+  });
+
+  it("P1-7: marks abandoned (voided approved unpaid) temporary_contract_advance prominently in title and summary", async () => {
+    const tx = {
+      temporaryContractAdvance: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "adv-void-1",
+          code: "ZFK-2026-002",
+          status: "abandoned",
+          projectId: "proj-1",
+          applicantUserId: "user-1",
+          payerCompanyNameSnapshot: "四川建工有限公司",
+          payeeNameSnapshot: "成都钢材供应公司",
+          payeeBankName: "中国银行成都分行",
+          payeeBankAccount: "6216610000123456",
+          expectedContractSummary: "主体钢筋集中采购",
+          urgencyReason: "工期紧迫需先锁定钢材",
+          expectedSignDate: new Date("2026-12-31T00:00:00.000Z"),
+          requestedAmountCents: 15_000_000n,
+          approvedAmountCents: 15_000_000n
+        })
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "经办人王" })
+      },
+      project: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ name: "高新示范项目" })
+      }
+    };
+
+    const result = await additionalApprovalFacts(tx as never, "temporary_contract_advance", "adv-void-1", []);
+    expect(result?.title).toBe("待补合同暂付款审批单（已作废）");
+    expect(result?.summary).toEqual(
+      expect.arrayContaining([
+        { label: "所属项目", value: "高新示范项目" },
+        { label: "暂付款状态", value: "已作废（已批未付作废）" }
+      ])
+    );
   });
 });

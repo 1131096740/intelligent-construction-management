@@ -502,7 +502,7 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
     );
   });
 
-  it("retains approval_rejected contract/settlement/payment, submitted fund_execution_case on returned_to_applicant, and sets canResubmit=true for outbound_loan_write_off", async () => {
+  it("retains approval_rejected contract/settlement/payment, submitted fund_execution_case on returned_to_applicant, and sets canResubmit=false for rejected outbound_loan_write_off (true only for draft)", async () => {
     const mkRound = (
       id: string,
       businessType: string,
@@ -527,7 +527,8 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       mkRound("r-st-ar", "settlement", "st-ar-1", "rejected", 20),
       mkRound("r-pr-ar", "payment_request", "pr-ar-1", "rejected", 30),
       mkRound("r-fec-sub", "fund_execution_case", "fec-key-1", "returned_to_applicant", 40),
-      mkRound("r-wo-rej", "outbound_loan_write_off", "wo-rej-1", "rejected", 50)
+      mkRound("r-wo-rej", "outbound_loan_write_off", "wo-rej-1", "rejected", 50),
+      mkRound("r-wo-draft", "outbound_loan_write_off", "wo-draft-1", "returned", 60)
     ];
 
     const contractVersionFindMany = jest.fn().mockResolvedValue([
@@ -625,6 +626,17 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
             projectId: "proj-1",
             projectNameSnapshot: "一号项目",
             amountYuan: { toFixed: () => "1000.0000" }
+          },
+          {
+            id: "wo-draft-1",
+            code: "HZHX-20261228-002",
+            status: "draft",
+            borrowerNameSnapshot: "赵六",
+            fundingChannel: "public_cash",
+            sourceCompanyEntity: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号项目",
+            amountYuan: { toFixed: () => "2000.0000" }
           }
         ])
       }
@@ -658,12 +670,14 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       "settlement",
       "payment_request",
       "fund_execution_case",
+      "outbound_loan_write_off",
       "outbound_loan_write_off"
     ]);
     expect(items.find((i) => i.businessType === "contract_version")?.nextAction).toBe("查看驳回意见");
     expect(items.find((i) => i.businessType === "settlement")?.nextAction).toBe("查看驳回意见");
     expect(items.find((i) => i.businessType === "payment_request")?.nextAction).toBe("查看驳回意见并修改重提");
     expect(items.find((i) => i.businessType === "fund_execution_case")?.nextAction).toBe("查看驳回意见并修改重提");
-    expect(items.find((i) => i.businessType === "outbound_loan_write_off")?.nextAction).toBe("查看驳回意见并修改重提");
+    expect(items.find((i) => i.businessId === "wo-rej-1")?.nextAction).toBe("查看驳回意见");
+    expect(items.find((i) => i.businessId === "wo-draft-1")?.nextAction).toBe("查看驳回意见并修改重提");
   });
 });

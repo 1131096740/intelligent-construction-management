@@ -37,6 +37,7 @@ export interface IndependentReviewSubject {
   payerName?: string | null;
   payeeName?: string | null;
   submittedAt?: Date | null;
+  revision?: number | null;
   requiresActiveProject?: boolean;
   participantIds: string[];
   createdAt: Date;
@@ -171,6 +172,15 @@ const extractRowAmountCents = (row: Row): bigint | null => {
   }
   return null;
 };
+const extractRowRevision = (row: Row): number | null => {
+  for (const key of ["revision", "currentRevisionNo", "revisionNo", "draftRevision", "currentVersionNo"]) {
+    const value = row[key];
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+      return value;
+    }
+  }
+  return null;
+};
 const people = (...ids: Array<string | null | undefined>) => [...new Set(ids.filter((id): id is string => Boolean(id)))];
 const newest = (row: Row) => ["updatedAt", "withdrawnAt", "abandonedAt", "reviewedAt", "confirmedAt", "approvedAt", "requestedAt", "submittedAt", "createdAt"].map(k => date(row, k)).filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date(0);
 const MODEL_ORDER_FIELD: Partial<Record<string, "createdAt" | "requestedAt">> = {
@@ -227,6 +237,7 @@ function one(row: Row, source: {
   payeeName?: string | null;
   handlerName?: string | null;
   submittedAt?: Date | null;
+  revision?: number | null;
 }): IndependentReviewSubject {
   const cancelled = Boolean(input.cancelled) || ["cancelled", "voided", "abandoned", "reversed", "stopped", "revoked", "invalidated", "withdrawn", "superseded"].includes(str(row, "status"));
   const rejected = ["rejected", "returned", "needs_supplement", "disputed"].includes(str(row, "status")) || str(row, "takeoverStatus") === "needs_supplement";
@@ -288,6 +299,8 @@ function one(row: Row, source: {
     ]);
   const derivedAmountCents =
     input.amountCents !== undefined ? input.amountCents : extractRowAmountCents(row);
+  const derivedRevision =
+    input.revision !== undefined ? input.revision : extractRowRevision(row);
   return {
     id: str(row, "id"), kind: source.kind, title: source.title, businessCode: input.code,
     projectId: input.projectId, applicantUserId: input.applicant, handlerUserIds: people(...(input.handlers ?? [])), participantIds: people(input.applicant, ...(input.participants ?? [])),
@@ -298,6 +311,7 @@ function one(row: Row, source: {
     payeeName: derivedPayee,
     handlerName: input.handlerName ?? null,
     submittedAt,
+    revision: derivedRevision,
     createdAt, updatedAt: newest(row), status, currentNodeIndex: status === "approved" ? 1 : 0,
     nodes: [
       {
@@ -767,7 +781,8 @@ function takeoverSide(side: "contract" | "finance") {
     const history = events.flatMap(e => event(e, "actorUserId", "createdAt", `${str(e, "side") === "contract" ? "合同侧" : "财务侧"}${str(e, "action") === "confirm" ? "确认" : "撤回确认"}`, "reason"));
     const current = side === "contract" || financeFacts!.basedOnFinanceBasisRevision === contractFacts.financeBasisRevision;
     const result = one(row, identity, {
-      projectId: str(row, "projectId"), applicant: str(facts, "updatedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : identity.title, payerName: contractPartyAName(contract, contractVersion), payeeName: contract ? (str(contract, "counterparty") || null) : null, roles: [side === "contract" ? "contract_director" : "finance_director"], pending: !terminated && !date(row, "activatedAt") && facts.confirmedRevision === null && current, approved: !terminated && facts.confirmedRevision === facts.revision, cancelled: terminated || (Boolean(date(row, "activatedAt")) && facts.confirmedRevision !== facts.revision), participants: people(str(row, "createdByUserId"), str(contractFacts, "updatedByUserId"), str(financeFacts ?? {}, "updatedByUserId"), ...history.map(e => e.actorUserId)), history
+      projectId: str(row, "projectId"), applicant: str(facts, "updatedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : identity.title, payerName: contractPartyAName(contract, contractVersion), payeeName: contract ? (str(contract, "counterparty") || null) : null, roles: [side === "contract" ? "contract_director" : "finance_director"], pending: !terminated && !date(row, "activatedAt") && facts.confirmedRevision === null && current, approved: !terminated && facts.confirmedRevision === facts.revision, cancelled: terminated || (Boolean(date(row, "activatedAt")) && facts.confirmedRevision !== facts.revision), participants: people(str(row, "createdByUserId"), str(contractFacts, "updatedByUserId"), str(financeFacts ?? {}, "updatedByUserId"), ...history.map(e => e.actorUserId)), history,
+      revision: typeof facts.revision === "number" && Number.isInteger(facts.revision) ? facts.revision : null
     });
     // Every writer locks the takeover root before the facts, so the root lock protects both revisions.
     result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(contractFacts).getTime(), financeFacts ? newest(financeFacts).getTime() : 0));
@@ -1229,10 +1244,32 @@ const affiliateClearingAuthority = source("affiliate_clearing_authority", "施�
   });
 }, { status: "submitted" });
 const fundMovement = source("fund_movement", "跨项目资金流动确认", "fundMovement", {
-  status: { in: ["submitted", "confirmed", "returned", "cancelled", "abandoned"] }
+  OR: [
+    { status: { in: ["submitted", "confirmed", "returned", "cancelled"] } },
+    {
+      status: "abandoned",
+      OR: [
+        { submittedAt: { not: null } },
+        { submittedByUserId: { not: null } },
+        { lastWithdrawnAt: { not: null } },
+        { lastWithdrawnByUserId: { not: null } },
+        { confirmedAt: { not: null } }
+      ]
+    }
+  ]
 }, async (_db, row, identity) => {
   const state = str(row, "status");
   if (!["submitted", "confirmed", "returned", "cancelled", "abandoned"].includes(state)) return null;
+  if (
+    state === "abandoned" &&
+    !date(row, "submittedAt") &&
+    !str(row, "submittedByUserId") &&
+    !date(row, "lastWithdrawnAt") &&
+    !str(row, "lastWithdrawnByUserId") &&
+    !date(row, "confirmedAt")
+  ) {
+    return null;
+  }
   return one(row, identity, {
     projectId: str(row, "sourceProjectId") || str(row, "beneficiaryProjectId") || null,
     applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"),
@@ -1458,15 +1495,44 @@ const operatingTakeoverBatch = source("operating_takeover_batch", "历史经营�
   });
 }, { status: "under_review" });
 const companyHistoryExpenseBatch = source("company_history_expense_batch", "公司历史费用批次复核", "companyHistoryExpenseBatch", {
-  status: { in: ["under_review", "partially_activated", "activated", "abandoned"] }
+  OR: [
+    { status: { in: ["under_review", "partially_activated", "activated"] } },
+    {
+      status: "abandoned",
+      OR: [
+        { withdrawnAt: { not: null } },
+        { withdrawnByUserId: { not: null } },
+        { confirmedAt: { not: null } },
+        { activatedAt: { not: null } }
+      ]
+    }
+  ]
 }, async (_db, row, identity) => {
   const state = str(row, "status");
   if (state === "draft") return null;
   const abandoned = state === "abandoned";
-  const activated = state === "activated" || state === "partially_activated" || Boolean(date(row, "activatedAt"));
+  if (
+    abandoned &&
+    !date(row, "withdrawnAt") &&
+    !str(row, "withdrawnByUserId") &&
+    !date(row, "confirmedAt") &&
+    !date(row, "activatedAt")
+  ) {
+    return null;
+  }
+  const revision = typeof row.revision === "number" ? row.revision : null;
+  const confirmedRevision = typeof row.confirmedRevision === "number" ? row.confirmedRevision : null;
+  const hasUnconfirmedRevision =
+    revision !== null && (confirmedRevision === null || confirmedRevision < revision);
+  const pendingPartial = state === "partially_activated" && hasUnconfirmedRevision;
+  const fullyActivated = state === "activated";
   const confirmed =
     !abandoned &&
-    (activated || (row.confirmedRevision !== null && row.confirmedRevision !== undefined && row.confirmedRevision === row.revision));
+    !pendingPartial &&
+    (fullyActivated ||
+      state === "partially_activated" ||
+      Boolean(date(row, "activatedAt")) ||
+      (revision !== null && confirmedRevision !== null && confirmedRevision >= revision));
   return one(row, identity, {
     projectId: null,
     applicant: str(row, "createdByUserId"),
@@ -1482,7 +1548,7 @@ const companyHistoryExpenseBatch = source("company_history_expense_batch", "公�
       ...(abandoned ? event(row, "abandonedByUserId", "abandonedAt", "发起人放弃", "abandonReason") : [])
     ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
-}, { status: "under_review" });
+}, { status: { in: ["under_review", "partially_activated"] } });
 export const SOURCES: readonly IndependentReviewSource[] = [
   employeeRegistration, economicReview,
   ledgerConfirmation("contract_bank_verification","银行流水核验","contractBankVerificationRequest","finance_director","global","contract.bank_verification"),

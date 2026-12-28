@@ -3185,3 +3185,286 @@ describe('PR2 Plan A: 下游即将到我、后续节点催办、V2 节点解析�
     expect(auditRows.filter((r) => r.action === 'cancelled')).toHaveLength(2);
   });
 });
+
+describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b, P2-3)', () => {
+  it('P0-2: enforces global-only 7-role D11 confidentiality for fund_account_balance_registration, registered_principal_return, outbound_loan, and outbound_loan_write_off (rejecting project-scoped finance roles)', async () => {
+    const { service, db, instance, users } = fixture();
+    users.push(
+      { id: 'proj-fd', name: '项目财务主管', isActive: true, phone: '13800000011' },
+      { id: 'global-fa', name: '全局会计', isActive: true, phone: '13800000012' }
+    );
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'finance_director' },
+      { id: 'p3', key: 'finance_accountant' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: null },
+      { userId: 'proj-fd', positionId: 'p2', projectId: 'project' },
+      { userId: 'global-fa', positionId: 'p3', projectId: null }
+    ]);
+    Object.assign(db, {
+      fundAccountBalanceRegistration: {
+        findUnique: jest.fn(async () => ({
+          accountId: 'acc-1',
+          status: 'pending_review',
+          kind: 'reconciliation',
+          approvalInstanceId: 'flow',
+          createdByUserId: 'owner',
+          evidenceReference: 'YE-001',
+          reason: '核对',
+          balanceYuan: { toString: () => '1000.00' },
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      },
+      registeredPrincipalReturnApplication: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          contributorName: '出资人甲',
+          status: 'pending',
+          approvalInstanceId: 'flow',
+          createdByUserId: 'owner',
+          requestedYuan: { toString: () => '5000.00' },
+          reason: '归还本金',
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      },
+      outboundLoan: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'CJ-001',
+          borrowerNameSnapshot: '外部借款人',
+          accountNameSnapshot: '公司户',
+          fundingChannel: 'company',
+          preferredFundingChannel: 'company',
+          externalChannelLabel: null,
+          reason: '临时拆借',
+          amountYuan: { toString: () => '20000.00' },
+          status: 'approval_pending',
+          approvalInstanceId: 'flow',
+          createdByUserId: 'owner',
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      },
+      outboundLoanWriteOff: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'HX-001',
+          borrowerNameSnapshot: '外部借款人',
+          fundingChannel: 'public_cash',
+          sourceCompanyEntity: null,
+          reason: '坏账核销',
+          amountYuan: { toString: () => '1000.00' },
+          status: 'approval_pending',
+          approvalInstanceId: 'flow',
+          requestedByUserId: 'owner',
+          createdAt: new Date('2026-12-20T00:00:00.000Z')
+        }))
+      }
+    });
+
+    for (const businessType of [
+      'fund_account_balance_registration',
+      'registered_principal_return',
+      'outbound_loan',
+      'outbound_loan_write_off'
+    ] as const) {
+      instance.businessType = businessType;
+      instance.frozenNodes = [
+        { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], candidateUserIdsByRole: { comprehensive_director: ['first'] } }
+      ] as FrozenApprovalNode[];
+      await expect(service.detail('flow', 'proj-fd', true)).rejects.toThrow('审批流程不存在或无权查看');
+      const allowed = await service.detail('flow', 'global-fa', true);
+      expect(allowed.viewerOnly).toBe(true);
+    }
+  });
+
+  it('P1-6: aligns serial return_to_previous rollback with node_skipped and returnToNodeIndex/targetNodeIndex so signatures and approved_by_me stay accurate', async () => {
+    const { service, instance, logs, users, db } = fixture();
+    users.push({ id: 'chair', name: '董事长', isActive: true, phone: '13800000099' });
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'project_manager' },
+      { id: 'p2', key: 'finance_director' },
+      { id: 'p3', key: 'chairman' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: 'project' },
+      { userId: 'later', positionId: 'p2', projectId: null },
+      { userId: 'chair', positionId: 'p3', projectId: null }
+    ]);
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      { protocolVersion: 1, executionMode: 'serial', name: '项目经理审批', mode: 'any', roleKeys: ['project_manager'], candidateUserIdsByRole: { project_manager: ['first'] }, approvedRoleKeys: [] },
+      { protocolVersion: 1, executionMode: 'serial', name: '财务主管审批', mode: 'any', roleKeys: ['finance_director'], candidateUserIdsByRole: { finance_director: ['later'] }, approvedRoleKeys: [] },
+      { protocolVersion: 1, executionMode: 'serial', name: '董事长终审', mode: 'any', roleKeys: ['chairman'], candidateUserIdsByRole: { chairman: ['chair'] }, approvedRoleKeys: [] }
+    ] as FrozenApprovalNode[];
+    logs.push(
+      { id: 'a0', approvalInstanceId: 'flow', actorUserId: 'first', action: 'approve', approvedRoleKey: 'project_manager', createdAt: new Date('2026-12-20T01:00:00Z'), metadata: { approverName: '综合主管', nodeIndex: 0 } } as unknown as ApprovalActionLog,
+      { id: 's1', approvalInstanceId: 'flow', actorUserId: 'first', action: 'node_skipped', approvedRoleKey: null, createdAt: new Date('2026-12-20T01:00:01Z'), metadata: { nodeIndex: 1 } } as unknown as ApprovalActionLog,
+      { id: 'r0', approvalInstanceId: 'flow', actorUserId: 'chair', action: 'return_to_previous', approvedRoleKey: 'chairman', createdAt: new Date('2026-12-20T02:00:00Z'), comment: '需重核', metadata: { nodeIndex: 2, returnToNodeIndex: 0 } } as unknown as ApprovalActionLog
+    );
+
+    const detailForNode0 = await service.detail('flow', 'first');
+    expect(detailForNode0.nodes[0].signatures).toEqual([]);
+    expect(detailForNode0.nodes[0].status).toBe('处理中');
+    expect(detailForNode0.myQueueStage).toBe('pending_me');
+
+    // Now node 0 approves, node 1 skipped, node 2 stays active (no rollback) -> node 0 keeps signature & approved_by_me
+    logs.pop();
+    instance.currentNodeIndex = 2;
+    const afterSkip = await service.detail('flow', 'first');
+    expect(afterSkip.nodes[0].signatures).toHaveLength(1);
+    expect(afterSkip.myQueueStage).toBe('approved_by_me');
+  });
+
+  it('P1-7: classifies voided approved unpaid temporary_contract_advance as voided ("已作废") under rejected_or_withdrawn and excludes it from approved archive', async () => {
+    const { service, db, instance } = fixture();
+    instance.businessType = 'temporary_contract_advance';
+    instance.businessId = 'adv-void-1';
+    instance.status = 'approved';
+    instance.currentNodeIndex = 2;
+    let advanceStatus = 'abandoned';
+    Object.assign(db, {
+      temporaryContractAdvance: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'ZFK-VOID-001',
+          status: advanceStatus,
+          applicantUserId: 'owner',
+          payerCompanyNameSnapshot: '建工公司',
+          payeeNameSnapshot: '钢材商',
+          expectedContractSummary: '主体钢材',
+          urgencyReason: '急付',
+          requestedAmountCents: 100_000n,
+          createdAt: new Date('2026-12-20T00:00:00Z')
+        }))
+      }
+    });
+
+    const detail = await service.detail('flow', 'owner');
+    expect(detail.status).toBe('voided');
+    expect(detail.resultLabel).toBe('已作废');
+
+    const approvedEnded = await service.list('owner', undefined, undefined, undefined, 'ended', { outcome: 'approved' });
+    expect(approvedEnded.items).toEqual([]);
+
+    const rejectedEnded = await service.list('owner', undefined, undefined, undefined, 'ended', { outcome: 'rejected_or_withdrawn' });
+    expect(rejectedEnded.items).toHaveLength(1);
+    expect(rejectedEnded.items[0]).toMatchObject({
+      businessType: 'temporary_contract_advance',
+      businessId: 'adv-void-1',
+      status: 'voided',
+      resultLabel: '已作废'
+    });
+
+    // Non-voided approved advance stays in approved archive
+    advanceStatus = 'approved_pending_payment';
+    const normalApproved = await service.list('owner', undefined, undefined, undefined, 'ended', { outcome: 'approved' });
+    expect(normalApproved.items).toHaveLength(1);
+    expect(normalApproved.items[0]).toMatchObject({ status: 'approved', resultLabel: '已通过' });
+  });
+
+  it('P1-10b: prevents global remind leaders from viewing draft spot_procurement_version or returned general_procurement', async () => {
+    const { service, db, instance, users } = fixture();
+    users.push({ id: 'chair', name: '董事长', isActive: true, phone: '13800000088' });
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p-chair', key: 'chairman' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: null },
+      { userId: 'chair', positionId: 'p-chair', projectId: null }
+    ]);
+
+    // 1. spot_procurement_version with versionStatus === "draft"
+    instance.businessType = 'spot_procurement_version';
+    instance.businessId = 'spv-draft-1';
+    Object.assign(db, {
+      spotProcurementVersion: {
+        findUnique: jest.fn(async () => ({
+          procurementId: 'sp-1',
+          status: 'draft',
+          handlerUserId: 'owner',
+          reason: '草稿采购',
+          note: null,
+          totalAmountCents: 1000n,
+          estimatedTotalAmount: null,
+          supplierNameSnapshot: '供应商',
+          applicationNameSnapshot: '张志娟',
+          purchaserNameSnapshot: null,
+          submittedAt: null,
+          createdAt: new Date('2026-12-20T00:00:00Z')
+        }))
+      },
+      spotProcurement: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'LC-001',
+          status: 'in_progress',
+          applicantUserId: 'owner',
+          handlerUserId: 'owner',
+          supplierNameSnapshot: '供应商'
+        }))
+      }
+    });
+    await expect(service.detail('flow', 'chair', true)).rejects.toThrow('审批流程不存在或无权查看');
+    await expect(service.detail('flow', 'owner', true)).resolves.toMatchObject({ businessId: 'spv-draft-1' });
+
+    // 2. general_procurement with status === "returned"
+    instance.businessType = 'general_procurement';
+    instance.businessId = 'gp-ret-1';
+    Object.assign(db, {
+      generalProcurement: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'CG-001',
+          scope: 'project',
+          category: 'office',
+          requestProtocolVersion: 2,
+          reason: '退回修改草稿',
+          requestedAmountCents: 5000n,
+          estimatedAmount: null,
+          status: 'returned',
+          approvalInstanceId: 'flow',
+          applicantUserId: 'owner',
+          applicantNameSnapshot: '张志娟',
+          companyNameSnapshot: '建工公司',
+          lines: [],
+          createdAt: new Date('2026-12-20T00:00:00Z')
+        }))
+      }
+    });
+    await expect(service.detail('flow', 'chair', true)).rejects.toThrow('审批流程不存在或无权查看');
+    await expect(service.detail('flow', 'owner', true)).resolves.toMatchObject({ businessId: 'gp-ret-1' });
+  });
+
+  it('P2-3: preserves pagination nextCursor on empty page when inst is empty and ind exhausts SCAN_LIMIT with scanWatermark', async () => {
+    const { db, sms, pilot } = fixture();
+    db.approvalInstance.findMany.mockResolvedValue([]);
+    const wm = { updatedAt: '2026-12-19T00:00:00.000Z', id: 'independent:contract_seal:hidden-199' };
+    const indStub = {
+      supports: jest.fn(() => false),
+      listForMerge: jest.fn()
+        .mockResolvedValueOnce({ items: [], hasMore: true, scanWatermark: wm })
+        .mockResolvedValueOnce({
+          items: [{ id: 'independent:contract_seal:visible-201', updatedAt: '2026-12-18T00:00:00.000Z', status: 'approved' }],
+          hasMore: false,
+          scanWatermark: null
+        })
+    };
+    const service = new ApprovalProgressService(
+      db as unknown as PrismaService,
+      sms as unknown as ApprovalSmsService,
+      indStub as never,
+      pilot as never
+    );
+
+    const page1 = await service.list('owner', undefined, undefined, undefined, 'ended', { outcome: 'approved' });
+    expect(page1.items).toEqual([]);
+    expect(page1.nextCursor).toBeTruthy();
+
+    const page2 = await service.list('owner', page1.nextCursor!, undefined, undefined, 'ended', { outcome: 'approved' });
+    expect(page2.items.map((item) => item.id)).toEqual(['independent:contract_seal:visible-201']);
+    expect(page2.nextCursor).toBeNull();
+  });
+});

@@ -792,4 +792,70 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
     expect(downstreamDetail.viewerOnly).toBe(false);
     expect(downstreamDetail.myQueueStage).toBe('upcoming_me');
   });
+
+  it('P1-2 & P2-3: projects projectId (or null) in DTO and returns advancing scanWatermark when listForMerge hits SCAN_LIMIT with 0 matches', async () => {
+    const { service, subject } = fixture();
+    // P1-2: project-scoped independent review exposes projectId
+    const withProject = await service.detail(id, 'owner');
+    expect(withProject.projectId).toBe('project-1');
+
+    // Company-level independent review exposes projectId: null
+    subject.projectId = null;
+    const withoutProject = await service.detail(id, 'owner');
+    expect(withoutProject.projectId).toBeNull();
+
+    // P2-3: when a strictly updatedAt-ordered source hits SCAN_LIMIT=200 with 0 visible matches,
+    // listForMerge emits a valid advancing scanWatermark so pagination is NOT prematurely truncated.
+    const totalHidden = 200;
+    const baseMs = Date.parse('2026-12-20T12:00:00.000Z');
+    const allIds = [
+      ...Array.from({ length: totalHidden }, (_, idx) => `hidden-${String(idx).padStart(3, '0')}`),
+      'visible-201'
+    ];
+    const tsForId = (rawId: string) => {
+      if (rawId === 'visible-201') return new Date(baseMs - (totalHidden + 1) * 60_000);
+      const n = Number(rawId.slice('hidden-'.length));
+      return new Date(baseMs - n * 60_000);
+    };
+    source.supportsUpdatedAtPushdown = true;
+    source.listRecentIds = jest.fn(async (_db, take = 40, before?: { updatedAt: Date; id?: string }) => {
+      const filtered = allIds.filter((rawId) => {
+        if (!before) return true;
+        const t = tsForId(rawId).getTime();
+        const bt = before.updatedAt.getTime();
+        return t < bt || (t === bt && (!before.id || rawId < before.id));
+      });
+      return filtered.slice(0, take);
+    });
+    source.load.mockImplementation(async (_db, rawId) => ({
+      ...subject,
+      id: rawId,
+      projectId: 'project-1',
+      applicantUserId: rawId === 'visible-201' ? 'owner' : 'foreign',
+      status: 'approved',
+      updatedAt: tsForId(rawId),
+      createdAt: tsForId(rawId),
+      nodes: [{ name: '综合部主管', roleKeys: ['comprehensive_director'], scope: 'global', status: '已通过' }]
+    }));
+
+    const page1 = await service.listForMerge('owner', { statusScope: 'ended', outcome: 'approved' });
+    expect(page1.items).toEqual([]);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.scanWatermark).toEqual({
+      updatedAt: tsForId('hidden-199').toISOString(),
+      id: 'independent:seal_test:hidden-199'
+    });
+
+    const page2 = await service.listForMerge('owner', {
+      after: page1.scanWatermark!,
+      statusScope: 'ended',
+      outcome: 'approved'
+    });
+    expect(page2.items.map((item) => item.businessId)).toEqual(['visible-201']);
+    expect(page2.items[0]?.projectId).toBe('project-1');
+    expect(page2.scanWatermark).toBeNull();
+
+    delete source.listRecentIds;
+    delete source.supportsUpdatedAtPushdown;
+  });
 });

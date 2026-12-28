@@ -99,6 +99,30 @@ const SENSITIVE_FINANCIAL_INDEPENDENT_KINDS = new Set<string>([
   'takeover_finance_confirmation'
 ]);
 const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
+const PRIOR_ROUND_RESET_ACTION = /驳回|退回|撤回|撤销/u;
+function resolveIndependentOverdueEnteredAt(subject: IndependentReviewSubject): Date {
+  const lastHistory = subject.history.at(-1);
+  if (lastHistory) {
+    if (PRIOR_ROUND_RESET_ACTION.test(lastHistory.action)) {
+      const resetTimestampMs = Math.max(
+        subject.submittedAt instanceof Date ? subject.submittedAt.getTime() : 0,
+        subject.updatedAt instanceof Date ? subject.updatedAt.getTime() : 0
+      );
+      if (resetTimestampMs > lastHistory.createdAt.getTime()) {
+        return new Date(resetTimestampMs);
+      }
+      return subject.updatedAt ?? subject.submittedAt ?? subject.createdAt;
+    }
+    if (
+      subject.submittedAt instanceof Date &&
+      subject.submittedAt.getTime() > lastHistory.createdAt.getTime()
+    ) {
+      return subject.submittedAt;
+    }
+    return lastHistory.createdAt;
+  }
+  return subject.updatedAt ?? subject.submittedAt ?? subject.createdAt;
+}
 const compareIdsDesc = (a: string, b: string) => (a === b ? 0 : b > a ? 1 : -1);
 const compareProgressDesc = (a: { updatedAt: string; id: string }, b: { updatedAt: string; id: string }) => {
   const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
@@ -176,7 +200,13 @@ export class IndependentApprovalProgressService {
     } = {}
   ) {
     const directory = await this.directory(this.prisma);
-    if (!directory.byId.get(actorId)?.isActive) return { items: [] as Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[], hasMore: false };
+    if (!directory.byId.get(actorId)?.isActive) {
+      return {
+        items: [] as Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[],
+        hasMore: false,
+        scanWatermark: null as { updatedAt: string; id: string } | null
+      };
+    }
     const viewableOnly = options.viewableOnly === true;
     const allowViewer = viewableOnly || options.allowViewer === true;
     const statusScope = options.statusScope;
@@ -189,6 +219,7 @@ export class IndependentApprovalProgressService {
     const sources = options.kind ? SOURCES.filter(source => source.kind === options.kind) : SOURCES;
     const collected = new Map<string, Awaited<ReturnType<IndependentApprovalProgressService['detail']>>>();
     let anySourceTruncated = false;
+    const truncatedWatermarks: Array<{ updatedAt: string; id: string }> = [];
 
     const matchesViewFilter = (projected: Awaited<ReturnType<IndependentApprovalProgressService['detail']>>) => {
       if (viewableOnly && !projected.viewerOnly) return false;
@@ -222,7 +253,7 @@ export class IndependentApprovalProgressService {
         }
       }
       const sorted = [...collected.values()].sort(compareProgressDesc);
-      return { items: sorted.slice(0, need), hasMore: sorted.length > need };
+      return { items: sorted.slice(0, need), hasMore: sorted.length > need, scanWatermark: null as { updatedAt: string; id: string } | null };
     }
 
     const perSourceTake = options.kind ? Math.max(need * 2, 100) : Math.max(need + 5, 40);
@@ -272,6 +303,7 @@ export class IndependentApprovalProgressService {
           : undefined;
       let legacyCursor: string | undefined;
       let exhausted = false;
+      let lastLoadedSubject: IndependentReviewSubject | null = null;
       const seenSourceIds = new Set<string>();
       const strictlyOrderedByUpdatedAt = typeof source.listRecentIds === 'function' && source.supportsUpdatedAtPushdown === true;
 
@@ -284,7 +316,6 @@ export class IndependentApprovalProgressService {
           exhausted = true;
           break;
         }
-        let lastLoadedSubject: IndependentReviewSubject | null = null;
         for (const rawId of ids) {
           if (seenSourceIds.has(rawId)) continue;
           seenSourceIds.add(rawId);
@@ -317,7 +348,18 @@ export class IndependentApprovalProgressService {
           }
         }
       }
-      if (!exhausted && matched.length < need) anySourceTruncated = true;
+      if (!exhausted && matched.length < need) {
+        anySourceTruncated = true;
+        if (strictlyOrderedByUpdatedAt && lastLoadedSubject) {
+          const watermark = {
+            updatedAt: lastLoadedSubject.updatedAt.toISOString(),
+            id: `${prefix}${lastLoadedSubject.id}`
+          };
+          if (!after || isStrictlyAfter(watermark, after)) {
+            truncatedWatermarks.push(watermark);
+          }
+        }
+      }
       return matched;
     };
 
@@ -329,21 +371,38 @@ export class IndependentApprovalProgressService {
         for (const item of rows) collected.set(item.id, item);
       }
     }
-    const sorted = [...collected.values()].sort(compareProgressDesc);
-    return { items: sorted.slice(0, need), hasMore: sorted.length > need || anySourceTruncated };
+    const scanWatermark = truncatedWatermarks.length
+      ? [...truncatedWatermarks].sort(compareProgressDesc)[0]!
+      : null;
+    const visibleValues = scanWatermark
+      ? [...collected.values()].filter(item => compareProgressDesc(item, scanWatermark) <= 0)
+      : [...collected.values()];
+    const sorted = visibleValues.sort(compareProgressDesc);
+    return { items: sorted.slice(0, need), hasMore: sorted.length > need || anySourceTruncated, scanWatermark };
   }
 
   async listActiveOverdueCandidates(db: Db, minElapsedMs: number, now: Date) {
     const candidates: Array<{ dutyKey: string; enteredAt: Date; recipientIds: string[] }> = [];
     let directory: Awaited<ReturnType<IndependentApprovalProgressService['directory']>> | undefined;
     const projectActiveCache = new Map<string, boolean>();
-    const isProjectActive = async (projectId: string) => {
-      const cached = projectActiveCache.get(projectId);
-      if (cached !== undefined) return cached;
-      const project = await db.project.findUnique({ where: { id: projectId }, select: { isActive: true } });
-      const active = project?.isActive === true;
-      projectActiveCache.set(projectId, active);
-      return active;
+    const preloadProjects = async (projectIds: readonly string[]) => {
+      const missing = unique(projectIds.filter(projectId => !projectActiveCache.has(projectId)));
+      if (!missing.length) return;
+      if (typeof db.project?.findMany === 'function') {
+        const projects = await db.project.findMany({
+          where: { id: { in: missing } },
+          select: { id: true, isActive: true }
+        });
+        const byId = new Map(projects.map(project => [project.id, project.isActive === true]));
+        for (const projectId of missing) {
+          projectActiveCache.set(projectId, byId.get(projectId) === true);
+        }
+        return;
+      }
+      for (const projectId of missing) {
+        const project = await db.project.findUnique({ where: { id: projectId }, select: { isActive: true } });
+        projectActiveCache.set(projectId, project?.isActive === true);
+      }
     };
     for (const source of SOURCES) {
       let after: string | undefined;
@@ -353,14 +412,25 @@ export class IndependentApprovalProgressService {
           : await source.listIds(db, after, 100);
         if (!ids.length) break;
         directory ??= await this.directory(db);
+        const subjects: IndependentReviewSubject[] = [];
         for (const rawId of ids) {
           after = rawId;
           const subject = await source.load(db, rawId);
           if (!subject || subject.status !== 'in_progress') continue;
-          const enteredAt = subject.history.at(-1)?.createdAt ?? subject.updatedAt ?? subject.createdAt;
+          subjects.push(subject);
+        }
+        await preloadProjects(
+          subjects
+            .filter(subject => subject.projectId != null && subject.requiresActiveProject !== false)
+            .map(subject => subject.projectId!)
+        );
+        for (const subject of subjects) {
+          const enteredAt = resolveIndependentOverdueEnteredAt(subject);
           if (now.getTime() - enteredAt.getTime() < minElapsedMs) continue;
           const projectBlocked = Boolean(
-            subject.requiresActiveProject && subject.projectId && !(await isProjectActive(subject.projectId))
+            subject.projectId != null &&
+            subject.requiresActiveProject !== false &&
+            !projectActiveCache.get(subject.projectId)
           );
           const pilotBlocked = ['receipt_review', 'no_invoice', 'invoice_exception', 'abnormal_termination'].includes(subject.kind)
             && !this.pilot?.isEnabled(subject.projectId);
@@ -388,8 +458,18 @@ export class IndependentApprovalProgressService {
               (node.roleKeys.length ? roleMatches(userId) : node.selectedUserIds !== undefined)
           );
           if (!pendingIds.length) continue;
+          const priorReturnCount = subject.history.filter(event => PRIOR_ROUND_RESET_ACTION.test(event.action)).length;
+          const baseDutyKey = `independent:${source.kind}:${subject.id}:node:${subject.currentNodeIndex}`;
+          const dutyKey =
+            typeof subject.revision === 'number' && Number.isInteger(subject.revision)
+              ? priorReturnCount > 0
+                ? `${baseDutyKey}:rev:${subject.revision}:r${priorReturnCount}`
+                : `${baseDutyKey}:rev:${subject.revision}`
+              : priorReturnCount > 0
+                ? `${baseDutyKey}:r${priorReturnCount}`
+                : baseDutyKey;
           candidates.push({
-            dutyKey: `independent:${source.kind}:${subject.id}:node:${subject.currentNodeIndex}`,
+            dutyKey,
             enteredAt,
             recipientIds: pendingIds
           });
@@ -911,6 +991,7 @@ export class IndependentApprovalProgressService {
       submittedAt,
       resultLabel,
       businessCode: subject.businessCode,
+      projectId: subject.projectId ?? null,
       projectName: project?.name ?? '公司级审核', applicant, status: subject.status,
       executionMode: 'serial' as const,
       canReturnToPrevious: false,
