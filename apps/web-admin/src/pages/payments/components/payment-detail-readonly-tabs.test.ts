@@ -3,7 +3,6 @@ import { createSSRApp, defineComponent, h, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import PaymentDetailOverviewTab from "./PaymentDetailOverviewTab.vue";
-import PaymentDetailRelatedAuditSection from "./PaymentDetailRelatedAuditSection.vue";
 
 async function renderPaymentComponent(component: Component, props: Record<string, unknown>) {
   const clicks: Array<() => void> = [];
@@ -98,27 +97,5 @@ describe("payment detail extracted read-only tabs", () => {
     expect(html).not.toContain("追溯规则");
     expect(html).not.toContain("实付办理说明");
     expect(html).not.toContain("避免把审批通过误解为已付款");
-  });
-
-  it("renders related chain links and audit mode as new-tab business links", async () => {
-    const related = await renderPaymentComponent(PaymentDetailRelatedAuditSection, {
-      mode: "related",
-      chainLinks: [{ label: "查看关联合同", to: "/合同管理/HT-001" }],
-      approvalTimeline: []
-    });
-    expect(related.html).toContain("查看关联合同");
-    expect(related.html).toContain('href="/合同管理/HT-001"');
-    expect(related.html).toContain('target="_blank"');
-    expect(related.html).toContain('rel="noopener noreferrer"');
-
-    const audit = await renderPaymentComponent(PaymentDetailRelatedAuditSection, {
-      mode: "audit",
-      chainLinks: [],
-      approvalTimeline: []
-    });
-    expect(audit.html).toContain("打开审计台账");
-    expect(audit.html).toContain('href="/audit"');
-    expect(audit.html).toContain('target="_blank"');
-    expect(audit.html).toContain('rel="noopener noreferrer"');
   });
 });

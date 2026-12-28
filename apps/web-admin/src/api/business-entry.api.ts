@@ -166,31 +166,6 @@ async function postJson<T>(
   return response.json() as Promise<T>;
 }
 
-export function issueBusinessEntryCreateTarget(
-  sceneKey: string,
-  scope: BusinessEntryRequestScope,
-  entityType: string,
-  intent: BusinessEntryTargetIntent
-) {
-  return postJson<BusinessEntryCreateTargetReceipt>(
-    path(sceneKey, scope, "/create-target"),
-    { entityType, ...intent },
-    "获取业务定义探针失败"
-  );
-}
-
-export function issueBusinessEntrySubmissionTarget(
-  sceneKey: string,
-  scope: BusinessEntryRequestScope,
-  input: BusinessEntryTargetIntent & { entityType: string; probe: string }
-) {
-  return postJson<BusinessEntrySubmissionTargetReceipt>(
-    path(sceneKey, scope, "/submission-target"),
-    input,
-    "获取独立提交授权失败"
-  );
-}
-
 export function issueBusinessPartyDefinitionProbe(input: BusinessPartyCreateIntent) {
   return postJson<BusinessEntryCreateTargetReceipt>(
     "/business-entry-definitions/business-party/create/probe",
@@ -316,41 +291,4 @@ export function freezeBusinessEntrySnapshot(
     "提交业务草稿失败",
     retryUnauthorized
   );
-}
-
-export async function downloadBusinessEntryExcelTemplate(
-  sceneKey: string,
-  scope: BusinessEntryRequestScope,
-  target: BusinessEntrySubmissionTarget
-) {
-  if (!target) throw new Error("下载 Excel 模板需要正式业务对象");
-  const response = await apiFetch(path(sceneKey, scope, "/excel-template", undefined, target));
-  await ensureOk(response, "下载中文 Excel 模板失败");
-  return response.blob();
-}
-
-export async function previewBusinessEntryExcel(
-  scope: BusinessEntryRequestScope,
-  payload: BusinessEntryDraftPayload,
-  file: File
-) {
-  if (payload.definitionVersion === undefined || !payload.target) {
-    throw new Error("Excel 预检需要当前字段版本和正式业务对象");
-  }
-  assertLegacyBusinessEntryTarget(payload.target);
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("definitionVersion", String(payload.definitionVersion));
-  formData.append("targetEntityType", payload.target.entityType);
-  if (isBusinessEntryCreateTarget(payload.target)) {
-    formData.append("targetCreateTarget", payload.target.createTarget);
-  } else {
-    formData.append("targetEntityId", payload.target.entityId);
-  }
-  const response = await apiFetch(path(payload.sceneKey, scope, "/excel-preview"), {
-    method: "POST",
-    body: formData
-  });
-  await ensureOk(response, "预检业务 Excel 失败");
-  return response.json() as Promise<BusinessEntryExcelPreviewResult>;
 }

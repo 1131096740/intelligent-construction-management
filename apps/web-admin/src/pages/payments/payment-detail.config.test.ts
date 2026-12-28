@@ -3,60 +3,48 @@ import { describe, expect, it } from "vitest";
 import {
   buildPaymentFlowSummary,
   buildPaymentDetailHeader,
-  paymentApprovalSteps,
-  paymentBaseInfo,
-  paymentDetailMeta,
   paymentExecutionAllocationColumns,
   paymentExecutionCoverageColumns,
-  paymentExecutionSteps,
   paymentDetailTabs,
-  sanitizeOpeningSettlementDisplay
+  sanitizeOpeningSettlementDisplay,
+  type PaymentDetailMetaItem,
+  type PaymentDetailStep
 } from "./payment-detail.config";
 
+const samplePaymentDetailMeta: PaymentDetailMetaItem[] = [
+  { label: "审批状态", value: "已通过", tone: "success" },
+  { label: "实付状态", value: "已批待付", tone: "warning" },
+  { label: "关联合同版本", value: "合同 v1" },
+  { label: "责任部门", value: "财务部" },
+  { label: "下一步动作", value: "出纳付款登记", tone: "primary" }
+];
+
+const samplePaymentBaseInfo: PaymentDetailMetaItem[] = [
+  { label: "付款编号", value: "FK-2026-006" },
+  { label: "关联结算", value: "JS-2026-018 · 5月材料结算单" },
+  { label: "结算状态", value: "已生效" },
+  { label: "付款阶段", value: "当期结算款" },
+  { label: "付款比例", value: "80%" },
+  { label: "付款账期", value: "30天" },
+  { label: "发票要求", value: "需提供发票" },
+  { label: "申请金额", value: "¥256,000.00" },
+  { label: "申请人", value: "项目经理 张工" }
+];
+
+const samplePaymentExecutionSteps: PaymentDetailStep[] = [
+  { label: "已批待付", status: "当前状态", owner: "财务部", tone: "warning" },
+  { label: "出纳付款登记", status: "待处理", owner: "出纳/财务", tone: "primary" },
+  { label: "付款凭证上传", status: "待处理", owner: "出纳/财务", tone: "default" },
+  { label: "财务入账", status: "待处理", owner: "财务部", tone: "default" },
+  { label: "付款完成", status: "未完成", owner: "系统", tone: "danger" }
+];
+
 describe("payment detail page configuration", () => {
-  it("keeps approval status separate from actual payment status", () => {
-    expect(paymentDetailMeta.map((item) => item.label)).toEqual([
-      "审批状态",
-      "实付状态",
-      "关联合同版本",
-      "责任部门",
-      "下一步动作"
-    ]);
-  });
-
-  it("shows settlement, ratio, account period, and requested amount", () => {
-    expect(paymentBaseInfo.map((item) => item.label)).toEqual([
-      "付款编号",
-      "关联结算",
-      "结算状态",
-      "付款阶段",
-      "付款比例",
-      "付款账期",
-      "发票要求",
-      "申请金额",
-      "申请人"
-    ]);
-  });
-
-  it("shows the full project payment approval chain", () => {
-    expect(paymentApprovalSteps.map((step) => step.label)).toEqual([
-      "付款申请",
-      "综合部主管审批",
-      "项目经理审批",
-      "财务总监审批",
-      "董事长或总经理任一人审批",
-      "审批通过"
-    ]);
-  });
-
-  it("tracks actual payment execution after approval", () => {
-    expect(paymentExecutionSteps.map((step) => step.label)).toEqual([
-      "已批待付",
-      "出纳付款登记",
-      "付款凭证上传",
-      "财务入账",
-      "付款完成"
-    ]);
+  it("does not export hardcoded prototype mock payment records", () => {
+    const configSource = readFileSync(new URL("./payment-detail.config.ts", import.meta.url), "utf8");
+    expect(configSource).not.toContain("FK-2026-006");
+    expect(configSource).not.toContain("JS-2026-018");
+    expect(configSource).not.toContain("¥256,000.00");
   });
 
   it("shows contract-level execution allocation ledger columns", () => {
@@ -100,7 +88,7 @@ describe("payment detail page configuration", () => {
   });
 
   it("builds the payment flow summary from existing detail fields", () => {
-    expect(buildPaymentFlowSummary(paymentDetailMeta, paymentBaseInfo)).toEqual([
+    expect(buildPaymentFlowSummary(samplePaymentDetailMeta, samplePaymentBaseInfo)).toEqual([
       { label: "审批状态", value: "已通过", tone: "success" },
       { label: "实付状态", value: "已批待付", tone: "warning" },
       { label: "申请金额", value: "¥256,000.00" },
@@ -124,8 +112,8 @@ describe("payment detail page configuration", () => {
       buildPaymentDetailHeader(
         "FK-2026-006",
         "FK-2026-006 · 5月材料结算付款申请",
-        paymentDetailMeta,
-        paymentExecutionSteps
+        samplePaymentDetailMeta,
+        samplePaymentExecutionSteps
       )
     ).toEqual({
       businessCode: "FK-2026-006",

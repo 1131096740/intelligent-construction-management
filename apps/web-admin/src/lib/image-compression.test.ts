@@ -13,7 +13,6 @@ import {
   smartCompressImage,
   type CanvasLike
 } from "./image-compression";
-import { smartCompressImage as reexportedCompress } from "./smart-image-compress";
 
 function makeFile(name: string, sizeBytes: number, type: string): File {
   const bytes = new Uint8Array(sizeBytes);
@@ -49,8 +48,7 @@ function makeFakeCanvas(width: number, height: number): CanvasLike & {
 }
 
 describe("image-compression (smart >500 KB high-fidelity client-side image compression)", () => {
-  it("re-exports identical API from smart-image-compress.ts and locks high-fidelity defaults", () => {
-    expect(reexportedCompress).toBe(smartCompressImage);
+  it("locks high-fidelity compression defaults", () => {
     expect(IMAGE_COMPRESSION_THRESHOLD_BYTES).toBe(500 * 1024);
     expect(IMAGE_COMPRESSION_MAX_LONG_EDGE).toBe(2400);
     expect(IMAGE_COMPRESSION_QUALITY).toBe(0.85);

@@ -71,7 +71,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     const home = readSrc("pages/home/HomePage.vue");
     const homeGroups = readSrc("pages/home/HomeActionGroups.vue");
     const approvalCenter = readSrc("pages/approval-center/ApprovalCenterPage.vue");
-    const approvalNav = readSrc("pages/approval-center/approval-center-navigation.ts");
     const approvalDocs = readSrc("pages/approval-center/ApprovalDocumentsPage.vue");
     const notifications = readSrc("app/WorkItemNotifications.vue");
 
@@ -80,7 +79,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(homeGroups).toContain("<JgBusinessRecordLink");
     expect(approvalCenter).toContain("<JgBusinessRecordLink");
     expect(approvalCenter).toContain("createReturnFocusRefreshController");
-    expect(approvalNav).toContain("openRouteInNewTab");
     expect(approvalDocs).toContain("<JgBusinessRecordLink");
     expect(approvalDocs).toContain(".card-operation :deep(.jg-business-link)");
     expect(notifications).toContain("<JgBusinessRecordLink");
@@ -92,7 +90,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/contracts/components/ContractDetailFundsTab.vue",
       "pages/settlements/SettlementDetailPage.vue",
       "pages/payments/PaymentDetailPage.vue",
-      "pages/payments/components/PaymentDetailRelatedAuditSection.vue",
       "pages/expense-claims/ExpenseClaimDetailPage.vue",
       "pages/expense-claims/components/ExpenseClaimNonLoanFundsCard.vue",
       "pages/spot-procurement/SpotProcurementDetailPage.vue",
@@ -159,7 +156,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
   });
 
   it("Scenario 6: full-page create entry triggers open in new tab across launchers, empty states, and toolbars", () => {
-    expect(readSrc("components/BusinessLauncher.vue")).toContain("<JgBusinessRecordLink");
     expect(readSrc("components/JgResultState.vue")).toContain("<JgBusinessRecordLink");
     expect(readSrc("pages/contracts/ContractListPage.vue")).toContain('router.push("/合同工作台/新建")');
     expect(readSrc("pages/payments/PaymentListPage.vue")).toContain(":to=\"createWorkbenchLocation\"");

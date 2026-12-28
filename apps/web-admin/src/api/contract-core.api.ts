@@ -1,6 +1,4 @@
 import type {
-  ContractWorkbenchLedgerPage,
-  ContractWorkbenchView,
   ContractSigningMaterialChangeStatus,
   DraftLedgerView,
   LifecycleLedgerPage
@@ -31,7 +29,6 @@ import type {
   ContractApprovalWithdrawalCoordinates,
   ContractApprovalWithdrawalPreflightReadModel,
   ContractLedgerListReadModel,
-  ContractNumberRuleReadModel,
   ExecuteContractApprovalReviewActionInput,
   ExecuteContractApprovalReviewActionResult,
   ExecuteContractApprovalWithdrawalActionInput,
@@ -464,12 +461,6 @@ export interface ContractChangeEligibilityReadModel {
   activeChange: ContractChangeVersionProjection | null;
 }
 
-export function fetchContractChangeEligibility(contractVersionId: string) {
-  return readJson<ContractChangeEligibilityReadModel>(
-    `/contracts/${encodeURIComponent(contractVersionId)}/change-eligibility`
-  );
-}
-
 export interface SignedContractChange {
   id: string;
   baseVersionId: string;
@@ -647,27 +638,6 @@ export function fetchContractLifecycleLedger(
   );
 }
 
-/**
- * @deprecated 合同生命周期台账已迁移至 `/contracts/lifecycle-ledger`（4 视图），
- * 本函数仅保留向后兼容，新代码一律使用 `fetchContractLifecycleLedger`。
- */
-export function fetchContractWorkbenchLedger(
-  view: ContractWorkbenchView,
-  page: number,
-  pageSize: number
-) {
-  const query = new URLSearchParams({
-    view,
-    page: String(page),
-    pageSize: String(pageSize)
-  });
-  return readJson<ContractWorkbenchLedgerPage<ContractLifecycleLedgerRow>>(
-    `/contracts/workbench?${query.toString()}`,
-    { "x-contract-numeric-protocol": "2" }
-  );
-}
-
-
 export function downloadContractLedgerExport(query?: LedgerExportQueryParams & { scope?: "formal_ledger" }) {
   const params = new URLSearchParams();
   if (query?.scope) params.set("scope", query.scope);
@@ -707,10 +677,6 @@ export function confirmContractArchive(
   body: ConfirmContractArchivePayload
 ) {
   return postJson<unknown>(`/contracts/${contractVersionId}/archive-confirmation`, body);
-}
-
-export function fetchActiveContractNumberRules() {
-  return readJson<ContractNumberRuleReadModel[]>("/contract-number-rules");
 }
 
 export async function prepareContractApprovalReviewAction(

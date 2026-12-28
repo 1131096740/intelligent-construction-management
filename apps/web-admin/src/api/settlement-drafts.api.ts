@@ -256,27 +256,11 @@ export function fetchSettlementDraftRecord(projectId: string, draftId: string) {
   );
 }
 
-export function fetchSettlementFinalPreparation(projectId: string, draftId: string) {
-  return requestDraft<SettlementFinalPreparationReadModel>(
-    `${draftItemPath(projectId, draftId)}/final-preparation`,
-    { method: "GET" },
-    "读取最终结算准备情况失败"
-  );
-}
-
 export function listSettlementDraftLineAttachments(projectId: string, draftId: string) {
   return requestDraft<SettlementLineAttachmentReadModel[]>(
     `${draftItemPath(projectId, draftId)}/line-attachments`,
     { method: "GET" },
     "读取结算明细附件失败"
-  );
-}
-
-export function fetchSettlementProjectCapability(projectId: string) {
-  return requestDraft<SettlementProjectCapabilityReadModel>(
-    `${draftCollectionPath(projectId)}/capability`,
-    { method: "GET" },
-    "读取结算项目操作权限失败"
   );
 }
 

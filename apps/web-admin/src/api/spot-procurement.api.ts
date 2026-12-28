@@ -1656,20 +1656,6 @@ export function uploadSpotPaymentInvoiceFile(
   );
 }
 
-export function uploadSpotProcurementInvoiceFile(
-  procurementId: string,
-  file: Blob,
-  fileName: string,
-  idempotencyKey?: string
-) {
-  return uploadSpotProcurementPrivateFile(
-    `/spot-procurements/${encodeURIComponent(procurementId)}/invoice-file-uploads`,
-    file,
-    fileName,
-    idempotencyKey
-  );
-}
-
 export function fetchSpotProcurementCreateProjectOptions() {
   return readJson<SpotProcurementCreateProjectOptionReadModel[]>(
     "/spot-procurements/create-project-options"
@@ -1765,17 +1751,6 @@ export function fetchSpotProcurementReceipt(procurementId: string) {
   return readJson<SpotProcurementReceiptDetailReadModel>(
     `/spot-procurements/${encodeURIComponent(procurementId)}/receipt`
   );
-}
-
-export function createSpotProcurementDiscrepancy(
-  procurementId: string,
-  body: {
-    operation: "confirm";
-    resolutionType?: "replenishment" | "full_refund";
-    note?: string;
-  }
-) {
-  return postJson<unknown>(`/spot-procurements/${encodeURIComponent(procurementId)}/discrepancy`, body);
 }
 
 export function recordSpotProcurementRefund(
@@ -1978,12 +1953,6 @@ export function confirmSpotProcurementAbnormalTermination(procurementId: string)
   return postJson<unknown>(
     `/spot-procurements/${encodeURIComponent(procurementId)}/abnormal-termination/confirmation`,
     { confirmTermination: true }
-  );
-}
-
-export function refreshSpotProcurementReceiptPdf(procurementId: string) {
-  return postJson<unknown>(
-    `/spot-procurements/${encodeURIComponent(procurementId)}/receipt/pdf-refresh`
   );
 }
 

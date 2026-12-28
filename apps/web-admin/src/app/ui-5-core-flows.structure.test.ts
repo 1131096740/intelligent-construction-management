@@ -54,9 +54,6 @@ describe("核心业务链路决策纠偏与 2K/4K 居中限宽守卫 (#477)", ()
     expect(projects).not.toContain("box-shadow");
     expect(projects).toContain("var(--jg-color-border-subtle)");
 
-    const launcher = readSrc("components/BusinessLauncher.vue");
-    expect(launcher).not.toContain("box-shadow");
-
     const funds = readSrc("pages/funds/FundAccountsPage.vue");
     expect(funds).toContain(".fund-account-metric .fund-account-metric__balance");
 

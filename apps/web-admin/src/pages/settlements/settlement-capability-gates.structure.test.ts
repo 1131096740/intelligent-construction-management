@@ -11,9 +11,8 @@ const coreApi = read("../../api/settlement-core.api.ts");
 const draftApi = read("../../api/settlement-drafts.api.ts");
 
 describe("settlement capability gates", () => {
-  it("uses protected project-scoped capability and retained upload APIs", () => {
-    expect(draftApi).toContain("fetchSettlementProjectCapability");
-    expect(draftApi).toContain("`${draftCollectionPath(projectId)}/capability`");
+  it("uses protected settlement-scoped capability and retained upload APIs", () => {
+    expect(draftApi).not.toContain("fetchSettlementProjectCapability");
     expect(draftApi).not.toContain("uploadSettlementDraftPrivateFile");
     expect(coreApi).toContain("uploadSettlementArchivePrivateFile");
     expect(coreApi).toContain("uploadSettlementRecoveryPrivateFile");

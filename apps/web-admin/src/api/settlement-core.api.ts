@@ -1,7 +1,4 @@
 import type {
-  ContractBusinessOptionReadModel,
-  DraftLedgerView,
-  LifecycleLedgerPage,
   SettlementDetailReadModel,
   SettlementWorkbenchLedgerPage,
   SettlementWorkbenchView
@@ -122,14 +119,6 @@ export function fetchSettlementActionCapability(settlementId: string) {
   );
 }
 
-
-export function fetchSettlementContractOptions(projectId: string) {
-  return readJson<ContractBusinessOptionReadModel[]>(
-    `/contracts/settlement-create-options?projectId=${encodeURIComponent(projectId)}`
-  );
-}
-
-
 export function fetchSettlementLedger() {
   return readJson<SettlementLedgerListReadModel>("/settlements");
 }
@@ -180,21 +169,6 @@ export interface SettlementWorkbenchQueryParams {
   status?: SettlementWorkbenchStatusFilter | "";
   archiveStatus?: SettlementWorkbenchArchiveStatusFilter | "";
   sort?: string;
-}
-
-export function fetchSettlementLifecycleLedger(
-  view: DraftLedgerView,
-  page: number,
-  pageSize: number
-) {
-  const query = new URLSearchParams({
-    view,
-    page: String(page),
-    pageSize: String(pageSize)
-  });
-  return readJson<LifecycleLedgerPage<SettlementLifecycleLedgerRow>>(
-    `/settlements/lifecycle-ledger?${query.toString()}`
-  );
 }
 
 export function fetchSettlementWorkbenchLedger(

@@ -97,8 +97,5 @@ describe("business-glossary and JgBusinessHelp (#675 M3)", () => {
     const balancesSource = fs.readFileSync(path.join(srcRoot, "components/ContractFinancialBalances.vue"), "utf8");
     expect(balancesSource).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
     expect(balancesSource).toContain("white-space: nowrap");
-
-    const launcherSource = fs.readFileSync(path.join(srcRoot, "components/BusinessLauncher.vue"), "utf8");
-    expect(launcherSource).toContain("@container jg-content (width >= 800px)");
   });
 });
