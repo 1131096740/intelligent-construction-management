@@ -7,14 +7,12 @@ import {
   buildCockpitHeroKpis,
   buildEvidenceItems,
   buildExecutiveSummaryItems,
-  buildExpenseSubmitConfirmFacts,
   buildOperatingProjectionExportOptions,
   buildProfitAndLossItems,
   buildReceivablePayableItems,
   buildSubjectFundsItems,
   buildSummaryItems,
   computeCashCeilingLockedBreakdown,
-  createProjectExpenseForm,
   filterOperatingMetricItems,
   glossaryTermForOperatingLabel,
   isCollapsibleZeroOperatingMetricItem,
@@ -312,24 +310,12 @@ describe("project-operating-metrics pure calculations", () => {
     expect(v2ExecItems).toContainEqual({ label: "当前经营盈亏", value: "¥43,456.5390" });
   });
 
-  it("validates yuan parsing, upstream status labels, and expense confirm facts", () => {
+  it("validates yuan parsing and upstream status labels", () => {
     expect(parseYuanToCents("123.45", "金额")).toBe("12345");
     expect(() => parseYuanToCents("0", "金额")).toThrow("金额必须大于 0");
     expect(upstreamFundStatusLabel("confirmed")).toBe("已确认");
     expect(upstreamFundStatusLabel("pending_reconciliation")).toBe("待核对");
     expect(upstreamFundStatusLabel("pending_confirm")).toBe("待确认");
-
-    const form = createProjectExpenseForm("sporadic_payment");
-    form.code = "ZC-001";
-    form.paymentSubject = "现场零星机械";
-    form.amountYuan = "1200.00";
-    form.reason = "现场清理";
-    const facts = buildExpenseSubmitConfirmFacts({
-      form,
-      typeLabel: "零星付款",
-      projectLabel: "测试项目"
-    });
-    expect(facts).toContainEqual({ label: "申请金额", value: "¥1200.00", emphasis: true });
   });
 
   it("simplifies cash, business, receivable/payable, subject funds, and exports for self-operated general contractor projects while preserving external projects", () => {

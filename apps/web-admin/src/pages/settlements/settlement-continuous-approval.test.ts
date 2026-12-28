@@ -222,7 +222,6 @@ describe("Wave 2 A-group 12 core detail pages continuous approval invariants", (
     "../general-procurement/GeneralProcurementDetailPage.vue",
     "../spot-procurement/SpotProcurementDetailPage.vue",
     "../spot-procurement/SpotProcurementPaymentDetailPage.vue",
-    "../projects/ProjectExpenseApprovalDetailPage.vue",
     "../temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
     "../contracts/ContractTakeoverPage.vue"
   ];

@@ -6,7 +6,6 @@ import type { AuthService } from "../auth/auth.service";
 import type { PrismaService } from "../database/prisma.service";
 import { ExpenseClaimFundingNotificationService } from "../expense-claim/expense-claim-funding-notification.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
-import { ProjectExpenseService } from "../project-expense/project-expense.service";
 import { ProjectService } from "../project/project.service";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
@@ -198,13 +197,12 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
   } finally { await db.$disconnect(); }
 }, 30_000);
 
-pg.each(["project_expense_request", "project_financing_quota", "project_settlement_exception_quota"] as const)(
+pg.each(["project_financing_quota", "project_settlement_exception_quota"] as const)(
   "%s 实际审批事务撤销、职责去重和驳回短信",
   async businessType => {
     const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, makeFile } = await databaseFixture();
     try {
       const projects = new ProjectService(db, audit, auth, undefined, undefined, undefined, undefined, undefined, notifications);
-      const projectExpense = new ProjectExpenseService(db, audit, auth, undefined, undefined, undefined, notifications);
       const seed = async () => {
         if (businessType === "project_financing_quota") {
           const attachment = await makeFile(applicant.id);
@@ -213,39 +211,22 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
           });
           return db.projectFinancingQuota.findUniqueOrThrow({ where: { attachmentFileId: attachment.id } });
         }
-        if (businessType === "project_settlement_exception_quota") {
-          const attachment = await makeFile(applicant.id);
-          const contract = await db.contract.create({ data: { code: randomUUID(), name: "合成额度合同",
-            counterparty: "合成相对方", projectId: project.id, ownerUserId: applicant.id } });
-          await projects.requestSettlementExceptionQuota(project.id, applicant.id, {
-            amountCents: "100", reason: "合成例外事由", attachmentFileId: attachment.id,
-            contractId: contract.id, validUntil: new Date(Date.now() + 86_400_000).toISOString()
-          });
-          return db.projectSettlementExceptionQuota.findFirstOrThrow({ where: { attachmentFileId: attachment.id } });
-        }
-        return db.$transaction(async tx => {
-          const request = await tx.projectExpenseRequest.create({ data: {
-            projectId: project.id, code: randomUUID(), expenseType: "loan_reserve", expenseSubtype: "project_reserve",
-            paymentSubject: "合成付款主体", reason: "合成历史支出", requestedAmountCents: 100n, paymentMethod: "bank_transfer",
-            handlerUserId: applicant.id, applicantUserId: applicant.id, status: "approval_pending"
-          } });
-          const round = await tx.approvalInstance.create({ data: { businessId: request.id, businessType,
-            flowType: "project_expense.approve", applicantUserId: applicant.id, status: "in_progress", currentNodeIndex: 0,
-            frozenNodes: [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"],
-              candidateUserIdsByRole: { finance_director: [reviewer.id, secondReviewer.id] } }]
-          } });
-          await notifications.queue(tx, round.id, applicant.id);
-          return request;
+        const attachment = await makeFile(applicant.id);
+        const contract = await db.contract.create({ data: { code: randomUUID(), name: "合成额度合同",
+          counterparty: "合成相对方", projectId: project.id, ownerUserId: applicant.id } });
+        await projects.requestSettlementExceptionQuota(project.id, applicant.id, {
+          amountCents: "100", reason: "合成例外事由", attachmentFileId: attachment.id,
+          contractId: contract.id, validUntil: new Date(Date.now() + 86_400_000).toISOString()
         });
+        return db.projectSettlementExceptionQuota.findFirstOrThrow({ where: { attachmentFileId: attachment.id } });
       };
       const roundFor = (businessId: string) => db.approvalInstance.findFirstOrThrow({ where: { businessId, businessType } });
       const first = await seed();
       const round = await roundFor(first.id);
       const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
       const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
-      const eligible = businessType === "project_expense_request" ? [reviewer.id, secondReviewer.id]
-        : await db.$transaction(tx => issue430EligibleRoleUsers(tx,
-          businessType === "project_financing_quota" ? "finance_director" : "project_manager", project.id, "both"));
+      const eligible = await db.$transaction(tx => issue430EligibleRoleUsers(tx,
+        businessType === "project_financing_quota" ? "finance_director" : "project_manager", project.id, "both"));
       const expected = eligible.map(id => `0:${id}`).sort();
       const keys = (items: typeof initialRows) => items.map(({ metadata }) => {
         const data = metadata as Prisma.JsonObject;
@@ -260,13 +241,8 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
       expect(keys(approvalRows)).toEqual(keys(initialRows));
       expect(approvalRows.map(row => row.metadata)).toContainEqual({ duty: 0, recipientId: reviewer.id });
 
-      const reject = async (record: typeof first, target: typeof round) => {
-        if (businessType === "project_expense_request") {
-          await projectExpense.reviewApproval(project.id, record.id, reviewer.id, {
-            decision: "reject", comment: "合成驳回", expectedExpenseUpdatedAt: record.updatedAt.toISOString(),
-            expectedApprovalInstanceId: target.id, expectedApprovalUpdatedAt: target.updatedAt.toISOString(), expectedNodeIndex: 0
-          });
-        } else if (businessType === "project_settlement_exception_quota") {
+      const reject = async (record: typeof first) => {
+        if (businessType === "project_settlement_exception_quota") {
           await projects.reviewSettlementExceptionQuota(project.id, record.id, reviewer.id, {
             decision: "reject", confirmationPassword: "synthetic", comment: "合成驳回"
           });
@@ -286,11 +262,11 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
         expect(await originalQueue(...args)).toBe(true);
         throw rollback;
       });
-      await expect(reject(first, round)).rejects.toThrow(rollback);
+      await expect(reject(first)).rejects.toThrow(rollback);
       expect((await roundFor(first.id)).status).toBe("in_progress");
       expect(await db.auditLog.count({ where: queued(round.id) })).toBe(approvalRows.length);
 
-      await reject(first, round);
+      await reject(first);
       expect((await roundFor(first.id)).status).toBe("rejected");
       const correction = await db.auditLog.findMany({ where: { ...queued(round.id), metadata: { path: ["duty"], equals: "correction" } } });
       expect(correction.map(row => row.metadata)).toEqual([{ duty: "correction", recipientId: applicant.id }]);
@@ -301,7 +277,7 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
         queueUnknown: async () => {
           const unknown = await seed();
           const unknownRound = await roundFor(unknown.id);
-          await reject(unknown, unknownRound);
+          await reject(unknown);
           return unknownRound.id;
         }
       });

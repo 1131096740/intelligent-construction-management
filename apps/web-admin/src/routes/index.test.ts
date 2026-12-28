@@ -937,13 +937,6 @@ describe("web admin routes", () => {
     }
   });
 
-  it("exposes project expense approval detail without the funds overview role allowlist", () => {
-    const route = childRoute("项目支出/:projectId/:expenseRequestId");
-
-    expect(String(route?.component)).toContain("ProjectExpenseApprovalDetailPage.vue");
-    expect(route?.meta?.requiredRoleKeys).toBeUndefined();
-  });
-
   it("guards historical contract takeover as a contract department module", () => {
     expect(childRoute("历史合同接管")?.meta).toMatchObject({
       requiredRoleKeys: historicalTakeoverRoleKeys
@@ -1313,7 +1306,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(121);
+    expect(componentRouteCount).toBe(120);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });

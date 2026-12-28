@@ -3,7 +3,6 @@ import {
   resolveActorNameFromRejectionLog,
   resolveRejectionNodeName
 } from "../approval/latest-approval-rejection";
-import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { PrismaService } from "../database/prisma.service";
 import type { WorkItem } from "./me.service";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -18,7 +17,6 @@ const SUPPORTED_BUSINESS_TYPES = [
   "project_fund_plan",
   "spot_procurement_version",
   "spot_procurement_payment",
-  "project_expense_request",
   "company_transfer",
   "fund_execution_case",
   "external_contract_application",
@@ -341,7 +339,6 @@ async function resolveUnresolvedBusinesses(
   const paymentPlanIds = byType.get("project_fund_plan") ?? [];
   const spotVersionIds = byType.get("spot_procurement_version") ?? [];
   const spotPaymentIds = byType.get("spot_procurement_payment") ?? [];
-  const projectExpenseIds = byType.get("project_expense_request") ?? [];
   const transferIds = byType.get("company_transfer") ?? [];
   const fundCaseKeys = byType.get("fund_execution_case") ?? [];
   const externalContractIds = byType.get("external_contract_application") ?? [];
@@ -363,7 +360,6 @@ async function resolveUnresolvedBusinesses(
     paymentPlans,
     spotVersions,
     spotPayments,
-    projectExpenses,
     transfers,
     fundCases,
     externalApps,
@@ -509,22 +505,6 @@ async function resolveUnresolvedBusinesses(
             payerAccountKind: true,
             originalDebtorCompanyName: true,
             payeeNameSnapshot: true
-          }
-        })
-      : Promise.resolve([]),
-    projectExpenseIds.length && typeof prisma.projectExpenseRequest?.findMany === "function"
-      ? prisma.projectExpenseRequest.findMany({
-          where: { id: { in: projectExpenseIds }, status: { in: ["draft", "rejected"] } },
-          select: {
-            id: true,
-            code: true,
-            projectId: true,
-            expenseType: true,
-            expenseSubtype: true,
-            paymentSubject: true,
-            counterpartyName: true,
-            status: true,
-            requestedAmountCents: true
           }
         })
       : Promise.resolve([]),
@@ -930,27 +910,6 @@ async function resolveUnresolvedBusinesses(
       amountText: formatAmount(payment.settlementAmountCents),
       targetPath: `/零星材料付款/${encodeURIComponent(payment.id)}`,
       canResubmit: payment.status === "draft"
-    });
-  }
-
-  for (const expense of projectExpenses) {
-    if (isRetiredProjectEmployeeLoan(expense)) continue;
-    const payer =
-      expense.paymentSubject === "public_cash"
-        ? "公共现金"
-        : expense.paymentSubject === "company"
-          ? null
-          : expense.paymentSubject?.trim() || null;
-    result.set(`project_expense_request:${expense.id}`, {
-      businessId: expense.id,
-      businessCode: expense.code,
-      title: `项目支出：${expense.paymentSubject || expense.code}`,
-      payerName: payer,
-      payeeName: expense.counterpartyName?.trim() || null,
-      projectId: expense.projectId,
-      amountText: formatAmount(expense.requestedAmountCents),
-      targetPath: `/项目支出/${encodeURIComponent(expense.projectId)}/${encodeURIComponent(expense.id)}`,
-      canResubmit: expense.status === "draft"
     });
   }
 

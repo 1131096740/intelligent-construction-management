@@ -171,7 +171,6 @@ const responsiveGovernedFiles = new Map([
   ["src/pages/company-entities/CompanyEntityListPage.vue", "ledger"],
   ["src/pages/delegations/DelegationListPage.vue", "ledger"],
   ["src/pages/organization/OrganizationManagementPage.vue", "workspace"],
-  ["src/pages/projects/ProjectExpenseApprovalDetailPage.vue", "detail"],
   ["src/pages/projects/ProjectOperatingOverviewPage.vue", "detail"],
   ["src/pages/projects/ProjectRosterPage.vue", "ledger"],
   ["src/pages/search/GlobalSearchPage.vue", "ledger"],

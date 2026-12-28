@@ -6,7 +6,6 @@ import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
 import { GeneralProcurementRequestNotificationService } from "../general-procurement/general-procurement-request-notification.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
-import { ProjectExpenseService } from "../project-expense/project-expense.service";
 import {
   enableMeReadCacheForClient,
   getMeCachedEntry,
@@ -329,83 +328,6 @@ describe("Wave 2A (#661) me/ Cache, N+1 Elimination, NOT EXISTS Anti-Join & Shar
         .find((sql) => sql.includes('FROM "VerifiedBankTransactionObservation"'));
       expect(bankSql).toMatch(/NOT EXISTS.*BankTransactionClaim/u);
       expect(bankSql).toMatch(/NOT EXISTS.*CompanyTransferBankClaim/u);
-    });
-  });
-
-  describe("ProjectExpenseService.list SQL pushdown with groupBy + skip/take", () => {
-    it("pushes view filter, skip/take pagination, and groupBy summary to SQL", async () => {
-      const now = new Date("2026-12-10T00:00:00Z");
-      const prisma = {
-        project: { findFirst: jest.fn().mockResolvedValue({ id: "proj-1" }) },
-        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin" }]) },
-        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_director" }]) },
-        projectExpenseRequest: {
-          groupBy: jest.fn().mockResolvedValue([
-            { status: "approval_pending", _count: { _all: 15 }, _sum: { requestedAmountCents: 150000n, paidAmountCents: 0n } },
-            { status: "paid", _count: { _all: 10 }, _sum: { requestedAmountCents: 100000n, paidAmountCents: 100000n } },
-            { status: "voided", _count: { _all: 5 }, _sum: { requestedAmountCents: 50000n, paidAmountCents: 0n } }
-          ]),
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: "exp-21",
-              code: "ZC-21",
-              expenseType: "other",
-              expenseSubtype: null,
-              paymentSubject: "company",
-              reason: "测试",
-              requestedAmountCents: 10000n,
-              approvedAmountCents: 10000n,
-              paidAmountCents: 0n,
-              paymentMethod: "transfer",
-              counterpartyName: "供应商",
-              attachmentFileId: null,
-              purchaseExecutedAt: null,
-              receiptConfirmedAt: null,
-              status: "approval_pending",
-              applicantUserId: "u1",
-              createdAt: now,
-              updatedAt: now
-            }
-          ])
-        },
-        pdfDocument: { findMany: jest.fn().mockResolvedValue([]) }
-      };
-      const service = new ProjectExpenseService(
-        prisma as never,
-        {} as never,
-        {} as never,
-        {
-          effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]),
-          visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"])
-        } as never
-      );
-
-      const page = await service.list("proj-1", "u1", { view: "formal_ledger", page: 2, pageSize: 20 });
-      expect(prisma.projectExpenseRequest.groupBy).toHaveBeenCalledTimes(1);
-      expect(prisma.projectExpenseRequest.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            projectId: "proj-1",
-            status: { notIn: ["draft", "withdrawn", "rejected", "voided"] }
-          }),
-          skip: 20,
-          take: 20
-        })
-      );
-      expect(page.summary).toMatchObject({
-        total: 30,
-        approvalPending: 15,
-        paid: 10,
-        totalRequestedCents: "300000",
-        totalPaidCents: "100000"
-      });
-      expect((page as { pagination?: { total: number; totalPages: number } }).pagination).toEqual({
-        page: 2,
-        pageSize: 20,
-        total: 25,
-        totalPages: 2
-      });
     });
   });
 

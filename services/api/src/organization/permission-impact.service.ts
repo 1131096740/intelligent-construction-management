@@ -28,7 +28,6 @@ const LEGACY_BUSINESS_TYPES = [
   "settlement",
   "payment_request",
   "project_fund_plan",
-  "project_expense_request",
   "general_procurement",
   "expense_claim"
 ] as const;
@@ -42,7 +41,6 @@ const APPROVAL_ROLE_SETS_BY_BUSINESS_TYPE = {
   settlement: new Set(ACTION_REQUIRED_ROLES["settlement.approve"]),
   payment_request: new Set(ACTION_REQUIRED_ROLES["payment.approve"]),
   project_fund_plan: new Set(ACTION_REQUIRED_ROLES["payment_plan.approve"]),
-  project_expense_request: new Set(ACTION_REQUIRED_ROLES["project_expense.approve"]),
   spot_procurement_version: new Set(ACTION_REQUIRED_ROLES["spot_procurement.approve"]),
   spot_procurement_payment: new Set(ACTION_REQUIRED_ROLES["spot_procurement.payment.approve"])
 } satisfies Record<SupportedBusinessType, ReadonlySet<RoleKey>>;
@@ -60,7 +58,6 @@ type PermissionImpactClient = Pick<
   | "settlement"
   | "paymentRequest"
   | "paymentPlan"
-  | "projectExpenseRequest"
   | "spotProcurementVersion"
   | "spotProcurement"
   | "spotProcurementPayment"
@@ -960,7 +957,7 @@ export class PermissionImpactService {
       ids("general_procurement").length ? client.generalProcurement.findMany({ where: { id: { in: ids("general_procurement") } }, select: { id: true, projectId: true } }) : [],
       ids("expense_claim").length ? client.expenseClaim.findMany({ where: { id: { in: ids("expense_claim") }, projectId: { not: null } }, select: { id: true, projectId: true } }) : []
     ]);
-    const [contractVersions, settlements, payments, expenses, spotVersions, spotPayments] = (await Promise.all([
+    const [contractVersions, settlements, payments, spotVersions, spotPayments] = (await Promise.all([
       client.contractVersion.findMany({
         where: { id: { in: contractVersionIds } },
         select: { id: true, contractId: true }
@@ -971,10 +968,6 @@ export class PermissionImpactService {
       }),
       client.paymentRequest.findMany({
         where: { id: { in: ids("payment_request") } },
-        select: { id: true, projectId: true }
-      }),
-      client.projectExpenseRequest.findMany({
-        where: { id: { in: ids("project_expense_request") } },
         select: { id: true, projectId: true }
       }),
       spotVersionIds.length
@@ -991,7 +984,6 @@ export class PermissionImpactService {
         : Promise.resolve([])
     ])) as [
       Array<{ id: string; contractId: string }>,
-      Array<{ id: string; projectId: string }>,
       Array<{ id: string; projectId: string }>,
       Array<{ id: string; projectId: string }>,
       Array<{ id: string; procurementId: string }>,
@@ -1035,7 +1027,6 @@ export class PermissionImpactService {
       ["settlement", settlements],
       ["payment_request", payments],
       ["project_fund_plan", paymentPlans],
-      ["project_expense_request", expenses],
       ["spot_procurement_payment", spotPayments]
     ] as const) {
       for (const row of rows) if (row.projectId) projectByBusinessKey.set(`${businessType}:${row.id}`, row.projectId);
@@ -1548,7 +1539,6 @@ function spotApprovalRoleSetForBusinessType(businessType: string): ReadonlySet<R
 function supportsIndirectApproval(businessType: string) {
   return (
     !usesProcurementFrozenCandidates(businessType) &&
-    businessType !== "project_expense_request" &&
     businessType !== "spot_procurement_version" &&
     businessType !== "spot_procurement_payment"
   );
@@ -1702,7 +1692,6 @@ function excludingRoleAssignments(
     contract: client.contract,
     settlement: client.settlement,
     paymentRequest: client.paymentRequest,
-    projectExpenseRequest: client.projectExpenseRequest,
     spotProcurementVersion: client.spotProcurementVersion,
     spotProcurement: client.spotProcurement,
     spotProcurementPayment: client.spotProcurementPayment,
@@ -1733,7 +1722,6 @@ function cachedPermissionImpactClient(client: PermissionImpactClient): Permissio
     contract: cachedDelegate(client.contract),
     settlement: cachedDelegate(client.settlement),
     paymentRequest: cachedDelegate(client.paymentRequest),
-    projectExpenseRequest: cachedDelegate(client.projectExpenseRequest),
     spotProcurementVersion: cachedDelegate(client.spotProcurementVersion),
     spotProcurement: cachedDelegate(client.spotProcurement),
     spotProcurementPayment: cachedDelegate(client.spotProcurementPayment),

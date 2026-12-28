@@ -192,22 +192,6 @@ describe("ArchiveService", () => {
             fileId: "file-pdf",
             departmentScope: "finance",
             createdAt: new Date("2026-07-01T11:00:00.000Z")
-          },
-          {
-            id: "archive-record-expense-1",
-            businessType: "project_expense_request",
-            businessId: "expense-1",
-            fileId: "file-expense-pdf",
-            departmentScope: "finance",
-            createdAt: new Date("2026-07-01T11:30:00.000Z")
-          },
-          {
-            id: "archive-record-spot-purchase-1",
-            businessType: "project_expense_request",
-            businessId: "expense-2",
-            fileId: "file-spot-purchase-pdf",
-            departmentScope: "finance",
-            createdAt: new Date("2026-07-01T11:45:00.000Z")
           }
         ])
       },
@@ -234,19 +218,11 @@ describe("ArchiveService", () => {
       paymentRequest: {
         findMany: jest.fn().mockResolvedValue([{ id: "payment-1", projectId: "project-1", code: "FK-001" }])
       },
-      projectExpenseRequest: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "expense-1", projectId: "project-1", code: "BX-001", expenseType: "reimbursement" },
-          { id: "expense-2", projectId: "project-1", code: "CG-001", expenseType: "spot_purchase" }
-        ])
-      },
       fileObject: {
         findMany: jest.fn().mockResolvedValue([
           { id: "file-contract", originalName: "盖章合同.pdf", sizeBytes: 1024 },
           { id: "file-voucher", originalName: "银行回单.pdf", sizeBytes: 2048 },
-          { id: "file-pdf", originalName: "付款留档.pdf", sizeBytes: 4096 },
-          { id: "file-expense-pdf", originalName: "报销留档.pdf", sizeBytes: 1024 },
-          { id: "file-spot-purchase-pdf", originalName: "零星采购留档.pdf", sizeBytes: 1024 }
+          { id: "file-pdf", originalName: "付款留档.pdf", sizeBytes: 4096 }
         ])
       },
       user: {
@@ -269,29 +245,11 @@ describe("ArchiveService", () => {
       where: { NOT: { businessType: { endsWith: "__superseded" } } }
     });
     expect(result.rows.map((row) => row.documentType)).toEqual([
-      "零星采购凭证 PDF",
-      "报销凭证 PDF",
       "付款凭证 PDF",
       "付款凭证",
       "合同归档件"
     ]);
-    expect(result.rows[0]).toMatchObject({
-      businessRef: "CG-001",
-      project: "一号项目",
-      fileId: "file-spot-purchase-pdf",
-      fileSizeBytes: 1024,
-      canDownload: true,
-      archiveStatus: "已入库"
-    });
-    expect(result.rows[1]).toMatchObject({
-      businessRef: "BX-001",
-      project: "一号项目",
-      fileId: "file-expense-pdf",
-      fileSizeBytes: 1024,
-      canDownload: true,
-      archiveStatus: "已入库"
-    });
-    expect(result.rows[4]).toMatchObject({
+    expect(result.rows[2]).toMatchObject({
       businessRef: "HT-001 / v1",
       project: "一号项目",
       fileId: "file-contract",
@@ -302,11 +260,11 @@ describe("ArchiveService", () => {
       confirmedBy: "合同主管"
     });
     expect(result.summary).toMatchObject({
-      total: 5,
+      total: 3,
       contractArchives: 1,
       paymentFiles: 2
     });
-    expect(result.rows[4]).toMatchObject({
+    expect(result.rows[2]).toMatchObject({
       contractNo: "HT-001",
       contractName: "材料采购合同",
       counterpartyName: "四川钢材供应商"
@@ -319,9 +277,9 @@ describe("ArchiveService", () => {
     const byCounterparty = await service.listRecent(20, undefined, { counterparty: "钢材" });
     expect(byCounterparty.rows.map((row) => row.fileId)).toEqual(["file-contract"]);
 
-    const byBusinessNumber = await service.listRecent(20, undefined, { keyword: "CG-001" });
-    expect(byBusinessNumber.rows.map((row) => row.fileId)).toEqual(["file-spot-purchase-pdf"]);
-    expect(byBusinessNumber.summary.paymentFiles).toBe(0);
+    const byBusinessNumber = await service.listRecent(20, undefined, { keyword: "FK-001" });
+    expect(byBusinessNumber.rows.map((row) => row.fileId)).toEqual(["file-pdf", "file-voucher"]);
+    expect(byBusinessNumber.summary.paymentFiles).toBe(2);
 
     const byFileKeyword = await service.listRecent(20, undefined, { keyword: "银行回单" });
     expect(byFileKeyword.rows.map((row) => row.fileId)).toEqual(["file-voucher"]);
@@ -1684,14 +1642,35 @@ describe("ArchiveService", () => {
       },
       settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
       paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
-      archiveRecord: {
+      archiveRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          { businessType: "spot_procurement_payment", businessId: "spp-a" },
+          { businessType: "spot_procurement_payment", businessId: "spp-b" }
+        ])
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "spp-a", projectId: "project-a", procurementId: "sp-a", code: "LCFK-A" },
+          { id: "spp-b", projectId: "project-b", procurementId: "sp-b", code: "LCFK-B" }
+        ])
+      },
+      spotProcurementPaymentExecution: {
         findMany: jest.fn().mockResolvedValue([
           {
-            id: "ar-expense-a",
-            businessType: "project_expense_request",
-            businessId: "exp-a",
-            fileId: "file-exp-a",
-            departmentScope: "finance",
+            id: "spe-a",
+            paymentId: "spp-a",
+            voucherFileId: "file-exp-a",
+            executedByUserId: "u-1",
+            voidedAt: null,
+            createdAt: new Date("2026-07-01T10:00:00.000Z")
+          },
+          {
+            id: "spe-b",
+            paymentId: "spp-b",
+            voucherFileId: "file-exp-a",
+            executedByUserId: "u-1",
+            voidedAt: null,
             createdAt: new Date("2026-07-01T10:00:00.000Z")
           }
         ])
@@ -1706,11 +1685,6 @@ describe("ArchiveService", () => {
         findMany: jest.fn().mockResolvedValue([
           { id: "c-a", projectId: "project-a", code: "HT-A", name: "A合同", counterparty: "甲" },
           { id: "c-b", projectId: "project-b", code: "HT-B", name: "B合同", counterparty: "乙" }
-        ])
-      },
-      projectExpenseRequest: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "exp-a", projectId: "project-a", code: "FY-A", category: "reimbursement" }
         ])
       },
       settlement: { findMany: jest.fn().mockResolvedValue([]) },
@@ -1741,7 +1715,7 @@ describe("ArchiveService", () => {
       { projectId: "project-b", positionKey: "employee" }
     ]);
     const financeResult = await service.listRecent(20, ["project-a", "project-b"], {}, "finance-a");
-    expect(financeResult.rows.map((r) => r.id).sort()).toEqual(["archive-ar-expense-a", "contract-ca-a"]);
+    expect(financeResult.rows.map((r) => r.id).sort()).toEqual(["contract-ca-a", "spot-voucher-spe-a"]);
   });
 
   it("enforces sensitiveBusinessReadAllowed on settlement archive rows for contract_staff, grants comprehensive_staff/director global full archive access, and isolates project_manager by project", async () => {
@@ -1823,9 +1797,9 @@ describe("ArchiveService", () => {
             createdAt: new Date("2026-07-01T09:30:00.000Z")
           },
           {
-            id: "ar-exp-a",
-            businessType: "project_expense_request",
-            businessId: "exp-a",
+            id: "ar-pay-a",
+            businessType: "payment_request",
+            businessId: "pay-a",
             fileId: "file-exp-a",
             departmentScope: "finance",
             createdAt: new Date("2026-07-01T10:00:00.000Z")
@@ -1859,10 +1833,9 @@ describe("ArchiveService", () => {
           ];
         })
       },
-      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
-      projectExpenseRequest: {
+      paymentRequest: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "exp-a", projectId: "project-a", code: "FY-A", expenseType: "reimbursement" }
+          { id: "pay-a", projectId: "project-a", code: "FK-A" }
         ])
       },
       fileObject: {
@@ -1896,7 +1869,7 @@ describe("ArchiveService", () => {
         buildPrisma({ globalRoles: [role] }) as never
       ).listRecent(20, ["project-a", "project-b"], {}, `u-${role}`);
       expect(result.rows.map((r) => r.id).sort()).toEqual([
-        "archive-ar-exp-a",
+        "archive-ar-pay-a",
         "archive-ar-set-a",
         "contract-ca-a",
         "contract-ca-b",
@@ -1906,14 +1879,14 @@ describe("ArchiveService", () => {
       expect(result.rows.find((r) => r.id === "archive-ar-set-a")?.canDownload).toBe(true);
     }
 
-    // 3) project_manager on project-a ONLY: sees project-a (incl. non-contract expense & settlement), NEVER project-b
+    // 3) project_manager on project-a ONLY: sees project-a (incl. non-contract payment & settlement), NEVER project-b
     const pmResult = await new ArchiveService(
       buildPrisma({
         projectMembers: [{ projectId: "project-a", positionKey: "project_manager" }]
       }) as never
     ).listRecent(20, ["project-a", "project-b"], {}, "pm-a");
     expect(pmResult.rows.map((r) => r.id).sort()).toEqual([
-      "archive-ar-exp-a",
+      "archive-ar-pay-a",
       "archive-ar-set-a",
       "contract-ca-a",
       "settlement-sa-a"

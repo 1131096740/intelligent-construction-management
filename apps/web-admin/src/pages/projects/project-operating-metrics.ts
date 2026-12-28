@@ -1,18 +1,13 @@
 import { chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import type {
   OperatingProjectionExportKind,
-  ProjectExpensePaymentMethod,
-  ProjectExpenseSubtype,
-  ProjectExpenseType,
   ProjectOperatingOverviewReadModel,
   ProjectUpstreamFundBasisType,
   ProjectUpstreamFundFactReadModel,
   ProjectUpstreamFundFactType
 } from "../../api/core-flow-read.api";
 import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
-import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
-import { subtypeOptionsFor } from "./project-expense.config";
 import {
   formatExecutiveMoneyCents,
   formatNonOperatingIncome,
@@ -102,27 +97,6 @@ export interface ReceiptFormState {
   fundOpeningTreatment: FundReceiptOpeningTreatment;
   description: string;
   voucherFile: File | null;
-}
-
-export interface ProjectExpenseFormState {
-  code: string;
-  expenseType: ProjectExpenseType;
-  expenseSubtype: ProjectExpenseSubtype;
-  paymentSubject: string;
-  reason: string;
-  amountYuan: string;
-  paymentMethod: ProjectExpensePaymentMethod;
-  counterpartyName: string;
-  counterpartyAccountName: string;
-  counterpartyBankName: string;
-  counterpartyBankAccount: string;
-  attachmentFile: File | null;
-}
-
-export interface ProjectExpenseActionFormState {
-  purchaseExecutedAt: string;
-  purchaseExecutionNote: string;
-  purchaseExecutionPassword: string;
 }
 
 export const GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS = new Set<RoleKey>([
@@ -950,57 +924,6 @@ export function createReceiptForm(
   };
 }
 
-export function createProjectExpenseForm(
-  expenseType: ProjectExpenseType = "sporadic_payment"
-): ProjectExpenseFormState {
-  return {
-    code: "",
-    expenseType,
-    expenseSubtype: subtypeOptionsFor(expenseType)[0].value,
-    paymentSubject: "",
-    reason: "",
-    amountYuan: "",
-    paymentMethod: "bank_transfer",
-    counterpartyName: "",
-    counterpartyAccountName: "",
-    counterpartyBankName: "",
-    counterpartyBankAccount: "",
-    attachmentFile: null
-  };
-}
-
-export function projectExpenseFormSnapshot(form: ProjectExpenseFormState): string {
-  return JSON.stringify({
-    code: form.code,
-    expenseType: form.expenseType,
-    expenseSubtype: form.expenseSubtype,
-    paymentSubject: form.paymentSubject,
-    reason: form.reason,
-    amountYuan: form.amountYuan,
-    paymentMethod: form.paymentMethod,
-    counterpartyName: form.counterpartyName,
-    counterpartyAccountName: form.counterpartyAccountName,
-    counterpartyBankName: form.counterpartyBankName,
-    counterpartyBankAccount: form.counterpartyBankAccount,
-    attachment: form.attachmentFile
-      ? {
-          name: form.attachmentFile.name,
-          size: form.attachmentFile.size,
-          type: form.attachmentFile.type,
-          lastModified: form.attachmentFile.lastModified
-        }
-      : null
-  });
-}
-
-export function createProjectExpenseActionForm(): ProjectExpenseActionFormState {
-  return {
-    purchaseExecutedAt: todayText(),
-    purchaseExecutionNote: "",
-    purchaseExecutionPassword: ""
-  };
-}
-
 export function requiredText(value: string, label: string): string {
   const trimmed = value.trim();
   if (!trimmed) {
@@ -1061,43 +984,4 @@ export function triggerFileDownload(url: string, fileName: string): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-}
-
-export function buildExpenseSubmitConfirmFacts(input: {
-  form: ProjectExpenseFormState;
-  typeLabel: string;
-  projectLabel: string;
-}): SensitiveActionFact[] {
-  const { form, typeLabel, projectLabel } = input;
-  const isSpotPurchase = form.expenseType === "spot_purchase";
-  const facts: SensitiveActionFact[] = [];
-  if (projectLabel) facts.push({ label: "所属项目", value: projectLabel });
-  if (form.code.trim()) facts.push({ label: "支出单号", value: form.code.trim() });
-  facts.push({ label: "支出类型", value: typeLabel });
-  if (form.paymentSubject.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "采购事项" : "付款主体",
-      value: form.paymentSubject.trim()
-    });
-  }
-  if (form.amountYuan.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "预算金额" : "申请金额",
-      value: `¥${form.amountYuan.trim()}`,
-      emphasis: true
-    });
-  }
-  if (form.counterpartyName.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "供应商" : "对方名称",
-      value: form.counterpartyName.trim()
-    });
-  }
-  if (form.reason.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "采购用途" : "付款事由",
-      value: form.reason.trim()
-    });
-  }
-  return facts;
 }

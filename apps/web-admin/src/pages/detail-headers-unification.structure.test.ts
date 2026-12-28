@@ -20,7 +20,6 @@ const WAVE_5A_DETAIL_PAGES = [
   "./loan-ledger/OutboundLoanDetailPage.vue",
   "./loan-ledger/OutboundLoanRepaymentDetailPage.vue",
   "./loan-ledger/OutboundLoanWriteOffDetailPage.vue",
-  "./projects/ProjectExpenseApprovalDetailPage.vue",
   "./temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
 ] as const;
 

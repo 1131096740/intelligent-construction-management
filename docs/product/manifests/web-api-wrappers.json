@@ -7,23 +7,23 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 79,
-    "exportedFunctionCount": 949,
-    "transportWrapperCount": 925,
-    "pureExportCount": 24,
-    "mainRequestBindingCount": 1008,
+    "apiModuleCount": 78,
+    "exportedFunctionCount": 923,
+    "transportWrapperCount": 903,
+    "pureExportCount": 20,
+    "mainRequestBindingCount": 983,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 948,
-    "productionConsumerCount": 915,
+    "requestEdgeCount": 923,
+    "productionConsumerCount": 896,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
-    "duplicateNormalizedRouteGroupCount": 17,
+    "duplicateNormalizedRouteGroupCount": 16,
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 609,
-    "reachableProductionModuleCount": 605
+    "productionModuleCount": 605,
+    "reachableProductionModuleCount": 601
   },
   "wrappers": [
     {
@@ -18932,729 +18932,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonProjectExpenseDraft",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/abandon",
-          "normalizedPath": "/projects/:param/expense-requests/:param/abandon",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonProjectExpenseDraft",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectExpenseExecutionRecordAttemptState",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectExpenseFinanceRecordAttemptState",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/pages/projects/project-expense-finance-action.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectExpenseRequest",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests",
-          "normalizedPath": "/projects/:param/expense-requests",
-          "normalizedKey": "POST /projects/:param/expense-requests",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createProjectExpenseRequest",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadProjectExpenseApprovalPdf",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 819,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval-pdf-download-ticket",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "downloadProjectExpenseApprovalPdf"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadProjectExpenseAttachment",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/attachment-download-ticket",
-          "normalizedPath": "/projects/:param/expense-requests/:param/attachment-download-ticket",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/attachment-download-ticket",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "downloadProjectExpenseAttachment",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeProjectExpenseApprovalReviewAction",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeProjectExpenseApprovalReviewAction",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeProjectExpenseWithdrawalAction",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval-withdrawal",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-withdrawal",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval-withdrawal",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeProjectExpenseWithdrawalAction",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectExpenseActionCapability",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/capability",
-          "normalizedPath": "/projects/:param/expense-requests/:param/capability",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectExpenseActionCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectExpenseApprovalDetail",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectExpenseApprovalDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectExpenseCreateCapability",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/create-capability",
-          "normalizedPath": "/projects/:param/expense-requests/create-capability",
-          "normalizedKey": "GET /projects/:param/expense-requests/create-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectExpenseCreateCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareProjectExpenseApprovalReviewAction",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "prepareProjectExpenseApprovalReviewAction",
-              "fetchProjectExpenseApprovalDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareProjectExpenseWithdrawalAction",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "prepareProjectExpenseWithdrawalAction",
-              "fetchProjectExpenseApprovalDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "projectExpenseFinanceCompletionIsAuthoritative",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/pages/projects/project-expense-finance-action.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "projectExpenseFinanceFailureDisposition",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordProjectExpenseExecution",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/executions",
-          "normalizedPath": "/projects/:param/expense-requests/:param/executions",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectExpenseExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordProjectExpenseExecutionWithUpload",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "recordProjectExpenseExecutionWithUpload",
-              "executeProjectExpenseExecutionRecord",
-              "verifyProjectExpenseExecutionPreflight",
-              "fetchProjectExpenseApprovalDetail",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 97,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "normalizedPath": "/projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "bodyKind": "raw",
-          "localCallChains": [
-            [
-              "recordProjectExpenseExecutionWithUpload",
-              "executeProjectExpenseExecutionRecord",
-              "uploadProjectExpenseExecutionPrivateFile",
-              "postForm"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/executions",
-          "normalizedPath": "/projects/:param/expense-requests/:param/executions",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectExpenseExecutionWithUpload",
-              "executeProjectExpenseExecutionRecord",
-              "recordProjectExpenseExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordProjectExpenseFinance",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/finance-records",
-          "normalizedPath": "/projects/:param/expense-requests/:param/finance-records",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/finance-records",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectExpenseFinance",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordProjectExpenseFinanceWithPreflight",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 69,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedPath": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "recordProjectExpenseFinanceWithPreflight",
-              "executeProjectExpenseFinanceRecord",
-              "verifyProjectExpenseFinancePreflight",
-              "fetchProjectExpenseApprovalDetail",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/finance-records",
-          "normalizedPath": "/projects/:param/expense-requests/:param/finance-records",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/finance-records",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectExpenseFinanceWithPreflight",
-              "executeProjectExpenseFinanceRecord",
-              "recordProjectExpenseFinance",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/pages/projects/project-expense-finance-action.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordProjectExpensePurchaseExecution",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/purchase-execution",
-          "normalizedPath": "/projects/:param/expense-requests/:param/purchase-execution",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/purchase-execution",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectExpensePurchaseExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resubmitProjectExpenseDraft",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/resubmit",
-          "normalizedPath": "/projects/:param/expense-requests/:param/resubmit",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/resubmit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resubmitProjectExpenseDraft",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateProjectExpenseDraft",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 86,
-          "method": "PATCH",
-          "path": "/projects/:param/expense-requests/:param/draft",
-          "normalizedPath": "/projects/:param/expense-requests/:param/draft",
-          "normalizedKey": "PATCH /projects/:param/expense-requests/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateProjectExpenseDraft",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadProjectExpenseExecutionPrivateFile",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 97,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "normalizedPath": "/projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "bodyKind": "raw",
-          "localCallChains": [
-            [
-              "uploadProjectExpenseExecutionPrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadProjectExpensePrivateFile",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 97,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/file-uploads",
-          "normalizedPath": "/projects/:param/expense-requests/file-uploads",
-          "normalizedKey": "POST /projects/:param/expense-requests/file-uploads",
-          "bodyKind": "raw",
-          "localCallChains": [
-            [
-              "uploadProjectExpensePrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "voidProjectExpenseRequest",
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 75,
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/voiding",
-          "normalizedPath": "/projects/:param/expense-requests/:param/voiding",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/voiding",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "voidProjectExpenseRequest",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "abandonProjectFinancingQuota",
       "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
       "kind": "transport",
@@ -20758,7 +20035,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/construction-payment-corrections/:param/:param/confirmation",
           "normalizedPath": "/projects/:param/construction-payment-corrections/:param/:param/confirmation",
@@ -20789,7 +20066,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/:param/confirmation",
@@ -20819,7 +20096,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/:param/confirmation",
@@ -20849,7 +20126,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-payment-facts/:param/confirmation",
@@ -20879,7 +20156,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts/:param/confirmation",
@@ -20909,7 +20186,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/upstream-fund-facts/:param/confirmation",
@@ -20940,7 +20217,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects",
           "normalizedPath": "/projects",
@@ -20984,7 +20261,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 218,
+          "sourceLine": 216,
           "method": "POST",
           "path": "/operating-projections/export",
           "normalizedPath": "/operating-projections/export",
@@ -21014,7 +20291,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-paid",
           "normalizedPath": "/projects/:param/construction-enterprise-paid",
@@ -21042,7 +20319,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/construction-payment-corrections/capability",
           "normalizedPath": "/projects/:param/construction-payment-corrections/capability",
@@ -21071,7 +20348,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/contract-create-options",
           "normalizedPath": "/projects/contract-create-options",
@@ -21101,7 +20378,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/operating-projections/as-of?:param",
           "normalizedPath": "/operating-projections/as-of",
@@ -21116,7 +20393,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/operating-projections/company/:param?:param",
           "normalizedPath": "/operating-projections/company/:param",
@@ -21131,7 +20408,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/operating-projections/project/:param?:param",
           "normalizedPath": "/operating-projections/project/:param",
@@ -21161,7 +20438,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts",
           "normalizedPath": "/projects/:param/affiliate-business-facts",
@@ -21192,7 +20469,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -21223,7 +20500,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts/:param/capability?businessType=:param",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/capability",
@@ -21251,7 +20528,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts/record-capability?:param",
           "normalizedPath": "/projects/:param/affiliate-business-facts/record-capability",
@@ -21280,7 +20557,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-deductions/capability",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions/capability",
@@ -21310,7 +20587,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-deductions",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions",
@@ -21340,7 +20617,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/create-capability",
           "normalizedPath": "/projects/create-capability",
@@ -21364,36 +20641,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "fetchProjectExpenseRequests",
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 89,
-          "method": "GET",
-          "path": "/projects/:param/expense-requests",
-          "normalizedPath": "/projects/:param/expense-requests",
-          "normalizedKey": "GET /projects/:param/expense-requests",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectExpenseRequests",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "fetchProjectOperatingOverview",
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "kind": "transport",
@@ -21401,7 +20648,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/operating-funds-overview",
           "normalizedPath": "/projects/:param/operating-funds-overview",
@@ -21432,7 +20679,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/owner-settlements/record-capability",
           "normalizedPath": "/projects/:param/owner-settlements/record-capability",
@@ -21460,7 +20707,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/roster",
           "normalizedPath": "/projects/roster",
@@ -21491,7 +20738,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/operating-projections/as-of?:param",
           "normalizedPath": "/operating-projections/as-of",
@@ -21522,7 +20769,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/update-capability",
           "normalizedPath": "/projects/:param/update-capability",
@@ -21554,7 +20801,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/:param/confirmation-capability",
           "normalizedPath": "/projects/:param/upstream-fund-facts/:param/confirmation-capability",
@@ -21582,7 +20829,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts",
           "normalizedPath": "/projects/:param/upstream-fund-facts",
@@ -21614,7 +20861,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/record-capability",
           "normalizedPath": "/projects/:param/upstream-fund-facts/record-capability",
@@ -21643,7 +20890,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/reference-options",
           "normalizedPath": "/projects/:param/upstream-fund-facts/reference-options",
@@ -21675,7 +20922,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 87,
           "method": "GET",
           "path": "/projects",
           "normalizedPath": "/projects",
@@ -21733,7 +20980,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -21761,7 +21008,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -21778,7 +21025,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/file-uploads",
@@ -21810,7 +21057,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts",
           "normalizedPath": "/projects/:param/affiliate-contract-facts",
@@ -21840,7 +21087,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts",
           "normalizedPath": "/projects/:param/affiliate-payment-facts",
@@ -21871,7 +21118,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts",
@@ -21901,7 +21148,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/construction-enterprise-deductions",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions",
@@ -21931,7 +21178,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/owner-settlements",
           "normalizedPath": "/projects/:param/owner-settlements",
@@ -21962,7 +21209,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts",
           "normalizedPath": "/projects/:param/upstream-fund-facts",
@@ -21993,7 +21240,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/construction-payment-corrections",
           "normalizedPath": "/projects/:param/construction-payment-corrections",
@@ -22024,7 +21271,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-business-facts/:param/evidence",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/evidence",
@@ -22054,7 +21301,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 106,
+          "sourceLine": 104,
           "method": "PATCH",
           "path": "/projects/:param",
           "normalizedPath": "/projects/:param",
@@ -22084,7 +21331,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/affiliate-business-facts/:param/evidence-file-uploads",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/evidence-file-uploads",
@@ -22112,7 +21359,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/file-uploads",
@@ -22138,7 +21385,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/file-uploads",
@@ -22166,7 +21413,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-payment-facts/file-uploads",
@@ -22195,7 +21442,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts/file-uploads",
@@ -22223,7 +21470,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/owner-settlements/file-uploads",
           "normalizedPath": "/projects/:param/owner-settlements/file-uploads",
@@ -22254,7 +21501,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 114,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts/file-uploads",
           "normalizedPath": "/projects/:param/upstream-fund-facts/file-uploads",
@@ -22284,7 +21531,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/create-validation",
           "normalizedPath": "/projects/create-validation",
@@ -22315,7 +21562,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/:param/void",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/:param/void",
@@ -26328,7 +25575,6 @@
         "apps/web-admin/src/api/spot-procurement.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue"
       ],
       "unreachableConsumers": []
@@ -28807,18 +28053,6 @@
       "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13."
     },
     {
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "wrapper": "recordProjectExpenseExecution",
-      "classification": "test_only",
-      "reason": "Internal helpers called by project-expense.api.ts composite flows; deferred to PR-S5 full project-expense retirement."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "wrapper": "recordProjectExpenseFinance",
-      "classification": "test_only",
-      "reason": "Internal helpers called by project-expense.api.ts composite flows; deferred to PR-S5 full project-expense retirement."
-    },
-    {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "wrapper": "recordProjectAffiliateCompanyContract",
       "classification": "test_only",
@@ -28829,12 +28063,6 @@
       "wrapper": "uploadPaymentExecutionPrivateFile",
       "classification": "unreferenced",
       "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-      "wrapper": "uploadProjectExpenseExecutionPrivateFile",
-      "classification": "unreferenced",
-      "reason": "Internal helper called by recordProjectExpenseExecutionWithUpload in project-expense.api.ts; deferred to PR-S5 full project-expense retirement."
     },
     {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
@@ -29129,31 +28357,6 @@
         {
           "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentExecutionWithUpload"
-        }
-      ]
-    },
-    {
-      "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "fetchProjectExpenseApprovalDetail"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "prepareProjectExpenseApprovalReviewAction"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "prepareProjectExpenseWithdrawalAction"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseExecutionWithUpload"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseFinanceWithPreflight"
         }
       ]
     },

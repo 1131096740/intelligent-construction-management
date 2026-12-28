@@ -5,8 +5,6 @@ import { PaymentRequestService } from "../payment/payment-request.service";
 import { PaymentReadService } from "../payment/payment-read.service";
 import { ProjectController } from "../project/project.controller";
 import { ProjectService } from "../project/project.service";
-import { ProjectExpenseController } from "../project-expense/project-expense.controller";
-import { ProjectExpenseService } from "../project-expense/project-expense.service";
 import { SpotProcurementController } from "../spot-procurement/spot-procurement.controller";
 import { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
 import { SpotProcurementPaymentController } from "../spot-procurement/spot-procurement-payment.controller";
@@ -26,7 +24,6 @@ describe("cash HTTP Beijing date preflight (no resources)", () => {
   const auth = { confirmPassword: stop }; // No SMS or real authentication gateway.
   const isolated = { lockFundingContext: stop, appendConfirmedSourceIfEnabledInTransaction: stop };
   const payments = new PaymentRequestService({} as never, prisma as never, {} as never, files as never, auth as never, {} as never, {} as never, isolated as never, {} as never, isolated as never, {} as never);
-  const expenses = new ProjectExpenseService(prisma as never, {} as never, auth as never, files as never, isolated as never, {} as never);
   const spotPayments = new SpotProcurementPaymentService(prisma as never, {} as never, {} as never, {} as never, auth as never, files as never, {} as never, {} as never, isolated as never, {} as never, isolated as never);
   const refunds = new SpotProcurementSettlementService(prisma as never, {} as never, {} as never, {} as never, files as never, {} as never, {} as never, isolated as never, {} as never, isolated as never);
   const receipts = new ProjectService(prisma as never, {} as never, auth as never, isolated as never, isolated as never, {} as never, {} as never, {} as never);
@@ -35,14 +32,13 @@ describe("cash HTTP Beijing date preflight (no resources)", () => {
   const cases = [
     { path: "/payments/payment-1/executions", field: "paidAt", body: cash },
     { path: "/spot-procurement-payments/payment-1/executions", field: "paidAt", body: cash },
-    { path: "/projects/project-1/expense-requests/expense-1/executions", field: "paidAt", body: cash },
     { path: "/spot-procurements/procurement-1/refunds", field: "receivedAt", body: { ...cash, refundMethod: "bank_transfer" } },
     { path: "/projects/project-1/upstream-fund-facts", field: "occurredAt", body: { amountCents: "100", factType: "owner_payment_to_affiliate", basisType: "oral", entryKind: "original", effectDirection: "increase", counterpartyName: "合成付款方", idempotencyKey: cash.idempotencyKey } }
   ];
   beforeAll(async () => {
     jest.useFakeTimers({ now: new Date("2026-11-04T16:30:00Z"), doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "clearImmediate", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "hrtime", "performance"] });
-    const module = await Test.createTestingModule({ controllers: [PaymentController, ProjectController, ProjectExpenseController, SpotProcurementController, SpotProcurementPaymentController], providers: [
-      { provide: PaymentRequestService, useValue: payments }, { provide: ProjectService, useValue: receipts }, { provide: ProjectExpenseService, useValue: expenses },
+    const module = await Test.createTestingModule({ controllers: [PaymentController, ProjectController, SpotProcurementController, SpotProcurementPaymentController], providers: [
+      { provide: PaymentRequestService, useValue: payments }, { provide: ProjectService, useValue: receipts },
       { provide: SpotProcurementPaymentService, useValue: spotPayments }, { provide: SpotProcurementSettlementService, useValue: refunds }, { provide: FileService, useValue: files },
       ...[PaymentReadService, ProjectVisibilityService, SpotProcurementApplicationService, SpotProcurementReadService].map(provide => ({ provide, useValue: {} }))
     ] }).compile();

@@ -449,9 +449,9 @@ describe("ArchiveBundleService", () => {
       { status: "reversed", voucherFileId: "voucher-reversed", paymentBatch: null },
       { status: "reversed", voucherFileId: null, paymentBatch: { voucherFileId: "voucher-batch-reversed" } }
     ]);
-    prisma.archiveRecord.findMany.mockImplementation(async ({ where }: { where?: { OR?: Array<{ businessType: string; businessId?: { in?: string[] } }> } }) => {
-      const expenseClause = where?.OR?.find((clause) => clause.businessType === "expense_claim");
-      const allowedIds = expenseClause?.businessId?.in ?? [];
+    prisma.archiveRecord.findMany.mockImplementation(async ({ where }: { where?: { businessType?: string; businessId?: { in?: string[] } } }) => {
+      if (where?.businessType !== "expense_claim") return [];
+      const allowedIds = where.businessId?.in ?? [];
       const rows = [
         { businessId: "expense-paid", fileId: "final-pdf-paid" },
         { businessId: "expense-reversed", fileId: "final-pdf-reversed-stale" }
@@ -469,11 +469,7 @@ describe("ArchiveBundleService", () => {
     );
     expect(prisma.archiveRecord.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
-          OR: expect.arrayContaining([
-            { businessType: "expense_claim", businessId: { in: ["expense-paid"] } }
-          ])
-        }
+        where: { businessType: "expense_claim", businessId: { in: ["expense-paid"] } }
       })
     );
 

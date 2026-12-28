@@ -274,9 +274,6 @@ describe("ApprovalFormService.readRetainedForm & retainedApprovalSummary", () =>
       .resolves.toBe("/综合采购申请/gp-1");
     await expect(resolveRetainedApprovalTargetPath(prisma as never, "company_transfer", "tr-1", null))
       .resolves.toBe("/公司互转台账?transferId=tr-1");
-    await expect(resolveRetainedApprovalTargetPath(prisma as never, "project_expense_request", "per-1", {
-      title: "项目费用审批单", code: "PE-1", projectId: "proj-1", companyName: "", summary: []
-    })).resolves.toBe("/项目支出/proj-1/per-1");
     await expect(resolveRetainedApprovalTargetPath(prisma as never, "contract_seal", "seal-1", null))
       .resolves.toBe("/合同管理/ct-1");
     await expect(resolveRetainedApprovalTargetPath(prisma as never, "spot_procurement_receipt", "rev-1", null))

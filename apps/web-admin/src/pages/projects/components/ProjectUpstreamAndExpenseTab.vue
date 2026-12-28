@@ -3,8 +3,7 @@ import { computed, ref, watch } from "vue";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import type {
   BusinessEntryDraftPayload,
-  BusinessEntrySceneDefinition,
-  DraftLedgerView
+  BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import {
@@ -13,13 +12,12 @@ import {
 } from "../../../app/use-table-preferences";
 import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.api";
 import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
-import type { ProjectExpenseRequestListReadModel, ProjectExpenseType, ProjectUpstreamFundFactReadModel } from "../../../api/core-flow-read.api";
+import type { ProjectUpstreamFundFactReadModel } from "../../../api/core-flow-read.api";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import CompanyBankEventSelect from "../../../components/CompanyBankEventSelect.vue";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
-import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
@@ -31,23 +29,11 @@ import {
   resolveNextProjectTableSort
 } from "../project-ledger-table.helpers";
 import {
-  expensePaymentMethodLabel,
-  expenseSubtypeLabel,
-  expenseTypeLabel,
-  expenseTypeOptions,
-  projectExpenseApprovalDetailPath
-} from "../project-expense.config";
-import {
   formatOperatingCents,
   formatOperatingDate,
-  formatOperatingDateTime,
   upstreamFundStatusLabel,
-  type OperatingMetricItem,
-  type ProjectExpenseActionFormState,
   type ReceiptFormState
 } from "../project-operating-metrics";
-
-type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 
 const props = withDefaults(defineProps<{
   projectId: string;
@@ -57,8 +43,6 @@ const props = withDefaults(defineProps<{
   canRecordUpstreamFunds: boolean;
   canWriteUpstreamFunds?: boolean;
   isAccountantReadonly?: boolean;
-  canReadProjectExpenseLedger: boolean;
-  canCreateProjectExpense: boolean;
   receiptSubmitting: boolean;
   pendingReceiptAttempt: boolean;
   directUpstreamReceipt: boolean;
@@ -94,27 +78,6 @@ const props = withDefaults(defineProps<{
   upstreamFundFactsLoadingMore: boolean;
   upstreamFundConfirmationBusy: boolean;
   canConfirmUpstreamFundFact: (fact: ProjectUpstreamFundFactReadModel) => boolean;
-  expenseMessage: string;
-  expenseMessageTone: "success" | "danger";
-  expenseLedgerView: DraftLedgerView;
-  expenseLedgerLoading: boolean;
-  formalViewCount: number;
-  endedViewCount: number;
-  projectExpenseSummaryItems: OperatingMetricItem[];
-  projectExpenseRows: ProjectExpenseRow[];
-  projectExpensePagination: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-  selectedExpenseRow: ProjectExpenseRow | null;
-  expenseActionForm: ProjectExpenseActionFormState;
-  expenseActionBusy: string;
-  expenseActionMessage: string;
-  expenseActionMessageTone: "success" | "danger";
-  canRecordPurchaseExecution: (row: ProjectExpenseRow) => boolean;
-  expenseStatusLabel: (status: string) => string;
 }>(), {
   isSelfOperated: false,
   generalContractorCompanyName: "",
@@ -141,24 +104,11 @@ const emit = defineEmits<{
   "update:receiptVoucherFiles": [files: UploadFile[]];
   "open-upstream-fund-confirmation": [fact: ProjectUpstreamFundFactReadModel];
   "load-more-upstream-fund-facts": [];
-  "update:expenseLedgerView": [view: DraftLedgerView];
-  "change-expense-ledger-page": [page: number];
-  "select-expense-row": [row: ProjectExpenseRow];
-  "clear-selected-expense-row": [];
-  "update:purchaseExecutedAt": [value: string];
-  "update:purchaseExecutionNote": [value: string];
-  "open-expense-approval-detail": [row: ProjectExpenseRow];
-  "open-purchase-execution-confirm": [];
-  "download-expense-attachment": [];
-  "download-expense-approval-pdf": [];
 }>();
 
 const isCompact = useCompactViewport();
 const receiptVoucherPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
 const showBankEventSelect = ref(false);
-const expenseKeyword = ref("");
-const expenseTypeFilter = ref<ProjectExpenseType | "">("");
-const expenseStatusFilter = ref("");
 
 watch(
   [() => props.projectId, () => props.receiptForm.factType],
@@ -217,92 +167,8 @@ const receiptReadonlyAlertMessage = computed(() => {
   return "当前为只读查账视图：可查阅项目上游资金事实与联动状态，不能新增、确认或修改到账记录。";
 });
 
-const expenseStatusFilterOptions = [
-  { value: "approval_pending", label: "审批中" },
-  { value: "approved_pending_payment", label: "已批待付款" },
-  { value: "partially_paid", label: "部分付款" },
-  { value: "paid", label: "已付款" },
-  { value: "withdrawn", label: "已撤回" },
-  { value: "rejected", label: "已驳回" },
-  { value: "voided", label: "已作废" }
-];
-
-const filteredExpenseRows = computed(() => {
-  const kw = expenseKeyword.value.trim().toLowerCase();
-  return props.projectExpenseRows.filter((row) => {
-    if (expenseTypeFilter.value && row.expenseType !== expenseTypeFilter.value) {
-      return false;
-    }
-    if (expenseStatusFilter.value && row.status !== expenseStatusFilter.value) {
-      return false;
-    }
-    if (!kw) return true;
-    const haystack = [
-      row.code,
-      row.paymentSubject,
-      row.reason ?? "",
-      row.counterpartyName ?? "",
-      resolveExpenseHandlerName(row),
-      expenseTypeLabel(row.expenseType),
-      expenseSubtypeLabel(row.expenseSubtype),
-      props.expenseStatusLabel(row.status)
-    ]
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(kw);
-  });
-});
-
-function resolveExpenseHandlerName(row: ProjectExpenseRow): string {
-  const extended = row as ProjectExpenseRow & {
-    handlerName?: string | null;
-    applicantName?: string | null;
-    createdByName?: string | null;
-  };
-  const name =
-    (typeof extended.handlerName === "string" && extended.handlerName.trim()) ||
-    (typeof extended.applicantName === "string" && extended.applicantName.trim()) ||
-    (typeof extended.createdByName === "string" && extended.createdByName.trim()) ||
-    "";
-  return name || "—";
-}
-
-const activeExpenseFilterChips = computed<JgFilterChip[]>(() => {
-  const chips: JgFilterChip[] = [];
-  if (expenseTypeFilter.value) {
-    chips.push({
-      key: "expenseType",
-      label: "一级类型",
-      valueLabel: expenseTypeLabel(expenseTypeFilter.value)
-    });
-  }
-  if (expenseStatusFilter.value) {
-    chips.push({
-      key: "status",
-      label: "状态",
-      valueLabel: props.expenseStatusLabel(expenseStatusFilter.value)
-    });
-  }
-  return chips;
-});
-
-function resetExpenseFilters() {
-  expenseKeyword.value = "";
-  expenseTypeFilter.value = "";
-  expenseStatusFilter.value = "";
-}
-
-function removeExpenseFilterChip(key: string) {
-  if (key === "expenseType") expenseTypeFilter.value = "";
-  if (key === "status") expenseStatusFilter.value = "";
-}
-
 const DEFAULT_UPSTREAM_FUND_SORT: PersonalTableSort = {
   key: "occurredAt",
-  direction: "desc"
-};
-const DEFAULT_EXPENSE_LEDGER_SORT: PersonalTableSort = {
-  key: "createdAt",
   direction: "desc"
 };
 
@@ -321,26 +187,6 @@ const upstreamFundColumns: readonly JgLedgerColumnDefinition<ProjectUpstreamFund
   { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 152, minWidth: 116, cellRole: "actions", resizable: false }
 ];
 
-const expenseLedgerColumns: readonly JgLedgerColumnDefinition<ProjectExpenseRow>[] = [
-  { key: "code", label: "支出单号", required: true, fixed: "left", defaultWidth: 156, minWidth: 140, cellRole: "code" },
-  { key: "type", label: "类型", defaultWidth: 176, minWidth: 148, cellRole: "full-name" },
-  { key: "reason", label: "事由", defaultWidth: 240, minWidth: 176, cellRole: "summary" },
-  { key: "paymentSubject", label: "付款主体", defaultWidth: 168, minWidth: 140, cellRole: "full-name" },
-  { key: "counterpartyName", label: "收款/往来方", defaultVisible: false, defaultWidth: 176, minWidth: 140, cellRole: "full-name" },
-  { key: "requestedAmountCents", label: "申请金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", sortable: true },
-  { key: "approvedAmountCents", label: "已批金额", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", sortable: true },
-  { key: "paidAmountCents", label: "已实付", defaultWidth: 136, minWidth: 118, align: "right", cellRole: "money", sortable: true },
-  { key: "paymentMethod", label: "付款方式", defaultWidth: 108, minWidth: 92, cellRole: "short" },
-  { key: "handlerName", label: "经办人", defaultWidth: 108, minWidth: 88, cellRole: "short" },
-  { key: "status", label: "状态", defaultWidth: 116, minWidth: 96, cellRole: "short" },
-  { key: "hasAttachment", label: "附件", defaultVisible: false, defaultWidth: 88, minWidth: 76, cellRole: "short" },
-  { key: "hasApprovalPdf", label: "审批单", defaultVisible: false, defaultWidth: 88, minWidth: 76, cellRole: "short" },
-  { key: "purchaseExecuted", label: "采购执行", defaultVisible: false, defaultWidth: 96, minWidth: 80, cellRole: "short" },
-  { key: "receiptConfirmed", label: "收货确认", defaultVisible: false, defaultWidth: 96, minWidth: 80, cellRole: "short" },
-  { key: "createdAt", label: "提交时间", defaultWidth: 164, minWidth: 140, cellRole: "time", sortable: true },
-  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 96, minWidth: 84, cellRole: "actions", resizable: false }
-];
-
 const upstreamFundTablePrefs = useTablePreferences<ProjectUpstreamFundFactReadModel>({
   pageId: "project-upstream-fund-ledger",
   schemaVersion: 2,
@@ -348,18 +194,8 @@ const upstreamFundTablePrefs = useTablePreferences<ProjectUpstreamFundFactReadMo
   columns: upstreamFundColumns,
   defaultSort: DEFAULT_UPSTREAM_FUND_SORT
 });
-const expenseLedgerTablePrefs = useTablePreferences<ProjectExpenseRow>({
-  pageId: "project-expense-ledger",
-  schemaVersion: 2,
-  userId: () => props.ownerId,
-  columns: expenseLedgerColumns,
-  defaultSort: DEFAULT_EXPENSE_LEDGER_SORT
-});
 const lastUpstreamFundSort = ref(
   upstreamFundTablePrefs.sort.value ?? { ...DEFAULT_UPSTREAM_FUND_SORT }
-);
-const lastExpenseLedgerSort = ref(
-  expenseLedgerTablePrefs.sort.value ?? { ...DEFAULT_EXPENSE_LEDGER_SORT }
 );
 
 watch(
@@ -367,8 +203,6 @@ watch(
   () => {
     lastUpstreamFundSort.value =
       upstreamFundTablePrefs.sort.value ?? { ...DEFAULT_UPSTREAM_FUND_SORT };
-    lastExpenseLedgerSort.value =
-      expenseLedgerTablePrefs.sort.value ?? { ...DEFAULT_EXPENSE_LEDGER_SORT };
   }
 );
 
@@ -383,18 +217,6 @@ function handleUpstreamFundSortChange(nextSort: TableSort) {
 }
 function handleResetUpstreamFundPreferences() {
   lastUpstreamFundSort.value = { ...DEFAULT_UPSTREAM_FUND_SORT };
-}
-function handleExpenseLedgerSortChange(nextSort: TableSort) {
-  const resolved = resolveNextProjectTableSort(
-    nextSort,
-    lastExpenseLedgerSort.value,
-    DEFAULT_EXPENSE_LEDGER_SORT
-  );
-  lastExpenseLedgerSort.value = resolved;
-  expenseLedgerTablePrefs.setSort(resolved);
-}
-function handleResetExpenseLedgerPreferences() {
-  lastExpenseLedgerSort.value = { ...DEFAULT_EXPENSE_LEDGER_SORT };
 }
 
 const sortedUpstreamFundRows = computed(() => {
@@ -432,33 +254,6 @@ const sortedUpstreamFundRows = computed(() => {
   });
 });
 
-const sortedExpenseRows = computed(() => {
-  const effective = expenseLedgerTablePrefs.sort.value ?? DEFAULT_EXPENSE_LEDGER_SORT;
-  const factor = effective.direction === "asc" ? 1 : -1;
-  return [...filteredExpenseRows.value].sort((a, b) => {
-    let diff = 0;
-    if (effective.key === "requestedAmountCents") {
-      const left = parseSortableBigInt(a.requestedAmountCents);
-      const right = parseSortableBigInt(b.requestedAmountCents);
-      diff = left === right ? 0 : left > right ? 1 : -1;
-    } else if (effective.key === "approvedAmountCents") {
-      const left = parseSortableBigInt(a.approvedAmountCents);
-      const right = parseSortableBigInt(b.approvedAmountCents);
-      diff = left === right ? 0 : left > right ? 1 : -1;
-    } else if (effective.key === "paidAmountCents") {
-      const left = parseSortableBigInt(a.paidAmountCents);
-      const right = parseSortableBigInt(b.paidAmountCents);
-      diff = left === right ? 0 : left > right ? 1 : -1;
-    } else {
-      diff = parseSortableTimestamp(a.createdAt) - parseSortableTimestamp(b.createdAt);
-    }
-    if (diff !== 0) return diff * factor;
-    const fallback = parseSortableTimestamp(b.createdAt) - parseSortableTimestamp(a.createdAt);
-    if (fallback !== 0) return fallback;
-    return b.id.localeCompare(a.id);
-  });
-});
-
 function upstreamFundMobileFacts(row: ProjectUpstreamFundFactReadModel): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [
     { key: "occurredAt", label: "日期", value: formatOperatingDate(row.occurredAt), mono: true },
@@ -489,40 +284,8 @@ function upstreamFundMobileFacts(row: ProjectUpstreamFundFactReadModel): JgMobil
   return facts;
 }
 
-function expenseMobileFacts(row: ProjectExpenseRow): JgMobileRecordFact[] {
-  const facts: JgMobileRecordFact[] = [
-    { key: "paymentSubject", label: "付款主体", value: row.paymentSubject || "—", fullWidth: true },
-    { key: "approvedAmountCents", label: "已批金额", value: formatOperatingCents(row.approvedAmountCents), mono: true },
-    { key: "paidAmountCents", label: "已实付", value: formatOperatingCents(row.paidAmountCents), mono: true },
-    { key: "paymentMethod", label: "付款方式", value: expensePaymentMethodLabel(row.paymentMethod) },
-    { key: "handlerName", label: "经办人", value: resolveExpenseHandlerName(row) },
-    { key: "createdAt", label: "提交时间", value: formatOperatingDateTime(row.createdAt), mono: true, fullWidth: true }
-  ];
-  if (row.counterpartyName?.trim()) {
-    facts.splice(1, 0, {
-      key: "counterpartyName",
-      label: "收款/往来方",
-      value: row.counterpartyName.trim(),
-      fullWidth: true
-    });
-  }
-  return facts;
-}
-
 function handleReceiptEntryUpdate(payload: BusinessEntryDraftPayload) {
   emit("update:receiptEntryPayload", payload);
-}
-
-function handleExpenseLedgerViewChange(value: string | number | boolean) {
-  emit("update:expenseLedgerView", value as DraftLedgerView);
-}
-
-function handlePurchaseExecutedAtChange(value: unknown) {
-  emit("update:purchaseExecutedAt", typeof value === "string" ? value : String(value ?? ""));
-}
-
-function handlePurchaseExecutionNoteChange(value: unknown) {
-  emit("update:purchaseExecutionNote", typeof value === "string" ? value : String(value ?? ""));
 }
 
 async function clearReceiptVoucherPicker(ids: readonly string[]) {
@@ -846,310 +609,6 @@ defineExpose({ clearReceiptVoucherPicker });
         </t-button>
       </div>
     </section>
-
-    <section
-      v-if="canReadProjectExpenseLedger || canCreateProjectExpense"
-      class="operations-panel receipt-panel"
-    >
-      <div class="operations-panel__head">
-        <h2>支出明细</h2>
-        <div
-          v-if="canCreateProjectExpense"
-          class="operations-panel__actions"
-        >
-          <slot name="expense-header-actions" />
-        </div>
-      </div>
-
-      <div
-        v-if="canReadProjectExpenseLedger"
-        class="expense-ledger-switcher"
-      >
-        <t-radio-group
-          :model-value="expenseLedgerView"
-          variant="default-filled"
-          :disabled="expenseLedgerLoading"
-          @change="handleExpenseLedgerViewChange"
-        >
-          <t-radio-button value="formal_ledger">
-            正式台账（{{ formalViewCount }}）
-          </t-radio-button>
-          <t-radio-button value="ended">
-            已结束（{{ endedViewCount }}）
-          </t-radio-button>
-        </t-radio-group>
-        <span>项目支出提交即进入审批，不会产生可删除的系统草稿。</span>
-      </div>
-
-      <div
-        v-if="canReadProjectExpenseLedger"
-        class="expense-summary"
-      >
-        <span
-          v-for="item in projectExpenseSummaryItems"
-          :key="item.label"
-        >
-          {{ item.label }}：<strong class="jg-money">{{ item.value }}</strong>
-        </span>
-      </div>
-
-      <slot name="expense-create-form" />
-
-      <t-alert
-        v-if="expenseMessage"
-        :theme="expenseMessageTone === 'danger' ? 'error' : 'success'"
-        :message="expenseMessage"
-      />
-
-      <template v-if="canReadProjectExpenseLedger">
-        <JgFilterBar
-          filter-mode="client-all"
-          v-model:keyword="expenseKeyword"
-          keyword-placeholder="搜索支出单号、付款主体或类型"
-          :active-chips="activeExpenseFilterChips"
-          @reset="resetExpenseFilters"
-          @remove-chip="removeExpenseFilterChip"
-        >
-          <t-select
-            v-model="expenseTypeFilter"
-            class="expense-filter-select"
-            size="medium"
-            clearable
-            placeholder="全部一级类型"
-            aria-label="筛选支出类型"
-            :options="expenseTypeOptions"
-          />
-          <t-select
-            v-model="expenseStatusFilter"
-            class="expense-filter-select"
-            size="medium"
-            clearable
-            placeholder="全部状态"
-            aria-label="筛选支出状态"
-            :options="expenseStatusFilterOptions"
-          />
-        </JgFilterBar>
-
-        <div
-          v-if="isCompact"
-          class="operations-mobile-cards"
-          aria-label="项目支出明细列表"
-        >
-          <t-empty
-            v-if="!sortedExpenseRows.length"
-            title="暂无支出明细"
-          />
-          <JgMobileRecordCard
-            v-for="row in sortedExpenseRows"
-            :key="row.id"
-            :title="`${expenseTypeLabel(row.expenseType)} · ${expenseSubtypeLabel(row.expenseSubtype)}`"
-            :code="row.code"
-            :subtitle="row.reason || undefined"
-            :status-label="expenseStatusLabel(row.status)"
-            amount-label="申请金额"
-            :amount="formatOperatingCents(row.requestedAmountCents)"
-            :facts="expenseMobileFacts(row)"
-          >
-            <template #actions>
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="projectExpenseApprovalDetailPath(projectId, row.id)"
-                label="审批详情"
-                appearance="button-outline"
-                size="small"
-              />
-              <t-button
-                variant="outline"
-                theme="primary"
-                size="small"
-                @click="emit('select-expense-row', row)"
-              >
-                处理
-              </t-button>
-            </template>
-          </JgMobileRecordCard>
-        </div>
-        <div
-          v-else
-          class="jg-table-region jg-table-region--wide"
-        >
-          <JgLedgerTable
-            row-key="id"
-            size="small"
-            :loading="expenseLedgerLoading"
-            :preferences="expenseLedgerTablePrefs"
-            :data="sortedExpenseRows"
-            empty="暂无支出明细"
-            @sort-change="handleExpenseLedgerSortChange"
-            @reset-preferences="handleResetExpenseLedgerPreferences"
-          >
-            <template #code="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="projectExpenseApprovalDetailPath(projectId, row.id)"
-                :label="row.code"
-                mono
-              />
-            </template>
-            <template #type="{ row }">
-              {{ expenseTypeLabel(row.expenseType) }} · {{ expenseSubtypeLabel(row.expenseSubtype) }}
-            </template>
-            <template #reason="{ row }">
-              <JgLedgerSummaryCell :text="row.reason" />
-            </template>
-            <template #counterpartyName="{ row }">
-              {{ row.counterpartyName?.trim() || "—" }}
-            </template>
-            <template #requestedAmountCents="{ row }">
-              <span class="jg-money">{{ formatOperatingCents(row.requestedAmountCents) }}</span>
-            </template>
-            <template #approvedAmountCents="{ row }">
-              <span class="jg-money">{{ formatOperatingCents(row.approvedAmountCents) }}</span>
-            </template>
-            <template #paidAmountCents="{ row }">
-              <span class="jg-money">{{ formatOperatingCents(row.paidAmountCents) }}</span>
-            </template>
-            <template #paymentMethod="{ row }">
-              {{ expensePaymentMethodLabel(row.paymentMethod) }}
-            </template>
-            <template #handlerName="{ row }">
-              {{ resolveExpenseHandlerName(row) }}
-            </template>
-            <template #status="{ row }">
-              {{ expenseStatusLabel(row.status) }}
-            </template>
-            <template #hasAttachment="{ row }">
-              {{ row.hasAttachment ? "已上传" : "未上传" }}
-            </template>
-            <template #hasApprovalPdf="{ row }">
-              {{ row.hasApprovalPdf ? "已生成" : "未生成" }}
-            </template>
-            <template #purchaseExecuted="{ row }">
-              {{ row.expenseType === "spot_purchase" ? (row.isPurchaseExecuted ? "已执行" : "待执行") : "—" }}
-            </template>
-            <template #receiptConfirmed="{ row }">
-              {{ row.expenseType === "spot_purchase" ? (row.isReceiptConfirmed ? "已确认" : "待确认") : "—" }}
-            </template>
-            <template #createdAt="{ row }">
-              {{ formatOperatingDateTime(row.createdAt) }}
-            </template>
-            <template #actions="{ row }">
-              <t-button
-                variant="text"
-                theme="primary"
-                size="small"
-                @click="emit('select-expense-row', row)"
-              >
-                处理
-              </t-button>
-            </template>
-          </JgLedgerTable>
-        </div>
-
-        <t-pagination
-          v-if="projectExpensePagination.total > projectExpensePagination.pageSize"
-          :current="projectExpensePagination.page"
-          :page-size="projectExpensePagination.pageSize"
-          :total="projectExpensePagination.total"
-          @current-change="emit('change-expense-ledger-page', $event)"
-        />
-
-        <section
-          v-if="selectedExpenseRow"
-          class="expense-action-panel"
-        >
-          <div class="expense-action-head">
-            <div>
-              <h3>处理支出单：{{ selectedExpenseRow.code }}</h3>
-              <p>
-                {{ expenseTypeLabel(selectedExpenseRow.expenseType) }} ·
-                {{ expenseSubtypeLabel(selectedExpenseRow.expenseSubtype) }} ·
-                {{ expenseStatusLabel(selectedExpenseRow.status) }}
-              </p>
-            </div>
-            <t-button
-              variant="outline"
-              size="medium"
-              @click="emit('clear-selected-expense-row')"
-            >
-              取消选择
-            </t-button>
-          </div>
-
-          <div
-            v-if="canRecordPurchaseExecution(selectedExpenseRow)"
-            class="expense-action-fields"
-          >
-            <div class="expense-action-field">
-              <span class="jg-field-label">采购执行日期</span>
-              <t-date-picker
-                :model-value="expenseActionForm.purchaseExecutedAt"
-                value-type="YYYY-MM-DD"
-                format="YYYY-MM-DD"
-                :disabled="expenseActionBusy !== ''"
-                @change="handlePurchaseExecutedAtChange"
-              />
-            </div>
-            <div class="expense-action-field">
-              <span class="jg-field-label">采购执行备注</span>
-              <t-input
-                :model-value="expenseActionForm.purchaseExecutionNote"
-                placeholder="填写采购执行情况（选填）"
-                :disabled="expenseActionBusy !== ''"
-                @update:model-value="handlePurchaseExecutionNoteChange"
-              />
-            </div>
-          </div>
-
-          <div class="expense-action-buttons">
-            <t-button
-              v-if="['approval_pending', 'approved_pending_payment', 'partially_paid', 'paid', 'payment_blocked'].includes(selectedExpenseRow.status)"
-              variant="outline"
-              size="medium"
-              @click="emit('open-expense-approval-detail', selectedExpenseRow)"
-            >
-              打开审批详情
-            </t-button>
-            <t-button
-              v-if="canRecordPurchaseExecution(selectedExpenseRow)"
-              theme="primary"
-              size="medium"
-              :loading="expenseActionBusy === 'purchase-execution'"
-              :disabled="expenseActionBusy !== ''"
-              @click="emit('open-purchase-execution-confirm')"
-            >
-              登记采购执行
-            </t-button>
-            <t-button
-              v-if="selectedExpenseRow.hasAttachment"
-              variant="outline"
-              size="medium"
-              :loading="expenseActionBusy === 'download'"
-              :disabled="expenseActionBusy !== ''"
-              @click="emit('download-expense-attachment')"
-            >
-              下载申请附件
-            </t-button>
-            <t-button
-              v-if="selectedExpenseRow.hasApprovalPdf"
-              variant="outline"
-              size="medium"
-              :loading="expenseActionBusy === 'approval-pdf'"
-              :disabled="expenseActionBusy !== ''"
-              @click="emit('download-expense-approval-pdf')"
-            >
-              下载审批单
-            </t-button>
-          </div>
-
-          <t-alert
-            v-if="expenseActionMessage"
-            :theme="expenseActionMessageTone === 'danger' ? 'error' : 'success'"
-            :message="expenseActionMessage"
-          />
-        </section>
-      </template>
-    </section>
   </div>
 </template>
 
@@ -1227,84 +686,6 @@ defineExpose({ clearReceiptVoucherPicker });
   gap: var(--jg-space-xs);
 }
 
-.expense-ledger-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.expense-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-}
-
-.expense-summary strong {
-  color: var(--jg-color-text-primary);
-}
-
-.expense-filter-select {
-  flex: 0 1 176px;
-  min-width: 152px;
-  width: auto;
-}
-
-.expense-action-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md-plus);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-muted);
-}
-
-.expense-action-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.expense-action-head h3 {
-  margin: 0;
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-}
-
-.expense-action-head p {
-  margin: var(--jg-space-xs) 0 0;
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.expense-action-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-md);
-}
-
-.expense-action-field {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.expense-action-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-}
-
 .operations-mobile-cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1313,36 +694,14 @@ defineExpose({ clearReceiptVoucherPicker });
 }
 
 @container jg-page (max-width: 620px) {
-  .expense-filter-select {
-    flex: 1 1 100%;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .expense-action-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .operations-panel__actions,
-  .expense-ledger-switcher {
+  .operations-panel__actions {
     align-items: stretch;
     flex-direction: column;
   }
 }
 
 @media (max-width: 767px) {
-  .expense-filter-select {
-    flex: 1 1 100%;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .expense-action-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .operations-panel__actions,
-  .expense-ledger-switcher {
+  .operations-panel__actions {
     align-items: stretch;
     flex-direction: column;
   }

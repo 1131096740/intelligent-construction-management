@@ -85,7 +85,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   PaymentPlanController: "payment",
   RegisteredPaymentExecutionController: "payment",
   ProjectController: "project",
-  ProjectExpenseController: "expense",
   SettlementController: "settlement",
   SignedContractSettlementController: "settlement",
   SettlementTemplateWorkbenchController: "settlement",

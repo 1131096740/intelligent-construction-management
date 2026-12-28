@@ -52,7 +52,6 @@ import { PdfModule } from "./pdf/pdf.module";
 import { SecurityModule } from "./security/security.module";
 import { StatementsModule } from "./statements/statements.module";
 import { SystemHealthModule } from "./system-health/system-health.module";
-import { ProjectExpenseModule } from "./project-expense/project-expense.module";
 import { ProjectCloseProfitModule } from "./project-close-profit/project-close-profit.module";
 import { ProjectModule } from "./project/project.module";
 import { ProjectOperatingConstraintFilter } from "./project/project-operating-constraint.filter";
@@ -92,7 +91,6 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     PaymentModule,
     PaymentPlanModule,
     TemporaryContractAdvanceModule,
-    ProjectExpenseModule,
     ProjectCloseProfitModule,
     ExpenseClaimModule,
     GeneralProcurementModule,

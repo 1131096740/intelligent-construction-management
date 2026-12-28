@@ -430,23 +430,17 @@ export class ArchiveBundleService {
   }
 
   private async expenseFiles(projectId: string, actorUserId: string): Promise<BundleFile[]> {
-    const [claims, legacy] = await Promise.all([
-      this.prisma.expenseClaim.findMany({
-        where: { projectId, claimType: "reimbursement", approvedAt: { not: null }, voidedAt: null },
-        select: { id: true, status: true }
-      }),
-      this.prisma.projectExpenseRequest.findMany({
-        where: { projectId, voidedAt: null }, select: { id: true }
-      })
-    ]);
+    const claims = await this.prisma.expenseClaim.findMany({
+      where: { projectId, claimType: "reimbursement", approvedAt: { not: null }, voidedAt: null },
+      select: { id: true, status: true }
+    });
     const ids = claims.map(({ id }) => id);
     const paidIds = claims
       .filter((claim) => claim.status === undefined || claim.status === "paid")
       .map(({ id }) => id);
-    const legacyIds = legacy.map(({ id }) => id);
-    const [records, attachments, vouchers, legacyVouchers, approvals] = await Promise.all([
+    const [records, attachments, vouchers, approvals] = await Promise.all([
       this.prisma.archiveRecord.findMany({
-        where: { OR: [{ businessType: "expense_claim", businessId: { in: paidIds } }, { businessType: "project_expense_request", businessId: { in: legacyIds } }] },
+        where: { businessType: "expense_claim", businessId: { in: paidIds } },
         select: { fileId: true }
       }),
       this.prisma.expenseClaimAttachment.findMany({
@@ -460,9 +454,6 @@ export class ArchiveBundleService {
           paymentBatch: { select: { voucherFileId: true } }
         }
       }),
-      this.prisma.projectExpenseExecution.findMany({
-        where: { projectId, projectExpenseRequestId: { in: legacyIds } }, select: { voucherFileId: true }
-      }),
       this.approvalFiles("expense_claim", ids, actorUserId)
     ]);
     const voucherFiles: BundleFile[] = [];
@@ -475,8 +466,7 @@ export class ArchiveBundleService {
         voucherFiles.push({ fileId });
       }
     }
-    return [...records, ...attachments, ...voucherFiles,
-      ...legacyVouchers.map((row) => ({ fileId: row.voucherFileId })), ...approvals];
+    return [...records, ...attachments, ...voucherFiles, ...approvals];
   }
 
   private async procurementFiles(projectId: string, actorUserId: string): Promise<BundleFile[]> {

@@ -31,7 +31,6 @@
       "apps/web-admin/src/pages/projects/components/ProjectRosterChangeDrawer.vue -> apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "apps/web-admin/src/pages/projects/components/ProjectRosterChangeDrawer.vue -> apps/web-admin/src/pages/organization/personnel-pending.ts",
       "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue -> apps/web-admin/src/pages/login/AuthPageShell.vue",
-      "apps/web-admin/src/pages/settings/system-governance-readonly.config.ts -> apps/web-admin/src/pages/projects/project-expense.config.ts",
       "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts"
     ],
     "apiControllersUsingPrismaDirectly": [

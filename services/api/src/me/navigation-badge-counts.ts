@@ -125,7 +125,6 @@ const BUSINESS_TYPE_TO_NAV: Readonly<Record<string, string>> = {
   company_transfer: "/公司互转台账",
   company_transfer_correction: "/公司互转台账",
   payment_execution_correction: "/更正中心",
-  project_expense_request: "/项目经营",
   project_financing_quota: "/项目经营",
   project_settlement_exception_quota: "/项目经营",
   project_upstream_fund_fact: "/项目经营",

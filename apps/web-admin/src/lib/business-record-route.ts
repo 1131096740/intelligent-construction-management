@@ -259,20 +259,6 @@ export function resolveBusinessRecordRoute(
         ctx?.query
       );
 
-    case "project_expense":
-    case "project_expense_request":
-    case "project_expense_approval":
-    case "项目支出": {
-      const projectId = normalizeId(ctx?.projectId);
-      if (!projectId) {
-        return null;
-      }
-      return withOptionalQuery(
-        `/项目支出/${encodeURIComponent(projectId)}/${encodedId}`,
-        ctx?.query
-      );
-    }
-
     case "fund_account_balance":
     case "fund_balance_review":
     case "资金余额复核":
@@ -427,7 +413,7 @@ export function normalizeSafeInternalRoutePath(
 
 /**
  * 解析资料库归档行对应的业务原单或工作台路由。
- * - 优先使用后端返回的站内安全 targetPath（打通零采/综采/费用/项目支出/合同/结算/付款直达原单）；
+ * - 优先使用后端返回的站内安全 targetPath（打通零采/综采/费用/合同/结算/付款直达原单）；
  * - 兼容未返回 targetPath 的历史数据：合同/结算/合同付款直达详情页，其余安全导航至对应工作台，杜绝 403/404 死链。
  */
 export function resolveArchiveBusinessRecordRoute(row: {

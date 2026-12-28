@@ -167,8 +167,7 @@ describe("全站审批单 PDF「两处都有」按钮标准与 ApprovalDocumentD
     ["pages/expense-claims/ExpenseClaimDetailPage.vue", 'business-type="expense_claim"', "<ApprovalProgressPanel"],
     ["pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue", 'business-type="temporary_contract_advance"', "<ApprovalProgressPanel"],
     ["pages/loan-ledger/OutboundLoanDetailPage.vue", 'business-type="outbound_loan"', "<OutboundLoanApprovalPanel"],
-    ["pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue", 'business-type="outbound_loan_write_off"', "<OutboundLoanApprovalPanel"],
-    ["pages/projects/ProjectExpenseApprovalDetailPage.vue", 'business-type="project_expense_request"', "<ApprovalProgressPanel"]
+    ["pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue", 'business-type="outbound_loan_write_off"', "<OutboundLoanApprovalPanel"]
   ])("%s 顶部头栏与底部审批进度面板两处均挂载审批单 PDF 预览/下载", (pagePath, businessTypeAttr, bottomPanelTag) => {
     const source = readSrc(pagePath);
     const downloadTagMatches = source.match(/<ApprovalDocumentDownload[\s\S]*?\/>/g) ?? [];

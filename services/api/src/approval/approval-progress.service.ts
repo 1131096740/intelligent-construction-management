@@ -1,6 +1,5 @@
 import { isRetiredWageOutflow } from "../fund-execution/fund-execution-wage-retirement";
 import { isLegacySettlementApproval } from "../settlement/legacy-settlement-approval";
-import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { resolveContractOriginators } from "../contract/contract-originators";
 import { CONTRACT_PARALLEL_DUTY_RESOURCE, contractParallelDutyId, contractParallelDutyIdentity, contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
 import { isLegacyContractParallelRound } from "../contract/contract-approval-cutover";
@@ -120,7 +119,7 @@ const REMIND_FORBIDDEN_MESSAGE =
 const LABELS: Record<string, string> = {
   contract_version: "合同审批", settlement: "结算审批", payment_request: "付款审批",
   project_fund_plan: "项目资金计划审批",
-  expense_claim: "费用审批", project_expense_request: "项目支出审批",
+  expense_claim: "费用审批",
   spot_procurement_version: "零采申请审批", spot_procurement_payment: "零采付款审批",
   project_financing_quota: "垫资额度审批", project_settlement_exception_quota: "结算例外额度审批",
   general_procurement: "综合采购审批", company_transfer: "公司互转审批", fund_execution_case: "资金执行审批",
@@ -1532,31 +1531,6 @@ export class ApprovalProgressService {
           } satisfies ApprovalProgressBusinessMeta
         } : null;
       }
-      case "project_expense_request": {
-        const row = await db.projectExpenseRequest.findUnique({ where: { id }, select: {
-          projectId: true, code: true, expenseType: true, expenseSubtype: true, paymentSubject: true, counterpartyName: true,
-          requestedAmountCents: true, status: true, applicantUserId: true, handlerUserId: true, createdAt: true
-        } });
-        if (!row) return null;
-        const payerName =
-          row.paymentSubject === "public_cash"
-            ? "公共现金"
-            : row.paymentSubject === "company"
-              ? null
-              : cleanProgressText(row.paymentSubject);
-        return {
-          ...row,
-          _meta: {
-            summary: cleanProgressText(row.paymentSubject) ?? cleanProgressText(row.code),
-            amountCents: toOptionalBigInt(row.requestedAmountCents),
-            payerName,
-            payeeName: cleanProgressText(row.counterpartyName),
-            handlerUserId: cleanProgressText(row.handlerUserId) ?? cleanProgressText(row.applicantUserId),
-            submittedAt: toProgressIso(row.createdAt),
-            targetPath: `/项目支出/${encodeURIComponent(row.projectId)}/${encodeURIComponent(id)}`
-          } satisfies ApprovalProgressBusinessMeta
-        };
-      }
       case "expense_claim": {
         const row = await db.expenseClaim.findUnique({ where: { id }, select: {
           projectId: true, code: true, reason: true, requestedAmountCents: true,
@@ -1922,7 +1896,6 @@ export class ApprovalProgressService {
   async transitionSmsDuties(db: Db, id: string, correction: boolean) {
     const round = await db.approvalInstance.findUnique({ where: { id } });
     const flowTypes: Record<string, string[]> = {
-      project_expense_request: ["project_expense.approve"],
       project_financing_quota: ["project_financing_quota.approve"],
       project_settlement_exception_quota: ["settlement_exception_quota.approve"],
       fund_execution_case: ["fund_execution_case.approve"],
@@ -2132,7 +2105,7 @@ export class ApprovalProgressService {
       globalRoleKeys: globalRoleKeysByUser.get(user.id) ?? [],
       projectRoleKeys: projectRoleKeysByUser.get(user.id) ?? []
     });
-    const allRoles = (userId: string) => ["project_expense_request", "spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? resolveEffectiveRoleKeys(roles.get(userId)?.globalRoleKeys ?? [], roles.get(userId)?.projectRoleKeys ?? []) : [...(roles.get(userId)?.globalRoleKeys ?? []), ...(roles.get(userId)?.projectRoleKeys ?? [])];
+    const allRoles = (userId: string) => ["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? resolveEffectiveRoleKeys(roles.get(userId)?.globalRoleKeys ?? [], roles.get(userId)?.projectRoleKeys ?? []) : [...(roles.get(userId)?.globalRoleKeys ?? []), ...(roles.get(userId)?.projectRoleKeys ?? [])];
     const legacyContractParallel = instance.businessType === "contract_version" && isLegacyContractParallelRound(instance.frozenNodes);
     const supportsGlobalDelegation = !legacyContractParallel &&
       ["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "fund_execution_case", "contract_work_completion"].includes(instance.businessType);
@@ -2469,9 +2442,6 @@ export class ApprovalProgressService {
           ...(contractSnapshot && typeof contractSnapshot.applicantUserId === "string" ? [contractSnapshot.applicantUserId] : [])
         ]
       : [];
-    const retiredExpenseApproval =
-      instance.businessType === "project_expense_request" && "expenseType" in business &&
-        "expenseSubtype" in business && isRetiredProjectEmployeeLoan(business);
     const retiredWageReminder = instance.businessType === "fund_execution_case" && "fundExecutionId" in business &&
       isRetiredWageOutflow(await db.fundExecution.findUnique({
         where: { id: business.fundExecutionId },
@@ -2479,7 +2449,7 @@ export class ApprovalProgressService {
       }));
     const retiredApprovalReason = isLegacySettlementApproval(instance)
       ? "旧结算审批催办已停止办理"
-      : retiredExpenseApproval ? "员工借款审批催办已停止办理" : null;
+      : null;
     const retiredReminderReason = retiredWageReminder ? "历史工资出款审批催办已停止办理" : retiredApprovalReason;
     const businessUnavailable = Boolean(retiredApprovalReason) || expenseUnavailable || (legacyContractParallel && !legacyOriginators) || (instance.businessType === "project_financing_quota" && project?.isActive !== true) || (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) && !this.pilot?.isEnabled(projectId)) ||
       (["general_procurement", "company_transfer", "fund_execution_case"].includes(instance.businessType) &&

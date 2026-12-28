@@ -63,7 +63,8 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
 
   it("strictly preserves password and second-confirmation protections on high-risk write and money mutations", () => {
     const projectOverview = readSrc("pages/projects/ProjectOperatingOverviewPage.vue");
-    expect(projectOverview).toContain("purchaseExecutionPassword");
+    expect(projectOverview).toContain("confirmationPassword: values.password");
+    expect(projectOverview).toContain("<SensitiveActionDialog");
 
     const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
     expect(paymentDetail).toContain("recordPaymentFinanceWithCapability");

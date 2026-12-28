@@ -147,7 +147,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   spot_receipt_review_duty_notification: "procurement",
   // Expense (approval)
   expense_claim: "expense",
-  project_expense_request: "expense",
   loan_repayment: "expense",
   expense_claim_approval_duty_notification: "expense",
   // Fund & Ledger

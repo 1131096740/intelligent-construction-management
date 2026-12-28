@@ -1182,9 +1182,9 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
       new URL("./projects/ProjectOperatingOverviewPage.vue", import.meta.url),
       "utf8"
     );
-    expect(overviewSource).toContain('@click="openExpenseSubmitConfirm"');
-    expect(overviewSource).toContain('@submit.prevent="openExpenseSubmitConfirm"');
-    expect(overviewSource).toContain('v-model="expenseSubmitDialogVisible"');
-    expect(overviewSource).toContain(':facts="expenseSubmitConfirmFacts"');
+    expect(overviewSource).toContain('v-model="ownerSettlementConfirmVisible"');
+    expect(overviewSource).toContain(':facts="ownerSettlementConfirmFacts"');
+    expect(overviewSource).toContain('v-model="upstreamFundConfirmationVisible"');
+    expect(overviewSource).toContain(':facts="upstreamFundConfirmFacts"');
   });
 });

@@ -9,7 +9,6 @@ const SERVICE_FILES = [
   "../settlement/settlement-draft.service.ts",
   "../settlement/settlement.service.ts",
   "../payment/payment-request.service.ts",
-  "../project-expense/project-expense.service.ts",
   "../spot-procurement/spot-procurement-application.service.ts",
   "../spot-procurement/spot-procurement-payment.service.ts",
   "../spot-procurement/spot-procurement-receipt.service.ts",

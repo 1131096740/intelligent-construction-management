@@ -18,7 +18,6 @@ import {
   summarizeSpotProcurementVersionInvoiceTag
 } from "../common/document-summary-metadata";
 import { isLegacySettlementApproval } from "../settlement/legacy-settlement-approval";
-import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
@@ -542,7 +541,6 @@ const LEGACY_APPROVAL_TYPES = [
   "settlement",
   "payment_request",
   "project_fund_plan",
-  "project_expense_request",
   "general_procurement",
   "expense_claim",
   "temporary_contract_advance",
@@ -612,7 +610,6 @@ type ApprovalInstanceForWorkItem = {
 };
 
 interface ApprovalBusinessDetail {
-  historicalEmployeeLoan?: boolean;
   requestProtocolVersion?: number;
   requestedByRoleKey?: string | null;
   contractApprovalVersion?: Pick<ContractVersion, "status" | "documentContentRevision" | "documentContentFingerprint">;
@@ -1116,7 +1113,7 @@ export class MeService {
     const approvalProjects = this.projectIdsFor(scopes, [
       "contract.approve",
       "payment.approve",
-      "project_expense.approve",
+      "payment_plan.approve",
       "spot_procurement.approve",
       "spot_procurement.payment.approve"
     ]);
@@ -4917,7 +4914,7 @@ export class MeService {
     for (const instance of instances) {
       const detail = details.get(`${instance.businessType}:${instance.businessId}`);
       if (detail?.requestProtocolVersion === 2) continue;
-      if (mode !== "started" && (detail?.historicalEmployeeLoan || isLegacySettlementApproval(instance))) continue;
+      if (mode !== "started" && isLegacySettlementApproval(instance)) continue;
       const expenseApproval = detail?.expenseApproval;
       let expenseDuties: number[] | undefined;
       if (detail && expenseApproval) {
@@ -4940,7 +4937,6 @@ export class MeService {
         "external_contract_application",
         "temporary_contract_advance",
         "temporary_contract_advance_expense_conversion",
-        "project_expense_request",
         "payment_request",
         "project_fund_plan",
         "fund_execution_case",
@@ -5423,7 +5419,7 @@ export class MeService {
 
     for (const instance of prefiltered) {
       const detail = details.get(`${instance.businessType}:${instance.businessId}`);
-      if (!detail || detail.historicalEmployeeLoan) continue;
+      if (!detail) continue;
       if (detail.projectId && !visibleProjectIds.has(detail.projectId)) continue;
 
       if (instance.businessType === "general_procurement" && detail.requestProtocolVersion === 2) {
@@ -5848,23 +5844,6 @@ export class MeService {
           })
           .then((rows) => {
             for (const row of rows) result.set(`temporary_contract_advance:${row.id}`, row);
-          })
-      );
-    }
-
-    const projectExpenseIds = uniqueIdsByType("project_expense_request");
-    if (
-      projectExpenseIds.length &&
-      typeof this.prisma.projectExpenseRequest?.findMany === "function"
-    ) {
-      tasks.push(
-        this.prisma.projectExpenseRequest
-          .findMany({
-            where: { id: { in: projectExpenseIds } },
-            select: { id: true, status: true }
-          })
-          .then((rows) => {
-            for (const row of rows) result.set(`project_expense_request:${row.id}`, row);
           })
       );
     }
@@ -6591,9 +6570,6 @@ export class MeService {
     const paymentIds = instances
       .filter((instance) => instance.businessType === "payment_request")
       .map((instance) => instance.businessId);
-    const expenseIds = instances
-      .filter((instance) => instance.businessType === "project_expense_request")
-      .map((instance) => instance.businessId);
     const spotVersionIds = instances
       .filter((instance) => instance.businessType === "spot_procurement_version")
       .map((instance) => instance.businessId);
@@ -6601,7 +6577,7 @@ export class MeService {
       .filter((instance) => instance.businessType === "spot_procurement_payment")
       .map((instance) => instance.businessId);
 
-    const [versions, settlements, payments, expenses, spotVersions, spotPayments] = await Promise.all([
+    const [versions, settlements, payments, spotVersions, spotPayments] = await Promise.all([
       contractVersionIds.length
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: contractVersionIds } },
@@ -6632,21 +6608,6 @@ export class MeService {
               code: true,
               paymentMatter: true,
               amountCalculationExplanation: true,
-              requestedAmountCents: true
-            }
-          })
-        : Promise.resolve([]),
-      expenseIds.length
-        ? this.prisma.projectExpenseRequest.findMany({
-            where: { id: { in: expenseIds } },
-            select: {
-              id: true,
-              projectId: true,
-              code: true,
-              expenseType: true,
-              expenseSubtype: true,
-              paymentSubject: true,
-              counterpartyName: true,
               requestedAmountCents: true
             }
           })
@@ -6857,7 +6818,6 @@ export class MeService {
       ...contracts.map((contract) => contract.projectId),
       ...settlements.map((settlement) => settlement.projectId),
       ...payments.map((payment) => payment.projectId),
-      ...expenses.map((expense) => expense.projectId),
       ...spotProcurements.map((procurement) => procurement.projectId),
       ...spotPayments.map((payment) => payment.projectId)
     ]);
@@ -6984,26 +6944,6 @@ export class MeService {
         payeeName: cleanOptionalText(contract?.counterparty) ?? cleanOptionalText(affiliateFact?.counterpartyName),
         amountCents: payment.requestedAmountCents,
         targetPath: `/付款管理/${encodeURIComponent(payment.code)}`
-      });
-    }
-    for (const expense of expenses) {
-      const payerName =
-        expense.paymentSubject === "public_cash"
-          ? "公共现金"
-          : expense.paymentSubject === "company"
-            ? null
-            : cleanOptionalText(expense.paymentSubject);
-      result.set(`project_expense_request:${expense.id}`, {
-        historicalEmployeeLoan: isRetiredProjectEmployeeLoan(expense),
-        projectId: expense.projectId,
-        projectName: projectNames.get(expense.projectId) ?? expense.projectId,
-        businessCode: expense.code,
-        title: `${projectExpenseApprovalTitle(expense.expenseType)}：${expense.paymentSubject}`,
-        summary: cleanOptionalText(expense.paymentSubject),
-        payerName,
-        payeeName: cleanOptionalText(expense.counterpartyName),
-        amountCents: expense.requestedAmountCents,
-        targetPath: `/项目支出/${expense.projectId}/${expense.id}`
       });
     }
     for (const version of spotVersions) {
@@ -7632,7 +7572,6 @@ export class MeService {
       ) {
         counts.payment += 1;
       }
-      if (instance.businessType === "project_expense_request") counts.expense += 1;
       if (instance.businessType === "spot_procurement_version") counts.spotProcurement += 1;
       if (instance.businessType === "spot_procurement_payment") counts.spotPayment += 1;
       if (instance.businessType === "general_procurement") counts.procurement += 1;
@@ -7674,9 +7613,6 @@ export class MeService {
     const paymentPlanIds = instances
       .filter((instance) => instance.businessType === "project_fund_plan")
       .map((instance) => instance.businessId);
-    const expenseIds = instances
-      .filter((instance) => instance.businessType === "project_expense_request")
-      .map((instance) => instance.businessId);
     const spotVersionIds = instances
       .filter((instance) => instance.businessType === "spot_procurement_version")
       .map((instance) => instance.businessId);
@@ -7711,7 +7647,7 @@ export class MeService {
       const projectId = contractId ? projectIdByCompletionContractId.get(contractId) : undefined;
       if (projectId) ids.set(`contract_work_completion:${completion.id}`, projectId);
     }
-    const [versions, settlements, payments, expenses, spotVersions, spotPayments, procurements] = await Promise.all([
+    const [versions, settlements, payments, spotVersions, spotPayments, procurements] = await Promise.all([
       contractVersionIds.length
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: contractVersionIds } },
@@ -7728,12 +7664,6 @@ export class MeService {
         ? this.prisma.paymentRequest.findMany({
             where: { id: { in: paymentIds } },
             select: { id: true, projectId: true }
-          })
-        : Promise.resolve([]),
-      expenseIds.length
-        ? this.prisma.projectExpenseRequest.findMany({
-            where: { id: { in: expenseIds } },
-            select: { id: true, projectId: true, expenseType: true, expenseSubtype: true }
           })
         : Promise.resolve([]),
       spotVersionIds.length
@@ -7783,9 +7713,6 @@ export class MeService {
         select: { id: true, projectId: true }
       });
       for (const plan of plans) ids.set(`project_fund_plan:${plan.id}`, plan.projectId);
-    }
-    for (const expense of expenses) {
-      if (!isRetiredProjectEmployeeLoan(expense)) ids.set(`project_expense_request:${expense.id}`, expense.projectId);
     }
     for (const version of spotVersions) {
       const projectId = projectIdBySpotProcurementId.get(version.procurementId);
@@ -8039,7 +7966,6 @@ export class MeService {
     return (
       businessType !== "general_procurement" &&
       businessType !== "expense_claim" &&
-      businessType !== "project_expense_request" &&
       businessType !== "spot_procurement_version" &&
       businessType !== "spot_procurement_payment"
     );
@@ -8490,17 +8416,10 @@ export class MeService {
     }
     if (counts.payment > 0) return "/付款管理";
     if (counts.settlement > 0) return "/结算管理";
-    if (counts.expense > 0) return "/项目经营";
     if (counts.spotPayment > 0) return "/零星材料付款工作台";
     if (counts.spotProcurement > 0) return "/零星采购工作台";
     return "/合同管理";
   }
-}
-
-function projectExpenseApprovalTitle(expenseType: string) {
-  if (expenseType === "reimbursement") return "报销审批";
-  if (expenseType === "spot_purchase") return "零星采购审批";
-  return "项目支出审批";
 }
 
 function roleScopesFingerprint(

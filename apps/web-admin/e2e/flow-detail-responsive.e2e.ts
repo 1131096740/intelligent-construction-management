@@ -463,15 +463,6 @@ for (const viewport of responsiveViewports) {
       fullPage: true
     });
 
-    await page.goto("/项目支出/project-responsive/expense-responsive");
-    await expect(page.getByRole("heading", { name: "项目支出审批详情" })).toBeVisible();
-    await expect(page.getByText("ZC-20260714-001", { exact: true }).first()).toBeVisible();
-    await assertPageShell(page);
-    await page.screenshot({
-      path: path.join(screenshotDir, `project-expense-detail-${viewport.width}x${viewport.height}.png`),
-      fullPage: true
-    });
-
     await page.goto("/系统配置");
     await expect(page.getByText("我的账号", { exact: true })).toBeVisible();
     await assertPageShell(page);
@@ -491,7 +482,6 @@ for (const viewport of responsiveViewports) {
     });
 
     await page.getByText("资金办理", { exact: true }).click();
-    await expect(page.getByRole("heading", { name: "支出明细" })).toBeVisible();
     await assertPageShell(page);
     for (const region of await page.locator(".receipt-panel .jg-workspace-scroll").all()) {
       await expectHorizontalScrollOwnerIfNeeded(region);

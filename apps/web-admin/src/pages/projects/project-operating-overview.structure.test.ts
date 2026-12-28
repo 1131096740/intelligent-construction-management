@@ -54,7 +54,6 @@ describe("project operating overview structure", () => {
   it("keeps the default page on a read-only project overview and separates funds handling", () => {
     expect(source).toContain('label="项目概览"');
     expect(source).toContain('label="资金办理"');
-    expect(source).toContain("canReadProjectExpenseLedger || canCreateProjectExpense");
     expect(source).toContain('v-model="activeTab"');
     expect(source).toContain("<ProjectExecutiveSummaryPanel");
     expect(source).toContain("<ProjectContractDrilldownTable");
@@ -62,7 +61,7 @@ describe("project operating overview structure", () => {
     expect(source).toContain("<ProjectUpstreamAndExpenseTab");
   });
 
-  it("separates overview, expense-ledger and expense-create capabilities", () => {
+  it("separates overview and upstream-fund capabilities", () => {
     expect(source).toContain("if (canReadProjectOverview.value) {\n      try {\n        nextOverview = await fetchProjectOperatingOverview(projectId);");
     expect(source).toContain("loadOptionalProjectUpstreamFundFacts(\n        projectId");
     expect(source).toContain("canRecordUpstreamFunds.value,\n        fetchProjectUpstreamFundFacts");
@@ -72,9 +71,7 @@ describe("project operating overview structure", () => {
     expect(operationsTabSource).toContain("emit('load-more-upstream-fund-facts')");
     expect(source).toContain("pageSize: 50");
     expect(source).not.toContain("overview.value?.upstreamFunds.rows");
-    expect(source).toContain("canReadProjectExpenseLedger.value\n        ? fetchProjectExpenseRequests(projectId");
-    expect(source).toContain("const canCreateProjectExpense = computed");
-    expect(source).toContain('v-if="canCreateProjectExpense"');
+    expect(source).not.toContain("fetchProjectExpenseRequests");
     expect(source).toContain("auth.user?.globalRoleKeys.some");
   });
 
@@ -284,59 +281,19 @@ describe("project operating overview structure", () => {
     );
   });
 
-  it("routes pilot projects away from the legacy spot-purchase create option", () => {
-    expect(source).toContain("fetchSpotProcurementCapabilities");
-    expect(source).toContain("visibleExpenseTypeOptions");
-    expect(source).toContain('option.value !== "spot_purchase"');
-    expect(source).toContain("spotCapability.enabled");
-  });
-
   it("treats an unsubmitted expense form as local state and guards discarding it", () => {
-    expect(source).toContain("useUnsavedChangesGuard");
-    expect(source).toContain("expenseFormDirty");
-    expect(source).toContain("放弃填写");
     expect(source).toContain("<SensitiveActionDialog");
-    expect(source).toContain("不会创建、删除或修改任何系统业务记录");
     expect(source).not.toContain("deleteProjectExpense");
   });
 
-  it("guards project and tab switches before replacing an unfinished expense form", () => {
+  it("prevents concurrent project switches", () => {
     expect(source).toContain("const previousProjectId = loadedProjectId.value");
     expect(source).toContain("selectedProjectId.value = previousProjectId");
     expect(source).toContain("if (projectSwitching.value)");
     expect(source).toContain("projectSwitching.value = true");
-    expect(source).toContain("await expenseLeaveGuard.requestClose()");
-    expect(source).toContain("if (!confirmed) return");
-    expect(source).toContain("async function handleOperatingTabChange");
-    expect(source).toContain('@change="handleOperatingTabChange"');
   });
 
-  it("never lets capability refresh silently clear a dirty legacy purchase form", () => {
-    expect(source).toContain('expenseForm.value.expenseType === "spot_purchase" &&');
-    expect(source).toContain("!expenseFormDirty.value");
-    expect(source).toContain('expenseForm.value = createProjectExpenseForm("sporadic_payment")');
-    expect(source).toContain("syncExpenseFormBaseline()");
-  });
-
-  it("separates formal and ended expense records without inventing a persisted draft view", () => {
-    expect(operationsTabSource).toContain('value="formal_ledger"');
-    expect(operationsTabSource).toContain('value="ended"');
-    expect(operationsTabSource).toContain("项目支出提交即进入审批");
-    expect(source).toContain("fetchProjectExpenseRequests(projectId, {");
-    expect(operationsTabSource).toContain("<t-pagination");
-    expect(operationsTabSource).toContain("<JgFilterBar");
-    expect(source).toContain('@change-expense-ledger-page="changeExpenseLedgerPage"');
-    expect(source).toContain("projectExpenses.value?.statistics");
-    expect(source).toContain("正式支出单");
-    expect(operationsTabSource).toContain(
-      "['approval_pending', 'approved_pending_payment', 'partially_paid', 'paid', 'payment_blocked'].includes"
-    );
-    expect(operationsTabSource).not.toContain('value="my_drafts"');
-    expect(operationsTabSource).not.toContain('value="returned_for_revision"');
-  });
-
-  it("routes actual project-expense payment to governed detail instead of keeping a local execution form", () => {
-    expect(source).toContain('@open-expense-approval-detail="openExpenseApprovalDetail"');
+  it("keeps legacy project-expense forms removed from project operating overview", () => {
     expect(source).not.toContain("canRecordExpenseExecution");
     expect(source).not.toContain("submitExpenseExecution");
     expect(source).not.toContain("recordProjectExpenseExecution");
@@ -471,12 +428,6 @@ describe("project operating overview structure", () => {
     expect(takeoverSource).toContain("const canWriteTakeover = computed(() => canManage.value || canCreate.value);");
     expect(takeoverSource).toContain('v-if="POL_215_WRITE_UI_ENABLED && canWriteTakeover"');
     expect(takeoverSource).toContain('v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED && canWriteTakeover"');
-
-    const expenseDetailSource = readLocal("./ProjectExpenseApprovalDetailPage.vue");
-    expect(expenseDetailSource).toContain("← 返回项目经营");
-    expect(expenseDetailSource).toContain("返回首页");
-    expect(expenseDetailSource).toContain("goToProjectOperating");
-    expect(expenseDetailSource).toContain("goToHome");
 
     const paidDrawerSource = readLocal("./components/ConstructionEnterprisePaidDrawer.vue");
     expect(paidDrawerSource).toContain('class="jg-table-region construction-paid-drawer__table"');

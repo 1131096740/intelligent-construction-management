@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 725,
-    "pageActionCount": 106,
-    "backgroundActionCount": 619,
-    "reachableVueFileCount": 328,
-    "routeRootCount": 121,
-    "totalVueFileCount": 330,
-    "parsedVueFileCount": 330,
-    "reachableProductionModuleCount": 605,
-    "templateEventDirectiveCount": 3286,
+    "registeredActionCount": 711,
+    "pageActionCount": 101,
+    "backgroundActionCount": 610,
+    "reachableVueFileCount": 327,
+    "routeRootCount": 120,
+    "totalVueFileCount": 329,
+    "parsedVueFileCount": 329,
+    "reachableProductionModuleCount": 601,
+    "templateEventDirectiveCount": 3223,
     "propCallbackDirectiveCount": 1,
-    "coveredProductionMutationConsumerCount": 718,
-    "candidateProductionMutationConsumerCount": 718,
-    "acceptedProductionMutationConsumerCount": 718,
-    "productionMutationConsumerPairCount": 718,
+    "coveredProductionMutationConsumerCount": 705,
+    "candidateProductionMutationConsumerCount": 705,
+    "acceptedProductionMutationConsumerCount": 705,
+    "productionMutationConsumerPairCount": 705,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 609,
-    "reachableProductionModuleCount": 605,
-    "totalVueFileCount": 330,
-    "parsedVueFileCount": 330
+    "totalProductionModuleCount": 605,
+    "reachableProductionModuleCount": 601,
+    "totalVueFileCount": 329,
+    "parsedVueFileCount": 329
   },
   "actions": [
     {
@@ -540,8 +540,7 @@
         "/结算管理/:settlementId",
         "/费用与报销/:claimId",
         "/零星材料付款/:paymentId",
-        "/零星采购/:procurementId",
-        "/项目支出/:projectId/:expenseRequestId"
+        "/零星采购/:procurementId"
       ],
       "ownerRoutePaths": [
         "/付款管理/:paymentId",
@@ -580,7 +579,6 @@
         "/资金账户/项目现金回流/:id",
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
-        "/项目支出/:projectId/:expenseRequestId",
         "/项目经营",
         "/项目资金计划/:planId"
       ],
@@ -13310,7 +13308,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 3245,
+        "sourceLine": 2889,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13377,7 +13375,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 3288,
+        "sourceLine": 2932,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13552,7 +13550,6 @@
         "/资金账户/项目现金回流/:id",
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
-        "/项目支出/:projectId/:expenseRequestId",
         "/项目经营",
         "/项目资金计划/:planId"
       ],
@@ -39275,7 +39272,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 3007,
+        "sourceLine": 2677,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -39587,1024 +39584,6 @@
             "localCallChain": [
               "validateProjectCreationWithCapability",
               "validateProjectCreation"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.approval-pdf-download",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadProjectExpenseApprovalPdfWithCapability",
-        "kind": "background_call",
-        "sourceLine": 4371,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "download_approval_pdf",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "downloadProjectExpenseApprovalPdf",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval-pdf-download-ticket",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/approval-pdf-download-ticket",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/approval-pdf-download-ticket",
-            "controller": "ProjectExpenseController",
-            "handler": "createApprovalPdfDownloadTicket",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "downloadProjectExpenseApprovalPdfWithCapability",
-              "downloadProjectExpenseApprovalPdf"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.attachment-download",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadProjectExpenseAttachmentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 4347,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "download_attachment",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "downloadProjectExpenseAttachment",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/attachment-download-ticket",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/attachment-download-ticket",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/attachment-download-ticket",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/attachment-download-ticket",
-            "controller": "ProjectExpenseController",
-            "handler": "createAttachmentDownloadTicket",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "downloadProjectExpenseAttachmentWithCapability",
-              "downloadProjectExpenseAttachment"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.attachment-upload",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadProjectExpenseAttachmentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 3705,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_project_expense_request",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "uploadProjectExpensePrivateFile",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/file-uploads",
-          "normalizedKey": "POST /projects/:param/expense-requests/file-uploads",
-          "bodyKind": "raw",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/file-uploads",
-            "normalizedKey": "POST /projects/:param/expense-requests/file-uploads",
-            "controller": "ProjectExpenseController",
-            "handler": "uploadCreatePrivateFile",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.create"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "uploadProjectExpenseAttachmentWithCapability",
-              "uploadProjectExpensePrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.create-local-role",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createProjectExpenseRequestWithCapability",
-        "kind": "background_call",
-        "sourceLine": 3693,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_project_expense_request",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "createProjectExpenseRequest",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests",
-          "normalizedKey": "POST /projects/:param/expense-requests",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests",
-            "normalizedKey": "POST /projects/:param/expense-requests",
-            "controller": "ProjectExpenseController",
-            "handler": "create",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.create"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createProjectExpenseRequestWithCapability",
-              "createProjectExpenseRequest"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonProjectExpenseDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2953,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "abandon_draft",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "abandonProjectExpenseDraft",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/abandon",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/abandon",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/abandon",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/abandon",
-            "controller": "ProjectExpenseController",
-            "handler": "abandonDraft",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonProjectExpenseDraftWithCapability",
-              "abandonProjectExpenseDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitProjectExpenseDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2931,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "resubmit",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "resubmitProjectExpenseDraft",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/resubmit",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/resubmit",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/resubmit",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/resubmit",
-            "controller": "ProjectExpenseController",
-            "handler": "resubmitDraft",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "resubmitProjectExpenseDraftWithCapability",
-              "resubmitProjectExpenseDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.draft.save",
-      "usage": "background",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateProjectExpenseDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2909,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "edit_draft",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "updateProjectExpenseDraft",
-          "method": "PATCH",
-          "path": "/projects/:param/expense-requests/:param/draft",
-          "normalizedKey": "PATCH /projects/:param/expense-requests/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/draft",
-            "normalizedKey": "PATCH /projects/:param/expense-requests/:param/draft",
-            "controller": "ProjectExpenseController",
-            "handler": "updateDraft",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "updateProjectExpenseDraftWithCapability",
-              "updateProjectExpenseDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.execution-local-status",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmProjectExpenseExecution",
-        "kind": "event",
-        "sourceLine": 407,
-        "sourceColumn": 8
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "projectExpenseWithdrawalCapability.availableActions",
-        "key": "record_execution",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseExecutionWithUpload",
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/approval-detail",
-            "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-            "controller": "ProjectExpenseController",
-            "handler": "getApprovalDetail",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseExecution",
-              "recordProjectExpenseExecutionWithUpload"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseExecutionWithUpload",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-          "bodyKind": "raw",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/execution-voucher-file-uploads",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/execution-voucher-file-uploads",
-            "controller": "ProjectExpenseController",
-            "handler": "uploadExecutionVoucherPrivateFile",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.execution"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseExecution",
-              "recordProjectExpenseExecutionWithUpload"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseExecutionWithUpload",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/executions",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/executions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/executions",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/executions",
-            "controller": "ProjectExpenseController",
-            "handler": "recordExecution",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.execution"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseExecution",
-              "recordProjectExpenseExecutionWithUpload"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.finance-local-status",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmProjectExpenseFinance",
-        "kind": "event",
-        "sourceLine": 469,
-        "sourceColumn": 8
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "projectExpenseWithdrawalCapability.availableActions",
-        "key": "record_finance",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseFinanceWithPreflight",
-          "method": "GET",
-          "path": "/projects/:param/expense-requests/:param/approval-detail",
-          "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/approval-detail",
-            "normalizedKey": "GET /projects/:param/expense-requests/:param/approval-detail",
-            "controller": "ProjectExpenseController",
-            "handler": "getApprovalDetail",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseFinance",
-              "recordProjectExpenseFinanceWithPreflight"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpenseFinanceWithPreflight",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/finance-records",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/finance-records",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/finance-records",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/finance-records",
-            "controller": "ProjectExpenseController",
-            "handler": "recordFinance",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.finance_record"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseFinance",
-              "recordProjectExpenseFinanceWithPreflight"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.purchase-execution",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "recordProjectExpensePurchaseExecutionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 4320,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "record_purchase_execution",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "recordProjectExpensePurchaseExecution",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/purchase-execution",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/purchase-execution",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/purchase-execution",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/purchase-execution",
-            "controller": "ProjectExpenseController",
-            "handler": "recordPurchaseExecution",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.purchase_execute"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "recordProjectExpensePurchaseExecutionWithCapability",
-              "recordProjectExpensePurchaseExecution"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.review-approve",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmProjectExpenseReviewApprove",
-        "kind": "event",
-        "sourceLine": 627,
-        "sourceColumn": 8
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "projectExpenseWithdrawalCapability.availableActions",
-        "key": "review_approval",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "executeProjectExpenseApprovalReviewAction",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/approval",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/approval",
-            "controller": "ProjectExpenseController",
-            "handler": "reviewApproval",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.approve"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseReviewApprove",
-              "executeProjectExpenseApprovalReviewAction"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.review-reject",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmProjectExpenseReviewReject",
-        "kind": "event",
-        "sourceLine": 655,
-        "sourceColumn": 8
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "projectExpenseWithdrawalCapability.availableActions",
-        "key": "review_approval",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "executeProjectExpenseApprovalReviewAction",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/approval",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/approval",
-            "controller": "ProjectExpenseController",
-            "handler": "reviewApproval",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.approve"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseReviewReject",
-              "executeProjectExpenseApprovalReviewAction"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.void",
-      "usage": "background",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "voidProjectExpenseRequestWithCapability",
-        "kind": "background_call",
-        "sourceLine": 3001,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "void",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "voidProjectExpenseRequest",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/voiding",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/voiding",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/voiding",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/voiding",
-            "controller": "ProjectExpenseController",
-            "handler": "voidRequest",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project_expense.void"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "voidProjectExpenseRequestWithCapability",
-              "voidProjectExpenseRequest"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-expense.withdraw",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "ownerRoutePaths": [
-        "/项目支出/:projectId/:expenseRequestId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
-      "trigger": {
-        "element": "approval-withdraw-dialog",
-        "event": "confirm",
-        "handler": "confirmProjectExpenseWithdrawal",
-        "kind": "event",
-        "sourceLine": 331,
-        "sourceColumn": 8
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "projectExpenseWithdrawalCapability.availableActions",
-        "key": "withdraw",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
-          "wrapper": "executeProjectExpenseWithdrawalAction",
-          "method": "POST",
-          "path": "/projects/:param/expense-requests/:param/approval-withdrawal",
-          "normalizedKey": "POST /projects/:param/expense-requests/:param/approval-withdrawal",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/expense-requests/:expenseRequestId/approval-withdrawal",
-            "normalizedKey": "POST /projects/:param/expense-requests/:param/approval-withdrawal",
-            "controller": "ProjectExpenseController",
-            "handler": "withdrawApproval",
-            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmProjectExpenseWithdrawal",
-              "executeProjectExpenseWithdrawalAction"
             ]
           },
           "ticketFollowups": []
@@ -42721,7 +41700,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 863,
+        "sourceLine": 727,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -44192,7 +43171,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2920,
+        "sourceLine": 2610,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44634,7 +43613,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2412,
+        "sourceLine": 2139,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44699,7 +43678,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2400,
+        "sourceLine": 2127,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45112,7 +44091,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2927,
+        "sourceLine": 2617,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45177,7 +44156,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 4179,
+        "sourceLine": 3607,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45244,7 +44223,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 4121,
+        "sourceLine": 3549,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45313,7 +44292,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 4073,
+        "sourceLine": 3501,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45380,7 +44359,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 4085,
+        "sourceLine": 3513,
         "sourceColumn": 0
       },
       "semantic": "business_write",

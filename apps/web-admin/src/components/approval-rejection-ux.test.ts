@@ -196,7 +196,6 @@ describe("全站审批驳回统一展示与申请人提醒", () => {
       "pages/settlements/SettlementDetailPage.vue",
       "pages/spot-procurement/SpotProcurementDetailPage.vue",
       "pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
-      "pages/projects/ProjectExpenseApprovalDetailPage.vue",
       "pages/general-procurement/GeneralProcurementDetailPage.vue"
     ];
     for (const page of detailPages) {
