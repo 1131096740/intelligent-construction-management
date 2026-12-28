@@ -122,7 +122,7 @@ function legacyFileTransaction<T extends object>(transaction: T): T {
         }
         if (sql?.startsWith("/* private_file_project_binding */")) {
           const shape = /SELECT "projectId"(, "businessType")? FROM public\."([A-Za-z]+)" WHERE "([A-Za-z]+)" = \?(?: OR "([A-Za-z]+)" = \?)? LIMIT 1$/u.exec(sql);
-          const joined = /SELECT (reserve|dispute)\."projectId", entry\."status", entry\."preparedByUserId", entry\."submittedAt", entry\."returnedAt" FROM public\."(ProjectNecessaryExpenseReserveEntry|ProjectFundDisputeEntry)" entry JOIN public\."(?:ProjectNecessaryExpenseReserve|ProjectFundDispute)" \1 ON \1\.id = entry\."(?:reserveId|disputeId)" WHERE entry\."evidenceFileId" = \? LIMIT 1$/u.exec(sql);
+          const joined = /SELECT (reserve|dispute)\."projectId" FROM public\."(ProjectNecessaryExpenseReserveEntry|ProjectFundDisputeEntry)" entry JOIN public\."(?:ProjectNecessaryExpenseReserve|ProjectFundDispute)" \1 ON \1\.id = entry\."(?:reserveId|disputeId)" WHERE entry\."evidenceFileId" = \? LIMIT 1$/u.exec(sql);
           const table = shape?.[2] ?? joined?.[2];
           const values = input?.values;
           if (args.length || !table || !Array.isArray(values) ||
@@ -132,6 +132,14 @@ function legacyFileTransaction<T extends object>(transaction: T): T {
           }
           const lookup = Reflect.get(target, "projectFileBinding", target);
           return typeof lookup === "function" ? lookup(table, values[0]) : [];
+        }
+        if (sql?.startsWith("/* private_file_entry_draft_privacy */")) {
+          const entryShape = /SELECT entry\."status", entry\."preparedByUserId", entry\."submittedAt", entry\."returnedAt" FROM public\."(ProjectNecessaryExpenseReserveEntry|ProjectFundDisputeEntry)" entry WHERE entry\."evidenceFileId" = \? LIMIT 1$/u.exec(sql);
+          const values = input?.values;
+          if (args.length || !entryShape || !Array.isArray(values) || values.length !== 1 || typeof values[0] !== "string") {
+            throw new Error("Unsupported entry draft privacy projection");
+          }
+          return [{ status: "submitted", preparedByUserId: null, submittedAt: new Date("2026-12-01T00:00:00.000Z"), returnedAt: null }];
         }
         const original = Reflect.get(target, property, target);
         if (typeof original !== "function") throw new Error("Legacy file fixture has no adapter for this SQL query");

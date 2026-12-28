@@ -30,14 +30,17 @@ describe("necessary-expense reserve evidence file access", () => {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null)
     };
-    const bindingQuery = '/* private_file_project_binding */ SELECT reserve."projectId", entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt" FROM public."ProjectNecessaryExpenseReserveEntry" entry JOIN public."ProjectNecessaryExpenseReserve" reserve ON reserve.id = entry."reserveId" WHERE entry."evidenceFileId" = $1 LIMIT 1';
+    const bindingQuery = '/* private_file_project_binding */ SELECT reserve."projectId" FROM public."ProjectNecessaryExpenseReserveEntry" entry JOIN public."ProjectNecessaryExpenseReserve" reserve ON reserve.id = entry."reserveId" WHERE entry."evidenceFileId" = $1 LIMIT 1';
+    const privacyQuery = '/* private_file_entry_draft_privacy */ SELECT entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt" FROM public."ProjectNecessaryExpenseReserveEntry" entry WHERE entry."evidenceFileId" = $1 LIMIT 1';
     const rawLookup = jest.fn(async (query: Prisma.Sql): Promise<Array<Record<string, unknown>>> => {
       if (query.text.includes("/* registered_payment_voucher_catalog */")) return [{ state: "absent" }];
       const statement = query.text.replace(/\s+/gu, " ").trim();
       if (query.values.length && query.values.every(value => value === file.id)) {
         if (statement === bindingQuery) {
+          return [{ projectId: "project-1" }];
+        }
+        if (statement === privacyQuery) {
           return [{
-            projectId: "project-1",
             status: entryOverrides.status ?? "submitted",
             preparedByUserId: entryOverrides.preparedByUserId ?? "preparer-1",
             submittedAt: entryOverrides.submittedAt === undefined ? new Date("2026-12-01T00:00:00.000Z") : entryOverrides.submittedAt,

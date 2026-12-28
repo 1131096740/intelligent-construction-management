@@ -6213,29 +6213,43 @@ export class FileService {
 
     // Checked after primary core business entities so an unauthorized reserve entry
     // cannot preempt legitimate original business file downloads via LIMIT 1 short-circuit.
-    const necessaryExpenseReserveEvidence = await readBinding<{
-      projectId: string;
-      status?: string | null;
-      preparedByUserId?: string | null;
-      submittedAt?: Date | null;
-      returnedAt?: Date | null;
-    }>(Prisma.sql`
-      SELECT reserve."projectId", entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
+    // Keep the initial probe strictly within the archive reader's column-level SELECT grants
+    // (`evidenceFileId`, `reserveId`, parent `id`, `projectId`) so non-reserve files never
+    // query restricted columns before their own binding is checked.
+    const necessaryExpenseReserveEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
+      SELECT reserve."projectId"
       FROM public."ProjectNecessaryExpenseReserveEntry" entry
       JOIN public."ProjectNecessaryExpenseReserve" reserve ON reserve.id = entry."reserveId"
       WHERE entry."evidenceFileId" = ${file.id}
       LIMIT 1
     `);
     if (necessaryExpenseReserveEvidence) {
+      const reserveEntryMeta = (
+        await tx.$queryRaw<
+          Array<{
+            status?: string | null;
+            preparedByUserId?: string | null;
+            submittedAt?: Date | null;
+            returnedAt?: Date | null;
+          }>
+        >(Prisma.sql`
+          /* private_file_entry_draft_privacy */
+          SELECT entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
+          FROM public."ProjectNecessaryExpenseReserveEntry" entry
+          WHERE entry."evidenceFileId" = ${file.id}
+          LIMIT 1
+        `)
+      )[0];
       const isPrivateReserveEntry =
-        necessaryExpenseReserveEvidence.status === "draft" ||
-        (necessaryExpenseReserveEvidence.status === "abandoned" &&
-          !necessaryExpenseReserveEvidence.submittedAt &&
-          !necessaryExpenseReserveEvidence.returnedAt);
+        !reserveEntryMeta ||
+        reserveEntryMeta.status === "draft" ||
+        (reserveEntryMeta.status === "abandoned" &&
+          !reserveEntryMeta.submittedAt &&
+          !reserveEntryMeta.returnedAt);
       if (isPrivateReserveEntry) {
         if (
-          necessaryExpenseReserveEvidence.preparedByUserId &&
-          necessaryExpenseReserveEvidence.preparedByUserId === actorUserId
+          reserveEntryMeta?.preparedByUserId &&
+          reserveEntryMeta.preparedByUserId === actorUserId
         ) {
           return;
         }
@@ -6254,29 +6268,40 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该必要费用准备依据");
     }
 
-    const projectFundDisputeEvidence = await readBinding<{
-      projectId: string;
-      status?: string | null;
-      preparedByUserId?: string | null;
-      submittedAt?: Date | null;
-      returnedAt?: Date | null;
-    }>(Prisma.sql`
-      SELECT dispute."projectId", entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
+    const projectFundDisputeEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
+      SELECT dispute."projectId"
       FROM public."ProjectFundDisputeEntry" entry
       JOIN public."ProjectFundDispute" dispute ON dispute.id = entry."disputeId"
       WHERE entry."evidenceFileId" = ${file.id}
       LIMIT 1
     `);
     if (projectFundDisputeEvidence) {
+      const disputeEntryMeta = (
+        await tx.$queryRaw<
+          Array<{
+            status?: string | null;
+            preparedByUserId?: string | null;
+            submittedAt?: Date | null;
+            returnedAt?: Date | null;
+          }>
+        >(Prisma.sql`
+          /* private_file_entry_draft_privacy */
+          SELECT entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
+          FROM public."ProjectFundDisputeEntry" entry
+          WHERE entry."evidenceFileId" = ${file.id}
+          LIMIT 1
+        `)
+      )[0];
       const isPrivateDisputeEntry =
-        projectFundDisputeEvidence.status === "draft" ||
-        (projectFundDisputeEvidence.status === "abandoned" &&
-          !projectFundDisputeEvidence.submittedAt &&
-          !projectFundDisputeEvidence.returnedAt);
+        !disputeEntryMeta ||
+        disputeEntryMeta.status === "draft" ||
+        (disputeEntryMeta.status === "abandoned" &&
+          !disputeEntryMeta.submittedAt &&
+          !disputeEntryMeta.returnedAt);
       if (isPrivateDisputeEntry) {
         if (
-          projectFundDisputeEvidence.preparedByUserId &&
-          projectFundDisputeEvidence.preparedByUserId === actorUserId
+          disputeEntryMeta?.preparedByUserId &&
+          disputeEntryMeta.preparedByUserId === actorUserId
         ) {
           return;
         }
