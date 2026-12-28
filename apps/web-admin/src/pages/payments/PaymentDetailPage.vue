@@ -2075,6 +2075,11 @@ function handlePaymentApprovalFlowLoaded(flow: ApprovalProgress | null) {
   if (!expectedBusinessId || (flow.businessId && flow.businessId !== expectedBusinessId)) return;
   if (!paymentReviewEnabled.value) return;
   if (detailLoading.value || Boolean(actionBusy.value) || paymentReviewBusyOwnerId !== 0) return;
+  const expectedApprovalInstanceId =
+    paymentApprovalCapability.value?.reviewApprovalContext?.expectedApprovalInstanceId ??
+    paymentDetail.value?.reviewApprovalContext?.expectedApprovalInstanceId ??
+    "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
   if (!isApprovalFlowTerminal(flow.status) && flow.canHandle) return;
   const syncKey = `${expectedBusinessId}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.updatedAt ?? ""}:${flow.history?.length ?? 0}:${flow.canHandle ? 1 : 0}`;
   if (lastSyncedApprovalFlowKey === syncKey) return;

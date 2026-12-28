@@ -736,8 +736,20 @@ describe("payment approve/reject page ownership", () => {
       expect(panelApi.completeDecision).toHaveBeenCalledWith("succeeded");
       expect(bindings.paymentActionForm.selfReviewPassword).toBe("");
 
-      // 5. ApprovalProgressPanel @loaded terminal flow triggers deduplicated reloadPaymentDetail
+      // 5. ApprovalProgressPanel @loaded ignores mismatched round flow.id and triggers deduplicated reloadPaymentDetail for active round
       reviewRuntime.fetchDetail.mockClear();
+      bindings.handlePaymentApprovalFlowLoaded({
+        id: "approval-other-round",
+        businessId: "payment-a",
+        status: "approved",
+        currentNodeIndex: 0,
+        updatedAt: "2026-07-31T00:30:00.000Z",
+        canHandle: false,
+        history: []
+      });
+      await nextTick();
+      expect(reviewRuntime.fetchDetail).not.toHaveBeenCalled();
+
       const flow = {
         id: "approval-a",
         businessId: "payment-a",

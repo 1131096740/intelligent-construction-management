@@ -951,6 +951,8 @@ function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
   if (!flow || !detail.value?.approval?.canReview || loading.value || reviewing.value || submitting.value) {
     return;
   }
+  const expectedApprovalInstanceId = detail.value.approval.approvalInstanceId ?? "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
   const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
   if (!flowStaleForReview) return;
   const syncKey = `${detail.value.id}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;

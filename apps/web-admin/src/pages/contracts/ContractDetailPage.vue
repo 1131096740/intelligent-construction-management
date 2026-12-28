@@ -2113,6 +2113,11 @@ function handleContractApprovalFlowLoaded(flow: ApprovalProgress | null) {
   if (!currentVersionId || (flow.businessId && flow.businessId !== currentVersionId)) return;
   if (!contractReviewActionEnabled()) return;
   if (detailLoading.value || Boolean(archiveActionBusy.value)) return;
+  const expectedApprovalInstanceId =
+    contractReviewCapability.value?.reviewApprovalContext?.expectedApprovalInstanceId ??
+    contractDetail.value?.reviewApprovalContext?.expectedApprovalInstanceId ??
+    "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
   if (!isApprovalFlowTerminal(flow.status) && flow.canHandle) return;
   const syncKey = `${currentVersionId}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.updatedAt ?? ""}:${flow.history?.length ?? 0}:${flow.canHandle ? 1 : 0}`;
   if (lastSyncedApprovalFlowKey === syncKey) return;

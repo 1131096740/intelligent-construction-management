@@ -294,6 +294,8 @@ function handleExternalApprovalFlowLoaded(flow: ApprovalProgress | null) {
   if (flow.businessId && flow.businessId !== currentId) return;
   if (!canReviewCurrent.value) return;
   if (loading.value || busy.value) return;
+  const expectedApprovalInstanceId = detail.value.approvalInstance?.id ?? "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
   if (!isApprovalFlowTerminal(flow.status) && flow.canHandle) return;
   const syncKey = `${currentId}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.updatedAt ?? ""}:${flow.history?.length ?? 0}:${flow.canHandle ? 1 : 0}`;
   if (lastSyncedApprovalFlowKey === syncKey) return;

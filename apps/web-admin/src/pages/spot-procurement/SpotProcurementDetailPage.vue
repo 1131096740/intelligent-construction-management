@@ -1863,6 +1863,9 @@ function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
   ) {
     return;
   }
+  const expectedApprovalInstanceId =
+    spotProcurementCapability.value?.reviewApprovalContext?.expectedApprovalInstanceId ?? "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
   const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
   if (!flowStaleForReview) return;
   const syncKey = `${detail.value.procurement.id}:${detail.value.currentVersion?.id ?? ""}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;
