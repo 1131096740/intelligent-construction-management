@@ -32,21 +32,6 @@ export interface UpdateContractScenarioMappingPayload {
   active?: boolean;
 }
 
-export function listAvailableContractBusinessScenarios(projectId: string) {
-  return readJson<unknown>(
-    `/contract-business-scenarios/available?projectId=${encodeURIComponent(projectId)}`
-  );
-}
-
-export function recommendContractScenarioTemplates(
-  projectId: string,
-  scenarioId: string,
-  contractTypeKey: string
-) {
-  const query = new URLSearchParams({ projectId, scenarioId, contractTypeKey });
-  return readJson<unknown>(`/contract-business-scenarios/recommendations?${query.toString()}`);
-}
-
 export function listContractScenarioGovernance() {
   return readJson<unknown>("/contract-business-scenarios");
 }

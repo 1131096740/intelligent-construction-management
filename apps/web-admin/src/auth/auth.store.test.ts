@@ -7,7 +7,7 @@ import { SCREEN_LOCK_STORAGE_KEY, writeScreenLockState } from "../lib/screen-loc
 import {
   getContractDraftDeviceId,
   writeContractDraftLocalRecovery
-} from "../pages/contracts/workbench/contract-draft-local-recovery";
+} from "../lib/contract-draft-local-recovery";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();

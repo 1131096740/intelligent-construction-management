@@ -13,7 +13,6 @@ import type {
   ContractWorkbenchReadModel as SharedContractWorkbenchReadModel,
   DetailActionReadModel
 } from "@jiangkong/shared-domain";
-import type { PrivateFileReadModel } from "./core-flow-read.api";
 
 // ---------------------------------------------------------------------------
 // Local HTTP helpers (built on apiFetch; keep isolated from core-flow client)
@@ -149,32 +148,6 @@ async function postJson<TResponse>(path: string, body?: unknown, options?: Guard
   return response.json() as Promise<TResponse>;
 }
 
-async function postForm<TResponse>(path: string, body: FormData, options?: GuardedRequestOptions): Promise<TResponse> {
-  const response = await apiFetch(path, {
-    method: "POST",
-    body,
-    ...options
-  });
-  await ensureOk(response, "上传失败");
-  return response.json() as Promise<TResponse>;
-}
-
-async function postJsonWithHeaders<TResponse>(
-  path: string,
-  body: unknown,
-  headers: Record<string, string>,
-  options?: GuardedRequestOptions
-): Promise<TResponse> {
-  const response = await apiFetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    ...options
-  });
-  await ensureOk(response, "提交失败", true);
-  return response.json() as Promise<TResponse>;
-}
-
 async function patchJson<TResponse>(path: string, body?: unknown): Promise<TResponse> {
   const response = await apiFetch(path, {
     method: "PATCH",
@@ -195,22 +168,6 @@ async function putJson<TResponse>(path: string, body?: unknown): Promise<TRespon
   return response.json() as Promise<TResponse>;
 }
 
-async function putJsonWithHeaders<TResponse>(
-  path: string,
-  body: unknown,
-  headers: Record<string, string>,
-  options?: GuardedRequestOptions
-): Promise<TResponse> {
-  const response = await apiFetch(path, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    ...options
-  });
-  await ensureOk(response, "保存失败", true);
-  return response.json() as Promise<TResponse>;
-}
-
 async function deleteJson<TResponse>(path: string, body?: unknown): Promise<TResponse> {
   const response = await apiFetch(path, {
     method: "DELETE",
@@ -219,33 +176,6 @@ async function deleteJson<TResponse>(path: string, body?: unknown): Promise<TRes
   });
   await ensureOk(response, "删除失败");
   return response.json() as Promise<TResponse>;
-}
-
-async function deleteJsonWithHeaders<TResponse>(
-  path: string,
-  body: unknown,
-  headers: Record<string, string>,
-  options?: GuardedRequestOptions
-): Promise<TResponse> {
-  const response = await apiFetch(path, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    ...options
-  });
-  await ensureOk(response, "删除失败", true);
-  return response.json() as Promise<TResponse>;
-}
-
-function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
 }
 
 // ---------------------------------------------------------------------------
@@ -286,11 +216,6 @@ export interface ContractCreateCapabilityReadModel {
 
 export function fetchContractCreateCapabilities(projectId: string) {
   return readJson<ContractCreateCapabilityReadModel>(`/contracts/create-capability?projectId=${encodeURIComponent(projectId)}`);
-}
-
-export function createWorkbenchDraft(body: CreateWorkbenchDraftPayload, responseIsCurrent?: () => boolean) {
-  return postJson<CreateWorkbenchDraftReadModel>("/contracts", body,
-    "handlingMode" in body && body.handlingMode === "direct_signed" ? { retryUnauthorized: false, responseIsCurrent } : undefined);
 }
 
 export interface ContractWorkbenchReadModel extends SharedContractWorkbenchReadModel {
@@ -474,12 +399,6 @@ export interface SaveDirectPendingDraftResult {
   availableActions: [];
 }
 
-export function fetchContractWorkbench(contractId: string) {
-  return readJson<ContractWorkbenchReadModel>(
-    `/contract-workbench/${encodeURIComponent(contractId)}`, false, { "x-contract-numeric-protocol": "2" }
-  );
-}
-
 export function fetchContractDraftWorkbench(contractVersionId: string, options?: GuardedRequestOptions) {
   return readJson<ContractDraftWorkbenchReadModel>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/workbench`,
@@ -550,107 +469,6 @@ export interface ContractDraftBodyReadModel {
   flow: ContractBodyFlowNode[];
   paragraphGroups: string[][];
   savePoints: Array<{ id: string; createdAt: string; documentContentRevision: number; layoutTemplateVersionId: string; documentBody: ContractBodyEditPlan | null }>;
-}
-
-const approvedBodyWarnings = new Set(["请核对内容及甲乙方归属，确认后保存。","劳务主合同或附件签署位置已有编辑，请保留并复制原内容，联系合同管理员核对；草稿内容已保留。","请核对劳务主合同签署栏内容，确保不含公司及银行信息；如有请先转填主体资料。","请核对签署页前的甲乙方补充内容，确保不含公司及银行信息；如有请先转填主体资料。","请核对签署页前的甲乙方补充内容，确保不含银行资料；如有请先转填主体银行资料。", "主体、银行资料或版式映射需要核对，请保留内容并联系合同管理员处理。", "当前合同使用历史税率内容，请保存填写资料后更新正文税务内容。", "正文主体或开票资料包含旧编辑，请先复制需要保留的内容，再恢复主体称谓或删除开票资料相关编辑并保存，才能生成合同。", "正文开票资料与当前版式映射冲突，请联系合同管理员处理；合同正文内容已保留。"]);
-const incompleteBodyWarning = "正文提示暂无法完整读取，请核对当前填写资料后重新读取正文。";
-function normalizeBodyWarnings(value: unknown): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 8 || value.some(item => typeof item !== "string" || item.length > 256 || !approvedBodyWarnings.has(item))) return [incompleteBodyWarning];
-  return [...new Set(value as string[])];
-}
-export async function fetchContractDraftBody(contractVersionId: string) {
-  const body = await readJson<ContractDraftBodyReadModel>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/document-body`, true,
-    { "x-contract-numeric-protocol": "2" }
-  );
-  if(body.mechanicalContactLayoutVersion!==null && body.mechanicalContactLayoutVersion!=="mechanical-contact-layout-v2") throw new Error("正文呈现版本无法核对，请重新读取正文");
-  const recovery=body.partyDetailsRecovery;
-  const groups=recovery?.groups,roles=recovery?.roleIds;
-  const valid=Array.isArray(groups)&&groups.length<=3000&&groups.every(group=>Array.isArray(group)&&group.length<=3000&&group.every(id=>typeof id==="string"&&/^[a-f0-9]{64}$/u.test(id)))&&
-    Array.isArray(roles)&&roles.length>0&&roles.length<=2&&roles.every(id=>typeof id==="string"&&/^[a-f0-9]{64}$/u.test(id));
-  const flat=valid?groups.flat():[];
-  const accepted=valid&&flat.length<=3000&&new Set(flat).size===flat.length&&new Set(roles).size===roles.length&&roles.every(id=>flat.includes(id));
-  const review=body.signatureSupplementReview;
-  const laborRecovery=body.laborSignatureRecovery;
-  const validLaborRecovery=laborRecovery&&Array.isArray(laborRecovery.entries)&&laborRecovery.entries.length>0&&laborRecovery.entries.length<=64&&laborRecovery.entries.every(entry=>entry&&typeof entry.id==="string"&&/^[a-f0-9]{64}$/u.test(entry.id)&&typeof entry.text==="string"&&entry.text.length<=20000&&(entry.kind==="edit"||entry.kind==="deletion"))&&new Set(laborRecovery.entries.map(entry=>entry.id)).size===laborRecovery.entries.length&&Array.isArray(laborRecovery.groups)&&laborRecovery.groups.length<=3000&&laborRecovery.groups.every(group=>Array.isArray(group)&&group.length<=3000&&group.every(id=>typeof id==="string"&&/^[a-f0-9]{64}$/u.test(id)))&&laborRecovery.groups.flat().length<=3000&&new Set(laborRecovery.groups.flat()).size===laborRecovery.groups.flat().length;
-  const validReview=review&&typeof review.digest==="string"&&/^[a-f0-9]{64}$/u.test(review.digest)&&typeof review.confirmed==="boolean"&&(review.scope===undefined||review.scope==="company-and-bank"||review.scope==="labor-company-and-bank")&&Array.isArray(review.entries)&&review.entries.length>0&&review.entries.length<=32&&review.entries.every(entry=>entry&&(entry.role==="party_a"||entry.role==="party_b")&&typeof entry.id==="string"&&/^[a-f0-9]{64}$/u.test(entry.id)&&typeof entry.text==="string"&&entry.text.length<=20000)&&review.entries.reduce((sum,entry)=>sum+entry.text.length,0)<=500000;
-  return { ...body, warnings: normalizeBodyWarnings(body.warnings),partyDetailsRecovery:accepted?{roleIds:roles,groups}:undefined,laborSignatureRecovery:validLaborRecovery?laborRecovery:undefined,signatureSupplementReview:validReview?review:undefined };
-}
-
-export function acquireContractDraftEditLease(contractVersionId: string, options?: GuardedRequestOptions) {
-  return postJson<ContractDraftLeaseGrant>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/edit-lease`, undefined, options
-  );
-}
-
-export function heartbeatContractDraftEditLease(
-  contractVersionId: string,
-  leaseToken: string,
-  options?: GuardedRequestOptions
-) {
-  return postJsonWithHeaders<ContractDraftLeaseHeartbeat>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/edit-lease/heartbeat`,
-    {},
-    { "X-Contract-Draft-Lease": leaseToken }, options
-  );
-}
-
-export function releaseContractDraftEditLease(
-  contractVersionId: string,
-  leaseToken: string,
-  options?: GuardedRequestOptions
-) {
-  return deleteJsonWithHeaders<{ released: boolean }>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/edit-lease`,
-    {},
-    { "X-Contract-Draft-Lease": leaseToken }, options
-  );
-}
-
-export function takeOverContractDraftEditLease(
-  contractVersionId: string,
-  confirmation: { currentPassword: string }
-) {
-  return postJson<ContractDraftLeaseGrant>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/edit-lease/takeover`,
-    confirmation
-  );
-}
-
-export function saveContractDraftAggregate(
-  contractVersionId: string,
-  leaseToken: string,
-  payload: SaveContractDraftAggregatePayload,
-  responseIsCurrent: () => boolean
-): Promise<SaveDirectPendingDraftResult>;
-export function saveContractDraftAggregate(
-  contractVersionId: string,
-  leaseToken: string,
-  payload: SaveContractDraftAggregatePayload
-): Promise<SaveContractDraftAggregateResult>;
-export function saveContractDraftAggregate(
-  contractVersionId: string,
-  leaseToken: string,
-  payload: SaveContractDraftAggregatePayload,
-  responseIsCurrent?: () => boolean
-) {
-  return putJsonWithHeaders<SaveContractDraftAggregateResult | SaveDirectPendingDraftResult>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}`,
-    payload,
-    { "X-Contract-Draft-Lease": leaseToken },
-    responseIsCurrent ? { retryUnauthorized: false, responseIsCurrent } : undefined
-  );
-}
-
-export function queueContractDraftPreview(
-  contractVersionId: string,
-  sourceRevision: number
-) {
-  return postJson<unknown>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/preview-generation`,
-    { sourceRevision }
-  );
 }
 
 export interface ContractDraftSubmissionResult {
@@ -793,369 +611,6 @@ export type ExecuteContractDraftLifecycleActionResult =
       context: ContractDraftLifecycleOperationContext;
     };
 
-type ContractDraftLifecycleOperationErrorCode =
-  | "CONTRACT_DRAFT_LIFECYCLE_BUSY"
-  | "CONTRACT_DRAFT_LIFECYCLE_INVALID_CONTEXT"
-  | "CONTRACT_DRAFT_LIFECYCLE_PREFLIGHT_MISMATCH"
-  | "CONTRACT_DRAFT_LIFECYCLE_RESPONSE_MISMATCH";
-
-function contractDraftLifecycleOperationError(
-  code: ContractDraftLifecycleOperationErrorCode,
-  message: string
-) {
-  return Object.assign(new Error(message), { code });
-}
-
-function normalizeContractDraftLifecycleOperation(
-  input: ExecuteContractDraftLifecycleActionInput
-): ContractDraftLifecycleOperationContext {
-  const contractId = input.contractId.trim();
-  const versionId = input.versionId.trim();
-  const reason = input.reason.trim();
-  if (
-    !Number.isInteger(input.generation) ||
-    input.generation < 0 ||
-    !contractId ||
-    !versionId ||
-    !Number.isInteger(input.expectedRevision) ||
-    input.expectedRevision < 1 ||
-    (
-      input.action !== "delete_pristine_draft" &&
-      input.action !== "abandon_application"
-    )
-  ) {
-    throw contractDraftLifecycleOperationError(
-      "CONTRACT_DRAFT_LIFECYCLE_INVALID_CONTEXT",
-      "合同草稿结束操作上下文已失效，请重新读取当前工作台"
-    );
-  }
-  return {
-    generation: input.generation,
-    contractId,
-    versionId,
-    expectedRevision: input.expectedRevision,
-    action: input.action,
-    reason,
-    expectedRequiresComment: input.expectedRequiresComment,
-    expectedRequiresPassword: input.expectedRequiresPassword
-  };
-}
-
-function assertContractDraftLifecyclePreflight(
-  context: ContractDraftLifecycleOperationContext,
-  preflight: ContractDraftWorkbenchReadModel
-) {
-  const enabledLifecycleActions = (preflight.availableActions ?? []).filter(
-    (
-      action
-    ): action is DetailActionReadModel & { key: ContractDraftLifecycleAction } =>
-      action.enabled &&
-      (
-        action.key === "delete_pristine_draft" ||
-        action.key === "abandon_application"
-      )
-  );
-  if (
-    preflight.contract.id !== context.contractId ||
-    preflight.version.id !== context.versionId ||
-    preflight.version.draftRevision !== context.expectedRevision
-  ) {
-    throw contractDraftLifecycleOperationError(
-      "CONTRACT_DRAFT_LIFECYCLE_PREFLIGHT_MISMATCH",
-      "合同草稿结束操作的读取坐标已变化，请刷新后重试"
-    );
-  }
-  if (
-    enabledLifecycleActions.length !== 1 ||
-    enabledLifecycleActions[0]?.key !== context.action ||
-    Boolean(enabledLifecycleActions[0]?.requiresComment) !==
-      context.expectedRequiresComment ||
-    Boolean(enabledLifecycleActions[0]?.requiresPassword) !==
-      context.expectedRequiresPassword
-  ) {
-    throw contractDraftLifecycleOperationError(
-      "CONTRACT_DRAFT_LIFECYCLE_PREFLIGHT_MISMATCH",
-      "当前结束操作已变化，请按最新合同工作台动作重新确认"
-    );
-  }
-}
-
-function assertContractDraftLifecycleResponse(
-  context: ContractDraftLifecycleOperationContext,
-  response: ContractDraftLifecycleResponse
-) {
-  if (context.action === "delete_pristine_draft") {
-    const deletion = response as DeletePristineContractDraftReadModel;
-    if (
-      deletion.contractVersionId !== context.versionId ||
-      deletion.lifecycleKind !== "pristine_draft" ||
-      !["deleting", "deleted"].includes(deletion.status)
-    ) {
-      throw contractDraftLifecycleOperationError(
-        "CONTRACT_DRAFT_LIFECYCLE_RESPONSE_MISMATCH",
-        "合同草稿结束操作响应与请求坐标不一致，已暂停编辑，请刷新页面核对"
-      );
-    }
-    return;
-  }
-  const abandonment = response as AbandonContractDraftReadModel;
-  if (
-    abandonment.contractVersionId !== context.versionId ||
-    abandonment.status !== "abandoned" ||
-    abandonment.action !== "abandon_application" ||
-    abandonment.lifecycleKind !== "approval_draft"
-  ) {
-    throw contractDraftLifecycleOperationError(
-      "CONTRACT_DRAFT_LIFECYCLE_RESPONSE_MISMATCH",
-      "合同草稿结束操作响应与请求坐标不一致，已暂停编辑，请刷新页面核对"
-    );
-  }
-}
-
-let activeContractDraftLifecycleOperation: {
-  fingerprint: string;
-  promise: Promise<void>;
-} | null = null;
-
-async function preflightContractDraftLifecycleOperation(
-  context: ContractDraftLifecycleOperationContext,
-  input: ExecuteContractDraftLifecycleActionInput
-): Promise<ContractDraftWorkbenchReadModel | null> {
-  let preflight: ContractDraftWorkbenchReadModel;
-  try {
-    preflight = await fetchContractDraftWorkbench(context.versionId);
-  } catch (error) {
-    if (!input.isCurrent(context)) return null;
-    throw error;
-  }
-  if (!input.isCurrent(context)) return null;
-  assertContractDraftLifecyclePreflight(context, preflight);
-  if (!input.beforeWrite()) {
-    throw new Error("合同草稿正在保存，请等待保存完成后再结束草稿");
-  }
-  return preflight;
-}
-
-async function runDeletePristineContractDraftLifecycleOperation(
-  context: ContractDraftLifecycleOperationContext,
-  input: ExecuteContractDraftLifecycleActionInput
-): Promise<ExecuteContractDraftLifecycleActionResult> {
-  const preflight = input.retryPending
-    ? null
-    : await preflightContractDraftLifecycleOperation(context, input);
-  if (!input.retryPending && !preflight) return { status: "stale", context };
-  if (input.retryPending && !input.isCurrent(context)) {
-    return { status: "stale", context };
-  }
-  let response: DeletePristineContractDraftReadModel;
-  try {
-    response = await deletePristineContractDraft(
-      context.versionId,
-      context.expectedRevision,
-      {
-        ...(context.reason ? { reason: context.reason } : {}),
-        ...(input.currentPassword ? { currentPassword: input.currentPassword } : {})
-      }
-    );
-  } catch (error) {
-    if (!input.isCurrent(context)) return { status: "stale", context };
-    input.onWriteFailure();
-    throw error;
-  }
-  if (!input.isCurrent(context)) return { status: "stale", context };
-  try {
-    assertContractDraftLifecycleResponse(context, response);
-  } catch (error) {
-    input.onWriteFailure();
-    throw error;
-  }
-  if (response.status === "deleting" && response.retryable) {
-    return {
-      status: "retryable",
-      context,
-      preflight,
-      response
-    };
-  }
-  return { status: "completed", context, preflight, response };
-}
-
-async function runAbandonContractDraftLifecycleOperation(
-  context: ContractDraftLifecycleOperationContext,
-  input: ExecuteContractDraftLifecycleActionInput
-): Promise<ExecuteContractDraftLifecycleActionResult> {
-  const preflight = await preflightContractDraftLifecycleOperation(context, input);
-  if (!preflight) return { status: "stale", context };
-  let response: AbandonContractDraftReadModel;
-  try {
-    response = await abandonContractDraft(context.versionId, {
-      expectedRevision: context.expectedRevision,
-      action: "abandon_application",
-      ...(context.reason ? { reason: context.reason } : {}),
-      ...(input.currentPassword ? { currentPassword: input.currentPassword } : {})
-    });
-  } catch (error) {
-    if (!input.isCurrent(context)) return { status: "stale", context };
-    input.onWriteFailure();
-    throw error;
-  }
-  if (!input.isCurrent(context)) return { status: "stale", context };
-  assertContractDraftLifecycleResponse(context, response);
-  return { status: "completed", context, preflight, response };
-}
-
-export function executeAbandonContractDraftAction(
-  input: ExecuteSpecificContractDraftLifecycleActionInput
-) {
-  const lifecycleInput: ExecuteContractDraftLifecycleActionInput = {
-    ...input,
-    action: "abandon_application"
-  };
-  let context: ContractDraftLifecycleOperationContext;
-  try {
-    context = normalizeContractDraftLifecycleOperation(lifecycleInput);
-  } catch (error) {
-    lifecycleInput.onCapabilityFailure(error);
-    lifecycleInput.onOperationFailure?.(error);
-    lifecycleInput.onOperationSettled?.();
-    return lifecycleInput.swallowOperationFailure
-      ? Promise.resolve()
-      : Promise.reject(error);
-  }
-  const fingerprint = [
-    context.generation,
-    context.contractId,
-    context.versionId,
-    context.expectedRevision,
-    context.action,
-    context.reason,
-    Number(context.expectedRequiresComment),
-    Number(context.expectedRequiresPassword)
-  ].join("\u0000");
-  if (activeContractDraftLifecycleOperation) {
-    if (activeContractDraftLifecycleOperation.fingerprint === fingerprint) {
-      return activeContractDraftLifecycleOperation.promise;
-    }
-    const error = contractDraftLifecycleOperationError(
-      "CONTRACT_DRAFT_LIFECYCLE_BUSY",
-      "另一项合同草稿结束操作正在确认，请等待完成后重试"
-    );
-    lifecycleInput.onOperationFailure?.(error);
-    return lifecycleInput.swallowOperationFailure
-      ? Promise.resolve()
-      : Promise.reject(error);
-  }
-  const resultPromise = runAbandonContractDraftLifecycleOperation(
-    context,
-    lifecycleInput
-  );
-  const operation = resultPromise
-    .then(lifecycleInput.onResult)
-    .catch((error: unknown) => {
-      const code =
-        error && typeof error === "object" && "code" in error
-          ? String(error.code)
-          : "";
-      if (
-        code === "CONTRACT_DRAFT_LIFECYCLE_PREFLIGHT_MISMATCH" ||
-        code === "CONTRACT_DRAFT_LIFECYCLE_RESPONSE_MISMATCH"
-      ) {
-        lifecycleInput.onCapabilityFailure(error);
-      }
-      lifecycleInput.onOperationFailure?.(error);
-      if (!lifecycleInput.swallowOperationFailure) throw error;
-    })
-    .finally(() => {
-      lifecycleInput.onOperationSettled?.();
-    });
-  const ownedPromise = operation.finally(() => {
-    if (activeContractDraftLifecycleOperation?.promise === ownedPromise) {
-      activeContractDraftLifecycleOperation = null;
-    }
-  });
-  activeContractDraftLifecycleOperation = {
-    fingerprint,
-    promise: ownedPromise
-  };
-  return ownedPromise;
-}
-
-export function executeDeletePristineContractDraftAction(
-  input: ExecuteSpecificContractDraftLifecycleActionInput
-) {
-  const lifecycleInput: ExecuteContractDraftLifecycleActionInput = {
-    ...input,
-    action: "delete_pristine_draft"
-  };
-  let context: ContractDraftLifecycleOperationContext;
-  try {
-    context = normalizeContractDraftLifecycleOperation(lifecycleInput);
-  } catch (error) {
-    lifecycleInput.onCapabilityFailure(error);
-    lifecycleInput.onOperationFailure?.(error);
-    lifecycleInput.onOperationSettled?.();
-    return lifecycleInput.swallowOperationFailure
-      ? Promise.resolve()
-      : Promise.reject(error);
-  }
-  const fingerprint = [
-    context.generation,
-    context.contractId,
-    context.versionId,
-    context.expectedRevision,
-    context.action,
-    context.reason,
-    Number(context.expectedRequiresComment),
-    Number(context.expectedRequiresPassword)
-  ].join("\u0000");
-  if (activeContractDraftLifecycleOperation) {
-    if (activeContractDraftLifecycleOperation.fingerprint === fingerprint) {
-      return activeContractDraftLifecycleOperation.promise;
-    }
-    const error = contractDraftLifecycleOperationError(
-      "CONTRACT_DRAFT_LIFECYCLE_BUSY",
-      "另一项合同草稿结束操作正在确认，请等待完成后重试"
-    );
-    lifecycleInput.onOperationFailure?.(error);
-    return lifecycleInput.swallowOperationFailure
-      ? Promise.resolve()
-      : Promise.reject(error);
-  }
-  const resultPromise = runDeletePristineContractDraftLifecycleOperation(
-    context,
-    lifecycleInput
-  );
-  const operation = resultPromise
-    .then(lifecycleInput.onResult)
-    .catch((error: unknown) => {
-      const code =
-        error && typeof error === "object" && "code" in error
-          ? String(error.code)
-          : "";
-      if (
-        code === "CONTRACT_DRAFT_LIFECYCLE_PREFLIGHT_MISMATCH" ||
-        code === "CONTRACT_DRAFT_LIFECYCLE_RESPONSE_MISMATCH"
-      ) {
-        lifecycleInput.onCapabilityFailure(error);
-      }
-      lifecycleInput.onOperationFailure?.(error);
-      if (!lifecycleInput.swallowOperationFailure) throw error;
-    })
-    .finally(() => {
-      lifecycleInput.onOperationSettled?.();
-    });
-  const ownedPromise = operation.finally(() => {
-    if (activeContractDraftLifecycleOperation?.promise === ownedPromise) {
-      activeContractDraftLifecycleOperation = null;
-    }
-  });
-  activeContractDraftLifecycleOperation = {
-    fingerprint,
-    promise: ownedPromise
-  };
-  return ownedPromise;
-}
-
 export type ContractAuthorizationSide = "first_party" | "counterparty";
 
 export interface SetContractAuthorizationPayload {
@@ -1183,13 +638,6 @@ export interface UploadContractFormalApprovalFilePayload {
   crossPageSealCompleted: boolean;
   documentOrderConfirmed: boolean;
   authorizationsBeforeSignaturePageConfirmed: boolean;
-}
-
-export function setContractAuthorization(
-  contractVersionId: string,
-  body: SetContractAuthorizationPayload
-) {
-  return postJson<unknown>(`/contracts/${contractVersionId}/authorizations`, body);
 }
 
 export interface UploadCounterpartySignedFilesPayload {
@@ -1248,35 +696,6 @@ export interface CounterpartySignedConfirmationReceipt {
   confirmationValid: true;
 }
 
-export function uploadContractWorkbenchPrivateFile(
-  contractVersionId: string,
-  file: Blob,
-  fileName: string,
-  idempotencyKey?: string,
-  options?: GuardedRequestOptions,
-  slotKey?: "counterparty_signed"
-) {
-  const form = new FormData();
-  form.append("file", file, fileName);
-  if (idempotencyKey !== undefined) {
-    form.append("idempotencyKey", idempotencyKey);
-  }
-  if (slotKey) form.append("slotKey", slotKey);
-  return postForm<PrivateFileReadModel>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/files`,
-    form,
-    options
-  );
-}
-
-export function checkContractSubmissionReadiness(contractVersionId: string) {
-  return postJson<unknown>(`/contracts/${contractVersionId}/readiness`);
-}
-
-export function listContractDrafts(scope: "my" | "voided") {
-  return readJson<unknown[]>(`/contract-workbench?scope=${scope}`, false, { "x-contract-numeric-protocol": "2" });
-}
-
 export interface SaveContractDraftPayload {
   expectedRevision: number;
   companyEntityId?: string;
@@ -1317,28 +736,11 @@ export interface ConfirmContractSettlementModePayload {
   settlementMode: ContractSettlementMode;
 }
 
-export function confirmContractSettlementMode(
-  contractVersionId: string,
-  body: ConfirmContractSettlementModePayload
-) {
-  return postJsonWithHeaders<SaveContractDraftResult>(
-    `/contract-workbench/${contractVersionId}/settlement-mode/confirm`, body, { "x-contract-numeric-protocol": "2" }
-  );
-}
-
 export interface ContractBillTransitionOptions {
   fromContractVersionId: string | null;
   canConfirm: boolean;
   sources: Array<{ id: string; itemName: string; specification: string | null; unit: string; historicalQuantity: string | null; historicalAmountCents: string }>;
   targets: Array<{ id: string; itemName: string; specification: string | null; unit: string }>;
-}
-
-export function fetchContractBillTransitionOptions(contractVersionId: string) {
-  return readJson<ContractBillTransitionOptions>(`/contract-versions/${encodeURIComponent(contractVersionId)}/bill-transitions/options`);
-}
-
-export function fetchContractBillTransitions(contractVersionId: string) {
-  return readJson<Array<Record<string, unknown>>>(`/contract-versions/${encodeURIComponent(contractVersionId)}/bill-transitions`);
 }
 
 export interface CreateDraftCheckpointPayload {
@@ -1350,25 +752,9 @@ export interface PreviewContractTypeChangePayload {
   expectedRevision: number;
 }
 
-export function previewContractTypeChange(
-  contractVersionId: string,
-  body: PreviewContractTypeChangePayload
-) {
-  return postJson<unknown>(`/contract-workbench/${contractVersionId}/type-change-preview`, body);
-}
-
 export interface ApplyContractTypeChangePayload {
   targetBusinessTemplateVersionId: string;
   expectedRevision: number;
-}
-
-export function applyContractTypeChange(
-  contractVersionId: string,
-  body: ApplyContractTypeChangePayload
-) {
-  // Backend requires explicit `confirmed: true` (ApplyContractTypeChangeDto) so the
-  // migration only runs after the user accepts the preview.
-  return postJsonWithHeaders<unknown>(`/contract-workbench/${contractVersionId}/type-change`, { ...body, confirmed: true }, { "x-contract-numeric-protocol": "2" });
 }
 
 export interface TransferContractDraftPayload {
@@ -1380,10 +766,6 @@ export interface ContractDraftTransferCapabilityReadModel {
   contractId: string;
   contractVersionId: string | null;
   availableActions: string[];
-}
-
-export function transferContractDraft(contractId: string, body: TransferContractDraftPayload) {
-  return postJson<unknown>(`/contract-workbench/${contractId}/transfer`, body);
 }
 
 export interface VoidContractDraftPayload {
@@ -1573,11 +955,6 @@ export interface UpdateContractTemplateVersionPayload {
   changeSummary?: string;
 }
 
-export function listPublishedLayoutTemplates(contractTypeKey?: string) {
-  const qs = contractTypeKey ? `?contractTypeKey=${encodeURIComponent(contractTypeKey)}` : "";
-  return readJson<unknown[]>(`/contract-layout-templates${qs}`);
-}
-
 export interface CreateLayoutTemplatePayload {
   name: string;
   contractTypeKey: string;
@@ -1735,11 +1112,6 @@ export function listPublishedStandardClauses(category?: string) {
   return readJson<PublishedStandardClause[]>(`/standard-clauses${qs}`);
 }
 
-export function listStandardClauseHistory(category?: string) {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : "";
-  return readJson<StandardClauseHistoryReadModel[]>(`/standard-clauses/history${qs}`);
-}
-
 export interface CreateStandardClausePayload {
   code: string;
   category: string;
@@ -1777,330 +1149,6 @@ export interface CancelContractBillRemainderPayload {
   expectedDraftRevision: number;
   expectedOccupancyToken: string;
   reason: string;
-}
-
-async function cancelContractBillRemainder(
-  billId: string,
-  rowKey: string,
-  leaseToken: string,
-  body: CancelContractBillRemainderPayload
-) {
-  let response: Response;
-  try {
-    response = await apiFetch(
-      `/contract-bills/${encodeURIComponent(billId)}/rows/${encodeURIComponent(rowKey)}/remainder-cancellation`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Contract-Draft-Lease": leaseToken
-        },
-        body: JSON.stringify(body)
-      }
-    );
-  } catch (error) {
-    throw contractBillRemainderResultUnknownError(error);
-  }
-  try {
-    await ensureOk(response, "取消未实施余量失败", true);
-  } catch (error) {
-    if (response.status === 408 || response.status >= 500) {
-      throw contractBillRemainderResultUnknownError(error);
-    }
-    throw error;
-  }
-  try {
-    return await response.json() as unknown;
-  } catch (error) {
-    throw contractBillRemainderResultUnknownError(error);
-  }
-}
-
-export interface ContractBillRemainderCancellationOperationContext {
-  ownerScope: string;
-  routeGeneration: number;
-  operationId: number;
-  contractId: string;
-  versionId: string;
-  billId: string;
-  billKey: string;
-  rowKey: string;
-  leaseToken: string;
-  reason: string;
-}
-
-export interface ContractBillRemainderCancellationFlushResult {
-  saved: boolean;
-  expectedDraftRevision?: number;
-  error?: string;
-}
-
-export interface ExecuteContractBillRemainderCancellationInput {
-  capture: () => ContractBillRemainderCancellationOperationContext | null;
-  flush: (
-    context: ContractBillRemainderCancellationOperationContext
-  ) => Promise<ContractBillRemainderCancellationFlushResult>;
-  isCurrent: (
-    context: ContractBillRemainderCancellationOperationContext
-  ) => boolean;
-}
-
-interface PreparedContractBillRemainderCancellation {
-  expectedBillRevision: number;
-  expectedDraftRevision: number;
-  expectedOccupancyToken: string;
-  historicalQuantity: string;
-  historicalAmountCents: string;
-}
-
-export type ExecuteContractBillRemainderCancellationResult =
-  | { status: "not_started" }
-  | {
-      status: "save_failed";
-      context: ContractBillRemainderCancellationOperationContext;
-      error: Error;
-    }
-  | {
-      status: "stale";
-      context: ContractBillRemainderCancellationOperationContext;
-    }
-  | {
-      status: "failed";
-      context: ContractBillRemainderCancellationOperationContext;
-      error: unknown;
-      resultUnknown: boolean;
-    }
-  | {
-      status: "completed";
-      context: ContractBillRemainderCancellationOperationContext;
-      prepared: PreparedContractBillRemainderCancellation;
-      preflight: ContractDraftWorkbenchReadModel;
-      response: unknown;
-    };
-
-export async function executeContractBillRemainderCancellation(
-  input: ExecuteContractBillRemainderCancellationInput
-): Promise<ExecuteContractBillRemainderCancellationResult> {
-  const captured = input.capture();
-  if (!captured) return { status: "not_started" };
-
-  let context: ContractBillRemainderCancellationOperationContext;
-  try {
-    context = normalizeContractBillRemainderCancellationContext(captured);
-  } catch (error) {
-    return { status: "failed", context: captured, error, resultUnknown: false };
-  }
-  if (!input.isCurrent(context)) return { status: "stale", context };
-
-  let flush: ContractBillRemainderCancellationFlushResult;
-  try {
-    flush = await input.flush(context);
-  } catch (error) {
-    return {
-      status: "save_failed",
-      context,
-      error: error instanceof Error ? error : new Error("合同草稿未保存成功")
-    };
-  }
-  if (!flush.saved) {
-    return {
-      status: "save_failed",
-      context,
-      error: new Error(flush.error?.trim() || "合同草稿未保存成功，本次取消未执行")
-    };
-  }
-  if (!input.isCurrent(context)) return { status: "stale", context };
-  if (
-    !Number.isInteger(flush.expectedDraftRevision) ||
-    Number(flush.expectedDraftRevision) < 1
-  ) {
-    return {
-      status: "failed",
-      context,
-      error: contractBillRemainderOperationError(
-        "CONTRACT_BILL_REMAINDER_INVALID_CONTEXT",
-        "合同草稿保存修订无效，本次取消未执行"
-      ),
-      resultUnknown: false
-    };
-  }
-
-  let preflight: ContractDraftWorkbenchReadModel;
-  let prepared: PreparedContractBillRemainderCancellation;
-  try {
-    preflight = await fetchContractDraftWorkbench(context.versionId);
-    if (!input.isCurrent(context)) return { status: "stale", context };
-    prepared = prepareContractBillRemainderCancellation(
-      context,
-      Number(flush.expectedDraftRevision),
-      preflight
-    );
-  } catch (error) {
-    return { status: "failed", context, error, resultUnknown: false };
-  }
-  if (!input.isCurrent(context)) return { status: "stale", context };
-
-  let response: unknown;
-  try {
-    response = await cancelContractBillRemainder(
-      context.billId,
-      context.rowKey,
-      context.leaseToken,
-      {
-        expectedBillRevision: prepared.expectedBillRevision,
-        expectedDraftRevision: prepared.expectedDraftRevision,
-        expectedOccupancyToken: prepared.expectedOccupancyToken,
-        reason: context.reason
-      }
-    );
-  } catch (error) {
-    return {
-      status: "failed",
-      context,
-      error,
-      resultUnknown: contractBillRemainderErrorCode(error) ===
-        "CONTRACT_BILL_REMAINDER_RESULT_UNKNOWN"
-    };
-  }
-  return { status: "completed", context, prepared, preflight, response };
-}
-
-function normalizeContractBillRemainderCancellationContext(
-  context: ContractBillRemainderCancellationOperationContext
-): ContractBillRemainderCancellationOperationContext {
-  const normalized = {
-    ...context,
-    ownerScope: context.ownerScope.trim(),
-    contractId: context.contractId.trim(),
-    versionId: context.versionId.trim(),
-    billId: context.billId.trim(),
-    billKey: context.billKey.trim(),
-    rowKey: context.rowKey.trim(),
-    leaseToken: context.leaseToken.trim(),
-    reason: context.reason.trim()
-  };
-  if (
-    !normalized.ownerScope ||
-    !normalized.contractId ||
-    !normalized.versionId ||
-    !normalized.billId ||
-    !normalized.billKey ||
-    !normalized.rowKey ||
-    !normalized.leaseToken ||
-    !normalized.reason ||
-    normalized.reason.length > 500 ||
-    !Number.isInteger(normalized.routeGeneration) ||
-    normalized.routeGeneration < 0 ||
-    !Number.isInteger(normalized.operationId) ||
-    normalized.operationId < 1
-  ) {
-    throw contractBillRemainderOperationError(
-      "CONTRACT_BILL_REMAINDER_INVALID_CONTEXT",
-      "取消未实施余量的页面上下文已失效，请重新读取当前清单"
-    );
-  }
-  return normalized;
-}
-
-function prepareContractBillRemainderCancellation(
-  context: ContractBillRemainderCancellationOperationContext,
-  expectedDraftRevision: number,
-  preflight: ContractDraftWorkbenchReadModel
-): PreparedContractBillRemainderCancellation {
-  const matchingBills = preflight.bills.filter((candidate) => {
-    const value = contractBillRemainderObject(candidate);
-    return value["id"] === context.billId && value["billKey"] === context.billKey;
-  });
-  const bill = matchingBills[0];
-  const billValue = contractBillRemainderObject(bill);
-  const rows = Array.isArray(billValue["rows"])
-    ? billValue["rows"] as unknown[]
-    : [];
-  const matchingRows = rows.filter(
-    (candidate) => contractBillRemainderObject(candidate)["rowKey"] === context.rowKey
-  );
-  const rowValue = contractBillRemainderObject(matchingRows[0]);
-  const actions = Array.isArray(rowValue["availableActions"])
-    ? rowValue["availableActions"] as unknown[]
-    : [];
-  const matchingActions = actions
-    .map(contractBillRemainderObject)
-    .filter((action) => action["key"] === "contract-bill.remainder-cancellation");
-  const action = matchingActions[0] ?? {};
-  const facts = contractBillRemainderObject(rowValue["remainderCancellation"]);
-  const expectedBillRevision = Number(facts["expectedBillRevision"]);
-  const factDraftRevision = Number(facts["expectedDraftRevision"]);
-  const billRevision = Number(billValue["revision"]);
-  const expectedOccupancyToken =
-    typeof facts["expectedOccupancyToken"] === "string"
-      ? facts["expectedOccupancyToken"].trim()
-      : "";
-  const historicalQuantity =
-    typeof facts["historicalQuantity"] === "string"
-      ? facts["historicalQuantity"].trim()
-      : "";
-  const historicalAmountCents =
-    typeof facts["historicalAmountCents"] === "string"
-      ? facts["historicalAmountCents"].trim()
-      : "";
-  if (
-    preflight.contract.id !== context.contractId ||
-    preflight.contract.ownerUserId !== context.ownerScope ||
-    preflight.version.id !== context.versionId ||
-    preflight.version.draftRevision !== expectedDraftRevision ||
-    matchingBills.length !== 1 ||
-    matchingRows.length !== 1 ||
-    matchingActions.length !== 1 ||
-    action["enabled"] !== true ||
-    action["kind"] !== "danger" ||
-    action["requiresComment"] !== true ||
-    action["requiresPassword"] !== false ||
-    !Number.isInteger(billRevision) ||
-    !Number.isInteger(expectedBillRevision) ||
-    expectedBillRevision !== billRevision ||
-    !Number.isInteger(factDraftRevision) ||
-    factDraftRevision !== expectedDraftRevision ||
-    !expectedOccupancyToken ||
-    !historicalQuantity ||
-    !/^\d+$/u.test(historicalAmountCents)
-  ) {
-    throw contractBillRemainderOperationError(
-      "CONTRACT_BILL_REMAINDER_PREFLIGHT_MISMATCH",
-      "当前清单余量取消条件已变化，本次未写入，请按最新工作台重新确认"
-    );
-  }
-  return {
-    expectedBillRevision,
-    expectedDraftRevision,
-    expectedOccupancyToken,
-    historicalQuantity,
-    historicalAmountCents
-  };
-}
-
-function contractBillRemainderObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-function contractBillRemainderOperationError(code: string, message: string) {
-  return Object.assign(new Error(message), { code });
-}
-
-function contractBillRemainderResultUnknownError(cause: unknown) {
-  return Object.assign(
-    new Error(
-      "取消未实施余量的提交结果未知，已禁止自动重试；请重新读取工作台后核对"
-    ),
-    { code: "CONTRACT_BILL_REMAINDER_RESULT_UNKNOWN", cause }
-  );
-}
-
-function contractBillRemainderErrorCode(error: unknown): string {
-  return error && typeof error === "object" && "code" in error
-    ? String(error.code)
-    : "";
 }
 
 export interface ReorderBillRowsPayload {
@@ -2192,44 +1240,6 @@ export interface ReplaceContractBillRowsReadModel {
   rows: ContractBillBatchSaveRowReadModel[];
 }
 
-// ---------------------------------------------------------------------------
-// Contract bill Excel templates and draft import preview
-// ---------------------------------------------------------------------------
-
-// Excel template download: backend responds with a streaming .xlsx file.
-export async function downloadBillExcelTemplate(billId: string): Promise<void> {
-  return downloadBillExcelTemplateFromPath(
-    `/contract-bills/${billId}/excel-template`,
-    `合同清单模板-${billId}.xlsx`
-  );
-}
-
-export async function downloadContractDraftBillExcelTemplate(
-  contractVersionId: string,
-  billKey: string
-): Promise<void> {
-  return downloadBillExcelTemplateFromPath(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/bills/${encodeURIComponent(billKey)}/template?numericProtocolVersion=2`,
-    `合同清单模板-${billKey}.xlsx`
-  );
-}
-
-async function downloadBillExcelTemplateFromPath(
-  path: string,
-  fallbackFileName: string,
-  errorMessage = "下载清单模板失败"
-): Promise<void> {
-  const response = await apiFetch(path);
-  await ensureOk(response, errorMessage);
-  const blob = await response.blob();
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
-  const fileName = match
-    ? decodeURIComponent(match[1])
-    : fallbackFileName;
-  saveBlob(blob, fileName);
-}
-
 export interface ContractDraftBillExcelImportPreview {
   sourceColumns?: Array<{ key: string; label: string; column: string }>;
   sourceRows?: Array<{ sheet: string; row: number; values: Record<string, string> }>;
@@ -2248,33 +1258,11 @@ export interface ContractDraftBillExcelImportPreview {
   }>;
 }
 
-export function previewContractDraftBillExcelImport(
-  contractVersionId: string,
-  billKey: string,
-  body: { fileId: string; mode?: "append" | "replace" }
-) {
-  return postJson<ContractDraftBillExcelImportPreview>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/bills/${encodeURIComponent(billKey)}/import-preview`,
-    { ...body, numericProtocolVersion: 2 }
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Contract documents (POST/GET /contract-workbench/:contractVersionId/documents)
-// ---------------------------------------------------------------------------
-
 export interface QueueContractDocumentPayload {
   layoutTemplateVersionId: string;
   purpose?: string;
   attachmentFileIds?: string[];
   [key: string]: unknown;
-}
-
-export function queueContractDocument(
-  contractVersionId: string,
-  body: QueueContractDocumentPayload
-) {
-  return postJson<unknown>(`/contract-workbench/${contractVersionId}/documents`, body);
 }
 
 export interface ContractGeneratedSubmissionDocument {
@@ -2289,14 +1277,6 @@ export interface ContractGeneratedSubmissionDocument {
   docxFileId: string | null;
   pdfFileId: string | null;
   inputSnapshot: { layoutSourceMapping?: { sourceSha256?: string }; mechanicalContactLayoutVersion?: "mechanical-contact-layout-v1" | "mechanical-contact-layout-v2" };
-}
-
-export function listContractDocuments(contractVersionId: string) {
-  return readJson<ContractGeneratedSubmissionDocument[]>(`/contract-workbench/${contractVersionId}/documents`);
-}
-
-export function retryContractDocument(documentId: string) {
-  return postJson<unknown>(`/contract-documents/${documentId}/retry`);
 }
 
 export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "professional_subcontract" | "generic" | "change_supplement";

@@ -16,10 +16,8 @@ import {
 } from "./error-message";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
 import type {
-  AssignProjectAffiliatePayload,
   ConfirmProjectAffiliateBusinessFactPayload,
   ConfirmProjectUpstreamFundFactPayload,
-  ConfirmProjectUpstreamSettlementPayload,
   CreateProjectPayload,
   OperatingProjectionAggregateReadModel,
   PrivateFileReadModel,
@@ -33,7 +31,6 @@ import type {
   ProjectAffiliateCompanyContractsReadModel,
   ProjectAffiliateContractFactReadModel,
   ProjectAffiliateEntryKind,
-  ProjectAffiliateMappingReportReadModel,
   ProjectAffiliatePaymentFactReadModel,
   ProjectAffiliateSettlementFactReadModel,
   ProjectConstructionEnterprisePaidEntryReadModel,
@@ -51,7 +48,6 @@ import type {
   RecordProjectAffiliatePaymentFactPayload,
   RecordProjectAffiliateSettlementFactPayload,
   RecordProjectUpstreamFundFactPayload,
-  RecordProjectUpstreamSettlementPayload,
   SupplementProjectAffiliateBusinessEvidencePayload,
   UpdateProjectPayload,
   VoidProjectAffiliateContractFactPayload
@@ -156,22 +152,6 @@ export function fetchProjects() {
 
 export function fetchContractCreateProjects() {
   return readJson<ProjectOptionReadModel[]>("/projects/contract-create-options");
-}
-
-export function fetchProjectAffiliateMappingReport() {
-  return readJson<ProjectAffiliateMappingReportReadModel>(
-    "/projects/affiliate-mapping-report"
-  );
-}
-
-export function assignProjectAffiliate(
-  projectId: string,
-  body: AssignProjectAffiliatePayload
-) {
-  return postJson<Record<string, unknown>>(
-    `/projects/${encodeURIComponent(projectId)}/affiliate-assignment`,
-    body
-  );
 }
 
 export function fetchProjectRoster() {
@@ -698,27 +678,6 @@ export function supplementProjectAffiliateBusinessEvidence(
 ) {
   return postJson<ProjectAffiliateBusinessEvidenceReadModel>(
     `/projects/${encodeURIComponent(projectId)}/affiliate-business-facts/${encodeURIComponent(factId)}/evidence`,
-    body
-  );
-}
-
-export function recordProjectUpstreamSettlement(
-  projectId: string,
-  body: RecordProjectUpstreamSettlementPayload
-) {
-  return postJson<unknown>(
-    `/projects/${encodeURIComponent(projectId)}/upstream-settlements`,
-    body
-  );
-}
-
-export function confirmProjectUpstreamSettlement(
-  projectId: string,
-  upstreamSettlementId: string,
-  body: ConfirmProjectUpstreamSettlementPayload
-) {
-  return postJson<unknown>(
-    `/projects/${encodeURIComponent(projectId)}/upstream-settlements/${encodeURIComponent(upstreamSettlementId)}/confirmation`,
     body
   );
 }

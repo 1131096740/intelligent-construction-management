@@ -142,15 +142,6 @@ export function getSettlementTemplate(templateId: string, includeHistory = false
   );
 }
 
-export function fetchSettlementTemplateRecommendations(
-  projectId: string,
-  contractVersionId: string
-) {
-  return readJson<SettlementTemplateRecommendationReadModel>(
-    `/settlement-workbench/projects/${encodeURIComponent(projectId)}/contract-versions/${encodeURIComponent(contractVersionId)}/template-recommendations`
-  );
-}
-
 async function readJson<T>(path: string): Promise<T> {
   const response = await apiFetch(path);
   await ensureOk(response, "读取结算模板失败");

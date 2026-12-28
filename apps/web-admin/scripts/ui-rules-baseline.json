@@ -3,13 +3,13 @@
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
     "hardcodedFontSize": 59,
-    "hardcodedSpacing": 221,
+    "hardcodedSpacing": 218,
     "legacyTokenAlias": 0,
     "directTdVar": 7,
     "nonstandardBreakpoints": 0,
     "unsafeCurrencyConcat": 76,
     "hardcodedFontWeight": 42,
-    "hardcodedLineHeight": 27,
+    "hardcodedLineHeight": 26,
     "deprecatedWordBreak": 11,
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
@@ -42,7 +42,6 @@
     "hardcodedSpacing": {
       "src/app/AdminLayout.vue": 2,
       "src/app/approval-detail-layout.css": 1,
-      "src/components/ApprovalTimeline.vue": 3,
       "src/components/BusinessActionPanel.vue": 3,
       "src/components/BusinessNavigation.vue": 3,
       "src/components/BusinessStatusSummary.vue": 1,
@@ -167,7 +166,6 @@
     "hardcodedLineHeight": {
       "src/app/WorkItemNotifications.vue": 1,
       "src/components/BusinessActionPanel.vue": 1,
-      "src/components/BusinessLauncher.vue": 1,
       "src/components/BusinessNavigation.vue": 1,
       "src/components/ContractFinancialBalances.vue": 2,
       "src/components/JgBusinessRecordLink.vue": 1,

@@ -36,8 +36,6 @@ describe("Jg detail component compatibility layer", () => {
   it("keeps shared components constrained to their existing TDesign business adapters", () => {
     expect(source("JgDetailHeader")).toContain("jg-detail-header");
     expect(source("JgPageHeader")).toContain("jg-page-header");
-    expect(source("JgTaskCard")).toContain("BusinessActionPanel");
-    expect(source("ApprovalTimeline")).toContain("approval-timeline");
     expect(source("JgAttachmentPanel")).toContain("EvidenceFileCards");
     expect(source("JgDetailTabs")).toContain("position: sticky");
     expect(source("JgDetailTabs")).toContain(

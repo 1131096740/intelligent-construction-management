@@ -16,8 +16,7 @@ describe("spot procurement stage D capability gates", () => {
       "uploadSpotProcurementDraftFile",
       "uploadSpotProcurementPaymentDraftFile",
       "uploadSpotProcurementExecutionVoucherFile",
-      "uploadSpotProcurementRefundVoucherFile",
-      "uploadSpotProcurementInvoiceFile"
+      "uploadSpotProcurementRefundVoucherFile"
     ]) {
       expect(spotApi).toContain(`function ${apiName}(`);
     }

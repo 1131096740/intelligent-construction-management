@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
-import { createRenderer, createSSRApp, defineComponent, h, nextTick, reactive, ref, ssrContextKey } from "vue";
+import { createSSRApp, defineComponent, h, reactive } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { routeLocationKey } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-read.types";
 import { useAuthStore } from "../auth/auth.store";
@@ -47,7 +46,6 @@ vi.mock("../api/core-flow-read.api", () => ({
   fetchWorkItems: (...args: unknown[]) => mockFetchWorkItems(...(args as []))
 }));
 
-import JgContinuousApprovalBar from "./JgContinuousApprovalBar.vue";
 import JgGlobalContinuousApprovalBar from "./JgGlobalContinuousApprovalBar.vue";
 
 function memoryStorage(): Storage {
@@ -89,47 +87,7 @@ function makeWorkItem(overrides: Partial<WorkItemReadModel>): WorkItemReadModel 
   } as WorkItemReadModel;
 }
 
-interface TextCaptureNode {
-  tag?: string;
-  text?: string;
-  props?: Record<string, unknown>;
-  children: TextCaptureNode[];
-}
-
-function createNoopRenderer() {
-  return createRenderer<TextCaptureNode, TextCaptureNode>({
-    createElement: (tag) => ({ tag, props: {}, children: [] }),
-    createText: (text) => ({ text, children: [] }),
-    createComment: () => ({ children: [] }),
-    setText: (node, text) => {
-      node.text = text;
-    },
-    setElementText: (el, text) => {
-      el.children = [{ text, children: [] }];
-    },
-    insert: (child, parent, anchor) => {
-      const idx = anchor ? parent.children.indexOf(anchor) : -1;
-      if (idx >= 0) parent.children.splice(idx, 0, child);
-      else parent.children.push(child);
-    },
-    remove: (child) => {
-      child.children = [];
-      child.text = "";
-    },
-    parentNode: () => null,
-    nextSibling: () => null,
-    patchProp: (el, key, _prev, next) => {
-      el.props = el.props ?? {};
-      el.props[key] = next;
-    }
-  });
-}
-
-function collectText(node: TextCaptureNode): string {
-  return `${node.text ?? ""}${node.children.map(collectText).join("")}`;
-}
-
-describe("continuous approval queue helpers, bridge & JgGlobalContinuousApprovalBar", () => {
+describe("continuous approval queue helpers & JgGlobalContinuousApprovalBar", () => {
   beforeEach(() => {
     setActiveStoreRegistry(createStoreRegistry());
     const local = memoryStorage();
@@ -226,67 +184,6 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
     expect(localStorage.getItem(LEGACY_CONTINUOUS_MODE_PREF_KEY)).toBeNull();
 
     clearApprovalQueueEntries();
-  });
-
-  it("bridges legacy <JgContinuousApprovalBar :completed-signal> to global store without rendering duplicate UI", async () => {
-    const registry = createStoreRegistry();
-    setActiveStoreRegistry(registry);
-    const auth = useAuthStore();
-    auth.user = {
-      id: "user-a",
-      name: "张董事长",
-      phone: "13800000001",
-      mustChangePassword: false,
-      roleKeys: ["chairman"],
-      globalRoleKeys: ["chairman"]
-    };
-    const store = useContinuousApprovalStore();
-    await store.startBatch({
-      items: [
-        makeWorkItem({ id: "wi-1", targetPath: "/payments/pr-1" }),
-        makeWorkItem({ id: "wi-2", title: "混凝土结算款", targetPath: "/payments/pr-2" })
-      ],
-      userId: "user-a",
-      router: { push: mockPush, replace: mockReplace }
-    });
-
-    mockFetchWorkItems.mockResolvedValueOnce({
-      approvalCenter: {
-        pendingApproval: [
-          makeWorkItem({ id: "wi-2", title: "混凝土结算款", targetPath: "/payments/pr-2" })
-        ],
-        startedByMe: []
-      }
-    } as unknown as WorkItemsReadModel);
-
-    const signal = ref(0);
-    const Host = defineComponent({
-      setup() {
-        return () => h(JgContinuousApprovalBar, { completedSignal: signal.value });
-      }
-    });
-
-    const renderer = createNoopRenderer();
-    const app = renderer.createApp(Host);
-    app.use(registry);
-    app.provide(routeLocationKey, mockRoute as never);
-    app.provide(ssrContextKey, { modules: new Set<string>() });
-    const root: TextCaptureNode = { tag: "root", children: [] };
-    app.mount(root);
-
-    // Bridge component renders zero duplicate UI text
-    expect(collectText(root)).toBe("");
-
-    signal.value = 1;
-    await nextTick();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await nextTick();
-
-    expect(mockFetchWorkItems).toHaveBeenCalledTimes(1);
-    expect(store.phase).toBe("countdown");
-    expect(store.countdownTarget?.id).toBe("wi-2");
-    store.resetSession({ clearStorage: true });
-    app.unmount();
   });
 
   it("renders minimal 3-block JgGlobalContinuousApprovalBar and error/retry state without fake green completion", async () => {

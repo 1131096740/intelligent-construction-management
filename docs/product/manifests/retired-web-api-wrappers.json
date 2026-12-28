@@ -3,79 +3,17 @@
   "purpose": "PR1-GLR-03 explicit non-production wrapper retirement evidence",
   "entries": [
     {
-      "apiFile": "apps/web-admin/src/api/business-entry.api.ts",
-      "classification": "test_only",
-      "reason": "POL-18 provides tested adapter APIs without a production consumer; POL-19 page migration is separately blocked and not authorized by Issue #111.",
-      "wrappers": [
-        "downloadBusinessEntryExcelTemplate",
-        "previewBusinessEntryExcel"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/business-entry.api.ts",
-      "classification": "unreferenced",
-      "reason": "Issue #210 uses dedicated server-owned business-party probe and submission paths; these generic create adapters have no active production or test consumer.",
-      "wrappers": [
-        "issueBusinessEntryCreateTarget",
-        "issueBusinessEntrySubmissionTarget"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13 and write endpoints permanently deleted in #523 Batch 4; read-only history wrappers are retained for tests.",
-      "wrappers": [
-        "listContractNegotiationRounds",
-        "listContractOfflineRevisionHistory"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "classification": "test_only",
-      "reason": "Issue #425: V2 submission uses generated-document and frozen-party validation; V1 readiness is no longer a Web submission step.",
-      "wrappers": [
-        "checkContractSubmissionReadiness"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "fetchContractWorkbench",
-        "listContractDrafts",
-        "listStandardClauseHistory"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "fetchActiveContractNumberRules",
-        "fetchContractWorkbenchLedger"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
+      "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13.",
       "wrappers": [
         "recordPaymentExecution"
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "fetchSettlementLifecycleLedger"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
       "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
+      "reason": "Internal helpers called by project-expense.api.ts composite flows; deferred to PR-S5 full project-expense retirement.",
       "wrappers": [
         "recordProjectExpenseExecution",
         "recordProjectExpenseFinance"
@@ -84,27 +22,15 @@
     {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
+      "reason": "Internal helper called by active recordProjectAffiliateCompanyContractWithUpload in project-operating.api.ts.",
       "wrappers": [
-        "assignProjectAffiliate",
-        "confirmProjectUpstreamSettlement",
-        "fetchProjectAffiliateMappingReport",
-        "recordProjectAffiliateCompanyContract",
-        "recordProjectUpstreamSettlement"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/workbench-audit.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "fetchWorkbenchSummary"
+        "recordProjectAffiliateCompanyContract"
       ]
     },
     {
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "classification": "unreferenced",
-      "reason": "No production or test consumer; not part of the active Phase 1 UI surface.",
+      "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13.",
       "wrappers": [
         "uploadPaymentExecutionPrivateFile"
       ]
@@ -112,7 +38,7 @@
     {
       "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
       "classification": "unreferenced",
-      "reason": "No production or test consumer; not part of the active Phase 1 UI surface.",
+      "reason": "Internal helper called by recordProjectExpenseExecutionWithUpload in project-expense.api.ts; deferred to PR-S5 full project-expense retirement.",
       "wrappers": [
         "uploadProjectExpenseExecutionPrivateFile"
       ]
@@ -120,190 +46,26 @@
     {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "classification": "unreferenced",
-      "reason": "No production or test consumer; not part of the active Phase 1 UI surface.",
+      "reason": "Internal helper called by active recordProjectAffiliateCompanyContractWithUpload in project-operating.api.ts.",
       "wrappers": [
         "uploadProjectAffiliateCompanyContractPrivateFile"
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "classification": "test_only",
-      "reason": "Task09 CON09 requires manual template selection without recommendations; these two wrappers have no production consumer after removing the former scenario recommendation flow. Retained API unit tests and backend APIs pending task43 retirement.",
-      "wrappers": [
-        "listAvailableContractBusinessScenarios",
-        "recommendContractScenarioTemplates"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
-      "classification": "test_only",
-      "reason": "The signed-supplement workflow (SignedContractChanges, #395) replaces legacy contract change drafts; the remaining eligibility wrapper covers only the historical read.",
-      "wrappers": [
-        "fetchContractChangeEligibility"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-      "classification": "test_only",
-      "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
-      "wrappers": [
-        "fetchSettlementContractOptions"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
-      "classification": "test_only",
-      "reason": "Retained read-only historical draft endpoints covered by API unit tests after #523 Batch 3 permanently retired legacy settlement draft writes.",
-      "wrappers": [
-        "fetchSettlementFinalPreparation",
-        "fetchSettlementProjectCapability"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-template.api.ts",
-      "classification": "test_only",
-      "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
-      "wrappers": [
-        "fetchSettlementTemplateRecommendations"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-workbench.api.ts",
-      "classification": "test_only",
-      "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
-      "wrappers": [
-        "downloadSettlementImportErrors",
-        "downloadSettlementImportResult",
-        "downloadSettlementImportTemplate",
-        "fetchSettlementParticipantOptions",
-        "fetchSettlementSourceLines",
-        "previewSettlementLines"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "classification": "test_only",
-      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters.",
-      "wrappers": [
-        "acquireContractDraftEditLease",
-        "applyContractTypeChange",
-        "confirmContractSettlementMode",
-        "createWorkbenchDraft",
-        "downloadBillExcelTemplate",
-        "downloadContractDraftBillExcelTemplate",
-        "executeAbandonContractDraftAction",
-        "executeContractBillRemainderCancellation",
-        "executeDeletePristineContractDraftAction",
-        "fetchContractBillTransitionOptions",
-        "fetchContractBillTransitions",
-        "fetchContractDraftBody",
-        "heartbeatContractDraftEditLease",
-        "listContractDocuments",
-        "listPublishedLayoutTemplates",
-        "previewContractDraftBillExcelImport",
-        "previewContractTypeChange",
-        "queueContractDocument",
-        "queueContractDraftPreview",
-        "releaseContractDraftEditLease",
-        "retryContractDocument",
-        "saveContractDraftAggregate",
-        "setContractAuthorization",
-        "takeOverContractDraftEditLease",
-        "transferContractDraft",
-        "uploadContractWorkbenchPrivateFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-      "classification": "test_only",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
-      "wrappers": [
-        "abandonContractTaxFactRevision",
-        "confirmContractTaxFactRevision",
-        "createContractTaxFactRevision",
-        "fetchContractTaxFactRevisions",
-        "reviewContractTaxFactRevisionByFinance",
-        "submitContractTaxFactRevisionForFinanceReview",
-        "updateContractTaxFactRevision"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
-      "classification": "test_only",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
-      "wrappers": [
-        "abandonContractTakeover",
-        "applyContractTakeoverBatchAbandonment",
-        "applyContractTakeoverExcelImport",
-        "attachContractTakeoverEvidenceFile",
-        "attachHistoricalPaymentVoucher",
-        "confirmContractTakeoverChangeBaseline",
-        "confirmContractTakeoverContractSide",
-        "confirmContractTakeoverFinanceSide",
-        "createContractTakeover",
-        "createContractTakeoverDraftsFromImport",
-        "downloadContractTakeoverDetailExport",
-        "downloadContractTakeoverImportTemplate",
-        "downloadContractTakeoverLedgerExport",
-        "getContractTakeover",
-        "getContractTakeoverHandover",
-        "listContractTakeoverImportBatches",
-        "listContractTakeovers",
-        "listHistoricalCompanyEntityCandidates",
-        "precheckContractTakeoverImport",
-        "previewContractTakeoverBatchAbandonment",
-        "previewContractTakeoverExcelImport",
-        "returnContractTakeoverForSupplement",
-        "reviewContractTakeoverCompanyEntityCorrection",
-        "reviewContractTakeoverCorrection",
-        "reviewContractTakeoverImportBatch",
-        "saveContractTakeoverContractSide",
-        "saveContractTakeoverFinanceSide",
-        "saveContractTakeoverHandover",
-        "submitContractTakeoverCompanyEntityCorrection",
-        "submitContractTakeoverCorrection",
-        "submitContractTakeoverReview",
-        "updateContractTakeover",
-        "withdrawContractTakeoverContractSideConfirmation",
-        "withdrawContractTakeoverFinanceSideConfirmation"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
-      "classification": "unreferenced",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow and #522 unreachable panel removal.",
-      "wrappers": [
-        "fetchContractTakeoverProjectCapability",
-        "returnContractTakeoverForFinanceSupplement",
-        "uploadContractTakeoverPrivateFile"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
       "classification": "test_only",
-      "reason": "Owner-approved Batch 1 retirement of legacy spot procurement receipt confirmation UI; invoice upload moved directly to SpotProcurementPaymentDetailPage and remaining receipt wrappers are retained for tests.",
+      "reason": "Internal helpers called by active spot-procurement.api.ts refund and invoice append flows (PAY-14~16).",
       "wrappers": [
-        "createSpotProcurementDiscrepancy",
         "fetchSpotProcurementReceipt",
-        "recordSpotProcurementRefund",
-        "refreshSpotProcurementReceiptPdf"
+        "recordSpotProcurementRefund"
       ]
     },
     {
       "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
       "classification": "unreferenced",
-      "reason": "Owner-approved Batch 1 retirement and Step 1.1 removal of legacy spot procurement receipt confirmation UI; receipt-scoped upload wrappers are superseded by payment-scoped invoice upload.",
+      "reason": "Internal helper called by active uploadSpotProcurementRefundVoucherForPayment in spot-procurement.api.ts (PAY-14~16).",
       "wrappers": [
-        "uploadSpotProcurementInvoiceFile",
         "uploadSpotProcurementRefundVoucherFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-      "classification": "test_only",
-      "reason": "PR #923 retired resubmission on the legacy read-only FundMovementPage.vue; submitFundMovement is retained only for API unit tests.",
-      "wrappers": [
-        "submitFundMovement"
       ]
     }
   ]

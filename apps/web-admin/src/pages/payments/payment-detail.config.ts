@@ -106,45 +106,6 @@ export function sanitizeOpeningSettlementDisplay(
   return trimmed;
 }
 
-export const paymentDetailTitle = "FK-2026-006 · 5月材料结算付款申请";
-
-export const paymentDetailMeta: PaymentDetailMetaItem[] = [
-  { label: "审批状态", value: "已通过", tone: "success" },
-  { label: "实付状态", value: "已批待付", tone: "warning" },
-  { label: "关联合同版本", value: "合同 v1" },
-  { label: "责任部门", value: "财务部" },
-  { label: "下一步动作", value: "出纳付款登记", tone: "primary" }
-];
-
-export const paymentBaseInfo: PaymentDetailMetaItem[] = [
-  { label: "付款编号", value: "FK-2026-006" },
-  { label: "关联结算", value: "JS-2026-018 · 5月材料结算单" },
-  { label: "结算状态", value: "已生效" },
-  { label: "付款阶段", value: "当期结算款" },
-  { label: "付款比例", value: "80%" },
-  { label: "付款账期", value: "30天" },
-  { label: "发票要求", value: "需提供发票" },
-  { label: "申请金额", value: "¥256,000.00" },
-  { label: "申请人", value: "项目经理 张工" }
-];
-
-export const paymentApprovalSteps: PaymentDetailStep[] = [
-  { label: "付款申请", status: "已提交", owner: "经办人", tone: "success" },
-  { label: "综合部主管审批", status: "已通过", owner: "综合部主管", tone: "success" },
-  { label: "项目经理审批", status: "已通过", owner: "项目经理", tone: "success" },
-  { label: "财务总监审批", status: "已通过", owner: "财务总监", tone: "success" },
-  { label: "董事长或总经理任一人审批", status: "已通过", owner: "董事长或总经理", tone: "success" },
-  { label: "审批通过", status: "已批待付", owner: "系统", tone: "warning" }
-];
-
-export const paymentExecutionSteps: PaymentDetailStep[] = [
-  { label: "已批待付", status: "当前状态", owner: "财务部", tone: "warning" },
-  { label: "出纳付款登记", status: "待处理", owner: "出纳/财务", tone: "primary" },
-  { label: "付款凭证上传", status: "待处理", owner: "出纳/财务", tone: "default" },
-  { label: "财务入账", status: "待处理", owner: "财务部", tone: "default" },
-  { label: "付款完成", status: "未完成", owner: "系统", tone: "danger" }
-];
-
 export function buildPaymentFlowSummary(
   meta: readonly PaymentDetailMetaItem[],
   baseInfo: readonly PaymentDetailMetaItem[]

@@ -11,8 +11,7 @@ import type {
   AuditLogListReadModel,
   FileDownloadAuditListReadModel,
   WorkItemReadModel,
-  WorkItemsReadModel,
-  WorkbenchSummaryReadModel
+  WorkItemsReadModel
 } from "./core-flow-read.types";
 
 async function ensureOk(response: Response, fallback: string): Promise<void> {
@@ -55,10 +54,6 @@ async function readJson<T>(
   const response = await apiFetch(path, headers || options ? { headers, ...options } : undefined);
   await ensureOk(response, "读取失败");
   return response.json() as Promise<T>;
-}
-
-export function fetchWorkbenchSummary() {
-  return readJson<WorkbenchSummaryReadModel>("/me/workbench-summary");
 }
 
 export interface FetchWorkItemsOptions {

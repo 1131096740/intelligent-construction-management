@@ -16,7 +16,7 @@ const contractApi = web + "/api/contract-core.api.ts";
 const privateFileApi = web + "/api/private-file.api.ts";
 const docs = "docs/product/manifests/";
 const read = path => readFile(join(root, path), "utf8");
-const names = new Set(["archiveSignedContractV2", "fetchContractDetail", "fetchSignedContractArchiveV2Result", "fetchContractChangeEligibility", "uploadPrivateFile"]);
+const names = new Set(["archiveSignedContractV2", "fetchContractDetail", "fetchSignedContractArchiveV2Result", "uploadPrivateFile"]);
 const actionIds = ["contract-generated-archive.confirm", "contract-generated-archive.resume-original"];
 
 async function fixture(t, { transform = s => s, only = null, parentEdit = s => s, routeEdit = route => route, splitApiFile = null } = {}) {

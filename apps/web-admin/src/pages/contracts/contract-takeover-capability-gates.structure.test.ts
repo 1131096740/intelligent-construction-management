@@ -28,9 +28,9 @@ describe("historical takeover capability gates", () => {
     expect(simpleApi).toContain("/contract-takeovers/simple");
   });
 
-  it("keeps legacy project capability helpers in contract-takeover.api (re-exported by core-flow-read.api) without exposing legacy whole confirmation", () => {
-    expect(api).toContain("fetchContractTakeoverProjectCapability");
-    expect(api).toContain("/contract-takeovers/capability");
+  it("retains only updateSimpleTakeoverHistoricalInvoiced in contract-takeover.api (re-exported by core-flow-read.api) without exposing retired takeover wrappers", () => {
+    expect(api).toContain("updateSimpleTakeoverHistoricalInvoiced");
+    expect(api).not.toContain("fetchContractTakeoverProjectCapability");
     expect(coreApi).toContain('export * from "./contract-takeover.api"');
     expect(api).not.toContain("export function confirmContractTakeover(");
     expect(api).not.toContain("/contract-takeovers/${takeoverId}/confirmation");

@@ -74,10 +74,8 @@
     "webRuntimeCycles": [
       [
         "apps/web-admin/src/app/AdminLayout.vue",
-        "apps/web-admin/src/components/BusinessLauncher.vue",
         "apps/web-admin/src/components/JgCommandPalette.vue",
         "apps/web-admin/src/lib/command-palette.ts",
-        "apps/web-admin/src/pages/home/HomePage.vue",
         "apps/web-admin/src/pages/organization/EmployeeManagementPage.vue",
         "apps/web-admin/src/routes/route-records.ts"
       ]

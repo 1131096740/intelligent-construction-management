@@ -16,20 +16,35 @@ import {
   SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE,
   SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE,
   settlementNoPayableMessage,
-  settlementBaseInfo,
-  settlementArchiveResponsibilities,
   settlementAttachmentTemplates,
-  settlementDetailMeta,
-  settlementDetailTitle,
-  settlementEffectivenessSteps,
   settlementPaymentBlockMessage,
   settlementPaymentRuleColumns,
   settlementLineColumns,
   settlementDetailTabs,
   settlementSignatureEvidenceKinds,
   settlementSignatureGenerationState,
-  settlementOverviewBaseInfo
+  settlementOverviewBaseInfo,
+  type SettlementDetailMetaItem
 } from "./settlement-detail.config";
+
+const sampleSettlementDetailTitle = "JS-2026-018 · 5月材料结算单";
+
+const sampleSettlementDetailMeta: SettlementDetailMetaItem[] = [
+  { label: "当前状态", value: "待归档确认", tone: "primary" },
+  { label: "关联合同版本", value: "合同 v1" },
+  { label: "结算期间", value: "2026-05" },
+  { label: "责任部门", value: "合同部" },
+  { label: "下一步动作", value: "主管确认归档", tone: "primary" }
+];
+
+const sampleSettlementBaseInfo: SettlementDetailMetaItem[] = [
+  { label: "结算编号", value: "JS-2026-018" },
+  { label: "关联合同", value: "HT-2026-001 · 钢材采购合同" },
+  { label: "结算性质", value: "月度结算" },
+  { label: "是否最终结算", value: "否" },
+  { label: "结算金额", value: "¥320,000.00" },
+  { label: "创建人", value: "项目经理 张工" }
+];
 
 describe("settlement detail page configuration", () => {
   it("uses the shared detail shell, TDesign upload and sensitive dialog", () => {
@@ -62,8 +77,8 @@ describe("settlement detail page configuration", () => {
       buildSettlementDetailHeader(
         "route-code",
         "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc · 结算单",
-        settlementDetailMeta,
-        settlementBaseInfo,
+        sampleSettlementDetailMeta,
+        sampleSettlementBaseInfo,
         {
           applicantName: "张项目经理",
           currentHandlerNames: ["陈主管"],
@@ -179,18 +194,15 @@ describe("settlement detail page configuration", () => {
     ).toBe(true);
   });
 
-  it("shows settlement detail metadata tied to contract version", () => {
-    expect(settlementDetailMeta.map((item) => item.label)).toEqual([
-      "当前状态",
-      "关联合同版本",
-      "结算期间",
-      "责任部门",
-      "下一步动作"
-    ]);
+  it("does not export hardcoded prototype mock settlement records", () => {
+    const configSource = readFileSync(new URL("./settlement-detail.config.ts", import.meta.url), "utf8");
+    expect(configSource).not.toContain("JS-2026-018");
+    expect(configSource).not.toContain("HT-2026-001 · 钢材采购合同");
+    expect(configSource).not.toContain("¥320,000.00");
   });
 
   it("builds a compact flow summary from existing settlement detail fields", () => {
-    expect(buildSettlementFlowSummary(settlementDetailMeta, settlementBaseInfo)).toEqual([
+    expect(buildSettlementFlowSummary(sampleSettlementDetailMeta, sampleSettlementBaseInfo)).toEqual([
       { label: "当前状态", value: "待归档确认", tone: "primary" },
       { label: "关联合同版本", value: "合同 v1" },
       { label: "结算金额", value: "¥320,000.00" },
@@ -202,9 +214,9 @@ describe("settlement detail page configuration", () => {
   it("builds the standard detail header without repeating code and amount", () => {
     expect(buildSettlementDetailHeader(
       "route-code",
-      settlementDetailTitle,
-      settlementDetailMeta,
-      settlementBaseInfo
+      sampleSettlementDetailTitle,
+      sampleSettlementDetailMeta,
+      sampleSettlementBaseInfo
     )).toEqual({
       businessCode: "JS-2026-018",
       title: "5月材料结算单",
@@ -215,7 +227,7 @@ describe("settlement detail page configuration", () => {
       nextStep: "主管确认归档",
       amount: "¥320,000.00"
     });
-    expect(settlementOverviewBaseInfo(settlementBaseInfo).map((item) => item.label)).not.toContain("结算金额");
+    expect(settlementOverviewBaseInfo(sampleSettlementBaseInfo).map((item) => item.label)).not.toContain("结算金额");
   });
 
   it("organizes settlement detail into two clean business tabs", () => {
@@ -231,24 +243,6 @@ describe("settlement detail page configuration", () => {
       value: "-",
       tone: undefined
     });
-  });
-
-  it("keeps the approved settlement effectiveness sequence visible", () => {
-    expect(settlementEffectivenessSteps.map((step) => step.label)).toEqual([
-      "结算审批",
-      "签字盖章归档上传",
-      "合同部主管确认",
-      "结算生效"
-    ]);
-  });
-
-  it("states settlement archive responsibility boundaries", () => {
-    expect(settlementArchiveResponsibilities).toEqual([
-      "结算审批不经过董事长/总经理",
-      "结算归档件由合同部成员上传",
-      "归档由合同部主管确认",
-      "财务只读取业务归档件"
-    ]);
   });
 
   it("exposes the four offline settlement attachment templates", () => {

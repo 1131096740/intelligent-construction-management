@@ -10,12 +10,10 @@ import {
   returnSignedContractArchiveV2Review,
   submitSignedContractArchiveV2,
   downloadPrivateFileByTicket,
-  fetchContractChangeEligibility,
   fetchContractTaxRevisions,
   fetchSignedContractChanges,
   fetchContractLedger,
   fetchContractLifecycleLedger,
-  fetchContractWorkbenchLedger,
   fetchDraftRetentionPreview,
   fetchPaymentDetail,
   fetchPaymentLedger,
@@ -26,11 +24,8 @@ import {
   fetchPaymentLifecycleLedger,
   fetchPaymentContractOptions,
   fetchSettlementDetail,
-  fetchSettlementContractOptions,
   fetchSettlementLedger,
-  fetchSettlementLifecycleLedger,
   fetchSettlementWorkbenchLedger,
-  fetchWorkbenchSummary,
   fetchContractPaymentApplication,
   fetchArchives,
   createArchiveDownloadPackage,
@@ -48,8 +43,6 @@ import {
   fetchProjectConstructionEnterpriseDeductionCapability,
   fetchProjects,
   fetchContractCreateProjects,
-  fetchProjectAffiliateMappingReport,
-  assignProjectAffiliate,
   fetchWorkItems,
   createProject,
   updateProject,
@@ -76,8 +69,6 @@ import {
   createProjectAffiliateCompanyContractRecordAttemptState,
   recordProjectAffiliateCompanyContractWithUpload,
   confirmProjectAffiliateCompanyContract,
-  recordProjectUpstreamSettlement,
-  confirmProjectUpstreamSettlement,
   createProjectExpenseRequest,
   executeProjectExpenseApprovalReviewAction,
   executeContractApprovalReviewAction,
@@ -96,28 +87,11 @@ import {
   reviseWorkCompletionDraft,
   submitWorkCompletion,
   reviewWorkCompletion,
-  createContractTakeover,
-  abandonContractTakeover,
-  applyContractTakeoverBatchAbandonment,
-  createContractTakeoverDraftsFromImport,
-  applyContractTakeoverExcelImport,
   downloadContractLedgerExport,
-  downloadContractTakeoverDetailExport,
-  downloadContractTakeoverImportTemplate,
-  downloadContractTakeoverLedgerExport,
   downloadSettlementLedgerExport,
-  listContractTakeoverImportBatches,
-  listHistoricalCompanyEntityCandidates,
   createPaymentRequest,
-  precheckContractTakeoverImport,
-  previewContractTakeoverBatchAbandonment,
-  previewContractTakeoverExcelImport,
   createPrivateFileDownloadTicket,
   getPrivateFileDownloadTicketCapability,
-  confirmContractTakeoverContractSide,
-  confirmContractTakeoverFinanceSide,
-  returnContractTakeoverForSupplement,
-  confirmContractTakeoverChangeBaseline,
   confirmContractArchive,
   confirmSettlementArchive,
   regenerateSettlementSignedDocument,
@@ -127,7 +101,6 @@ import {
   downloadSettlementAttachmentTemplate,
   downloadSettlementLatestApprovalPdf,
   downloadSettlementDraftExcel,
-  fetchActiveContractNumberRules,
   generateContractPdfArchive,
   generatePaymentPdfArchive,
   generateSettlementPdfArchive,
@@ -157,27 +130,10 @@ import {
   abandonPaymentRequest,
   transferContractApproval,
   transferPaymentApproval,
-  getContractTakeover,
-  getContractTakeoverHandover,
-  saveContractTakeoverHandover,
-  listContractTakeovers,
   listApprovalDelegations,
   createApprovalDelegation,
-  attachContractTakeoverEvidenceFile,
-  attachHistoricalPaymentVoucher,
-  reviewContractTakeoverCorrection,
-  reviewContractTakeoverCompanyEntityCorrection,
   fetchApprovalDelegationUserOptions,
-  revokeApprovalDelegation,
-  submitContractTakeoverReview,
-  submitContractTakeoverCorrection,
-  submitContractTakeoverCompanyEntityCorrection,
-  reviewContractTakeoverImportBatch,
-  updateContractTakeover,
-  saveContractTakeoverContractSide,
-  saveContractTakeoverFinanceSide,
-  withdrawContractTakeoverContractSideConfirmation,
-  withdrawContractTakeoverFinanceSideConfirmation
+  revokeApprovalDelegation
 } from "./core-flow-read.api";
 import { ContractApprovalReviewResultUnknownError } from "../lib/contract-approval-result";
 import { ContractSigningMaterialChangeResultUnknownError } from "../lib/contract-signing-material-change-result";
@@ -204,31 +160,6 @@ describe("core flow read API client", () => {
     ]);
   });
 
-  it("calls the encoded single-takeover abandonment resource with exact CAS facts", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ takeoverId: "takeover/1", status: "abandoned" })
-    } as Response);
-
-    await abandonContractTakeover("project/1", "takeover/1", {
-      expectedUpdatedAt: "2026-07-20T02:03:04.000Z",
-      action: "abandon_application",
-      reason: "接管资料不再继续补充"
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/projects/project%2F1/contract-takeovers/takeover%2F1/abandonment",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          expectedUpdatedAt: "2026-07-20T02:03:04.000Z",
-          action: "abandon_application",
-          reason: "接管资料不再继续补充"
-        })
-      })
-    );
-  });
-
   it("loads contract, settlement and payment lifecycle ledgers with server-owned pagination", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
@@ -240,15 +171,11 @@ describe("core flow read API client", () => {
     } as Response);
 
     await fetchContractLifecycleLedger("returned_for_revision", 2, 20);
-    await fetchContractWorkbenchLedger("pending_action", 1, 20);
-    await fetchSettlementLifecycleLedger("ended", 3, 50);
     await fetchSettlementWorkbenchLedger("pending_action", 1, 20);
     await fetchPaymentLifecycleLedger("my_drafts", 1, 20);
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/contracts/lifecycle-ledger?view=returned_for_revision&page=2&pageSize=20",
-      "/api/contracts/workbench?view=pending_action&page=1&pageSize=20",
-      "/api/settlements/lifecycle-ledger?view=ended&page=3&pageSize=50",
       "/api/settlements/workbench?view=pending_action&page=1&pageSize=20",
       "/api/payments?view=my_drafts&page=1&pageSize=20"
     ]);
@@ -310,108 +237,6 @@ describe("core flow read API client", () => {
           expectedUpdatedAt: "2026-07-20T02:03:04.000Z",
           reason: "本次付款不再办理"
         })
-      })
-    );
-  });
-
-  it("passes the server batch preview hash back unchanged on apply", async () => {
-    const previewHash = "a".repeat(64);
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        previewHash,
-        rows: [{
-          id: "takeover-1",
-          importRowNo: 2,
-          updatedAt: "2026-07-20T02:03:04.000Z",
-          action: "delete_pristine_draft",
-          eligible: true,
-          blockers: [],
-          contractNo: "HT-001",
-          contractName: "零星材料采购合同"
-        }]
-      })
-    } as Response);
-
-    const preview = await previewContractTakeoverBatchAbandonment("project/1", "batch/1");
-    expect(preview.rows[0]).toMatchObject({
-      contractNo: "HT-001",
-      contractName: "零星材料采购合同"
-    });
-    await applyContractTakeoverBatchAbandonment("project/1", "batch/1", {
-      previewHash: preview.previewHash,
-      reason: "整批导入有误"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project%2F1/contract-takeovers/import-batches/batch%2F1/draft-abandonment-preview",
-      "/api/projects/project%2F1/contract-takeovers/import-batches/batch%2F1/draft-abandonment-apply"
-    ]);
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({
-      previewHash,
-      reason: "整批导入有误"
-    }));
-  });
-
-  it("preserves the Chinese takeover abandonment conflict", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: false,
-      status: 409,
-      clone() { return this; },
-      json: async () => ({ message: "批次草稿在预览后已发生变化，请重新预览" })
-    } as unknown as Response);
-
-    await expect(applyContractTakeoverBatchAbandonment(
-      "project-1",
-      "batch-1",
-      { previewHash: "b".repeat(64), reason: "整批放弃" }
-    )).rejects.toThrow("批次草稿在预览后已发生变化，请重新预览");
-  });
-
-  it("loads project-scoped historical company entity candidates", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => []
-    } as Response);
-
-    await listHistoricalCompanyEntityCandidates("project/1");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/projects/project%2F1/contract-takeovers/company-entity-candidates",
-      expect.any(Object)
-    );
-  });
-
-  it("submits and reviews a historical company entity correction", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "correction-1", status: "submitted" })
-    } as Response);
-
-    await submitContractTakeoverCompanyEntityCorrection("project-1", "takeover-1", {
-      targetCompanyEntityId: "entity-2",
-      reason: "原匹配主体有误",
-      responsibleUserId: "contract-staff-1",
-      attachmentFileId: "file-1",
-      currentPassword: "current-password"
-    });
-    await reviewContractTakeoverCompanyEntityCorrection(
-      "project-1",
-      "takeover-1",
-      "correction-1",
-      { decision: "approve", comment: "已核对原合同", currentPassword: "current-password" }
-    );
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/contract-takeovers/takeover-1/company-entity-corrections",
-      "/api/projects/project-1/contract-takeovers/takeover-1/company-entity-corrections/correction-1/review"
-    ]);
-    expect(fetchMock.mock.calls.map((call) => call[1]?.method)).toEqual(["POST", "POST"]);
-    expect(fetchMock.mock.calls[1][1]?.body).toBe(
-      JSON.stringify({
-        decision: "approve",
-        comment: "已核对原合同",
-        currentPassword: "current-password"
       })
     );
   });
@@ -485,18 +310,6 @@ describe("core flow read API client", () => {
     }));
   });
 
-  it("uses contractVersionId for historical contract change eligibility", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ eligible: true })
-    } as Response);
-
-    await fetchContractChangeEligibility("version/1");
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/contracts/version%2F1/change-eligibility"
-    ]);
-  });
-
   it("uses version scope and preserves four-place amounts and the selected review duty", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true, json: async () => ({ entries: [{ amountYuan: "100.0123", exceedsContractAmount: true }] })
@@ -521,67 +334,6 @@ describe("core flow read API client", () => {
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: "PATCH",
       body: JSON.stringify({ work: "修正履约", amountYuan: "99.0100" }) });
     expect(fetchMock.mock.calls[4]?.[1]).toMatchObject({ method: "POST", body: JSON.stringify(review) });
-  });
-
-  it("confirms a historical change baseline with canonical cents and password", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ changeBaselineConfirmed: true })
-    } as Response);
-
-    await confirmContractTakeoverChangeBaseline("project/1", "takeover/1", {
-      originalSignedAmountCents: "1000000",
-      preTakeoverPositiveIncreaseCents: "100000",
-      currentPassword: "not-logged"
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/projects/project%2F1/contract-takeovers/takeover%2F1/change-baseline-confirmation",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          originalSignedAmountCents: "1000000",
-          preTakeoverPositiveIncreaseCents: "100000",
-          currentPassword: "not-logged"
-        })
-      })
-    );
-  });
-
-  it("reads and saves the takeover division handover with stable paths", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ registered: true, revision: 1, assignments: [] })
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ registered: true, revision: 2, assignments: [] })
-      } as Response);
-
-    await getContractTakeoverHandover("project/1", "takeover/1");
-    await saveContractTakeoverHandover("project/1", "takeover/1", {
-      contractUserId: "user-contract",
-      financeUserId: "user-finance",
-      supervisorUserId: "user-supervisor",
-      reason: "原经办调岗",
-      idempotencyKey: "11111111-1111-4111-8111-111111111111"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project%2F1/contract-takeovers/takeover%2F1/handover",
-      "/api/projects/project%2F1/contract-takeovers/takeover%2F1/handover"
-    ]);
-    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
-      method: "PUT",
-      body: JSON.stringify({
-        contractUserId: "user-contract",
-        financeUserId: "user-finance",
-        supervisorUserId: "user-supervisor",
-        reason: "原经办调岗",
-        idempotencyKey: "11111111-1111-4111-8111-111111111111"
-      })
-    });
   });
 
   it("rejects detail reads with server error messages", async () => {
@@ -1112,17 +864,15 @@ describe("core flow read API client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("requests business contract option endpoints for settlement and payment forms", async () => {
+  it("requests business contract option endpoints for payment forms", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       json: async () => []
     } as Response);
 
-    await fetchSettlementContractOptions("project/1");
     await fetchPaymentContractOptions("project/1");
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/contracts/settlement-create-options?projectId=project%2F1",
       "/api/contracts/payment-create-options?projectId=project%2F1"
     ]);
   });
@@ -1147,19 +897,6 @@ describe("core flow read API client", () => {
       "/api/audit-logs",
       "/api/audit-logs/file-downloads",
       "/api/archives"
-    ]);
-  });
-
-  it("requests the personal workbench summary endpoint", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ cards: [] })
-    } as Response);
-
-    await fetchWorkbenchSummary();
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/me/workbench-summary"
     ]);
   });
 
@@ -1202,12 +939,6 @@ describe("core flow read API client", () => {
 
     await fetchProjects();
     await fetchContractCreateProjects();
-    await fetchProjectAffiliateMappingReport();
-    await assignProjectAffiliate("project/1", {
-      businessPartyVersionId: "party-version-1",
-      effectiveFrom: "2026-07-28T00:00:00.000Z",
-      changeReason: "建立显式挂靠关系"
-    });
     await fetchProjectOperatingOverview("project-1");
     await fetchProjectSetOperatingProjection();
     await fetchProjectSetOperatingProjection(["project-1", "project/2"]);
@@ -1221,8 +952,6 @@ describe("core flow read API client", () => {
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/projects",
       "/api/projects/contract-create-options",
-      "/api/projects/affiliate-mapping-report",
-      "/api/projects/project%2F1/affiliate-assignment",
       "/api/projects/project-1/operating-funds-overview",
       "/api/operating-projections/as-of?scopeKind=projects",
       "/api/operating-projections/as-of?scopeKind=projects&projectIds=project-1%2Cproject%2F2",
@@ -1616,60 +1345,6 @@ describe("core flow read API client", () => {
         .filter((_call, index) => index !== 0 && index !== 9)
         .every((call) => call[1]?.method === "POST")
     ).toBe(true);
-  });
-
-  it("records project upstream settlements through the backend", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "upstream-1" })
-    } as Response);
-
-    await recordProjectUpstreamSettlement("project-1", {
-      settledAt: "2026-07-02",
-      reportedAmountCents: "35000000",
-      approvedAmountCents: "30000000",
-      approvingPartyName: "总包单位",
-      periodLabel: "2026-06",
-      isFinal: false,
-      description: "六月对上审定",
-      voucherFileId: "file-upstream-1"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/upstream-settlements"
-    ]);
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(
-      JSON.stringify({
-        settledAt: "2026-07-02",
-        reportedAmountCents: "35000000",
-        approvedAmountCents: "30000000",
-        approvingPartyName: "总包单位",
-        periodLabel: "2026-06",
-        isFinal: false,
-        description: "六月对上审定",
-        voucherFileId: "file-upstream-1"
-      })
-    );
-  });
-
-  it("confirms project upstream settlements through the backend", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "upstream-1", status: "confirmed" })
-    } as Response);
-
-    await confirmProjectUpstreamSettlement("project/1", "upstream/1", {
-      confirmationPassword: "current-password"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project%2F1/upstream-settlements/upstream%2F1/confirmation"
-    ]);
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(
-      JSON.stringify({ confirmationPassword: "current-password" })
-    );
   });
 
   it("records and confirms project owner contracts through the backend", async () => {
@@ -2138,356 +1813,7 @@ describe("core flow read API client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("manages historical contract takeover workflow through the backend", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "takeover-1" })
-    } as Response);
-    const takeoverPayload = {
-      code: "HT-LS-2026-001",
-      name: "历史材料采购合同",
-      counterparty: "历史供应商",
-      contractTypeKey: "material_purchase",
-      companyEntityName: "建工集团",
-      amountCents: "100000000",
-      invoiceType: "vat_special" as const,
-      taxMode: "single_rate" as const,
-      defaultTaxRatePercent: "13",
-      taxFactSource: "contract_document" as const,
-      taxFactExplanation: "按原合同签署页和清单核对",
-      pricingItems: [
-        {
-          billKey: "main",
-          billName: "历史计价清单",
-          rowKey: "row-1",
-          itemCode: "CL-001",
-          itemName: "钢材",
-          unit: "吨",
-          estimatedQuantity: "10",
-          taxInclusiveUnitPrice: "4000.00"
-        }
-      ],
-      signedAt: "2026-01-01",
-      takeoverLevel: "B" as const,
-      lifecycleStatus: "in_progress" as const,
-      paymentTermsOriginalText: "按月结算付款。",
-      historicalSettledCents: "60000000",
-      historicalApprovalPendingPaymentCents: "1000000",
-      historicalApprovedPendingPaymentCents: "2000000",
-      historicalPaidCents: "30000000",
-      historicalProxyPaidCents: "4000000",
-      historicalAdvancePaidCents: "5000000",
-      historicalAdvanceDeductedCents: "1000000",
-      historicalRetentionWithheldCents: "3000000",
-      historicalRetentionReleasedCents: "1000000",
-      otherConfirmedOccupancyCents: "800000",
-      balanceSourceSummary: "财务台账核对",
-      evidenceSummary: "合同与付款凭证已归档",
-      takeoverLevelAdjustmentReason: "资料可控，按 B级接管并继续跟踪付款限制",
-      reviewComment: "合同部已完成单合同补录，提交预算和财务复核。"
-    };
-
-    await listContractTakeovers("project-1");
-    await listContractTakeoverImportBatches("project-1");
-    await getContractTakeover("project-1", "takeover-1");
-    await createContractTakeover("project-1", takeoverPayload);
-    await updateContractTakeover("project-1", "takeover-1", takeoverPayload);
-    await precheckContractTakeoverImport("project-1", {
-      rows: [takeoverPayload]
-    });
-    await createContractTakeoverDraftsFromImport("project-1", {
-      rows: [takeoverPayload],
-      takeoverCutoffDate: "2026-07-10",
-      responsibleUserId: "contract-director-1",
-      reviewComment: "合同部已完成预检，提交预算和财务复核。",
-      acceptanceConclusion: "本批次先生成草稿，待主管确认后形成接管事实。"
-    });
-    await attachContractTakeoverEvidenceFile("project-1", "takeover-1", {
-      fileId: "file-1",
-      purpose: "historical_contract_scan"
-    });
-    await attachHistoricalPaymentVoucher("project-1", "takeover-1", { fileId: "file-2" });
-    await submitContractTakeoverCorrection("project-1", "takeover-1", {
-      correctionScope: "historical_payment",
-      correctionOperation: "correction",
-      targetRevision: 3,
-      targetHistoricalPaymentId: "historical-payment-1",
-      targetAllocationId: "allocation-1",
-      deltaCents: "0",
-      reason: "补充历史付款凭证复核说明",
-      responsibleUserId: "contract-director-1",
-      attachmentFileId: "file-1",
-      applicationIdempotencyKey: "55555555-5555-4555-8555-555555555555",
-      currentPassword: "current-password"
-    });
-    await submitContractTakeoverReview("project-1", "takeover-1");
-    await returnContractTakeoverForSupplement("project-1", "takeover-1", {
-      reason: "缺少历史付款凭证"
-    });
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/contract-takeovers",
-      "/api/projects/project-1/contract-takeovers/import-batches",
-      "/api/projects/project-1/contract-takeovers/takeover-1",
-      "/api/projects/project-1/contract-takeovers",
-      "/api/projects/project-1/contract-takeovers/takeover-1",
-      "/api/projects/project-1/contract-takeovers/import-precheck",
-      "/api/projects/project-1/contract-takeovers/import-drafts",
-      "/api/projects/project-1/contract-takeovers/takeover-1/evidence-files",
-      "/api/projects/project-1/contract-takeovers/takeover-1/payment-evidence-files",
-      "/api/projects/project-1/contract-takeovers/takeover-1/corrections",
-      "/api/projects/project-1/contract-takeovers/takeover-1/review-submission",
-      "/api/projects/project-1/contract-takeovers/takeover-1/supplement-return"
-    ]);
-    expect(fetchMock.mock.calls.map((call) => call[1]?.method)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-      "POST",
-      "PATCH",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST"
-    ]);
-    expect(fetchMock.mock.calls[3][1]?.body).toBe(
-      JSON.stringify({
-        ...takeoverPayload
-      })
-    );
-    expect(fetchMock.mock.calls[4][1]?.body).toBe(JSON.stringify(takeoverPayload));
-    expect(fetchMock.mock.calls[5][1]?.body).toBe(
-      JSON.stringify({ rows: [takeoverPayload] })
-    );
-    expect(fetchMock.mock.calls[6][1]?.body).toBe(
-      JSON.stringify({
-        rows: [takeoverPayload],
-        takeoverCutoffDate: "2026-07-10",
-        responsibleUserId: "contract-director-1",
-        reviewComment: "合同部已完成预检，提交预算和财务复核。",
-        acceptanceConclusion: "本批次先生成草稿，待主管确认后形成接管事实。"
-      })
-    );
-    expect(fetchMock.mock.calls[7][1]?.body).toBe(
-      JSON.stringify({ fileId: "file-1", purpose: "historical_contract_scan" })
-    );
-    expect(fetchMock.mock.calls[8][1]?.body).toBe(
-      JSON.stringify({ fileId: "file-2" })
-    );
-    expect(fetchMock.mock.calls[9][1]?.body).toBe(
-      JSON.stringify({
-        correctionScope: "historical_payment",
-        correctionOperation: "correction",
-        targetRevision: 3,
-        targetHistoricalPaymentId: "historical-payment-1",
-        targetAllocationId: "allocation-1",
-        deltaCents: "0",
-        reason: "补充历史付款凭证复核说明",
-        responsibleUserId: "contract-director-1",
-        attachmentFileId: "file-1",
-        applicationIdempotencyKey: "55555555-5555-4555-8555-555555555555",
-        currentPassword: "current-password"
-      })
-    );
-    expect(fetchMock.mock.calls[11][1]?.body).toBe(
-      JSON.stringify({ reason: "缺少历史付款凭证" })
-    );
-  });
-
-  it("keeps contract and finance takeover writes on independent exact endpoints", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ takeoverId: "takeover-1" })
-    } as Response);
-    const contractPayload = {
-      idempotencyKey: "11111111-1111-4111-8111-111111111111",
-      expectedRevision: 2,
-      signedAt: "2026-01-01",
-      performanceStatus: "performing" as const,
-      historicalSettledCents: "600000",
-      settlementEvidenceSummary: "按历史结算台账核对",
-      settlementEvidenceFileIds: ["settlement-evidence-1"],
-      paymentTerms: { originalText: "按月结算付款", stages: [] },
-      contractFacts: {
-        contractNo: "HT-HIS-001",
-        contractName: "历史材料合同",
-        contractTypeKey: "material_purchase",
-        counterparty: "供应商甲",
-        originalAmountCents: "1000000",
-        settlementCutoffDate: "2026-06-30",
-        zeroSettlementDeclared: false
-      }
-    };
-    const financePayload = {
-      idempotencyKey: "22222222-2222-4222-8222-222222222222",
-      expectedRevision: 3,
-      basedOnContractRevision: 2,
-      basedOnFinanceBasisRevision: 2,
-      zeroPaymentDeclared: false,
-      payments: [{
-        rowKey: "payment-1",
-        amountCents: "400000",
-        paidAt: "2026-05-01",
-        voucherFileIds: ["voucher-1"]
-      }]
-    };
-    const confirmation = {
-      idempotencyKey: "33333333-3333-4333-8333-333333333333",
-      expectedRevision: 3,
-      currentPassword: "current-password"
-    };
-    const withdrawal = {
-      idempotencyKey: "44444444-4444-4444-8444-444444444444",
-      expectedRevision: 3,
-      currentPassword: "current-password",
-      reason: "发现原始台账仍需复核"
-    };
-    const correction = {
-      correctionScope: "historical_payment" as const,
-      correctionOperation: "correction" as const,
-      targetRevision: 3,
-      targetHistoricalPaymentId: "historical-payment-1",
-      targetAllocationId: "allocation-1",
-      deltaCents: "1",
-      reason: "补正一分钱差额",
-      responsibleUserId: "finance-staff-1",
-      attachmentFileId: "correction-file-1",
-      applicationIdempotencyKey: "55555555-5555-4555-8555-555555555555",
-      currentPassword: "current-password"
-    };
-
-    await saveContractTakeoverContractSide("project-1", "takeover-1", contractPayload);
-    await saveContractTakeoverFinanceSide("project-1", "takeover-1", financePayload);
-    await confirmContractTakeoverContractSide("project-1", "takeover-1", {
-      ...confirmation,
-      expectedRevision: 2
-    });
-    await confirmContractTakeoverFinanceSide("project-1", "takeover-1", {
-      ...confirmation,
-      basedOnContractRevision: 2,
-      basedOnFinanceBasisRevision: 2
-    });
-    await withdrawContractTakeoverContractSideConfirmation(
-      "project-1",
-      "takeover-1",
-      withdrawal
-    );
-    await withdrawContractTakeoverFinanceSideConfirmation(
-      "project-1",
-      "takeover-1",
-      withdrawal
-    );
-    await submitContractTakeoverCorrection("project-1", "takeover-1", correction);
-    await reviewContractTakeoverCorrection(
-      "project-1",
-      "takeover-1",
-      "correction-1",
-      {
-        decision: "apply",
-        reviewComment: "原始凭证与台账一致",
-        currentPassword: "current-password"
-      }
-    );
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/contract-takeovers/takeover-1/contract-side",
-      "/api/projects/project-1/contract-takeovers/takeover-1/finance-side",
-      "/api/projects/project-1/contract-takeovers/takeover-1/contract-side/confirmation",
-      "/api/projects/project-1/contract-takeovers/takeover-1/finance-side/confirmation",
-      "/api/projects/project-1/contract-takeovers/takeover-1/contract-side/confirmation-withdrawal",
-      "/api/projects/project-1/contract-takeovers/takeover-1/finance-side/confirmation-withdrawal",
-      "/api/projects/project-1/contract-takeovers/takeover-1/corrections",
-      "/api/projects/project-1/contract-takeovers/takeover-1/corrections/correction-1/review"
-    ]);
-    expect(fetchMock.mock.calls.map((call) => call[1]?.method)).toEqual([
-      "PUT",
-      "PUT",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST"
-    ]);
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify(contractPayload));
-    expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify(financePayload));
-    expect(fetchMock.mock.calls[6][1]?.body).toBe(JSON.stringify(correction));
-  });
-
-  it("previews and applies the historical contract Excel import with the checked file facts", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "ok" })
-    } as Response);
-
-    await previewContractTakeoverExcelImport("project-1", "file-1");
-    await applyContractTakeoverExcelImport("project-1", {
-      fileId: "file-1",
-      fileSha256: "sha256-value",
-      importFingerprint: "fingerprint-value",
-      takeoverCutoffDate: "2026-07-17",
-      responsibleUserId: "contract-director-1",
-      reviewComment: "已核对合同主表和历史计价清单。",
-      acceptanceConclusion: "通过预检的合同可以生成接管草稿。"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/contract-takeovers/imports/preview",
-      "/api/projects/project-1/contract-takeovers/imports/apply"
-    ]);
-    expect(fetchMock.mock.calls.map((call) => call[1]?.method)).toEqual(["POST", "POST"]);
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ fileId: "file-1" }));
-    expect(fetchMock.mock.calls[1][1]?.body).toBe(
-      JSON.stringify({
-        fileId: "file-1",
-        fileSha256: "sha256-value",
-        importFingerprint: "fingerprint-value",
-        takeoverCutoffDate: "2026-07-17",
-        responsibleUserId: "contract-director-1",
-        reviewComment: "已核对合同主表和历史计价清单。",
-        acceptanceConclusion: "通过预检的合同可以生成接管草稿。"
-      })
-    );
-  });
-
-  it("downloads the historical contract takeover import template", async () => {
-    const click = vi.fn();
-    const anchor = {
-      href: "",
-      download: "",
-      click,
-      remove: vi.fn()
-    } as unknown as HTMLAnchorElement;
-    vi.stubGlobal("document", {
-      createElement: vi.fn().mockReturnValue(anchor),
-      body: { appendChild: vi.fn() }
-    });
-    vi.stubGlobal("URL", {
-      createObjectURL: vi.fn().mockReturnValue("blob:takeover-template"),
-      revokeObjectURL: vi.fn()
-    });
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      blob: async () => new Blob(["xlsx"]),
-      headers: new Headers({
-        "Content-Disposition":
-          "attachment; filename*=UTF-8''%E5%8E%86%E5%8F%B2%E5%90%88%E5%90%8C%E6%8E%A5%E7%AE%A1%E5%AF%BC%E5%85%A5%E6%A8%A1%E6%9D%BF.xlsx"
-      })
-    } as Response);
-
-    await downloadContractTakeoverImportTemplate("project-1");
-
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/projects/project-1/contract-takeovers/import-template"
-    );
-    expect(anchor.download).toBe("历史合同接管导入模板.xlsx");
-    expect(click).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
-  });
-
-  it("downloads contract, settlement and historical takeover exports from authenticated endpoints", async () => {
+  it("downloads contract and settlement exports from authenticated endpoints", async () => {
     const click = vi.fn();
     const anchor = {
       href: "",
@@ -2513,42 +1839,13 @@ describe("core flow read API client", () => {
 
     await downloadContractLedgerExport();
     await downloadSettlementLedgerExport();
-    await downloadContractTakeoverLedgerExport("project/1");
-    await downloadContractTakeoverDetailExport("project/1", "takeover/1");
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/contracts/ledger-export",
-      "/api/settlements/ledger-export",
-      "/api/projects/project%2F1/contract-takeovers/ledger-export",
-      "/api/projects/project%2F1/contract-takeovers/takeover%2F1/detail-export"
+      "/api/settlements/ledger-export"
     ]);
-    expect(click).toHaveBeenCalledTimes(4);
+    expect(click).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
-  });
-
-  it("submits takeover import batch review results through the backend", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "batch-1", status: "under_review" })
-    } as Response);
-
-    await reviewContractTakeoverImportBatch("project-1", "batch-1", {
-      status: "under_review",
-      reviewComment: "合同部已完成预检，提交预算和财务复核。",
-      acceptanceConclusion: "本批次先生成草稿，待主管确认后形成接管事实。"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/contract-takeovers/import-batches/batch-1/review-result"
-    ]);
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("PATCH");
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(
-      JSON.stringify({
-        status: "under_review",
-        reviewComment: "合同部已完成预检，提交预算和财务复核。",
-        acceptanceConclusion: "本批次先生成草稿，待主管确认后形成接管事实。"
-      })
-    );
   });
 
   it("creates payment requests through the backend", async () => {
@@ -3030,7 +2327,6 @@ describe("core flow read API client", () => {
       json: async () => ({ id: "ok" })
     } as Response);
 
-    await fetchActiveContractNumberRules();
     await transferContractApproval("contract-version-1", {
       toUserId: "contract-transfer-user"
     });
@@ -3038,12 +2334,10 @@ describe("core flow read API client", () => {
       toUserId: "contract-delegate-user"
     });
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/contract-number-rules",
       "/api/contracts/contract-version-1/approval-transfer",
       "/api/contracts/contract-version-1/approval-delegation"
     ]);
-    expect(fetchMock.mock.calls[0][1]?.method).toBeUndefined();
-    expect(fetchMock.mock.calls.slice(1).every((call) => call[1]?.method === "POST")).toBe(true);
+    expect(fetchMock.mock.calls.every((call) => call[1]?.method === "POST")).toBe(true);
   });
 
   it.each([

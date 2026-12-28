@@ -5,7 +5,6 @@ import {
   abandonSpotProcurementPaymentDraft,
   confirmSpotProcurementAbnormalTermination,
   createDirectSpotPayment,
-  createSpotProcurementDiscrepancy,
   createSpotProcurementDraft,
   fetchSpotProcurementCreateProjectOptions,
   fetchSpotProcurementApplicationTextSuggestions,
@@ -27,7 +26,6 @@ import {
   recordSpotProcurementRefundForPayment,
   uploadSpotProcurementRefundVoucherForPayment,
   recreateSpotProcurementPaymentDraft,
-  refreshSpotProcurementReceiptPdf,
   requestSpotProcurementAbnormalTermination,
   submitSpotProcurement,
   submitSpotProcurementPayment,
@@ -165,7 +163,7 @@ describe("spot procurement API client", () => {
     ]);
   });
 
-  it("confirms an existing historical discrepancy and preserves refund recording", async () => {
+  it("preserves refund recording", async () => {
     const refund = {
       amountCents: "1200",
       receivedAt: "2026-07-18",
@@ -174,19 +172,12 @@ describe("spot procurement API client", () => {
       idempotencyKey: "refund-1"
     };
 
-    await createSpotProcurementDiscrepancy("procurement/1", {
-      operation: "confirm"
-    });
     await recordSpotProcurementRefund("procurement/1", refund);
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/discrepancy",
       "/spot-procurements/procurement%2F1/refunds"
     ]);
     expect(mockApiFetch.mock.calls.map(([, init]) => init?.body)).toEqual([
-      JSON.stringify({
-        operation: "confirm"
-      }),
       JSON.stringify(refund)
     ]);
   });
@@ -730,7 +721,7 @@ describe("spot procurement API client", () => {
     expect(fail).not.toHaveBeenCalled();
   });
 
-  it("connects the four retained zero-procurement actions with encoded ids and exact confirmation bodies", async () => {
+  it("connects the three retained zero-procurement actions with encoded ids and exact confirmation bodies", async () => {
     await invalidateSpotProcurementPaymentInvoice(
       "payment/1",
       "invoice/1",
@@ -740,19 +731,16 @@ describe("spot procurement API client", () => {
       reason: "已付款但商户无法继续履约"
     });
     await confirmSpotProcurementAbnormalTermination("procurement/1");
-    await refreshSpotProcurementReceiptPdf("procurement/1");
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
       "/spot-procurement-payments/payment%2F1/invoices/invoice%2F1/invalidation",
       "/spot-procurements/procurement%2F1/abnormal-termination",
-      "/spot-procurements/procurement%2F1/abnormal-termination/confirmation",
-      "/spot-procurements/procurement%2F1/receipt/pdf-refresh"
+      "/spot-procurements/procurement%2F1/abnormal-termination/confirmation"
     ]);
     expect(mockApiFetch.mock.calls.map(([, init]) => init?.body)).toEqual([
       JSON.stringify({ reason: "附件重复上传" }),
       JSON.stringify({ reason: "已付款但商户无法继续履约" }),
-      JSON.stringify({ confirmTermination: true }),
-      JSON.stringify({})
+      JSON.stringify({ confirmTermination: true })
     ]);
   });
 
