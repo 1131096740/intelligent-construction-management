@@ -5673,7 +5673,8 @@ export class MeService {
           const blockedByMissingProgressSource =
             !independentKind ||
             !VALID_INDEPENDENT_PROGRESS_KINDS.has(independentKind) ||
-            (independentKind === "contract_archive" && item.businessStatus === "seal_approved_pending_archive") ||
+            ((independentKind === "contract_archive" || independentKind === "external_contract_archive") &&
+              item.businessStatus === "seal_approved_pending_archive") ||
             (independentKind === "settlement_archive" &&
               !["pending_archive_confirm", "effective", "partially_paid", "paid"].includes(
                 item.businessStatus ?? ""
@@ -5744,151 +5745,427 @@ export class MeService {
     instances: ApprovalInstanceForWorkItem[]
   ): Promise<Map<string, Record<string, unknown>>> {
     const result = new Map<string, Record<string, unknown>>();
-    const idsByType = new Map<string, string[]>();
-    for (const inst of instances) {
-      const list = idsByType.get(inst.businessType) ?? [];
-      list.push(inst.businessId);
-      idsByType.set(inst.businessType, list);
-    }
-    const db = this.prisma as unknown as Record<
-      string,
-      { findMany?: (args: unknown) => Promise<Array<Record<string, unknown>>> } | undefined
-    >;
-    const fetchMany = async (model: string, ids: string[], select: Record<string, unknown>) => {
-      const unique = [...new Set(ids)];
-      if (!unique.length || typeof db[model]?.findMany !== "function") return [];
-      return db[model]!.findMany!({ where: { id: { in: unique } }, select });
+    const uniqueIdsByType = (businessType: string): string[] => {
+      const ids = new Set<string>();
+      for (const inst of instances) {
+        if (inst.businessType === businessType && inst.businessId) {
+          ids.add(inst.businessId);
+        }
+      }
+      return [...ids];
     };
 
     const tasks: Array<Promise<void>> = [];
-    const register = (
-      businessType: string,
-      model: string,
-      select: Record<string, unknown>,
-      mapRow?: (row: Record<string, unknown>) => Record<string, unknown>
-    ) => {
-      const ids = idsByType.get(businessType);
-      if (!ids?.length) return;
-      tasks.push(
-        fetchMany(model, ids, select).then((rows) => {
-          for (const row of rows) {
-            if (typeof row?.id === "string") {
-              result.set(`${businessType}:${row.id}`, mapRow ? mapRow(row) : row);
-            }
-          }
-        })
-      );
-    };
 
-    register(
-      "contract_version",
-      "contractVersion",
-      { id: true, status: true, contract: { select: { voidedAt: true } } },
-      (row) => ({
-        contractVersionStatus: row.status,
-        voidedAt: (row.contract as { voidedAt?: unknown } | null | undefined)?.voidedAt ?? null
-      })
-    );
-    register("expense_claim", "expenseClaim", {
-      id: true,
-      status: true,
-      approvalInstanceId: true,
-      applicantUserId: true,
-      handledByUserId: true
-    });
-    register("external_contract_application", "externalContractApplication", {
-      id: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("payment_request", "paymentRequest", { id: true, status: true });
-    register("temporary_contract_advance", "temporaryContractAdvance", { id: true, status: true });
-    register("project_expense_request", "projectExpenseRequest", { id: true, status: true });
-    register("spot_procurement_payment", "spotProcurementPayment", {
-      id: true,
-      status: true,
-      handlerUserId: true,
-      supplierBalanceAmountCents: true
-    });
-    register("project_fund_plan", "paymentPlan", {
-      id: true,
-      status: true,
-      currentApprovalInstanceId: true,
-      submittedByUserId: true,
-      createdByUserId: true
-    });
-    register(
-      "spot_procurement_version",
-      "spotProcurementVersion",
-      { id: true, status: true, procurement: { select: { status: true } } },
-      (row) => ({
-        versionStatus: row.status,
-        procurementStatus: (row.procurement as { status?: unknown } | null | undefined)?.status
-      })
-    );
-    register("general_procurement", "generalProcurement", {
-      id: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("outbound_loan", "outboundLoan", {
-      id: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("outbound_loan_write_off", "outboundLoanWriteOff", {
-      id: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("company_transfer", "companyTransfer", {
-      id: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("fund_execution_case", "fundExecutionCase", {
-      id: true,
-      status: true,
-      approvalInstanceId: true,
-      submittedByUserId: true
-    });
-    register("registered_principal_return", "registeredPrincipalReturnApplication", {
-      id: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("fund_account_balance_registration", "fundAccountBalanceRegistration", {
-      id: true,
-      kind: true,
-      status: true,
-      approvalInstanceId: true
-    });
-    register("contract_work_completion", "contractWorkCompletion", { id: true, status: true });
-    register(
-      "temporary_contract_advance_expense_conversion",
-      "temporaryContractAdvanceExpenseConversion",
-      { id: true, status: true, requestedByUserId: true }
-    );
-    register("project_financing_quota", "projectFinancingQuota", {
-      id: true,
-      status: true,
-      requestedByUserId: true
-    });
-    register("project_settlement_exception_quota", "projectSettlementExceptionQuota", {
-      id: true,
-      status: true,
-      requestedByUserId: true
-    });
-    register(
-      "actual_purchase_batch_correction",
-      "actualPurchaseBatchCorrection",
-      { id: true, status: true, requestedByUserId: true, batch: { select: { status: true } } },
-      (row) => ({
-        status: row.status,
-        requestedByUserId: row.requestedByUserId,
-        batchStatus: (row.batch as { status?: unknown } | null | undefined)?.status
-      })
-    );
+    const contractVersionIds = uniqueIdsByType("contract_version");
+    if (contractVersionIds.length && typeof this.prisma.contractVersion?.findMany === "function") {
+      tasks.push(
+        (async () => {
+          const versions = await this.prisma.contractVersion.findMany({
+            where: { id: { in: contractVersionIds } },
+            select: { id: true, status: true, contractId: true }
+          });
+          const contractIds = [...new Set(versions.map((v) => v.contractId).filter(Boolean))];
+          const contracts =
+            contractIds.length && typeof this.prisma.contract?.findMany === "function"
+              ? await this.prisma.contract.findMany({
+                  where: { id: { in: contractIds } },
+                  select: { id: true, voidedAt: true }
+                })
+              : [];
+          const voidedAtByContractId = new Map(contracts.map((c) => [c.id, c.voidedAt ?? null]));
+          for (const version of versions) {
+            result.set(`contract_version:${version.id}`, {
+              contractVersionStatus: version.status,
+              voidedAt: voidedAtByContractId.get(version.contractId) ?? null
+            });
+          }
+        })()
+      );
+    }
+
+    const expenseClaimIds = uniqueIdsByType("expense_claim");
+    if (expenseClaimIds.length && typeof this.prisma.expenseClaim?.findMany === "function") {
+      tasks.push(
+        this.prisma.expenseClaim
+          .findMany({
+            where: { id: { in: expenseClaimIds } },
+            select: {
+              id: true,
+              status: true,
+              approvalInstanceId: true,
+              applicantUserId: true,
+              handledByUserId: true
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`expense_claim:${row.id}`, row);
+          })
+      );
+    }
+
+    const externalContractIds = uniqueIdsByType("external_contract_application");
+    if (
+      externalContractIds.length &&
+      typeof this.prisma.externalContractApplication?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.externalContractApplication
+          .findMany({
+            where: { id: { in: externalContractIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`external_contract_application:${row.id}`, row);
+          })
+      );
+    }
+
+    const paymentRequestIds = uniqueIdsByType("payment_request");
+    if (paymentRequestIds.length && typeof this.prisma.paymentRequest?.findMany === "function") {
+      tasks.push(
+        this.prisma.paymentRequest
+          .findMany({
+            where: { id: { in: paymentRequestIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`payment_request:${row.id}`, row);
+          })
+      );
+    }
+
+    const tempAdvanceIds = uniqueIdsByType("temporary_contract_advance");
+    if (
+      tempAdvanceIds.length &&
+      typeof this.prisma.temporaryContractAdvance?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.temporaryContractAdvance
+          .findMany({
+            where: { id: { in: tempAdvanceIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`temporary_contract_advance:${row.id}`, row);
+          })
+      );
+    }
+
+    const projectExpenseIds = uniqueIdsByType("project_expense_request");
+    if (
+      projectExpenseIds.length &&
+      typeof this.prisma.projectExpenseRequest?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.projectExpenseRequest
+          .findMany({
+            where: { id: { in: projectExpenseIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`project_expense_request:${row.id}`, row);
+          })
+      );
+    }
+
+    const spotPaymentIds = uniqueIdsByType("spot_procurement_payment");
+    if (
+      spotPaymentIds.length &&
+      typeof this.prisma.spotProcurementPayment?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.spotProcurementPayment
+          .findMany({
+            where: { id: { in: spotPaymentIds } },
+            select: {
+              id: true,
+              status: true,
+              handlerUserId: true,
+              supplierBalanceAmountCents: true
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`spot_procurement_payment:${row.id}`, row);
+          })
+      );
+    }
+
+    const paymentPlanIds = uniqueIdsByType("project_fund_plan");
+    if (paymentPlanIds.length && typeof this.prisma.paymentPlan?.findMany === "function") {
+      tasks.push(
+        this.prisma.paymentPlan
+          .findMany({
+            where: { id: { in: paymentPlanIds } },
+            select: {
+              id: true,
+              status: true,
+              currentApprovalInstanceId: true,
+              submittedByUserId: true,
+              createdByUserId: true
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`project_fund_plan:${row.id}`, row);
+          })
+      );
+    }
+
+    const spotVersionIds = uniqueIdsByType("spot_procurement_version");
+    if (
+      spotVersionIds.length &&
+      typeof this.prisma.spotProcurementVersion?.findMany === "function"
+    ) {
+      tasks.push(
+        (async () => {
+          const versions = await this.prisma.spotProcurementVersion.findMany({
+            where: { id: { in: spotVersionIds } },
+            select: { id: true, status: true, procurementId: true }
+          });
+          const procurementIds = [...new Set(versions.map((v) => v.procurementId).filter(Boolean))];
+          const procurements =
+            procurementIds.length && typeof this.prisma.spotProcurement?.findMany === "function"
+              ? await this.prisma.spotProcurement.findMany({
+                  where: { id: { in: procurementIds } },
+                  select: { id: true, status: true }
+                })
+              : [];
+          const statusByProcurementId = new Map(procurements.map((p) => [p.id, p.status]));
+          for (const version of versions) {
+            result.set(`spot_procurement_version:${version.id}`, {
+              versionStatus: version.status,
+              procurementStatus: statusByProcurementId.get(version.procurementId)
+            });
+          }
+        })()
+      );
+    }
+
+    const generalProcurementIds = uniqueIdsByType("general_procurement");
+    if (
+      generalProcurementIds.length &&
+      typeof this.prisma.generalProcurement?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.generalProcurement
+          .findMany({
+            where: { id: { in: generalProcurementIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`general_procurement:${row.id}`, row);
+          })
+      );
+    }
+
+    const outboundLoanIds = uniqueIdsByType("outbound_loan");
+    if (outboundLoanIds.length && typeof this.prisma.outboundLoan?.findMany === "function") {
+      tasks.push(
+        this.prisma.outboundLoan
+          .findMany({
+            where: { id: { in: outboundLoanIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`outbound_loan:${row.id}`, row);
+          })
+      );
+    }
+
+    const outboundLoanWriteOffIds = uniqueIdsByType("outbound_loan_write_off");
+    if (
+      outboundLoanWriteOffIds.length &&
+      typeof this.prisma.outboundLoanWriteOff?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.outboundLoanWriteOff
+          .findMany({
+            where: { id: { in: outboundLoanWriteOffIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`outbound_loan_write_off:${row.id}`, row);
+          })
+      );
+    }
+
+    const companyTransferIds = uniqueIdsByType("company_transfer");
+    if (companyTransferIds.length && typeof this.prisma.companyTransfer?.findMany === "function") {
+      tasks.push(
+        this.prisma.companyTransfer
+          .findMany({
+            where: { id: { in: companyTransferIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`company_transfer:${row.id}`, row);
+          })
+      );
+    }
+
+    const fundExecutionCaseKeys = uniqueIdsByType("fund_execution_case");
+    if (
+      fundExecutionCaseKeys.length &&
+      typeof this.prisma.fundExecutionCase?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.fundExecutionCase
+          .findMany({
+            where: { caseKey: { in: fundExecutionCaseKeys } },
+            orderBy: { revision: "desc" },
+            select: {
+              caseKey: true,
+              revision: true,
+              status: true,
+              approvalInstanceId: true,
+              submittedByUserId: true
+            }
+          })
+          .then((rows) => {
+            const bestRevisionByCaseKey = new Map<string, number>();
+            for (const row of rows) {
+              const prev = bestRevisionByCaseKey.get(row.caseKey);
+              if (prev !== undefined && prev >= row.revision) continue;
+              bestRevisionByCaseKey.set(row.caseKey, row.revision);
+              result.set(`fund_execution_case:${row.caseKey}`, row);
+            }
+          })
+      );
+    }
+
+    const principalReturnIds = uniqueIdsByType("registered_principal_return");
+    if (
+      principalReturnIds.length &&
+      typeof this.prisma.registeredPrincipalReturnApplication?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.registeredPrincipalReturnApplication
+          .findMany({
+            where: { id: { in: principalReturnIds } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`registered_principal_return:${row.id}`, row);
+          })
+      );
+    }
+
+    const fundBalanceIds = uniqueIdsByType("fund_account_balance_registration");
+    if (
+      fundBalanceIds.length &&
+      typeof this.prisma.fundAccountBalanceRegistration?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.fundAccountBalanceRegistration
+          .findMany({
+            where: { id: { in: fundBalanceIds } },
+            select: { id: true, kind: true, status: true, approvalInstanceId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`fund_account_balance_registration:${row.id}`, row);
+          })
+      );
+    }
+
+    const workCompletionIds = uniqueIdsByType("contract_work_completion");
+    if (
+      workCompletionIds.length &&
+      typeof this.prisma.contractWorkCompletion?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.contractWorkCompletion
+          .findMany({
+            where: { id: { in: workCompletionIds } },
+            select: { id: true, status: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`contract_work_completion:${row.id}`, row);
+          })
+      );
+    }
+
+    const tempConversionIds = uniqueIdsByType("temporary_contract_advance_expense_conversion");
+    if (
+      tempConversionIds.length &&
+      typeof this.prisma.temporaryContractAdvanceExpenseConversion?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.temporaryContractAdvanceExpenseConversion
+          .findMany({
+            where: { id: { in: tempConversionIds } },
+            select: { id: true, status: true, requestedByUserId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) {
+              result.set(`temporary_contract_advance_expense_conversion:${row.id}`, row);
+            }
+          })
+      );
+    }
+
+    const financingQuotaIds = uniqueIdsByType("project_financing_quota");
+    if (
+      financingQuotaIds.length &&
+      typeof this.prisma.projectFinancingQuota?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.projectFinancingQuota
+          .findMany({
+            where: { id: { in: financingQuotaIds } },
+            select: { id: true, status: true, requestedByUserId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) result.set(`project_financing_quota:${row.id}`, row);
+          })
+      );
+    }
+
+    const settlementQuotaIds = uniqueIdsByType("project_settlement_exception_quota");
+    if (
+      settlementQuotaIds.length &&
+      typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.projectSettlementExceptionQuota
+          .findMany({
+            where: { id: { in: settlementQuotaIds } },
+            select: { id: true, status: true, requestedByUserId: true }
+          })
+          .then((rows) => {
+            for (const row of rows) {
+              result.set(`project_settlement_exception_quota:${row.id}`, row);
+            }
+          })
+      );
+    }
+
+    const batchCorrectionIds = uniqueIdsByType("actual_purchase_batch_correction");
+    if (
+      batchCorrectionIds.length &&
+      typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
+    ) {
+      tasks.push(
+        this.prisma.actualPurchaseBatchCorrection
+          .findMany({
+            where: { id: { in: batchCorrectionIds } },
+            select: {
+              id: true,
+              status: true,
+              requestedByUserId: true,
+              batch: { select: { status: true } }
+            }
+          })
+          .then((rows) => {
+            for (const row of rows) {
+              result.set(`actual_purchase_batch_correction:${row.id}`, {
+                status: row.status,
+                requestedByUserId: row.requestedByUserId,
+                batchStatus: row.batch?.status
+              });
+            }
+          })
+      );
+    }
 
     await Promise.all(tasks);
     return result;
