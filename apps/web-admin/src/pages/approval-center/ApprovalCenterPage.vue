@@ -1,6 +1,19 @@
 <template>
   <section class="approval-center-page jg-responsive-ledger">
-    <JgPageHeader title="审批中心" />
+    <JgPageHeader title="审批中心">
+      <template
+        v-if="canViewApprovalDocuments"
+        #actions
+      >
+        <JgBusinessRecordLink
+          to="/审批单留存"
+          appearance="button-outline"
+          size="medium"
+          data-testid="approval-archive-header-link"
+          label="审批归档 →"
+        />
+      </template>
+    </JgPageHeader>
 
     <BusinessFeedback
       v-if="activeErrorMessage"
@@ -84,6 +97,33 @@
               aria-label="审批快捷筛选"
             >
               <t-button
+                v-if="showAllActiveStageChips"
+                size="small"
+                :variant="filters.allActiveStage === 'all' ? 'base' : 'outline'"
+                :theme="filters.allActiveStage === 'all' ? 'primary' : 'default'"
+                @click="applyAllActiveStagePreset('all')"
+              >
+                全部
+              </t-button>
+              <t-button
+                v-if="showAllActiveStageChips"
+                size="small"
+                :variant="filters.allActiveStage === 'approved_by_me' ? 'base' : 'outline'"
+                :theme="filters.allActiveStage === 'approved_by_me' ? 'primary' : 'default'"
+                @click="applyAllActiveStagePreset('approved_by_me')"
+              >
+                我已批·等下游
+              </t-button>
+              <t-button
+                v-if="showAllActiveStageChips"
+                size="small"
+                :variant="filters.allActiveStage === 'viewer' ? 'base' : 'outline'"
+                :theme="filters.allActiveStage === 'viewer' ? 'primary' : 'default'"
+                @click="applyAllActiveStagePreset('viewer')"
+              >
+                仅查看
+              </t-button>
+              <t-button
                 v-if="showOverdueQuickChip"
                 size="small"
                 :variant="filters.overdueOnly ? 'base' : 'outline'"
@@ -158,6 +198,33 @@
               role="group"
               aria-label="审批快捷筛选"
             >
+              <t-button
+                v-if="showAllActiveStageChips"
+                size="small"
+                :variant="filters.allActiveStage === 'all' ? 'base' : 'outline'"
+                :theme="filters.allActiveStage === 'all' ? 'primary' : 'default'"
+                @click="applyAllActiveStagePreset('all')"
+              >
+                全部
+              </t-button>
+              <t-button
+                v-if="showAllActiveStageChips"
+                size="small"
+                :variant="filters.allActiveStage === 'approved_by_me' ? 'base' : 'outline'"
+                :theme="filters.allActiveStage === 'approved_by_me' ? 'primary' : 'default'"
+                @click="applyAllActiveStagePreset('approved_by_me')"
+              >
+                我已批·等下游
+              </t-button>
+              <t-button
+                v-if="showAllActiveStageChips"
+                size="small"
+                :variant="filters.allActiveStage === 'viewer' ? 'base' : 'outline'"
+                :theme="filters.allActiveStage === 'viewer' ? 'primary' : 'default'"
+                @click="applyAllActiveStagePreset('viewer')"
+              >
+                仅查看
+              </t-button>
               <t-button
                 v-if="showOverdueQuickChip"
                 size="small"
@@ -271,7 +338,7 @@
                 to="/审批单留存"
                 appearance="button-outline"
                 size="small"
-                label="查看审批单留存"
+                label="查看审批归档"
               />
             </template>
           </div>
@@ -368,15 +435,32 @@
 
                 <template #status="{ row }">
                   <div class="approval-cell-stack">
-                    <JgStatusTag
-                      variant="dot"
-                      :label="row.statusLabel"
-                      :tone="row.statusTheme"
-                    />
-                    <span
-                      v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.actionGroup === 'review'"
-                      class="approval-cell-sub"
-                    >待复核确认</span>
+                    <template v-if="isUpcomingRow(row)">
+                      <JgStatusTag
+                        variant="dot"
+                        :label="upcomingQueueBadgeText(row)"
+                        tone="primary"
+                      />
+                      <span
+                        v-if="upcomingTurnSubtitle(row)"
+                        class="approval-cell-sub"
+                      >{{ upcomingTurnSubtitle(row) }}</span>
+                    </template>
+                    <template v-else>
+                      <JgStatusTag
+                        variant="dot"
+                        :label="row.statusLabel"
+                        :tone="row.statusTheme"
+                      />
+                      <span
+                        v-if="activeView === 'allActive' && allActiveStageLabel(row)"
+                        class="approval-cell-sub"
+                      >{{ allActiveStageLabel(row) }}</span>
+                      <span
+                        v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.actionGroup === 'review'"
+                        class="approval-cell-sub"
+                      >待复核确认</span>
+                    </template>
                     <span
                       v-if="row.overdue"
                       class="approval-overdue-text"
@@ -491,9 +575,19 @@
                       variant="text"
                       theme="default"
                       size="small"
-                      @click.stop="openProgressDialog(row)"
+                      @click.stop="openProgressDialog(row, false)"
                     >
                       查看进度
+                    </t-button>
+                    <t-button
+                      v-if="canRemindRow(row)"
+                      variant="text"
+                      theme="primary"
+                      size="small"
+                      data-testid="approval-row-remind-btn"
+                      @click.stop="openProgressDialog(row, true)"
+                    >
+                      催办
                     </t-button>
                     <t-button
                       v-if="canWithdrawRow(row)"
@@ -524,8 +618,8 @@
                 :title="row.summary"
                 :code="row.businessCode && row.businessCode !== '—' ? row.businessCode : undefined"
                 :subtitle="mobileApprovalSubtitle(row)"
-                :status-label="row.statusLabel"
-                :status-tone="row.statusTheme"
+                :status-label="isUpcomingRow(row) ? upcomingQueueBadgeText(row) : row.statusLabel"
+                :status-tone="isUpcomingRow(row) ? 'primary' : row.statusTheme"
                 status-variant="dot"
                 :risk="row.overdue || row.isRejected"
                 :amount="row.amountText && row.amountText !== '—' ? row.amountText : undefined"
@@ -572,8 +666,8 @@
                 </template>
                 <template #actions>
                   <t-dropdown
-                    v-if="row.targetPath && canWithdrawRow(row)"
-                    :options="[{ content: '查看进度', value: 'progress' }, { content: '撤回审批', value: 'withdraw' }]"
+                    v-if="row.targetPath && mobileSecondaryActionOptions(row).length > 1"
+                    :options="mobileSecondaryActionOptions(row)"
                     trigger="click"
                     @click="handleMobileCardSecondaryAction(row, $event)"
                   >
@@ -590,7 +684,7 @@
                     variant="text"
                     theme="default"
                     size="small"
-                    @click="openProgressDialog(row)"
+                    @click="openProgressDialog(row, false)"
                   >
                     进度
                   </t-button>
@@ -608,9 +702,9 @@
                     variant="outline"
                     theme="primary"
                     size="small"
-                    @click="openProgressDialog(row)"
+                    @click="openProgressDialog(row, canRemindRow(row))"
                   >
-                    查看进度
+                    {{ canRemindRow(row) ? "催办 / 查看进度" : "查看进度" }}
                   </t-button>
                 </template>
               </JgMobileRecordCard>
@@ -660,7 +754,7 @@
         :can-withdraw="canWithdrawRow(activePeekRow)"
         :resolve-target="resolveRowTarget"
         @close="closePeekPane"
-        @open-progress="openProgressDialog"
+        @open-progress="handlePeekOpenProgress"
         @withdraw="openWithdrawDialog"
       />
     </div>
@@ -769,7 +863,8 @@
           :instance-id="progressDialogTarget.instanceId"
           :business-type="progressDialogTarget.businessType"
           :business-id="progressDialogTarget.businessId"
-          :viewer="activeView === 'viewable'"
+          :viewer="Boolean(progressDialogRow.viewerOnly)"
+          :auto-open-remind="progressDialogFocusRemind"
         />
         <p
           v-else
@@ -861,7 +956,9 @@ import {
   APPROVAL_CENTER_COLUMNS,
   APPROVAL_CENTER_DEFAULT_PAGE_SIZE,
   APPROVAL_CENTER_PAGE_SIZE_OPTIONS,
+  allActiveStageLabel,
   approvalActionGroupFilterOptions,
+  approvalAllActiveStageFilterOptions,
   approvalCenterRowFilterOptions,
   approvalCenterTabCount,
   approvalCenterTabs,
@@ -873,20 +970,22 @@ import {
   filterAndSortApprovalCenterRows,
   isSummaryRiskTag,
   normalizeApprovalAmount,
+  normalizeApprovalCenterTabKey,
   paginateApprovalItems,
   readApprovalCenterQuery,
   resolveApprovalProgressDrawerTarget,
   resolveNextApprovalCenterTabSort,
   resolveVisibleSummaryTags,
   shouldShowParallelCompletionText,
+  upcomingQueueBadgeText,
+  upcomingTurnSubtitle,
   workItemToApprovalCenterRow,
   type ApprovalActionGroupFilter,
+  type ApprovalAllActiveStageFilter,
   type ApprovalCenterFilters,
   type ApprovalCenterRow,
   type ApprovalCenterTabKey
 } from "./approval-center-view";
-
-type ProgressScopeKey = "participated" | "viewable";
 
 interface ProgressFeedState {
   items: ApprovalProgress[];
@@ -913,19 +1012,16 @@ const workItemsLoading = ref(false);
 const workItemsError = ref("");
 const workItems = ref<WorkItemsReadModel | null>(null);
 
-const progressFeeds = ref<Record<ProgressScopeKey, ProgressFeedState>>({
-  participated: { items: [], nextCursor: null, loading: false, loaded: false, error: "" },
-  viewable: { items: [], nextCursor: null, loading: false, loaded: false, error: "" }
+const allActiveFeed = ref<ProgressFeedState>({
+  items: [],
+  nextCursor: null,
+  loading: false,
+  loaded: false,
+  error: ""
 });
 
-const progressGenerations: Record<ProgressScopeKey, number> = {
-  participated: 0,
-  viewable: 0
-};
-const progressControllers: Record<ProgressScopeKey, AbortController | null> = {
-  participated: null,
-  viewable: null
-};
+let allActiveGeneration = 0;
+let allActiveController: AbortController | null = null;
 
 const initialQuery = readApprovalCenterQuery(route.query as Record<string, unknown>);
 const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
@@ -966,6 +1062,12 @@ const syncedApprovalActionGroup = computed<ApprovalActionGroupFilter>({
     filters.value = { ...filters.value, actionGroup: value };
   }
 });
+const syncedAllActiveStage = computed<ApprovalAllActiveStageFilter>({
+  get: () => filters.value.allActiveStage ?? "all",
+  set: (value: ApprovalAllActiveStageFilter) => {
+    filters.value = { ...filters.value, allActiveStage: value };
+  }
+});
 
 const syncedApprovalApplicant = computed({
   get: () => filters.value.applicantName,
@@ -997,6 +1099,7 @@ const approvalUrlQuery = useUrlTableQuery({
       state: activeView,
       allowed: approvalCenterTabs.map((tab) => tab.key),
       defaultValue: "pendingApproval",
+      parse: normalizeApprovalCenterTabKey,
       debounceMs: 0
     },
     status: { type: "string", state: syncedApprovalStatus, debounceMs: 0 },
@@ -1015,6 +1118,19 @@ const approvalUrlQuery = useUrlTableQuery({
       state: syncedApprovalActionGroup,
       allowed: approvalActionGroupFilterOptions.map((option) => option.value),
       defaultValue: "all",
+      debounceMs: 0
+    },
+    stage: {
+      type: "enum",
+      state: syncedAllActiveStage,
+      allowed: approvalAllActiveStageFilterOptions.map((option) => option.value),
+      defaultValue: "all",
+      parse: (raw: string): ApprovalAllActiveStageFilter =>
+        raw === "approved_by_me"
+          ? "approved_by_me"
+          : raw === "viewer" || raw === "viewer_only"
+            ? "viewer"
+            : "all",
       debounceMs: 0
     },
     peek: { type: "string", state: peekRowId, debounceMs: 0 }
@@ -1159,10 +1275,10 @@ const activeTablePreferences: JgLedgerTablePreferencesBinding<ApprovalCenterRow>
 };
 
 const isWorkItemView = computed(
-  () => activeView.value === "pendingApproval" || activeView.value === "startedByMe"
-);
-const activeProgressScope = computed<ProgressScopeKey | null>(() =>
-  activeView.value === "participated" || activeView.value === "viewable" ? activeView.value : null
+  () =>
+    activeView.value === "pendingApproval" ||
+    activeView.value === "upcomingApproval" ||
+    activeView.value === "startedByMe"
 );
 const activeTab = computed(
   () => approvalCenterTabs.find((tab) => tab.key === activeView.value) ?? approvalCenterTabs[0]
@@ -1172,36 +1288,36 @@ const activeRawRows = computed<ApprovalCenterRow[]>(() => {
   if (activeView.value === "pendingApproval") {
     return (workItems.value?.approvalCenter?.pendingApproval ?? []).map(workItemToApprovalCenterRow);
   }
+  if (activeView.value === "upcomingApproval") {
+    return (workItems.value?.approvalCenter?.upcomingApproval ?? []).map((entry) => ({
+      ...workItemToApprovalCenterRow(entry),
+      myQueueStage: "upcoming_me",
+      canHandle: false
+    }));
+  }
   if (activeView.value === "startedByMe") {
     const startedRows = (workItems.value?.approvalCenter?.startedByMe ?? []).map(
       workItemToApprovalCenterRow
     );
     return enrichStartedByMeRowsWithWithdraw(
       startedRows,
-      progressFeeds.value.participated.items
+      allActiveFeed.value.items
     );
   }
-  const scope = activeProgressScope.value;
-  if (!scope) return [];
-  return progressFeeds.value[scope].items.map(approvalProgressToApprovalCenterRow);
+  return allActiveFeed.value.items.map(approvalProgressToApprovalCenterRow);
 });
 
-const activeLoading = computed(() => {
-  if (isWorkItemView.value) return workItemsLoading.value;
-  const scope = activeProgressScope.value;
-  return scope ? progressFeeds.value[scope].loading : false;
-});
+const activeLoading = computed(() =>
+  isWorkItemView.value ? workItemsLoading.value : allActiveFeed.value.loading
+);
 
-const activeErrorMessage = computed(() => {
-  if (isWorkItemView.value) return workItemsError.value;
-  const scope = activeProgressScope.value;
-  return scope ? progressFeeds.value[scope].error : "";
-});
+const activeErrorMessage = computed(() =>
+  isWorkItemView.value ? workItemsError.value : allActiveFeed.value.error
+);
 
-const activeProgressCursor = computed(() => {
-  const scope = activeProgressScope.value;
-  return scope ? progressFeeds.value[scope].nextCursor : null;
-});
+const activeProgressCursor = computed(() =>
+  activeView.value === "allActive" ? allActiveFeed.value.nextCursor : null
+);
 
 const pendingActionGroupCounts = computed(() =>
   countApprovalActionGroups(workItems.value?.approvalCenter?.pendingApproval ?? [])
@@ -1216,8 +1332,9 @@ const showContinuousApprovalControls = computed(
 const activeOverdueCount = computed(
   () => activeRawRows.value.filter((row) => row.overdue).length
 );
+const showAllActiveStageChips = computed(() => activeView.value === "allActive");
 const showOverdueQuickChip = computed(
-  () => isWorkItemView.value && (activeOverdueCount.value > 0 || filters.value.overdueOnly)
+  () => activeView.value === "allActive" || activeOverdueCount.value > 0 || filters.value.overdueOnly
 );
 const showApprovalGroupQuickChip = computed(
   () =>
@@ -1233,6 +1350,7 @@ const showReviewGroupQuickChip = computed(
 );
 const showAnyQuickChips = computed(
   () =>
+    showAllActiveStageChips.value ||
     showOverdueQuickChip.value ||
     showApprovalGroupQuickChip.value ||
     showReviewGroupQuickChip.value
@@ -1259,7 +1377,8 @@ const effectiveFilters = computed<ApprovalCenterFilters>(() => ({
   ...filters.value,
   projectId: syncedApprovalProjectId.value.trim(),
   actionGroup: activeView.value === "pendingApproval" ? filters.value.actionGroup : "all",
-  overdueOnly: isWorkItemView.value ? filters.value.overdueOnly : false
+  allActiveStage: activeView.value === "allActive" ? (filters.value.allActiveStage ?? "all") : "all",
+  overdueOnly: filters.value.overdueOnly
 }));
 
 const filteredRows = computed(() =>
@@ -1288,13 +1407,12 @@ const activeDataLoaded = computed(() => {
   if (isWorkItemView.value) {
     return Boolean(workItems.value) && !workItemsLoading.value;
   }
-  const scope = activeProgressScope.value;
-  return Boolean(
-    scope &&
-      progressFeeds.value[scope].loaded &&
-      !progressFeeds.value[scope].loading
-  );
+  return allActiveFeed.value.loaded && !allActiveFeed.value.loading;
 });
+
+function isUpcomingRow(row: ApprovalCenterRow): boolean {
+  return activeView.value === "upcomingApproval" || row.myQueueStage === "upcoming_me";
+}
 
 const activePeekRow = computed<ApprovalCenterRow | null>(() => {
   if (compactRecords.value || !peekRowId.value) return null;
@@ -1487,8 +1605,9 @@ const activeAdvancedFilterCount = computed(() => {
         filters.value.projectName,
         filters.value.businessType,
         filters.value.applicantName,
-        isWorkItemView.value && filters.value.overdueOnly,
-        activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
+        filters.value.overdueOnly,
+        activeView.value === "pendingApproval" && filters.value.actionGroup !== "all",
+        activeView.value === "allActive" && (filters.value.allActiveStage ?? "all") !== "all"
       ]
     : [filters.value.applicantName];
   return fields.filter(Boolean).length;
@@ -1500,8 +1619,9 @@ const activeFilterCount = computed(() => [
   filters.value.businessType,
   filters.value.status,
   filters.value.applicantName,
-  isWorkItemView.value && filters.value.overdueOnly,
-  activeView.value === "pendingApproval" && filters.value.actionGroup !== "all"
+  filters.value.overdueOnly,
+  activeView.value === "pendingApproval" && filters.value.actionGroup !== "all",
+  activeView.value === "allActive" && (filters.value.allActiveStage ?? "all") !== "all"
 ].filter(Boolean).length);
 
 const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
@@ -1554,6 +1674,12 @@ function mobileApprovalInlineFacts(row: ApprovalCenterRow): JgMobileRecordFact[]
   if (activeView.value !== "pendingApproval" && handlerSummary && handlerSummary !== "—") {
     facts.push({ key: "handler", label: "当前待办", value: handlerSummary });
   }
+  if (isUpcomingRow(row) && row.myUpcomingNodeName) {
+    facts.push({ key: "upcomingTurn", label: "轮到你", value: row.myUpcomingNodeName });
+  }
+  if (activeView.value === "allActive" && allActiveStageLabel(row)) {
+    facts.push({ key: "stage", label: "状态归属", value: allActiveStageLabel(row) });
+  }
   if (shouldShowParallelCompletionText(row) && row.parallelCompletionText) {
     facts.push({ key: "parallel", label: "", value: row.parallelCompletionText });
   }
@@ -1569,10 +1695,23 @@ function mobileApprovalFooterMeta(row: ApprovalCenterRow): string {
     .join(" · ");
 }
 
+function mobileSecondaryActionOptions(row: ApprovalCenterRow): Array<{ content: string; value: string }> {
+  const options: Array<{ content: string; value: string }> = [{ content: "查看进度", value: "progress" }];
+  if (canRemindRow(row)) {
+    options.push({ content: "催办", value: "remind" });
+  }
+  if (canWithdrawRow(row)) {
+    options.push({ content: "撤回审批", value: "withdraw" });
+  }
+  return options;
+}
+
 function handleMobileCardSecondaryAction(row: ApprovalCenterRow, option: DropdownOption) {
   const action = String(option.value ?? "");
   if (action === "progress") {
-    openProgressDialog(row);
+    openProgressDialog(row, false);
+  } else if (action === "remind") {
+    openProgressDialog(row, true);
   } else if (action === "withdraw") {
     openWithdrawDialog(row);
   }
@@ -1585,6 +1724,13 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
       approvalActionGroupFilterOptions.find((item) => item.value === filters.value.actionGroup)?.label ??
       sanitizeLedgerDisplayText(filters.value.actionGroup, "已选类型");
     chips.push({ key: "actionGroup", label: "类型", valueLabel: label });
+  }
+  if (activeView.value === "allActive" && (filters.value.allActiveStage ?? "all") !== "all") {
+    const stageVal = filters.value.allActiveStage ?? "all";
+    const label =
+      approvalAllActiveStageFilterOptions.find((item) => item.value === stageVal)?.label ??
+      sanitizeLedgerDisplayText(stageVal, "已选阶段");
+    chips.push({ key: "allActiveStage", label: "流程范围", valueLabel: label });
   }
   if (filters.value.keyword.trim()) {
     chips.push({ key: "keyword", label: "关键词", valueLabel: filters.value.keyword.trim() });
@@ -1617,7 +1763,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (filters.value.applicantName) {
     chips.push({ key: "applicantName", label: "经办人/申请人", valueLabel: filters.value.applicantName });
   }
-  if (isWorkItemView.value && filters.value.overdueOnly) {
+  if (filters.value.overdueOnly) {
     chips.push({ key: "overdueOnly", label: "时效", valueLabel: "只看逾期" });
   }
   return chips;
@@ -1625,6 +1771,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
 
 function removeFilterChip(key: string) {
   if (key === "actionGroup") filters.value = { ...filters.value, actionGroup: "all" };
+  else if (key === "allActiveStage") filters.value = { ...filters.value, allActiveStage: "all" };
   else if (key === "keyword") filters.value = { ...filters.value, keyword: "" };
   else if (key === "projectId") syncedApprovalProjectId.value = "";
   else if (key === "projectName") filters.value = { ...filters.value, projectName: "" };
@@ -1648,6 +1795,14 @@ function applyApprovalActionPreset(actionGroup: ApprovalActionGroupFilter) {
   });
 }
 
+function applyAllActiveStagePreset(stage: ApprovalAllActiveStageFilter) {
+  const nextStage: ApprovalAllActiveStageFilter =
+    stage !== "all" && filters.value.allActiveStage === stage ? "all" : stage;
+  approvalUrlQuery.applyPreset(() => {
+    filters.value = { ...filters.value, allActiveStage: nextStage };
+  });
+}
+
 function resetFilters() {
   approvalUrlQuery.resetFilters(
     () => {
@@ -1660,21 +1815,30 @@ function resetFilters() {
 }
 
 const progressDialogRow = ref<ApprovalCenterRow | null>(null);
+const progressDialogFocusRemind = ref(false);
 const progressDialogTarget = computed(() =>
   resolveApprovalProgressDrawerTarget(progressDialogRow.value)
 );
 const progressDialogTitle = computed(() => {
   const row = progressDialogRow.value;
   if (!row) return "审批进度";
-  return `${row.businessTypeLabel} · 审批进度`;
+  return progressDialogFocusRemind.value
+    ? `${row.businessTypeLabel} · 审批进度与催办`
+    : `${row.businessTypeLabel} · 审批进度`;
 });
 
-function openProgressDialog(row: ApprovalCenterRow) {
+function openProgressDialog(row: ApprovalCenterRow, focusRemind = false) {
+  progressDialogFocusRemind.value = focusRemind;
   progressDialogRow.value = row;
+}
+
+function handlePeekOpenProgress(row: ApprovalCenterRow) {
+  openProgressDialog(row, isUpcomingRow(row));
 }
 
 function closeProgressDialog() {
   progressDialogRow.value = null;
+  progressDialogFocusRemind.value = false;
 }
 
 const withdrawDialogRow = ref<ApprovalCenterRow | null>(null);
@@ -1695,9 +1859,20 @@ const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
   return facts;
 });
 
+function canRemindRow(row: ApprovalCenterRow): boolean {
+  if (!resolveApprovalProgressDrawerTarget(row).hasTarget) return false;
+  if (activeView.value === "upcomingApproval") {
+    return row.canRemind !== false;
+  }
+  if (activeView.value === "allActive") {
+    return row.canRemind === true;
+  }
+  return false;
+}
+
 function canWithdrawRow(row: ApprovalCenterRow): boolean {
   return (
-    (activeView.value === "startedByMe" || activeView.value === "participated") &&
+    (activeView.value === "startedByMe" || activeView.value === "allActive") &&
     row.canWithdraw === true &&
     Boolean(row.progressInstanceId)
   );
@@ -1741,7 +1916,7 @@ async function confirmWithdrawApproval(reason: string) {
     broadcastWorkItemsMutated(auth.user?.id, "/approval-progress/withdraw");
     await Promise.all([
       loadWorkItems(true),
-      loadProgressFeed("participated", false)
+      loadAllActiveFeed(false)
     ]);
   } catch (error) {
     withdrawError.value = formatUnknownApiError(error, "撤回审批失败");
@@ -1764,35 +1939,31 @@ async function loadWorkItems(force?: unknown) {
   }
 }
 
-async function loadProgressFeed(scope: ProgressScopeKey, more = false) {
-  const current = progressFeeds.value[scope];
+async function loadAllActiveFeed(more = false) {
+  const current = allActiveFeed.value;
   if (current.loading && more) return;
-  const own = ++progressGenerations[scope];
-  progressControllers[scope]?.abort();
+  const own = ++allActiveGeneration;
+  allActiveController?.abort();
   const request = new AbortController();
-  progressControllers[scope] = request;
+  allActiveController = request;
 
-  progressFeeds.value = {
-    ...progressFeeds.value,
-    [scope]: { ...current, loading: true, error: "" }
-  };
+  allActiveFeed.value = { ...current, loading: true, error: "" };
 
   try {
-    const viewParam = scope === "viewable" ? ("viewable" as const) : ("participant" as const);
     let scanCursor = more ? current.nextCursor ?? undefined : undefined;
     const visited = new Set<string>();
     for (;;) {
       if (scanCursor) visited.add(scanCursor);
       const result = await fetchRelatedApprovals(
-        scanCursor ? { cursor: scanCursor, view: viewParam } : { view: viewParam },
+        scanCursor ? { cursor: scanCursor, view: "all_active" } : { view: "all_active" },
         request.signal
       );
-      if (own !== progressGenerations[scope]) return;
+      if (own !== allActiveGeneration) return;
       if (result.nextCursor && visited.has(result.nextCursor)) {
         throw new Error("审批列表翻页异常，请刷新后重试");
       }
       if (result.items.length || !result.nextCursor) {
-        const prevItems = more ? progressFeeds.value[scope].items : [];
+        const prevItems = more ? allActiveFeed.value.items : [];
         let mergedItems: ApprovalProgress[];
         if (more) {
           const existingIds = new Set(prevItems.map((entry) => entry.id));
@@ -1805,62 +1976,49 @@ async function loadProgressFeed(scope: ProgressScopeKey, more = false) {
         } else {
           mergedItems = result.items;
         }
-        progressFeeds.value = {
-          ...progressFeeds.value,
-          [scope]: {
-            items: mergedItems,
-            nextCursor: result.nextCursor,
-            loading: false,
-            loaded: true,
-            error: ""
-          }
+        allActiveFeed.value = {
+          items: mergedItems,
+          nextCursor: result.nextCursor,
+          loading: false,
+          loaded: true,
+          error: ""
         };
         return;
       }
       scanCursor = result.nextCursor;
     }
   } catch (cause) {
-    if (own === progressGenerations[scope] && !request.signal.aborted) {
-      progressFeeds.value = {
-        ...progressFeeds.value,
-        [scope]: {
-          ...progressFeeds.value[scope],
-          loading: false,
-          error: formatUnknownApiError(cause, "读取相关审批失败")
-        }
+    if (own === allActiveGeneration && !request.signal.aborted) {
+      allActiveFeed.value = {
+        ...allActiveFeed.value,
+        loading: false,
+        error: formatUnknownApiError(cause, "读取全部在途审批失败")
       };
     }
   } finally {
-    if (own === progressGenerations[scope]) {
-      progressControllers[scope] = null;
-      if (progressFeeds.value[scope].loading) {
-        progressFeeds.value = {
-          ...progressFeeds.value,
-          [scope]: { ...progressFeeds.value[scope], loading: false }
-        };
+    if (own === allActiveGeneration) {
+      allActiveController = null;
+      if (allActiveFeed.value.loading) {
+        allActiveFeed.value = { ...allActiveFeed.value, loading: false };
       }
     }
   }
 }
 
 function loadMoreProgress() {
-  const scope = activeProgressScope.value;
-  if (!scope) return;
-  void loadProgressFeed(scope, true);
+  if (activeView.value !== "allActive") return;
+  void loadAllActiveFeed(true);
 }
 
 function reloadActiveView() {
   if (isWorkItemView.value) {
     void loadWorkItems(true);
     if (activeView.value === "startedByMe") {
-      void loadProgressFeed("participated", false);
+      void loadAllActiveFeed(false);
     }
     return;
   }
-  const scope = activeProgressScope.value;
-  if (scope) {
-    void loadProgressFeed(scope, false);
-  }
+  void loadAllActiveFeed(false);
 }
 
 let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
@@ -1874,18 +2032,11 @@ watch(
       void loadWorkItems();
     }
     if (
-      (view === "startedByMe" || view === "participated") &&
-      !progressFeeds.value.participated.loaded &&
-      !progressFeeds.value.participated.loading
+      (view === "startedByMe" || view === "allActive") &&
+      !allActiveFeed.value.loaded &&
+      !allActiveFeed.value.loading
     ) {
-      void loadProgressFeed("participated", false);
-    }
-    if (
-      view === "viewable" &&
-      !progressFeeds.value.viewable.loaded &&
-      !progressFeeds.value.viewable.loading
-    ) {
-      void loadProgressFeed("viewable", false);
+      void loadAllActiveFeed(false);
     }
   },
   { immediate: true }
@@ -1923,12 +2074,9 @@ onBeforeUnmount(() => {
   returnFocusRefresh = null;
   stopWorkItemsSync?.();
   stopWorkItemsSync = null;
-  progressGenerations.participated += 1;
-  progressGenerations.viewable += 1;
-  progressControllers.participated?.abort();
-  progressControllers.viewable?.abort();
-  progressControllers.participated = null;
-  progressControllers.viewable = null;
+  allActiveGeneration += 1;
+  allActiveController?.abort();
+  allActiveController = null;
 });
 </script>
 

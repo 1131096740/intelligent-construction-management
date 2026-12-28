@@ -1,13 +1,49 @@
 <template>
   <section class="approval-documents jg-responsive-ledger">
-    <JgPageHeader title="审批单留存" />
+    <JgPageHeader
+      title="审批归档"
+      subtitle="统一查阅已审批通过的 PDF 审批单、全部已办结记录及已驳回 / 已撤回流程。"
+    />
     <JgLedgerCard
       class="document-records"
-      title="已审批单据"
-      :count-text="hasActiveFilters ? `已加载 ${visibleItems.length} 份` : ''"
+      :tabs="archiveTabs"
+      :active-tab="activeArchiveTab"
+      title="审批归档"
+      :count-text="activeCountText"
       table-width-mode="wide"
-      aria-label="审批单留存台账"
+      aria-label="审批归档台账"
+      @update:active-tab="handleArchiveTabChange"
     >
+      <template
+        v-if="activeArchiveTab === 'approved'"
+        #tabs-extra
+      >
+        <t-space
+          size="small"
+          role="group"
+          aria-label="已审批通过视图切换"
+        >
+          <t-button
+            size="small"
+            data-testid="archive-scope-pdf-btn"
+            :variant="approvedScope === 'pdf_forms' ? 'base' : 'outline'"
+            :theme="approvedScope === 'pdf_forms' ? 'primary' : 'default'"
+            @click="switchApprovedScope('pdf_forms')"
+          >
+            审批单 PDF 留存
+          </t-button>
+          <t-button
+            size="small"
+            data-testid="archive-scope-all-ended-btn"
+            :variant="approvedScope === 'all_ended' ? 'base' : 'outline'"
+            :theme="approvedScope === 'all_ended' ? 'primary' : 'default'"
+            @click="switchApprovedScope('all_ended')"
+          >
+            全部已办结（含独立复核）
+          </t-button>
+        </t-space>
+      </template>
+
       <template #toolbar>
         <JgFilterBar
           v-model:keyword="search"
@@ -21,7 +57,7 @@
           :has-active-filters="hasActiveFilters"
           :show-search-button="true"
           :show-reset="true"
-          :loading="loading"
+          :loading="activeLoading"
           @search="applyServerFilters"
           @reset="resetFilters"
           @remove-chip="removeFilterChip"
@@ -83,40 +119,40 @@
       </template>
 
       <template
-        v-if="error || downloadError || printNotice || selectedItems.length"
+        v-if="activeError || (isPdfFormsMode && (downloadError || printNotice || selectedItems.length))"
         #banners
       >
         <div
-          v-if="error"
+          v-if="activeError"
           class="document-error"
         >
           <t-alert
             theme="error"
-            :message="error"
+            :message="activeError"
           />
           <t-button
             variant="outline"
             size="medium"
-            :loading="loading"
-            @click="load(nextCursor !== null)"
+            :loading="activeLoading"
+            @click="retryActiveArchiveLoad"
           >
             重试
           </t-button>
         </div>
         <t-alert
-          v-if="downloadError"
+          v-if="isPdfFormsMode && downloadError"
           theme="error"
           :message="downloadError"
         />
         <t-alert
-          v-if="printNotice"
+          v-if="isPdfFormsMode && printNotice"
           theme="info"
           :message="printNotice"
           close
           @close="printNotice = ''"
         />
         <div
-          v-if="selectedItems.length"
+          v-if="isPdfFormsMode && selectedItems.length"
           class="document-batch-bar"
           role="region"
           aria-label="批量审批单操作"
@@ -157,7 +193,10 @@
         </div>
       </template>
 
-      <div :aria-busy="loading">
+      <div
+        v-if="isPdfFormsMode"
+        :aria-busy="loading"
+      >
         <p
           v-if="loading && !visibleItems.length"
           class="document-status"
@@ -397,18 +436,207 @@
         </ul>
       </div>
 
+      <div
+        v-else
+        :aria-busy="activeEndedFeed.loading"
+      >
+        <p
+          v-if="activeEndedFeed.loading && !visibleEndedRows.length"
+          class="document-status"
+          role="status"
+        >
+          正在读取归档记录…
+        </p>
+        <div
+          v-else-if="!visibleEndedRows.length && !activeEndedFeed.error"
+          class="document-empty"
+        >
+          <t-empty
+            :title="hasActiveFilters ? '没有匹配的归档记录' : endedEmptyTitle"
+            :description="hasActiveFilters
+              ? '当前筛选条件下未找到匹配记录，可调整筛选条件或清空筛选后重试。'
+              : endedEmptyDescription"
+          >
+            <template #action>
+              <t-button
+                v-if="hasActiveFilters"
+                variant="outline"
+                size="small"
+                @click="resetFilters"
+              >
+                清空筛选
+              </t-button>
+              <JgBusinessRecordLink
+                v-else
+                to="/审批中心"
+                appearance="button-outline"
+                size="small"
+                label="前往审批中心"
+              />
+            </template>
+          </t-empty>
+        </div>
+        <div
+          v-if="visibleEndedRows.length"
+          class="document-table-wrap"
+        >
+          <JgLedgerTable
+            scroll-mode="viewport"
+            class="document-table"
+            row-key="id"
+            size="small"
+            table-width-mode="wide"
+            :preferences="endedTablePreferences"
+            :data="visibleEndedRows"
+            :loading="activeEndedFeed.loading"
+          >
+            <template #toolbar-left>
+              <span class="document-meta">共 {{ visibleEndedRows.length }} 条归档记录</span>
+            </template>
+            <template #subject="{ row }">
+              <div class="document-identity">
+                <span>{{ row.summary }}</span>
+                <span class="document-meta">{{ row.businessTypeLabel }}</span>
+              </div>
+            </template>
+            <template #project="{ row }">
+              {{ row.scopeDisplayText }}
+            </template>
+            <template #document="{ row }">
+              <div class="document-identity">
+                <span>{{ row.businessTypeLabel }}</span>
+                <span class="document-meta jg-mono-code">{{ row.businessCode }}</span>
+              </div>
+            </template>
+            <template #people="{ row }">
+              <div class="document-identity">
+                <span>{{ row.peoplePrimaryText }}</span>
+                <span
+                  v-if="row.peopleSubText"
+                  class="document-meta"
+                >{{ row.peopleSubText }}</span>
+              </div>
+            </template>
+            <template #amount="{ row }">
+              <div class="document-amount">
+                <strong>{{ row.amountText }}</strong>
+              </div>
+            </template>
+            <template #result="{ row }">
+              <div class="document-completion">
+                <JgStatusTag
+                  :label="row.statusLabel"
+                  :tone="row.statusTheme"
+                  variant="dot"
+                />
+                <span
+                  v-if="row.outcomeComment"
+                  class="document-meta"
+                >{{ row.outcomeActorName ? `${row.outcomeActorName}：` : "" }}{{ row.outcomeComment }}</span>
+              </div>
+            </template>
+            <template #endedAt="{ row }">
+              <div class="document-completion">
+                <time
+                  v-if="row.updatedAt"
+                  :datetime="row.updatedAt"
+                >{{ row.endedAtText }}</time>
+                <span v-else>{{ row.endedAtText }}</span>
+                <time
+                  v-if="row.submittedAt"
+                  class="document-meta"
+                  :datetime="row.submittedAt"
+                >提交 {{ row.submittedAtText }}</time>
+              </div>
+            </template>
+            <template #operation="{ row }">
+              <div class="document-row-actions">
+                <JgBusinessRecordLink
+                  v-if="row.targetPath"
+                  :to="row.targetPath"
+                  size="small"
+                  label="查看原单"
+                  :new-tab="true"
+                />
+                <t-button
+                  variant="text"
+                  theme="default"
+                  size="small"
+                  @click="openEndedProgressDialog(row)"
+                >
+                  查看进度
+                </t-button>
+              </div>
+            </template>
+          </JgLedgerTable>
+        </div>
+        <ul
+          v-if="visibleEndedRows.length"
+          class="document-cards"
+        >
+          <li
+            v-for="row in visibleEndedRows"
+            :key="row.id"
+          >
+            <JgMobileRecordCard
+              :title="row.summary"
+              :code="row.businessCode !== '—' ? row.businessCode : undefined"
+              :subtitle="`${row.scopeDisplayText} · ${row.businessTypeLabel}`"
+              :status-label="row.statusLabel"
+              :status-tone="row.statusTheme"
+              status-variant="dot"
+              :risk="row.isRejected"
+              :amount="row.amountText !== '—' ? normalizeMobileCardAmount(row.amountText) : undefined"
+              :facts="endedRowMobileFacts(row)"
+              :footer-meta="`办结于 ${row.endedAtText}`"
+            >
+              <template #actions>
+                <div class="document-row-actions card-operation">
+                  <JgBusinessRecordLink
+                    v-if="row.targetPath"
+                    :to="row.targetPath"
+                    size="small"
+                    label="查看原单"
+                    :new-tab="true"
+                  />
+                  <t-button
+                    variant="text"
+                    theme="default"
+                    size="small"
+                    @click="openEndedProgressDialog(row)"
+                  >
+                    查看进度
+                  </t-button>
+                </div>
+              </template>
+            </JgMobileRecordCard>
+          </li>
+        </ul>
+      </div>
+
       <template
-        v-if="visibleItems.length || nextCursor"
+        v-if="showArchiveFooter"
         #footer
       >
-        <span>共 {{ visibleItems.length }} 份留存审批单</span>
+        <span v-if="isPdfFormsMode">共 {{ visibleItems.length }} 份留存审批单</span>
+        <span v-else>共 {{ visibleEndedRows.length }} 条归档记录</span>
         <t-button
-          v-if="nextCursor"
+          v-if="isPdfFormsMode && nextCursor"
           class="load-more"
           size="small"
           :loading="loading"
           variant="outline"
           @click="load(true)"
+        >
+          继续加载
+        </t-button>
+        <t-button
+          v-else-if="!isPdfFormsMode && activeEndedFeed.nextCursor"
+          class="load-more"
+          size="small"
+          :loading="activeEndedFeed.loading"
+          variant="outline"
+          @click="loadEndedOutcome(activeEndedOutcome, true)"
         >
           继续加载
         </t-button>
@@ -421,11 +649,28 @@
       @close="closePreview"
       @download="download"
     />
+    <t-dialog
+      :visible="Boolean(endedProgressRow)"
+      :header="endedProgressRow ? `${endedProgressRow.businessTypeLabel} · 审批进度` : '审批进度'"
+      width="min(800px, 94vw)"
+      placement="center"
+      attach="body"
+      :footer="false"
+      destroy-on-close
+      @close="endedProgressRow = null"
+    >
+      <ApprovalProgressPanel
+        v-if="endedProgressRow"
+        :instance-id="endedProgressRow.id"
+        :viewer="endedProgressRow.viewerOnly"
+      />
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
   approvalDocumentCapability,
@@ -436,6 +681,10 @@ import {
   type ApprovalDocumentItem,
   type ApprovalDocumentListQuery
 } from "../../api/approval-forms.api";
+import {
+  fetchRelatedApprovals,
+  type ApprovalProgress
+} from "../../api/approval-progress.api";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -444,10 +693,12 @@ import {
 } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, {
   normalizeMobileCardAmount,
@@ -459,10 +710,68 @@ import { printPdfBlob } from "../../lib/pdf-print";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import { parseApprovalAmountSortValue } from "./approval-center-view";
-import { buildVisibleApprovalDocTypeOptions } from "./approval-documents.config";
+import {
+  APPROVAL_ARCHIVE_ENDED_COLUMNS,
+  approvalProgressToArchiveRow,
+  buildVisibleApprovalDocTypeOptions,
+  filterApprovalArchiveEndedRows,
+  type ApprovalArchiveApprovedScope,
+  type ApprovalArchiveEndedRow,
+  type ApprovalArchiveTabKey
+} from "./approval-documents.config";
 const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
 
 const auth = useAuthStore();
+const route = useRoute();
+
+type EndedOutcomeKey = "approved" | "rejected_or_withdrawn";
+
+interface EndedProgressFeedState {
+  items: ApprovalProgress[];
+  nextCursor: string | null;
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+}
+
+const archiveTabs: JgLedgerCardTab[] = [
+  { value: "approved", label: "已审批通过" },
+  { value: "rejected_or_withdrawn", label: "已驳回 / 已撤回" }
+];
+
+const initialTabQuery =
+  typeof route.query.tab === "string" && route.query.tab === "rejected_or_withdrawn"
+    ? "rejected_or_withdrawn"
+    : "approved";
+const initialScopeQuery =
+  typeof route.query.scope === "string" && route.query.scope === "all_ended"
+    ? "all_ended"
+    : "pdf_forms";
+
+const activeArchiveTab = ref<ApprovalArchiveTabKey>(initialTabQuery);
+const approvedScope = ref<ApprovalArchiveApprovedScope>(initialScopeQuery);
+const endedProgressRow = ref<ApprovalArchiveEndedRow | null>(null);
+
+const endedFeeds = ref<Record<EndedOutcomeKey, EndedProgressFeedState>>({
+  approved: { items: [], nextCursor: null, loading: false, loaded: false, error: "" },
+  rejected_or_withdrawn: { items: [], nextCursor: null, loading: false, loaded: false, error: "" }
+});
+const endedGenerations: Record<EndedOutcomeKey, number> = {
+  approved: 0,
+  rejected_or_withdrawn: 0
+};
+const endedControllers: Record<EndedOutcomeKey, AbortController | null> = {
+  approved: null,
+  rejected_or_withdrawn: null
+};
+
+const isPdfFormsMode = computed(
+  () => activeArchiveTab.value === "approved" && approvedScope.value === "pdf_forms"
+);
+const activeEndedOutcome = computed<EndedOutcomeKey>(() =>
+  activeArchiveTab.value === "rejected_or_withdrawn" ? "rejected_or_withdrawn" : "approved"
+);
+const activeEndedFeed = computed(() => endedFeeds.value[activeEndedOutcome.value]);
 
 const items = ref<ApprovalDocumentItem[]>([]);
 const nextCursor = ref<string | null>(null);
@@ -558,7 +867,11 @@ function buildServerQuery(cursor?: string): ApprovalDocumentListQuery {
 }
 
 function applyServerFilters() {
-  void load(false);
+  if (isPdfFormsMode.value) {
+    void load(false);
+  } else if (!activeEndedFeed.value.loaded) {
+    void loadEndedOutcome(activeEndedOutcome.value, false);
+  }
 }
 
 function removeFilterChip(key: string) {
@@ -567,7 +880,9 @@ function removeFilterChip(key: string) {
   else if (key === "projectId") selectedProjectId.value = "";
   else if (key === "applicant") selectedApplicant.value = "";
   else if (key === "dateRange") dateRange.value = [];
-  void load(false);
+  if (isPdfFormsMode.value) {
+    void load(false);
+  }
 }
 
 function resetFilters() {
@@ -576,7 +891,56 @@ function resetFilters() {
   selectedProjectId.value = "";
   selectedApplicant.value = "";
   dateRange.value = [];
-  void load(false);
+  if (isPdfFormsMode.value) {
+    void load(false);
+  }
+}
+
+function handleArchiveTabChange(value: string) {
+  const next: ApprovalArchiveTabKey =
+    value === "rejected_or_withdrawn" ? "rejected_or_withdrawn" : "approved";
+  activeArchiveTab.value = next;
+  if (next === "rejected_or_withdrawn") {
+    const feed = endedFeeds.value.rejected_or_withdrawn;
+    if (!feed.loaded && !feed.loading) {
+      void loadEndedOutcome("rejected_or_withdrawn", false);
+    }
+  } else if (approvedScope.value === "all_ended") {
+    const feed = endedFeeds.value.approved;
+    if (!feed.loaded && !feed.loading) {
+      void loadEndedOutcome("approved", false);
+    }
+  }
+}
+
+function switchApprovedScope(scope: ApprovalArchiveApprovedScope) {
+  approvedScope.value = scope;
+  if (scope === "all_ended") {
+    const feed = endedFeeds.value.approved;
+    if (!feed.loaded && !feed.loading) {
+      void loadEndedOutcome("approved", false);
+    }
+  }
+}
+
+function openEndedProgressDialog(row: ApprovalArchiveEndedRow) {
+  endedProgressRow.value = row;
+}
+
+function endedRowMobileFacts(row: ApprovalArchiveEndedRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (row.peoplePrimaryText && row.peoplePrimaryText !== "—") {
+    facts.push({ key: "people", label: "经办人", value: row.peoplePrimaryText });
+  }
+  if (row.outcomeComment) {
+    facts.push({
+      key: "comment",
+      label: row.isRejected ? "退回 / 驳回意见" : "撤回说明",
+      value: row.outcomeActorName ? `${row.outcomeActorName}：${row.outcomeComment}` : row.outcomeComment,
+      fullWidth: true
+    });
+  }
+  return facts;
 }
 
 function handlerDisplayName(item: ApprovalDocumentItem): string {
@@ -688,6 +1052,82 @@ const visibleItems = computed<ApprovalDocumentTableRow[]>(() => {
     .map((entry) => entry.item);
 });
 
+const endedTablePrefs = useTablePreferences<ApprovalArchiveEndedRow>({
+  pageId: "approval-documents-ended",
+  schemaVersion: 1,
+  userId: () => auth.user?.id,
+  columns: APPROVAL_ARCHIVE_ENDED_COLUMNS,
+  defaultSort: { key: "endedAt", direction: "desc" }
+});
+
+const endedTablePreferences: JgLedgerTablePreferencesBinding<ApprovalArchiveEndedRow> = {
+  ...endedTablePrefs
+};
+
+const visibleEndedRows = computed<ApprovalArchiveEndedRow[]>(() => {
+  const mapped = activeEndedFeed.value.items.map(approvalProgressToArchiveRow);
+  const filtered = filterApprovalArchiveEndedRows(mapped, {
+    keyword: search.value,
+    docType: selectedDocType.value,
+    projectId: selectedProjectId.value,
+    applicant: selectedApplicant.value,
+    dateFrom: activeDateRange.value.dateFrom,
+    dateTo: activeDateRange.value.dateTo
+  });
+  const activeSort = endedTablePrefs.sort.value;
+  if (!activeSort) return filtered;
+  return filtered
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => {
+      let diff = 0;
+      if (activeSort.key === "endedAt") {
+        const lVal = left.item.updatedAtMs ?? left.item.submittedAtMs;
+        const rVal = right.item.updatedAtMs ?? right.item.submittedAtMs;
+        if (lVal === null && rVal === null) diff = 0;
+        else if (lVal === null) diff = 1;
+        else if (rVal === null) diff = -1;
+        else diff = activeSort.direction === "asc" ? lVal - rVal : rVal - lVal;
+      } else if (activeSort.key === "amount") {
+        const lVal = left.item.amountSortValue;
+        const rVal = right.item.amountSortValue;
+        if (lVal === null && rVal === null) diff = 0;
+        else if (lVal === null) diff = 1;
+        else if (rVal === null) diff = -1;
+        else diff = activeSort.direction === "asc" ? lVal - rVal : rVal - lVal;
+      }
+      return diff !== 0 ? diff : left.index - right.index;
+    })
+    .map((entry) => entry.item);
+});
+
+const activeLoading = computed(() =>
+  isPdfFormsMode.value ? loading.value : activeEndedFeed.value.loading
+);
+const activeError = computed(() =>
+  isPdfFormsMode.value ? error.value : activeEndedFeed.value.error
+);
+const activeCountText = computed(() => {
+  if (!hasActiveFilters.value) return "";
+  return isPdfFormsMode.value
+    ? `已加载 ${visibleItems.value.length} 份`
+    : `已筛选 ${visibleEndedRows.value.length} 条`;
+});
+const showArchiveFooter = computed(() =>
+  isPdfFormsMode.value
+    ? visibleItems.value.length > 0 || Boolean(nextCursor.value)
+    : visibleEndedRows.value.length > 0 || Boolean(activeEndedFeed.value.nextCursor)
+);
+const endedEmptyTitle = computed(() =>
+  activeArchiveTab.value === "rejected_or_withdrawn"
+    ? "暂无已驳回或已撤回记录"
+    : "暂无全部已办结记录"
+);
+const endedEmptyDescription = computed(() =>
+  activeArchiveTab.value === "rejected_or_withdrawn"
+    ? "被驳回、退回修改或申请人主动撤回的审批流程会集中归档于此，便于回溯处理意见与原单。"
+    : "含正式审批与独立复核（历史合同接管、已签结算、补充协议、合同归档等）在内的全部已通过记录会归档至此。"
+);
+
 const selectedIdSet = computed(() => new Set(selectedIds.value.map(String)));
 const selectedItems = computed(() =>
   visibleItems.value.filter((item) => item.available && selectedIdSet.value.has(item.id))
@@ -735,6 +1175,80 @@ function recordSeenFilterOptions(rows: ApprovalDocumentItem[]) {
   }
   seenApplicants.value = [...nextApplicants];
   seenDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
+}
+function recordSeenEndedOptions(rows: ApprovalProgress[]) {
+  const nextApplicants = new Set(seenApplicants.value);
+  const nextDocTypes = new Map(seenDocTypes.value.map((entry) => [entry.value, entry.label]));
+  for (const row of rows) {
+    const person = row.applicantName?.trim() || row.applicant?.name?.trim() || row.handlerName?.trim();
+    if (person) nextApplicants.add(person);
+    if (row.businessType && !nextDocTypes.has(row.businessType)) {
+      nextDocTypes.set(row.businessType, row.businessTypeLabel?.trim() || row.title || row.businessType);
+    }
+  }
+  seenApplicants.value = [...nextApplicants];
+  seenDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
+}
+async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
+  const current = endedFeeds.value[outcome];
+  if (more && current.loading) return;
+  const own = ++endedGenerations[outcome];
+  endedControllers[outcome]?.abort();
+  const controller = new AbortController();
+  endedControllers[outcome] = controller;
+  endedFeeds.value = {
+    ...endedFeeds.value,
+    [outcome]: { ...current, loading: true, error: "" }
+  };
+  try {
+    const cursor = more ? current.nextCursor ?? undefined : undefined;
+    const result = await fetchRelatedApprovals(
+      { view: "ended", outcome, ...(cursor ? { cursor } : {}) },
+      controller.signal
+    );
+    if (own !== endedGenerations[outcome]) return;
+    const merged = more ? [...endedFeeds.value[outcome].items, ...result.items] : result.items;
+    const deduped = [...new Map(merged.map((row) => [row.id, row])).values()];
+    recordSeenEndedOptions(result.items);
+    endedFeeds.value = {
+      ...endedFeeds.value,
+      [outcome]: {
+        items: deduped,
+        nextCursor: result.nextCursor,
+        loading: false,
+        loaded: true,
+        error: ""
+      }
+    };
+  } catch (cause) {
+    if (own === endedGenerations[outcome] && !controller.signal.aborted) {
+      endedFeeds.value = {
+        ...endedFeeds.value,
+        [outcome]: {
+          ...endedFeeds.value[outcome],
+          loading: false,
+          error: formatUnknownApiError(cause, "读取审批归档失败，请重试")
+        }
+      };
+    }
+  } finally {
+    if (own === endedGenerations[outcome]) {
+      endedControllers[outcome] = null;
+      if (endedFeeds.value[outcome].loading) {
+        endedFeeds.value = {
+          ...endedFeeds.value,
+          [outcome]: { ...endedFeeds.value[outcome], loading: false }
+        };
+      }
+    }
+  }
+}
+function retryActiveArchiveLoad() {
+  if (isPdfFormsMode.value) {
+    void load(nextCursor.value !== null);
+  } else {
+    void loadEndedOutcome(activeEndedOutcome.value, false);
+  }
 }
 async function load(more: boolean) {
   if (more && loading.value) return;
@@ -837,6 +1351,19 @@ async function batchExport(mode: "print" | "download") {
 onMounted(() => {
   void loadProjects();
   void load(false);
+  if (activeArchiveTab.value === "rejected_or_withdrawn") {
+    void loadEndedOutcome("rejected_or_withdrawn", false);
+  } else if (approvedScope.value === "all_ended") {
+    void loadEndedOutcome("approved", false);
+  }
+});
+onBeforeUnmount(() => {
+  endedGenerations.approved += 1;
+  endedGenerations.rejected_or_withdrawn += 1;
+  endedControllers.approved?.abort();
+  endedControllers.rejected_or_withdrawn?.abort();
+  endedControllers.approved = null;
+  endedControllers.rejected_or_withdrawn = null;
 });
 </script>
 

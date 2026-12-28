@@ -486,4 +486,60 @@ describe("JgApprovalPeekPane", () => {
     expect(t3).toContain("公司日常");
     expect(findNodes(c3, (node) => node.props["data-testid"] === "peek-fact-applicant")).toHaveLength(1);
   });
+
+  it("renders read-only upcoming turn banner and 催办 / 查看进度 action without approve/reject buttons when peeking upcomingApproval or myQueueStage=upcoming_me", async () => {
+    const onOpenProgress = vi.fn();
+    const upcomingRow = makeRow({
+      id: "upcoming:inst-88",
+      canHandle: false,
+      canRemind: true,
+      currentNode: "财务主管审批",
+      currentHandlerNames: ["财务主管张"],
+      currentHandlerMode: "single",
+      currentNodeIndex: 1,
+      totalNodeCount: 4,
+      myUpcomingNodeIndex: 3,
+      myUpcomingNodeName: "董事长/总经理审批",
+      nodesAheadCount: 2,
+      overdue: false,
+      latestInAppReminder: null
+    });
+
+    const container = mountPeekPane({
+      row: upcomingRow,
+      activeView: "upcomingApproval",
+      onOpenProgress
+    });
+    await nextTick();
+
+    const banner = findNodes(container, (node) => node.props["data-testid"] === "peek-upcoming-banner");
+    expect(banner).toHaveLength(1);
+    const bannerText = collectText(banner[0]!);
+    expect(bannerText).toContain("当前在第 2/4 棒（等待 财务主管张），前方还差 2 棒轮到你审批；暂不可审批，可查看原单或点击催办");
+
+    const upcomingFact = findNodes(container, (node) => node.props["data-testid"] === "peek-fact-upcoming-node");
+    expect(upcomingFact).toHaveLength(1);
+    expect(collectText(upcomingFact[0]!)).toContain("董事长/总经理审批");
+
+    const actionButtons = findNodes(container, (node) => node.tag === "TButton");
+    const actionLabels = actionButtons.map((btn) => collectText(btn).trim());
+    expect(actionLabels).toContain("催办 / 查看进度");
+    expect(actionLabels).not.toContain("同意");
+    expect(actionLabels).not.toContain("审批通过");
+    expect(actionLabels).not.toContain("驳回");
+
+    const remindProgressBtn = actionButtons.find((btn) => collectText(btn).trim() === "催办 / 查看进度");
+    (remindProgressBtn?.props.onClick as (() => void) | undefined)?.();
+    expect(onOpenProgress).toHaveBeenCalledWith(upcomingRow);
+
+    // Also renders when activeView is allActive and row.myQueueStage === "upcoming_me"
+    const allActiveContainer = mountPeekPane({
+      row: upcomingRow,
+      activeView: "allActive"
+    });
+    await nextTick();
+    expect(
+      findNodes(allActiveContainer, (node) => node.props["data-testid"] === "peek-upcoming-banner")
+    ).toHaveLength(1);
+  });
 });

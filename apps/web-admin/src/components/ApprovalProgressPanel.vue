@@ -35,9 +35,11 @@ const props = withDefaults(
     viewer?: boolean;
     fallbackToViewable?: boolean;
     presentation?: "diagram";
+    autoOpenRemind?: boolean;
   }>(),
   {
-    fallbackToViewable: true
+    fallbackToViewable: true,
+    autoOpenRemind: false
   }
 );
 const emit = defineEmits<{
@@ -56,6 +58,7 @@ const sending = ref(false);
 const error = ref("");
 const reminderNotes = ref<Record<string, string>>({});
 const reminderFeedback = ref<Record<string, { theme: "success" | "info"; message: string }>>({});
+const remindPopoverOpen = ref<Record<string, boolean>>({});
 let generation = 0;
 const requests = new Map<string, { requestId: string; reminderToken: string; recipientIds: string[] }>();
 const selections = ref<Record<string, { token: string; recipientIds: string[] }>>({});
@@ -101,6 +104,34 @@ const submissionPeopleLabel = (flow: ApprovalProgress) => {
   return actualApplicant || submitter;
 };
 const isActiveFlow = (flow: ApprovalProgress) => flow.status === "in_progress" || flow.status === "approval_pending";
+const isUpcomingForMe = (flow: ApprovalProgress): boolean =>
+  isActiveFlow(flow) &&
+  flow.myQueueStage === "upcoming_me" &&
+  typeof flow.nodesAheadCount === "number" &&
+  flow.nodesAheadCount > 0;
+const isMyUpcomingNode = (flow: ApprovalProgress, index: number): boolean =>
+  isActiveFlow(flow) &&
+  typeof flow.myUpcomingNodeIndex === "number" &&
+  flow.myUpcomingNodeIndex === index &&
+  flow.myUpcomingNodeIndex > flow.currentNodeIndex;
+const upcomingBannerMessage = (flow: ReminderAwareFlow): string => {
+  const total =
+    typeof flow.totalNodeCount === "number" && flow.totalNodeCount > 0
+      ? flow.totalNodeCount
+      : flow.nodes.length;
+  const stepText = total > 0 ? `第 ${flow.currentNodeIndex + 1}/${total} 棒` : "当前审批节点";
+  const waitingTarget = flow.pendingRecipients.length
+    ? `等待 ${names(flow.pendingRecipients)}`
+    : flow.currentNodeName;
+  const upcomingNodeText = flow.myUpcomingNodeName?.trim()
+    ? `（${flow.myUpcomingNodeName.trim()}）`
+    : "";
+  const remindHint =
+    canTriggerReminder(flow) && eligibleRecipients(flow).length
+      ? "，可点击右上角「催办」提醒当前办理人"
+      : "";
+  return `当前在${stepText}（${waitingTarget}），前方还差 ${flow.nodesAheadCount} 棒轮到你审批${upcomingNodeText}；轮到前暂不可审批${remindHint}。`;
+};
 const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]) => {
   if (node.rejection) return node.rejection.actor?.name || "—";
   if (flow.parallelCompletion && node.signatures?.length) return names(node.signatures);
@@ -274,7 +305,17 @@ async function load() {
         if (request && flow.reminders.some(reminder => reminder.id === request.requestId)) requests.delete(flow.id);
       }
       flows.value = result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      emit("loaded", flows.value[0] ?? null);
+      const firstFlow = flows.value[0] ?? null;
+      if (
+        props.autoOpenRemind &&
+        firstFlow &&
+        (!firstFlow.viewerOnly || firstFlow.canRemind) &&
+        canTriggerReminder(firstFlow) &&
+        eligibleRecipients(firstFlow).length > 0
+      ) {
+        remindPopoverOpen.value = { ...remindPopoverOpen.value, [firstFlow.id]: true };
+      }
+      emit("loaded", firstFlow);
     }
   } catch (cause) { if (own === generation) { error.value = cause instanceof Error ? cause.message : "审批进度读取失败"; emit("loaded", null); } }
   finally { if (own === generation) loading.value = false; }
@@ -325,11 +366,12 @@ function isSmsUnavailableReason(reason: string | null | undefined): boolean {
 }
 
 function reminderMode(flow: ReminderAwareFlow): ReminderMode {
-  if (flow.viewerOnly) return "disabled";
+  if (flow.viewerOnly && !flow.canRemind) return "disabled";
   if (flow.canRemind && eligibleRecipients(flow).length) {
     if (flow.remindChannel === "in_app") return "in_app";
     return "sms";
   }
+  if (flow.viewerOnly) return "disabled";
   if (!isActiveFlow(flow) || !eligibleRecipients(flow).length || cooldownSeconds(flow.nextRemindAt) > 0) {
     return "disabled";
   }
@@ -393,8 +435,18 @@ async function copyReminderMessage(text: string): Promise<boolean> {
 
 class ReminderStateChangedError extends Error {}
 
-async function sendReminderWithCapability(instanceId: string, requestId: string, reminderToken: string, recipientIds: string[], note?: string) {
-  const capability = (await fetchApprovalProgress(instanceId)) as ReminderAwareFlow;
+async function sendReminderWithCapability(
+  instanceId: string,
+  requestId: string,
+  reminderToken: string,
+  recipientIds: string[],
+  note?: string,
+  useViewableScope = false
+) {
+  const capability = (await fetchApprovalProgress(
+    instanceId,
+    useViewableScope ? "viewable" : "participant"
+  )) as ReminderAwareFlow;
   const operationAllowed = capability.canRemind;
   if (!operationAllowed) throw new ReminderStateChangedError("审批状态已变化，请刷新进度");
   // Keep the recipient version confirmed on screen; the POST rejects any intervening change.
@@ -403,10 +455,11 @@ async function sendReminderWithCapability(instanceId: string, requestId: string,
 
 async function remind(flow: ReminderAwareFlow) {
   const mode = reminderMode(flow);
-  if (sending.value || flow.viewerOnly || mode === "disabled") return;
+  if (sending.value || (flow.viewerOnly && !flow.canRemind) || mode === "disabled") return;
   const recipients = selectedRecipients(flow);
   const recipientIds = recipients.map(user => user.id);
   if (!recipientIds.length) return;
+  remindPopoverOpen.value = { ...remindPopoverOpen.value, [flow.id]: false };
   const note = (reminderNotes.value[flow.id] ?? "").trim();
   const recipientNames = recipients.map(user => user.name).join("、");
   if (mode === "copy_fallback") {
@@ -431,7 +484,14 @@ async function remind(flow: ReminderAwareFlow) {
   const request = requests.get(flow.id) ?? { requestId: crypto.randomUUID(), reminderToken: flow.reminderToken, recipientIds };
   requests.set(flow.id, request);
   try {
-    const result = (await sendReminderWithCapability(flow.id, request.requestId, request.reminderToken, request.recipientIds, note || undefined)) as ReminderAwareFlow;
+    const result = (await sendReminderWithCapability(
+      flow.id,
+      request.requestId,
+      request.reminderToken,
+      request.recipientIds,
+      note || undefined,
+      Boolean(flow.viewerOnly || props.viewer)
+    )) as ReminderAwareFlow;
     if (result.reminders.some(reminder => reminder.id === request.requestId)) requests.delete(flow.id);
     if (own === generation) {
       flows.value = flows.value.map(item => item.id === result.id ? result : item);
@@ -494,7 +554,9 @@ function cooldownSeconds(nextRemindAt: string | null | undefined) {
 
 function syncCooldownTimer() {
   nowMs.value = Date.now();
-  const hasActiveCooldown = flows.value.some(flow => !flow.viewerOnly && cooldownSeconds(flow.nextRemindAt) > 0);
+  const hasActiveCooldown = flows.value.some(
+    flow => (!flow.viewerOnly || Boolean(flow.nextRemindAt)) && cooldownSeconds(flow.nextRemindAt) > 0
+  );
   if (!hasActiveCooldown) {
     stopCooldownTimer();
     return;
@@ -502,7 +564,7 @@ function syncCooldownTimer() {
   if (cooldownTimer === null) {
     cooldownTimer = setInterval(() => {
       nowMs.value = Date.now();
-      if (!flows.value.some(flow => !flow.viewerOnly && cooldownSeconds(flow.nextRemindAt) > 0)) {
+      if (!flows.value.some(flow => (!flow.viewerOnly || Boolean(flow.nextRemindAt)) && cooldownSeconds(flow.nextRemindAt) > 0)) {
         stopCooldownTimer();
       }
     }, 1000);
@@ -570,10 +632,12 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             :refresh-key="`${flow.id}:${flow.status}`"
           />
           <t-popconfirm
-            v-if="!flow.viewerOnly"
+            v-if="!flow.viewerOnly || flow.canRemind"
             placement="bottom-right"
+            :visible="autoOpenRemind ? Boolean(remindPopoverOpen[flow.id]) : undefined"
             :disabled="!canTriggerReminder(flow) || !eligibleRecipients(flow).length || sending"
             :confirm-btn="{ content: remindConfirmText(flow), disabled: !canTriggerReminder(flow) || !selectedRecipients(flow).length || sending }"
+            @visible-change="(next: boolean) => { if (autoOpenRemind) remindPopoverOpen[flow.id] = next; }"
             @confirm="remind(flow)"
           >
             <template #content>
@@ -616,7 +680,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             </JgActionButton>
           </t-popconfirm>
         </div>
-        <p v-if="!flow.viewerOnly && flow.reminderUnavailableReason" class="approval-progress__remind-status">
+        <p v-if="(!flow.viewerOnly || flow.canRemind || Boolean(flow.nextRemindAt)) && flow.reminderUnavailableReason" class="approval-progress__remind-status">
           {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}<template v-if="cooldownSeconds(flow.nextRemindAt) > 0">，约 {{ cooldownSeconds(flow.nextRemindAt) }} 秒后</template>）</span>
         </p>
         <t-alert
@@ -626,8 +690,15 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           :message="reminderFeedback[flow.id]!.message"
         />
       </header>
+      <t-alert
+        v-if="isUpcomingForMe(flow)"
+        class="approval-progress__upcoming-banner"
+        data-testid="approval-progress-upcoming-banner"
+        theme="info"
+        :message="upcomingBannerMessage(flow)"
+      />
       <p v-if="flow.viewerOnly">
-        你当前只有查看权。
+        {{ flow.canRemind ? "你当前仅有查看与催办权限，无法办理审批。" : "你当前只有查看权。" }}
       </p>
       <template v-if="flow.parallelCompletion">
         <div class="approval-progress__parallel-caption">
@@ -685,9 +756,15 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             v-for="(node, index) in flow.nodes"
             :key="index"
             :data-status="node.status"
+            :data-upcoming-me="isMyUpcomingNode(flow, index) ? 'true' : undefined"
+            :class="{ 'approval-progress__node--upcoming-me': isMyUpcomingNode(flow, index) }"
             :aria-current="!flow.parallelCompletion && node.status === '处理中' ? 'step' : undefined"
           >
             <strong>{{ node.name }}</strong>
+            <span
+              v-if="isMyUpcomingNode(flow, index)"
+              class="approval-progress__upcoming-badge"
+            >将由你审批</span>
             <p v-if="node.rejection" class="approval-progress__node-people">
               {{ node.rejection.actor?.name || "—" }}
             </p>
@@ -925,6 +1002,27 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 }
 .approval-progress__feedback {
   flex-basis: 100%;
+}
+.approval-progress__upcoming-banner {
+  margin-bottom: var(--jg-space-md);
+}
+.approval-progress__nodes--diagram > li.approval-progress__node--upcoming-me {
+  border-style: dashed;
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-brand-soft);
+}
+.approval-progress__upcoming-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 0 var(--jg-space-sm);
+  border: var(--jg-border-width-base) dashed var(--jg-color-brand);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+  white-space: nowrap;
 }
 .approval-progress__remind-note {
   margin-top: var(--jg-space-sm);

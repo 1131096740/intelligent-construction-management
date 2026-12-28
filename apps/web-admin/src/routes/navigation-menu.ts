@@ -43,7 +43,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "首页", path: "/首页", access: "home" },
       { label: "审批中心", path: "/审批中心", access: "approval_center" },
       { label: "全局搜索", path: "/全局搜索", access: "global_search" },
-      { label: "审批单留存", path: "/审批单留存", access: "approval_archive" },
+      { label: "审批归档", path: "/审批单留存", access: "approval_archive" },
       { label: "审批委托", path: "/委托台账", access: "approval_delegation" }
     ]
   },
