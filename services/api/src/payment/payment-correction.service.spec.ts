@@ -1020,7 +1020,7 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     }
   });
 
-  it("invalidates stale payment_finance_archive PdfDocument and ArchiveRecord on correction confirm with AuditLog, preserves approval_form and FileObject, and allows clean regeneration (H3)", async () => {
+  it("invalidates stale payment_finance_archive PdfDocument and ArchiveRecord via pure UPDATE (zero DELETE) on correction confirm with AuditLog, preserves approval_form and FileObject, and allows clean regeneration (H3)", async () => {
     const auditLogs: Array<Record<string, unknown>> = [];
     const f = createFixture({
       payment: {
@@ -1048,9 +1048,37 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       ["file-app-1", { id: "file-app-1", uploadedByUserId: "approver-1", storageStatus: "active" }],
       ["file-fin-2", { id: "file-fin-2", uploadedByUserId: "dir-1", storageStatus: "active" }]
     ]);
+    const pdfDelete = jest.fn();
+    const pdfDeleteMany = jest.fn();
+    const archiveDelete = jest.fn();
+    const archiveDeleteMany = jest.fn();
     const fileObjectDelete = jest.fn();
     const fileObjectDeleteMany = jest.fn();
 
+    const pdfUpdateMany = jest.fn(
+      async ({
+        where,
+        data
+      }: {
+        where: { id: { in: string[] }; businessType: string; businessId: string; templateKey: string };
+        data: { templateKey: string };
+      }) => {
+        const toUpdate = new Set(where.id.in);
+        let count = 0;
+        for (const row of pdfRows) {
+          if (
+            toUpdate.has(row.id) &&
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+          ) {
+            row.templateKey = data.templateKey;
+            count += 1;
+          }
+        }
+        return { count };
+      }
+    );
     (f.tx as Record<string, unknown>).pdfDocument = {
       findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; templateKey: string } }) =>
         pdfRows.filter(
@@ -1068,21 +1096,38 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
             row.templateKey === where.templateKey
         ) ?? null
       ),
-      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] }; templateKey: string } }) => {
-        const toDelete = new Set(where.id.in);
-        for (let i = pdfRows.length - 1; i >= 0; i -= 1) {
-          if (toDelete.has(pdfRows[i].id) && pdfRows[i].templateKey === where.templateKey) {
-            pdfRows.splice(i, 1);
-          }
-        }
-        return { count: toDelete.size };
-      }),
+      updateMany: pdfUpdateMany,
+      delete: pdfDelete,
+      deleteMany: pdfDeleteMany,
       create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; templateKey: string } }) => {
         const created = { id: `pdf-new-${pdfRows.length + 1}`, ...data };
         pdfRows.push(created);
         return created;
       })
     };
+    const archiveUpdateMany = jest.fn(
+      async ({
+        where,
+        data
+      }: {
+        where: { id: { in: string[] }; businessType: string; businessId: string };
+        data: { businessType: string };
+      }) => {
+        const toUpdate = new Set(where.id.in);
+        let count = 0;
+        for (const row of archiveRows) {
+          if (
+            toUpdate.has(row.id) &&
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId
+          ) {
+            row.businessType = data.businessType;
+            count += 1;
+          }
+        }
+        return { count };
+      }
+    );
     (f.tx as Record<string, unknown>).archiveRecord = {
       findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; fileId: { in: string[] } } }) =>
         archiveRows.filter(
@@ -1092,15 +1137,9 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
             where.fileId.in.includes(row.fileId)
         )
       ),
-      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
-        const toDelete = new Set(where.id.in);
-        for (let i = archiveRows.length - 1; i >= 0; i -= 1) {
-          if (toDelete.has(archiveRows[i].id)) {
-            archiveRows.splice(i, 1);
-          }
-        }
-        return { count: toDelete.size };
-      }),
+      updateMany: archiveUpdateMany,
+      delete: archiveDelete,
+      deleteMany: archiveDeleteMany,
       create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; departmentScope: string } }) => {
         const created = { id: `arch-new-${archiveRows.length + 1}`, ...data };
         archiveRows.push(created);
@@ -1128,13 +1167,37 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     });
     expect(confirmed.netPaidCents).toBe("5000000");
 
-    // Stale payment_finance_archive PdfDocument & ArchiveRecord are deleted; approval_form & FileObjects remain intact
-    expect(pdfRows).toEqual([
-      expect.objectContaining({ id: "pdf-app-1", templateKey: "approval_form", fileId: "file-app-1" })
-    ]);
-    expect(archiveRows).toEqual([]);
+    // Pure UPDATE only: ZERO DELETE calls; stale rows marked __superseded; approval_form & FileObjects untouched
+    expect(pdfDelete).not.toHaveBeenCalled();
+    expect(pdfDeleteMany).not.toHaveBeenCalled();
+    expect(archiveDelete).not.toHaveBeenCalled();
+    expect(archiveDeleteMany).not.toHaveBeenCalled();
     expect(fileObjectDelete).not.toHaveBeenCalled();
     expect(fileObjectDeleteMany).not.toHaveBeenCalled();
+    expect(pdfUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["pdf-fin-1"] },
+        businessType: "payment_request",
+        businessId: "pay-1",
+        templateKey: "payment_finance_archive"
+      },
+      data: { templateKey: "payment_finance_archive__superseded" }
+    });
+    expect(archiveUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["arch-fin-1"] },
+        businessType: "payment_request",
+        businessId: "pay-1"
+      },
+      data: { businessType: "payment_request__superseded" }
+    });
+    expect(pdfRows).toEqual([
+      expect.objectContaining({ id: "pdf-fin-1", templateKey: "payment_finance_archive__superseded", fileId: "file-fin-1" }),
+      expect.objectContaining({ id: "pdf-app-1", templateKey: "approval_form", fileId: "file-app-1" })
+    ]);
+    expect(archiveRows).toEqual([
+      expect.objectContaining({ id: "arch-fin-1", businessType: "payment_request__superseded", fileId: "file-fin-1" })
+    ]);
     expect(fileObjectRows.has("file-fin-1")).toBe(true);
 
     // Structured AuditLog recorded in the same transaction
@@ -1147,6 +1210,8 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
         metadata: expect.objectContaining({
           code: "PAY-001",
           templateKey: "payment_finance_archive",
+          supersededTemplateKey: "payment_finance_archive__superseded",
+          supersededBusinessType: "payment_request__superseded",
           reason: "payment_correction",
           correctionId: req.correctionId,
           executionId: "exec-1",
@@ -1179,13 +1244,13 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     expect(regenerated.pdfDocument).toMatchObject({ fileId: "file-fin-2", templateKey: "payment_finance_archive" });
     expect(regenerated.archiveRecord).toMatchObject({ fileId: "file-fin-2", businessId: "pay-1" });
 
-    // Idempotent replay of confirm MUST NOT invalidate the newly regenerated archive
+    // Idempotent replay of confirm MUST NOT supersede the newly regenerated archive
     const replayed = await service.confirm(req.correctionId, "dir-1", {
       confirmationPassword: "secret",
       idempotencyKey: "confirm-h3-1"
     });
     expect(replayed.idempotent).toBe(true);
     expect(pdfRows.some((row) => row.fileId === "file-fin-2" && row.templateKey === "payment_finance_archive")).toBe(true);
-    expect(archiveRows.some((row) => row.fileId === "file-fin-2")).toBe(true);
+    expect(archiveRows.some((row) => row.fileId === "file-fin-2" && row.businessType === "payment_request")).toBe(true);
   });
 });

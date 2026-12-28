@@ -569,7 +569,7 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
     });
   });
 
-  it("invalidates stale payment_finance_archive PdfDocument and ArchiveRecord on refund with AuditLog, preserves approval_form and FileObject, and allows clean regeneration (H3)", async () => {
+  it("invalidates stale payment_finance_archive PdfDocument and ArchiveRecord via pure UPDATE (zero DELETE) on refund with AuditLog, preserves approval_form and FileObject, and allows clean regeneration (H3)", async () => {
     const fixture = buildRefundFixture({
       roles: ["finance_staff"],
       paymentApprovedCents: 100_000n,
@@ -590,6 +590,10 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
       ["file-app-1", { id: "file-app-1", uploadedByUserId: "approver-1", storageStatus: "active" }],
       ["file-fin-2", { id: "file-fin-2", uploadedByUserId: "actor-1", storageStatus: "active" }]
     ]);
+    const pdfDelete = jest.fn();
+    const pdfDeleteMany = jest.fn();
+    const archiveDelete = jest.fn();
+    const archiveDeleteMany = jest.fn();
     const fileObjectDelete = jest.fn();
     const fileObjectDeleteMany = jest.fn();
 
@@ -622,6 +626,30 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
       return data;
     });
 
+    const pdfUpdateMany = jest.fn(
+      async ({
+        where,
+        data
+      }: {
+        where: { id: { in: string[] }; businessType: string; businessId: string; templateKey: string };
+        data: { templateKey: string };
+      }) => {
+        const toUpdate = new Set(where.id.in);
+        let count = 0;
+        for (const row of pdfRows) {
+          if (
+            toUpdate.has(row.id) &&
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+          ) {
+            row.templateKey = data.templateKey;
+            count += 1;
+          }
+        }
+        return { count };
+      }
+    );
     (fixture.tx as Record<string, unknown>).pdfDocument = {
       findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; templateKey: string } }) =>
         pdfRows.filter(
@@ -639,21 +667,38 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
             row.templateKey === where.templateKey
         ) ?? null
       ),
-      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] }; templateKey: string } }) => {
-        const toDelete = new Set(where.id.in);
-        for (let i = pdfRows.length - 1; i >= 0; i -= 1) {
-          if (toDelete.has(pdfRows[i].id) && pdfRows[i].templateKey === where.templateKey) {
-            pdfRows.splice(i, 1);
-          }
-        }
-        return { count: toDelete.size };
-      }),
+      updateMany: pdfUpdateMany,
+      delete: pdfDelete,
+      deleteMany: pdfDeleteMany,
       create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; templateKey: string } }) => {
         const created = { id: `pdf-new-${pdfRows.length + 1}`, ...data };
         pdfRows.push(created);
         return created;
       })
     };
+    const archiveUpdateMany = jest.fn(
+      async ({
+        where,
+        data
+      }: {
+        where: { id: { in: string[] }; businessType: string; businessId: string };
+        data: { businessType: string };
+      }) => {
+        const toUpdate = new Set(where.id.in);
+        let count = 0;
+        for (const row of archiveRows) {
+          if (
+            toUpdate.has(row.id) &&
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId
+          ) {
+            row.businessType = data.businessType;
+            count += 1;
+          }
+        }
+        return { count };
+      }
+    );
     (fixture.tx as Record<string, unknown>).archiveRecord = {
       findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; fileId: { in: string[] } } }) =>
         archiveRows.filter(
@@ -663,15 +708,9 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
             where.fileId.in.includes(row.fileId)
         )
       ),
-      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
-        const toDelete = new Set(where.id.in);
-        for (let i = archiveRows.length - 1; i >= 0; i -= 1) {
-          if (toDelete.has(archiveRows[i].id)) {
-            archiveRows.splice(i, 1);
-          }
-        }
-        return { count: toDelete.size };
-      }),
+      updateMany: archiveUpdateMany,
+      delete: archiveDelete,
+      deleteMany: archiveDeleteMany,
       create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; departmentScope: string } }) => {
         const created = { id: `arch-new-${archiveRows.length + 1}`, ...data };
         archiveRows.push(created);
@@ -695,13 +734,37 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
     });
     expect(res.netPaidCents).toBe("70000");
 
-    // Stale payment_finance_archive PdfDocument & ArchiveRecord are deleted; approval_form & FileObjects remain intact
-    expect(pdfRows).toEqual([
-      expect.objectContaining({ id: "pdf-app-1", templateKey: "approval_form", fileId: "file-app-1" })
-    ]);
-    expect(archiveRows).toEqual([]);
+    // Pure UPDATE only: ZERO DELETE calls; stale rows marked __superseded; approval_form & FileObjects untouched
+    expect(pdfDelete).not.toHaveBeenCalled();
+    expect(pdfDeleteMany).not.toHaveBeenCalled();
+    expect(archiveDelete).not.toHaveBeenCalled();
+    expect(archiveDeleteMany).not.toHaveBeenCalled();
     expect(fileObjectDelete).not.toHaveBeenCalled();
     expect(fileObjectDeleteMany).not.toHaveBeenCalled();
+    expect(pdfUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["pdf-fin-1"] },
+        businessType: "payment_request",
+        businessId: "pay-1",
+        templateKey: "payment_finance_archive"
+      },
+      data: { templateKey: "payment_finance_archive__superseded" }
+    });
+    expect(archiveUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["arch-fin-1"] },
+        businessType: "payment_request",
+        businessId: "pay-1"
+      },
+      data: { businessType: "payment_request__superseded" }
+    });
+    expect(pdfRows).toEqual([
+      expect.objectContaining({ id: "pdf-fin-1", templateKey: "payment_finance_archive__superseded", fileId: "file-fin-1" }),
+      expect.objectContaining({ id: "pdf-app-1", templateKey: "approval_form", fileId: "file-app-1" })
+    ]);
+    expect(archiveRows).toEqual([
+      expect.objectContaining({ id: "arch-fin-1", businessType: "payment_request__superseded", fileId: "file-fin-1" })
+    ]);
     expect(fileObjectRows.has("file-fin-1")).toBe(true);
 
     // Structured AuditLog recorded in the same transaction
@@ -714,6 +777,8 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
         metadata: expect.objectContaining({
           code: "FK-001",
           templateKey: "payment_finance_archive",
+          supersededTemplateKey: "payment_finance_archive__superseded",
+          supersededBusinessType: "payment_request__superseded",
           reason: "payment_refund",
           executionId: fixture.executionId,
           pdfDocumentIds: ["pdf-fin-1"],
@@ -745,7 +810,7 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
     expect(regenerated.pdfDocument).toMatchObject({ fileId: "file-fin-2", templateKey: "payment_finance_archive" });
     expect(regenerated.archiveRecord).toMatchObject({ fileId: "file-fin-2", businessId: "pay-1" });
 
-    // Idempotent replay of the original refund MUST NOT invalidate the newly regenerated archive
+    // Idempotent replay of the original refund MUST NOT supersede the newly regenerated archive
     const replayed = await fixture.service.recordRefund("pay-1", fixture.executionId, "actor-1", {
       amountCents: "30000",
       receivedAt: "2026-11-15",
@@ -754,6 +819,6 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
     });
     expect(replayed.idempotent).toBe(true);
     expect(pdfRows.some((row) => row.fileId === "file-fin-2" && row.templateKey === "payment_finance_archive")).toBe(true);
-    expect(archiveRows.some((row) => row.fileId === "file-fin-2")).toBe(true);
+    expect(archiveRows.some((row) => row.fileId === "file-fin-2" && row.businessType === "payment_request")).toBe(true);
   });
 });

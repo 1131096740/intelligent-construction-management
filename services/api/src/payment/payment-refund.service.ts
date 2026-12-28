@@ -27,6 +27,9 @@ import {
 
 const FINANCE_FACT_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 const PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY = "payment_finance_archive";
+const PAYMENT_FINANCE_ARCHIVE_SUPERSEDED_TEMPLATE_KEY = "payment_finance_archive__superseded";
+const PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE = "payment_request";
+const PAYMENT_REQUEST_ARCHIVE_SUPERSEDED_BUSINESS_TYPE = "payment_request__superseded";
 
 async function readRefundCapacity(tx: Prisma.TransactionClient, paymentId: string, executionId: string) {
   let rows: Array<{ effective_amount: bigint; effective_day: Date; refunded_amount: Prisma.Decimal }>;
@@ -698,14 +701,14 @@ export class PaymentRefundService {
     }).pdfDocument;
     if (
       typeof pdfClient?.findMany !== "function" ||
-      typeof pdfClient?.deleteMany !== "function"
+      typeof pdfClient?.updateMany !== "function"
     ) {
       return;
     }
 
     const stalePdfs = await pdfClient.findMany({
       where: {
-        businessType: "payment_request",
+        businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
         businessId: input.payment.id,
         templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY
       },
@@ -723,10 +726,10 @@ export class PaymentRefundService {
     const staleArchives =
       fileIds.length > 0 &&
       typeof archiveClient?.findMany === "function" &&
-      typeof archiveClient?.deleteMany === "function"
+      typeof archiveClient?.updateMany === "function"
         ? await archiveClient.findMany({
             where: {
-              businessType: "payment_request",
+              businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
               businessId: input.payment.id,
               fileId: { in: fileIds }
             },
@@ -735,20 +738,26 @@ export class PaymentRefundService {
         : [];
     const archiveRecordIds = staleArchives.map((record) => record.id);
 
-    await pdfClient.deleteMany({
+    await pdfClient.updateMany({
       where: {
         id: { in: pdfDocumentIds },
-        businessType: "payment_request",
+        businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
         businessId: input.payment.id,
         templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY
+      },
+      data: {
+        templateKey: PAYMENT_FINANCE_ARCHIVE_SUPERSEDED_TEMPLATE_KEY
       }
     });
-    if (archiveRecordIds.length > 0 && archiveClient?.deleteMany) {
-      await archiveClient.deleteMany({
+    if (archiveRecordIds.length > 0 && archiveClient?.updateMany) {
+      await archiveClient.updateMany({
         where: {
           id: { in: archiveRecordIds },
-          businessType: "payment_request",
+          businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
           businessId: input.payment.id
+        },
+        data: {
+          businessType: PAYMENT_REQUEST_ARCHIVE_SUPERSEDED_BUSINESS_TYPE
         }
       });
     }
@@ -756,12 +765,14 @@ export class PaymentRefundService {
     await this.audit.record(tx, {
       actorUserId: input.actorUserId,
       action: "payment.pdf_archive.invalidate",
-      businessType: "payment_request",
+      businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
       businessId: input.payment.id,
       metadata: {
         code: input.payment.code,
         projectId: input.payment.projectId,
         templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY,
+        supersededTemplateKey: PAYMENT_FINANCE_ARCHIVE_SUPERSEDED_TEMPLATE_KEY,
+        supersededBusinessType: PAYMENT_REQUEST_ARCHIVE_SUPERSEDED_BUSINESS_TYPE,
         reason: "payment_refund",
         refundId: input.refundId,
         executionId: input.executionId,
