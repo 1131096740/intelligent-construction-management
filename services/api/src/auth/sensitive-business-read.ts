@@ -86,8 +86,8 @@ function buildActiveDelegationReadClause(
       INNER JOIN "User" to_u ON to_u."id" = d."toUserId" AND to_u."isActive" = TRUE
       WHERE d."toUserId" = ${actorUserId}
         AND d."enabled" = TRUE
-        AND d."startsAt" <= NOW()
-        AND d."endsAt" >= NOW()
+        AND d."startsAt" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::TIMESTAMP(3)
+        AND d."endsAt" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::TIMESTAMP(3)
         AND (
           (d."actionKey" IS NULL AND d."resourceType" IS NULL AND d."resourceId" IS NULL)
           OR (
@@ -95,44 +95,104 @@ function buildActiveDelegationReadClause(
             AND (
               d."resourceId" = instance."businessId"
               OR d."resourceId" = instance."id"
-              OR d."resourceId" LIKE instance."id" || ':%'
+              OR starts_with(d."resourceId", instance."id" || ':')
             )
             AND (d."actionKey" IS NULL OR d."actionKey" = ${config.actionKey})
           )
         )
-        AND (
-          jsonb_path_exists(instance."frozenNodes", '$.** ? (@ == $uid)', jsonb_build_object('uid', CAST(d."fromUserId" AS text)))
-          OR EXISTS (
-            SELECT 1
-            FROM jsonb_array_elements(
-              CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
-            ) AS d_node
-            WHERE (d_node ? 'roleKeys')
-              AND jsonb_typeof(d_node->'roleKeys') = 'array'
-              AND EXISTS (
-                SELECT 1
-                FROM jsonb_array_elements_text(d_node->'roleKeys') AS d_rk(role_key)
-                WHERE d_rk.role_key <> 'super_admin'
-                  AND (
-                    EXISTS (
+        AND EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
+          ) AS d_node
+          WHERE jsonb_typeof(d_node) = 'object'
+            AND (d_node ? 'roleKeys')
+            AND jsonb_typeof(d_node->'roleKeys') = 'array'
+            AND (
+              COALESCE(d_node->>'mode', '') <> 'any'
+              OR CASE WHEN jsonb_typeof(d_node->'approvedRoleKeys') = 'array' THEN jsonb_array_length(d_node->'approvedRoleKeys') ELSE 0 END = 0
+            )
+            AND (
+              NOT (d_node ? 'selectedUserId')
+              OR (
+                jsonb_typeof(d_node->'selectedUserId') = 'string'
+                AND d_node->>'selectedUserId' = d."fromUserId"
+              )
+            )
+            AND EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(d_node->'roleKeys') AS d_rk(role_key)
+              WHERE d_rk.role_key <> 'super_admin'
+                AND NOT (
+                  jsonb_typeof(d_node->'approvedRoleKeys') = 'array'
+                  AND EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements_text(d_node->'approvedRoleKeys') AS d_ark(role_key)
+                    WHERE d_ark.role_key = d_rk.role_key
+                  )
+                )
+                AND (
+                  NOT (d_node ? 'candidateUserIdsByRole' OR d_node ? 'candidateUserIds' OR d_node ? 'selectedUserId')
+                  OR (
+                    CASE
+                      WHEN d_node ? 'candidateUserIdsByRole' THEN
+                        jsonb_typeof(d_node->'candidateUserIdsByRole') = 'object'
+                        AND jsonb_typeof(d_node->'candidateUserIdsByRole'->d_rk.role_key) = 'array'
+                        AND EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements_text(d_node->'candidateUserIdsByRole'->d_rk.role_key) AS d_cand(user_id)
+                          WHERE d_cand.user_id = d."fromUserId"
+                        )
+                      WHEN d_node ? 'candidateUserIds' THEN
+                        jsonb_typeof(d_node->'candidateUserIds') = 'array'
+                        AND EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements_text(d_node->'candidateUserIds') AS d_cand(user_id)
+                          WHERE d_cand.user_id = d."fromUserId"
+                        )
+                      ELSE
+                        jsonb_typeof(d_node->'selectedUserId') = 'string'
+                        AND d_node->>'selectedUserId' = d."fromUserId"
+                    END
+                  )
+                )
+                AND (
+                  (
+                    COALESCE(
+                      CASE WHEN jsonb_typeof(d_node->'roleScopesByRole') = 'object' THEN d_node->'roleScopesByRole'->>d_rk.role_key ELSE NULL END,
+                      ''
+                    ) <> 'project'
+                    AND EXISTS (
                       SELECT 1 FROM "UserPosition" dup
                       INNER JOIN "Position" dp ON dp."id" = dup."positionId"
                       WHERE dup."userId" = d."fromUserId"
                         AND dp."key" = d_rk.role_key
-                        AND (
-                          dup."projectId" IS NULL
-                          OR dup."projectId" = ${config.projectSubquery}
-                        )
-                    )
-                    OR EXISTS (
-                      SELECT 1 FROM "ProjectMember" dpm
-                      WHERE dpm."userId" = d."fromUserId"
-                        AND dpm."positionKey" = d_rk.role_key
-                        AND dpm."projectId" = ${config.projectSubquery}
+                        AND dup."projectId" IS NULL
                     )
                   )
-              )
-          )
+                  OR (
+                    COALESCE(
+                      CASE WHEN jsonb_typeof(d_node->'roleScopesByRole') = 'object' THEN d_node->'roleScopesByRole'->>d_rk.role_key ELSE NULL END,
+                      ''
+                    ) <> 'global'
+                    AND (
+                      EXISTS (
+                        SELECT 1 FROM "UserPosition" dup
+                        INNER JOIN "Position" dp ON dp."id" = dup."positionId"
+                        WHERE dup."userId" = d."fromUserId"
+                          AND dp."key" = d_rk.role_key
+                          AND dup."projectId" = ${config.projectSubquery}
+                      )
+                      OR EXISTS (
+                        SELECT 1 FROM "ProjectMember" dpm
+                        WHERE dpm."userId" = d."fromUserId"
+                          AND dpm."positionKey" = d_rk.role_key
+                          AND dpm."projectId" = ${config.projectSubquery}
+                      )
+                    )
+                  )
+                )
+            )
         )
     )
   )`;
