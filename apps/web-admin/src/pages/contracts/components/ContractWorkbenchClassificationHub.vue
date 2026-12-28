@@ -349,6 +349,16 @@
             :label="row.statusLabel"
           />
         </template>
+        <template #currentHandler="{ row }">
+          <JgPendingHandlerCell
+            :names="row.currentHandlerNames"
+            :mode="row.currentHandlerMode"
+            :subtitle="row.currentHandlerSubtitle"
+            :my-approval-turn-state="row.myApprovalTurnState"
+            :nodes-ahead-count="row.nodesAheadCount"
+            :my-upcoming-node-name="row.myUpcomingNodeName"
+          />
+        </template>
         <template #operation="{ row }">
           <div class="classification-hub__row-actions">
             <JgBusinessRecordLink
@@ -416,6 +426,16 @@
             {{ row.statusLabel }}
           </t-tag>
         </template>
+        <template #currentHandler="{ row }">
+          <JgPendingHandlerCell
+            :names="row.currentHandlerNames"
+            :mode="row.currentHandlerMode"
+            :subtitle="row.currentHandlerSubtitle"
+            :my-approval-turn-state="row.myApprovalTurnState"
+            :nodes-ahead-count="row.nodesAheadCount"
+            :my-upcoming-node-name="row.myUpcomingNodeName"
+          />
+        </template>
         <template #operation="{ row }">
           <div class="classification-hub__row-actions">
             <JgBusinessRecordLink
@@ -482,6 +502,16 @@
           >
             {{ row.statusLabel }}
           </t-tag>
+        </template>
+        <template #currentHandler="{ row }">
+          <JgPendingHandlerCell
+            :names="row.currentHandlerNames"
+            :mode="row.currentHandlerMode"
+            :subtitle="row.currentHandlerSubtitle"
+            :my-approval-turn-state="row.myApprovalTurnState"
+            :nodes-ahead-count="row.nodesAheadCount"
+            :my-upcoming-node-name="row.myUpcomingNodeName"
+          />
         </template>
         <template #operation="{ row }">
           <JgBusinessRecordLink
@@ -575,6 +605,10 @@ import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell, {
+  type ApprovalTurnState,
+  type PendingHandlerMode
+} from "../../../components/JgPendingHandlerCell.vue";
 import { fetchContractRelationshipLedger } from "../../../api/contract-relationship-ledger.api";
 import {
   listExternalContractApplications,
@@ -588,7 +622,10 @@ import {
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
-import { formatLedgerStatusToken } from "../../../lib/ledger-plain-text";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  formatLedgerStatusToken
+} from "../../../lib/ledger-plain-text";
 import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay } from "../../../lib/money";
 import { resolveNextDefaultDescTableSort } from "../contract-list.config";
 
@@ -614,6 +651,12 @@ interface ClassifiedContractRow {
   statusLabel: string;
   statusTone: TagTone;
   isPending: boolean;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: PendingHandlerMode;
+  currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: ApprovalTurnState | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   detailPath: string;
   detailActionLabel: string;
   canInitiatePayment: boolean;
@@ -684,6 +727,7 @@ const allCategoryColumns: JgLedgerColumnDefinition<AllCategoryContractRow>[] = [
   { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
   { key: "amountText", label: "合同金额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
   { key: "statusLabel", label: "当前状态", defaultWidth: 120, minWidth: 112, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 176, minWidth: 148, cellRole: "short" },
   { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 168, minWidth: 148, cellRole: "actions", resizable: false }
 ];
@@ -698,6 +742,7 @@ const outsideColumns: JgLedgerColumnDefinition<ClassifiedContractRow>[] = [
   { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
   { key: "amountText", label: "合同金额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
   { key: "statusLabel", label: "当前状态", defaultWidth: 120, minWidth: 112, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 176, minWidth: 148, cellRole: "short" },
   { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 184, minWidth: 168, cellRole: "actions", resizable: false }
 ];
@@ -712,6 +757,7 @@ const upwardColumns: JgLedgerColumnDefinition<ClassifiedContractRow>[] = [
   { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
   { key: "amountText", label: "对上合同额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
   { key: "statusLabel", label: "当前状态", defaultWidth: 120, minWidth: 112, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 176, minWidth: 148, cellRole: "short" },
   { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 148, minWidth: 136, cellRole: "actions", resizable: false }
 ];
@@ -735,6 +781,7 @@ const allTablePrefs = useTablePreferences<AllCategoryContractRow>({
   schemaVersion: 1,
   userId: () => auth.user?.id,
   columns: allCategoryColumns,
+  newlyAddedDefaultKeys: ["currentHandler"],
   defaultSort: HUB_DEFAULT_SORT
 });
 
@@ -743,6 +790,7 @@ const outsideTablePrefs = useTablePreferences<ClassifiedContractRow>({
   schemaVersion: 2,
   userId: () => auth.user?.id,
   columns: outsideColumns,
+  newlyAddedDefaultKeys: ["currentHandler"],
   defaultSort: HUB_DEFAULT_SORT
 });
 
@@ -751,6 +799,7 @@ const upwardTablePrefs = useTablePreferences<ClassifiedContractRow>({
   schemaVersion: 2,
   userId: () => auth.user?.id,
   columns: upwardColumns,
+  newlyAddedDefaultKeys: ["currentHandler"],
   defaultSort: HUB_DEFAULT_SORT
 });
 
@@ -868,6 +917,12 @@ function mergeClassifiedRows(
       statusLabel: row.statusLabel || "已生效",
       statusTone: "success",
       isPending: false,
+      currentHandlerNames: linkedApp?.currentHandlerNames,
+      currentHandlerMode: linkedApp?.currentHandlerMode,
+      currentHandlerSubtitle: linkedApp?.currentHandlerSubtitle,
+      myApprovalTurnState: linkedApp?.myApprovalTurnState,
+      nodesAheadCount: linkedApp?.nodesAheadCount,
+      myUpcomingNodeName: linkedApp?.myUpcomingNodeName,
       detailPath: row.detailPath,
       detailActionLabel: linkedApp ? "查看审批归档" : "前往办理",
       canInitiatePayment: kind === "outside",
@@ -895,6 +950,12 @@ function mergeClassifiedRows(
       statusLabel: statusInfo.label,
       statusTone: statusInfo.tone,
       isPending: statusInfo.pending,
+      currentHandlerNames: app.currentHandlerNames,
+      currentHandlerMode: app.currentHandlerMode,
+      currentHandlerSubtitle: app.currentHandlerSubtitle,
+      myApprovalTurnState: app.myApprovalTurnState,
+      nodesAheadCount: app.nodesAheadCount,
+      myUpcomingNodeName: app.myUpcomingNodeName,
       detailPath: `/合同工作台/表外对上/${encodeURIComponent(app.id)}`,
       detailActionLabel: statusInfo.pending ? "继续办理" : "查看详情",
       canInitiatePayment: kind === "outside" && app.status === "effective" && Boolean(app.materializedAffiliateFactId),

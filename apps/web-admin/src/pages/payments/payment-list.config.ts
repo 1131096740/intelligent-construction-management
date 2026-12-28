@@ -79,6 +79,9 @@ export interface PaymentLedgerRow {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   ownerDepartment: string;
   pendingOwner: string;
   stalledFor: string;

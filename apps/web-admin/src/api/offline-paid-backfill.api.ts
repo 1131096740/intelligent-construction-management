@@ -102,6 +102,9 @@ export interface OfflineBackfillListItem {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
   canWithdraw?: boolean;

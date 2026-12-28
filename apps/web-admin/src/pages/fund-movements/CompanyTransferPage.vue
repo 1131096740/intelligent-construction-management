@@ -26,6 +26,10 @@ import JgMobileRecordCard, {
 } from "../../components/JgMobileRecordCard.vue";
 import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
@@ -208,11 +212,14 @@ function mobileTransferFacts(row: TransferRow): JgMobileRecordFact[] {
       { key: "returned", label: "已退回", value: formatCentsDisplay(row.returnedCents) }
     );
   }
-  if (row.currentHandlerNames?.length) {
+  if (row.currentHandlerNames?.length || hasUpcomingApprovalTurn(row)) {
+    const namesText = (row.currentHandlerNames ?? []).join(
+      row.currentHandlerMode === "any" ? " / " : "、"
+    );
     facts.push({
       key: "handlers",
       label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
-      value: row.currentHandlerNames.join("、"),
+      value: appendUpcomingTurnMobileText(namesText, row),
       subtext: row.currentHandlerSubtitle || undefined
     });
   }
@@ -1890,7 +1897,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <JgAmount :cents="r.amountCents" size="summary" />
       </header>
       <div
-        v-if="r.currentHandlerNames?.length"
+        v-if="r.currentHandlerNames?.length || hasUpcomingApprovalTurn(r)"
         class="transfer-row__pending-handler"
       >
         <span class="transfer-hint">{{ LEDGER_PENDING_HANDLER_COLUMN_TITLE }}：</span>
@@ -1898,6 +1905,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           :names="r.currentHandlerNames"
           :mode="r.currentHandlerMode"
           :subtitle="r.currentHandlerSubtitle"
+          :my-approval-turn-state="r.myApprovalTurnState"
+          :nodes-ahead-count="r.nodesAheadCount"
+          :my-upcoming-node-name="r.myUpcomingNodeName"
         />
       </div>
       <JgPartyPair

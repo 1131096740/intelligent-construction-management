@@ -54,6 +54,12 @@ export interface SimpleTakeoverListItem {
   withdrawStage?: SimpleTakeoverWithdrawStage | null;
   pendingOpeningPaidCorrectionCount?: number;
   canReviewOpeningPaidCorrection?: boolean;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   createdAt: string;
   updatedAt: string;
 }

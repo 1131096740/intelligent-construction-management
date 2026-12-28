@@ -154,6 +154,16 @@
                 </t-tag>
               </div>
             </template>
+            <template #currentHandler="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
+              />
+            </template>
             <template #operation="{ row }">
               <div class="row-actions">
                 <t-button
@@ -286,6 +296,19 @@
                 <dt>历史期初</dt>
                 <dd class="amount-num">
                   已结 {{ formatMoney(row.historicalSettledYuan) }} / {{ row.contractRelationship === "upward" ? "已收" : "已付" }} {{ formatMoney(row.historicalPaidYuan) }}
+                </dd>
+              </div>
+              <div v-if="hasTakeoverPendingHandler(row)">
+                <dt>{{ LEDGER_PENDING_HANDLER_COLUMN_TITLE }}</dt>
+                <dd>
+                  <JgPendingHandlerCell
+                    :names="row.currentHandlerNames"
+                    :mode="row.currentHandlerMode"
+                    :subtitle="row.currentHandlerSubtitle"
+                    :my-approval-turn-state="row.myApprovalTurnState"
+                    :nodes-ahead-count="row.nodesAheadCount"
+                    :my-upcoming-node-name="row.myUpcomingNodeName"
+                  />
                 </dd>
               </div>
               <div>
@@ -1303,7 +1326,10 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
-import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  formatLedgerStatusToken
+} from "../../lib/ledger-plain-text";
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
   canPerform,
@@ -1365,6 +1391,8 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.helpers";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -2008,16 +2036,26 @@ const listColumns: JgLedgerColumnDefinition<TakeoverTableRow>[] = [
   { key: "signedScanCount", label: "扫描件", defaultVisible: false, defaultWidth: 84, minWidth: 76, align: "center", cellRole: "short" },
   { key: "createdByName", label: "录入人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
   { key: "takeoverStatus", label: "状态", defaultWidth: 136, minWidth: 120, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 176, minWidth: 148, cellRole: "short" },
   { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 220, minWidth: 200, cellRole: "actions", resizable: false }
 ];
+
+function hasTakeoverPendingHandler(row: SimpleTakeoverListItem): boolean {
+  return Boolean(
+    hasUpcomingApprovalTurn(row) ||
+      (row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim())) ||
+      row.currentHandlerSubtitle?.trim()
+  );
+}
 
 const takeoverTablePrefs = useTablePreferences<TakeoverTableRow>({
   pageId: "contract-takeover-ledger",
   schemaVersion: 2,
   userId: () => auth.user?.id,
   columns: listColumns,
+  newlyAddedDefaultKeys: ["currentHandler"],
   defaultSort: TAKEOVER_DEFAULT_SORT
 });
 

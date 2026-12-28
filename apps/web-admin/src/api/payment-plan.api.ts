@@ -8,6 +8,7 @@ import {
   type PaymentPlanListQuery,
   type PaymentPlanListResponse,
   type PaymentPlanProjectCandidatesResponse,
+  type PaymentPlanSummary,
   type RejectPaymentPlanInput,
   type SubmitPaymentPlanInput,
   type UpdatePaymentPlanInput,
@@ -21,6 +22,20 @@ export interface DeletePaymentPlanResponse {
   deleted?: boolean;
   voided?: boolean;
   status?: string;
+}
+
+export interface PaymentPlanListItemWithHandlers extends PaymentPlanSummary {
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string;
+  myApprovalTurnState?: "current" | "upcoming" | "none";
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
+}
+
+export interface PaymentPlanListResponseWithHandlers
+  extends Omit<PaymentPlanListResponse, "items"> {
+  items: PaymentPlanListItemWithHandlers[];
 }
 
 async function ensureOk(response: Response, fallback: string): Promise<void> {
@@ -86,7 +101,7 @@ export async function fetchPaymentPlanBalancePreview(
 
 export async function fetchPaymentPlans(
   query: PaymentPlanListQuery = {}
-): Promise<PaymentPlanListResponse> {
+): Promise<PaymentPlanListResponseWithHandlers> {
   const params = new URLSearchParams();
   if (query.projectId?.trim()) params.set("projectId", query.projectId.trim());
   if (query.status) params.set("status", query.status);
@@ -100,7 +115,7 @@ export async function fetchPaymentPlans(
   const suffix = params.size ? `?${params.toString()}` : "";
   const response = await apiFetch(`/project-fund-plans${suffix}`);
   await ensureOk(response, "加载项目资金计划台账失败");
-  return response.json() as Promise<PaymentPlanListResponse>;
+  return response.json() as Promise<PaymentPlanListResponseWithHandlers>;
 }
 
 export async function fetchPaymentPlanDetail(

@@ -347,6 +347,9 @@
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
                 :fallback="row.pendingOwner || row.currentNode"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </div>
           </template>
@@ -404,6 +407,9 @@
               :mode="row.currentHandlerMode"
               :subtitle="row.currentHandlerSubtitle"
               :fallback="row.pendingOwner || row.currentNode"
+              :my-approval-turn-state="row.myApprovalTurnState"
+              :nodes-ahead-count="row.nodesAheadCount"
+              :my-upcoming-node-name="row.myUpcomingNodeName"
             />
           </template>
           <template #currentNode="{ row }">
@@ -612,6 +618,10 @@ import {
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import JgRecordSummaryCell from "../../components/JgRecordSummaryCell.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
@@ -1121,6 +1131,7 @@ function formatMobilePendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedg
   const names = (row.currentHandlerNames ?? [])
     .map((name) => name.trim())
     .filter(Boolean);
+  let baseText: string;
   if (names.length > 0) {
     const modeHint =
       names.length > 1
@@ -1132,13 +1143,16 @@ function formatMobilePendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedg
         : "";
     const joined = `${names.join("、")}${modeHint}`;
     const subtitle = row.currentHandlerSubtitle?.trim();
-    return subtitle ? `${joined} · ${subtitle}` : joined;
+    baseText = subtitle ? `${joined} · ${subtitle}` : joined;
+  } else {
+    const fallback = row.pendingOwner?.trim();
+    if (fallback && fallback !== "-" && fallback !== "—") {
+      baseText = fallback;
+    } else {
+      baseText = sanitizeLedgerDisplayText(row.currentNode, "—");
+    }
   }
-  const fallback = row.pendingOwner?.trim();
-  if (fallback && fallback !== "-" && fallback !== "—") {
-    return fallback;
-  }
-  return sanitizeLedgerDisplayText(row.currentNode, "—");
+  return appendUpcomingTurnMobileText(baseText, row);
 }
 
 function mobilePaymentInlineFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordFact[] {
@@ -1178,6 +1192,9 @@ function secondaryApprovalStatusText(row: PaymentLedgerRow & PaymentLifecycleLed
 }
 
 function hasPaymentPendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): boolean {
+  if (hasUpcomingApprovalTurn(row)) {
+    return true;
+  }
   if ((row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim()))) {
     return true;
   }

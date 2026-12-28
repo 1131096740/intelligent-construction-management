@@ -138,11 +138,14 @@
               </span>
             </template>
             <JgPendingHandlerCell
-              v-else-if="row.currentHandlerNames?.length || row.currentApproval?.currentHandlerNames?.length || row.currentApproval?.currentNodeName"
+              v-else-if="row.currentHandlerNames?.length || row.currentApproval?.currentHandlerNames?.length || row.currentApproval?.currentNodeName || hasUpcomingApprovalTurn(row) || hasUpcomingApprovalTurn(row.currentApproval)"
               :names="row.currentHandlerNames ?? row.currentApproval?.currentHandlerNames"
               :mode="row.currentHandlerMode ?? row.currentApproval?.currentHandlerMode"
               :subtitle="row.currentHandlerSubtitle ?? row.currentApproval?.currentHandlerSubtitle"
               :fallback="row.currentApproval?.currentNodeName"
+              :my-approval-turn-state="row.myApprovalTurnState ?? row.currentApproval?.myApprovalTurnState"
+              :nodes-ahead-count="row.nodesAheadCount ?? row.currentApproval?.nodesAheadCount"
+              :my-upcoming-node-name="row.myUpcomingNodeName ?? row.currentApproval?.myUpcomingNodeName"
             />
             <span v-else-if="row.approvedByName">
               批准人：{{ row.approvedByName }}
@@ -299,11 +302,14 @@
             终止人：{{ row.terminatedByName || "未记录" }} · 原因：{{ row.terminationReason || "未记录" }}
           </p>
           <JgPendingHandlerCell
-            v-else-if="row.currentHandlerNames?.length || row.currentApproval?.currentHandlerNames?.length || row.currentApproval?.currentNodeName"
+            v-else-if="row.currentHandlerNames?.length || row.currentApproval?.currentHandlerNames?.length || row.currentApproval?.currentNodeName || hasUpcomingApprovalTurn(row) || hasUpcomingApprovalTurn(row.currentApproval)"
             :names="row.currentHandlerNames ?? row.currentApproval?.currentHandlerNames"
             :mode="row.currentHandlerMode ?? row.currentApproval?.currentHandlerMode"
             :subtitle="row.currentHandlerSubtitle ?? row.currentApproval?.currentHandlerSubtitle"
             :fallback="row.currentApproval?.currentNodeName"
+            :my-approval-turn-state="row.myApprovalTurnState ?? row.currentApproval?.myApprovalTurnState"
+            :nodes-ahead-count="row.nodesAheadCount ?? row.currentApproval?.nodesAheadCount"
+            :my-upcoming-node-name="row.myUpcomingNodeName ?? row.currentApproval?.myUpcomingNodeName"
           />
           <div class="quota-actions">
             <ApprovalDocumentDownload
@@ -923,6 +929,7 @@ import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import JgPendingHandlerCell from "../../../components/JgPendingHandlerCell.vue";
+import { hasUpcomingApprovalTurn } from "../../../components/jg-pending-handler.helpers";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../../lib/ledger-plain-text";
 import {

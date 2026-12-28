@@ -55,6 +55,7 @@ import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { appendUpcomingTurnMobileText } from "../../components/jg-pending-handler.helpers";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import { resolveSpotProcurementLegacySupplier } from "./spot-procurement-workbench.config";
@@ -1146,11 +1147,18 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     ...(row.requestProtocolVersion === 2 ? [{label: "采购待办", value: row.purchaseTask?.pending ? row.purchaseTask.label : row.statusLabel}] : [{ label: "付款", value: paymentLabel(row) }, { label: "收货", value: receiptLabel(row) }]),
     {
       label: "当前待办人",
-      value: (row.currentHandlerNames ?? row.approval?.currentHandlerNames)?.length
-        ? (row.currentHandlerNames ?? row.approval?.currentHandlerNames ?? []).join(
-            (row.currentHandlerMode ?? row.approval?.currentHandlerMode) === "any" ? " / " : "、"
-          )
-        : sanitizeLedgerDisplayText(row.approval.currentNodeName || row.statusLabel, "—")
+      value: appendUpcomingTurnMobileText(
+        (row.currentHandlerNames ?? row.approval?.currentHandlerNames)?.length
+          ? (row.currentHandlerNames ?? row.approval?.currentHandlerNames ?? []).join(
+              (row.currentHandlerMode ?? row.approval?.currentHandlerMode) === "any" ? " / " : "、"
+            )
+          : sanitizeLedgerDisplayText(row.approval.currentNodeName || row.statusLabel, "—"),
+        {
+          myApprovalTurnState: row.myApprovalTurnState ?? row.approval?.myApprovalTurnState,
+          nodesAheadCount: row.nodesAheadCount ?? row.approval?.nodesAheadCount,
+          myUpcomingNodeName: row.myUpcomingNodeName ?? row.approval?.myUpcomingNodeName
+        }
+      )
     }],
   nextAction: mobilePaymentShortcutIds.value.has(row.id) ? "填写付款申请" : row.status === "draft" ? "继续填写" : "查看办理进度",
   to: canFillPaymentDraft(row) && isRealPaymentSummary(row.payment) && row.payment.paymentId
@@ -1479,6 +1487,9 @@ onMounted(() => {
                   :mode="row.currentHandlerMode ?? row.approval?.currentHandlerMode"
                   :subtitle="row.currentHandlerSubtitle ?? row.approval?.currentHandlerSubtitle"
                   :fallback="row.approval.currentNodeName"
+                  :my-approval-turn-state="row.myApprovalTurnState ?? row.approval?.myApprovalTurnState"
+                  :nodes-ahead-count="row.nodesAheadCount ?? row.approval?.nodesAheadCount"
+                  :my-upcoming-node-name="row.myUpcomingNodeName ?? row.approval?.myUpcomingNodeName"
                 />
               </div>
             </template>
