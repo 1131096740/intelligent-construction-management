@@ -33,6 +33,7 @@ import {
   resolveApprovalPartyLabels,
   resolveApprovalPeopleSummary,
   resolveApprovalProgressDrawerTarget,
+  resolveWorkItemProgressBusinessType,
   resolveApprovalScopeDisplayText,
   resolveApprovalWorkItemTargetPath,
   resolveHandlerAndProxy,
@@ -1210,5 +1211,67 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(enriched[0]?.peoplePrimaryText).toBe("李四（代办）");
     expect(enriched[0]?.peopleSubText).toBe("报销人：张三");
     expect(enriched[0]?.scopeDisplayText).toBe("公司日常");
+  });
+
+  it("maps all 18 independent review work-item types and company_transfer_correction drawer targets cleanly", () => {
+    const cases: Array<[string, string]> = [
+      ["operating_cost_attribution_confirmation", "operating_cost_attribution"],
+      ["project_upstream_fund_fact", "upstream_fund"],
+      ["project_affiliate_contract_fact", "affiliate_contract"],
+      ["project_affiliate_settlement_fact", "affiliate_settlement"],
+      ["project_affiliate_payment_fact", "affiliate_payment"],
+      ["project_affiliate_company_contract", "affiliate_company_contract"],
+      ["project_upstream_settlement", "upstream_settlement"],
+      ["project_owner_contract", "owner_contract"],
+      ["project_owner_contract_supplement", "owner_contract_supplement"],
+      ["project_close_decision_submission", "project_close_profit"],
+      ["contract_tax_fact_revision", "tax_fact_review"],
+      ["contract_takeover_batch", "takeover_batch_review"],
+      ["contract_takeover_contract_facts", "takeover_contract_confirmation"],
+      ["contract_takeover_finance_facts", "takeover_finance_confirmation"],
+      ["contract_takeover_correction", "takeover_correction"],
+      ["spot_procurement_abnormal_termination", "abnormal_termination"],
+      ["contract_layout_template", "layout_template"]
+    ];
+    for (const [businessType, expected] of cases) {
+      expect(
+        resolveWorkItemProgressBusinessType({
+          id: `${businessType}:rec-1`,
+          businessType
+        })
+      ).toBe(expected);
+    }
+
+    expect(
+      resolveWorkItemProgressBusinessType({
+        id: "project-construction-payment-correction:upstream:uf-1",
+        businessType: "project_construction_payment_correction"
+      })
+    ).toBe("upstream_fund");
+    expect(
+      resolveWorkItemProgressBusinessType({
+        id: "started:project-construction-payment-correction:affiliate:af-1",
+        businessType: "project_construction_payment_correction"
+      })
+    ).toBe("affiliate_payment");
+
+    const correctionRow = workItemToApprovalCenterRow(
+      item({
+        id: "company_transfer_correction:evt-99",
+        businessType: "company_transfer",
+        businessId: "transfer-1",
+        progressBusinessType: "company_transfer_original_debt_correction",
+        progressBusinessId: "corr-42",
+        title: "原代付归还金额更正"
+      } as Partial<WorkItemReadModel> & {
+        progressBusinessType: string;
+        progressBusinessId: string;
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(correctionRow)).toEqual({
+      hasTarget: true,
+      businessType: "company_transfer_original_debt_correction",
+      businessId: "corr-42"
+    });
   });
 });

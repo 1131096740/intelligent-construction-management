@@ -839,11 +839,31 @@ export class ApprovalProgressService {
       }
       await tx.approvalActionLog.create({ data: {
         id: requestId, approvalInstanceId: id, actorUserId: actorId, action: "remind",
+        comment: normalizedNote,
         metadata: {
-          kind: "sms_request", currentNodeIndex: context.instance.currentNodeIndex, dutyIndexes, recipientIds,
+          kind: "sms_request", channel: "sms", currentNodeIndex: context.instance.currentNodeIndex, dutyIndexes, recipientIds,
+          ...(normalizedNote ? { note: normalizedNote } : {}),
           ...(reimbursementDuties ? { reimbursementDutiesByRecipient: Object.fromEntries(reimbursementDuties) } : {})
         }
       } });
+      if (typeof (tx as { auditLog?: { create?: unknown } }).auditLog?.create === "function") {
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "approval.remind.sms",
+          businessType: context.instance.businessType,
+          businessId: context.instance.businessId,
+          metadata: {
+            approvalInstanceId: id,
+            requestId,
+            channel: "sms",
+            currentNodeIndex: context.instance.currentNodeIndex,
+            dutyIndexes,
+            recipientIds,
+            remindedCount: recipientIds.length,
+            ...(normalizedNote ? { note: normalizedNote } : {})
+          }
+        });
+      }
       return { mode: "sms" as const, nodeIndex: context.instance.currentNodeIndex, dutyIndexes, recipientIds, reimbursementDuties };
     });
     if (!reservation) return this.detail(id, actorId, true);
@@ -1755,7 +1775,14 @@ export class ApprovalProgressService {
           if (ctx.retiredReminderReason || (ctx.business.projectId && !ctx.project?.isActive)) continue;
           const activeRecipients = ctx.pending.filter(user => user.isActive).map(user => user.id);
           if (!activeRecipients.length) continue;
-          const transitionActions = new Set(["submit", "resubmit", "approve", "payer_changed_reapproval"]);
+          const transitionActions = new Set([
+            "submit",
+            "resubmit",
+            "approve",
+            "return_to_previous",
+            "reject_previous",
+            "payer_changed_reapproval"
+          ]);
           const lastTransition = [...ctx.logs].reverse().find(log => transitionActions.has(log.action));
           const enteredAt = lastTransition?.createdAt ?? round.createdAt;
           if (now.getTime() - enteredAt.getTime() < minElapsedMs) continue;

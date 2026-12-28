@@ -76,7 +76,14 @@ export async function invalidateIndependentApproval(
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   });
   // Historical source facts may predate signed evidence; never create replacement history.
-  if (!instance || instance.status !== "approved") return;
+  if (
+    !instance ||
+    (instance.status !== "approved" &&
+      instance.status !== "in_progress" &&
+      instance.status !== "approval_pending")
+  ) {
+    return;
+  }
   await tx.approvalInstance.update({ where: { id: instance.id }, data: { status: "terminated" } });
   await tx.approvalActionLog.create({ data: {
     approvalInstanceId: instance.id, action: "void", actorUserId: input.actorUserId,

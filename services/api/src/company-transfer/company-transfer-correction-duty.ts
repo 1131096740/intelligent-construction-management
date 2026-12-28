@@ -24,12 +24,12 @@ export async function currentCompanyTransferCorrectionDuties(
   const requests = await tx.companyTransferOriginalDebtCorrection.findMany({
     where: {outgoingEventId: {in: settled.map(event => event.id)},status: {in: ["pending","confirmed"]}},
     orderBy: [{requestedAt:"asc"},{id:"asc"}],
-    select: {outgoingEventId:true,status:true,requestedAt:true,requestedByUserId:true},
+    select: {id:true,outgoingEventId:true,status:true,requestedAt:true,requestedByUserId:true},
   });
   return settled.flatMap(event => {
     const own = requests.filter(row => row.outgoingEventId === event.id);
     if (own.some(row => row.status === "confirmed")) return [];
     const request = own.find(row => row.status === "pending");
-    return request ? [{event,requestedAt:request.requestedAt,requestedByUserId:request.requestedByUserId}] : [];
+    return request ? [{correctionId:request.id,event,requestedAt:request.requestedAt,requestedByUserId:request.requestedByUserId}] : [];
   });
 }

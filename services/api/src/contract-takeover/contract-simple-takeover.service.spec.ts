@@ -259,7 +259,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       tx,
       expect.objectContaining({
         domain: "fund_ledger",
-        reviewKind: "contract_simple_takeover_finance",
+        reviewKind: "contract_simple_takeover_cashier",
         businessId: "takeover-1",
         recipientUserIds: ["finance-1"],
         actorUserId: "staff-1",
@@ -1571,7 +1571,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       submitTx,
       expect.objectContaining({
         domain: "fund_ledger",
-        reviewKind: "contract_simple_takeover_finance",
+        reviewKind: "contract_simple_takeover_cashier",
         businessId: "takeover-cashier-1",
         recipientUserIds: ["cashier-1"],
         actorUserId: "staff-1",

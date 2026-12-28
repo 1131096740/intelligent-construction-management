@@ -838,12 +838,13 @@ async function submitMainApproval(values: { reason: string; password: string }) 
     }
   }
   const requiresSelfReview = mainRequiresSelfReview.value;
-  const finalSelfReason = decision === "approve"
-    ? (values.reason.trim() || approveSelfReason.value.trim())
-    : approveSelfReason.value.trim();
-  const finalSelfPassword = decision === "approve"
-    ? (values.password || approveSelfPassword.value)
-    : approveSelfPassword.value;
+  const finalSelfReason =
+    values.reason.trim() || approveSelfReason.value.trim() || comment;
+  const finalSelfPassword = values.password || approveSelfPassword.value;
+  if (requiresSelfReview && (!finalSelfReason || !finalSelfPassword)) {
+    mainApprovalDialogError.value = "自审时请填写原因并输入当前登录密码确认。";
+    return;
+  }
   approveSubmitting.value = true;
   const reviewedAdvanceId = item.value.id;
   try {
@@ -1701,12 +1702,13 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
       : "驳回转无合同费用申请时请填写审批意见。";
     return;
   }
-  const selfReason = decision === "approve"
-    ? (values.reason.trim() || (expenseReviewSelfReasons.value[conv.id] ?? "").trim())
-    : (expenseReviewSelfReasons.value[conv.id] ?? "").trim();
-  const selfPassword = decision === "approve"
-    ? (values.password || expenseReviewPasswords.value[conv.id] || "")
-    : (expenseReviewPasswords.value[conv.id] || "");
+  const selfReason =
+    values.reason.trim() || (expenseReviewSelfReasons.value[conv.id] ?? "").trim() || comment;
+  const selfPassword = values.password || expenseReviewPasswords.value[conv.id] || "";
+  if (requiresSelfReview && (!selfReason || !selfPassword)) {
+    expenseReviewDialogError.value = "自审时请填写原因并输入当前登录密码确认。";
+    return;
+  }
   expenseReviewBusyId.value = conv.id;
   expenseReviewDialogError.value = "";
   const reviewedConvId = conv.id;
@@ -2302,7 +2304,7 @@ onBeforeUnmount(() => {
                 v-if="mainRequiresSelfReview"
                 theme="warning"
                 title="自审确认要求"
-                message="您同时是本单发起人与当前审批岗位办理人，点击「同意通过」后将在确认弹窗中填写自审原因并输入登录密码确认。"
+                message="您同时是本单发起人与当前审批岗位办理人，执行「同意通过」「退回」或「驳回」时均将在确认弹窗中填写原因并输入登录密码确认。"
               />
               <div class="action-row">
                 <t-button
@@ -2857,7 +2859,7 @@ onBeforeUnmount(() => {
                 <t-alert
                   v-if="expenseRequiresSelfReview(conv)"
                   theme="warning"
-                  message="当前岗位为本人自审，点击「同意转费用」后将在确认弹窗中填写自审原因并输入登录密码确认。"
+                  message="当前岗位为本人自审，执行「同意转费用」「退回」或「驳回」时均将在确认弹窗中填写原因并输入登录密码确认。"
                 />
                 <div class="action-row">
                   <t-button
@@ -3124,9 +3126,7 @@ onBeforeUnmount(() => {
           ? mainRequiresSelfReview && !approveSelfReason.trim()
           : !approveComment.trim()
       "
-      :require-password="
-        mainApprovalDialogDecision === 'approve' && mainRequiresSelfReview
-      "
+      :require-password="mainRequiresSelfReview"
       :reason-label="
         mainApprovalDialogDecision === 'approve'
           ? '自审原因'
@@ -3207,7 +3207,12 @@ onBeforeUnmount(() => {
               !(expenseReviewSelfReasons[pendingExpenseReview.conv.id] ?? '').trim()
           : false
       "
-      :require-password="pendingExpenseReview?.decision === 'approve'"
+      :require-password="
+        pendingExpenseReview
+          ? pendingExpenseReview.decision === 'approve' ||
+            expenseRequiresSelfReview(pendingExpenseReview.conv)
+          : false
+      "
       :reason-label="
         pendingExpenseReview?.decision === 'return_to_previous'
           ? '退回上一节点原因'

@@ -84,7 +84,13 @@ function createDigestHarness(options: DigestHarnessOptions = {}) {
           return all.filter(row => ids.includes(row.id));
         }
         return all.filter(row => {
-          if (where.businessType && row.businessType !== where.businessType) return false;
+          if (where.businessType) {
+            if (typeof where.businessType === "object" && "in" in (where.businessType as Record<string, unknown>)) {
+              if (!row.businessType || !(where.businessType as { in: string[] }).in.includes(row.businessType)) return false;
+            } else if (row.businessType !== where.businessType) {
+              return false;
+            }
+          }
           if (where.businessId && row.businessId !== where.businessId) return false;
           if (where.action && typeof where.action === "object" && "in" in (where.action as Record<string, unknown>)) {
             if (!(where.action as { in: string[] }).in.includes(row.action)) return false;
@@ -665,5 +671,47 @@ describe("DutyDigestSmsService（工作日 09:30 / 14:30 按人合并汇总与�
     expect(collectCandidates).not.toHaveBeenCalled();
     expect(harness.sent).toHaveLength(0);
     expect(harness.auditLogs).toHaveLength(0);
+  });
+
+  it("真实生产写入的 businessType=approval_progress_reminder 独立复核手动催办同样可排除下一次定时汇总", async () => {
+    const enqueuedAt = new Date("2026-12-07T02:00:00.000Z");
+    const remindedAt = new Date("2026-12-07T03:00:00.000Z");
+    const harness = createDigestHarness({
+      independentRemindLogs: [
+        {
+          id: "prod-ind-req-1",
+          businessType: "approval_progress_reminder",
+          businessId: "independent:takeover_review:tk-1",
+          action: "approval_progress.sms_request",
+          createdAt: remindedAt,
+          metadata: { recipientIds: ["u-1"], currentNodeIndex: 0 }
+        },
+        {
+          id: "prod-ind-res-1",
+          businessType: "approval_progress_reminder",
+          businessId: "independent:takeover_review:tk-1",
+          action: "approval_progress.sms_recipient_result",
+          createdAt: remindedAt,
+          metadata: { requestId: "prod-ind-req-1", userId: "u-1", status: "accepted" }
+        }
+      ]
+    });
+    const candidate = makeCandidate("n-takeover-cashier", "u-1", "fund_ledger", {
+      createdAt: enqueuedAt,
+      manualRemindMatch: {
+        kind: "independent_review",
+        independentId: "independent:takeover_review:tk-1",
+        nodeIndex: 0
+      }
+    });
+
+    const res = await harness.service.runDueWindow(new Date("2026-12-07T06:30:00.000Z"), {
+      collectCandidates: async () => [candidate.candidate]
+    });
+    expect(res.supersededCount).toBe(1);
+    expect(res.sentCount).toBe(0);
+    expect(candidate.finalized).toEqual([
+      { outcome: "cancelled", meta: { reason: "superseded_by_manual_remind" } }
+    ]);
   });
 });

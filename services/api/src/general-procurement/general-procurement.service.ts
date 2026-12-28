@@ -758,7 +758,10 @@ export class GeneralProcurementService {
         if (!input.selfReviewReason?.trim() || !input.confirmationPassword) throw new BadRequestException("审批自己的申请时，请填写自审原因并输入当前密码");
         await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
       }
-      if (input.decision === "return") {
+      if (input.decision === "return_to_previous" || input.decision === "reject_previous") {
+        throw new BadRequestException("旧版采购申请不支持退回上一审批节点，请选择退回申请人修改");
+      }
+      if (input.decision === "return" || input.decision === "return_to_applicant") {
         const reason = input.comment?.trim();
         if (!reason) throw new BadRequestException("退回时请写明需要补充或修改的内容");
         await tx.approvalInstance.update({ where: { id: instance.id }, data: { status: "returned" } });
@@ -767,6 +770,9 @@ export class GeneralProcurementService {
         const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "returned", revision: { increment: 1 } } });
         await this.audit.record(tx, { actorUserId, action: "general_procurement.return", businessType: "general_procurement", businessId: id, metadata: { reason, revision: updated.revision } });
         return { id, status: updated.status, revision: updated.revision };
+      }
+      if (input.decision !== "approve") {
+        throw new BadRequestException("不支持的审批操作类型");
       }
       const signature = await snapshotApprovalSignature(tx, actorUserId, { required: true });
       const index = instance.currentNodeIndex + 1;

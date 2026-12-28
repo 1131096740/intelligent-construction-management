@@ -1293,7 +1293,7 @@ export class ContractReadService {
             ? versionById.get(versionId)?.status ?? ""
             : "";
       const projectId = typeof row.projectId === "string" ? row.projectId : null;
-      if (versionId && status === "approval_pending") {
+      if (versionId && (status === "in_approval" || status === "approval_pending")) {
         pendingApprovalVersionIds.push(versionId);
         projectIdByVersionId.set(versionId, projectId);
       } else if (versionId) {
@@ -1343,7 +1343,7 @@ export class ContractReadService {
           ? row.initiatorName.trim()
           : null;
 
-      if (versionId && status === "approval_pending") {
+      if (versionId && (status === "in_approval" || status === "approval_pending")) {
         const approval = activeApprovals.get(versionId);
         if (approval) {
           row.currentHandlerNames = approval.currentHandlerNames;
@@ -1354,7 +1354,7 @@ export class ContractReadService {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
         row.currentHandlerSubtitle = "草稿待提交";
-      } else if (status === "returned" || status === "rejected") {
+      } else if (status === "returned" || status === "rejected" || status === "approval_rejected") {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
         row.currentHandlerSubtitle = "已退回待修改";
@@ -4292,6 +4292,8 @@ export class ContractReadService {
   private takeoverStatusLabel(status: string): string {
     const labels: Record<string, string> = {
       draft: "草稿",
+      pending_cashier: "待出纳填报",
+      pending_finance_review: "待财务主管复核",
       pending_finance: "待财务核对",
       pending_review: "待复核",
       confirmed: "已接管",
@@ -4920,6 +4922,18 @@ export class ContractReadService {
         pendingOwner: "接管责任人",
         nextAction: "补充接管资料"
       },
+      pending_cashier: {
+        currentNode: "待出纳填报",
+        nodeTone: "primary",
+        pendingOwner: "出纳",
+        nextAction: "出纳填报"
+      },
+      pending_finance_review: {
+        currentNode: "待财务主管复核",
+        nodeTone: "primary",
+        pendingOwner: "财务主管",
+        nextAction: "财务复核"
+      },
       pending_finance: {
         currentNode: "待财务核对",
         nodeTone: "primary",
@@ -4951,6 +4965,7 @@ export class ContractReadService {
         nextAction: "查看合同详情"
       }
     } as const)[takeover?.takeoverStatus as "draft" | "needs_supplement" |
+      "pending_cashier" | "pending_finance_review" |
       "pending_finance" | "pending_review" | "confirmed" | "voided" | "abandoned"] ?? {
       currentNode: "接管关联异常",
       nodeTone: "danger",

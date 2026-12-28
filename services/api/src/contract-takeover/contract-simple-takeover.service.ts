@@ -1571,7 +1571,7 @@ export class ContractSimpleTakeoverService {
       if (this.independentNotices && cashierReviewers.length > 0) {
         await this.independentNotices.queueDuty(tx, {
           domain: "fund_ledger",
-          reviewKind: "contract_simple_takeover_finance",
+          reviewKind: "contract_simple_takeover_cashier",
           businessId: scope.takeover.id,
           recipientUserIds: cashierReviewers.map(reviewer => reviewer.id),
           actorUserId: actor,
@@ -2172,7 +2172,7 @@ export class ContractSimpleTakeoverService {
           if (cashiers.length > 0) {
             const dutyQueued = await this.independentNotices.queueDuty(tx, {
               domain: "fund_ledger",
-              reviewKind: "contract_simple_takeover_finance",
+              reviewKind: "contract_simple_takeover_cashier",
               businessId: scope.takeover.id,
               recipientUserIds: cashiers.map(c => c.id),
               actorUserId: actor,
@@ -2271,7 +2271,7 @@ export class ContractSimpleTakeoverService {
           if (cashiers.length > 0) {
             const dutyQueued = await this.independentNotices.queueDuty(tx, {
               domain: "fund_ledger",
-              reviewKind: "contract_simple_takeover_finance",
+              reviewKind: "contract_simple_takeover_cashier",
               businessId: scope.takeover.id,
               recipientUserIds: cashiers.map(c => c.id),
               actorUserId: actor,

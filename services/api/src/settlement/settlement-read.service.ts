@@ -1370,7 +1370,7 @@ export class SettlementReadService {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
         row.currentHandlerSubtitle = "草稿待提交";
-      } else if (status === "returned" || status === "rejected") {
+      } else if (status === "returned" || status === "rejected" || status === "approval_rejected") {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
         row.currentHandlerSubtitle = "已退回待修改";

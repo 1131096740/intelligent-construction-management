@@ -109,6 +109,8 @@ export function historicalTakeoverOperationLabel(
 ) {
   if (row.takeoverRelationMismatch === true) return "检查关联";
   if (row.takeoverStatus === "abandoned") return "查看详情";
+  if (row.takeoverStatus === "pending_cashier") return "出纳填报";
+  if (row.takeoverStatus === "pending_finance_review") return "财务复核";
   if (row.takeoverStatus === "pending_finance") return "财务核对";
   if (row.takeoverStatus === "pending_review") return "主管复核";
   return row.takeoverStatus === "confirmed" || row.takeoverStatus === "voided"

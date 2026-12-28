@@ -1,5 +1,5 @@
 import { buildSummaryTags, cleanSummaryText } from "../common/document-summary-metadata";
-import { workItemNoticeAt } from "../me/work-item-notice-order";
+import { workItemApprovalInstanceId, workItemNoticeAt } from "../me/work-item-notice-order";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
 import type { WorkItem } from "../me/me.service";
@@ -100,6 +100,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
           const itemId = `company_transfer:${r.id}:${duty.nodeIndex}`;
           items.push({
             [workItemNoticeAt]: r.createdAt,
+            [workItemApprovalInstanceId]: approval.id,
             id: itemId,
             type: "approval",
             actionGroup: "approval",
@@ -174,7 +175,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
         for (const duty of await companyRepaymentApprovals(tx, visibility, actor, r.sourceProjectId, r.applicantUserId, nodes, approval.currentNodeIndex)) {
           const nodeName = String(nodes[duty.nodeIndex].name);
           const itemId = `company_transfer:${r.id}:${duty.nodeIndex}`;
-          items.push({ [workItemNoticeAt]:r.createdAt,id: itemId, type: "approval", actionGroup: "approval", businessType: "company_transfer",
+          items.push({ [workItemNoticeAt]:r.createdAt,[workItemApprovalInstanceId]: approval.id,id: itemId, type: "approval", actionGroup: "approval", businessType: "company_transfer",
             businessTypeLabel: transferBusinessTypeLabel,
             businessId: r.id, businessCode: r.code, businessStatus: r.status, nodeIndex: duty.nodeIndex, dutyStepKey: `${itemId}:${r.status}`,
             title: "公司代付款归还审批", summary: transferSummary, ...(transferSummaryTags?.length ? { summaryTags: transferSummaryTags } : {}), payerName, payeeName, projectId: r.sourceProjectId,
@@ -195,7 +196,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       const approval=await tx.approvalInstance.findUnique({where:{id:r.approvalInstanceId}});
       if (companyTransferFinalReviewer(r,approval,actor,roles)) items.push({...base,
         type:"approval" as const,actionGroup:"approval" as const,
-        [workItemNoticeAt]:r.createdAt,id:`company_transfer:${r.id}`,businessStatus:r.status,dutyStepKey:`company_transfer:${r.id}:${r.status}`,title:"公司互转终审",
+        [workItemNoticeAt]:r.createdAt,[workItemApprovalInstanceId]: approval!.id,id:`company_transfer:${r.id}`,businessStatus:r.status,dutyStepKey:`company_transfer:${r.id}:${r.status}`,title:"公司互转终审",
         amountText:`${formatMoneyCentsAsPlainYuan(r.amountCents)} 元`,
         currentNode:"董事长或总经理终审",nextAction:"核对双方、资金归属及依据后终审"});
     } else if (r.status === "approved") {
@@ -208,6 +209,8 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       if (isCorrectionDirector) {
         for (const duty of await currentCompanyTransferCorrectionDuties(tx,r,events)) {
           items.push({...base,type:"approval" as const,actionGroup:"review" as const,[workItemNoticeAt]:duty.requestedAt,id:`company_transfer_correction:${duty.event.id}`,
+            progressBusinessType:"company_transfer_original_debt_correction",
+            progressBusinessId:duty.correctionId,
             businessStatus:r.status,dutyStepKey:`company_transfer_correction:${duty.event.id}:${r.status}`,
             title:companyTransferCorrectionDutyLabel,currentNode:companyTransferCorrectionDutyLabel,nextAction:companyTransferCorrectionDutyLabel,
             amountText:`${formatMoneyCentsAsPlainYuan(duty.event.amountCents)} 元`,targetPath:companyTransferCorrectionTarget(r.id,duty.event.id)});

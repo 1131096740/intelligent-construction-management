@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalInstance, type AuditLog, type RegisteredPrincipalReturnApplication } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { approvalRoundReturnEpoch, auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, dutyNodeDedupKey, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
@@ -177,17 +177,24 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
 
   private async queue(tx: Tx, row: RegisteredPrincipalReturnApplication, round: ApprovalInstance, duty: Duty,
       recipients: string[], actorId: string) {
+    const returnEpoch = duty.kind === "review" ? await approvalRoundReturnEpoch(tx, round.id) : 0;
     const data: Prisma.AuditLogCreateManyInput[] = [];
     for (const recipientId of new Set(recipients)) {
       if (!await this.currentDuty(tx, row, round, duty, recipientId)) continue;
-      data.push({id: this.intentId(round.id, duty, recipientId), actorUserId: actorId, action: "queued",
-        businessType: KIND, businessId: row.id, metadata: {roundId: round.id, recipientId, ...duty}});
+      data.push({id: this.intentId(round.id, duty, recipientId, returnEpoch), actorUserId: actorId, action: "queued",
+        businessType: KIND, businessId: row.id, metadata: {roundId: round.id, recipientId, ...duty, ...(duty.kind === "review" && returnEpoch > 0 ? { returnEpoch } : {})}});
     }
     if (data.length) await tx.auditLog.createMany({data, skipDuplicates: true});
   }
 
-  private intentId(roundId: string, duty: Duty, recipientId: string) {
-    return auditDutyNoticeId(KIND, roundId, duty.kind, duty.kind === "review" ? String(duty.nodeIndex) : "", recipientId);
+  private intentId(roundId: string, duty: Duty, recipientId: string, returnEpoch = 0) {
+    return auditDutyNoticeId(
+      KIND,
+      roundId,
+      duty.kind,
+      duty.kind === "review" ? dutyNodeDedupKey(duty.nodeIndex, returnEpoch) : "",
+      recipientId
+    );
   }
 
   private async currentDuty(tx: Tx, row: RegisteredPrincipalReturnApplication, round: ApprovalInstance, duty: Duty, recipientId: string) {
@@ -223,10 +230,13 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
   }
 
   private async readCurrentDuty(tx: Tx, intent: AuditLog) {
-    const {roundId, recipientId, kind, nodeIndex} = (intent.metadata ?? {}) as Prisma.JsonObject;
+    const intentMeta = (intent.metadata ?? {}) as Prisma.JsonObject;
+    const {roundId, recipientId, kind, nodeIndex} = intentMeta;
     const duty: Duty | null = kind === "pay" ? {kind} :
       kind === "review" && typeof nodeIndex === "number" && Number.isInteger(nodeIndex) ? {kind, nodeIndex} : null;
     if (!intent.businessId || typeof recipientId !== "string" || typeof roundId !== "string" || !duty) return null;
+    const rawEpoch = intentMeta.returnEpoch;
+    const returnEpoch = duty.kind === "review" && typeof rawEpoch === "number" && Number.isInteger(rawEpoch) && rawEpoch > 0 ? rawEpoch : 0;
     const [row, round] = await Promise.all([
       tx.registeredPrincipalReturnApplication.findUnique({where: {id: intent.businessId}}),
       tx.approvalInstance.findUnique({where: {id: roundId}}),
@@ -236,13 +246,14 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
     const dutyName = await this.currentDuty(tx, row, round, duty, recipientId);
     if (!dutyName) return null;
 
-    const originalId = this.intentId(roundId, duty, recipientId);
+    const originalId = this.intentId(roundId, duty, recipientId, returnEpoch);
     let attempt = intent;
     const visited = new Set<string>();
     for (;;) {
       const meta = (attempt.metadata ?? {}) as Prisma.JsonObject;
       if (attempt.action !== "queued" || attempt.businessType !== KIND || attempt.businessId !== intent.businessId ||
           meta.roundId !== roundId || meta.recipientId !== recipientId || meta.kind !== kind || meta.nodeIndex !== nodeIndex ||
+          meta.returnEpoch !== rawEpoch ||
           visited.has(attempt.id)) return null;
       if (attempt.id === originalId) return meta.retryOf === undefined ? {row, duty, recipientId, dutyName} : null;
       if (typeof meta.retryOf !== "string" || attempt.id !== auditDutyNoticeId(KIND, meta.retryOf, "retry")) return null;

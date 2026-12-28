@@ -33,7 +33,7 @@ import { SpotProcurementPilotService } from "../spot-procurement/spot-procuremen
 import { IndependentApprovalProgressService } from "../approval/independent-approval-progress.service";
 import { parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
 import { expenseClaimFundingDuty, expenseFundingFacets } from "../expense-claim/expense-claim-funding-duty";
-import { workItemNoticeAt } from "./work-item-notice-order";
+import { workItemApprovalInstanceId, workItemNoticeAt } from "./work-item-notice-order";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "../contract/contract-parallel-duty-access";
 import { resolveContractOriginators } from "../contract/contract-originators";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
@@ -251,6 +251,46 @@ export type WorkItemKind =
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
 const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
 
+const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
+  contract_takeover: "takeover_review",
+  operating_cost_attribution_confirmation: "operating_cost_attribution",
+  project_upstream_fund_fact: "upstream_fund",
+  project_affiliate_contract_fact: "affiliate_contract",
+  project_affiliate_settlement_fact: "affiliate_settlement",
+  project_affiliate_payment_fact: "affiliate_payment",
+  project_affiliate_company_contract: "affiliate_company_contract",
+  project_upstream_settlement: "upstream_settlement",
+  project_owner_contract: "owner_contract",
+  project_owner_contract_supplement: "owner_contract_supplement",
+  project_close_decision_submission: "project_close_profit",
+  contract_tax_fact_revision: "tax_fact_review",
+  contract_takeover_batch: "takeover_batch_review",
+  contract_takeover_contract_facts: "takeover_contract_confirmation",
+  contract_takeover_finance_facts: "takeover_finance_confirmation",
+  contract_takeover_correction: "takeover_correction",
+  spot_procurement_abnormal_termination: "abnormal_termination",
+  contract_layout_template: "layout_template"
+};
+
+function resolveWorkItemIndependentProgressKind(candidate: Pick<WorkItem, "id" | "businessType" | "progressBusinessType" | "currentNode">): string | null {
+  if (candidate.progressBusinessType) return candidate.progressBusinessType;
+  const rawId = candidate.id.replace(/^started:/u, "");
+  if (rawId.startsWith("external-contract-seal:")) return "external_contract_seal";
+  if (rawId.startsWith("external-contract-archive-upload:") || rawId.startsWith("external-contract-archive-confirm:")) {
+    return "external_contract_archive";
+  }
+  if (rawId.startsWith("project-construction-payment-correction:upstream:")) return "upstream_fund";
+  if (rawId.startsWith("project-construction-payment-correction:affiliate:")) return "affiliate_payment";
+  if (rawId.startsWith("company_transfer_correction:")) return "company_transfer_original_debt_correction";
+  if (rawId.startsWith("settlement-archive:")) return "settlement_archive";
+  if (rawId.startsWith("contract-v2-seal:")) return "contract_seal";
+  if (rawId.startsWith("contract-archive:")) {
+    return ["待同意用章", "待确认用章"].includes(candidate.currentNode) ? "contract_seal" : "contract_archive";
+  }
+  if (!candidate.businessType) return null;
+  return INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES[candidate.businessType] ?? candidate.businessType;
+}
+
 export interface WorkItem {
   contractRelationshipLabel?: string; signingParty?: string; accountingEffect?: string;
   id: string;
@@ -264,6 +304,7 @@ export interface WorkItem {
   noticeKey?: string;
   [workItemNoticeAt]?: Date;
   [workItemExpenseDutyIndexes]?: number[];
+  [workItemApprovalInstanceId]?: string;
   type: WorkItemKind;
   title: string;
   /** 清晰的事由/事项摘要，供工作台与审批中心主列直接展示。 */
@@ -280,6 +321,8 @@ export interface WorkItem {
   businessTypeLabel?: string | null;
   /** 审批进度面板查询专用业务类型（当工作项 businessType 与审批进度引擎类型不一致时提供精确映射）。 */
   progressBusinessType?: string;
+  /** 审批进度面板查询专用业务 ID（当工作项 businessId 与审批进度引擎主键不一致时提供精确映射，如代付原债更正）。 */
+  progressBusinessId?: string;
   businessId?: string;
   amountText: string;
   currentNode: string;
@@ -1943,16 +1986,20 @@ export class MeService {
     const approvalInstances = approvalPayments.length || approvalSpotPayments.length
       ? await read((take) => tx.approvalInstance.findMany({
           where: {
-            ...this.activeApprovalWhere(),
-            OR: [
-              ...(approvalPayments.length ? [{
-                businessType: "payment_request",
-                businessId: { in: approvalPayments.map((payment) => payment.id) }
-              }] : []),
-              ...(approvalSpotPayments.length ? [{
-                businessType: "spot_procurement_payment",
-                businessId: { in: approvalSpotPayments.map((payment) => payment.id) }
-              }] : [])
+            AND: [
+              this.activeApprovalWhere(),
+              {
+                OR: [
+                  ...(approvalPayments.length ? [{
+                    businessType: "payment_request",
+                    businessId: { in: approvalPayments.map((payment) => payment.id) }
+                  }] : []),
+                  ...(approvalSpotPayments.length ? [{
+                    businessType: "spot_procurement_payment",
+                    businessId: { in: approvalSpotPayments.map((payment) => payment.id) }
+                  }] : [])
+                ]
+              }
             ]
           },
           select: {
@@ -4543,14 +4590,21 @@ export class MeService {
     const reminders = await this.independentApprovals?.recentPendingReminders(userId, evaluatedAt) ?? [];
     const supplemental: WorkItem[] = [];
     for (const reminder of reminders) {
-      const item = pending.find(candidate => candidate.businessId === reminder.businessId &&
-        (candidate.businessType === reminder.kind
+      const item = pending.find(candidate => {
+        const candidateBusinessId = candidate.progressBusinessId ?? candidate.businessId;
+        if (candidateBusinessId !== reminder.businessId) return false;
+        const resolvedKind = resolveWorkItemIndependentProgressKind(candidate);
+        return (
+          candidate.businessType === reminder.kind
           || candidate.progressBusinessType === reminder.kind
+          || resolvedKind === reminder.kind
           || (reminder.kind === "settlement_archive" && candidate.id === `settlement-archive:${reminder.businessId}`)
           || (reminder.kind === "contract_archive" && candidate.businessType === "contract_version" &&
             candidate.id === `contract-archive:${reminder.businessId}` && candidate.currentNode === "确认合同归档")
           || (reminder.kind === "contract_seal" && candidate.businessType === "contract_version" &&
-            candidate.id === `contract-archive:${reminder.businessId}` && ["待同意用章", "待确认用章"].includes(candidate.currentNode))));
+            candidate.id === `contract-archive:${reminder.businessId}` && ["待同意用章", "待确认用章"].includes(candidate.currentNode))
+        );
+      });
       const latestInApp =
         reminder.channel === "in_app"
           ? {
@@ -4586,6 +4640,17 @@ export class MeService {
     const targets = pending.flatMap<{ item: WorkItem; instanceId: string; dutyIndexes?: number[] }>(item => {
       const general = /^general-request-duty:([^:]+):(\d+)$/.exec(item.id);
       if (general) return [{ item, instanceId: general[1], dutyIndexes: [Number(general[2])] }];
+      const principalReturn = /^principal-return-review:([^:]+):(\d+)$/.exec(item.id);
+      if (principalReturn) return [{ item, instanceId: principalReturn[1], dutyIndexes: [Number(principalReturn[2])] }];
+      const fundReview = /^fund-review:([^:]+)$/.exec(item.id);
+      if (fundReview) return [{ item, instanceId: fundReview[1] }];
+      if (item[workItemApprovalInstanceId]) {
+        return [{
+          item,
+          instanceId: item[workItemApprovalInstanceId],
+          dutyIndexes: typeof item.nodeIndex === "number" ? [item.nodeIndex] : undefined
+        }];
+      }
       return item.id.startsWith("approval:") ? [{
         item, instanceId: item.id.slice("approval:".length), dutyIndexes: item[workItemExpenseDutyIndexes]
       }] : [];

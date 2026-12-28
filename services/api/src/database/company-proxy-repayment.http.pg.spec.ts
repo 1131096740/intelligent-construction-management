@@ -243,9 +243,11 @@ run("project company proxy repayment on real PostgreSQL", () => {
     const correctionDuties = async (actorId: string) =>
       (await companyTransferWorkItems(db,actorId,new ProjectVisibilityService(db))).filter(row=>row.id.startsWith("company_transfer_correction:"));
     const noticeIntents = await queued(correctionKind);
-    expect(noticeIntents.map(row=>row.metadata)).toEqual([{recipientId:finance,key:outgoingIds[0]}]);
+    expect(noticeIntents.map(row=>row.metadata)).toEqual([{recipientId:finance,key:outgoingIds[0],correctionId:pending.id}]);
     expect(await correctionDuties(finance)).toMatchObject([{
       id:`company_transfer_correction:${outgoingIds[0]}`,
+      progressBusinessType:"company_transfer_original_debt_correction",
+      progressBusinessId:pending.id,
       targetPath:`/公司互转台账?transferId=${submitted.id}&correctionEventId=${outgoingIds[0]}`,
     }]);
     expect(await correctionDuties(applicant)).toEqual([]);

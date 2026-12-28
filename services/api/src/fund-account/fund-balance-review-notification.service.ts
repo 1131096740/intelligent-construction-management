@@ -71,9 +71,13 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
       },
       (tx, intent) => this.currentMessage(tx, intent),
       prepareFundBalanceNoticeAudit,
-      (intent) => intent.businessId
-        ? { kind: "independent_review", independentId: `independent:fund_balance_review:${intent.businessId}` }
-        : undefined
+      (intent) => {
+        const data = intent.metadata as Prisma.JsonObject | null;
+        const roundId = typeof data?.roundId === "string" ? data.roundId : "";
+        return roundId
+          ? { kind: "approval_instance", approvalInstanceId: roundId, nodeIndex: 0 }
+          : undefined;
+      }
     );
   }
 

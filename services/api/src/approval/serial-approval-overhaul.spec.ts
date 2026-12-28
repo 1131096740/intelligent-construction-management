@@ -413,4 +413,342 @@ describe("Serial approval overhaul & protocol invariants", () => {
       expect(flow.nodes[0]?.signatures?.[0]?.name).toBe("出纳");
     });
   });
+
+  describe("PR1 P0 状态机止血与串联退回通知回归", () => {
+    it("invalidateIndependentApproval 可作废处于 in_progress 的两步复核证据实例，避免阻塞离职", async () => {
+      const { invalidateIndependentApproval } = await import("./independent-approval-evidence");
+      const update = jest.fn().mockResolvedValue({});
+      const createLog = jest.fn().mockResolvedValue({});
+      const tx = {
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ev-in-progress-1",
+            status: "in_progress"
+          }),
+          update
+        },
+        approvalActionLog: { create: createLog }
+      };
+
+      await invalidateIndependentApproval(tx as never, {
+        businessType: "contract_tax_fact_revision",
+        businessId: "rev-1",
+        actorUserId: "u-cd",
+        reason: "合同主管二审退回",
+        invalidatedAt: new Date("2026-12-28T10:00:00.000Z")
+      });
+
+      expect(update).toHaveBeenCalledWith({
+        where: { id: "ev-in-progress-1" },
+        data: { status: "terminated" }
+      });
+      expect(createLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            approvalInstanceId: "ev-in-progress-1",
+            action: "void"
+          })
+        })
+      );
+    });
+
+    it("approvalRoundReturnEpoch 与 dutyNodeDedupKey 在初审保持原 ID、退回上一节点后生成新确定性 ID", async () => {
+      const { approvalRoundReturnEpoch, auditDutyNoticeId, dutyNodeDedupKey } = await import(
+        "./audit-duty-notification-delivery"
+      );
+      const count = jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+      const tx = { approvalActionLog: { count } };
+
+      const epoch0 = await approvalRoundReturnEpoch(tx as never, "round-1");
+      const epoch1 = await approvalRoundReturnEpoch(tx as never, "round-1");
+      expect(epoch0).toBe(0);
+      expect(epoch1).toBe(1);
+
+      expect(dutyNodeDedupKey(0, epoch0)).toBe("0");
+      expect(dutyNodeDedupKey(0, epoch1)).toBe("0:r1");
+      expect(auditDutyNoticeId("k", "round-1", dutyNodeDedupKey(0, epoch0), "u-pm")).toBe(
+        auditDutyNoticeId("k", "round-1", "0", "u-pm")
+      );
+      expect(auditDutyNoticeId("k", "round-1", dutyNodeDedupKey(0, epoch1), "u-pm")).not.toBe(
+        auditDutyNoticeId("k", "round-1", "0", "u-pm")
+      );
+    });
+
+    it("V1 综合采购 review 绝不将 return_to_previous / return_to_applicant 静默当成通过", async () => {
+      const { GeneralProcurementService } = await import(
+        "../general-procurement/general-procurement.service"
+      );
+      const { BadRequestException } = await import("@nestjs/common");
+      const updateProc = jest.fn().mockResolvedValue({ id: "gp-1", status: "returned", revision: 2 });
+      const updateInst = jest.fn().mockResolvedValue({});
+      const createLog = jest.fn().mockResolvedValue({});
+      const gpRow = {
+        id: "gp-1",
+        status: "approval_pending",
+        revision: 1,
+        approvalInstanceId: "inst-gp-1",
+        applicantUserId: "u-app",
+        projectId: "proj-1",
+        companyEntityId: "co-1",
+        companyNameSnapshot: "云南署舜建筑有限公司",
+        requestedAmountCents: 10_000n,
+        requestProtocolVersion: 1
+      };
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([gpRow]),
+        approvalInstance: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "inst-gp-1",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              {
+                name: "综合部主管",
+                mode: "any",
+                roleKeys: ["comprehensive_director"],
+                candidateUserIds: ["u-comp"]
+              }
+            ]
+          }),
+          update: updateInst
+        },
+        approvalActionLog: { create: createLog },
+        generalProcurement: {
+          findUnique: jest.fn().mockResolvedValue(gpRow),
+          update: updateProc
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "u-comp",
+            name: "综合主管",
+            isActive: true
+          })
+        },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([
+            { projectId: null, position: { key: "comprehensive_director" } }
+          ])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const prisma = {
+        generalProcurement: {
+          findUnique: jest.fn().mockResolvedValue({ id: "gp-1", requestProtocolVersion: 1 })
+        },
+        $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx))
+      };
+      const visibility = {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(new Map()),
+        effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["comprehensive_director"],
+          projectRoleKeys: []
+        })
+      };
+      const service = new GeneralProcurementService(
+        prisma as never,
+        visibility as never,
+        {} as never,
+        { record: jest.fn().mockResolvedValue(undefined) } as never,
+        { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+        {} as never,
+        {} as never
+      );
+
+      await expect(
+        service.review("gp-1", "u-comp", {
+          revision: 1,
+          decision: "return_to_previous",
+          comment: "请重核"
+        })
+      ).rejects.toThrow(BadRequestException);
+      expect(updateInst).not.toHaveBeenCalled();
+
+      const returned = await service.review("gp-1", "u-comp", {
+        revision: 1,
+        decision: "return_to_applicant",
+        comment: "金额说明不清晰"
+      });
+      expect(returned).toMatchObject({ status: "returned" });
+      expect(updateInst).toHaveBeenCalledWith({
+        where: { id: "inst-gp-1" },
+        data: { status: "returned" }
+      });
+      expect(createLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ action: "return_to_applicant" })
+        })
+      );
+    });
+
+    it("5 个独立通知服务对 returnEpoch=1 的退回上一节点待办均通过原始性校验，不会被误判 cancelled", async () => {
+      const { createHash } = await import("node:crypto");
+      const { auditDutyNoticeId, dutyNodeDedupKey } = await import("./audit-duty-notification-delivery");
+      const { GeneralProcurementRequestNotificationService } = await import(
+        "../general-procurement/general-procurement-request-notification.service"
+      );
+      const { SpotProcurementApprovalNotificationService } = await import(
+        "../spot-procurement/spot-procurement-approval-notification.service"
+      );
+      const { ContractDutyNotificationService } = await import(
+        "../contract/contract-duty-notification.service"
+      );
+      const { CompanyTransferNotificationService } = await import(
+        "../company-transfer/company-transfer-notification.service"
+      );
+
+      const gpKind = "general_request_duty_notification_v2";
+      const gpId = createHash("sha256")
+        .update(JSON.stringify([gpKind, "round-gp", "approval", 0, "u-pm", "r1"]))
+        .digest("hex");
+      const gpService = new GeneralProcurementRequestNotificationService({} as never, { available: () => true } as never, {} as never);
+      expect(
+        (gpService as unknown as { isOriginal: (intent: unknown) => boolean }).isOriginal({
+          id: gpId,
+          approvalInstanceId: "round-gp",
+          action: "system_notification",
+          metadata: {
+            kind: gpKind,
+            event: "queued",
+            stage: "approval",
+            nodeIndex: 0,
+            recipientId: "u-pm",
+            returnEpoch: 1
+          }
+        })
+      ).toBe(true);
+
+      const spotKind = "spot_parallel_duty_notification_v1";
+      const spotId = createHash("sha256")
+        .update(JSON.stringify([spotKind, "round-sp", "0:r1", "u-pm"]))
+        .digest("hex");
+      const spotService = new SpotProcurementApprovalNotificationService({} as never, { available: () => true } as never);
+      expect(
+        (spotService as unknown as { isOriginal: (intent: unknown) => boolean }).isOriginal({
+          id: spotId,
+          approvalInstanceId: "round-sp",
+          action: "system_notification",
+          metadata: {
+            kind: spotKind,
+            event: "queued",
+            nodeIndex: 0,
+            recipientId: "u-pm",
+            returnEpoch: 1
+          }
+        })
+      ).toBe(true);
+
+      const contractKind = "contract_v2_inside_duty_notification";
+      const contractOriginId = createHash("sha256")
+        .update(JSON.stringify([contractKind, "round-ct", "approval", 0, "u-pm", "r1"]))
+        .digest("hex");
+      const contractRetryId = createHash("sha256")
+        .update(JSON.stringify([contractKind, contractOriginId, "retry"]))
+        .digest("hex");
+      const contractService = new ContractDutyNotificationService({} as never, { available: () => true } as never);
+      const baseMeta = {
+        kind: contractKind,
+        event: "queued",
+        stage: "approval",
+        nodeIndex: 0,
+        recipientId: "u-pm",
+        contractVersionId: "ver-1",
+        sealTaskId: null,
+        dutyName: "项目经理",
+        businessCode: "HT-1",
+        returnEpoch: 1
+      };
+      expect(
+        (contractService as unknown as { matchesRetry: (c: unknown, o: unknown, p: string) => boolean }).matchesRetry(
+          {
+            id: contractRetryId,
+            businessType: contractKind,
+            businessId: "round-ct",
+            actorUserId: "u-app",
+            action: "queued",
+            metadata: { ...baseMeta, originalId: contractOriginId, retryOf: contractOriginId }
+          },
+          {
+            id: contractOriginId,
+            businessType: contractKind,
+            businessId: "round-ct",
+            actorUserId: "u-app",
+            action: "queued",
+            metadata: baseMeta
+          },
+          contractOriginId
+        )
+      ).toBe(true);
+
+      const ctKind = "company_transfer_final_review_duty_notification";
+      const ctOriginId = auditDutyNoticeId(ctKind, "round-tr", dutyNodeDedupKey(0, 1), "u-fin");
+      const ctService = new CompanyTransferNotificationService(
+        {} as never,
+        { available: () => true } as never,
+        {} as never
+      );
+      const currentTargetSpy = jest
+        .spyOn(ctService as unknown as { currentTarget: (...args: unknown[]) => Promise<unknown> }, "currentTarget")
+        .mockResolvedValue({ phone: "13800000001" });
+      await expect(
+        (ctService as unknown as { dispatchTarget: (tx: unknown, row: unknown) => Promise<unknown> }).dispatchTarget(
+          {},
+          {
+            id: ctOriginId,
+            action: "queued",
+            businessType: ctKind,
+            businessId: "tr-1",
+            metadata: { roundId: "round-tr", nodeIndex: 0, recipientId: "u-fin", returnEpoch: 1 }
+          }
+        )
+      ).resolves.toEqual({ phone: "13800000001" });
+      currentTargetSpy.mockRestore();
+
+      const { FundPrincipalReturnNotificationService } = await import(
+        "../fund-account/fund-principal-return-notification.service"
+      );
+      const prKind = "principal_return_duty_notification";
+      const prOriginId = auditDutyNoticeId(prKind, "round-pr", "review", dutyNodeDedupKey(0, 1), "u-pm");
+      const prService = new FundPrincipalReturnNotificationService(
+        {} as never,
+        { available: () => true } as never
+      );
+      const prCurrentDutySpy = jest
+        .spyOn(prService as unknown as { currentDuty: (...args: unknown[]) => Promise<string | null> }, "currentDuty")
+        .mockResolvedValue("项目经理");
+      const prTx = {
+        registeredPrincipalReturnApplication: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "pr-1",
+            approvalInstanceId: "round-pr"
+          })
+        },
+        approvalInstance: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "round-pr",
+            businessId: "pr-1",
+            businessType: "registered_principal_return"
+          })
+        }
+      };
+      await expect(
+        (prService as unknown as { readCurrentDuty: (tx: unknown, intent: unknown) => Promise<unknown> }).readCurrentDuty(
+          prTx,
+          {
+            id: prOriginId,
+            action: "queued",
+            businessType: prKind,
+            businessId: "pr-1",
+            metadata: {
+              roundId: "round-pr",
+              recipientId: "u-pm",
+              kind: "review",
+              nodeIndex: 0,
+              returnEpoch: 1
+            }
+          }
+        )
+      ).resolves.toMatchObject({ recipientId: "u-pm", dutyName: "项目经理" });
+      prCurrentDutySpy.mockRestore();
+    });
+  });
 });

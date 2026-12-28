@@ -24,6 +24,28 @@ export function auditDutyNoticeId(kind: string, ...identity: string[]) {
   return createHash("sha256").update(JSON.stringify([kind, ...identity])).digest("hex");
 }
 
+/**
+ * Counts prior `return_to_previous` / `reject_previous` transitions on a round so
+ * returning to an already-visited node generates a fresh, deterministic dedup key
+ * while keeping initial-visit IDs (count === 0) bit-for-bit identical.
+ */
+export async function approvalRoundReturnEpoch(
+  tx: Prisma.TransactionClient,
+  roundId: string
+): Promise<number> {
+  if (typeof tx.approvalActionLog?.count !== "function") return 0;
+  return tx.approvalActionLog.count({
+    where: {
+      approvalInstanceId: roundId,
+      action: { in: ["return_to_previous", "reject_previous"] }
+    }
+  });
+}
+
+export function dutyNodeDedupKey(nodeIndex: number | string, returnEpoch: number): string {
+  return returnEpoch > 0 ? `${String(nodeIndex)}:r${returnEpoch}` : String(nodeIndex);
+}
+
 export type AuditDutySmsMessage = { phone: string; intent: ApprovalDutySmsIntent; smsRoute?: ApprovalSmsRoute };
 export type DutyDispatchMessage = AuditDutySmsMessage | { phone: string; intent?: never; smsRoute?: ApprovalSmsRoute };
 type PrepareNoticeAudit = (tx: Prisma.TransactionClient, intent: AuditLog, id: string, action: string) => Promise<void>;

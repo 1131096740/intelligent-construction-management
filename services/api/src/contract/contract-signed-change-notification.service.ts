@@ -5,6 +5,7 @@ import {
   auditDutyNoticeId,
   type DutyDispatchMessage
 } from "../approval/audit-duty-notification-delivery";
+import type { DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
 import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
@@ -22,6 +23,7 @@ export interface QueueContractSignedChangeDutyInput {
   baseVersionId: string;
   sequenceNo: number;
   actorUserId: string;
+  eventKey?: string;
 }
 
 export interface QueueContractSignedChangeRejectionInput {
@@ -32,6 +34,7 @@ export interface QueueContractSignedChangeRejectionInput {
   sequenceNo: number;
   recipientUserId: string | null | undefined;
   actorUserId: string;
+  eventKey?: string;
 }
 
 @Injectable()
@@ -48,6 +51,16 @@ export class ContractSignedChangeNotificationService extends AuditDutyNotificati
     super(prisma, sms);
   }
 
+  protected override resolveManualRemindMatch(intent: AuditLog): DutyManualRemindMatch | undefined {
+    const data = intent.metadata as Prisma.JsonObject | null;
+    if (!intent.businessId || data?.kind !== "duty") return undefined;
+    return {
+      kind: "independent_review",
+      independentId: `independent:contract_signed_change:${intent.businessId}`,
+      nodeIndex: 0
+    };
+  }
+
   async queueDuty(
     tx: Prisma.TransactionClient,
     input: QueueContractSignedChangeDutyInput
@@ -57,7 +70,9 @@ export class ContractSignedChangeNotificationService extends AuditDutyNotificati
     const inserted = await tx.auditLog.createMany({
       skipDuplicates: true,
       data: recipients.map((recipientId) => ({
-        id: auditDutyNoticeId(KIND, "duty", input.changeId, recipientId),
+        id: input.eventKey
+          ? auditDutyNoticeId(KIND, "duty", input.changeId, input.eventKey, recipientId)
+          : auditDutyNoticeId(KIND, "duty", input.changeId, recipientId),
         action: "queued",
         businessType: KIND,
         businessId: input.changeId,
@@ -87,7 +102,9 @@ export class ContractSignedChangeNotificationService extends AuditDutyNotificati
       skipDuplicates: true,
       data: [
         {
-          id: auditDutyNoticeId(KIND, "rejected", input.changeId, recipientId),
+          id: input.eventKey
+            ? auditDutyNoticeId(KIND, "rejected", input.changeId, input.eventKey, recipientId)
+            : auditDutyNoticeId(KIND, "rejected", input.changeId, recipientId),
           action: "queued",
           businessType: KIND,
           businessId: input.changeId,

@@ -1,10 +1,12 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalInstance, type AuditLog, type CompanyTransfer } from "@prisma/client";
 import {
+  approvalRoundReturnEpoch,
   auditDutyNoticeId,
   collectAuditDutyDigestCandidates,
   decorateAuditDutyNoticeStatus,
   dispatchAuditDutyNotices,
+  dutyNodeDedupKey,
   DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
   MAX_DUTY_SMS_RETRIES,
   type AuditDutySmsMessage,
@@ -46,7 +48,8 @@ function originalNoticeId(row:AuditLog) {
   if(row.businessType===finalReviewKind && typeof data.roundId==="string") {
     if (data.nodeIndex === undefined) return auditDutyNoticeId(finalReviewKind,data.roundId,data.recipientId);
     if (typeof data.nodeIndex === "number" && Number.isInteger(data.nodeIndex) && data.nodeIndex >= 0) {
-      return auditDutyNoticeId(finalReviewKind,data.roundId,String(data.nodeIndex),data.recipientId);
+      const epoch = typeof data.returnEpoch === "number" && Number.isInteger(data.returnEpoch) && data.returnEpoch > 0 ? data.returnEpoch : 0;
+      return auditDutyNoticeId(finalReviewKind,data.roundId,dutyNodeDedupKey(data.nodeIndex,epoch),data.recipientId);
     }
     return null;
   }
@@ -60,7 +63,8 @@ function matchesRetry(row:AuditLog,origin:AuditLog,previousId:string,kind:Notice
   const data=noticeMetadata(row), prior=noticeMetadata(origin);
   return row.id===auditDutyNoticeId(kind,previousId,"retry") && row.businessType===kind && origin.businessType===kind &&
     row.businessId===origin.businessId && row.action==="queued" && data.retryOf===previousId && data.originalId===origin.id &&
-    data.recipientId===prior.recipientId && data.roundId===prior.roundId && data.key===prior.key && data.nodeIndex===prior.nodeIndex;
+    data.recipientId===prior.recipientId && data.roundId===prior.roundId && data.key===prior.key && data.nodeIndex===prior.nodeIndex &&
+    data.returnEpoch===prior.returnEpoch;
 }
 const cashEventSelect = {id:true,kind:true,amountCents:true,outgoingEventId:true,returnedIncomingEventId:true,recordedByUserId:true,createdAt:true} as const;
 const transferSelect = {
@@ -143,7 +147,18 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
         this.prisma,
         correctionKind,
         lock,
-        (tx, intent) => this.dispatchTarget(tx, intent)
+        (tx, intent) => this.dispatchTarget(tx, intent),
+        undefined,
+        (intent) => {
+          const data = intent.metadata as Prisma.JsonObject | null;
+          const correctionId = typeof data?.correctionId === "string" ? data.correctionId : "";
+          if (!correctionId) return undefined;
+          return {
+            kind: "independent_review",
+            independentId: `independent:company_transfer_original_debt_correction:${correctionId}`,
+            nodeIndex: 0
+          };
+        }
       )
     ]);
     return [...finalReview, ...cash, ...correction];
@@ -163,6 +178,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
   async queueParallelReview(tx: Prisma.TransactionClient, transfer: TransferSummary, round: ApprovalInstance) {
     if (!this.isCurrentParallelRound(transfer, round)) return;
     const isV2 = (transfer.protocolVersion ?? 1) === 2;
+    const returnEpoch = await approvalRoundReturnEpoch(tx, round.id);
     const data: Prisma.AuditLogCreateManyInput[] = [];
     for (const nodeIndex of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
       const node = round.frozenNodes[nodeIndex];
@@ -179,8 +195,8 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
           : await companyRepaymentApprovals(tx,this.visibility,recipientId,transfer.sourceProjectId!,
             transfer.applicantUserId,round.frozenNodes,round.currentNodeIndex);
         if (!duties.some(duty=>duty.nodeIndex===nodeIndex)) continue;
-        data.push({id:auditDutyNoticeId(finalReviewKind,round.id,String(nodeIndex),recipientId),actorUserId:transfer.applicantUserId,
-          action:"queued",businessType:finalReviewKind,businessId:transfer.id,metadata:{recipientId,roundId:round.id,nodeIndex}});
+        data.push({id:auditDutyNoticeId(finalReviewKind,round.id,dutyNodeDedupKey(nodeIndex,returnEpoch),recipientId),actorUserId:transfer.applicantUserId,
+          action:"queued",businessType:finalReviewKind,businessId:transfer.id,metadata:{recipientId,roundId:round.id,nodeIndex,...(returnEpoch>0?{returnEpoch}:{})}});
       }
     }
     if (data.length) await tx.auditLog.createMany({skipDuplicates:true,data});
@@ -244,7 +260,8 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
 
   async queueCorrectionDuty(tx: Prisma.TransactionClient, transferId: string, eventId: string, actorId: string) {
     const transfer = await tx.companyTransfer.findUnique({where:{id:transferId},select:transferSelect});
-    if (!transfer || !await this.correctionDuty(tx,transfer,eventId)) return;
+    const duty = transfer ? await this.correctionDuty(tx,transfer,eventId) : undefined;
+    if (!transfer || !duty) return;
     const positions = await tx.position.findMany({where:{key:"finance_director"},select:{id:true}});
     const assignments = await tx.userPosition.findMany({
       where:{projectId:null,positionId:{in:positions.map(row=>row.id)}},select:{userId:true},
@@ -253,7 +270,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     for (const recipientId of new Set(assignments.map(row=>row.userId))) {
       if (!(await companyTransferRoles(tx,recipientId)).includes("finance_director")) continue;
       data.push({id:auditDutyNoticeId(correctionKind,transfer.id,eventId,recipientId),actorUserId:actorId,action:"queued",
-        businessType:correctionKind,businessId:transfer.id,metadata:{recipientId,key:eventId}});
+        businessType:correctionKind,businessId:transfer.id,metadata:{recipientId,key:eventId,...(duty.correctionId ? {correctionId:duty.correctionId} : {})}});
     }
     if (data.length) await tx.auditLog.createMany({skipDuplicates:true,data});
   }
@@ -349,7 +366,22 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
       );
       notices.push({kind,origin,chain,retryCount,notice:{...decorated, dutyName:message.intent.dutyName}});
     }
-    return notices;
+    const latestByDuty = new Map<string, { epoch: number; entry: (typeof notices)[number] }>();
+    const deduped: typeof notices = [];
+    for (const entry of notices) {
+      if (entry.kind !== finalReviewKind) {
+        deduped.push(entry);
+        continue;
+      }
+      const meta = noticeMetadata(entry.origin);
+      const epoch = typeof meta.returnEpoch === "number" && Number.isInteger(meta.returnEpoch) && meta.returnEpoch > 0 ? meta.returnEpoch : 0;
+      const key = `${String(meta.roundId ?? "")}:${String(meta.nodeIndex ?? "")}`;
+      const prev = latestByDuty.get(key);
+      if (!prev || epoch >= prev.epoch) {
+        latestByDuty.set(key, { epoch, entry });
+      }
+    }
+    return [...deduped, ...[...latestByDuty.values()].map(item => item.entry)];
   }
 
   notificationStatus(id:string,actorId:string) {

@@ -53,7 +53,17 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
       access.prisma,
       access.kind,
       access.lockDuty,
-      access.currentMessage
+      access.currentMessage,
+      undefined,
+      (intent) => {
+        const data = intent.metadata as Prisma.JsonObject | null;
+        if (!intent.businessId || data?.phase === "correction") return undefined;
+        return {
+          kind: "independent_review",
+          independentId: `independent:registered_fund_transfer:${intent.businessId}`,
+          nodeIndex: 0
+        };
+      }
     );
   }
 

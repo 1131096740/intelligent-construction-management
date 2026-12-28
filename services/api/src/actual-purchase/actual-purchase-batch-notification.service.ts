@@ -102,6 +102,11 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
         phone: evaluated.phone,
         domain: "procurement",
         createdAt: intent.createdAt,
+        manualRemindMatch: {
+          kind: "approval_instance",
+          approvalInstanceId: intent.approvalInstanceId,
+          nodeIndex: 0
+        },
         finalize: async (outcome, extra) => {
           if (outcome === "cancelled") {
             await this.appendEvent(this.prisma, intent, "cancelled", { ...evaluated.data, ...(extra?.reason ? { reason: extra.reason } : {}) });

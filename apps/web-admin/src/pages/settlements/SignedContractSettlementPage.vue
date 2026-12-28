@@ -325,7 +325,7 @@
         </t-form-item>
       </div>
       <div
-        v-if="overview?.canRegister && selected?.state === 'pending_review'"
+        v-if="overview?.canRegister && selected?.state === 'pending_review' && selected?.selfReview"
         class="signed-settlements__actions"
       >
         <t-popconfirm
@@ -347,7 +347,7 @@
         <t-alert
           v-if="selected.selfReview"
           theme="warning"
-          message="当前账号为本单制单人，执行「通过并入账」属于主管自审，将在确认弹窗中填写自审原因并核验当前登录密码。"
+          message="当前账号为本单制单人，执行「通过并入账」或「驳回」均属于主管自审，将在确认弹窗中填写原因并核验当前登录密码。"
         />
         <t-form-item :label="selected.selfReview ? '自审原因（也可在确认弹窗中填写）' : '驳回原因（驳回时必填）'">
           <t-textarea
@@ -434,7 +434,7 @@
       :require-reason="
         reviewDialogDecision === 'confirm' && Boolean(selected?.selfReview) && !reason.trim()
       "
-      :require-password="reviewDialogDecision === 'confirm'"
+      :require-password="reviewDialogDecision === 'confirm' || Boolean(selected?.selfReview)"
       reason-label="自审原因"
       :loading="busy"
       :error="reviewDialogError"
@@ -1542,7 +1542,7 @@ async function confirmReview(values: { reason: string; password: string }) {
       selected.value,
       decision,
       finalReason,
-      decision === "confirm" ? values.password : ""
+      decision === "confirm" || selected.value.selfReview ? values.password : ""
     );
     reason.value = "";
     rejectDialogReason.value = "";
