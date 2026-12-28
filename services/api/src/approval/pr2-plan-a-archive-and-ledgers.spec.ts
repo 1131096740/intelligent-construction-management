@@ -7,6 +7,10 @@ import { ContractSimpleTakeoverService } from "../contract-takeover/contract-sim
 
 describe("PR2 Plan A: FileService downstream access, contract_work_completion archive, and ledger upcoming-turn wiring", () => {
   it("FileService.canViewApprovalFlow allows downstream approver on node 2 while blocking unrelated employee & super_admin", async () => {
+    const globalRoleByUser: Record<string, string[]> = {
+      "u-fin": ["finance_director"],
+      "u-sa": ["super_admin"]
+    };
     const tx = {
       approvalInstance: {
         findFirst: jest.fn().mockResolvedValue({
@@ -19,7 +23,7 @@ describe("PR2 Plan A: FileService downstream access, contract_work_completion ar
           frozenNodes: [
             { name: "项目经理", mode: "any", roleKeys: ["project_manager"], candidateUserIdsByRole: { project_manager: ["u-pm"] } },
             { name: "合同部主管", mode: "any", roleKeys: ["contract_director"], candidateUserIdsByRole: { contract_director: ["u-cd"] } },
-            { name: "财务主管", mode: "any", roleKeys: ["finance_director"], candidateUserIdsByRole: { finance_director: ["u-fin"] } }
+            { name: "财务主管", mode: "any", roleKeys: ["finance_director"], candidateUserIdsByRole: { finance_director: ["u-fin", "u-revoked-fin"] } }
           ]
         })
       },
@@ -29,19 +33,33 @@ describe("PR2 Plan A: FileService downstream access, contract_work_completion ar
       user: {
         findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, isActive: true }))
       },
-      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: {
+        findMany: jest.fn(async ({ where }: { where: { userId: string; projectId: string | null } }) =>
+          where.projectId === null
+            ? (globalRoleByUser[where.userId] ?? []).map((role) => ({ positionId: `pos-${role}` }))
+            : []
+        )
+      },
       projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-      position: { findMany: jest.fn().mockResolvedValue([]) }
+      position: {
+        findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) =>
+          (where?.id?.in ?? []).map((id) => ({ id, key: id.replace(/^pos-/, "") }))
+        )
+      }
     };
     const prisma = {
       $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx))
     };
     const fileService = new FileService(prisma as never, {} as never, {} as never);
 
-    // 节点 2（财务主管 u-fin）在当前节点为 0 时不再遭遇 403
+    // 节点 2（现役财务主管 u-fin）在当前节点为 0 时直接通过下游待办校验放行（无需落入台账兜底）
     expect(await fileService.canViewApprovalFlow("payment_request", "pay-1", "u-fin")).toBe(true);
-    // 无关员工仍被拒绝
+    expect(tx.paymentRequest.findUnique).toHaveBeenCalledTimes(1);
+    // 已卸任财务主管（仍在 frozenNodes 候选人中但已无岗位）被 PR 3b 治理节点边界拦截
+    expect(await fileService.canViewApprovalFlow("payment_request", "pay-1", "u-revoked-fin")).toBe(false);
+    // 无关员工与 super_admin 仍被拒绝
     expect(await fileService.canViewApprovalFlow("payment_request", "pay-1", "u-employee")).toBe(false);
+    expect(await fileService.canViewApprovalFlow("payment_request", "pay-1", "u-sa")).toBe(false);
   });
 
   it("registers contract_work_completion in ApprovalFormService and FileService for 审批归档", async () => {
