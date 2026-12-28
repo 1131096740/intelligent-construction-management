@@ -55,6 +55,7 @@ import {
 } from "./signed-settlement-payment-capacity";
 
 const REQUEST_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
+const PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY = "payment_finance_archive";
 
 export function correctionDateColumn(value: Date): Date {
   return new Date(`${chinaDateOnly(value)}T00:00:00.000Z`);
@@ -707,6 +708,12 @@ export class PaymentCorrectionService {
           data: { paidAmountCents: settlementPaid, status: settlementStatusForNetPaid(settlementPaid, settlement.payableAmountCents) }
         });
       }
+      await this.invalidateStaleFinanceArchivePdf(tx, {
+        payment: { id: payment.id, code: payment.code, projectId: payment.projectId },
+        actorUserId,
+        executionId: correction.paymentExecutionId,
+        correctionId: correction.id
+      });
       await this.audit.record(tx, {
         actorUserId,
         action: "payment.execution.correction.confirm",
@@ -747,6 +754,94 @@ export class PaymentCorrectionService {
       });
       return this.view(tx, updated, false, actorUserId, actorRoles);
     }, { timeout: 15_000 });
+  }
+
+  private async invalidateStaleFinanceArchivePdf(
+    tx: Prisma.TransactionClient,
+    input: {
+      payment: { id: string; code: string; projectId: string };
+      actorUserId: string;
+      executionId: string;
+      correctionId: string;
+    }
+  ) {
+    const pdfClient = (tx as unknown as {
+      pdfDocument?: Prisma.TransactionClient["pdfDocument"];
+    }).pdfDocument;
+    if (
+      typeof pdfClient?.findMany !== "function" ||
+      typeof pdfClient?.deleteMany !== "function"
+    ) {
+      return;
+    }
+
+    const stalePdfs = await pdfClient.findMany({
+      where: {
+        businessType: "payment_request",
+        businessId: input.payment.id,
+        templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY
+      },
+      select: { id: true, fileId: true }
+    });
+    if (!stalePdfs.length) {
+      return;
+    }
+
+    const pdfDocumentIds = stalePdfs.map((doc) => doc.id);
+    const fileIds = Array.from(new Set(stalePdfs.map((doc) => doc.fileId)));
+    const archiveClient = (tx as unknown as {
+      archiveRecord?: Prisma.TransactionClient["archiveRecord"];
+    }).archiveRecord;
+    const staleArchives =
+      fileIds.length > 0 &&
+      typeof archiveClient?.findMany === "function" &&
+      typeof archiveClient?.deleteMany === "function"
+        ? await archiveClient.findMany({
+            where: {
+              businessType: "payment_request",
+              businessId: input.payment.id,
+              fileId: { in: fileIds }
+            },
+            select: { id: true, fileId: true }
+          })
+        : [];
+    const archiveRecordIds = staleArchives.map((record) => record.id);
+
+    await pdfClient.deleteMany({
+      where: {
+        id: { in: pdfDocumentIds },
+        businessType: "payment_request",
+        businessId: input.payment.id,
+        templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY
+      }
+    });
+    if (archiveRecordIds.length > 0 && archiveClient?.deleteMany) {
+      await archiveClient.deleteMany({
+        where: {
+          id: { in: archiveRecordIds },
+          businessType: "payment_request",
+          businessId: input.payment.id
+        }
+      });
+    }
+
+    await this.audit.record(tx, {
+      actorUserId: input.actorUserId,
+      action: "payment.pdf_archive.invalidate",
+      businessType: "payment_request",
+      businessId: input.payment.id,
+      metadata: {
+        code: input.payment.code,
+        projectId: input.payment.projectId,
+        templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY,
+        reason: "payment_correction",
+        correctionId: input.correctionId,
+        executionId: input.executionId,
+        pdfDocumentIds,
+        archiveRecordIds,
+        fileIds
+      }
+    });
   }
 
   async reject(correctionId: string, actorUserId: string, input: RejectPaymentCorrectionDto) {

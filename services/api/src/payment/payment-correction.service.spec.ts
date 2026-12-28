@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { PaymentCorrectionService } from "./payment-correction.service";
+import { PaymentRequestService } from "./payment-request.service";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 
 interface FixtureOptions {
@@ -1017,5 +1018,174 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     } finally {
       appendFundingSpy.mockRestore();
     }
+  });
+
+  it("invalidates stale payment_finance_archive PdfDocument and ArchiveRecord on correction confirm with AuditLog, preserves approval_form and FileObject, and allows clean regeneration (H3)", async () => {
+    const auditLogs: Array<Record<string, unknown>> = [];
+    const f = createFixture({
+      payment: {
+        approvedAmountCents: 10_000_000n,
+        paidAmountCents: 6_000_000n,
+        status: "partially_paid"
+      },
+      execution: { amountCents: 6_000_000n }
+    });
+    const service = new PaymentCorrectionService(
+      { $transaction: async <T>(cb: (client: typeof f.tx) => Promise<T>) => cb(f.tx) } as never,
+      { record: async (_t: unknown, entry: Record<string, unknown>) => { auditLogs.push(entry); } } as never,
+      { confirmPassword: async () => undefined } as never
+    );
+
+    const pdfRows = [
+      { id: "pdf-fin-1", businessType: "payment_request", businessId: "pay-1", fileId: "file-fin-1", templateKey: "payment_finance_archive" },
+      { id: "pdf-app-1", businessType: "payment_request", businessId: "pay-1", fileId: "file-app-1", templateKey: "approval_form" }
+    ];
+    const archiveRows = [
+      { id: "arch-fin-1", businessType: "payment_request", businessId: "pay-1", fileId: "file-fin-1", departmentScope: "finance" }
+    ];
+    const fileObjectRows = new Map([
+      ["file-fin-1", { id: "file-fin-1", uploadedByUserId: "dir-1", storageStatus: "active" }],
+      ["file-app-1", { id: "file-app-1", uploadedByUserId: "approver-1", storageStatus: "active" }],
+      ["file-fin-2", { id: "file-fin-2", uploadedByUserId: "dir-1", storageStatus: "active" }]
+    ]);
+    const fileObjectDelete = jest.fn();
+    const fileObjectDeleteMany = jest.fn();
+
+    (f.tx as Record<string, unknown>).pdfDocument = {
+      findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; templateKey: string } }) =>
+        pdfRows.filter(
+          (row) =>
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+        )
+      ),
+      findFirst: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; templateKey: string } }) =>
+        pdfRows.find(
+          (row) =>
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+        ) ?? null
+      ),
+      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] }; templateKey: string } }) => {
+        const toDelete = new Set(where.id.in);
+        for (let i = pdfRows.length - 1; i >= 0; i -= 1) {
+          if (toDelete.has(pdfRows[i].id) && pdfRows[i].templateKey === where.templateKey) {
+            pdfRows.splice(i, 1);
+          }
+        }
+        return { count: toDelete.size };
+      }),
+      create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; templateKey: string } }) => {
+        const created = { id: `pdf-new-${pdfRows.length + 1}`, ...data };
+        pdfRows.push(created);
+        return created;
+      })
+    };
+    (f.tx as Record<string, unknown>).archiveRecord = {
+      findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; fileId: { in: string[] } } }) =>
+        archiveRows.filter(
+          (row) =>
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            where.fileId.in.includes(row.fileId)
+        )
+      ),
+      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+        const toDelete = new Set(where.id.in);
+        for (let i = archiveRows.length - 1; i >= 0; i -= 1) {
+          if (toDelete.has(archiveRows[i].id)) {
+            archiveRows.splice(i, 1);
+          }
+        }
+        return { count: toDelete.size };
+      }),
+      create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; departmentScope: string } }) => {
+        const created = { id: `arch-new-${archiveRows.length + 1}`, ...data };
+        archiveRows.push(created);
+        return created;
+      })
+    };
+    (f.tx as Record<string, unknown>).fileObject = {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => fileObjectRows.get(where.id) ?? null),
+      delete: fileObjectDelete,
+      deleteMany: fileObjectDeleteMany
+    };
+    (f.tx as Record<string, unknown>).financeRecord = {
+      findMany: jest.fn(async () => [{ id: "fin-1", amountCents: 5_000_000n }])
+    };
+
+    const req = await service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "5000000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "金额更正需重生成归档凭证",
+      idempotencyKey: "req-h3-1"
+    });
+    const confirmed = await service.confirm(req.correctionId, "dir-1", {
+      confirmationPassword: "secret",
+      idempotencyKey: "confirm-h3-1"
+    });
+    expect(confirmed.netPaidCents).toBe("5000000");
+
+    // Stale payment_finance_archive PdfDocument & ArchiveRecord are deleted; approval_form & FileObjects remain intact
+    expect(pdfRows).toEqual([
+      expect.objectContaining({ id: "pdf-app-1", templateKey: "approval_form", fileId: "file-app-1" })
+    ]);
+    expect(archiveRows).toEqual([]);
+    expect(fileObjectDelete).not.toHaveBeenCalled();
+    expect(fileObjectDeleteMany).not.toHaveBeenCalled();
+    expect(fileObjectRows.has("file-fin-1")).toBe(true);
+
+    // Structured AuditLog recorded in the same transaction
+    expect(auditLogs).toContainEqual(
+      expect.objectContaining({
+        actorUserId: "dir-1",
+        action: "payment.pdf_archive.invalidate",
+        businessType: "payment_request",
+        businessId: "pay-1",
+        metadata: expect.objectContaining({
+          code: "PAY-001",
+          templateKey: "payment_finance_archive",
+          reason: "payment_correction",
+          correctionId: req.correctionId,
+          executionId: "exec-1",
+          pdfDocumentIds: ["pdf-fin-1"],
+          archiveRecordIds: ["arch-fin-1"],
+          fileIds: ["file-fin-1"]
+        })
+      })
+    );
+
+    // Subsequent recordPdfArchive succeeds cleanly without 409 ConflictException
+    const origQueryRaw = f.tx.$queryRaw;
+    f.tx.$queryRaw = async (sql: Prisma.Sql | TemplateStringsArray) => {
+      const text = Array.isArray(sql) ? sql.join(" ") : (sql as Prisma.Sql).strings.join(" ");
+      if (text.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+      if (text.includes("receipt_non_receipt_file_binding")) return [];
+      if (text.includes("FileObject")) return [{ id: "file-fin-2" }];
+      return origQueryRaw(sql);
+    };
+    const requestService = new PaymentRequestService(
+      {} as never,
+      { $transaction: async <T>(cb: (client: typeof f.tx) => Promise<T>) => cb(f.tx) } as never,
+      { record: async (_t: unknown, entry: Record<string, unknown>) => { auditLogs.push(entry); } } as never
+    );
+    const regenerated = await requestService.recordPdfArchive("pay-1", "dir-1", {
+      fileId: "file-fin-2",
+      templateKey: "payment_finance_archive",
+      departmentScope: "finance"
+    });
+    expect(regenerated.pdfDocument).toMatchObject({ fileId: "file-fin-2", templateKey: "payment_finance_archive" });
+    expect(regenerated.archiveRecord).toMatchObject({ fileId: "file-fin-2", businessId: "pay-1" });
+
+    // Idempotent replay of confirm MUST NOT invalidate the newly regenerated archive
+    const replayed = await service.confirm(req.correctionId, "dir-1", {
+      confirmationPassword: "secret",
+      idempotencyKey: "confirm-h3-1"
+    });
+    expect(replayed.idempotent).toBe(true);
+    expect(pdfRows.some((row) => row.fileId === "file-fin-2" && row.templateKey === "payment_finance_archive")).toBe(true);
+    expect(archiveRows.some((row) => row.fileId === "file-fin-2")).toBe(true);
   });
 });
