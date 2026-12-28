@@ -3,6 +3,7 @@ import { LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { FileService } from "./file.service";
 import { EXPENSE_CURRENT_ROLE_SCOPE } from "../expense-claim/expense-claim-parallel-approval";
 import { CONTRACT_PARALLEL_DUTY_RESOURCE } from "../contract/contract-parallel-duty-access";
+import { GENERAL_REQUEST_DUTY_RESOURCE } from "../general-procurement/general-procurement-request-access";
 
 function makeBaseTx(overrides: Record<string, unknown> = {}) {
   const base: Record<string, unknown> = {
@@ -228,13 +229,15 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       await expect(draftSvc.assertCanDownloadFile(draftTx as never, "file-1", "applicant-1")).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it("allows active ApprovalDelegation delegatee on in-flight serial expense claim, blocks expired delegation", async () => {
+    it("denies global standing delegation, inactive dynamic-scope users, proxy beneficiary on draft expense approval form, and never-submitted abandoned expense drafts", async () => {
       const now = Date.now();
       const roles = {
+        "mat-dir": { global: ["material_director"] },
         "bud-dir": { global: ["budget_director"] },
         "delegate-1": { projects: { "proj-1": ["employee"] } }
       };
-      const activeTx = buildExpenseTx({
+      // P0-1: expense_claim does NOT support global standing delegations -> DENIED
+      const globalDelegationTx = buildExpenseTx({
         roles,
         delegations: [
           {
@@ -249,25 +252,56 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
           }
         ]
       });
-      await expect(makeService(activeTx).assertCanDownloadFile(activeTx as never, "file-1", "delegate-1")).resolves.toMatchObject({ id: "file-1" });
+      await expect(makeService(globalDelegationTx).assertCanDownloadFile(globalDelegationTx as never, "file-1", "delegate-1")).rejects.toBeInstanceOf(ForbiddenException);
 
-      // Expired delegation (endsAt <= now, half-open boundary) -> DENIED
-      const expiredTx = buildExpenseTx({
-        roles,
-        delegations: [
-          {
-            fromUserId: "bud-dir",
-            toUserId: "delegate-1",
-            enabled: true,
-            startsAt: new Date(now - 120_000),
-            endsAt: new Date(now - 1_000),
-            actionKey: null,
-            resourceType: null,
-            resourceId: null
-          }
-        ]
+      // P2-1: inactive user with retained role MUST NOT read serial dynamic-scope expense attachment
+      const inactiveTx = buildExpenseTx({ roles });
+      (inactiveTx.user as { findUnique: jest.Mock }).findUnique.mockResolvedValue({ isActive: false });
+      await expect(makeService(inactiveTx).assertCanDownloadFile(inactiveTx as never, "file-1", "mat-dir")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // P2-2: proxy beneficiary stored as instance.applicantUserId MUST NOT bypass handledByUserId-only draft guard on approval form
+      const proxyDraftTx = makeBaseTx({
+        ...makeRoleResolvers(roles),
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-exp-draft",
+            businessType: "expense_claim",
+            businessId: "claim-proxy",
+            status: "withdrawn",
+            applicantUserId: "beneficiary-1",
+            currentNodeIndex: 0,
+            frozenNodes: []
+          })
+        },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "claim-proxy",
+            status: "draft",
+            submittedAt: null,
+            approvalInstanceId: null,
+            applicantUserId: "beneficiary-1",
+            handledByUserId: "handler-1",
+            projectId: "proj-1"
+          })
+        }
       });
-      await expect(makeService(expiredTx).assertCanDownloadFile(expiredTx as never, "file-1", "delegate-1")).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(makeService(proxyDraftTx).assertCanViewApprovalFlow("expense_claim", "claim-proxy", "beneficiary-1")).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(makeService(proxyDraftTx).assertCanViewApprovalFlow("expense_claim", "claim-proxy", "handler-1")).resolves.toBeUndefined();
+
+      // P1-6: never-submitted abandoned expense draft is strictly handler-only
+      const abandonedTx = buildExpenseTx({ claimStatus: "abandoned", roles });
+      (abandonedTx.expenseClaim as { findUnique: jest.Mock }).findUnique.mockResolvedValue({
+        id: "claim-1",
+        status: "abandoned",
+        submittedAt: null,
+        linkedProcurementKind: null,
+        projectId: "proj-1",
+        applicantUserId: "applicant-1",
+        handledByUserId: "handler-1",
+        approvalInstanceId: null
+      });
+      await expect(makeService(abandonedTx).assertCanDownloadFile(abandonedTx as never, "file-1", "mat-dir")).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(makeService(abandonedTx).assertCanDownloadFile(abandonedTx as never, "file-1", "handler-1")).resolves.toMatchObject({ id: "file-1" });
     });
   });
 
@@ -444,20 +478,37 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
     });
   });
 
-  describe("4. Full-chain downstream serial approvers & active delegatees across attachments and pending contract PDFs", () => {
+  describe("4. Strict delegation matrix, governed node safety, abandoned draft privacy & full-chain downstream access", () => {
     const now = Date.now();
-    const activeDelegation = (fromUserId: string, toUserId: string, resourceId: string | null = null) => ({
+    const globalDelegation = (fromUserId: string, toUserId: string, endsOffsetMs = 60_000) => ({
       fromUserId,
       toUserId,
       enabled: true,
       startsAt: new Date(now - 60_000),
-      endsAt: new Date(now + 60_000),
-      actionKey: resourceId ? "contract.approve" : null,
-      resourceType: resourceId ? CONTRACT_PARALLEL_DUTY_RESOURCE : null,
+      endsAt: new Date(now + endsOffsetMs),
+      actionKey: null,
+      resourceType: null,
+      resourceId: null
+    });
+    const scopedDelegation = (
+      fromUserId: string,
+      toUserId: string,
+      actionKey: string,
+      resourceType: string,
+      resourceId: string,
+      endsOffsetMs = 60_000
+    ) => ({
+      fromUserId,
+      toUserId,
+      enabled: true,
+      startsAt: new Date(now - 60_000),
+      endsAt: new Date(now + endsOffsetMs),
+      actionKey,
+      resourceType,
       resourceId
     });
 
-    it("grants active delegatee & blocks drafts/outsiders/backfill-leak on outbound_loan attachments", async () => {
+    it("enforces exact scoped delegation on outbound_loan (denies global delegation & wrong scope), preserves D11 7-role isolation & draft/abandoned privacy", async () => {
       const roles = {
         "u-fd": { global: ["finance_director"] },
         "u-del": { projects: { "proj-1": ["employee"] } },
@@ -468,51 +519,70 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
         { protocolVersion: 1, executionMode: "serial", name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], roleScopesByRole: { project_manager: "project" } },
         { protocolVersion: 1, executionMode: "serial", name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], roleScopesByRole: { finance_director: "global" } }
       ];
-      const approvalTx = makeBaseTx({
-        ...makeRoleResolvers(roles),
-        outboundLoan: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: "loan-1",
-            entryMode: "approval",
-            status: "approval_pending",
-            projectId: "proj-1",
-            createdByUserId: "initiator-1",
-            approvalInstanceId: "inst-ol-1"
-          })
-        },
-        approvalInstance: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: "inst-ol-1",
-            businessType: "outbound_loan",
-            businessId: "loan-1",
-            status: "approval_pending",
-            currentNodeIndex: 0,
-            frozenNodes: serialNodes
-          })
-        },
-        approvalDelegation: {
-          findMany: jest.fn().mockResolvedValue([activeDelegation("u-fd", "u-del")])
-        }
-      });
-      await expect(makeService(approvalTx).assertCanDownloadFile(approvalTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
-      await expect(makeService(approvalTx).assertCanDownloadFile(approvalTx as never, "file-1", "u-sa")).rejects.toBeInstanceOf(ForbiddenException);
+      const makeApprovalLoanTx = (delegations: Array<Record<string, unknown>>) =>
+        makeBaseTx({
+          ...makeRoleResolvers(roles),
+          outboundLoan: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "loan-1",
+              entryMode: "approval",
+              status: "approval_pending",
+              projectId: "proj-1",
+              createdByUserId: "initiator-1",
+              approvalInstanceId: "inst-ol-1"
+            })
+          },
+          approvalInstance: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "inst-ol-1",
+              businessType: "outbound_loan",
+              businessId: "loan-1",
+              status: "approval_pending",
+              currentNodeIndex: 0,
+              frozenNodes: serialNodes
+            })
+          },
+          approvalDelegation: {
+            findMany: jest.fn().mockResolvedValue(delegations)
+          }
+        });
 
-      // Draft privacy: even finance_director and delegatee are DENIED
-      const draftTx = makeBaseTx({
-        ...makeRoleResolvers(roles),
-        outboundLoan: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: "loan-1",
-            entryMode: "approval",
-            status: "draft",
-            projectId: "proj-1",
-            createdByUserId: "initiator-1",
-            approvalInstanceId: null
-          })
-        }
-      });
-      await expect(makeService(draftTx).assertCanDownloadFile(draftTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(makeService(draftTx).assertCanDownloadFile(draftTx as never, "file-1", "initiator-1")).resolves.toMatchObject({ id: "file-1" });
+      // P0-1: Global standing delegation MUST be DENIED on outbound_loan (preserves D11 7-role boundary!)
+      const globalLoanTx = makeApprovalLoanTx([globalDelegation("u-fd", "u-del")]);
+      await expect(makeService(globalLoanTx).assertCanDownloadFile(globalLoanTx as never, "file-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // P0-1: Non-numeric suffix or wrong actionKey/resourceType MUST be DENIED (never escalate to instance-level!)
+      const badScopeLoanTx = makeApprovalLoanTx([
+        scopedDelegation("u-fd", "u-del", "outbound_loan.review", "outbound_loan", "inst-ol-1:all"),
+        scopedDelegation("u-fd", "u-del", "wrong.action", "outbound_loan", "inst-ol-1:1")
+      ]);
+      await expect(makeService(badScopeLoanTx).assertCanDownloadFile(badScopeLoanTx as never, "file-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Exact scoped delegation for node 1 (finance_director) -> ALLOWED; super_admin -> DENIED
+      const validScopedLoanTx = makeApprovalLoanTx([
+        scopedDelegation("u-fd", "u-del", "outbound_loan.review", "outbound_loan", "inst-ol-1:1")
+      ]);
+      await expect(makeService(validScopedLoanTx).assertCanDownloadFile(validScopedLoanTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
+      await expect(makeService(validScopedLoanTx).assertCanDownloadFile(validScopedLoanTx as never, "file-1", "u-sa")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Draft AND abandoned privacy: even finance_director is DENIED; creator allowed
+      for (const privateStatus of ["draft", "abandoned"] as const) {
+        const privateTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          outboundLoan: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "loan-1",
+              entryMode: "approval",
+              status: privateStatus,
+              projectId: "proj-1",
+              createdByUserId: "initiator-1",
+              approvalInstanceId: null
+            })
+          }
+        });
+        await expect(makeService(privateTx).assertCanDownloadFile(privateTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(privateTx).assertCanDownloadFile(privateTx as never, "file-1", "initiator-1")).resolves.toMatchObject({ id: "file-1" });
+      }
 
       // Backfill D11 7-role isolation: project_manager is DENIED
       const backfillTx = makeBaseTx({
@@ -532,7 +602,7 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       await expect(makeService(backfillTx).assertCanDownloadFile(backfillTx as never, "file-1", "u-fd")).resolves.toMatchObject({ id: "file-1" });
     });
 
-    it("grants downstream serial approvers & active delegatees on external_contract_application, general_procurement, company_transfer, temporary_contract_advance, and pending contract_version approval form while preserving draft privacy", async () => {
+    it("enforces delegation matrix & downstream visibility across external_contract_application, general_procurement, company_transfer, temporary_contract_advance, and V2 pending contract_version PDFs", async () => {
       const roles = {
         "u-pm": { projects: { "proj-1": ["project_manager"] } },
         "u-bd": { global: ["budget_director"] },
@@ -545,12 +615,12 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
         { protocolVersion: 1, executionMode: "serial", name: "预算主管", mode: "any", roleKeys: ["budget_director"], approvedRoleKeys: [], roleScopesByRole: { budget_director: "global" } }
       ];
 
-      // A) external_contract_application: active delegatee allowed; draft blocked
+      // A) external_contract_application: global standing delegation allowed; expired/draft/abandoned denied
       const extTx = makeBaseTx({
         ...makeRoleResolvers(roles),
         externalContractApplicationFile: {
           findFirst: jest.fn().mockResolvedValue({
-            application: { id: "ext-1", projectId: "proj-1", status: "in_approval", applicantUserId: "initiator-1" }
+            application: { id: "ext-1", projectId: "proj-1", status: "in_approval", submittedAt: new Date(now), approvalInstanceId: "inst-ext-1", applicantUserId: "initiator-1" }
           })
         },
         approvalInstance: {
@@ -563,50 +633,77 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
             frozenNodes: serialNodes
           })
         },
-        approvalDelegation: { findMany: jest.fn().mockResolvedValue([activeDelegation("u-bd", "u-del")]) }
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([globalDelegation("u-bd", "u-del")]) }
       });
       await expect(makeService(extTx).assertCanDownloadFile(extTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
 
-      const extDraftTx = makeBaseTx({
+      const extExpiredTx = makeBaseTx({
         ...makeRoleResolvers(roles),
         externalContractApplicationFile: {
           findFirst: jest.fn().mockResolvedValue({
-            application: { id: "ext-1", projectId: "proj-1", status: "draft", applicantUserId: "initiator-1" }
-          })
-        }
-      });
-      await expect(makeService(extDraftTx).assertCanDownloadFile(extDraftTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
-
-      // B) general_procurement: active delegatee allowed on in-flight; draft blocked
-      const gpTx = makeBaseTx({
-        ...makeRoleResolvers(roles),
-        generalProcurement: {
-          findFirst: jest.fn().mockResolvedValue({
-            id: "gp-1",
-            projectId: "proj-1",
-            requestProtocolVersion: 2,
-            status: "approval_pending",
-            applicantUserId: "initiator-1",
-            approvalInstanceId: "inst-gp-1"
+            application: { id: "ext-1", projectId: "proj-1", status: "in_approval", submittedAt: new Date(now), approvalInstanceId: "inst-ext-1", applicantUserId: "initiator-1" }
           })
         },
         approvalInstance: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: "inst-gp-1",
-            businessType: "general_procurement",
-            businessId: "gp-1",
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-ext-1",
+            businessType: "external_contract_application",
+            businessId: "ext-1",
             status: "in_progress",
             currentNodeIndex: 0,
-            frozenNodes: [
-              { protocolVersion: 1, executionMode: "serial", name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], roleScopesByRole: { comprehensive_director: "global" } }
-            ]
+            frozenNodes: serialNodes
           })
         },
-        approvalDelegation: { findMany: jest.fn().mockResolvedValue([activeDelegation("u-cd", "u-del")]) }
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([globalDelegation("u-bd", "u-del", -1_000)]) }
       });
-      await expect(makeService(gpTx).assertCanDownloadFile(gpTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
+      await expect(makeService(extExpiredTx).assertCanDownloadFile(extExpiredTx as never, "file-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
 
-      // C) company_transfer: serial project_manager & active delegatee allowed; draft blocked
+      for (const privStatus of ["draft", "abandoned"] as const) {
+        const extPrivTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          externalContractApplicationFile: {
+            findFirst: jest.fn().mockResolvedValue({
+              application: { id: "ext-1", projectId: "proj-1", status: privStatus, submittedAt: null, approvalInstanceId: null, applicantUserId: "initiator-1" }
+            })
+          }
+        });
+        await expect(makeService(extPrivTx).assertCanDownloadFile(extPrivTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+      }
+
+      // B) general_procurement V2: global delegation DENIED; exact scoped delegation ALLOWED
+      const makeGpTx = (delegations: Array<Record<string, unknown>>) =>
+        makeBaseTx({
+          ...makeRoleResolvers(roles),
+          generalProcurement: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "gp-1",
+              projectId: "proj-1",
+              requestProtocolVersion: 2,
+              status: "approval_pending",
+              applicantUserId: "initiator-1",
+              approvalInstanceId: "inst-gp-1"
+            })
+          },
+          approvalInstance: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "inst-gp-1",
+              businessType: "general_procurement",
+              businessId: "gp-1",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                { protocolVersion: 1, executionMode: "serial", name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], roleScopesByRole: { comprehensive_director: "global" } }
+              ]
+            })
+          },
+          approvalDelegation: { findMany: jest.fn().mockResolvedValue(delegations) }
+        });
+      const gpGlobalTx = makeGpTx([globalDelegation("u-cd", "u-del")]);
+      await expect(makeService(gpGlobalTx).assertCanDownloadFile(gpGlobalTx as never, "file-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
+      const gpScopedTx = makeGpTx([scopedDelegation("u-cd", "u-del", "general_procurement.approve", GENERAL_REQUEST_DUTY_RESOURCE, "inst-gp-1:0")]);
+      await expect(makeService(gpScopedTx).assertCanDownloadFile(gpScopedTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
+
+      // C) company_transfer: serial project_manager ALLOWED; global delegation DENIED; abandoned DENIED to non-owner
       const ctTx = makeBaseTx({
         ...makeRoleResolvers(roles),
         companyTransfer: {
@@ -629,12 +726,12 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
             frozenNodes: serialNodes
           })
         },
-        approvalDelegation: { findMany: jest.fn().mockResolvedValue([activeDelegation("u-bd", "u-del")]) }
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([globalDelegation("u-bd", "u-del")]) }
       });
       await expect(makeService(ctTx).assertCanDownloadFile(ctTx as never, "file-1", "u-pm")).resolves.toMatchObject({ id: "file-1" });
-      await expect(makeService(ctTx).assertCanDownloadFile(ctTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
+      await expect(makeService(ctTx).assertCanDownloadFile(ctTx as never, "file-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
 
-      // D) temporary_contract_advance: downstream serial approver & active delegatee allowed; draft blocked
+      // D) temporary_contract_advance: downstream serial approver ALLOWED; global delegation DENIED; never-submitted abandoned DENIED
       const tcaTx = makeBaseTx({
         ...makeRoleResolvers(roles),
         temporaryContractAdvanceAttachment: {
@@ -652,12 +749,23 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
             frozenNodes: serialNodes
           })
         },
-        approvalDelegation: { findMany: jest.fn().mockResolvedValue([activeDelegation("u-bd", "u-del")]) }
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([globalDelegation("u-bd", "u-del")]) }
       });
       await expect(makeService(tcaTx).assertCanDownloadFile(tcaTx as never, "file-1", "u-bd")).resolves.toMatchObject({ id: "file-1" });
-      await expect(makeService(tcaTx).assertCanDownloadFile(tcaTx as never, "file-1", "u-del")).resolves.toMatchObject({ id: "file-1" });
+      await expect(makeService(tcaTx).assertCanDownloadFile(tcaTx as never, "file-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
 
-      // E) contract_version in-progress approval form PDF: scoped contract_approval_duty delegatee allowed; wrong-instance scope & super_admin denied
+      const tcaAbandonedTx = makeBaseTx({
+        ...makeRoleResolvers(roles),
+        temporaryContractAdvanceAttachment: {
+          findFirst: jest.fn().mockResolvedValue({
+            advance: { id: "tca-ab", projectId: "proj-1", status: "abandoned", applicantUserId: "initiator-1" }
+          })
+        },
+        approvalInstance: { findFirst: jest.fn().mockResolvedValue(null) }
+      });
+      await expect(makeService(tcaAbandonedTx).assertCanDownloadFile(tcaAbandonedTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // E) contract_version V2 pending approval form PDF: exact scoped contract.approve/contract_approval_duty ALLOWED; global / wrong-instance / super_admin DENIED
       const fp = "a".repeat(64);
       const contractNodes = [
         {
@@ -714,16 +822,161 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
           approvalDelegation: { findMany: jest.fn().mockResolvedValue(delegations) }
         });
 
-      const scopedOkTx = makePendingContractTx([activeDelegation("u-pm", "u-del", "inst-cv-1:0")]);
+      const scopedOkTx = makePendingContractTx([
+        scopedDelegation("u-pm", "u-del", "contract.approve", CONTRACT_PARALLEL_DUTY_RESOURCE, "inst-cv-1:0")
+      ]);
       await expect(makeService(scopedOkTx).assertCanDownloadContractApprovalForm("cv-1", "u-del")).resolves.toBeUndefined();
 
-      // Wrong-instance scoped delegation MUST NOT grant access
-      const wrongScopeTx = makePendingContractTx([activeDelegation("u-pm", "u-del", "inst-other:0")]);
+      // P0-1: Global delegation MUST NOT unlock pending V2 contract approval form
+      const globalContractTx = makePendingContractTx([globalDelegation("u-pm", "u-del")]);
+      await expect(makeService(globalContractTx).assertCanDownloadContractApprovalForm("cv-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Wrong-instance or wrong-actionKey scoped delegation MUST NOT grant access
+      const wrongScopeTx = makePendingContractTx([
+        scopedDelegation("u-pm", "u-del", "contract.approve", CONTRACT_PARALLEL_DUTY_RESOURCE, "inst-other:0"),
+        scopedDelegation("u-pm", "u-del", "wrong.action", CONTRACT_PARALLEL_DUTY_RESOURCE, "inst-cv-1:0")
+      ]);
       await expect(makeService(wrongScopeTx).assertCanDownloadContractApprovalForm("cv-1", "u-del")).rejects.toBeInstanceOf(ForbiddenException);
 
       // super_admin MUST NOT gain access
-      const saContractTx = makePendingContractTx([activeDelegation("u-pm", "u-sa", "inst-cv-1:0")]);
+      const saContractTx = makePendingContractTx([
+        scopedDelegation("u-pm", "u-sa", "contract.approve", CONTRACT_PARALLEL_DUTY_RESOURCE, "inst-cv-1:0")
+      ]);
       await expect(makeService(saContractTx).assertCanDownloadContractApprovalForm("cv-1", "u-sa")).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("enforces governed candidate freeze, selectedUserId:null fail-closed, serial currentNodeIndex start, countersign approvedRoleKeys & valid assignments (P0-2)", async () => {
+      const roles = {
+        "u-revoked": { projects: { "proj-1": ["employee"] } },
+        "u-new-pm": { projects: { "proj-1": ["project_manager"] } },
+        "u-other-fd": { global: ["finance_director"] },
+        "u-forged": { projects: { "proj-1": ["employee"] } }
+      };
+      const tx = makeBaseTx({ ...makeRoleResolvers(roles) });
+      const svc = makeService(tx) as unknown as {
+        isApprovalParticipantOrPending(
+          client: unknown,
+          instance: Record<string, unknown>,
+          projectId: string | null,
+          actorUserId: string
+        ): Promise<boolean>;
+      };
+
+      // 1) Governed node: stripped role MUST NOT fall back to frozenCandidateUserIds
+      const governedStripped = await svc.isApprovalParticipantOrPending(
+        tx,
+        {
+          id: "inst-gov-1",
+          businessType: "payment_request",
+          businessId: "pay-1",
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              approvedRoleKeys: [],
+              roleScopesByRole: { finance_director: "global" },
+              candidateUserIdsByRole: { finance_director: ["u-revoked"] }
+            }
+          ]
+        },
+        "proj-1",
+        "u-revoked"
+      );
+      expect(governedStripped).toBe(false);
+
+      // 2) selectedUserId: null MUST fail closed (never fail open)
+      const selectedNull = await svc.isApprovalParticipantOrPending(
+        tx,
+        {
+          id: "inst-sel-null",
+          businessType: "payment_request",
+          businessId: "pay-2",
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "项目经理",
+              mode: "any",
+              roleKeys: ["project_manager"],
+              approvedRoleKeys: [],
+              selectedUserId: null
+            }
+          ]
+        },
+        "proj-1",
+        "u-new-pm"
+      );
+      expect(selectedNull).toBe(false);
+
+      // 3) Serial round at currentNodeIndex=1 MUST NOT grant new role holder access on already-passed node 0
+      const passedSerialNode = await svc.isApprovalParticipantOrPending(
+        tx,
+        {
+          id: "inst-ser-passed",
+          businessType: "payment_request",
+          businessId: "pay-3",
+          status: "in_progress",
+          currentNodeIndex: 1,
+          frozenNodes: [
+            { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] },
+            { name: "董事长", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }
+          ]
+        },
+        "proj-1",
+        "u-new-pm"
+      );
+      expect(passedSerialNode).toBe(false);
+
+      // 4) Partially-approved countersign (mode: "all") MUST NOT grant access to another holder of an already-approved role
+      const approvedCountersignRole = await svc.isApprovalParticipantOrPending(
+        tx,
+        {
+          id: "inst-all-1",
+          businessType: "payment_request",
+          businessId: "pay-4",
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "会签",
+              mode: "all",
+              roleKeys: ["finance_director", "chairman"],
+              approvedRoleKeys: ["finance_director"]
+            }
+          ]
+        },
+        "proj-1",
+        "u-other-fd"
+      );
+      expect(approvedCountersignRole).toBe(false);
+
+      // 5) Forged assignment (non-candidate / missing fromRoleKey) MUST be denied
+      const forgedAssignment = await svc.isApprovalParticipantOrPending(
+        tx,
+        {
+          id: "inst-assign-forged",
+          businessType: "payment_request",
+          businessId: "pay-5",
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "财务主管",
+              mode: "any",
+              roleKeys: ["finance_director"],
+              approvedRoleKeys: [],
+              candidateUserIdsByRole: { finance_director: ["u-other-fd"] },
+              assignments: [{ fromUserId: "u-revoked", toUserId: "u-forged", fromRoleKey: "finance_director", kind: "delegate" }]
+            }
+          ]
+        },
+        "proj-1",
+        "u-forged"
+      );
+      expect(forgedAssignment).toBe(false);
     });
   });
 });

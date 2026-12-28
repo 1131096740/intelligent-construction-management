@@ -269,6 +269,7 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
         sourceType: "settlement",
         paymentSubjectType: "company",
         code: `FK-${i.businessId}`,
+        status: i.businessId === "pay-31" ? "approved_pending_payment" : "approval_pending",
         paymentMatter: "工程款",
         amountCalculationExplanation: null,
         requestedAmountCents: 100_00n
@@ -294,7 +295,8 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
       contractVersion: {
         findMany: jest.fn().mockResolvedValue([
           { id: "cv-seal-1", contractId: "c-1", status: "approved_pending_seal", amountCents: 500_00n, signingSubjectType: "inside", companyEntityNameSnapshot: "甲公司", affiliateNameSnapshot: null, updatedAt: now },
-          { id: "cv-arch-1", contractId: "c-1", status: "pending_archive_confirm", amountCents: 500_00n, signingSubjectType: "inside", companyEntityNameSnapshot: "甲公司", affiliateNameSnapshot: null, updatedAt: now }
+          { id: "cv-arch-1", contractId: "c-1", status: "pending_archive_confirm", amountCents: 500_00n, signingSubjectType: "inside", companyEntityNameSnapshot: "甲公司", affiliateNameSnapshot: null, updatedAt: now },
+          { id: "cv-seal-pending-no-file", contractId: "c-1", status: "seal_approved_pending_archive", amountCents: 500_00n, signingSubjectType: "inside", companyEntityNameSnapshot: "甲公司", affiliateNameSnapshot: null, updatedAt: now }
         ])
       },
       settlement: {
@@ -303,14 +305,57 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
             return [{ id: "set-35", projectId: "p-1", contractId: "c-1", contractVersionId: "cv-eff", code: "JS-35", periodLabel: "2026-12", amountCents: 200_00n }];
           }
           return [
-            { id: "set-arch-1", projectId: "p-1", contractId: "c-1", code: "JS-ARCH-1", periodLabel: "2026-12", status: "pending_archive_confirm", amountCents: 300_00n, preparedByUserId: "u-initiator", updatedAt: now }
+            { id: "set-arch-1", projectId: "p-1", contractId: "c-1", code: "JS-ARCH-1", periodLabel: "2026-12", status: "pending_archive_confirm", amountCents: 300_00n, preparedByUserId: "u-initiator", updatedAt: now },
+            { id: "set-arch-upload", projectId: "p-1", contractId: "c-1", code: "JS-ARCH-2", periodLabel: "2026-12", status: "approved_pending_archive", amountCents: 300_00n, preparedByUserId: "u-initiator", updatedAt: now }
           ];
         })
+      },
+      spotProcurement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "sp-open", status: "approved_in_progress" },
+          { id: "sp-closed", status: "closed" }
+        ])
+      },
+      spotProcurementReceipt: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "rec-open", projectId: "p-1", procurementId: "sp-open", status: "submitted", note: "材料到货", handlerUserId: "u-initiator", submittedByUserId: "u-initiator", firstSubmittedAt: now, updatedAt: now },
+          { id: "rec-closed", projectId: "p-1", procurementId: "sp-closed", status: "submitted", note: "已关闭采购", handlerUserId: "u-initiator", submittedByUserId: "u-initiator", firstSubmittedAt: now, updatedAt: now }
+        ])
+      },
+      contractBusinessTemplateVersion: {
+        findMany: jest.fn().mockResolvedValue([{ id: "cbt-1", versionNo: 2, status: "submitted", submittedByUserId: "u-initiator", updatedAt: now }])
+      },
+      standardClauseVersion: {
+        findMany: jest.fn().mockResolvedValue([{ id: "sc-1", versionNo: 3, status: "submitted", submittedByUserId: "u-initiator", updatedAt: now }])
+      },
+      settlementTemplateVersion: {
+        findMany: jest.fn().mockResolvedValue([{ id: "st-1", versionNo: 1, status: "submitted", submittedByUserId: "u-initiator", updatedAt: now }])
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "spp-bal", projectId: "p-1", procurementId: "sp-open", code: "ZCFK-1", status: "approval_pending", handlerUserId: "u-initiator", supplierBalanceAmountCents: 500_00n, settlementAmountCents: 500_00n, paymentNote: "货款", payeeNameSnapshot: "甲建材", createdAt: now }
+        ])
       },
       paymentRequest: { findMany: jest.fn().mockResolvedValue(payments), count: jest.fn().mockResolvedValue(0) },
       approvalInstance: {
         findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string; id?: { in?: string[] } } }) => {
-          if (where?.applicantUserId === "u-initiator") return bulkInstances;
+          if (where?.applicantUserId === "u-initiator") {
+            return [
+              ...bulkInstances,
+              {
+                id: "inst-spp-bal",
+                businessType: "spot_procurement_payment",
+                businessId: "spp-bal",
+                flowType: "spot_procurement_payment.approve",
+                status: "in_progress",
+                currentNodeIndex: 0,
+                applicantUserId: "u-initiator",
+                createdAt: now,
+                updatedAt: now,
+                frozenNodes: [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }]
+              }
+            ];
+          }
           if (where?.id?.in?.includes("inst-ct-started")) {
             return [{
               id: "inst-ct-started",
@@ -387,6 +432,13 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
       progressInstanceId: "inst-pay-32",
       withdrawHint: expect.stringContaining("释放")
     });
+    // P1-5: Non-withdrawable business status (approved_pending_payment) MUST have canWithdraw=false
+    expect(started.find((item) => item.id === "approval:inst-pay-31")?.canWithdraw).toBe(false);
+    // P1-5: spot_procurement_payment with supplierBalanceAmountCents > 0n gets supplier-balance-release withdrawHint
+    expect(started.find((item) => item.id === "approval:inst-spp-bal")).toMatchObject({
+      canWithdraw: true,
+      withdrawHint: "撤回后本次零采付款占用的供应商余额预留将立即释放。"
+    });
     // Progressed serial node (currentNodeIndex=1) -> canWithdraw=false
     expect(started.find((item) => item.id === "approval:inst-progressed")?.canWithdraw).toBe(false);
     // Approve log exists -> canWithdraw=false
@@ -399,6 +451,29 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
       progressInstanceId: "inst-ct-started",
       targetPath: "/公司互转台账?recordId=ct-started-1"
     });
+
+    // P1-1 & P2-3: SpotProcurementReceipt uses status="submitted" and filters closed parent procurement
+    expect(started).toContainEqual(
+      expect.objectContaining({
+        id: "started:receipt_review:rec-open",
+        progressInstanceId: "independent:receipt_review:rec-open",
+        canWithdraw: false
+      })
+    );
+    expect(started.some((item) => item.id === "started:receipt_review:rec-closed")).toBe(false);
+
+    // P1-3: Exact valid template routes (zero invalid /合同模板管理 or /费用与报销 routes)
+    expect(started.find((item) => item.id === "started:contract_template:cbt-1")?.targetPath).toBe("/合同模板库");
+    expect(started.find((item) => item.id === "started:standard_clause:sc-1")?.targetPath).toBe("/合同模板库/标准条款");
+    expect(started.find((item) => item.id === "started:settlement_template:st-1")?.targetPath).toBe("/结算模板工作台");
+
+    // P1-4: NEVER synthesize 404-causing independent:* progressInstanceId for pre-upload archive stages
+    const noFileSealArchive = started.find((item) => item.id === "started:contract-archive:cv-seal-pending-no-file");
+    expect(noFileSealArchive).toBeDefined();
+    expect(noFileSealArchive?.progressInstanceId).toBeUndefined();
+    const uploadSettlementArchive = started.find((item) => item.id === "started:settlement-archive:set-arch-upload");
+    expect(uploadSettlementArchive).toBeDefined();
+    expect(uploadSettlementArchive?.progressInstanceId).toBeUndefined();
 
     // Newly included active independent reviews & archives in startedByMe (all with canWithdraw=false & independent progressInstanceId)
     for (const expected of [

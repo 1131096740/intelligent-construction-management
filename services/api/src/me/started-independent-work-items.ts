@@ -1,5 +1,6 @@
 import type { PrismaService } from "../database/prisma.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import type { SpotProcurementPilotService } from "../spot-procurement/spot-procurement-pilot.service";
 import { formatStayedDuration } from "./independent-pending-work-items";
 import type { WorkItem } from "./me.service";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -9,6 +10,7 @@ export interface StartedAdditionalIndependentInput {
   userId: string;
   projectNameById: ReadonlyMap<string, string>;
   evaluatedAt: Date;
+  spotPilot?: SpotProcurementPilotService;
 }
 
 function hasFindMany(prisma: PrismaService, modelName: string): boolean {
@@ -69,7 +71,7 @@ function resolveContractPartyA(
 export async function startedAdditionalIndependentWorkItems(
   input: StartedAdditionalIndependentInput
 ): Promise<WorkItem[]> {
-  const { prisma, userId, projectNameById, evaluatedAt } = input;
+  const { prisma, userId, projectNameById, evaluatedAt, spotPilot } = input;
   const items: WorkItem[] = [];
   const projectName = (projectId: string | null | undefined, fallback = "公司日常") =>
     projectId ? (projectNameById.get(projectId) ?? "所属项目") : fallback;
@@ -824,7 +826,7 @@ export async function startedAdditionalIndependentWorkItems(
         "seal_approved_pending_archive",
         "pending_archive_confirm"
       ];
-      const [ownedContracts, sealTasks, archiveFiles, v2Reviews] = await Promise.all([
+      const [ownedContracts, sealTasks, archiveFiles, formalFiles, v2Reviews] = await Promise.all([
         prisma.contract.findMany({
           where: { ownerUserId: userId, voidedAt: null },
           select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true, ownerUserId: true, voidedAt: true }
@@ -839,6 +841,12 @@ export async function startedAdditionalIndependentWorkItems(
           ? prisma.contractArchiveFile.findMany({
               where: { uploadedByUserId: userId, status: "pending_confirm" },
               select: { contractVersionId: true, uploadedByUserId: true, status: true }
+            })
+          : Promise.resolve([]),
+        hasFindMany(prisma, "contractFormalFile")
+          ? prisma.contractFormalFile.findMany({
+              where: { uploadedByUserId: userId, purpose: "mutually_signed_final", status: "active" },
+              select: { contractVersionId: true, uploadedByUserId: true, purpose: true, status: true }
             })
           : Promise.resolve([]),
         hasFindMany(prisma, "contractV2ArchiveReview")
@@ -858,6 +866,9 @@ export async function startedAdditionalIndependentWorkItems(
           .map((t) => t.contractVersionId),
         ...archiveFiles
           .filter((f) => f.uploadedByUserId === userId && f.status === "pending_confirm")
+          .map((f) => f.contractVersionId),
+        ...formalFiles
+          .filter((f) => f.uploadedByUserId === userId && f.purpose === "mutually_signed_final" && f.status === "active")
           .map((f) => f.contractVersionId),
         ...v2Reviews
           .filter((r) => r.submittedByUserId === userId && r.status === "pending_confirm")
@@ -892,6 +903,52 @@ export async function startedAdditionalIndependentWorkItems(
       );
       if (!candidateVersions.length) return;
 
+      // 针对 seal_approved_pending_archive，仅当存在已提交归档复核或归档文件时才存在 independent:contract_archive:* 进度源；
+      // 未上传/未提交复核前不拼接 progressInstanceId，避免「查看进度」404（sources.ts:421）。
+      const sealPendingArchiveIds = candidateVersions
+        .filter((v) => v.status === "seal_approved_pending_archive")
+        .map((v) => v.id);
+      const sealPendingArchiveHasProgress = new Set<string>([
+        ...archiveFiles.filter((f) => f.status === "pending_confirm").map((f) => f.contractVersionId),
+        ...formalFiles
+          .filter((f) => f.purpose === "mutually_signed_final" && f.status === "active")
+          .map((f) => f.contractVersionId),
+        ...v2Reviews.filter((r) => r.status === "pending_confirm").map((r) => r.contractVersionId)
+      ]);
+      const uncheckedSealPendingIds = sealPendingArchiveIds.filter((id) => !sealPendingArchiveHasProgress.has(id));
+      if (uncheckedSealPendingIds.length) {
+        const [extraV2, extraArchive, extraFormal] = await Promise.all([
+          hasFindMany(prisma, "contractV2ArchiveReview")
+            ? prisma.contractV2ArchiveReview.findMany({
+                where: {
+                  contractVersionId: { in: uncheckedSealPendingIds },
+                  status: { notIn: ["draft", "withdrawn", "abandoned"] }
+                },
+                select: { contractVersionId: true, status: true }
+              })
+            : Promise.resolve([]),
+          hasFindMany(prisma, "contractArchiveFile")
+            ? prisma.contractArchiveFile.findMany({
+                where: { contractVersionId: { in: uncheckedSealPendingIds } },
+                select: { contractVersionId: true }
+              })
+            : Promise.resolve([]),
+          hasFindMany(prisma, "contractFormalFile")
+            ? prisma.contractFormalFile.findMany({
+                where: { contractVersionId: { in: uncheckedSealPendingIds }, purpose: "mutually_signed_final" },
+                select: { contractVersionId: true }
+              })
+            : Promise.resolve([])
+        ]);
+        for (const r of extraV2) {
+          if (!["draft", "withdrawn", "abandoned"].includes(r.status)) {
+            sealPendingArchiveHasProgress.add(r.contractVersionId);
+          }
+        }
+        for (const f of extraArchive) sealPendingArchiveHasProgress.add(f.contractVersionId);
+        for (const f of extraFormal) sealPendingArchiveHasProgress.add(f.contractVersionId);
+      }
+
       const contractById = new Map(validOwnedContracts.map((c) => [c.id, c]));
       const missingContractIds = [
         ...new Set(candidateVersions.map((v) => v.contractId).filter((id) => !contractById.has(id)))
@@ -915,14 +972,22 @@ export async function startedAdditionalIndependentWorkItems(
         const code = contract.code ?? contract.temporaryCode ?? contract.id;
         const isSeal = version.status === "approved_pending_seal";
         const progressKind = isSeal ? "contract_seal" : "contract_archive";
+        const hasProgressSource =
+          isSeal ||
+          version.status === "pending_archive_confirm" ||
+          sealPendingArchiveHasProgress.has(version.id);
         pushStarted({
           id: `started:${isSeal ? "contract-seal" : "contract-archive"}:${version.id}`,
           type: "archive",
           actionGroup: isSeal ? "approval" : version.status === "pending_archive_confirm" ? "review" : "supplement",
           businessType: "contract_version",
-          progressBusinessType: progressKind,
-          progressBusinessId: version.id,
-          progressInstanceId: `independent:${progressKind}:${version.id}`,
+          ...(hasProgressSource
+            ? {
+                progressBusinessType: progressKind,
+                progressBusinessId: version.id,
+                progressInstanceId: `independent:${progressKind}:${version.id}`
+              }
+            : {}),
           businessId: version.id,
           businessCode: code,
           businessStatus: version.status,
@@ -982,14 +1047,20 @@ export async function startedAdditionalIndependentWorkItems(
       for (const s of matched) {
         const contract = contractById.get(s.contractId);
         const isConfirm = s.status === "pending_archive_confirm" || s.status === "archive_pending";
+        // sources.ts:456 仅对 pending_archive_confirm | effective | partially_paid | paid 提供 settlement_archive 进度源
+        const hasProgressSource = s.status === "pending_archive_confirm";
         pushStarted({
           id: `started:settlement-archive:${s.id}`,
           type: "archive",
           actionGroup: isConfirm ? "review" : "supplement",
           businessType: "settlement",
-          progressBusinessType: "settlement_archive",
-          progressBusinessId: s.id,
-          progressInstanceId: `independent:settlement_archive:${s.id}`,
+          ...(hasProgressSource
+            ? {
+                progressBusinessType: "settlement_archive",
+                progressBusinessId: s.id,
+                progressInstanceId: `independent:settlement_archive:${s.id}`
+              }
+            : {}),
           businessId: s.id,
           businessCode: s.code,
           businessStatus: s.status,
@@ -1049,166 +1120,170 @@ export async function startedAdditionalIndependentWorkItems(
       }
     },
 
-    // 8. 其他遗漏的进行中独立复核（零采收货复核、员工还款、无票/票据例外、合同/条款/结算模板）
+    // 8. 其他遗漏的进行中独立复核（零采收货复核、无票/票据例外、合同/条款/结算模板）
     async () => {
-      if (hasFindMany(prisma, "spotProcurementReceipt")) {
-        const rows = await prisma.spotProcurementReceipt.findMany({
-          where: {
-            status: "pending_review",
-            firstSubmittedAt: { not: null },
-            OR: [{ submittedByUserId: userId }, { handlerUserId: userId }]
-          },
-          orderBy: { updatedAt: "desc" },
-          take: 100,
-          select: {
-            id: true,
-            projectId: true,
-            procurementId: true,
-            status: true,
-            note: true,
-            handlerUserId: true,
-            submittedByUserId: true,
-            firstSubmittedAt: true,
-            updatedAt: true
-          }
+      const loadActiveSpotProcurementIds = async (procurementIds: string[]): Promise<Set<string> | null> => {
+        const unique = [...new Set(procurementIds.filter(Boolean))];
+        if (!unique.length) return new Set();
+        if (!hasFindMany(prisma, "spotProcurement")) return null;
+        const rows = await prisma.spotProcurement.findMany({
+          where: { id: { in: unique }, status: "approved_in_progress" },
+          select: { id: true, status: true }
         });
-        for (const row of rows) {
-          if (
-            row.status !== "pending_review" ||
-            !row.firstSubmittedAt ||
-            (row.submittedByUserId !== userId && row.handlerUserId !== userId)
-          ) {
-            continue;
-          }
-          pushStarted({
-            id: `started:receipt_review:${row.id}`,
-            type: "approval",
-            actionGroup: "review",
-            businessType: "receipt_review",
-            progressBusinessType: "receipt_review",
-            progressBusinessId: row.id,
-            progressInstanceId: `independent:receipt_review:${row.id}`,
-            businessId: row.id,
-            businessCode: "零采收货复核",
-            businessStatus: row.status,
-            title: "零星采购收货复核",
-            summary: cleanText(row.note) ?? "零星采购收货复核",
-            projectId: row.projectId,
-            projectName: projectName(row.projectId),
-            amountText: "详见收货单",
-            currentNode: "待材料主管复核",
-            nextAction: "查看收货复核进度",
-            targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
-            stayedAt: row.updatedAt
-          });
+        return new Set(rows.filter((p) => p.status === "approved_in_progress").map((p) => p.id));
+      };
+
+      const [receiptRows, noInvoiceRows, exceptionRows] = await Promise.all([
+        hasFindMany(prisma, "spotProcurementReceipt")
+          ? prisma.spotProcurementReceipt.findMany({
+              where: {
+                status: "submitted",
+                firstSubmittedAt: { not: null },
+                OR: [{ submittedByUserId: userId }, { handlerUserId: userId }]
+              },
+              orderBy: { updatedAt: "desc" },
+              take: 100,
+              select: {
+                id: true,
+                projectId: true,
+                procurementId: true,
+                status: true,
+                note: true,
+                handlerUserId: true,
+                submittedByUserId: true,
+                firstSubmittedAt: true,
+                updatedAt: true
+              }
+            })
+          : Promise.resolve([]),
+        hasFindMany(prisma, "noInvoiceConfirmation")
+          ? prisma.noInvoiceConfirmation.findMany({
+              where: { status: "pending_review", submittedByUserId: userId },
+              orderBy: { updatedAt: "desc" },
+              take: 100,
+              select: { id: true, projectId: true, procurementId: true, reason: true, status: true, submittedByUserId: true, updatedAt: true }
+            })
+          : Promise.resolve([]),
+        hasFindMany(prisma, "invoiceExceptionConfirmation")
+          ? prisma.invoiceExceptionConfirmation.findMany({
+              where: { status: "pending_review", submittedByUserId: userId },
+              orderBy: { updatedAt: "desc" },
+              take: 100,
+              select: { id: true, projectId: true, procurementId: true, reason: true, status: true, submittedByUserId: true, updatedAt: true }
+            })
+          : Promise.resolve([])
+      ]);
+
+      const activeProcurementIds = await loadActiveSpotProcurementIds([
+        ...receiptRows.map((r) => r.procurementId),
+        ...noInvoiceRows.map((r) => r.procurementId),
+        ...exceptionRows.map((r) => r.procurementId)
+      ]);
+      const isSpotRecordActive = (projectId: string, procurementId: string) => {
+        if (spotPilot && !spotPilot.isEnabled(projectId)) return false;
+        if (activeProcurementIds !== null && !activeProcurementIds.has(procurementId)) return false;
+        return true;
+      };
+
+      for (const row of receiptRows) {
+        if (
+          row.status !== "submitted" ||
+          !row.firstSubmittedAt ||
+          (row.submittedByUserId !== userId && row.handlerUserId !== userId) ||
+          !isSpotRecordActive(row.projectId, row.procurementId)
+        ) {
+          continue;
         }
+        pushStarted({
+          id: `started:receipt_review:${row.id}`,
+          type: "approval",
+          actionGroup: "review",
+          businessType: "receipt_review",
+          progressBusinessType: "receipt_review",
+          progressBusinessId: row.id,
+          progressInstanceId: `independent:receipt_review:${row.id}`,
+          businessId: row.id,
+          businessCode: "零采收货复核",
+          businessStatus: row.status,
+          title: "零星采购收货复核",
+          summary: cleanText(row.note) ?? "零星采购收货复核",
+          projectId: row.projectId,
+          projectName: projectName(row.projectId),
+          amountText: "详见收货单",
+          currentNode: "待材料主管复核",
+          nextAction: "查看收货复核进度",
+          targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
+          stayedAt: row.updatedAt
+        });
       }
-    },
-    async () => {
-      if (hasFindMany(prisma, "employeeLoanRepayment")) {
-        const rows = await prisma.employeeLoanRepayment.findMany({
-          where: { status: "pending_confirm", recordedByUserId: userId },
-          orderBy: { updatedAt: "desc" },
-          take: 100,
-          select: { id: true, status: true, amountCents: true, recordedByUserId: true, updatedAt: true }
-        });
-        for (const row of rows) {
-          if (row.status !== "pending_confirm" || row.recordedByUserId !== userId) continue;
-          pushStarted({
-            id: `started:loan_repayment:${row.id}`,
-            type: "approval",
-            actionGroup: "review",
-            businessType: "loan_repayment",
-            progressBusinessType: "loan_repayment",
-            progressBusinessId: row.id,
-            progressInstanceId: `independent:loan_repayment:${row.id}`,
-            businessId: row.id,
-            businessCode: "员工还款确认",
-            businessStatus: row.status,
-            title: "员工还款确认",
-            projectName: "员工暂支借款",
-            amountText: formatCents(row.amountCents),
-            currentNode: "待财务主管确认",
-            nextAction: "等待财务主管确认",
-            targetPath: "/费用与报销",
-            stayedAt: row.updatedAt
-          });
+
+      for (const row of noInvoiceRows) {
+        if (
+          row.status !== "pending_review" ||
+          row.submittedByUserId !== userId ||
+          !isSpotRecordActive(row.projectId, row.procurementId)
+        ) {
+          continue;
         }
+        pushStarted({
+          id: `started:no_invoice:${row.id}`,
+          type: "approval",
+          actionGroup: "review",
+          businessType: "no_invoice",
+          progressBusinessType: "no_invoice",
+          progressBusinessId: row.id,
+          progressInstanceId: `independent:no_invoice:${row.id}`,
+          businessId: row.id,
+          businessCode: "无票据确认",
+          businessStatus: row.status,
+          title: `无票据确认：${row.reason || "无票说明"}`,
+          summary: cleanText(row.reason) ?? "无票据确认",
+          projectId: row.projectId,
+          projectName: projectName(row.projectId),
+          amountText: "详见采购单",
+          currentNode: "待财务主管复核",
+          nextAction: "等待财务主管复核",
+          targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
+          stayedAt: row.updatedAt
+        });
       }
-    },
-    async () => {
-      if (hasFindMany(prisma, "noInvoiceConfirmation")) {
-        const rows = await prisma.noInvoiceConfirmation.findMany({
-          where: { status: "pending_review", submittedByUserId: userId },
-          orderBy: { updatedAt: "desc" },
-          take: 100,
-          select: { id: true, projectId: true, procurementId: true, reason: true, status: true, submittedByUserId: true, updatedAt: true }
-        });
-        for (const row of rows) {
-          if (row.status !== "pending_review" || row.submittedByUserId !== userId) continue;
-          pushStarted({
-            id: `started:no_invoice:${row.id}`,
-            type: "approval",
-            actionGroup: "review",
-            businessType: "no_invoice",
-            progressBusinessType: "no_invoice",
-            progressBusinessId: row.id,
-            progressInstanceId: `independent:no_invoice:${row.id}`,
-            businessId: row.id,
-            businessCode: "无票据确认",
-            businessStatus: row.status,
-            title: `无票据确认：${row.reason || "无票说明"}`,
-            summary: cleanText(row.reason) ?? "无票据确认",
-            projectId: row.projectId,
-            projectName: projectName(row.projectId),
-            amountText: "详见采购单",
-            currentNode: "待财务主管复核",
-            nextAction: "等待财务主管复核",
-            targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
-            stayedAt: row.updatedAt
-          });
+
+      for (const row of exceptionRows) {
+        if (
+          row.status !== "pending_review" ||
+          row.submittedByUserId !== userId ||
+          !isSpotRecordActive(row.projectId, row.procurementId)
+        ) {
+          continue;
         }
-      }
-    },
-    async () => {
-      if (hasFindMany(prisma, "invoiceExceptionConfirmation")) {
-        const rows = await prisma.invoiceExceptionConfirmation.findMany({
-          where: { status: "pending_review", submittedByUserId: userId },
-          orderBy: { updatedAt: "desc" },
-          take: 100,
-          select: { id: true, projectId: true, procurementId: true, reason: true, status: true, submittedByUserId: true, updatedAt: true }
+        pushStarted({
+          id: `started:invoice_exception:${row.id}`,
+          type: "approval",
+          actionGroup: "review",
+          businessType: "invoice_exception",
+          progressBusinessType: "invoice_exception",
+          progressBusinessId: row.id,
+          progressInstanceId: `independent:invoice_exception:${row.id}`,
+          businessId: row.id,
+          businessCode: "票据例外确认",
+          businessStatus: row.status,
+          title: `票据例外确认：${row.reason || "票据例外说明"}`,
+          summary: cleanText(row.reason) ?? "票据例外确认",
+          projectId: row.projectId,
+          projectName: projectName(row.projectId),
+          amountText: "详见采购单",
+          currentNode: "待财务主管复核",
+          nextAction: "等待财务主管复核",
+          targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
+          stayedAt: row.updatedAt
         });
-        for (const row of rows) {
-          if (row.status !== "pending_review" || row.submittedByUserId !== userId) continue;
-          pushStarted({
-            id: `started:invoice_exception:${row.id}`,
-            type: "approval",
-            actionGroup: "review",
-            businessType: "invoice_exception",
-            progressBusinessType: "invoice_exception",
-            progressBusinessId: row.id,
-            progressInstanceId: `independent:invoice_exception:${row.id}`,
-            businessId: row.id,
-            businessCode: "票据例外确认",
-            businessStatus: row.status,
-            title: `票据例外确认：${row.reason || "票据例外说明"}`,
-            summary: cleanText(row.reason) ?? "票据例外确认",
-            projectId: row.projectId,
-            projectName: projectName(row.projectId),
-            amountText: "详见采购单",
-            currentNode: "待财务主管复核",
-            nextAction: "等待财务主管复核",
-            targetPath: `/零星采购/${encodeURIComponent(row.procurementId)}`,
-            stayedAt: row.updatedAt
-          });
-        }
       }
     },
     async () => {
       const templateConfigs = [
-        { model: "contractBusinessTemplateVersion", kind: "contract_template", title: "合同模板发布审核", path: "/合同模板管理" },
-        { model: "standardClauseVersion", kind: "standard_clause", title: "标准条款发布审核", path: "/合同模板管理" },
-        { model: "settlementTemplateVersion", kind: "settlement_template", title: "结算模板发布审核", path: "/合同模板管理" }
+        { model: "contractBusinessTemplateVersion", kind: "contract_template", title: "合同模板发布审核", path: "/合同模板库" },
+        { model: "standardClauseVersion", kind: "standard_clause", title: "标准条款发布审核", path: "/合同模板库/标准条款" },
+        { model: "settlementTemplateVersion", kind: "settlement_template", title: "结算模板发布审核", path: "/结算模板工作台" }
       ] as const;
       for (const cfg of templateConfigs) {
         if (!hasFindMany(prisma, cfg.model)) continue;

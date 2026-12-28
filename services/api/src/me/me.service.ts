@@ -26,8 +26,11 @@ import { startedAdditionalIndependentWorkItems } from "./started-independent-wor
 import { findApprovalInstanceIdsWithApprovals } from "../approval/approval-withdrawal-guard";
 import {
   SUPPORTED_WITHDRAW_BUSINESS_TYPES,
+  isBusinessStatusWithdrawable,
+  isEligibleWithdrawalActor,
   resolveApprovalWithdrawHint
 } from "../approval/approval-withdrawal-dispatcher.service";
+import { SOURCES as INDEPENDENT_PROGRESS_SOURCES } from "../approval/independent-approval-progress.sources";
 import {
   attachUpcomingCanRemindFlags,
   independentUpcomingApprovalWorkItems,
@@ -284,6 +287,10 @@ const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
   spot_procurement_abnormal_termination: "abnormal_termination",
   contract_layout_template: "layout_template"
 };
+
+const VALID_INDEPENDENT_PROGRESS_KINDS: ReadonlySet<string> = new Set(
+  INDEPENDENT_PROGRESS_SOURCES.map((src) => src.kind)
+);
 
 function resolveWorkItemIndependentProgressKind(candidate: Pick<WorkItem, "id" | "businessType" | "progressBusinessType" | "currentNode">): string | null {
   if (candidate.progressBusinessType) return candidate.progressBusinessType;
@@ -1435,7 +1442,8 @@ export class MeService {
             prisma: this.prisma,
             userId,
             projectNameById,
-            evaluatedAt
+            evaluatedAt,
+            spotPilot: this.spotPilot
           }),
         () => this.handledApprovalWorkItems(scopes, userId)
       ],
@@ -5662,7 +5670,15 @@ export class MeService {
         item.canWithdraw = false;
         if (!item.progressInstanceId && item.businessId) {
           const independentKind = resolveWorkItemIndependentProgressKind(item);
-          if (independentKind) {
+          const blockedByMissingProgressSource =
+            !independentKind ||
+            !VALID_INDEPENDENT_PROGRESS_KINDS.has(independentKind) ||
+            (independentKind === "contract_archive" && item.businessStatus === "seal_approved_pending_archive") ||
+            (independentKind === "settlement_archive" &&
+              !["pending_archive_confirm", "effective", "partially_paid", "paid"].includes(
+                item.businessStatus ?? ""
+              ));
+          if (!blockedByMissingProgressSource) {
             item.progressInstanceId = `independent:${independentKind}:${item.businessId}`;
           }
         }
@@ -5676,7 +5692,9 @@ export class MeService {
       formalItemInstances.map(({ instance }) => instance)
     );
 
-    for (const { item, instance } of formalItemInstances) {
+    const candidateEntries: Array<{ item: WorkItem; instance: ApprovalInstanceForWorkItem }> = [];
+    for (const entry of formalItemInstances) {
+      const { item, instance } = entry;
       const isActiveStatus = instance.status === "in_progress" || instance.status === "approval_pending";
       const isSpotPilotBlocked =
         (instance.businessType === "spot_procurement_version" ||
@@ -5684,22 +5702,196 @@ export class MeService {
         Boolean(this.spotPilot && !this.spotPilot.isEnabled(item.projectId ?? null));
       const isPostApprovalGeneral =
         instance.businessType === "general_procurement" && item.currentNode === "综合部采购";
-      const isActorInitiator =
-        !instance.applicantUserId || instance.applicantUserId === userId;
-      const canWithdraw =
+      const passesPreCheck =
         isActiveStatus &&
         !isSpotPilotBlocked &&
         !isPostApprovalGeneral &&
         !isLegacySettlementApproval(instance) &&
-        isActorInitiator &&
         SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(instance.businessType) &&
         !approvedInstanceIds.has(instance.id);
+      if (passesPreCheck) {
+        candidateEntries.push(entry);
+      } else {
+        item.canWithdraw = false;
+      }
+    }
+
+    if (!candidateEntries.length) return;
+
+    const withdrawBusinessByKey = await this.loadWithdrawBusinessSnapshots(
+      candidateEntries.map(({ instance }) => instance)
+    );
+
+    for (const { item, instance } of candidateEntries) {
+      const business = withdrawBusinessByKey.get(`${instance.businessType}:${instance.businessId}`) ?? null;
+      const hasValidApplicantField =
+        Boolean(instance.applicantUserId) ||
+        instance.businessType === "expense_claim" ||
+        instance.businessType === "project_fund_plan";
+      const canWithdraw =
+        hasValidApplicantField &&
+        isEligibleWithdrawalActor(instance, business, userId) &&
+        isBusinessStatusWithdrawable(instance.businessType, instance.id, business);
       item.canWithdraw = canWithdraw;
       if (canWithdraw) {
-        const hint = resolveApprovalWithdrawHint(instance.businessType);
+        const hint = resolveApprovalWithdrawHint(instance.businessType, business);
         if (hint) item.withdrawHint = hint;
       }
     }
+  }
+
+  private async loadWithdrawBusinessSnapshots(
+    instances: ApprovalInstanceForWorkItem[]
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const result = new Map<string, Record<string, unknown>>();
+    const idsByType = new Map<string, string[]>();
+    for (const inst of instances) {
+      const list = idsByType.get(inst.businessType) ?? [];
+      list.push(inst.businessId);
+      idsByType.set(inst.businessType, list);
+    }
+    const db = this.prisma as unknown as Record<
+      string,
+      { findMany?: (args: unknown) => Promise<Array<Record<string, unknown>>> } | undefined
+    >;
+    const fetchMany = async (model: string, ids: string[], select: Record<string, unknown>) => {
+      const unique = [...new Set(ids)];
+      if (!unique.length || typeof db[model]?.findMany !== "function") return [];
+      return db[model]!.findMany!({ where: { id: { in: unique } }, select });
+    };
+
+    const tasks: Array<Promise<void>> = [];
+    const register = (
+      businessType: string,
+      model: string,
+      select: Record<string, unknown>,
+      mapRow?: (row: Record<string, unknown>) => Record<string, unknown>
+    ) => {
+      const ids = idsByType.get(businessType);
+      if (!ids?.length) return;
+      tasks.push(
+        fetchMany(model, ids, select).then((rows) => {
+          for (const row of rows) {
+            if (typeof row?.id === "string") {
+              result.set(`${businessType}:${row.id}`, mapRow ? mapRow(row) : row);
+            }
+          }
+        })
+      );
+    };
+
+    register(
+      "contract_version",
+      "contractVersion",
+      { id: true, status: true, contract: { select: { voidedAt: true } } },
+      (row) => ({
+        contractVersionStatus: row.status,
+        voidedAt: (row.contract as { voidedAt?: unknown } | null | undefined)?.voidedAt ?? null
+      })
+    );
+    register("expense_claim", "expenseClaim", {
+      id: true,
+      status: true,
+      approvalInstanceId: true,
+      applicantUserId: true,
+      handledByUserId: true
+    });
+    register("external_contract_application", "externalContractApplication", {
+      id: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("payment_request", "paymentRequest", { id: true, status: true });
+    register("temporary_contract_advance", "temporaryContractAdvance", { id: true, status: true });
+    register("project_expense_request", "projectExpenseRequest", { id: true, status: true });
+    register("spot_procurement_payment", "spotProcurementPayment", {
+      id: true,
+      status: true,
+      handlerUserId: true,
+      supplierBalanceAmountCents: true
+    });
+    register("project_fund_plan", "paymentPlan", {
+      id: true,
+      status: true,
+      currentApprovalInstanceId: true,
+      submittedByUserId: true,
+      createdByUserId: true
+    });
+    register(
+      "spot_procurement_version",
+      "spotProcurementVersion",
+      { id: true, status: true, procurement: { select: { status: true } } },
+      (row) => ({
+        versionStatus: row.status,
+        procurementStatus: (row.procurement as { status?: unknown } | null | undefined)?.status
+      })
+    );
+    register("general_procurement", "generalProcurement", {
+      id: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("outbound_loan", "outboundLoan", {
+      id: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("outbound_loan_write_off", "outboundLoanWriteOff", {
+      id: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("company_transfer", "companyTransfer", {
+      id: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("fund_execution_case", "fundExecutionCase", {
+      id: true,
+      status: true,
+      approvalInstanceId: true,
+      submittedByUserId: true
+    });
+    register("registered_principal_return", "registeredPrincipalReturnApplication", {
+      id: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("fund_account_balance_registration", "fundAccountBalanceRegistration", {
+      id: true,
+      kind: true,
+      status: true,
+      approvalInstanceId: true
+    });
+    register("contract_work_completion", "contractWorkCompletion", { id: true, status: true });
+    register(
+      "temporary_contract_advance_expense_conversion",
+      "temporaryContractAdvanceExpenseConversion",
+      { id: true, status: true, requestedByUserId: true }
+    );
+    register("project_financing_quota", "projectFinancingQuota", {
+      id: true,
+      status: true,
+      requestedByUserId: true
+    });
+    register("project_settlement_exception_quota", "projectSettlementExceptionQuota", {
+      id: true,
+      status: true,
+      requestedByUserId: true
+    });
+    register(
+      "actual_purchase_batch_correction",
+      "actualPurchaseBatchCorrection",
+      { id: true, status: true, requestedByUserId: true, batch: { select: { status: true } } },
+      (row) => ({
+        status: row.status,
+        requestedByUserId: row.requestedByUserId,
+        batchStatus: (row.batch as { status?: unknown } | null | undefined)?.status
+      })
+    );
+
+    await Promise.all(tasks);
+    return result;
   }
 
   private async handledApprovalWorkItems(
