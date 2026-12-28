@@ -1899,4 +1899,67 @@ describe("ApprovalRiskSummaryService", () => {
       businessId: "ct-cross"
     });
   });
+
+  it("P2 (#98): blocks non-owner/non-contract_director readers on returned-editable contract drafts (status='draft' with firstSubmittedAt != null)", async () => {
+    const prisma = {
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-ret-draft",
+          projectId: "proj-1",
+          ownerUserId: "u-owner",
+          contractTypeKey: "subcontract_labor",
+          code: "HT-2026-RET",
+          temporaryCode: null,
+          name: "退回编辑合同",
+          counterparty: "甲劳务公司"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({ id: "v-ret-draft", contractId: "c-ret-draft" }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "v-ret-draft",
+            versionNo: 1,
+            status: "draft",
+            firstSubmittedAt: new Date("2026-12-01T00:00:00.000Z"),
+            amountCents: 5000000n,
+            amountLimitType: "capped",
+            changeType: "initial",
+            taxFactStatus: "pending",
+            draftData: {}
+          }
+        ])
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const duplicateRadar = { check: jest.fn() };
+
+    const finVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+    const finService = new ApprovalRiskSummaryService(prisma as never, finVis as never, duplicateRadar as never);
+    await expect(finService.getRiskSummary("u-fin", "contract", "c-ret-draft")).rejects.toThrow(ForbiddenException);
+    await expect(finService.getRiskSummary("u-fin", "contract_version", "v-ret-draft")).rejects.toThrow(ForbiddenException);
+
+    // contract_director still retains documented supervision exception on ordinary contract drafts
+    const cdVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["contract_director"], projectRoleKeys: [] })
+    };
+    const cdService = new ApprovalRiskSummaryService(prisma as never, cdVis as never, duplicateRadar as never);
+    await expect(cdService.getRiskSummary("u-cd", "contract_version", "v-ret-draft")).resolves.toMatchObject({
+      businessType: "contract",
+      businessId: "c-ret-draft"
+    });
+  });
 });

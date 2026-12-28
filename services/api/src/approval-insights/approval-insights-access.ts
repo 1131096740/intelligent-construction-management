@@ -558,7 +558,7 @@ export function canReadContractVersionDraft(
   actorUserId: string,
   scopes: ActorRoleScopes
 ): boolean {
-  if (version.status !== "draft" || version.firstSubmittedAt) {
+  if (version.status !== "draft") {
     return true;
   }
   if (ownerUserId === actorUserId) {

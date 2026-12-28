@@ -3906,6 +3906,63 @@ export class FileService {
           throw new ForbiddenException("当前账号无权下载该采购审批单");
         }
       }
+      // P0-2 / #98: 资金账户核对与本金归还草稿态/未提交放弃态仅制单人本人可查，
+      // 必须先于历史审批参与人/干系人判定，防止退回草稿期间泄露。
+      if (
+        businessType === "fund_account_balance_registration" &&
+        typeof tx.fundAccountBalanceRegistration?.findUnique === "function"
+      ) {
+        const draftCheckReg = await tx.fundAccountBalanceRegistration.findUnique({
+          where: { id: businessId },
+          select: {
+            status: true,
+            createdByUserId: true,
+            approvalInstanceId: true,
+            confirmedAt: true
+          }
+        });
+        if (
+          draftCheckReg &&
+          (draftCheckReg.status === "draft" ||
+            (draftCheckReg.status === "abandoned" &&
+              !draftCheckReg.approvalInstanceId &&
+              !draftCheckReg.confirmedAt))
+        ) {
+          if (draftCheckReg.createdByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该资金账户核对审批单");
+        }
+      }
+      if (
+        businessType === "registered_principal_return" &&
+        typeof tx.registeredPrincipalReturnApplication?.findUnique === "function"
+      ) {
+        const draftCheckReturn = await tx.registeredPrincipalReturnApplication.findUnique({
+          where: { id: businessId },
+          select: { status: true, createdByUserId: true, approvalInstanceId: true }
+        });
+        if (draftCheckReturn && draftCheckReturn.status === "draft") {
+          if (draftCheckReturn.createdByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该本金归还审批单");
+        }
+        if (draftCheckReturn && draftCheckReturn.status === "abandoned") {
+          const hasSubmittedHistory =
+            Boolean(draftCheckReturn.approvalInstanceId) &&
+            typeof tx.approvalActionLog?.findFirst === "function" &&
+            Boolean(
+              await tx.approvalActionLog.findFirst({
+                where: {
+                  approvalInstanceId: instance.id,
+                  action: { in: ["submit", "resubmit", ...APPROVAL_FLOW_REVIEW_ACTIONS] }
+                },
+                select: { id: true }
+              })
+            );
+          if (!hasSubmittedHistory) {
+            if (draftCheckReturn.createdByUserId === actorUserId) return;
+            throw new ForbiddenException("当前账号无权下载该本金归还审批单");
+          }
+        }
+      }
       // 1. 先统一判定业务表制单/经办人与全部流程参与人（含委托人、转交/委派/驳回、活跃待办人与受托人），
       // 避免前置特判误拦申请人或已签审批人本人。
       if (instance.applicantUserId === actorUserId) return;
@@ -4282,6 +4339,78 @@ export class FileService {
           return;
         }
         throw new ForbiddenException("当前账号无权下载该对外出借坏账核销审批单");
+      }
+      if (businessType === "fund_account_balance_registration") {
+        const reg =
+          typeof tx.fundAccountBalanceRegistration?.findUnique === "function"
+            ? await tx.fundAccountBalanceRegistration.findUnique({
+                where: { id: businessId },
+                select: {
+                  id: true,
+                  status: true,
+                  createdByUserId: true,
+                  approvalInstanceId: true,
+                  confirmedAt: true
+                }
+              })
+            : null;
+        if (!reg) {
+          throw new ForbiddenException("当前账号无权下载该资金账户核对审批单");
+        }
+        if (
+          reg.status === "draft" ||
+          (reg.status === "abandoned" && !reg.approvalInstanceId && !reg.confirmedAt)
+        ) {
+          if (reg.createdByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该资金账户核对审批单");
+        }
+        if (await this.hasGlobalRole(tx, actorUserId, LOAN_LEDGER_READ_ROLE_KEYS)) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该资金账户核对审批单");
+      }
+      if (businessType === "registered_principal_return") {
+        const application =
+          typeof tx.registeredPrincipalReturnApplication?.findUnique === "function"
+            ? await tx.registeredPrincipalReturnApplication.findUnique({
+                where: { id: businessId },
+                select: {
+                  id: true,
+                  status: true,
+                  createdByUserId: true,
+                  approvalInstanceId: true
+                }
+              })
+            : null;
+        if (!application) {
+          throw new ForbiddenException("当前账号无权下载该本金归还审批单");
+        }
+        if (application.status === "draft") {
+          if (application.createdByUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该本金归还审批单");
+        }
+        if (application.status === "abandoned") {
+          const hasSubmittedHistory =
+            Boolean(application.approvalInstanceId) &&
+            typeof tx.approvalActionLog?.findFirst === "function" &&
+            Boolean(
+              await tx.approvalActionLog.findFirst({
+                where: {
+                  approvalInstanceId: instance.id,
+                  action: { in: ["submit", "resubmit", ...APPROVAL_FLOW_REVIEW_ACTIONS] }
+                },
+                select: { id: true }
+              })
+            );
+          if (!hasSubmittedHistory) {
+            if (application.createdByUserId === actorUserId) return;
+            throw new ForbiddenException("当前账号无权下载该本金归还审批单");
+          }
+        }
+        if (await this.hasGlobalRole(tx, actorUserId, LOAN_LEDGER_READ_ROLE_KEYS)) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该本金归还审批单");
       }
       const facts = ADDITIONAL_APPROVAL_TITLES[businessType]
         ? await additionalApprovalFacts(tx, businessType, businessId, evidence ?? [], instance.id)
@@ -8102,11 +8231,13 @@ export class FileService {
       return hasActor(row, ["applicantUserId", "approvedByUserId"]);
     }
     if (businessType === "fund_account_balance_registration" && typeof db.fundAccountBalanceRegistration?.findUnique === "function") {
-      const row = await db.fundAccountBalanceRegistration.findUnique({ where: { id: businessId }, select: { createdByUserId: true, confirmedByUserId: true } });
+      const row = await db.fundAccountBalanceRegistration.findUnique({ where: { id: businessId }, select: { status: true, createdByUserId: true, confirmedByUserId: true } });
+      if (row?.status === "draft") return row.createdByUserId === actorUserId;
       return hasActor(row, ["createdByUserId", "confirmedByUserId"]);
     }
     if (businessType === "registered_principal_return" && typeof db.registeredPrincipalReturnApplication?.findUnique === "function") {
-      const row = await db.registeredPrincipalReturnApplication.findUnique({ where: { id: businessId }, select: { createdByUserId: true } });
+      const row = await db.registeredPrincipalReturnApplication.findUnique({ where: { id: businessId }, select: { status: true, createdByUserId: true } });
+      if (row?.status === "draft") return row.createdByUserId === actorUserId;
       return hasActor(row, ["createdByUserId"]);
     }
     if (businessType === "actual_purchase_batch_correction" && typeof db.actualPurchaseBatchCorrection?.findUnique === "function") {

@@ -1,4 +1,5 @@
 import {
+  canReadContractVersionDraft,
   canReadExpenseClaimRecord,
   canReadPaymentRequestRecord,
   canReadSettlementRecord,
@@ -414,5 +415,34 @@ describe("approval-insights-access", () => {
       );
       expect(ownerAllowedPayments.has(`spp-${privStatus}`)).toBe(true);
     }
+  });
+
+  it("P2 (#98): keeps returned-editable contract drafts (status='draft' with non-null firstSubmittedAt) restricted to owner + contract_director", () => {
+    const returnedDraft = {
+      status: "draft",
+      firstSubmittedAt: new Date("2026-12-01T00:00:00.000Z")
+    };
+    const pristineDraft = {
+      status: "draft",
+      firstSubmittedAt: null
+    };
+    const effectiveVersion = {
+      status: "effective",
+      firstSubmittedAt: new Date("2026-12-01T00:00:00.000Z")
+    };
+
+    // Finance director, chairman, project_manager, and super_admin MUST NOT read returned-editable contract drafts
+    expect(canReadContractVersionDraft(returnedDraft, "u-owner", "u-fin", makeScopes(["finance_director"]))).toBe(false);
+    expect(canReadContractVersionDraft(returnedDraft, "u-owner", "u-chair", makeScopes(["chairman"]))).toBe(false);
+    expect(canReadContractVersionDraft(returnedDraft, "u-owner", "u-pm", makeScopes([], ["project_manager"]))).toBe(false);
+    expect(canReadContractVersionDraft(returnedDraft, "u-owner", "u-sa", makeScopes(["super_admin"]))).toBe(false);
+
+    // Owner and contract_director (both pristine and returned-editable) remain allowed
+    expect(canReadContractVersionDraft(returnedDraft, "u-owner", "u-owner", makeScopes([], ["contract_staff"]))).toBe(true);
+    expect(canReadContractVersionDraft(returnedDraft, "u-owner", "u-cd", makeScopes(["contract_director"]))).toBe(true);
+    expect(canReadContractVersionDraft(pristineDraft, "u-owner", "u-cd", makeScopes(["contract_director"]))).toBe(true);
+
+    // Non-draft versions remain readable
+    expect(canReadContractVersionDraft(effectiveVersion, "u-owner", "u-fin", makeScopes(["finance_director"]))).toBe(true);
   });
 });
