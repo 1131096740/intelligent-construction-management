@@ -247,9 +247,10 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
       )
     ) as unknown as {
       view: Ref<ExpenseClaimWorkbenchView>;
+      status: Ref<string>;
       viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }>;
       statusOptions: ReadonlyArray<{ label: string; value: string }>;
-      filteredOfflineRows: Ref<Array<{ code: string; applicantName: string; handledByName: string; payeeName: string }>>;
+      filteredOfflineRows: Ref<Array<{ code: string; status: string; applicantName: string; handledByName: string; payeeName: string }>>;
       summaryItems: Ref<Array<{ label: string; value: string }>>;
       statusTone: (value: string, hasRejection?: boolean) => string;
       loadWorkbench: (page?: number) => Promise<void>;
@@ -393,6 +394,174 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
       handledByName: "路雪娟",
       payeeName: "外部劳务队"
     });
+    scope.stop();
+  });
+
+  it("shows cancelled offline backfills in 已放弃 tab and counts them in 已放弃 summary without leaking into other tabs", async () => {
+    runtime.fetchOfflineBackfills.mockResolvedValue({
+      canCreate: true,
+      items: [
+        makeOfflineItem({
+          id: "ob-cancelled",
+          code: "XXBL-CANCELLED",
+          status: "cancelled",
+          statusLabel: "已放弃"
+        }),
+        makeOfflineItem({
+          id: "ob-reversed-2",
+          code: "XXBL-REV-2",
+          status: "reversed",
+          statusLabel: "已冲销作废"
+        })
+      ]
+    });
+
+    const { scope, vm } = setupPage();
+    await vm.loadWorkbench(1);
+    await flushAll();
+
+    // Must not leak into 当前 / 草稿 / 审批中 / 待付款 / 已完成
+    for (const nonEndedView of ["all", "drafts", "in_progress", "pending_funds", "completed"] as const) {
+      vm.view.value = nonEndedView;
+      await flushAll();
+      expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-CANCELLED");
+    }
+
+    // Visible in 已放弃 tab alongside reversed
+    vm.view.value = "ended";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
+      "XXBL-CANCELLED",
+      "XXBL-REV-2"
+    ]);
+    expect(vm.filteredOfflineRows.value[0]?.status).toBe("voided");
+
+    // Summary chip 已放弃 includes online ended (1) + offline cancelled & reversed (2) = 3
+    expect(vm.summaryItems.value.find((chip) => chip.label === "已放弃")).toEqual({
+      label: "已放弃",
+      value: "3 条"
+    });
+    scope.stop();
+  });
+
+  it("matches offline backfill records accurately when filtering by workbench statusOptions", async () => {
+    runtime.fetchOfflineBackfills.mockResolvedValue({
+      canCreate: true,
+      items: [
+        makeOfflineItem({
+          id: "ob-review-s",
+          code: "XXBL-REV-S",
+          status: "pending_review",
+          statusLabel: "待财务主管复核"
+        }),
+        makeOfflineItem({
+          id: "ob-returned-s",
+          code: "XXBL-RET-S",
+          status: "returned",
+          statusLabel: "已退回待修改",
+          createdByUserId: "finance-1"
+        }),
+        makeOfflineItem({
+          id: "ob-reimb-ok",
+          code: "XXBL-REIMB-OK",
+          businessType: "expense_reimbursement",
+          status: "confirmed",
+          statusLabel: "已生效"
+        }),
+        makeOfflineItem({
+          id: "ob-loan-open-s",
+          code: "XXBL-LOAN-OPEN-S",
+          businessType: "employee_loan",
+          status: "confirmed",
+          statusLabel: "已生效",
+          remainingLoanAmountCents: "4000",
+          loanOffsetStatus: "partial",
+          loanOffsetAmountCents: "6000"
+        }),
+        makeOfflineItem({
+          id: "ob-loan-offset-s",
+          code: "XXBL-LOAN-OFFSET-S",
+          businessType: "employee_loan",
+          status: "confirmed",
+          statusLabel: "已生效",
+          remainingLoanAmountCents: "0",
+          loanOffsetStatus: "full",
+          loanOffsetAmountCents: "10000"
+        }),
+        makeOfflineItem({
+          id: "ob-cancelled-s",
+          code: "XXBL-CAN-S",
+          status: "cancelled",
+          statusLabel: "已放弃"
+        }),
+        makeOfflineItem({
+          id: "ob-reversed-s",
+          code: "XXBL-RVS-S",
+          status: "reversed",
+          statusLabel: "已冲销作废"
+        })
+      ]
+    });
+
+    const { scope, vm } = setupPage();
+    await vm.loadWorkbench(1);
+    await flushAll();
+
+    // 审批中 -> matches pending_review ("待财务主管复核")
+    vm.view.value = "in_progress";
+    vm.status.value = "审批中";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV-S"]);
+
+    // 已驳回 -> matches returned ("已退回待修改")
+    vm.view.value = "drafts";
+    vm.status.value = "已驳回";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-RET-S"]);
+
+    // 已放弃 -> matches both cancelled ("已放弃") and reversed ("已冲销作废")
+    vm.view.value = "ended";
+    vm.status.value = "已放弃";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
+      "XXBL-CAN-S",
+      "XXBL-RVS-S"
+    ]);
+
+    // 公司补付完成 -> matches confirmed non-loan reimbursements, excludes loans
+    vm.view.value = "completed";
+    vm.status.value = "公司补付完成";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REIMB-OK"]);
+
+    // 已放款 -> matches confirmed employee loans (open in pending_funds, closed in completed)
+    vm.view.value = "pending_funds";
+    vm.status.value = "已放款";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OPEN-S"]);
+
+    vm.view.value = "completed";
+    vm.status.value = "已放款";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OFFSET-S"]);
+
+    // 借款冲销完成 -> matches fully offset employee loan only
+    vm.status.value = "借款冲销完成";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OFFSET-S"]);
+
+    // 待公司付款 -> excludes offline backfills (already paid offline)
+    vm.view.value = "all";
+    vm.status.value = "待公司付款";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value).toEqual([]);
+
+    // Exact offline statusLabel still matches directly
+    vm.view.value = "in_progress";
+    vm.status.value = "待财务主管复核";
+    await flushAll();
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV-S"]);
+
     scope.stop();
   });
 });

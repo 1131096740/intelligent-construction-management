@@ -167,7 +167,7 @@ function isOfflineCompleted(item: OfflineBackfillListItem): boolean {
 }
 
 function isOfflineEnded(item: OfflineBackfillListItem): boolean {
-  return item.status === "reversed";
+  return item.status === "reversed" || item.status === "cancelled";
 }
 
 function isOwnOfflineDraftOrReturned(item: OfflineBackfillListItem): boolean {
@@ -183,7 +183,36 @@ function isOfflineActiveForCurrentUser(item: OfflineBackfillListItem): boolean {
   if (item.status === "draft" || item.status === "returned") {
     return isOwnOfflineDraftOrReturned(item);
   }
-  return !isOfflineCompleted(item) && !isOfflineEnded(item) && item.status !== "cancelled";
+  return !isOfflineCompleted(item) && !isOfflineEnded(item);
+}
+
+function matchesOfflineBackfillStatusFilter(
+  item: OfflineBackfillListItem,
+  filterStatus: string
+): boolean {
+  const trimmed = filterStatus.trim();
+  if (!trimmed) return true;
+  if (item.statusLabel === trimmed || item.status === trimmed) return true;
+  if (trimmed === "审批中") return item.status === "pending_review";
+  if (trimmed === "已驳回") return item.status === "returned";
+  if (trimmed === "已放弃") return isOfflineEnded(item);
+  if (trimmed === "草稿") return item.status === "draft";
+  if (trimmed === "公司补付完成") {
+    return item.status === "confirmed" && item.businessType !== "employee_loan";
+  }
+  if (trimmed === "已放款") {
+    return item.status === "confirmed" && item.businessType === "employee_loan";
+  }
+  if (trimmed === "借款冲销完成") {
+    return (
+      item.status === "confirmed" &&
+      item.businessType === "employee_loan" &&
+      (item.loanOffsetStatus === "full" ||
+        (parseSortableCents(item.remainingLoanAmountCents) === 0n &&
+          parseSortableCents(item.loanOffsetAmountCents) > 0n))
+    );
+  }
+  return false;
 }
 
 const scopedOfflineBackfillItems = computed<OfflineBackfillListItem[]>(() => {
@@ -193,7 +222,7 @@ const scopedOfflineBackfillItems = computed<OfflineBackfillListItem[]>(() => {
     if (claimType.value === "loan" && item.businessType !== "employee_loan") return false;
     if (dateFrom.value && item.paidOn < dateFrom.value) return false;
     if (dateTo.value && item.paidOn > dateTo.value) return false;
-    if (status.value && item.statusLabel !== status.value) return false;
+    if (status.value && !matchesOfflineBackfillStatusFilter(item, status.value)) return false;
     return true;
   });
 });
@@ -220,7 +249,9 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
           ? "approval_pending"
           : item.status === "returned"
             ? "rejected"
-            : "voided";
+            : item.status === "draft"
+              ? "draft"
+              : "voided";
       const settledCents = item.businessType === "employee_loan"
         ? (BigInt(item.paidAmountCents) - BigInt(item.remainingLoanAmountCents)).toString()
         : item.paidAmountCents;

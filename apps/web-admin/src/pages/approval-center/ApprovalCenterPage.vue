@@ -968,6 +968,7 @@ import {
   emptyApprovalCenterFilters,
   enrichStartedByMeRowsWithWithdraw,
   filterAndSortApprovalCenterRows,
+  hasUnresolvedStartedByMeWithdrawRows,
   isSummaryRiskTag,
   normalizeApprovalAmount,
   normalizeApprovalCenterTabKey,
@@ -1020,8 +1021,10 @@ const allActiveFeed = ref<ProgressFeedState>({
   error: ""
 });
 
+const MAX_STARTED_ENRICH_PAGES = 20;
 let allActiveGeneration = 0;
 let allActiveController: AbortController | null = null;
+let startedEnrichPagesFetched = 0;
 
 const initialQuery = readApprovalCenterQuery(route.query as Record<string, unknown>);
 const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
@@ -1284,6 +1287,10 @@ const activeTab = computed(
   () => approvalCenterTabs.find((tab) => tab.key === activeView.value) ?? approvalCenterTabs[0]
 );
 
+const rawStartedByMeRows = computed<ApprovalCenterRow[]>(() =>
+  (workItems.value?.approvalCenter?.startedByMe ?? []).map(workItemToApprovalCenterRow)
+);
+
 const activeRawRows = computed<ApprovalCenterRow[]>(() => {
   if (activeView.value === "pendingApproval") {
     return (workItems.value?.approvalCenter?.pendingApproval ?? []).map(workItemToApprovalCenterRow);
@@ -1296,11 +1303,8 @@ const activeRawRows = computed<ApprovalCenterRow[]>(() => {
     }));
   }
   if (activeView.value === "startedByMe") {
-    const startedRows = (workItems.value?.approvalCenter?.startedByMe ?? []).map(
-      workItemToApprovalCenterRow
-    );
     return enrichStartedByMeRowsWithWithdraw(
-      startedRows,
+      rawStartedByMeRows.value,
       allActiveFeed.value.items
     );
   }
@@ -1946,6 +1950,7 @@ async function loadAllActiveFeed(more = false) {
   allActiveController?.abort();
   const request = new AbortController();
   allActiveController = request;
+  startedEnrichPagesFetched = more ? startedEnrichPagesFetched + 1 : 1;
 
   allActiveFeed.value = { ...current, loading: true, error: "" };
 
@@ -2040,6 +2045,28 @@ watch(
     }
   },
   { immediate: true }
+);
+
+watch(
+  [
+    focusedReview,
+    activeView,
+    rawStartedByMeRows,
+    () => allActiveFeed.value.loaded,
+    () => allActiveFeed.value.loading,
+    () => allActiveFeed.value.error,
+    () => allActiveFeed.value.nextCursor,
+    () => allActiveFeed.value.items.length
+  ],
+  ([focused, view, startedRows, loaded, loading, feedError, nextCursor]) => {
+    if (focused || view !== "startedByMe") return;
+    if (!loaded || loading || Boolean(feedError) || !nextCursor) return;
+    if (startedEnrichPagesFetched >= MAX_STARTED_ENRICH_PAGES) return;
+    if (!hasUnresolvedStartedByMeWithdrawRows(startedRows, allActiveFeed.value.items)) {
+      return;
+    }
+    void loadAllActiveFeed(true);
+  }
 );
 
 onMounted(() => {
