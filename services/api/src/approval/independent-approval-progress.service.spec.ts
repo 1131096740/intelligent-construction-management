@@ -696,4 +696,100 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
     });
     expect(endedAll.items.map(i => i.businessId)).toEqual(['b-approved', 'b-rejected']);
   });
+
+  it('PR 3 收紧 viewable/all_active：对外出借严格 7 岗 D11，敏感财务严格 10 岗，并保留发起人/当前/过往/后续节点审批人访问', async () => {
+    const { service, subject, db } = fixture();
+    const extraUsers = [
+      'owner', 'first', 'later', 'past-rev', 'stranger', 'technical',
+      'chair', 'gm', 'dgm', 'fd', 'fa', 'fs', 'comp-dir',
+      'comp-staff', 'contract-dir', 'pm-p1', 'pm-p2', 'eng-tech', 'mat-dir', 'budget-dir'
+    ].map((uid, idx) => ({ id: uid, name: `用户${idx}`, isActive: true, phone: `139000000${String(idx).padStart(2, '0')}` }));
+    db.user.findMany.mockResolvedValue(extraUsers);
+    db.position.findMany.mockResolvedValue([
+      { id: 'pos-chair', key: 'chairman' },
+      { id: 'pos-gm', key: 'general_manager' },
+      { id: 'pos-dgm', key: 'deputy_general_manager' },
+      { id: 'pos-fd', key: 'finance_director' },
+      { id: 'pos-fa', key: 'finance_accountant' },
+      { id: 'pos-fs', key: 'finance_staff' },
+      { id: 'pos-comp-dir', key: 'comprehensive_director' },
+      { id: 'pos-comp-staff', key: 'comprehensive_staff' },
+      { id: 'pos-contract-dir', key: 'contract_director' },
+      { id: 'pos-pm', key: 'project_manager' },
+      { id: 'pos-eng-tech', key: 'engineering_tech' },
+      { id: 'pos-mat-dir', key: 'material_director' },
+      { id: 'pos-budget-dir', key: 'budget_director' },
+      { id: 'pos-sa', key: 'super_admin' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'chair', positionId: 'pos-chair', projectId: null },
+      { userId: 'gm', positionId: 'pos-gm', projectId: null },
+      { userId: 'dgm', positionId: 'pos-dgm', projectId: null },
+      { userId: 'fd', positionId: 'pos-fd', projectId: null },
+      { userId: 'fa', positionId: 'pos-fa', projectId: null },
+      { userId: 'fs', positionId: 'pos-fs', projectId: null },
+      { userId: 'comp-dir', positionId: 'pos-comp-dir', projectId: null },
+      { userId: 'comp-staff', positionId: 'pos-comp-staff', projectId: null },
+      { userId: 'contract-dir', positionId: 'pos-contract-dir', projectId: null },
+      { userId: 'pm-p1', positionId: 'pos-pm', projectId: 'project-1' },
+      { userId: 'pm-p2', positionId: 'pos-pm', projectId: 'project-2' },
+      { userId: 'eng-tech', positionId: 'pos-eng-tech', projectId: 'project-1' },
+      { userId: 'mat-dir', positionId: 'pos-mat-dir', projectId: null },
+      { userId: 'budget-dir', positionId: 'pos-budget-dir', projectId: null },
+      { userId: 'technical', positionId: 'pos-sa', projectId: null },
+      { userId: 'first', positionId: 'pos-fd', projectId: null }
+    ]);
+
+    // 1. Outbound Loan independent reviews: strictly 7 global D11 roles for non-participants
+    for (const loanKind of ['outbound_loan_backfill', 'outbound_loan_repayment', 'loan_bilateral_offset']) {
+      source.kind = loanKind;
+      subject.kind = loanKind;
+      subject.projectId = 'project-1';
+      subject.applicantUserId = 'owner';
+      subject.nodes = [{ name: '财务主管复核', roleKeys: ['finance_director'], scope: 'global', status: '处理中' }];
+      subject.history = [{ actorUserId: 'past-rev', action: '退回修改', comment: null, createdAt: new Date('2026-10-01') }];
+
+      // 7 D11 roles (excluding fd who is participant) -> viewable allowed
+      for (const allowedViewer of ['chair', 'gm', 'dgm', 'fa', 'fs', 'comp-dir']) {
+        const res = await service.listForMerge(allowedViewer, { viewableOnly: true });
+        expect(res.items).toHaveLength(1);
+        expect(res.items[0].viewerOnly).toBe(true);
+      }
+      // Non-7-role users (even contract_director, comprehensive_staff, same-project project_manager, super_admin) -> DENIED
+      for (const deniedViewer of ['contract-dir', 'comp-staff', 'pm-p1', 'eng-tech', 'mat-dir', 'budget-dir', 'technical', 'stranger']) {
+        const res = await service.listForMerge(deniedViewer, { allowViewer: true, statusScope: 'active' });
+        expect(res.items).toEqual([]);
+      }
+      // Initiator, active reviewer, and past reviewer remain participants (viewerOnly=false)
+      for (const participant of ['owner', 'first', 'past-rev']) {
+        const detail = await service.detail(`independent:${loanKind}:business-1`, participant, false, true);
+        expect(detail.viewerOnly).toBe(false);
+      }
+    }
+
+    // 2. Sensitive financial independent reviews: strictly 10-role boundary (with project_manager scoped to project-1)
+    source.kind = 'payment_execution_correction';
+    subject.kind = 'payment_execution_correction';
+    subject.projectId = 'project-1';
+    subject.nodes = [
+      { name: '财务主管确认', roleKeys: ['finance_director'], scope: 'global', status: '处理中' },
+      { name: '预算复核', roleKeys: ['budget_director'], scope: 'global', status: '未开始' }
+    ];
+    subject.history = [];
+
+    for (const allowedViewer of ['chair', 'gm', 'dgm', 'fa', 'fs', 'comp-dir', 'comp-staff', 'contract-dir', 'pm-p1']) {
+      const res = await service.listForMerge(allowedViewer, { viewableOnly: true });
+      expect(res.items).toHaveLength(1);
+      expect(res.items[0].viewerOnly).toBe(true);
+    }
+    // Non-10-role and cross-project pm-p2 and super_admin -> DENIED
+    for (const deniedViewer of ['pm-p2', 'eng-tech', 'mat-dir', 'technical', 'stranger']) {
+      const res = await service.listForMerge(deniedViewer, { allowViewer: true, statusScope: 'active' });
+      expect(res.items).toEqual([]);
+    }
+    // Active downstream node reviewer (budget-dir on node 1) remains a participant (viewerOnly=false, upcoming_me)
+    const downstreamDetail = await service.detail('independent:payment_execution_correction:business-1', 'budget-dir', false, true);
+    expect(downstreamDetail.viewerOnly).toBe(false);
+    expect(downstreamDetail.myQueueStage).toBe('upcoming_me');
+  });
 });

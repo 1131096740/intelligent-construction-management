@@ -3865,12 +3865,12 @@ describe("MeService takeover handover continuation", () => {
               businessType: "actual_purchase_batch_correction",
               businessId: "apbc-1",
               flowType: "actual_purchase_batch_correction.confirm",
-              status: "approval_pending",
+              status: "in_progress",
               currentNodeIndex: 0,
               applicantUserId: "u-staff",
               createdAt: now,
               updatedAt: now,
-              frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }]
+              frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }]
             }
           ];
         })
@@ -3889,13 +3889,12 @@ describe("MeService takeover handover continuation", () => {
       "approval:ap-fec",
       "approval:ap-pfq",
       "approval:ap-pseq",
+      "approval:ap-apbc",
       "contract-archive:cv-v1"
     ]) {
       expect(pendingIds).toContain(expectedId);
       expect(approvalIds).toContain(expectedId);
     }
-    expect(pendingIds).not.toContain("approval:ap-apbc");
-    expect(approvalIds).not.toContain("approval:ap-apbc");
     expect(workItems.queues.pending.find((i) => i.id === "approval:ap-fec")?.targetPath).toBe(
       "/资金执行案件?recordId=fec-key-1"
     );
@@ -3918,10 +3917,10 @@ describe("MeService takeover handover continuation", () => {
 
     const summary = await service.getWorkbenchSummary("u-exec");
     const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
-    expect(approvalCard?.count).toBe(4);
+    expect(approvalCard?.count).toBe(5);
     expect(approvalCard?.description).toContain("资金执行 1");
     expect(approvalCard?.description).toContain("额度审批 2");
-    expect(approvalCard?.description).not.toContain("实际采购更正");
+    expect(approvalCard?.description).toContain("实际采购更正 1");
   });
 
   it("returns untruncated >30 pending/approval items with accurate approvalCenterMeta and navBadgeCounts, and includes review items while excluding payment_execution from pendingApproval", async () => {

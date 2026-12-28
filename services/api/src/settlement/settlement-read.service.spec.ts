@@ -1462,11 +1462,26 @@ describe("SettlementReadService", () => {
     expect(invisibleProject.rows).toEqual([]);
     expect(invisibleProject.meta.total).toBe(0);
 
-    // 4. status filter works on both formal settlements and drafts
+    // 4. status filter works on both formal settlements and drafts, including canonical/legacy aliases
     const byDraftStatus = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
       status: "draft"
     });
     expect(byDraftStatus.rows.map((row) => row.settlementNo)).toEqual(["JSC-DRAFT-P1"]);
+
+    const byInApprovalAlias = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      status: "in_approval"
+    });
+    expect(byInApprovalAlias.rows.map((row) => row.settlementNo)).toEqual(["JS-APPR-P2"]);
+
+    const byApprovalPendingCanonical = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      status: "approval_pending"
+    });
+    expect(byApprovalPendingCanonical.rows.map((row) => row.settlementNo)).toEqual(["JS-APPR-P2"]);
+
+    const byArchivePendingAlias = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
+      status: "archive_pending"
+    });
+    expect(byArchivePendingAlias.rows.map((row) => row.settlementNo)).toEqual(["JS-ARCH-P1"]);
 
     // 5. archiveStatus filter maps all 3 enum buckets accurately
     const pendingArchive = await service.workbenchLedger("all", 1, 20, ["p1", "p2"], "u1", {
