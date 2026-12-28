@@ -159,7 +159,11 @@ function makeClaimDetail(overrides: Partial<ExpenseClaimDetailReadModel> = {}): 
   };
 }
 
-async function renderDetailPage(detailData: ExpenseClaimDetailReadModel, pageProps: Record<string, unknown> = {}) {
+async function renderDetailPage(
+  detailData: ExpenseClaimDetailReadModel,
+  pageProps: Record<string, unknown> = {},
+  stateOverrides: Record<string, unknown> = {}
+) {
   const storeRegistry = createStoreRegistry();
   setActiveStoreRegistry(storeRegistry);
   const pageComponent = ExpenseClaimDetailPage as Component & {
@@ -176,6 +180,11 @@ async function renderDetailPage(detailData: ExpenseClaimDetailReadModel, pagePro
       res.loading.value = false;
       res.detail.value = detailData;
       (res.syncInlineReviewState as unknown as () => boolean)();
+      for (const [key, value] of Object.entries(stateOverrides)) {
+        if (res[key] && typeof res[key] === "object" && "value" in res[key]) {
+          res[key].value = value;
+        }
+      }
       return res;
     }
   });
@@ -499,5 +508,282 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     expect(factsByLabel.get("收款银行账号")).toBe("6217003810002222");
     expect(factsByLabel.get("付款方式")).toBe("银行转账");
     scope.stop();
+  });
+
+  it("点击办理审批时按 block:'start' 滚动到审批区且不聚焦评论 textarea，避免手机端强弹输入法", async () => {
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      tab: { value: string };
+      inlineApprovalSectionRef: { value: HTMLElement | null };
+      scrollToInlineApproval: () => Promise<void>;
+    };
+
+    const scrollIntoView = vi.fn();
+    const containerFocus = vi.fn();
+    const textareaFocus = vi.fn();
+    const querySelector = vi.fn(() => ({ focus: textareaFocus }));
+    setupResult.detail.value = makeClaimDetail();
+    setupResult.tab.value = "funds";
+    setupResult.inlineApprovalSectionRef.value = {
+      scrollIntoView,
+      focus: containerFocus,
+      querySelector
+    } as unknown as HTMLElement;
+
+    await setupResult.scrollToInlineApproval();
+
+    expect(setupResult.tab.value).toBe("business");
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(containerFocus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(querySelector).not.toHaveBeenCalled();
+    expect(textareaFocus).not.toHaveBeenCalled();
+    scope.stop();
+  });
+
+  it("内联审批区进入视口时通过 IntersectionObserver 自动隐藏底部悬浮栏，并在离开视口/清理后恢复与断开观察", async () => {
+    const observerState: {
+      callback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null;
+    } = { callback: null };
+    const observeMock = vi.fn();
+    const disconnectMock = vi.fn();
+    class MockIntersectionObserver {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        observerState.callback = cb;
+      }
+      observe = observeMock;
+      disconnect = disconnectMock;
+    }
+
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+    try {
+      const pageComponent = ExpenseClaimDetailPage as Component & {
+        setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+      };
+      const scope = effectScope();
+      const setupResult = scope.run(() =>
+        pageComponent.setup!(
+          {} as never,
+          { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+        )
+      ) as unknown as {
+        inlineApprovalSectionRef: { value: HTMLElement | null };
+        inlineApprovalInView: { value: boolean };
+        setupInlineApprovalObserver: () => void;
+        teardownInlineApprovalObserver: () => void;
+      };
+
+      const fakeEl = {} as HTMLElement;
+      setupResult.inlineApprovalSectionRef.value = fakeEl;
+      setupResult.setupInlineApprovalObserver();
+      expect(observeMock).toHaveBeenCalledWith(fakeEl);
+      expect(setupResult.inlineApprovalInView.value).toBe(false);
+
+      observerState.callback?.([{ isIntersecting: true }]);
+      expect(setupResult.inlineApprovalInView.value).toBe(true);
+
+      observerState.callback?.([{ isIntersecting: false }]);
+      expect(setupResult.inlineApprovalInView.value).toBe(false);
+
+      setupResult.teardownInlineApprovalObserver();
+      expect(disconnectMock).toHaveBeenCalled();
+
+      // 无 IntersectionObserver 环境安全兜底
+      vi.stubGlobal("IntersectionObserver", undefined);
+      setupResult.setupInlineApprovalObserver();
+      expect(setupResult.inlineApprovalInView.value).toBe(false);
+      scope.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const claim = makeClaimDetail();
+    const visibleBarHtml = await renderDetailPage(claim, {}, { inlineApprovalInView: false });
+    expect(visibleBarHtml).toContain("jg-mobile-sticky-bar");
+    expect(visibleBarHtml).toContain("办理审批");
+
+    const hiddenBarHtml = await renderDetailPage(claim, {}, { inlineApprovalInView: true });
+    expect(hiddenBarHtml).not.toContain("jg-mobile-sticky-bar");
+  });
+
+  it("代办且报销人=审批人时传入精准的 selfReviewMessage，本人提交时回退为 undefined（组件默认文案）", async () => {
+    const expectedProxyMessage =
+      "本单由经办人代您提交，但报销人为您本人且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。";
+
+    const proxySelfReviewClaim = makeClaimDetail({
+      code: "BX-20261224-008",
+      applicantNameSnapshot: "罗总",
+      handledByNameSnapshot: "张经办",
+      approval: {
+        approvalInstanceId: "inst-proxy-self-1",
+        currentNodeName: "董事长/总经理审批",
+        canReview: true,
+        requiresSelfReviewConfirmation: true
+      }
+    });
+    const ownSelfReviewClaim = makeClaimDetail({
+      applicantNameSnapshot: "罗总",
+      handledByNameSnapshot: "罗总",
+      approval: {
+        approvalInstanceId: "inst-own-self-1",
+        currentNodeName: "董事长/总经理审批",
+        canReview: true,
+        requiresSelfReviewConfirmation: true
+      }
+    });
+
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      inlineSelfReviewMessage: { value: string | undefined };
+    };
+
+    setupResult.detail.value = proxySelfReviewClaim;
+    expect(setupResult.inlineSelfReviewMessage.value).toBe(expectedProxyMessage);
+
+    setupResult.detail.value = ownSelfReviewClaim;
+    expect(setupResult.inlineSelfReviewMessage.value).toBeUndefined();
+    scope.stop();
+
+    const inlineHtml = await renderDetailPage(proxySelfReviewClaim);
+    expect(inlineHtml).toContain(expectedProxyMessage);
+
+    const reviewHtml = await renderDetailPage(proxySelfReviewClaim, { actionPage: "review" });
+    expect(reviewHtml).toContain(expectedProxyMessage);
+
+    const ownInlineHtml = await renderDetailPage(ownSelfReviewClaim);
+    expect(ownInlineHtml).not.toContain(expectedProxyMessage);
+  });
+
+  it("approval_frozen 附件展示「提交时已存档（不可改）」而非「审批稿已冻结」", async () => {
+    const claimWithFrozenAttachment = makeClaimDetail({
+      attachments: [
+        {
+          id: "att-frozen-1",
+          fileId: "file-frozen-1",
+          fileName: "差旅发票.jpg",
+          mimeType: "image/jpeg",
+          sizeBytes: 10240,
+          fileStatus: "active",
+          category: "invoice",
+          expenseCategory: "差旅费",
+          stage: "approval_frozen",
+          attachedByUserId: "u-1",
+          attachedByName: "张经办",
+          frozenAt: "2026-12-24T08:00:00.000Z",
+          removedAt: null,
+          createdAt: "2026-12-24T07:50:00.000Z"
+        }
+      ]
+    });
+
+    const html = await renderDetailPage(claimWithFrozenAttachment);
+    expect(html).toContain("提交时已存档（不可改）");
+    expect(html).not.toContain("审批稿已冻结");
+  });
+
+  it("审批人视角下非草稿态追加资料上传器默认折叠且可展开，草稿态与非审批人保持默认展开", async () => {
+    const reviewerWithAppendClaim = makeClaimDetail({
+      status: "approval_pending",
+      attachmentPermissions: { canAppendEvidence: true },
+      approval: {
+        approvalInstanceId: "inst-claim-1",
+        currentNodeName: "董事长/总经理审批",
+        canReview: true,
+        requiresSelfReviewConfirmation: true
+      }
+    });
+
+    // 默认折叠
+    const collapsedHtml = await renderDetailPage(reviewerWithAppendClaim);
+    expect(collapsedHtml).toContain('data-testid="toggle-append-uploader"');
+    expect(collapsedHtml).toContain("补充追加资料");
+    expect(collapsedHtml).not.toContain("选择文件并自动追加资料");
+
+    // 展开后展示上传器并切换为「收起追加资料」
+    const expandedHtml = await renderDetailPage(
+      reviewerWithAppendClaim,
+      {},
+      { appendUploaderExpanded: true }
+    );
+    expect(expandedHtml).toContain("收起追加资料");
+    expect(expandedHtml).toContain("选择文件并自动追加资料");
+
+    // 验证响应式开关切换
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      shouldCollapseAppendUploader: { value: boolean };
+      appendUploaderExpanded: { value: boolean };
+      showAttachmentUploader: { value: boolean };
+    };
+
+    setupResult.detail.value = reviewerWithAppendClaim;
+    expect(setupResult.shouldCollapseAppendUploader.value).toBe(true);
+    expect(setupResult.showAttachmentUploader.value).toBe(false);
+
+    setupResult.appendUploaderExpanded.value = true;
+    expect(setupResult.showAttachmentUploader.value).toBe(true);
+
+    setupResult.appendUploaderExpanded.value = false;
+    expect(setupResult.showAttachmentUploader.value).toBe(false);
+
+    // 草稿态保持默认展开，不折叠
+    const draftClaim = makeClaimDetail({
+      status: "draft",
+      attachmentPermissions: { canAppendEvidence: false },
+      approval: null
+    });
+    setupResult.detail.value = draftClaim;
+    expect(setupResult.shouldCollapseAppendUploader.value).toBe(false);
+    expect(setupResult.showAttachmentUploader.value).toBe(true);
+
+    // 非审批人（仅可追加资料）保持默认展开，不折叠
+    const nonReviewerAppendClaim = makeClaimDetail({
+      status: "approval_pending",
+      attachmentPermissions: { canAppendEvidence: true },
+      approval: {
+        approvalInstanceId: "inst-claim-1",
+        currentNodeName: "财务主管审批",
+        canReview: false,
+        requiresSelfReviewConfirmation: false
+      }
+    });
+    setupResult.detail.value = nonReviewerAppendClaim;
+    expect(setupResult.shouldCollapseAppendUploader.value).toBe(false);
+    expect(setupResult.showAttachmentUploader.value).toBe(true);
+    scope.stop();
+
+    const draftHtml = await renderDetailPage(draftClaim);
+    expect(draftHtml).toContain("选择文件并自动上传附件");
+    expect(draftHtml).not.toContain('data-testid="toggle-append-uploader"');
+
+    const nonReviewerHtml = await renderDetailPage(nonReviewerAppendClaim);
+    expect(nonReviewerHtml).toContain("选择文件并自动追加资料");
+    expect(nonReviewerHtml).not.toContain('data-testid="toggle-append-uploader"');
   });
 });

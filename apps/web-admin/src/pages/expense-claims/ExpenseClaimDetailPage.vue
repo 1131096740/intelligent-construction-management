@@ -303,6 +303,33 @@ const reviewVisible = ref(false);
 const reviewError = ref("");
 const reviewing = ref(false);
 const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalInView = ref(false);
+let inlineApprovalObserver: IntersectionObserver | null = null;
+
+function teardownInlineApprovalObserver() {
+  inlineApprovalObserver?.disconnect();
+  inlineApprovalObserver = null;
+}
+
+function setupInlineApprovalObserver() {
+  teardownInlineApprovalObserver();
+  const target = inlineApprovalSectionRef.value;
+  if (!target || typeof IntersectionObserver === "undefined") {
+    inlineApprovalInView.value = false;
+    return;
+  }
+  inlineApprovalObserver = new IntersectionObserver(
+    (entries) => {
+      const latest = entries[entries.length - 1];
+      if (!latest) return;
+      inlineApprovalInView.value = Boolean(latest.isIntersecting);
+    },
+    { threshold: 0.05 }
+  );
+  inlineApprovalObserver.observe(target);
+}
+
+watch(inlineApprovalSectionRef, setupInlineApprovalObserver, { flush: "post" });
 const paymentSubjectVisible = ref(false);
 const paymentSubjectAdjusting = ref(false);
 const paymentSubjectConfirmVisible = ref(false);
@@ -355,6 +382,8 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
   selectedApprovalDutyIndex.value = undefined;
   reviewError.value = "";
+  inlineApprovalInView.value = false;
+  appendUploaderExpanded.value = false;
   tab.value = "business";
   paymentSubjectVisible.value = false;
   paymentSubjectConfirmVisible.value = false;
@@ -623,6 +652,22 @@ const canManageAttachments = computed(() => Boolean(
   detail.value &&
   (detail.value.status === "draft" || detail.value.attachmentPermissions?.canAppendEvidence)
 ));
+const appendUploaderExpanded = ref(false);
+const shouldCollapseAppendUploader = computed(() => Boolean(
+  canManageAttachments.value &&
+  detail.value &&
+  detail.value.status !== "draft" &&
+  detail.value.approval?.canReview
+));
+const showAttachmentUploader = computed(() => Boolean(
+  canManageAttachments.value &&
+  (
+    !shouldCollapseAppendUploader.value ||
+    appendUploaderExpanded.value ||
+    attachmentUploading.value ||
+    failedAttachmentFiles.value.length > 0
+  )
+));
 const isMobile = useCompactViewport();
 const tabs = computed(() =>
   isMobile.value
@@ -690,6 +735,12 @@ const isProxySubmission = computed(() => {
   const handler = detail.value?.handledByNameSnapshot;
   if (isSameExpensePerson(applicant, handler)) return false;
   return isExpenseProxySubmission(applicant, handler);
+});
+const PROXY_SELF_REVIEW_MESSAGE =
+  "本单由经办人代您提交，但报销人为您本人且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。";
+const inlineSelfReviewMessage = computed<string | undefined>(() => {
+  if (!detail.value || !isProxySubmission.value) return undefined;
+  return PROXY_SELF_REVIEW_MESSAGE;
 });
 
 async function copyBankAccount(accountNumber: string | null | undefined) {
@@ -1548,11 +1599,8 @@ async function scrollToInlineApproval() {
   await nextTick();
   const container = inlineApprovalSectionRef.value;
   if (!container) return;
-  container.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  const focusTarget =
-    container.querySelector<HTMLElement>('[data-testid="jg-inline-approval-comment"] textarea, textarea, input') ??
-    container;
-  focusTarget.focus?.({ preventScroll: true });
+  container.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  container.focus?.({ preventScroll: true });
 }
 function openReview() {
   void scrollToInlineApproval();
@@ -2237,12 +2285,14 @@ onMounted(() => {
     }
   });
   window.addEventListener("beforeunload", handleActionBeforeUnload);
+  setupInlineApprovalObserver();
   void loadDetail();
 });
 
 onBeforeUnmount(() => {
   unregisterContinuousDraftHandler?.();
   unregisterContinuousDraftHandler = null;
+  teardownInlineApprovalObserver();
   window.removeEventListener("beforeunload", handleActionBeforeUnload);
 });
 
@@ -2708,6 +2758,7 @@ watch(
             :can-submit-review="canSubmitReview"
             :review-submit-disabled-reason="reviewSubmitDisabledReason"
             :extra-validation-error="inlineReviewExtraValidationError"
+            :self-review-message="inlineSelfReviewMessage"
             :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
             @update:selected-approval-duty-index="(value) => { selectedApprovalDutyIndex = value; reviewError = ''; }"
             @update:review-form="(value) => { reviewForm = value; reviewError = ''; }"
@@ -3321,8 +3372,31 @@ watch(
             :bordered="true"
           >
             <div class="expense-claim-detail__attachments">
+              <t-space
+                v-if="shouldCollapseAppendUploader"
+                size="small"
+                align="center"
+                break-line
+              >
+                <t-button
+                  size="small"
+                  variant="outline"
+                  data-testid="toggle-append-uploader"
+                  :aria-expanded="showAttachmentUploader"
+                  :disabled="showAttachmentUploader && (attachmentUploading || failedAttachmentFiles.length > 0)"
+                  @click="appendUploaderExpanded = !appendUploaderExpanded"
+                >
+                  {{ showAttachmentUploader ? "收起追加资料" : "补充追加资料" }}
+                </t-button>
+                <span
+                  v-if="!showAttachmentUploader"
+                  class="expense-claim-detail__field-note"
+                >
+                  审批中如需补充佐证材料，可展开上传
+                </span>
+              </t-space>
               <ExpenseClaimAttachmentUploader
-                v-if="canManageAttachments"
+                v-if="showAttachmentUploader"
                 v-model:category="attachmentCategory"
                 v-model:expense-category="attachmentExpenseCategory"
                 :uploading="attachmentUploading"
@@ -3337,7 +3411,7 @@ watch(
                 :attachments="detail.attachments"
                 :can-remove-draft="detail.status === 'draft'"
                 :busy="attachmentUploading"
-                :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
+                :empty-message="canManageAttachments ? (shouldCollapseAppendUploader && !showAttachmentUploader ? '暂未上传附件，点击上方「补充追加资料」按钮可上传照片或 PDF。' : '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。') : '当前费用申请未上传附件凭证。'"
                 @remove="removeAttachment"
               />
             </div>
@@ -3360,6 +3434,7 @@ watch(
               :self-review-reason="reviewForm.selfReviewReason"
               :confirmation-password="reviewForm.confirmationPassword"
               :requires-self-review="detail.approval?.requiresSelfReviewConfirmation === true"
+              :self-review-message="inlineSelfReviewMessage"
               :busy="reviewing"
               :error="reviewError"
               :extra-validation-error="inlineReviewExtraValidationError"
@@ -3520,7 +3595,7 @@ watch(
     </t-dialog>
     <template #mobile-sticky>
       <JgMobileStickyActionBar
-        :visible="Boolean(detail?.approval?.canReview && !workbenchAction && !actionPage)"
+        :visible="Boolean(detail?.approval?.canReview && !workbenchAction && !actionPage && !inlineApprovalInView)"
         summary-label="费用与报销审批办理"
         primary-label="办理审批"
         :show-secondary="false"
@@ -3531,7 +3606,8 @@ watch(
 </template>
 
 <style scoped>
-.expense-payment-workbench {
+.expense-payment-workbench,
+.expense-claim-detail__attachments {
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
@@ -3722,12 +3798,6 @@ watch(
   white-space: pre-wrap;
 }
 
-.expense-claim-detail__attachments {
-  display: grid;
-  gap: var(--jg-space-md);
-  min-width: 0;
-}
-
 .expense-claim-detail__overview-stack {
   display: grid;
   gap: var(--jg-space-lg);
@@ -3737,6 +3807,7 @@ watch(
 .expense-claim-detail__inline-approval {
   min-width: 0;
   outline: none;
+  scroll-margin-top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) + var(--jg-layout-continuous-bar-height) + var(--jg-space-lg));
 }
 
 .expense-claim-detail__duty-field {
@@ -3888,6 +3959,10 @@ watch(
   .expense-action-context,
   .expense-action-form {
     padding: var(--jg-space-lg);
+  }
+
+  .expense-claim-detail__inline-approval {
+    scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg));
   }
 
   .expense-claim-detail__tabs {

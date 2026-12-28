@@ -278,6 +278,8 @@ describe("ExpenseClaimAttachmentGallery", () => {
       (node) => String(node.props.class ?? "").includes("expense-gallery__pdf-preview-stub")
     );
     expect(inlinePdf?.props["data-pdf-url"]).toBe("blob:preview-f-pdf");
+    expect(textOf(root)).toContain("提交时已存档（不可改）");
+    expect(textOf(root)).not.toContain("审批稿已冻结");
 
     const clickButton = async (label: string) => {
       const btn = walkNodes(root).find((node) => node.tag === "button" && textOf(node).trim() === label);

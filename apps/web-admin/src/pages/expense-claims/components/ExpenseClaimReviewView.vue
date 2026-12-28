@@ -40,6 +40,7 @@ const props = defineProps<{
   canSubmitReview?: boolean;
   reviewSubmitDisabledReason?: string;
   extraValidationError?: string;
+  selfReviewMessage?: string;
   canReturnToPrevious?: boolean;
 }>();
 
@@ -209,6 +210,7 @@ const rejectConfirmText = computed(() =>
       :self-review-reason="reviewForm.selfReviewReason"
       :confirmation-password="reviewForm.confirmationPassword"
       :requires-self-review="detail.approval?.requiresSelfReviewConfirmation === true"
+      :self-review-message="selfReviewMessage"
       :busy="reviewing"
       :error="actionError"
       :extra-validation-error="extraValidationError ?? ''"
