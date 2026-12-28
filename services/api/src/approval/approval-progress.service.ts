@@ -1786,8 +1786,14 @@ export class ApprovalProgressService {
           const lastTransition = [...ctx.logs].reverse().find(log => transitionActions.has(log.action));
           const enteredAt = lastTransition?.createdAt ?? round.createdAt;
           if (now.getTime() - enteredAt.getTime() < minElapsedMs) continue;
+          const returnEpoch = ctx.logs.filter(
+            log => log.action === "return_to_previous" || log.action === "reject_previous"
+          ).length;
           candidates.push({
-            dutyKey: `approval:${round.id}:node:${round.currentNodeIndex}`,
+            dutyKey:
+              returnEpoch > 0
+                ? `approval:${round.id}:node:${round.currentNodeIndex}:r${returnEpoch}`
+                : `approval:${round.id}:node:${round.currentNodeIndex}`,
             enteredAt,
             recipientIds: activeRecipients
           });

@@ -1099,4 +1099,36 @@ describe("AuditService", () => {
     const dlPage2 = await downloadService.listFileDownloads(undefined, { page: 2, pageSize: 2, sortBy: "fileName", sortOrder: "asc" });
     expect(dlPage2.rows.map((row) => row.fileName)).toEqual(["Z-竣工图.pdf"]);
   });
+
+  it("translates approval.remind.sms and approval.remind.in_app to plain Chinese audit labels", async () => {
+    const service = new AuditService({
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "remind-sms-1",
+            actorUserId: "user-1",
+            action: "approval.remind.sms",
+            businessType: "approval_instance",
+            businessId: "flow-1",
+            ipAddress: null,
+            metadata: { channel: "sms" },
+            createdAt: new Date("2026-12-28T08:00:00.000Z")
+          },
+          {
+            id: "remind-inapp-1",
+            actorUserId: "user-1",
+            action: "approval.remind.in_app",
+            businessType: "approval_instance",
+            businessId: "flow-1",
+            ipAddress: null,
+            metadata: { channel: "in_app" },
+            createdAt: new Date("2026-12-28T07:59:00.000Z")
+          }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "经办人" }]) }
+    } as never);
+    const result = await service.listRecent();
+    expect(result.rows.map((row) => row.action)).toEqual(["发送短信催办", "发送站内催办"]);
+  });
 });

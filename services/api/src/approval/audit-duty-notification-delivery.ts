@@ -247,6 +247,9 @@ export async function collectAuditDutyDigestCandidates(
       extra?: Record<string, unknown>
     ) => {
       await prepareAudit?.(db, intent, id, action);
+      const metadata = (
+        prepareAudit ? { intentId: intent.id } : { intentId: intent.id, ...(extra ?? {}) }
+      ) as Prisma.InputJsonObject;
       return db.auditLog.createMany({
         skipDuplicates: true,
         data: [
@@ -256,7 +259,7 @@ export async function collectAuditDutyDigestCandidates(
             businessType: kind,
             businessId: intent.businessId,
             actorUserId: intent.actorUserId,
-            metadata: { intentId: intent.id, ...(extra ?? {}) } as Prisma.InputJsonObject
+            metadata
           }
         ]
       });
@@ -288,16 +291,39 @@ export async function collectAuditDutyDigestCandidates(
       ...(manualRemindMatch ? { manualRemindMatch } : {}),
       finalize: async (outcome, extra) => {
         if (outcome === "cancelled") {
-          const write = (db: Prisma.TransactionClient) =>
-            record(db, terminalId, "cancelled", extra?.reason ? { reason: extra.reason } : undefined);
           if (prepareAudit) {
-            await prisma.$transaction(tx => write(tx));
+            await prisma.$transaction(async tx => {
+              await lockDuty(tx, businessId, intent);
+              const previous = await tx.auditLog.findFirst({ where: { id: { in: [claimId, terminalId] } } });
+              if (previous) return;
+              await record(tx, terminalId, "cancelled");
+            });
           } else {
-            await write(prisma);
+            await record(prisma, terminalId, "cancelled", extra?.reason ? { reason: extra.reason } : undefined);
           }
           return;
         }
         const metaExtra = extra?.digestId ? { digestId: extra.digestId } : undefined;
+        if (prepareAudit) {
+          const shouldWriteTerminal = await prisma.$transaction(async tx => {
+            await lockDuty(tx, businessId, intent);
+            const existingTerminal = await tx.auditLog.findFirst({ where: { id: { in: [terminalId] } } });
+            if (existingTerminal) return false;
+            const existingClaim = await tx.auditLog.findFirst({ where: { id: { in: [claimId] } } });
+            if (!existingClaim) {
+              await record(tx, claimId, "dispatch_claimed");
+            }
+            return true;
+          });
+          if (!shouldWriteTerminal) return;
+          await prisma.$transaction(async tx => {
+            await lockDuty(tx, businessId, intent);
+            const existingTerminal = await tx.auditLog.findFirst({ where: { id: { in: [terminalId] } } });
+            if (existingTerminal) return;
+            await record(tx, terminalId, outcome);
+          });
+          return;
+        }
         await prisma.$transaction(async tx => {
           await record(tx, claimId, "dispatch_claimed", metaExtra);
           await record(tx, terminalId, outcome, metaExtra);

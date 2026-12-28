@@ -1628,6 +1628,82 @@ describe("SettlementReadService", () => {
     });
   });
 
+  it("attaches pending handlers and counts summary.inApproval for legacy in_approval settlements", async () => {
+    const settlementRow = {
+      id: "settle-in-approval-1",
+      code: "JS-2026-100",
+      contractId: "contract-1",
+      contractVersionId: "cv-1",
+      paymentTermsVersionId: "ptv-1",
+      projectId: "project-1",
+      periodLabel: "2026-08",
+      status: "in_approval",
+      amountCents: 1200000n,
+      preparedByUserId: "u-prep",
+      createdAt: new Date("2026-08-01T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-01T09:00:00.000Z")
+    };
+    const prisma = {
+      settlement: { findMany: jest.fn().mockResolvedValue([settlementRow]) },
+      settlementDraft: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "contract-1", code: "HT-2026-100", temporaryCode: null, name: "幕墙合同", counterparty: "幕墙公司", businessMode: "direct", projectId: "project-1" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-1", signingSubjectType: "company", companyEntityNameSnapshot: "建工", affiliateNameSnapshot: null }
+        ])
+      },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([{ id: "ptv-1", versionNo: 1 }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "科技园" }]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-prep", name: "合同员甲", isActive: true },
+          { id: "u-dir", name: "合同主管乙", isActive: true }
+        ])
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ai-settle-2",
+            businessId: "settle-in-approval-1",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "合同主管审批", roleKeys: ["contract_director"], mode: "any" }]
+          }
+        ])
+      },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "contract_director" }]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ userId: "u-dir", positionId: "pos-cd", projectId: null }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new SettlementReadService(prisma as never);
+
+    const ledger = await service.lifecycleLedger("formal_ledger", 1, 20, ["project-1"], "u-prep");
+    expect(ledger.rows).toHaveLength(1);
+    expect(ledger.rows[0]).toMatchObject({
+      settlementId: "settle-in-approval-1",
+      status: "in_approval",
+      currentHandlerNames: ["合同主管乙"],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "待合同主管审批"
+    });
+
+    const listResult = await service.listRecent(undefined, ["project-1"], { actorUserId: "u-prep" });
+    expect(listResult.summary.inApproval).toBe(1);
+    expect(listResult.rows[0]).toMatchObject({
+      settlementId: "settle-in-approval-1",
+      status: "in_approval",
+      currentHandlerNames: ["合同主管乙"],
+      currentHandlerMode: "single",
+      currentHandlerSubtitle: "待合同主管审批"
+    });
+  });
+
   it("reports effective progress steps and payment status cleanly for partially_paid and paid settlements (P0-22)", () => {
     const service = new SettlementReadService({} as never);
     const internals = service as unknown as {

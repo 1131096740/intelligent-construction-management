@@ -4,6 +4,7 @@ import { FundAccountService } from "./fund-account.service";
 import { ForbiddenException } from "@nestjs/common";
 import { FundBalanceReviewNotificationService } from "./fund-balance-review-notification.service";
 import { resolveFreshCorrectionRecipient, resolveFundReviewIdentity } from "./fund-account-duty";
+import { collectAuditDutyDigestCandidates } from "../approval/audit-duty-notification-delivery";
 
 jest.mock("./fund-balance-notice-locks");
 
@@ -168,6 +169,166 @@ it("轮次或当前职责失效时隐藏通知，结果未知不再发短信", a
   expect(await service.status("registration", "finance")).toEqual({notice: null});
   await expect(retry()).rejects.toThrow("当前待办或短信记录已变化");
   expect(sms.sendDutyIntent).toHaveBeenCalledTimes(2);
+});
+
+describe("PG16 触发器兼容：collectAuditDutyDigestCandidates + prepareAudit 严格遵循锁、两事务提交与纯 intentId 元数据", () => {
+  it("finalize('cancelled') 先持轮次锁再准备审计凭据，且 metadata 严格仅为 { intentId }（不含 reason）", async () => {
+    const { service, db, rows, worker } = fixture();
+    await service.queue(db as never, "registration", "round", "applicant");
+
+    const trace: Array<{ txSeq: number; step: string }> = [];
+    let txSeq = 0;
+    let activeTxSeq = 0;
+    worker.client.$transaction.mockImplementation(async <T>(run: (tx: typeof db) => Promise<T>) => {
+      txSeq += 1;
+      activeTxSeq = txSeq;
+      try {
+        return await run(db);
+      } finally {
+        activeTxSeq = 0;
+      }
+    });
+    jest.mocked(fundBalanceNoticeLocks).mockImplementation((_tx, operation) => async (stage) => {
+      trace.push({ txSeq: activeTxSeq, step: `lock:${operation}:${stage}` });
+      return true;
+    });
+    jest.mocked(prepareFundBalanceNoticeAudit).mockImplementation(async (_tx, _intent, _id, action) => {
+      trace.push({ txSeq: activeTxSeq, step: `prepare:${action}` });
+    });
+
+    const candidates = await (service as unknown as {
+      collectDigestCandidates: () => Promise<readonly import("../approval/duty-notification-outbox-dispatcher").DutyDigestCandidate[]>;
+    }).collectDigestCandidates();
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].manualRemindMatch).toEqual({
+      kind: "approval_instance",
+      approvalInstanceId: "round",
+      nodeIndex: 0
+    });
+
+    trace.length = 0;
+    const txBeforeCancel = txSeq;
+    await candidates[0].finalize("cancelled", { reason: "superseded_by_manual_remind" });
+
+    expect(txSeq).toBe(txBeforeCancel + 1);
+    const cancelTx = txBeforeCancel + 1;
+    expect(trace).toEqual([
+      { txSeq: cancelTx, step: "lock:dispatch:round" },
+      { txSeq: cancelTx, step: "prepare:cancelled" }
+    ]);
+    const cancelledRow = [...rows.values()].find(row => row.action === "cancelled");
+    expect(cancelledRow).toBeDefined();
+    expect(cancelledRow.metadata).toEqual({ intentId: candidates[0].intentId });
+    expect(Object.keys(cancelledRow.metadata)).toEqual(["intentId"]);
+  });
+
+  it.each(["accepted", "unknown"] as const)(
+    "finalize('%s') 在两个独立 $transaction 中分别提交 dispatch_claimed 与终态，且 metadata 严格不含 digestId",
+    async (outcome) => {
+      const { service, db, rows, worker } = fixture();
+      await service.queue(db as never, "registration", "round", "applicant");
+
+      const trace: Array<{ txSeq: number; step: string }> = [];
+      let txSeq = 0;
+      let activeTxSeq = 0;
+      worker.client.$transaction.mockImplementation(async <T>(run: (tx: typeof db) => Promise<T>) => {
+        txSeq += 1;
+        activeTxSeq = txSeq;
+        try {
+          return await run(db);
+        } finally {
+          activeTxSeq = 0;
+        }
+      });
+      jest.mocked(fundBalanceNoticeLocks).mockImplementation((_tx, operation) => async (stage) => {
+        trace.push({ txSeq: activeTxSeq, step: `lock:${operation}:${stage}` });
+        return true;
+      });
+      jest.mocked(prepareFundBalanceNoticeAudit).mockImplementation(async (_tx, _intent, _id, action) => {
+        trace.push({ txSeq: activeTxSeq, step: `prepare:${action}` });
+      });
+
+      const candidates = await (service as unknown as {
+        collectDigestCandidates: () => Promise<readonly import("../approval/duty-notification-outbox-dispatcher").DutyDigestCandidate[]>;
+      }).collectDigestCandidates();
+      expect(candidates).toHaveLength(1);
+
+      trace.length = 0;
+      const txBeforeFinalize = txSeq;
+      await candidates[0].finalize(outcome, { digestId: "digest-window-1" });
+
+      expect(txSeq).toBe(txBeforeFinalize + 2);
+      const claimTx = txBeforeFinalize + 1;
+      const terminalTx = txBeforeFinalize + 2;
+      expect(claimTx).not.toBe(terminalTx);
+      expect(trace).toEqual([
+        { txSeq: claimTx, step: "lock:dispatch:round" },
+        { txSeq: claimTx, step: "prepare:dispatch_claimed" },
+        { txSeq: terminalTx, step: "lock:dispatch:round" },
+        { txSeq: terminalTx, step: `prepare:${outcome}` }
+      ]);
+
+      const claimRow = [...rows.values()].find(row => row.action === "dispatch_claimed");
+      const terminalRow = [...rows.values()].find(row => row.action === outcome);
+      expect(claimRow?.metadata).toEqual({ intentId: candidates[0].intentId });
+      expect(Object.keys(claimRow?.metadata ?? {})).toEqual(["intentId"]);
+      expect(terminalRow?.metadata).toEqual({ intentId: candidates[0].intentId });
+      expect(Object.keys(terminalRow?.metadata ?? {})).toEqual(["intentId"]);
+    }
+  );
+
+  it("收集阶段 no_longer_pending 取消在启用 prepareAudit 时省略 reason，未启用时保留扩展元数据", async () => {
+    const { service, db, rows, resolve } = fixture();
+    await service.queue(db as never, "registration", "round", "applicant");
+    const queuedIntent = [...rows.values()][0];
+    resolve.mockRejectedValue(new ForbiddenException());
+
+    const candidates = await (service as unknown as {
+      collectDigestCandidates: () => Promise<readonly unknown[]>;
+    }).collectDigestCandidates();
+    expect(candidates).toHaveLength(0);
+    const cancelledRow = [...rows.values()].find(row => row.action === "cancelled");
+    expect(cancelledRow?.metadata).toEqual({ intentId: queuedIntent.id });
+    expect(Object.keys(cancelledRow?.metadata ?? {})).toEqual(["intentId"]);
+
+    // 对无 prepareAudit 的普通服务，仍保留 reason / digestId 诊断元数据
+    const plainRows = new Map<string, Record<string, unknown>>();
+    const plainIntent = {
+      id: "plain-intent-1",
+      action: "queued",
+      businessType: "plain_notice_kind",
+      businessId: "biz-1",
+      actorUserId: "actor-1",
+      metadata: { recipientId: "u-1" },
+      createdAt: new Date("2026-12-07T00:00:00.000Z")
+    };
+    const plainTx = {
+      $queryRaw: jest.fn(async () => [plainIntent]),
+      auditLog: {
+        findFirst: jest.fn(async () => null),
+        createMany: jest.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+          for (const item of data) plainRows.set(String(item.id), item);
+          return { count: data.length };
+        })
+      }
+    };
+    const plainDb = {
+      ...plainTx,
+      $transaction: jest.fn(async <T>(run: (tx: typeof plainTx) => Promise<T>): Promise<T> => run(plainTx))
+    };
+    const plainCandidates = await collectAuditDutyDigestCandidates(
+      plainDb as never,
+      "plain_notice_kind",
+      async () => true,
+      async () => ({ phone: "13800001001", smsRoute: { domain: "contract", kind: "duty" } })
+    );
+    expect(plainCandidates).toHaveLength(1);
+    await plainCandidates[0].finalize("accepted", { digestId: "digest-plain-1" });
+    expect([...plainRows.values()].map(r => r.metadata)).toEqual([
+      { intentId: "plain-intent-1", digestId: "digest-plain-1" },
+      { intentId: "plain-intent-1", digestId: "digest-plain-1" }
+    ]);
+  });
 });
 
 // Legacy per-service direct dispatch protocol tests run with digest batching disabled.

@@ -90,10 +90,10 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     const nodes = round.frozenNodes as Array<Record<string, unknown>>;
     const indexes = activeApprovalNodeIndexes(nodes, round.currentNodeIndex);
     const returnEpoch = await approvalRoundReturnEpoch(tx, round.id);
-    const cooling = await this.coolingDuties(tx, completion.id);
+    const cooling = returnEpoch > 0 ? new Set<number>() : await this.coolingDuties(tx, completion.id);
     const data: Prisma.AuditLogCreateManyInput[] = [];
     for (const index of indexes) {
-      if (cooling.has(index)) continue;
+      if (returnEpoch === 0 && cooling.has(index)) continue;
       const node = nodes[index];
       if (!node) continue;
       for (const recipientId of await this.recipients(tx, context.contract.projectId, this.dutyNoticeRoleKeys(index, node.roleKeys as string[]))) {

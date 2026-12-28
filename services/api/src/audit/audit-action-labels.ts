@@ -82,6 +82,7 @@ export const EXTRA_AUDIT_ACTION_LABELS: Record<string, string> = {
   "approval.delegation.create": "创建审批委托",
   "approval.delegation.revoke": "撤销审批委托",
   "approval.remind.in_app": "发送站内催办",
+  "approval.remind.sms": "发送短信催办",
   "fund_review_delegation.create": "创建资金复核委托",
   "fund_review_delegation.revoke": "撤销资金复核委托",
   "principal_return_delegation.create": "创建本金归还复核委托",

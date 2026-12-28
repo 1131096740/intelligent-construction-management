@@ -204,8 +204,12 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
             now
           ))
         ) {
-          await candidate.finalize("cancelled", { reason: "superseded_by_manual_remind" });
-          supersededCount += 1;
+          try {
+            await candidate.finalize("cancelled", { reason: "superseded_by_manual_remind" });
+            supersededCount += 1;
+          } catch (error) {
+            this.logCandidateFinalizeError(candidate, "cancelled", error);
+          }
           continue;
         }
         const list = activeNewByRecipient.get(candidate.recipientId) ?? [];
@@ -298,7 +302,11 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
 
         if (claimed.state === "inactive") {
           for (const duty of newDuties) {
-            await duty.finalize("cancelled", { reason: "no_longer_pending" });
+            try {
+              await duty.finalize("cancelled", { reason: "no_longer_pending" });
+            } catch (error) {
+              this.logCandidateFinalizeError(duty, "cancelled", error);
+            }
           }
           continue;
         }
@@ -336,7 +344,11 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
 
         if (outcome.status === "accepted" || outcome.status === "unknown") {
           for (const duty of newDuties) {
-            await duty.finalize(outcome.status, { digestId: terminalId });
+            try {
+              await duty.finalize(outcome.status, { digestId: terminalId });
+            } catch (error) {
+              this.logCandidateFinalizeError(duty, outcome.status, error);
+            }
           }
           if (overdueDuties.length > 0 && this.overdue) {
             await this.overdue.consumeOverdueTiers(
@@ -386,6 +398,22 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
     } finally {
       this.running = false;
     }
+  }
+
+  private logCandidateFinalizeError(
+    candidate: DutyDigestCandidate,
+    outcome: "accepted" | "unknown" | "cancelled",
+    error: unknown
+  ) {
+    const code =
+      error instanceof Prisma.PrismaClientKnownRequestError
+        ? error.code
+        : error instanceof Error
+          ? error.name
+          : "unknown";
+    this.logger.warn(
+      `待办短信定时汇总单条回写未完成（noticeKind=${candidate.noticeKind}, intentId=${candidate.intentId}, outcome=${outcome}, code=${code}），已隔离并继续处理其余待办`
+    );
   }
 
   private async wasSupersededByManualRemind(

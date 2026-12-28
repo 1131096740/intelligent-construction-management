@@ -714,4 +714,75 @@ describe("DutyDigestSmsService（工作日 09:30 / 14:30 按人合并汇总与�
       { outcome: "cancelled", meta: { reason: "superseded_by_manual_remind" } }
     ]);
   });
+
+  it("单条意图 finalize 抛错（Step 1 手动催办取消、停用用户取消与 Step 3 终态回写）均按条隔离，不中断全公司汇总派发", async () => {
+    const enqueuedAt = new Date("2026-12-07T00:00:00.000Z");
+    const remindedAt = new Date("2026-12-07T00:30:00.000Z");
+    const harness = createDigestHarness({
+      approvalRemindLogs: [
+        {
+          id: "req-err-1",
+          approvalInstanceId: "round-err-1",
+          action: "remind",
+          createdAt: remindedAt,
+          metadata: { kind: "sms_request", currentNodeIndex: 0, dutyIndexes: [0], recipientIds: ["u-1"] }
+        },
+        {
+          id: "res-err-1",
+          approvalInstanceId: "round-err-1",
+          action: "remind",
+          createdAt: remindedAt,
+          metadata: { kind: "sms_recipient_result", requestId: "req-err-1", userId: "u-1", status: "accepted" }
+        }
+      ]
+    });
+    const warnSpy = jest
+      .spyOn((harness.service as unknown as { logger: { warn: (msg: string) => void } }).logger, "warn")
+      .mockImplementation(() => undefined);
+
+    // Step 1: 催办取消回写抛错（模拟 PG16 触发器异常）
+    const brokenSuperseded: DutyDigestCandidate = {
+      ...makeCandidate("i-broken-superseded", "u-1", "fund_ledger", {
+        createdAt: enqueuedAt,
+        manualRemindMatch: { kind: "approval_instance", approvalInstanceId: "round-err-1", nodeIndex: 0 }
+      }).candidate,
+      finalize: jest.fn().mockRejectedValue(new Error("42501: trigger rejected"))
+    };
+    // Step 3a: 停用用户取消回写抛错
+    const brokenInactive: DutyDigestCandidate = {
+      ...makeCandidate("i-broken-inactive", "u-inactive", "fund_ledger", { createdAt: enqueuedAt }).candidate,
+      finalize: jest.fn().mockRejectedValue(new Error("42501: inactive cancel failed"))
+    };
+    // Step 3b: u-1 第一条终态回写抛错，第二条仍须完成回写，且后续收件人 u-2 正常收到汇总短信
+    const brokenFinalizeU1: DutyDigestCandidate = {
+      ...makeCandidate("i-broken-u1", "u-1", "fund_ledger", { createdAt: enqueuedAt }).candidate,
+      finalize: jest.fn().mockRejectedValue(new Error("42501: terminal write failed"))
+    };
+    const healthyU1 = makeCandidate("i-healthy-u1", "u-1", "contract", { createdAt: enqueuedAt });
+    const healthyU2 = makeCandidate("i-healthy-u2", "u-2", "payment", { createdAt: enqueuedAt });
+
+    const res = await harness.service.runDueWindow(new Date("2026-12-07T06:30:00.000Z"), {
+      collectCandidates: async () => [
+        brokenSuperseded,
+        brokenInactive,
+        brokenFinalizeU1,
+        healthyU1.candidate,
+        healthyU2.candidate
+      ]
+    });
+
+    expect(res.skipped).toBe(false);
+    expect(res.supersededCount).toBe(0);
+    expect(res.sentCount).toBe(2);
+    expect(harness.sent).toEqual([
+      { phone: "13800001001", route: { domain: "generic", kind: "afternoon_digest" } },
+      { phone: "13800001002", route: { domain: "payment", kind: "duty" } }
+    ]);
+    expect(healthyU1.finalized).toHaveLength(1);
+    expect(healthyU1.finalized[0].outcome).toBe("accepted");
+    expect(healthyU2.finalized).toHaveLength(1);
+    expect(healthyU2.finalized[0].outcome).toBe("accepted");
+    expect(warnSpy).toHaveBeenCalledTimes(3);
+    expect(warnSpy.mock.calls.every(call => String(call[0]).includes("已隔离并继续处理其余待办"))).toBe(true);
+  });
 });

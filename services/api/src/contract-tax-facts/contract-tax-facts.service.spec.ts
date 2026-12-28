@@ -1034,4 +1034,53 @@ describe("ContractTaxFactsService", () => {
       })
     );
   });
+
+  it("self-heals leaked formal approval evidence when abandoning a rejected tax fact revision", async () => {
+    const current = revision({
+      status: "rejected",
+      submittedAt: new Date("2026-07-17T01:00:00.000Z"),
+      updatedAt: new Date("2026-07-18T00:00:00.000Z")
+    });
+    const { prisma, tx } = createPrisma({
+      $queryRaw: jest.fn().mockResolvedValue([current])
+    });
+    await recordIndependentApproval(tx as never, {
+      businessType: "contract_tax_fact_revision",
+      businessId: "revision-1",
+      applicantUserId: "contract-staff-1",
+      actorUserId: "finance-director-1",
+      roleKey: "finance_director",
+      nodeName: "财务主管",
+      signedAt: new Date("2026-07-17T02:00:00.000Z"),
+      nodes: [
+        { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+        { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] }
+      ],
+      form: { title: "历史税务事实审批单", code: "税务修订 1", projectId: "project-1", companyName: "", summary: [] }
+    });
+    const service = new ContractTaxFactsService(prisma as never);
+    const result = await service.abandon(
+      "project-1",
+      "takeover-1",
+      "revision-1",
+      {
+        expectedUpdatedAt: current.updatedAt.toISOString(),
+        action: "abandon_application",
+        reason: "退回后不再修订"
+      },
+      "contract-staff-1"
+    );
+
+    expect(result).toMatchObject({ status: "abandoned", action: "abandon_application" });
+    const evidenceInstance = await (tx as unknown as {
+      approvalInstance: { findFirst: (args: unknown) => Promise<{ status: string } | null> };
+    }).approvalInstance.findFirst({
+      where: {
+        businessType: "contract_tax_fact_revision",
+        businessId: "revision-1",
+        flowType: "formal_approval_evidence"
+      }
+    });
+    expect(evidenceInstance?.status).toBe("terminated");
+  });
 });

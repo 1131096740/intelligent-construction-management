@@ -256,7 +256,10 @@ export class ContractTaxFactsService {
       if (updated.count !== 1) {
         throw new ConflictException("税务修订已被其他操作处理，请刷新后重试");
       }
-      if (revision.status === "pending_contract_confirmation") {
+      if (
+        revision.status === "pending_contract_confirmation" ||
+        revision.status === "rejected"
+      ) {
         await invalidateIndependentApproval(tx, {
           businessType: "contract_tax_fact_revision",
           businessId: revision.id,
