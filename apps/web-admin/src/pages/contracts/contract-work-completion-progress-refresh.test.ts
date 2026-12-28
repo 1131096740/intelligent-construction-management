@@ -205,8 +205,14 @@ describe("ContractWorkCompletionSection progressReloadNonce & serial refresh", (
     loadedHandlers.clear();
   });
 
-  it("increments ApprovalProgressPanel refreshKey and resets stale canReturnToPrevious across mid-chain serial approve, return_to_previous, withdraw, and submit", async () => {
+  it("increments per-entry ApprovalProgressPanel refreshKey without disturbing sibling entries and resets stale canReturnToPrevious across mid-chain serial approve, return_to_previous, withdraw, and submit", async () => {
     const midChainEntry = makeEntry();
+    const siblingEntry = makeEntry({
+      id: "wc-2",
+      work: "二次结构砌筑",
+      approvalInstanceId: "inst-2",
+      duties: []
+    });
     const draftEntry = makeEntry({
       status: "draft",
       canSubmit: true,
@@ -220,11 +226,11 @@ describe("ContractWorkCompletionSection progressReloadNonce & serial refresh", (
     });
 
     coreFlowMock.fetchWorkCompletions
-      .mockResolvedValueOnce({ canRegister: false, entries: [midChainEntry] })
-      .mockResolvedValueOnce({ canRegister: false, entries: [midChainEntry] }) // after approve (still in_approval + same approvalInstanceId!)
-      .mockResolvedValueOnce({ canRegister: false, entries: [withdrawableEntry] }) // after return_to_previous (still in_approval + same approvalInstanceId!)
-      .mockResolvedValueOnce({ canRegister: false, entries: [draftEntry] }) // after withdraw
-      .mockResolvedValueOnce({ canRegister: false, entries: [midChainEntry] }); // after submit
+      .mockResolvedValueOnce({ canRegister: false, entries: [midChainEntry, siblingEntry] })
+      .mockResolvedValueOnce({ canRegister: false, entries: [midChainEntry, siblingEntry] }) // after approve (still in_approval + same approvalInstanceId!)
+      .mockResolvedValueOnce({ canRegister: false, entries: [withdrawableEntry, siblingEntry] }) // after return_to_previous (still in_approval + same approvalInstanceId!)
+      .mockResolvedValueOnce({ canRegister: false, entries: [draftEntry, siblingEntry] }) // after withdraw
+      .mockResolvedValueOnce({ canRegister: false, entries: [midChainEntry, siblingEntry] }); // after submit
 
     coreFlowMock.reviewWorkCompletion.mockResolvedValue({ status: "in_approval" });
     coreFlowMock.withdrawWorkCompletion.mockResolvedValue({ status: "draft" });
@@ -233,8 +239,10 @@ describe("ContractWorkCompletionSection progressReloadNonce & serial refresh", (
     const { root, app } = mountSection();
     await flush();
 
-    const getPanel = () => walk(root).find((n) => n.tag === "approval-progress-panel")!;
-    expect(getPanel().props.refreshKey).toBe("wc-1:in_approval:inst-1:0");
+    const getPanel = (id = "wc-1") =>
+      walk(root).find((n) => n.tag === "approval-progress-panel" && n.props.businessId === id)!;
+    expect(getPanel("wc-1").props.refreshKey).toBe("wc-1:in_approval:inst-1:0");
+    expect(getPanel("wc-2").props.refreshKey).toBe("wc-2:in_approval:inst-2:0");
 
     // Emit loaded with canReturnToPrevious = true (serial node K >= 1)
     loadedHandlers.get("wc-1")?.({ canReturnToPrevious: true });
@@ -249,11 +257,12 @@ describe("ContractWorkCompletionSection progressReloadNonce & serial refresh", (
       walk(root).some((n) => n.tag === "button" && textOf(n).includes("退回上一节点"))
     ).toBe(true);
 
-    // 1) Mid-chain approve -> same id/status/approvalInstanceId, yet refreshKey MUST bump!
+    // 1) Mid-chain approve -> same id/status/approvalInstanceId, yet wc-1 refreshKey MUST bump while sibling wc-2 stays untouched!
     const reviewForm = walk(root).find((n) => n.tag === "form")!;
     await (reviewForm.props.onSubmit as (e: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} });
     await flush();
-    expect(getPanel().props.refreshKey).toBe("wc-1:in_approval:inst-1:1");
+    expect(getPanel("wc-1").props.refreshKey).toBe("wc-1:in_approval:inst-1:1");
+    expect(getPanel("wc-2").props.refreshKey).toBe("wc-2:in_approval:inst-2:0");
 
     // Before next @loaded arrives, stale canReturnToPrevious was reset to false
     (openReviewBtn().props.onClick as () => void)();
@@ -278,22 +287,25 @@ describe("ContractWorkCompletionSection progressReloadNonce & serial refresh", (
       "wc-1",
       expect.objectContaining({ decision: "return_to_previous", comment: "请项目经理补充签认量" })
     );
-    expect(getPanel().props.refreshKey).toBe("wc-1:in_approval:inst-1:2");
+    expect(getPanel("wc-1").props.refreshKey).toBe("wc-1:in_approval:inst-1:2");
+    expect(getPanel("wc-2").props.refreshKey).toBe("wc-2:in_approval:inst-2:0");
 
-    // 2) Withdraw -> refreshKey bumps again (3)
+    // 2) Withdraw -> refreshKey bumps only for wc-1 (3)
     const withdrawBtn = walk(root).find((n) => n.tag === "button" && textOf(n).includes("撤回审批"))!;
     (withdrawBtn.props.onClick as () => void)();
     await flush();
     const withdrawForm = walk(root).find((n) => n.tag === "form")!;
     await (withdrawForm.props.onSubmit as (e: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} });
     await flush();
-    expect(getPanel().props.refreshKey).toBe("wc-1:draft:inst-1:3");
+    expect(getPanel("wc-1").props.refreshKey).toBe("wc-1:draft:inst-1:3");
+    expect(getPanel("wc-2").props.refreshKey).toBe("wc-2:in_approval:inst-2:0");
 
-    // 3) Submit -> refreshKey bumps again (4)
+    // 3) Submit -> refreshKey bumps only for wc-1 (4)
     const submitBtn = walk(root).find((n) => n.tag === "button" && textOf(n).includes("提交三职责确认"))!;
     (submitBtn.props.onClick as () => void)();
     await flush();
-    expect(getPanel().props.refreshKey).toBe("wc-1:in_approval:inst-1:4");
+    expect(getPanel("wc-1").props.refreshKey).toBe("wc-1:in_approval:inst-1:4");
+    expect(getPanel("wc-2").props.refreshKey).toBe("wc-2:in_approval:inst-2:0");
 
     app.unmount();
   });

@@ -100,6 +100,8 @@ function canReturnToPreviousForDuty(
   return Boolean(resolvedCanReturnToPreviousByAppId.value[application.id]);
 }
 
+const MAX_PROGRESS_LOOKUP_CONCURRENCY = 4;
+
 async function refreshRowReturnToPrevious(
   items: PrincipalReturnSource[],
   isCurrent: () => boolean
@@ -131,14 +133,28 @@ async function refreshRowReturnToPrevious(
     if (isCurrent()) resolvedCanReturnToPreviousByAppId.value = {};
     return;
   }
+  if (isCurrent()) {
+    resolvedCanReturnToPreviousByAppId.value = {};
+  }
+  const queue = Array.from(candidates.entries());
   const nextMap: Record<string, boolean> = {};
+  const workerCount = Math.min(MAX_PROGRESS_LOOKUP_CONCURRENCY, queue.length);
+  let cursor = 0;
   await Promise.all(
-    Array.from(candidates.entries()).map(async ([appId, instanceId]) => {
-      try {
-        const progress = await fetchApprovalProgress(instanceId);
-        nextMap[appId] = Boolean(progress?.canReturnToPrevious);
-      } catch {
-        nextMap[appId] = false;
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < queue.length && isCurrent()) {
+        const currentIndex = cursor++;
+        const [appId, instanceId] = queue[currentIndex]!;
+        try {
+          const progress = await fetchApprovalProgress(instanceId);
+          if (isCurrent()) {
+            nextMap[appId] = Boolean(progress?.canReturnToPrevious);
+          }
+        } catch {
+          if (isCurrent()) {
+            nextMap[appId] = false;
+          }
+        }
       }
     })
   );
@@ -420,8 +436,7 @@ async function load() {
     const result = await fetchPrincipalReturns(isCurrent);
     if (!isCurrent()) return;
     model.value = result;
-    await refreshRowReturnToPrevious(result.items, isCurrent);
-    if (!isCurrent()) return;
+    void refreshRowReturnToPrevious(result.items, isCurrent);
     const hasPayableScopes =
       result.payableScopeKeys.length > 0 || (result.directorProxyPayableScopeKeys?.length ?? 0) > 0;
     if (

@@ -404,6 +404,71 @@ describe("FundPrincipalReturns & FundPrincipalReturnDetailPage FSM fixes", () =>
     app.unmount();
   });
 
+  it("runs per-row fetchApprovalProgress non-blockingly with bounded concurrency (<=4) and ignores failed/stale lookups", async () => {
+    const apps = Array.from({ length: 6 }, (_, i) => ({
+      id: `app-k1-${i + 1}`,
+      status: "pending" as const,
+      requestedYuan: "1000.0000",
+      approvedYuan: null,
+      paidYuan: "0.0000",
+      revision: 1,
+      approvalInstanceId: `inst-k1-${i + 1}`,
+      canApprove: true,
+      approvalDuties: [{ nodeIndex: 1, roleKeys: ["finance_director"], requiresSelfPassword: false }],
+      canWithdraw: false,
+      canReduce: false,
+      canPay: false,
+      payments: []
+    }));
+    mocks.fetchPrincipalReturns.mockResolvedValue(makePrincipalModel(apps));
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const resolvers: Array<() => void> = [];
+    mocks.fetchApprovalProgress.mockImplementation(
+      (instanceId: string) =>
+        new Promise((resolve, reject) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          resolvers.push(() => {
+            inFlight -= 1;
+            if (instanceId === "inst-k1-2") {
+              reject(new Error("transient network error"));
+            } else {
+              resolve({ id: instanceId, canReturnToPrevious: true });
+            }
+          });
+        })
+    );
+
+    const root = mk("root");
+    const app = renderer.createApp(FundPrincipalReturnsClient, { accounts: [] });
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // Main cards rendered non-blockingly even before progress lookups settle; concurrency capped at 4
+    expect(walk(root).filter((n) => n.tag === "button" && textOf(n).includes("同意"))).toHaveLength(6);
+    expect(maxInFlight).toBe(4);
+    expect(mocks.fetchApprovalProgress).toHaveBeenCalledTimes(4);
+
+    // Drain all bounded workers
+    while (resolvers.length > 0) {
+      resolvers.shift()!();
+      await flush();
+    }
+    expect(mocks.fetchApprovalProgress).toHaveBeenCalledTimes(6);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+
+    // 5 succeeded with true, 1 failed cleanly (caught -> false)
+    const returnButtons = walk(root).filter(
+      (n) => n.tag === "button" && textOf(n).trim() === "退回上一节点"
+    );
+    expect(returnButtons).toHaveLength(5);
+
+    app.unmount();
+  });
+
   it("emits mutated on withdraw, abandon, and reverse so FundPrincipalReturnDetailPage refreshes header & progress panel", async () => {
     const mutatedEvents: unknown[] = [];
     const withdrawableApp = {
