@@ -244,7 +244,6 @@ jobs:
           - operating_projection_pol108
           - operating_projection_pol108_facts
           - operating_projection_pol108_impacts
-          - project_close_profit_pol109
           - employee_onboarding
           - general_procurement
           - contract_finance_acceptance
