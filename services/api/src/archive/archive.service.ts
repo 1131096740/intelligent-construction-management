@@ -125,8 +125,10 @@ export class ArchiveService {
       ? new Set(projectAccess.fullArchiveProjectIds)
       : null;
     const visibleTakeoverIds = await this.findVisibleContractTakeoverIds(effectiveProjectIds);
+    const activeArchiveRecordFilter = { NOT: { businessType: { endsWith: "__superseded" } } };
     const archiveRecordWhere = effectiveProjectIds
       ? {
+          ...activeArchiveRecordFilter,
           OR: [
             { businessType: { not: "contract_takeover" } },
             ...(visibleTakeoverIds.length
@@ -134,7 +136,7 @@ export class ArchiveService {
               : [])
           ]
         }
-      : undefined;
+      : activeArchiveRecordFilter;
     const emptySpotResult = {
       pdfDocuments: [],
       paymentExecutions: [],
@@ -142,12 +144,11 @@ export class ArchiveService {
       invoiceRecords: [],
       noInvoiceConfirmations: [],
       invoiceExceptionConfirmations: [],
-      versions: [],
       procurements: [],
       payments: [],
       receipts: []
     };
-    const [contractArchives, signedChangeAppendices, settlementArchives, rawPaymentVouchers, archiveRecords, spotArchives] =
+    const [contractArchives, signedChangeAppendices, settlementArchives, rawPaymentVouchers, rawArchiveRecords, spotArchives] =
       await Promise.all([
         this.prisma.contractArchiveFile.findMany({ take: scanTake, orderBy: { createdAt: "desc" } }),
         this.findSignedChangeAppendices(scanTake),
@@ -156,7 +157,7 @@ export class ArchiveService {
         this.prisma.archiveRecord.findMany({
           take: scanTake,
           orderBy: { createdAt: "desc" },
-          ...(archiveRecordWhere ? { where: archiveRecordWhere } : {})
+          where: archiveRecordWhere
         }),
         projectAccess && projectAccess.fullArchiveProjectIds.length === 0
           ? Promise.resolve(emptySpotResult)
@@ -165,6 +166,7 @@ export class ArchiveService {
               projectAccess ? projectAccess.fullArchiveProjectIds : effectiveProjectIds
             )
       ]);
+    const archiveRecords = rawArchiveRecords.filter((row) => !row.businessType.endsWith("__superseded"));
     const paymentVouchers = await Promise.all(rawPaymentVouchers.map(async row=>({...row,voucherFileId:await paymentExecutionVoucherFileId(this.prisma,row)})));
     const governedSettlementEvidence = await this.findGovernedSettlementEvidence(
       effectiveProjectIds,
@@ -526,8 +528,9 @@ export class ArchiveService {
       ...archiveRecords
         .filter(
           (row) =>
-            row.businessType !== "settlement" ||
-            !governedEvidenceFileIds.has(row.fileId)
+            !row.businessType.endsWith("__superseded") &&
+            (row.businessType !== "settlement" ||
+              !governedEvidenceFileIds.has(row.fileId))
         )
         .map((row) => {
         const ref = this.businessRef(row.businessType, row.businessId, {

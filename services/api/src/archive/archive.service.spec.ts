@@ -265,7 +265,8 @@ describe("ArchiveService", () => {
 
     expect(prisma.archiveRecord.findMany).toHaveBeenCalledWith({
       take: 20,
-      orderBy: { createdAt: "desc" }
+      orderBy: { createdAt: "desc" },
+      where: { NOT: { businessType: { endsWith: "__superseded" } } }
     });
     expect(result.rows.map((row) => row.documentType)).toEqual([
       "零星采购凭证 PDF",
@@ -941,6 +942,80 @@ describe("ArchiveService", () => {
         "file-spot-payment-pdf",
         "file-spot-payment-voucher-pending"
       ])
+    );
+  });
+
+  it("excludes __superseded ArchiveRecord rows (both expense_claim__superseded and payment_request__superseded) from GET /archives", async () => {
+    const prisma = {
+      ...emptySpotArchivePrisma(),
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      // Return active + superseded records to verify both DB where and JS defense-in-depth
+      archiveRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "arch-payment-active",
+            businessType: "payment_request",
+            businessId: "payment-1",
+            fileId: "file-payment-active",
+            departmentScope: "finance",
+            createdAt: new Date("2026-12-28T03:00:00.000Z")
+          },
+          {
+            id: "arch-payment-superseded",
+            businessType: "payment_request__superseded",
+            businessId: "payment-1",
+            fileId: "file-payment-superseded",
+            departmentScope: "finance",
+            createdAt: new Date("2026-12-28T02:00:00.000Z")
+          },
+          {
+            id: "arch-expense-superseded",
+            businessType: "expense_claim__superseded",
+            businessId: "claim-1",
+            fileId: "file-expense-superseded",
+            departmentScope: "finance",
+            createdAt: new Date("2026-12-28T01:00:00.000Z")
+          }
+        ])
+      },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "payment-1", projectId: "project-1", contractVersionId: null, code: "FK-2026-001" }
+        ])
+      },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "file-payment-active", originalName: "付款归档最新.pdf", sizeBytes: 2048 },
+          { id: "file-payment-superseded", originalName: "付款归档已失效.pdf", sizeBytes: 1024 },
+          { id: "file-expense-superseded", originalName: "报销付讫已失效.pdf", sizeBytes: 1024 }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "一号项目" }]) }
+    };
+    const service = new ArchiveService(prisma as never);
+
+    const result = await service.listRecent(20);
+
+    expect(prisma.archiveRecord.findMany).toHaveBeenCalledWith({
+      take: 20,
+      orderBy: { createdAt: "desc" },
+      where: { NOT: { businessType: { endsWith: "__superseded" } } }
+    });
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      documentType: "付款凭证 PDF",
+      businessRef: "FK-2026-001",
+      fileId: "file-payment-active"
+    });
+    expect(result.rows.map((row) => row.fileId)).not.toEqual(
+      expect.arrayContaining(["file-payment-superseded", "file-expense-superseded"])
     );
   });
 
