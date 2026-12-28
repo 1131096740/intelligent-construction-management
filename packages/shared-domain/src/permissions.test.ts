@@ -623,6 +623,24 @@ describe("role-specific gates", () => {
     expect(canPerform("temporary_contract_advance.execute", ["finance_accountant"])).toBe(false);
   });
 
+  it("restricts temporary_contract_advance.void_approved to finance_director, finance_staff, and comprehensive_director", () => {
+    const allowedRoles = [
+      "finance_director",
+      "finance_staff",
+      "comprehensive_director"
+    ] as const satisfies readonly RoleKey[];
+    expect(ACTION_REQUIRED_ROLES["temporary_contract_advance.void_approved"]).toEqual(
+      allowedRoles
+    );
+
+    const allowedSet = new Set<RoleKey>(allowedRoles);
+    for (const role of ROLE_KEYS) {
+      expect(canPerform("temporary_contract_advance.void_approved", [role])).toBe(
+        allowedSet.has(role)
+      );
+    }
+  });
+
   it("allows the exact 8 approved roles to create payment requests and rejects all others", () => {
     const allowedPaymentCreators = [
       "contract_staff",

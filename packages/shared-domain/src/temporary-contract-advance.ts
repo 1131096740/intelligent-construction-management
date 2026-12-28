@@ -265,6 +265,7 @@ export interface TemporaryContractAdvanceDetailReadModel {
   capabilities: {
     canRevise: boolean;
     canAbandon: boolean;
+    canVoidApproved?: boolean;
     canExecute: boolean;
     canBindContract: boolean;
     canRefund: boolean;

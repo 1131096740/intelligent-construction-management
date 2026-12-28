@@ -195,12 +195,17 @@ export class AbandonTemporaryContractAdvanceDto {
   expectedUpdatedAt!: string;
 
   @IsRequiredText({
-    requiredMessage: "请填写放弃原因",
-    typeMessage: "放弃原因必须是文字",
-    blankMessage: "放弃原因不能为空白"
+    requiredMessage: "请填写放弃或作废原因",
+    typeMessage: "放弃或作废原因必须是文字",
+    blankMessage: "放弃或作废原因不能为空白"
   })
-  @IsMaxUnicodeTextLength({ max: 500, message: "放弃原因不能超过 500 个字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "放弃或作废原因不能超过 500 个字" })
   reason!: string;
+
+  @IsOptional()
+  @IsString({ message: "当前登录密码必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 256, message: "当前登录密码格式不正确" })
+  confirmationPassword?: string;
 }
 
 export class WithdrawTemporaryContractAdvanceApprovalDto {

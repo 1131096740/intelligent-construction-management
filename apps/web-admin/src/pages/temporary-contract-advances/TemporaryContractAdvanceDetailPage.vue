@@ -34,7 +34,7 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
-import { formatUnknownApiError } from "../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
@@ -754,6 +754,89 @@ async function confirmAbandon(values: { reason: string }) {
 }
 
 // ------------------------------------------------------------------
+// Void Approved Unpaid Advance (status = approved_pending_payment, paid = 0)
+// ------------------------------------------------------------------
+let voidApprovedRequestSeq = 0;
+const voidApprovedDialogVisible = ref(false);
+const voidApprovedLoading = ref(false);
+const voidApprovedError = ref("");
+const voidApprovedErrorCode = ref<string | null>(null);
+
+const voidApprovedDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (!item.value) return [];
+  return [
+    { label: "急付单号", value: item.value.code },
+    { label: "所属项目", value: `${item.value.projectCode} ${item.value.projectName}`.trim() },
+    { label: "收款方", value: item.value.payeeNameSnapshot },
+    {
+      label: "批准金额",
+      value: formatCentsDisplay(item.value.approvedAmountCents ?? item.value.requestedAmountCents),
+      emphasis: true
+    },
+    { label: "财务已实付", value: formatCentsDisplay(item.value.paidAmountCents) }
+  ];
+});
+
+function clearVoidApprovedError() {
+  voidApprovedError.value = "";
+  voidApprovedErrorCode.value = null;
+}
+
+function openVoidApprovedDialog() {
+  if (
+    !capabilities.value?.canVoidApproved ||
+    !item.value ||
+    execSubmitting.value ||
+    voidApprovedLoading.value
+  ) {
+    return;
+  }
+  clearFeedback();
+  clearVoidApprovedError();
+  voidApprovedDialogVisible.value = true;
+}
+
+async function confirmVoidApproved(values: { reason: string; password: string }) {
+  if (!capabilities.value?.canVoidApproved || !item.value || voidApprovedLoading.value) return;
+  const targetAdvanceId = item.value.id;
+  const requestedRouteAdvanceId = advanceId.value;
+  const requestSeq = ++voidApprovedRequestSeq;
+  voidApprovedLoading.value = true;
+  clearVoidApprovedError();
+  try {
+    await abandonTemporaryContractAdvance(targetAdvanceId, {
+      expectedUpdatedAt: item.value.updatedAt,
+      reason: values.reason.trim(),
+      confirmationPassword: values.password
+    });
+    if (
+      requestSeq !== voidApprovedRequestSeq ||
+      advanceId.value !== requestedRouteAdvanceId ||
+      item.value?.id !== targetAdvanceId
+    ) {
+      return;
+    }
+    voidApprovedDialogVisible.value = false;
+    feedbackSuccess.value = "已作废该笔未实付待补合同暂付款，已移出待付款队列。";
+    await loadDetail();
+  } catch (error) {
+    if (
+      requestSeq !== voidApprovedRequestSeq ||
+      advanceId.value !== requestedRouteAdvanceId ||
+      item.value?.id !== targetAdvanceId
+    ) {
+      return;
+    }
+    voidApprovedErrorCode.value = extractApiErrorCode(error);
+    voidApprovedError.value = formatUnknownApiError(error, "作废待补合同暂付款失败");
+  } finally {
+    if (requestSeq === voidApprovedRequestSeq) {
+      voidApprovedLoading.value = false;
+    }
+  }
+}
+
+// ------------------------------------------------------------------
 // 4-Node Main Approval & Withdraw
 // ------------------------------------------------------------------
 const approveComment = ref("");
@@ -1166,6 +1249,7 @@ async function handleExecVoucherUpload(files: UploadFile[]) {
 }
 
 function openExecConfirmDialog() {
+  if (execSubmitting.value || voidApprovedLoading.value) return;
   clearFeedback();
   execDialogError.value = "";
   if (!execPaidAt.value.trim()) {
@@ -1780,6 +1864,11 @@ function resetTemporaryAdvanceTransientState() {
   mainApprovalDialogError.value = "";
   abandonDialogVisible.value = false;
   abandonError.value = "";
+  voidApprovedRequestSeq += 1;
+  voidApprovedDialogVisible.value = false;
+  voidApprovedLoading.value = false;
+  voidApprovedError.value = "";
+  voidApprovedErrorCode.value = null;
   withdrawDialogVisible.value = false;
   withdrawReason.value = "";
   projectSwitchDialogVisible.value = false;
@@ -1838,6 +1927,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   detailRequestSeq += 1;
+  voidApprovedRequestSeq += 1;
 });
 </script>
 
@@ -2367,7 +2457,7 @@ onBeforeUnmount(() => {
 
       <!-- Finance Payment Execution Card -->
       <t-card
-        v-if="canExecuteAdvance || detail.executions.length > 0"
+        v-if="canExecuteAdvance || detail.executions.length > 0 || capabilities?.canVoidApproved"
         :bordered="true"
         title="财务实付登记与银行回单"
       >
@@ -2438,9 +2528,41 @@ onBeforeUnmount(() => {
           <div class="action-row">
             <t-button
               theme="primary"
+              :loading="execSubmitting"
+              :disabled="voidApprovedLoading"
               @click="openExecConfirmDialog"
             >
               {{ execSubmitLabel }}
+            </t-button>
+            <t-button
+              v-if="capabilities?.canVoidApproved"
+              theme="danger"
+              variant="outline"
+              :disabled="execSubmitting || voidApprovedLoading"
+              @click="openVoidApprovedDialog"
+            >
+              作废本急付单
+            </t-button>
+          </div>
+        </div>
+
+        <div
+          v-else-if="capabilities?.canVoidApproved"
+          class="panel-form"
+          :class="{ 'temp-detail-gap-bottom': detail.executions.length > 0 }"
+        >
+          <t-alert
+            theme="warning"
+            message="本急付单已审批通过，当前财务已实付 ¥0.00。如属重复单或不再打款，可直接作废本急付单并移出财务待付款队列。"
+          />
+          <div class="action-row">
+            <t-button
+              theme="danger"
+              variant="outline"
+              :disabled="voidApprovedLoading"
+              @click="openVoidApprovedDialog"
+            >
+              作废本急付单
             </t-button>
           </div>
         </div>
@@ -3086,6 +3208,24 @@ onBeforeUnmount(() => {
       :loading="abandonLoading"
       :error="abandonError"
       @confirm="confirmAbandon"
+    />
+
+    <SensitiveActionDialog
+      v-model="voidApprovedDialogVisible"
+      title="确认作废已批准未实付急付单"
+      description="本单据已审批通过但财务尚未实付（已付 ¥0.00）。确认作废后，单据状态将变更为「已放弃」并移出财务待付款队列，不可再登记实付或恢复，作废原因与操作记录将永久留痕。请填写作废原因并输入本人登录密码二次确认。"
+      :facts="voidApprovedDialogFacts"
+      confirm-text="确认作废本急付单"
+      confirm-theme="danger"
+      require-reason
+      require-password
+      reason-label="作废原因"
+      :loading="voidApprovedLoading"
+      :error="voidApprovedError"
+      :error-code="voidApprovedErrorCode"
+      @confirm="confirmVoidApproved"
+      @cancel="clearVoidApprovedError"
+      @clear-error="clearVoidApprovedError"
     />
 
     <SensitiveActionDialog

@@ -151,4 +151,18 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     );
     expect(approvalPanel).toContain('entry.actor?.name || "—"');
   });
+
+  it("keeps canVoidApproved isolated from draft editor and wires independent SensitiveActionDialog with reason & password", () => {
+    expect(detailPage).toContain('v-if="capabilities?.canRevise || capabilities?.canAbandon"');
+    expect(detailPage).not.toContain("canAbandon || capabilities?.canVoidApproved");
+    expect(detailPage).toContain(
+      'v-if="canExecuteAdvance || detail.executions.length > 0 || capabilities?.canVoidApproved"'
+    );
+    expect(detailPage).toContain("作废本急付单");
+    expect(detailPage).toContain('v-model="voidApprovedDialogVisible"');
+    expect(detailPage).toContain(':facts="voidApprovedDialogFacts"');
+    expect(detailPage).toContain('reason-label="作废原因"');
+    expect(detailPage).toContain("voidApprovedDialogVisible.value = false;");
+    expect(detailPage).toContain('voidApprovedError.value = "";');
+  });
 });

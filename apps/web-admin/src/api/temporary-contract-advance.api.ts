@@ -8,6 +8,7 @@ import type {
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import {
+  extractApiErrorCode,
   extractApiErrorMessage,
   extractResponseRequestId,
   formatApiErrorMessage
@@ -42,14 +43,20 @@ async function ensureOk(response: Response, fallback = "操作失败"): Promise<
   if (response.ok) return;
   let message = "";
   let requestId = extractResponseRequestId(response.headers);
+  let code: string | null = null;
   try {
     const data = await response.clone().json();
     requestId = extractResponseRequestId(response.headers, data);
+    code = extractApiErrorCode(data);
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
     message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
-  throw Object.assign(new Error(message), { status: response.status });
+  throw Object.assign(new Error(message), {
+    status: response.status,
+    ...(requestId ? { requestId } : {}),
+    ...(code ? { code } : {})
+  });
 }
 
 async function patchJson<T>(path: string, payload: unknown, fallback: string): Promise<T> {
@@ -192,14 +199,20 @@ export function reviseTemporaryContractAdvance(
   );
 }
 
+export interface AbandonTemporaryContractAdvancePayload {
+  expectedUpdatedAt: string;
+  reason: string;
+  confirmationPassword?: string;
+}
+
 export function abandonTemporaryContractAdvance(
   advanceId: string,
-  payload: { expectedUpdatedAt: string; reason: string }
+  payload: AbandonTemporaryContractAdvancePayload
 ) {
   return postJson<{ id: string; code: string; status: string }>(
     `/temporary-contract-advances/${encodeURIComponent(advanceId)}/abandonment`,
     payload,
-    "放弃待补合同暂付款申请失败"
+    payload.confirmationPassword ? "作废待补合同暂付款失败" : "放弃待补合同暂付款申请失败"
   );
 }
 

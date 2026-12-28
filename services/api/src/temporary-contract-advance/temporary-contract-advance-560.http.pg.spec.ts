@@ -68,7 +68,11 @@ async function uploadMultipartFile(
   for (const [k, v] of Object.entries(extraFields)) {
     form.append(k, v);
   }
-  form.append("file", new Blob([content], { type: "application/pdf" }), fileName);
+  const normalizedContent =
+    content.startsWith("%PDF-") && !content.includes("%%EOF")
+      ? `%PDF-1.4\n% ${content.replace(/[\r\n]+/gu, " ")}\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\nxref\n0 3\n0000000000 65535 f \n0000000010 00000 n \n0000000060 00000 n \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n`
+      : content;
+  form.append("file", new Blob([normalizedContent], { type: "application/pdf" }), fileName);
   const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
@@ -130,15 +134,13 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
         const project1 = await ownerPrisma.project.create({
           data: {
             code: "P-560-A",
-            name: "虚构待补合同主项目A",
-            operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z")
+            name: "虚构待补合同主项目A"
           }
         });
         const project2 = await ownerPrisma.project.create({
           data: {
             code: "P-560-B",
-            name: "虚构独立对比项目B",
-            operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z")
+            name: "虚构独立对比项目B"
           }
         });
 
@@ -220,6 +222,10 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               assignedByUserId: chairmanId
             }
           });
+          await ownerPrisma.project.update({
+            where: { id: project.id },
+            data: { operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z") }
+          });
           await ownerPrisma.projectMember.createMany({
             data: [
               { projectId: project.id, userId: applicantId, positionKey: "contract_staff" },
@@ -282,7 +288,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
           data: {
             contractId: contract.id,
             versionNo: 1,
-            changeType: "initial",
+            changeType: "original",
             status: "effective",
             numericProtocolVersion: 2,
             amountCents: 30_000_000n,
@@ -740,8 +746,14 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
             amountYuan: new Prisma.Decimal("160000.0000"),
             state: "confirmed",
             confirmationNo: 1n,
+            submittedAt: new Date("2026-12-08T00:00:00.000Z"),
             reviewedByUserId: contractDirId,
-            reviewedAt: new Date("2026-12-08T00:00:00.000Z")
+            reviewedAt: new Date("2026-12-08T00:00:00.000Z"),
+            confirmedContractSource: {
+              relationship: "inside",
+              sourceRecordId: contractVersion.id,
+              sourceVersion: "1"
+            }
           }
         });
         const settlementBasis = await loadSignedSettlementPaymentBasis(runtimePrisma, contract.id);
@@ -983,6 +995,639 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
           where: { id: advPayReq.id }
         });
         expect(updatedAdvPayReq.remainingWithdrawnCents).toBe(2_000_000n);
+
+        // ------------------------------------------------------------------
+        // FLOW G: Zero legacy ProjectReceipt + Confirmed RegisteredFundAccount
+        //         -> Execution (not_included & included_in_opening) -> Refund
+        //         Must NOT fail with "项目可用资金不足" and must write ZERO ProjectFundingAllocation rows
+        // ------------------------------------------------------------------
+        const globalCashierId = "u-560-global-cashier";
+        const superAdminId = "u-560-super-admin";
+        const pureContractDirId = "u-560-pure-contract-dir";
+        const pureCompDirId = "u-560-pure-comp-dir";
+        const accountantId = "u-560-accountant";
+        const crossProjectCashierId = "u-560-cross-cashier";
+
+        await ownerPrisma.user.createMany({
+          data: [
+            { id: globalCashierId, phone: "13900005607", passwordHash, mustChangePassword: false, name: "虚构全局出纳" },
+            { id: superAdminId, phone: "13900005608", passwordHash, mustChangePassword: false, name: "虚构系统管理员" },
+            { id: pureContractDirId, phone: "13900005609", passwordHash, mustChangePassword: false, name: "虚构纯合同主管" },
+            { id: pureCompDirId, phone: "13900005610", passwordHash, mustChangePassword: false, name: "虚构纯综合主管" },
+            { id: accountantId, phone: "13900005611", passwordHash, mustChangePassword: false, name: "虚构财务会计" },
+            { id: crossProjectCashierId, phone: "13900005612", passwordHash, mustChangePassword: false, name: "虚构跨项目出纳" }
+          ]
+        });
+        const extraGlobalBindings: Array<[string, string]> = [
+          [globalCashierId, "finance_staff"],
+          [superAdminId, "super_admin"],
+          [pureContractDirId, "contract_director"],
+          [pureCompDirId, "comprehensive_director"],
+          [accountantId, "finance_accountant"]
+        ];
+        for (const [userId, key] of extraGlobalBindings) {
+          const position = await ownerPrisma.position.upsert({
+            where: { key },
+            create: { key, name: key },
+            update: {}
+          });
+          await ownerPrisma.userPosition.create({ data: { userId, positionId: position.id } });
+        }
+        // Cross-project cashier has finance_staff ONLY on project2, NOT project1
+        await ownerPrisma.projectMember.create({
+          data: { projectId: project2.id, userId: crossProjectCashierId, positionKey: "finance_staff" }
+        });
+
+        const globalCashierToken = await login(baseUrl, "13900005607", password);
+        const superAdminToken = await login(baseUrl, "13900005608", password);
+        const pureContractDirToken = await login(baseUrl, "13900005609", password);
+        const pureCompDirToken = await login(baseUrl, "13900005610", password);
+        const accountantToken = await login(baseUrl, "13900005611", password);
+        const crossProjectCashierToken = await login(baseUrl, "13900005612", password);
+
+        const project3 = await ownerPrisma.project.create({
+          data: {
+            code: "P-560-REG",
+            name: "虚构登记资金账户零旧收款项目"
+          }
+        });
+        const company2 = await ownerPrisma.companyEntity.create({
+          data: { name: "虚构登记资金子公司", currentVersionNo: 1, isActive: true }
+        });
+        const company2Version = await ownerPrisma.companyEntityVersion.create({
+          data: {
+            companyEntityId: company2.id,
+            versionNo: 1,
+            name: company2.name,
+            unifiedSocialCreditCode: "91520100TEST560002",
+            isActive: true,
+            action: "create",
+            actorUserId: chairmanId
+          }
+        });
+        await ownerPrisma.projectParticipatingCompany.create({
+          data: {
+            projectId: project3.id,
+            companyEntityId: company2.id,
+            companyEntityVersionId: company2Version.id,
+            companyNameSnapshot: company2.name,
+            companyCreditCodeSnapshot: "91520100TEST560002",
+            effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+            changeReason: "登记资金账户回归初始化",
+            addedByUserId: chairmanId
+          }
+        });
+        await ownerPrisma.projectAffiliateAssignment.create({
+          data: {
+            projectId: project3.id,
+            businessPartyId: affiliateParty.id,
+            businessPartyVersionId: affiliatePartyVersion.id,
+            affiliateNameSnapshot: affiliateParty.name,
+            affiliateCreditCodeSnapshot: "91520100AFF560001",
+            effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+            changeReason: "登记资金账户回归初始化",
+            assignedByUserId: chairmanId
+          }
+        });
+        await ownerPrisma.project.update({
+          where: { id: project3.id },
+          data: { operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z") }
+        });
+        await ownerPrisma.projectMember.createMany({
+          data: [
+            { projectId: project3.id, userId: applicantId, positionKey: "contract_staff" },
+            { projectId: project3.id, userId: pmId, positionKey: "project_manager" }
+          ]
+        });
+
+        // Intentionally seed ZERO ProjectReceipt on project3; only seed RegisteredFundAccount for company2
+        const regFundAccount = await ownerPrisma.$transaction(async (tx) => {
+          const account = await tx.registeredFundAccount.create({
+            data: {
+              scopeKey: `company:${company2.id}`,
+              kind: "company",
+              companyEntityId: company2.id,
+              writeRevision: 1
+            }
+          });
+          const openingReg = await tx.fundAccountBalanceRegistration.create({
+            data: {
+              accountId: account.id,
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              balanceYuan: new Prisma.Decimal("100000.0000"),
+              asOfDate: "2026-12-01",
+              evidenceReference: "issue560-reg-opening-v1",
+              reconciliationNote: "回归验收期初对账余额 10 万元",
+              reason: "回归验收初始化登记资金账户",
+              idempotencyKey: `issue560-opening-${account.id}`,
+              payloadFingerprint: "a".repeat(64),
+              createdByUserId: financeDirId,
+              confirmedByUserId: financeDirId,
+              confirmedAt: new Date("2026-12-01T00:00:00.000Z")
+            }
+          });
+          await tx.fundAccountSourceBatch.create({
+            data: {
+              registrationId: openingReg.id,
+              lineNo: 1,
+              amountYuan: new Prisma.Decimal("100000.0000"),
+              sourceStatus: "pending",
+              projectStatus: "pending"
+            }
+          });
+          return account;
+        });
+
+        const createAndApproveAdvance = async (opts: {
+          projectId: string;
+          payerCompanyEntityId: string;
+          summary: string;
+          amountCents: string;
+        }) => {
+          const att = await uploadMultipartFile(
+            baseUrl,
+            applicantToken,
+            "/temporary-contract-advances/attachment-uploads",
+            `${opts.summary}.pdf`,
+            `%PDF-1.4 ${opts.summary}`,
+            { projectId: opts.projectId }
+          );
+          expect(att.status).toBe(201);
+          const createRes = await apiJson<{ id: string; code: string; status: string }>(
+            baseUrl,
+            applicantToken,
+            "/temporary-contract-advances",
+            {
+              method: "POST",
+              body: {
+                projectId: opts.projectId,
+                payerCompanyEntityId: opts.payerCompanyEntityId,
+                payeeBusinessPartyId: supplierParty.id,
+                payeeName: supplierParty.name,
+                payeeCreditCode: "91520100SUP560001",
+                expectedContractSummary: opts.summary,
+                urgencyReason: `验收测试：${opts.summary}`,
+                expectedSignDate: "2026-12-30",
+                requestedAmountCents: opts.amountCents,
+                attachmentFileIds: [att.body.id!]
+              }
+            }
+          );
+          expect(createRes.status).toBe(201);
+          let d = await fetchDetail(createRes.body.id, applicantToken);
+          const steps: Array<[string, string]> = [
+            [pmToken, "项目经理同意"],
+            [contractDirToken, "合同主管同意"],
+            [financeDirToken, "财务主管同意"],
+            [chairmanToken, "董事长同意"]
+          ];
+          for (let step = 0; step < steps.length; step += 1) {
+            const [tok, cmt] = steps[step]!;
+            const rev = await apiJson<{ id: string; status: string }>(
+              baseUrl,
+              tok,
+              `/temporary-contract-advances/${createRes.body.id}/approval`,
+              {
+                method: "POST",
+                body: {
+                  decision: "approve",
+                  expectedUpdatedAt: d.item.updatedAt,
+                  expectedApprovalInstanceId: d.approval!.instanceId,
+                  expectedNodeIndex: step,
+                  expectedApprovalUpdatedAt: d.approval!.updatedAt,
+                  comment: cmt
+                }
+              }
+            );
+            expect(rev.status).toBe(201);
+            d = await fetchDetail(createRes.body.id, tok);
+          }
+          expect(d.item.status).toBe("approved_pending_payment");
+          return d;
+        };
+
+        const regAdvDetail = await createAndApproveAdvance({
+          projectId: project3.id,
+          payerCompanyEntityId: company2.id,
+          summary: "零旧收款走登记资金账户急付",
+          amountCents: "6000000"
+        });
+        const regAdvId = regAdvDetail.item.id;
+
+        // G1: Execute ¥50,000.00 after asOfDate (not_included) -> deducts RegisteredFundAccount, skips ProjectFundingAllocation
+        const regExecVoucher1 = await uploadMultipartFile(
+          baseUrl,
+          globalCashierToken,
+          `/temporary-contract-advances/${regAdvId}/voucher-uploads`,
+          "reg-pay-1.pdf",
+          "%PDF-1.4 reg pay 1"
+        );
+        expect(regExecVoucher1.status).toBe(201);
+        const regExecRes1 = await apiJson<{ id: string; status: string }>(
+          baseUrl,
+          globalCashierToken,
+          `/temporary-contract-advances/${regAdvId}/executions`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: regAdvDetail.item.updatedAt,
+              idempotencyKey: randomUUID(),
+              amountCents: "5000000",
+              paidAt: "2026-12-08",
+              voucherFileId: regExecVoucher1.body.id!,
+              confirmationPassword: password,
+              note: "公司已登记账户实付 5 万"
+            }
+          }
+        );
+        expect(regExecRes1.status).toBe(201);
+        expect(regExecRes1.body.status).toBe("partially_paid");
+
+        const regAfterExec1 = await fetchDetail(regAdvId, globalCashierToken);
+        const regExecId1 = regAfterExec1.executions[0]!.id;
+
+        const regsAfterExec1 = await runtimePrisma.fundAccountBalanceRegistration.findMany({
+          where: { accountId: regFundAccount.id },
+          orderBy: { version: "asc" }
+        });
+        expect(regsAfterExec1).toHaveLength(2);
+        expect(regsAfterExec1[1]!.kind).toBe("temporary_contract_advance_payment");
+        expect(regsAfterExec1[1]!.balanceYuan?.toFixed(4)).toBe("50000.0000");
+
+        const regFundingAllocs1 = await runtimePrisma.projectFundingAllocation.findMany({
+          where: { projectId: project3.id }
+        });
+        expect(regFundingAllocs1).toHaveLength(0);
+
+        const regImpactsExec1 = await runtimePrisma.operatingImpactEntry.findMany({
+          where: {
+            projectId: project3.id,
+            sourceType: "temporary_contract_advance_event",
+            sourceBusinessId: `exec:${regExecId1}`
+          },
+          orderBy: { sourceImpactKey: "asc" }
+        });
+        expect(regImpactsExec1.map((i) => [i.impactKind, i.direction, i.amountCents])).toEqual([
+          ["company_project_funds_decrease", "decrease", 5_000_000n],
+          ["receivable_increase", "increase", 5_000_000n]
+        ]);
+
+        // G2: Execute remaining ¥10,000.00 BEFORE asOfDate (included_in_opening) -> does NOT deduct balance, skips ProjectFundingAllocation
+        const regExecVoucher2 = await uploadMultipartFile(
+          baseUrl,
+          globalCashierToken,
+          `/temporary-contract-advances/${regAdvId}/voucher-uploads`,
+          "reg-pay-2.pdf",
+          "%PDF-1.4 reg pay 2"
+        );
+        expect(regExecVoucher2.status).toBe(201);
+        const regExecRes2 = await apiJson<{ id: string; status: string }>(
+          baseUrl,
+          globalCashierToken,
+          `/temporary-contract-advances/${regAdvId}/executions`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: regAfterExec1.item.updatedAt,
+              idempotencyKey: randomUUID(),
+              amountCents: "1000000",
+              paidAt: "2026-11-25",
+              voucherFileId: regExecVoucher2.body.id!,
+              confirmationPassword: password,
+              note: "期初前已含实付 1 万"
+            }
+          }
+        );
+        expect(regExecRes2.status).toBe(201);
+        expect(regExecRes2.body.status).toBe("paid_open");
+        const regAfterExec2 = await fetchDetail(regAdvId, globalCashierToken);
+
+        const regsAfterExec2 = await runtimePrisma.fundAccountBalanceRegistration.findMany({
+          where: { accountId: regFundAccount.id },
+          orderBy: { version: "asc" }
+        });
+        expect(regsAfterExec2).toHaveLength(2);
+        expect(regsAfterExec2[1]!.balanceYuan?.toFixed(4)).toBe("50000.0000");
+
+        const regExecRow2 = await runtimePrisma.temporaryContractAdvanceExecution.findUniqueOrThrow({
+          where: { id: regExecRes2.body.id }
+        });
+        expect(regExecRow2.openingTreatment).toBe("included_in_opening");
+        expect(regExecRow2.fundRegistrationId).toBeNull();
+        expect(
+          await runtimePrisma.projectFundingAllocation.count({ where: { projectId: project3.id } })
+        ).toBe(0);
+
+        const regImpactsExec2 = await runtimePrisma.operatingImpactEntry.findMany({
+          where: {
+            projectId: project3.id,
+            sourceType: "temporary_contract_advance_event",
+            sourceBusinessId: `exec:${regExecRow2.id}`
+          }
+        });
+        expect(regImpactsExec2.map((i) => [i.impactKind, i.direction, i.amountCents])).toEqual([
+          ["receivable_increase", "increase", 1_000_000n]
+        ]);
+
+        // G3: Refund ¥20,000.00 on regExecId1 -> restores RegisteredFundAccount balance to ¥70,000, skips ProjectFundingAllocation.reverseExecution
+        const regRefundVoucher = await uploadMultipartFile(
+          baseUrl,
+          globalCashierToken,
+          `/temporary-contract-advances/${regAdvId}/voucher-uploads`,
+          "reg-refund-1.pdf",
+          "%PDF-1.4 reg refund 1"
+        );
+        expect(regRefundVoucher.status).toBe(201);
+        const regRefundRes = await apiJson<{ id: string }>(
+          baseUrl,
+          globalCashierToken,
+          `/temporary-contract-advances/${regAdvId}/refunds`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: regAfterExec2.item.updatedAt,
+              idempotencyKey: randomUUID(),
+              executionId: regExecId1,
+              amountCents: "2000000",
+              receivedAt: "2026-12-10",
+              voucherFileId: regRefundVoucher.body.id!,
+              reason: "登记账户实付退款回补 2 万元",
+              confirmationPassword: password
+            }
+          }
+        );
+        expect(regRefundRes.status).toBe(201);
+
+        const regsAfterRefund = await runtimePrisma.fundAccountBalanceRegistration.findMany({
+          where: { accountId: regFundAccount.id },
+          orderBy: { version: "asc" }
+        });
+        expect(regsAfterRefund).toHaveLength(3);
+        expect(regsAfterRefund[2]!.kind).toBe("temporary_contract_advance_refund");
+        expect(regsAfterRefund[2]!.balanceYuan?.toFixed(4)).toBe("70000.0000");
+        expect(
+          await runtimePrisma.projectFundingAllocation.count({ where: { projectId: project3.id } })
+        ).toBe(0);
+
+        // ------------------------------------------------------------------
+        // FLOW H: Void approved_pending_payment (0 paid) — RBAC, Password, Queue,
+        //         Overdue Unblock, Approval Progress, Paid 409 & Audit Trail
+        // ------------------------------------------------------------------
+        const h1 = await createAndApproveAdvance({
+          projectId: project1.id,
+          payerCompanyEntityId: company.id,
+          summary: "已批未付作废验收单H1",
+          amountCents: "2500000"
+        });
+        const h1Id = h1.item.id;
+
+        // Backdate H1 expectedSignDate to trigger overdue warning & blocking before voiding
+        await ownerPrisma.$executeRaw`
+          UPDATE public."TemporaryContractAdvance"
+          SET "expectedSignDate" = DATE '2026-12-01'
+          WHERE "id" = ${h1Id}
+        `;
+        const h1Refreshed = await fetchDetail(h1Id, financeDirToken);
+
+        // Verify capabilities.canVoidApproved matrix across roles
+        expect(h1Refreshed.capabilities.canVoidApproved).toBe(true);
+        expect((await fetchDetail(h1Id, cashierToken)).capabilities.canVoidApproved).toBe(true);
+        expect((await fetchDetail(h1Id, pureCompDirToken)).capabilities.canVoidApproved).toBe(true);
+        expect((await fetchDetail(h1Id, applicantToken)).capabilities.canVoidApproved).toBe(true);
+        expect((await fetchDetail(h1Id, pmToken)).capabilities.canVoidApproved).toBe(false);
+        expect((await fetchDetail(h1Id, pureContractDirToken)).capabilities.canVoidApproved).toBe(false);
+        expect((await fetchDetail(h1Id, chairmanToken)).capabilities.canVoidApproved).toBe(false);
+        expect((await fetchDetail(h1Id, accountantToken)).capabilities.canVoidApproved).toBe(false);
+
+        // Verify H1 appears in cashier's /me/work-items pending payment queue before void
+        const workItemsBeforeVoid = await apiJson<{
+          queues?: {
+            pending?: Array<{ businessType?: string; businessId?: string; type?: string }>;
+          };
+        }>(baseUrl, cashierToken, "/me/work-items?fresh=1");
+        expect(workItemsBeforeVoid.status).toBe(200);
+        expect(
+          (workItemsBeforeVoid.body.queues?.pending ?? []).some(
+            (item) =>
+              item.businessType === "temporary_contract_advance" &&
+              item.businessId === h1Id &&
+              item.type === "payment_execution"
+          )
+        ).toBe(true);
+
+        // Verify unauthorized actors get 403
+        for (const forbiddenToken of [
+          superAdminToken,
+          pmToken,
+          pureContractDirToken,
+          chairmanToken,
+          accountantToken,
+          crossProjectCashierToken
+        ]) {
+          const forbiddenVoid = await apiJson<{ message?: string }>(
+            baseUrl,
+            forbiddenToken,
+            `/temporary-contract-advances/${h1Id}/abandonment`,
+            {
+              method: "POST",
+              body: {
+                expectedUpdatedAt: h1Refreshed.item.updatedAt,
+                reason: "越权尝试作废已批未付急付单",
+                confirmationPassword: password
+              }
+            }
+          );
+          expect(forbiddenVoid.status).toBe(403);
+        }
+
+        // Missing password -> 400
+        const missingPwVoid = await apiJson<{ message?: string }>(
+          baseUrl,
+          financeDirToken,
+          `/temporary-contract-advances/${h1Id}/abandonment`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: h1Refreshed.item.updatedAt,
+              reason: "漏填密码作废"
+            }
+          }
+        );
+        expect(missingPwVoid.status).toBe(400);
+
+        // Wrong password -> 400/401/403 (rejected without mutating status)
+        const wrongPwVoid = await apiJson<{ message?: string }>(
+          baseUrl,
+          financeDirToken,
+          `/temporary-contract-advances/${h1Id}/abandonment`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: h1Refreshed.item.updatedAt,
+              reason: "密码错误尝试作废",
+              confirmationPassword: "Wrong-Password-999"
+            }
+          }
+        );
+        expect([400, 401, 403]).toContain(wrongPwVoid.status);
+
+        // Stale expectedUpdatedAt -> 409
+        const staleVoid = await apiJson<{ message?: string }>(
+          baseUrl,
+          financeDirToken,
+          `/temporary-contract-advances/${h1Id}/abandonment`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+              reason: "旧版本尝试作废",
+              confirmationPassword: password
+            }
+          }
+        );
+        expect(staleVoid.status).toBe(409);
+
+        // Role 1/4: finance_director successfully voids H1
+        const voidByFinDir = await apiJson<{ id: string; code: string; status: string }>(
+          baseUrl,
+          financeDirToken,
+          `/temporary-contract-advances/${h1Id}/abandonment`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: h1Refreshed.item.updatedAt,
+              reason: "财务主管确认重复发起且未打款，作废处理",
+              confirmationPassword: password
+            }
+          }
+        );
+        expect(voidByFinDir.status).toBe(201);
+        expect(voidByFinDir.body.status).toBe("abandoned");
+
+        // Re-voiding H1 -> 409
+        const reVoid = await apiJson<{ message?: string }>(
+          baseUrl,
+          financeDirToken,
+          `/temporary-contract-advances/${h1Id}/abandonment`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: h1Refreshed.item.updatedAt,
+              reason: "重复作废测试",
+              confirmationPassword: password
+            }
+          }
+        );
+        expect(reVoid.status).toBe(409);
+
+        // Verify H1 removed from cashier's /me/work-items and pending_payment list
+        const workItemsAfterVoid = await apiJson<{
+          queues?: {
+            pending?: Array<{ businessType?: string; businessId?: string }>;
+          };
+        }>(baseUrl, cashierToken, "/me/work-items?fresh=1");
+        expect(workItemsAfterVoid.status).toBe(200);
+        expect(
+          (workItemsAfterVoid.body.queues?.pending ?? []).some(
+            (item) =>
+              item.businessType === "temporary_contract_advance" &&
+              item.businessId === h1Id
+          )
+        ).toBe(false);
+
+        const pendingPayList = await apiJson<TemporaryContractAdvanceListResponseReadModel>(
+          baseUrl,
+          cashierToken,
+          "/temporary-contract-advances?view=pending_payment"
+        );
+        expect(pendingPayList.status).toBe(200);
+        expect(pendingPayList.body.items.some((item) => item.id === h1Id)).toBe(false);
+
+        // Verify detail & approval history views remain intact and non-erroring
+        const h1AfterVoid = await fetchDetail(h1Id, applicantToken);
+        expect(h1AfterVoid.item.status).toBe("abandoned");
+        expect(h1AfterVoid.item.isOverdue).toBe(false);
+        expect(h1AfterVoid.capabilities.canVoidApproved).toBe(false);
+        expect(h1AfterVoid.capabilities.canExecute).toBe(false);
+        expect(h1AfterVoid.approval?.status).toBe("approved");
+
+        const endedProgress = await apiJson<{ items?: unknown[] }>(
+          baseUrl,
+          applicantToken,
+          "/approval-progress?view=ended"
+        );
+        expect(endedProgress.status).toBe(200);
+
+        // Verify AuditLog recorded temporary_contract_advance.void_approved
+        const voidAuditH1 = await runtimePrisma.auditLog.findFirst({
+          where: {
+            action: "temporary_contract_advance.void_approved",
+            businessType: "temporary_contract_advance",
+            businessId: h1Id
+          }
+        });
+        expect(voidAuditH1).toBeTruthy();
+        expect(voidAuditH1?.actorUserId).toBe(financeDirId);
+
+        // Role 2/4 (finance_staff), Role 3/4 (comprehensive_director), Role 4/4 (applicantUserId)
+        // Creating H2 on project1 for the same counterparty ALSO verifies H1's overdue block was lifted!
+        const remainingVoidActors: Array<{ label: string; token: string; userId: string }> = [
+          { label: "出纳作废验收单H2", token: cashierToken, userId: cashierId },
+          { label: "综合部主管作废验收单H3", token: pureCompDirToken, userId: pureCompDirId },
+          { label: "原申请人作废验收单H4", token: applicantToken, userId: applicantId }
+        ];
+        for (const actor of remainingVoidActors) {
+          const adv = await createAndApproveAdvance({
+            projectId: project1.id,
+            payerCompanyEntityId: company.id,
+            summary: actor.label,
+            amountCents: "1500000"
+          });
+          const voidRes = await apiJson<{ id: string; status: string }>(
+            baseUrl,
+            actor.token,
+            `/temporary-contract-advances/${adv.item.id}/abandonment`,
+            {
+              method: "POST",
+              body: {
+                expectedUpdatedAt: adv.item.updatedAt,
+                reason: `${actor.label}：未实付作废`,
+                confirmationPassword: password
+              }
+            }
+          );
+          expect(voidRes.status).toBe(201);
+          expect(voidRes.body.status).toBe("abandoned");
+
+          const auditRow = await runtimePrisma.auditLog.findFirst({
+            where: {
+              action: "temporary_contract_advance.void_approved",
+              businessType: "temporary_contract_advance",
+              businessId: adv.item.id,
+              actorUserId: actor.userId
+            }
+          });
+          expect(auditRow).toBeTruthy();
+        }
+
+        // Paid advance (advRegId from FLOW G, status = paid_open) MUST reject void with 409
+        const regLatest = await fetchDetail(regAdvId, financeDirToken);
+        const paidVoidRes = await apiJson<{ message?: string }>(
+          baseUrl,
+          financeDirToken,
+          `/temporary-contract-advances/${regAdvId}/abandonment`,
+          {
+            method: "POST",
+            body: {
+              expectedUpdatedAt: regLatest.item.updatedAt,
+              reason: "尝试作废已实付急付单",
+              confirmationPassword: password
+            }
+          }
+        );
+        expect(paidVoidRes.status).toBe(409);
       } finally {
         await app?.close();
         environment.restore();
@@ -991,6 +1636,6 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
         await ownerPrisma.$disconnect();
       }
     },
-    120_000
+    180_000
   );
 });
