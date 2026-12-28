@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
-import { SpotProcurementBalanceService } from "../spot-procurement/spot-procurement-balance.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 
 const run = process.env.RUN_POL115_ENTRY_PG16 === "1" ? it : it.skip;
@@ -12,11 +11,10 @@ describe("硬删草稿后的业务编号 PostgreSQL 回归", () => {
   const projectId = randomUUID();
   const pilot = { assertEnabled: () => undefined };
   const audit = new AuditService();
-  const balances = new SpotProcurementBalanceService(db as never, audit);
-  const payments = new SpotProcurementPaymentService(db as never, audit, pilot as never, balances, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const payments = new SpotProcurementPaymentService(db as never, audit, pilot as never, {} as never, {} as never, {} as never, {} as never, {} as never);
   // Entry-definition validation is not the subject of this numbering test. Domain
   // ownership, locking, database constraints, creation, deletion and audits are real.
-  const applications = new SpotProcurementApplicationService(db as never, audit, pilot as never, {} as never, undefined, balances, undefined, { validateDraftInTransaction: async () => ({ valid: true, errors: [] }) } as never);
+  const applications = new SpotProcurementApplicationService(db as never, audit, pilot as never, {} as never, undefined, undefined, { validateDraftInTransaction: async () => ({ valid: true, errors: [] }) } as never);
   beforeAll(async () => {
     if (process.env.RUN_POL115_ENTRY_PG16 !== "1") return;
     const url = new URL(process.env.DATABASE_URL ?? "");

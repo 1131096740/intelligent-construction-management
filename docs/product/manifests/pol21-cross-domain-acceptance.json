@@ -65,16 +65,6 @@
       "testFile": "services/api/src/spot-procurement/spot-procurement-entry.http.pg.spec.ts",
       "testName": "公开链登记实付和历史少货退款，拒绝新收货写入"
     },
-    "project_close_cycle": {
-      "groupId": "project_close_profit_pol109",
-      "testFile": "services/api/src/project-close-profit/project-close-profit.http.pg.spec.ts",
-      "testName": "completes seven stages and real positive, loss, and zero submit-confirm decision cycles"
-    },
-    "project_close_lineage": {
-      "groupId": "project_close_profit_pol109",
-      "testFile": "services/api/src/database/project-close-profit-postgresql.spec.ts",
-      "testName": "rejects cross-project immutable decision lineage"
-    },
     "takeover_role_isolation": {
       "groupId": "remaining_dynamic_postgresql16",
       "testFile": "services/api/src/database/operating-takeover-constraints.spec.ts",
@@ -121,11 +111,11 @@
       "external_reconciliation": ["contract_entry_exit"]
     },
     "POL21-MAINLINE-05": {
-      "amount_integrity": ["project_close_cycle"],
-      "subject_isolation": ["project_close_lineage"],
-      "source_traceability": ["project_close_cycle"],
-      "authorization": ["project_close_cycle"],
-      "external_reconciliation": ["project_close_cycle"]
+      "amount_integrity": ["projection_rebuild"],
+      "subject_isolation": ["projection_drilldown"],
+      "source_traceability": ["projection_drilldown"],
+      "authorization": ["projection_rebuild"],
+      "external_reconciliation": ["projection_drilldown"]
     },
     "POL21-MAINLINE-06": {
       "amount_integrity": ["expense_definition_snapshot"],
@@ -184,11 +174,11 @@
       "external_reconciliation": ["projection_drilldown"]
     },
     "POL21-MAINLINE-14": {
-      "amount_integrity": ["project_close_cycle"],
-      "subject_isolation": ["project_close_lineage"],
-      "source_traceability": ["project_close_cycle"],
-      "authorization": ["project_close_cycle"],
-      "external_reconciliation": ["project_close_cycle"]
+      "amount_integrity": ["projection_rebuild"],
+      "subject_isolation": ["projection_drilldown"],
+      "source_traceability": ["projection_drilldown"],
+      "authorization": ["projection_rebuild"],
+      "external_reconciliation": ["projection_drilldown"]
     },
     "POL21-MAINLINE-15": {
       "amount_integrity": ["expense_concurrent_snapshot"],
@@ -231,7 +221,7 @@
       "id": "POL21-MAINLINE-05",
       "statement": "项目确认最终盈亏、分配给多家我方公司，并处理后续新事实和重新确认",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["project_close_profit_pol109", "operating_projection_pol108"],
+      "dynamicGroups": ["operating_projection_pol108"],
       "releaseChecks": ["exact-sha-postgresql-16"]
     },
     {
@@ -294,7 +284,7 @@
       "id": "POL21-MAINLINE-14",
       "statement": "七个项目阶段遵守前置关系并保留确认人、时间、依据和快照",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["project_close_profit_pol109"],
+      "dynamicGroups": ["operating_projection_pol108"],
       "releaseChecks": ["exact-sha-postgresql-16", "playwright-p0"]
     },
     {

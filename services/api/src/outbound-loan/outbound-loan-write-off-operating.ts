@@ -3,7 +3,6 @@ import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { translateOperatingLedgerWriteConstraint } from "../operating-ledger/operating-ledger.service";
-import { createOperatingImpactInvalidator } from "../project-close-profit/project-close-impact-invalidation";
 
 type Tx = Prisma.TransactionClient;
 
@@ -318,23 +317,6 @@ export async function appendOutboundLoanWriteOffOperatingFactInTransaction(
   if (!writtenImpact) {
     throw new Error("坏账核销经营影响分录写入未返回记录");
   }
-
-  const invalidate = createOperatingImpactInvalidator(tx, writeOff.projectId);
-  await invalidate({
-    id: writtenImpact.id,
-    projectId: writeOff.projectId,
-    sourceType: OUTBOUND_LOAN_WRITE_OFF_OPERATING_SOURCE_TYPE,
-    sourceBusinessId: writeOff.id,
-    sourceImpactKey: "bad_debt_loss",
-    impactKind: "confirmed_cost",
-    amountCents,
-    direction: "increase",
-    ...(isCompanyAttributed && writeOff.sourceCompanyEntityId
-      ? { subjectId: writeOff.sourceCompanyEntityId }
-      : {}),
-    observedAt: writtenImpact.createdAt ?? approvedAt,
-    actorUserId
-  });
 
   return {
     operatingFactId: writtenFact.id,

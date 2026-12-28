@@ -21,12 +21,11 @@ function listVueFiles(dir: string): string[] {
   return out.sort();
 }
 
-describe("Wave 3B remaining 9 pages money inputs converged to <JgMoneyInput>", () => {
+describe("Wave 3B remaining 8 pages money inputs converged to <JgMoneyInput>", () => {
   const migratedFiles = [
     { path: "expense-claims/components/ExpenseClaimLineEditor.vue", count: 1, maxDecimals: 4 },
     { path: "general-procurement/components/GeneralProcurementRequestGrid.vue", count: 2, maxDecimals: 4 },
     { path: "spot-procurement/SpotProcurementDetailPage.vue", count: 1, maxDecimals: 4 },
-    { path: "spot-procurement/SpotProcurementPaymentDetailPage.vue", count: 1, maxDecimals: 2 },
     { path: "spot-procurement/components/PaymentApplicationStepper.vue", count: 1, maxDecimals: 2 },
     { path: "funds/FundAccountAdvanceReceipt.vue", count: 1, maxDecimals: 4 },
     { path: "projects/components/AffiliateCompanyContractPanel.vue", count: 1, maxDecimals: 2 },
@@ -34,7 +33,7 @@ describe("Wave 3B remaining 9 pages money inputs converged to <JgMoneyInput>", (
     { path: "projects/components/ProjectFinancingQuotaPanel.vue", count: 1, maxDecimals: 2 }
   ] as const;
 
-  it("uses <JgMoneyInput> with explicit unit and decimal precision across all 9 files (10 fields)", () => {
+  it("uses <JgMoneyInput> with explicit unit and decimal precision across all 8 files (9 fields)", () => {
     let totalCount = 0;
     for (const item of migratedFiles) {
       const source = readPage(item.path);
@@ -51,7 +50,7 @@ describe("Wave 3B remaining 9 pages money inputs converged to <JgMoneyInput>", (
       );
       expect(source, `${item.path} has zero half-width (元)`).not.toContain("(元)");
     }
-    expect(totalCount).toBe(10);
+    expect(totalCount).toBe(9);
   });
 
   it("keeps non-money inputs (quantity, receipt count, tax rate) and readonly refund display untouched", () => {
@@ -74,7 +73,7 @@ describe("Wave 3B remaining 9 pages money inputs converged to <JgMoneyInput>", (
 
   it("maintains zero editable bare currency <t-input>/<t-input-number> across apps/web-admin/src/pages (excluding generic NotionBillTable cells)", () => {
     const bareMoneyTagRe =
-      /<t-input(?:-number)?\b(?:[^>"']|"[^"]*"|'[^']*')*(?:amountYuan|estimatedTotalAmount|estimatedAmount|unitPrice|legacyAdjustedSupplierBalanceAmountYuan|suffix=["']元["'])(?:[^>"']|"[^"]*"|'[^']*')*\/?>/gi;
+      /<t-input(?:-number)?\b(?:[^>"']|"[^"]*"|'[^']*')*(?:amountYuan|estimatedTotalAmount|estimatedAmount|unitPrice|suffix=["']元["'])(?:[^>"']|"[^"]*"|'[^']*')*\/?>/gi;
     const offenders: string[] = [];
 
     for (const filePath of listVueFiles(pagesRoot)) {

@@ -194,7 +194,6 @@ const MODEL_ORDER_FIELD: Partial<Record<string, "createdAt" | "requestedAt">> = 
   companyTransferOriginalDebtCorrection: "requestedAt",
   contractSignedChange: "createdAt",
   publicCashHandover: "createdAt",
-  projectCloseDecisionSubmission: "createdAt",
   companyHistoryExpenseBatch: "createdAt"
 };
 function event(row: Row, actor: string, at: string, action: string, comment?: string) {
@@ -1366,42 +1365,6 @@ const projectFundDispute = source("project_fund_dispute", "项目争议资金确
   result.currentNodeIndex = state === "confirmed" ? 2 : stage;
   return result;
 }, { status: { in: ["submitted", "attested"] } });
-const projectCloseProfit = source("project_close_profit", "项目收口盈亏/分配确认", "projectCloseDecisionSubmission", {}, async (db, row, identity) => {
-  const state = str(row, "status");
-  const [profitConfirmation, distribution] = await Promise.all([
-    findUniqueWhere(db, "projectCloseProfitConfirmation", { submissionId: str(row, "id") }),
-    findUniqueWhere(db, "projectCloseDistribution", { submissionId: str(row, "id") })
-  ]);
-  const confirmedRow = profitConfirmation ?? distribution;
-  const approved = state === "confirmed" || Boolean(confirmedRow);
-  const withdrawn = !approved && state === "withdrawn";
-  const pending = !approved && !withdrawn && (state === "submitted" || !state);
-  const result = one(row, identity, {
-    projectId: str(row, "projectId") || null,
-    applicant: str(row, "submittedByUserId") || str(row, "preparedByUserId"),
-    code: str(row, "decisionKind") === "distribution" ? "盈亏分配确认" : "最终盈亏确认",
-    roles: ["chairman", "general_manager"],
-    scope: "global_or_project",
-    pending,
-    approved,
-    cancelled: withdrawn,
-    participants: people(
-      str(row, "preparedByUserId"),
-      str(row, "submittedByUserId"),
-      str(row, "withdrawnByUserId"),
-      profitConfirmation ? str(profitConfirmation, "confirmedByUserId") : undefined,
-      distribution ? str(distribution, "confirmedByUserId") : undefined
-    ),
-    history: [
-      ...(confirmedRow ? event(confirmedRow, "confirmedByUserId", "confirmedAt", str(row, "decisionKind") === "distribution" ? "确认盈亏分配" : "确认最终盈亏") : []),
-      ...(withdrawn ? event(row, "withdrawnByUserId", "withdrawnAt", "发起人撤回", "withdrawReason") : [])
-    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-  });
-  if (confirmedRow) {
-    result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(confirmedRow).getTime()));
-  }
-  return result;
-}, { status: "submitted", profitConfirmation: null, distribution: null });
 function takeoverRowsSnapshotFromRaw(rows: readonly Row[]): string {
   const ordered = [...rows].sort((left, right) => {
     const leftNo = typeof left.rowNo === "number" ? left.rowNo : 0;
@@ -1571,7 +1534,7 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   contractSignedChange, signedContractSettlement,
   publicCashHandover, operatingCostAttribution, paymentExecutionCorrection, ownerContractSupplement,
   clearingEvent, affiliateClearingAuthority, fundMovement,
-  necessaryExpenseReserve, projectFundDispute, projectCloseProfit,
+  necessaryExpenseReserve, projectFundDispute,
   operatingTakeoverBatch, companyHistoryExpenseBatch,
   seal, contractArchive, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
   invoice("no_invoice", "noInvoiceConfirmation", "无票据确认"), invoice("invoice_exception", "invoiceExceptionConfirmation", "票据例外确认"),
@@ -1603,5 +1566,5 @@ export const INDEPENDENT_REVIEW_LOCK_TABLES = [
   "PublicCashHandover", "OperatingCostAttributionConfirmation", "PaymentExecutionCorrection",
   "ProjectOwnerContractSupplement", "ClearingEvent", "AffiliateClearingAuthorityVersion",
   "FundMovement", "ProjectNecessaryExpenseReserveEntry", "ProjectFundDisputeEntry",
-  "ProjectCloseDecisionSubmission", "OperatingTakeoverBatch", "CompanyHistoryExpenseBatch"
+  "OperatingTakeoverBatch", "CompanyHistoryExpenseBatch"
 ] as const;

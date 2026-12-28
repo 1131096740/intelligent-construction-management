@@ -127,7 +127,6 @@ export async function loadSpotProcurementCloseAttachments(
     }];
   });
 }
-import { SpotProcurementBalanceService } from "./spot-procurement-balance.service";
 import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "./spot-procurement.constants";
 import { BusinessEntryTransactionService } from "../business-entry-definition/business-entry-transaction.service";
 import { BusinessEntryDefinitionService } from "../business-entry-definition/business-entry-definition.service";
@@ -298,7 +297,6 @@ export class SpotProcurementApplicationService {
     private readonly pilot: SpotProcurementPilotService,
     private readonly approvalForms: ApprovalFormService,
     private readonly archives?: SpotProcurementPaymentArchiveService,
-    private readonly balances?: SpotProcurementBalanceService,
     private readonly entryTransactions?: BusinessEntryTransactionService,
     private readonly entryDefinitions?: BusinessEntryDefinitionService,
     @Optional() private readonly notifications?: SpotProcurementApprovalNotificationService,
@@ -1135,13 +1133,7 @@ export class SpotProcurementApplicationService {
           ? requiredText(input.reason, "放弃采购申请必须填写原因")
           : null;
         const now = new Date();
-        await this.releaseResidualReservations(
-          tx,
-          procurement,
-          facts,
-          actorUserId,
-          reason ?? "删除从未提交的采购草稿"
-        );
+        this.releaseResidualReservations(facts);
         if (!hasApprovalHistory) {
           const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
             SELECT public.jg_delete_unsubmitted_spot_procurement(${procurementId}, ${actorUserId}) AS deleted
@@ -1356,13 +1348,7 @@ export class SpotProcurementApplicationService {
         this.assertNoFormalTerminationFacts(facts);
         await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "撤销采购");
         const now = new Date();
-        await this.releaseResidualReservations(
-          tx,
-          procurement,
-          facts,
-          actorUserId,
-          `采购撤销：${reason}`
-        );
+        this.releaseResidualReservations(facts);
         await this.invalidateSafeChildren(
           tx,
           procurementId,
@@ -2378,28 +2364,11 @@ export class SpotProcurementApplicationService {
     }
   }
 
-  private async releaseResidualReservations(
-    tx: Prisma.TransactionClient,
-    procurement: ProcurementLockRow,
-    facts: TerminationFacts,
-    actorUserId: string,
-    reason: string
-  ) {
+  private releaseResidualReservations(facts: TerminationFacts) {
     for (const reservation of facts.reservations) {
       const remaining = reservation.amountCents - reservation.releasedAmountCents;
       if (reservation.status !== "reserved" || remaining <= 0n) continue;
-      if (!procurement.supplierKey || !this.balances) {
-        throw new ConflictException("供应商余额预留信息异常，请联系财务处理");
-      }
-      await this.balances.releaseForShortage(tx, {
-        paymentId: reservation.paymentId,
-        expectedReservedAmountCents: reservation.amountCents,
-        releaseAmountCents: remaining,
-        expectedProjectId: procurement.projectId,
-        expectedSupplierKey: procurement.supplierKey,
-        actorUserId,
-        reason
-      });
+      throw new ConflictException("供应商余额预留信息异常，请联系财务处理");
     }
   }
 

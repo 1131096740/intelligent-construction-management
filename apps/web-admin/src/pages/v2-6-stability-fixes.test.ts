@@ -34,10 +34,7 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     expect(billTable).toContain("commitMobileTextCell");
   });
 
-  it("fixes SettlementDetailPage recovery UUID binding, mobile contract PDF button visibility, and takeover sticky header", () => {
-    const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
-    expect(settlementDetail).toContain(':settlement-id="settlementDetail.settlementId || settlementDetail.id"');
-
+  it("fixes mobile contract PDF button visibility and takeover sticky header", () => {
     const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
     expect(contractDetail).toContain(
       ".contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--variant-base.t-button--theme-primary)"

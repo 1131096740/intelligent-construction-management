@@ -31,7 +31,6 @@ import { SettlementCounterpartyDocumentService } from "./settlement-counterparty
 import { SettlementSignedDocumentService } from "./settlement-signed-document.service";
 import { SettlementFrozenDocumentService } from "./settlement-frozen-document.service";
 import { SettlementLineAttachmentService } from "./settlement-line-attachment.service";
-import { SettlementRecoveryService } from "./settlement-recovery.service";
 
 import { SignedContractSettlementController } from "./signed-contract-settlement.controller";
 import { SignedContractSettlementService } from "./signed-contract-settlement.service";
@@ -73,8 +72,7 @@ import { SignedContractSettlementService } from "./signed-contract-settlement.se
     SettlementFrozenDocumentService,
     SettlementLineAttachmentService,
     SettlementSignedDocumentService,
-    SettlementArchiveNotificationService,
-    SettlementRecoveryService
+    SettlementArchiveNotificationService
   ],
   exports: [
     SettlementService,

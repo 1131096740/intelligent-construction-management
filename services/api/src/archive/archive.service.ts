@@ -7,11 +7,6 @@ import {
 } from "@jiangkong/shared-domain";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service";
-import { SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY } from "../spot-procurement/spot-procurement.constants";
-import {
-  isCurrentFormalReceiptPdfFact,
-  RECEIPT_PDF_REFRESH_ACTION
-} from "../spot-procurement/spot-procurement-receipt-pdf-facts";
 
 type ArchiveTone = "default" | "primary" | "warning" | "success";
 type ArchiveDomain = "contract_chain" | "non_contract";
@@ -216,7 +211,6 @@ export class ArchiveService {
       ...settlementArchives.map((row) => row.fileId),
       ...paymentVouchers.map((row) => row.voucherFileId),
       ...archiveRecords.map((row) => row.fileId),
-      ...spotArchives.pdfDocuments.map((row) => row.fileId),
       ...spotArchives.paymentExecutions.map((row) => row.voucherFileId),
       ...spotArchives.paymentInvoices.map((row) => row.fileId),
       ...spotArchives.invoiceRecords.map((row) => row.fileId),
@@ -288,9 +282,6 @@ export class ArchiveService {
       spotArchives.procurements.map((row) => [row.id, row])
     );
     const spotPaymentById = new Map(spotArchives.payments.map((row) => [row.id, row]));
-    const spotReceiptById = new Map(
-      spotArchives.receipts.map((row) => [row.id, row])
-    );
 
     const paymentIdsToCheck = [
       ...paymentVouchers
@@ -610,41 +601,6 @@ export class ArchiveService {
               : "当前岗位仅可查看记录，暂不支持下载该付款档案",
           createdAt: row.createdAt
         };
-      }),
-      ...spotArchives.pdfDocuments.flatMap((row) => {
-        if (row.businessType !== "spot_procurement_receipt") {
-          return [];
-        }
-        const receipt = spotReceiptById.get(row.businessId);
-        const procurement = receipt
-          ? spotProcurementById.get(receipt.procurementId)
-          : undefined;
-        if (!receipt || !procurement) return [];
-        return [
-          {
-            projectId: receipt.projectId,
-            id: `spot-pdf-${row.id}`,
-            documentNo: row.id,
-            fileId: row.fileId,
-            fileSizeBytes: fileById.get(row.fileId)?.sizeBytes ?? 0,
-            documentType: "项目零星材料历史收货单",
-            businessRef: procurement.code,
-            targetPath: `/零星采购/${encodeURIComponent(procurement.id)}`,
-            project: this.projectName(projectById, receipt.projectId),
-            fileSource: this.fileName(fileById, row.fileId),
-            archiveStatus:
-              receipt.status === "locked"
-                ? "采购已完成"
-                : "收货复核已通过",
-            statusTone: "success" as ArchiveTone,
-            uploadDepartment: "物资部",
-            confirmedBy: "-",
-            lastAction: this.date(row.createdAt),
-            canDownload: true,
-            disabledReason: null,
-            createdAt: row.createdAt
-          }
-        ];
       }),
       ...spotArchives.paymentExecutions.flatMap((row) => {
         const payment = spotPaymentById.get(row.paymentId);
@@ -1210,8 +1166,6 @@ export class ArchiveService {
       return {
         procurements: [],
         payments: [],
-        receipts: [],
-        pdfDocuments: [],
         paymentExecutions: [],
         paymentInvoices: [],
         invoiceRecords: [],
@@ -1222,24 +1176,14 @@ export class ArchiveService {
 
     // 资料库最终只返回 take 条。先按真实归档文件/付款凭证时间抓取有界候选，
     // 再反查业务与已通过审批，既避免全表扫描，也不会因旧采购后来补生 PDF 而漏出候选。
-    // 零星采购申请审批单与付款审批单统一归口「审批单留存」，资料库只保留真实业务凭证与历史收货单 PDF。
     const candidateTake = Math.min(Math.max(take * 4, take), 800);
     const [
-      pdfCandidates,
       executionCandidates,
       paymentInvoiceCandidates,
       invoiceCandidates,
       noInvoiceCandidates,
       invoiceExceptionCandidates
     ] = await Promise.all([
-      this.prisma.pdfDocument.findMany({
-        where: {
-          templateKey: SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY,
-          businessType: "spot_procurement_receipt"
-        },
-        orderBy: { createdAt: "desc" },
-        take: candidateTake
-      }),
       this.prisma.spotProcurementPaymentExecution.findMany({
         where: { voidedAt: null },
         orderBy: { createdAt: "desc" },
@@ -1374,57 +1318,26 @@ export class ArchiveService {
         ...paymentInvoiceCandidates.map((row) => row.paymentId)
       ])
     ];
-    const receiptIds = [
-      ...new Set(
-        pdfCandidates
-          .filter(
-            (row) =>
-              row.businessType ===
-              "spot_procurement_receipt"
-          )
-          .map((row) => row.businessId)
-      )
-    ];
-    const [payments, receipts] = await Promise.all([
-      paymentIds.length
-        ? this.prisma.spotProcurementPayment.findMany({
-            where: {
-              id: { in: paymentIds },
-              ...(visibleProjectIds
-                ? { projectId: { in: visibleProjectIds } }
-                : {})
-            },
-            select: {
-              id: true,
-              projectId: true,
-              procurementId: true,
-              code: true,
-              status: true
-            }
-          })
-        : Promise.resolve([]),
-      receiptIds.length
-        ? this.prisma.spotProcurementReceipt.findMany({
-            where: {
-              id: { in: receiptIds },
-              ...(visibleProjectIds
-                ? { projectId: { in: visibleProjectIds } }
-                : {})
-            },
-            select: {
-              id: true,
-              projectId: true,
-              procurementId: true,
-              status: true,
-              currentRevisionNo: true
-            }
-          })
-        : Promise.resolve([])
-    ]);
+    const payments = paymentIds.length
+      ? await this.prisma.spotProcurementPayment.findMany({
+          where: {
+            id: { in: paymentIds },
+            ...(visibleProjectIds
+              ? { projectId: { in: visibleProjectIds } }
+              : {})
+          },
+          select: {
+            id: true,
+            projectId: true,
+            procurementId: true,
+            code: true,
+            status: true
+          }
+        })
+      : [];
     const procurementIds = [
       ...new Set([
         ...payments.map((row) => row.procurementId),
-        ...receipts.map((row) => row.procurementId),
         ...allocatedInvoiceCandidates.flatMap((row) =>
           row.sourceProcurementId ? [row.sourceProcurementId] : []
         ),
@@ -1487,85 +1400,6 @@ export class ArchiveService {
         .filter((row) => row.businessType === "spot_procurement_payment")
         .map((row) => row.businessId)
     );
-    const receiptById = new Map(
-      receipts.map((row) => [row.id, row])
-    );
-    const visibleReceiptIds = receipts.map((row) => row.id);
-    const [latestReceiptReviews, latestReceiptRefreshes] =
-      visibleReceiptIds.length
-        ? await Promise.all([
-            this.prisma.spotProcurementReceiptReview.findMany({
-              where: {
-                receiptId: { in: visibleReceiptIds }
-              },
-              distinct: ["receiptId"],
-              orderBy: [
-                { receiptId: "asc" },
-                { sequenceNo: "desc" },
-                { id: "desc" }
-              ],
-              select: {
-                id: true,
-                receiptId: true,
-                receiptRevisionNo: true,
-                decision: true
-              }
-            }),
-            this.prisma.auditLog.findMany({
-              where: {
-                action: RECEIPT_PDF_REFRESH_ACTION,
-                businessType: "spot_procurement_receipt",
-                businessId: { in: visibleReceiptIds }
-              },
-              distinct: ["businessId"],
-              orderBy: [
-                { businessId: "asc" },
-                { createdAt: "desc" },
-                { id: "desc" }
-              ],
-              select: {
-                businessId: true,
-                metadata: true
-              }
-            })
-          ])
-        : [[], []];
-    const latestReceiptReviewById = new Map(
-      latestReceiptReviews.map((row) => [
-        row.receiptId,
-        row
-      ])
-    );
-    const latestReceiptRefreshById = new Map(
-      latestReceiptRefreshes.flatMap((row) =>
-        row.businessId ? [[row.businessId, row]] : []
-      )
-    );
-    const seenPdfBusinesses = new Set<string>();
-    const currentPdfDocuments = pdfCandidates.filter((row) => {
-      if (
-        row.businessType !== "spot_procurement_receipt" ||
-        row.templateKey !== SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
-      ) {
-        return false;
-      }
-      const key = `${row.businessType}:${row.businessId}`;
-      const receipt = receiptById.get(row.businessId);
-      if (
-        !receipt ||
-        !isCurrentFormalReceiptPdfFact({
-          binding: row,
-          receipt,
-          latestReview: latestReceiptReviewById.get(row.businessId),
-          refreshMetadata: latestReceiptRefreshById.get(row.businessId)?.metadata
-        })
-      ) {
-        return false;
-      }
-      if (seenPdfBusinesses.has(key)) return false;
-      seenPdfBusinesses.add(key);
-      return true;
-    }).slice(0, take);
     const paymentExecutions = executionCandidates
       .filter((row) => approvedPaymentIdSet.has(row.paymentId) && row.voidedAt === null)
       .slice(0, take);
@@ -1573,8 +1407,6 @@ export class ArchiveService {
     return {
       procurements,
       payments,
-      receipts,
-      pdfDocuments: currentPdfDocuments,
       paymentExecutions,
       paymentInvoices: paymentInvoices.slice(0, take),
       invoiceRecords: invoiceRecords.slice(0, take),

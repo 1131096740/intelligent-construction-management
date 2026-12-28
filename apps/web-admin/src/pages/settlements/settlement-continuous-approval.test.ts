@@ -9,7 +9,6 @@ const runtime = vi.hoisted(() => ({
   fetchDetail: vi.fn(),
   fetchCapability: vi.fn(),
   confirmArchive: vi.fn(),
-  regenerateSignedDocument: vi.fn(),
   notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
   handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
     handledAsStolen: false,
@@ -65,8 +64,7 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     ...original,
     fetchSettlementDetail: runtime.fetchDetail,
     fetchSettlementActionCapability: runtime.fetchCapability,
-    confirmSettlementArchive: runtime.confirmArchive,
-    regenerateSettlementSignedDocument: runtime.regenerateSignedDocument
+    confirmSettlementArchive: runtime.confirmArchive
   };
 });
 
@@ -107,7 +105,6 @@ describe("SettlementDetailPage continuous approval regression", () => {
     runtime.fetchDetail.mockReset();
     runtime.fetchCapability.mockReset();
     runtime.confirmArchive.mockReset();
-    runtime.regenerateSignedDocument.mockReset();
     runtime.notifyActionCompleted.mockReset();
     runtime.notifyActionCompleted.mockResolvedValue(undefined);
     runtime.handleActionErrorAndCheckStolen.mockReset();
@@ -122,43 +119,6 @@ describe("SettlementDetailPage continuous approval regression", () => {
       availableActions: ["confirm_archive"]
     });
     runtime.confirmArchive.mockResolvedValue({ ok: true });
-    runtime.regenerateSignedDocument.mockResolvedValue({ ok: true });
-  });
-
-  it("does NOT notify continuous approval on generationRegeneration while still incrementing progressRefreshCounter", async () => {
-    const pageComponent = SettlementDetailPage as {
-      setup?: (...args: unknown[]) => Record<string, unknown>;
-    };
-    const scope = effectScope();
-    try {
-      const bindings = scope.run(() =>
-        pageComponent.setup!(
-          {},
-          { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
-        )
-      ) as {
-        settlementDetail: { value: unknown };
-        progressRefreshCounter: { value: number };
-        sensitiveAction: { visible: boolean; kind: string | null; error: string };
-        executeSensitiveAction: (values: { reason: string; password: string }) => Promise<void>;
-      };
-
-      bindings.settlementDetail.value = makeSettlementDetail();
-      bindings.sensitiveAction.visible = true;
-      bindings.sensitiveAction.kind = "generationRegeneration";
-
-      await bindings.executeSensitiveAction({
-        reason: "PDF 印章排版错位重生成",
-        password: "Password123!"
-      });
-
-      expect(runtime.regenerateSignedDocument).toHaveBeenCalledTimes(1);
-      expect(runtime.fetchDetail).toHaveBeenCalledTimes(1);
-      expect(bindings.progressRefreshCounter.value).toBe(1);
-      expect(runtime.notifyActionCompleted).not.toHaveBeenCalled();
-    } finally {
-      scope.stop();
-    }
   });
 
   it("notifies continuous approval AFTER reloadSettlementDetail on archiveConfirm", async () => {

@@ -59,11 +59,6 @@
       "forbiddenLiterals": ["error.message", "修订号", "修订版", "冻结版"]
     },
     {
-      "id": "settlement-recovery-page-errors",
-      "paths": ["apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"],
-      "forbiddenLiterals": ["error.message", "修订号", "冻结版", "修订版"]
-    },
-    {
       "id": "contract-takeover-page-errors",
       "paths": ["apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"],
       "forbiddenLiterals": ["error.message"]

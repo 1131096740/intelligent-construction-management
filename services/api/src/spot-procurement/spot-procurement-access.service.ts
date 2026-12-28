@@ -9,13 +9,8 @@ import {
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import {
-  SPOT_PROCUREMENT_BUSINESS_TYPES,
-  SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
+  SPOT_PROCUREMENT_BUSINESS_TYPES
 } from "./spot-procurement.constants";
-import {
-  isCurrentFormalReceiptPdfFact,
-  RECEIPT_PDF_REFRESH_ACTION
-} from "./spot-procurement-receipt-pdf-facts";
 import { isSpotPaymentPayerTaskComplete } from "./spot-payment-payer-task";
 import { spotPaymentRefundOwnerId } from "./spot-payment-refund-owner";
 
@@ -57,7 +52,6 @@ const PAYMENT_PROJECT_ROLES = new Set<RoleKey>([
   "project_manager",
   "finance_director"
 ]);
-const RECEIPT_PROJECT_ROLES = new Set<RoleKey>(["material_director"]);
 const INVOICE_EVIDENCE_PROJECT_ROLES = new Set<RoleKey>([
   "material_staff",
   "material_director",
@@ -135,15 +129,6 @@ export class SpotProcurementAccessService {
     const projectId = await this.findPaymentProjectId(paymentId);
     if (!projectId) throw new ForbiddenException(RESOURCE_FORBIDDEN_MESSAGE);
     return projectId;
-  }
-
-  async requireReceiptProjectId(receiptId: string): Promise<string> {
-    const receipt = await this.prisma.spotProcurementReceipt.findUnique({
-      where: { id: receiptId },
-      select: { projectId: true }
-    });
-    if (!receipt) throw new ForbiddenException(RESOURCE_FORBIDDEN_MESSAGE);
-    return receipt.projectId;
   }
 
   async requireInvoiceAllocationProjectId(
@@ -673,138 +658,6 @@ export class SpotProcurementAccessService {
     return allowedIds;
   }
 
-  async accessibleReceiptIds(
-    receiptIds: readonly string[],
-    actorUserId: string,
-    client: AccessClient = this.prisma
-  ): Promise<Set<string>> {
-    const requestedIds = [...new Set(receiptIds)];
-    if (!requestedIds.length) return new Set();
-
-    const receipts = await client.spotProcurementReceipt.findMany({
-      where: { id: { in: requestedIds } },
-      select: {
-        id: true,
-        projectId: true,
-        procurementId: true,
-        handlerUserId: true
-      }
-    });
-    if (!receipts.length) return new Set();
-
-    const procurements = await client.spotProcurement.findMany({
-      where: {
-        id: { in: [...new Set(receipts.map((receipt) => receipt.procurementId))] }
-      },
-      select: {
-        id: true,
-        projectId: true,
-        applicantUserId: true,
-        handlerUserId: true
-      }
-    });
-    const procurementById = new Map(
-      procurements.map((procurement) => [procurement.id, procurement])
-    );
-    const validReceipts = receipts.filter(
-      (receipt) =>
-        procurementById.get(receipt.procurementId)?.projectId === receipt.projectId
-    );
-    if (!validReceipts.length) return new Set();
-
-    const allowedIds = new Set<string>();
-    for (const receipt of validReceipts) {
-      const procurement = procurementById.get(receipt.procurementId)!;
-      if (
-        procurement.applicantUserId === actorUserId ||
-        receipt.handlerUserId === actorUserId
-      ) {
-        allowedIds.add(receipt.id);
-      }
-    }
-
-    const effectiveRolesByProjectId = await this.loadEffectiveRoleKeysByProject(
-      client,
-      actorUserId,
-      validReceipts.map((receipt) => receipt.projectId)
-    );
-    for (const receipt of validReceipts) {
-      if (
-        (effectiveRolesByProjectId.get(receipt.projectId) ?? []).some((roleKey) =>
-          RECEIPT_PROJECT_ROLES.has(roleKey)
-        )
-      ) {
-        allowedIds.add(receipt.id);
-      }
-    }
-
-    const delegations = await client.spotProcurementReceiptDelegation.findMany({
-      where: {
-        receiptId: { in: validReceipts.map((receipt) => receipt.id) },
-        delegateUserId: actorUserId,
-        revokedAt: null
-      },
-      select: {
-        receiptId: true,
-        delegatorUserId: true,
-        delegateUserId: true,
-        revokedAt: true
-      }
-    });
-    if (!delegations.length) return allowedIds;
-
-    const actor = await client.user.findUnique({
-      where: { id: actorUserId },
-      select: { id: true, isActive: true }
-    });
-    if (!actor?.isActive) return allowedIds;
-
-    const receiptById = new Map(validReceipts.map((receipt) => [receipt.id, receipt]));
-    const candidateProjectIds = [
-      ...new Set(
-        delegations.flatMap((delegation) => {
-          const receipt = receiptById.get(delegation.receiptId);
-          return receipt && delegation.delegatorUserId === receipt.handlerUserId
-            ? [receipt.projectId]
-            : [];
-        })
-      )
-    ];
-    const affiliatedProjectIds = new Set<string>();
-    for (const projectId of candidateProjectIds) {
-      const [positions, memberships, rosterMemberships] = await Promise.all([
-        client.userPosition.findMany({
-          where: { userId: actorUserId, projectId },
-          select: { id: true }
-        }),
-        client.projectMember.findMany({
-          where: { userId: actorUserId, projectId },
-          select: { id: true }
-        }),
-        client.projectRosterMember.findMany({
-          where: { userId: actorUserId, projectId },
-          select: { id: true }
-        })
-      ]);
-      if (positions.length || memberships.length || rosterMemberships.length) {
-        affiliatedProjectIds.add(projectId);
-      }
-    }
-
-    for (const delegation of delegations) {
-      const receipt = receiptById.get(delegation.receiptId);
-      if (
-        receipt &&
-        delegation.delegatorUserId === receipt.handlerUserId &&
-        affiliatedProjectIds.has(receipt.projectId)
-      ) {
-        allowedIds.add(receipt.id);
-      }
-    }
-
-    return allowedIds;
-  }
-
   async resolveProcurementViewAccess(
     procurementId: string,
     actorUserId: string,
@@ -831,19 +684,6 @@ export class SpotProcurementAccessService {
     return accessibleIds.has(paymentId) ? "allowed" : "denied";
   }
 
-  async resolveReceiptViewAccess(
-    receiptId: string,
-    actorUserId: string,
-    client: AccessClient = this.prisma
-  ): Promise<SpotProcurementBusinessAccessDecision> {
-    const accessibleIds = await this.accessibleReceiptIds(
-      [receiptId],
-      actorUserId,
-      client
-    );
-    return accessibleIds.has(receiptId) ? "allowed" : "denied";
-  }
-
   async resolveBusinessDownloadAccess(
     businessType: string,
     businessId: string,
@@ -856,30 +696,6 @@ export class SpotProcurementAccessService {
       versionIds.add(businessId);
     } else if (businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.payment) {
       paymentIds.add(businessId);
-    } else if (businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.receipt) {
-      const bindings = await client.pdfDocument.findMany({
-        where: {
-          businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.receipt,
-          businessId,
-          templateKey:
-            SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
-        },
-        select: {
-          id: true,
-          fileId: true,
-          businessType: true,
-          businessId: true,
-          templateKey: true
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 2
-      });
-      if (bindings.length !== 1) return "denied";
-      return this.resolveFormalReceiptPdfAccess(
-        client,
-        actorUserId,
-        bindings[0]
-      );
     } else {
       return "denied";
     }
@@ -1190,13 +1006,7 @@ export class SpotProcurementAccessService {
       (binding) =>
         binding.businessType !== SPOT_PROCUREMENT_BUSINESS_TYPES.receipt
     );
-    if (
-      receiptPdfBindings.some(
-        (binding) =>
-          binding.templateKey !==
-          SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
-      )
-    ) {
+    if (receiptPdfBindings.length > 0 || receiptPhotoIds.size > 0) {
       return "denied";
     }
 
@@ -1209,28 +1019,6 @@ export class SpotProcurementAccessService {
       paymentInvoiceBindings.length > 0 ||
       archivePaymentBindings.length > 0 ||
       refundBindings.length > 0;
-    if (
-      receiptPhotoIds.size > 1 ||
-      (receiptPhotoIds.size > 0 &&
-        (hasNonPdfBusinessBinding || pdfBindings.length > 0))
-    ) {
-      return "denied";
-    }
-
-    if (receiptPdfBindings.length > 0) {
-      if (
-        receiptPdfBindings.length !== 1 ||
-        approvalPdfBindings.length > 0 ||
-        hasNonPdfBusinessBinding
-      ) {
-        return "denied";
-      }
-      return this.resolveFormalReceiptPdfAccess(
-        client,
-        actorUserId,
-        receiptPdfBindings[0]
-      );
-    }
 
     if (closeAttachmentBindings.length > 0) {
       if (
@@ -1307,19 +1095,6 @@ export class SpotProcurementAccessService {
     );
     if (formalPdfBusinessKeys.size > 1) return "denied";
 
-    if (receiptPhotoIds.size) {
-      const accessibleReceiptIds = await this.accessibleReceiptIds(
-        [...receiptPhotoIds],
-        actorUserId,
-        client
-      );
-      return [...receiptPhotoIds].every((receiptId) =>
-        accessibleReceiptIds.has(receiptId)
-      )
-        ? "allowed"
-        : "denied";
-    }
-
     if (!hasNonPdfBusinessBinding && !approvalPdfBindings.length) {
       return "denied";
     }
@@ -1356,78 +1131,6 @@ export class SpotProcurementAccessService {
         ])
       ].filter((userId): userId is string => Boolean(userId)))
     );
-  }
-
-  private async resolveFormalReceiptPdfAccess(
-    client: AccessClient,
-    actorUserId: string,
-    binding: {
-      id: string;
-      fileId: string;
-      businessType: string;
-      businessId: string;
-      templateKey: string;
-    }
-  ): Promise<SpotProcurementBusinessAccessDecision> {
-    if (
-      binding.businessType !== SPOT_PROCUREMENT_BUSINESS_TYPES.receipt ||
-      binding.templateKey !==
-        SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
-    ) {
-      return "denied";
-    }
-
-    const receipt = await client.spotProcurementReceipt.findUnique({
-      where: { id: binding.businessId },
-      select: { id: true, status: true, currentRevisionNo: true }
-    });
-    if (
-      !receipt ||
-      !Number.isSafeInteger(receipt.currentRevisionNo) ||
-      receipt.currentRevisionNo <= 0
-    ) {
-      return "denied";
-    }
-
-    const [reviews, latestRefresh] = await Promise.all([
-      client.spotProcurementReceiptReview.findMany({
-        where: { receiptId: receipt.id },
-        select: {
-          id: true,
-          receiptRevisionNo: true,
-          decision: true
-        },
-        orderBy: [{ sequenceNo: "asc" }, { id: "asc" }]
-      }),
-      client.auditLog.findFirst({
-        where: {
-          action: RECEIPT_PDF_REFRESH_ACTION,
-          businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.receipt,
-          businessId: receipt.id
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { metadata: true }
-      })
-    ]);
-    const latestReview = reviews.at(-1);
-    if (
-      !latestReview ||
-      !isCurrentFormalReceiptPdfFact({
-        binding,
-        receipt,
-        latestReview,
-        refreshMetadata: latestRefresh?.metadata
-      })
-    ) {
-      return "denied";
-    }
-
-    const accessibleReceiptIds = await this.accessibleReceiptIds(
-      [receipt.id],
-      actorUserId,
-      client
-    );
-    return accessibleReceiptIds.has(receipt.id) ? "allowed" : "denied";
   }
 
   private async resolveInvoiceEvidenceAccess(

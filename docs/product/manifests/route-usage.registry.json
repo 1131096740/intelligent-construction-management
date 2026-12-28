@@ -3,24 +3,24 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1112,
-    "classificationOverrideCount": 208,
-    "derivedProductionPageCount": 904,
-    "classificationOverrideSha256": "636e96d2a6dad3f542b9029082b766364e55f4f407b71dc04ba3b4d299f83bd6",
-    "consumerSurfaceOverrideSha256": "0f9c9ad3fd7ad42c747bea06d399134075389ce9b73a358e908827aca501c6e5",
+    "routeCount": 1091,
+    "classificationOverrideCount": 205,
+    "derivedProductionPageCount": 886,
+    "classificationOverrideSha256": "93adf268bffb94c4627ae6a0be9e782473536c235975dda60181e95361068fd8",
+    "consumerSurfaceOverrideSha256": "21ba4fce29af1a4e455dee2b663027b7bd8854d599b629c4a5c87cee54aedd3d",
     "usageCounts": {
-      "page": 923,
+      "page": 905,
       "external_takeover": 70,
       "exit_candidate": 14,
-      "internal_task": 105,
+      "internal_task": 102,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 934,
+      "web_api_wrapper": 916,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 103,
+      "operator_endpoint": 100,
       "none": 63
     }
   },
@@ -795,12 +795,6 @@
     },
     {
       "method": "GET",
-      "path": "/spot-procurements/:procurementId/receipt/duty-sms",
-      "usage": "internal_task",
-      "reason": "issue_425_historical_receipt_notification_audit_read"
-    },
-    {
-      "method": "GET",
       "path": "/contracts/settlement-create-options",
       "usage": "internal_task",
       "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
@@ -1078,18 +1072,6 @@
     {
       "method": "POST",
       "path": "/spot-procurements/:procurementId/discrepancy",
-      "usage": "internal_task",
-      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoice-file-uploads",
-      "usage": "internal_task",
-      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "usage": "internal_task",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
     },
@@ -1473,12 +1455,6 @@
     },
     {
       "method": "GET",
-      "path": "/spot-procurements/:procurementId/receipt/duty-sms",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_historical_receipt_notification_audit_read"
-    },
-    {
-      "method": "GET",
       "path": "/contracts/settlement-create-options",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
@@ -1738,18 +1714,6 @@
     {
       "method": "POST",
       "path": "/spot-procurements/:procurementId/discrepancy",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoice-file-uploads",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
     },

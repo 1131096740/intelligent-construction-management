@@ -57,13 +57,6 @@ const mocks = vi.hoisted(() => ({
   fetchAuditLogs: vi.fn(),
   fetchFileDownloadAudits: vi.fn(),
 
-  // ProjectCloseProfitPanel
-  completeProjectCloseStage: vi.fn(),
-  confirmProjectFinalProfit: vi.fn(),
-  confirmProjectProfitDistribution: vi.fn(),
-  postTemporaryProfitDistribution: vi.fn(),
-  fetchProjectCloseProfitWorkbench: vi.fn(),
-
   // PublicCashHandoverPanel
   fetchPublicCashHandovers: vi.fn(),
   startPublicCashHandover: vi.fn(),
@@ -152,18 +145,6 @@ vi.mock("../api/company-entity.api", () => ({
   fetchCompanyEntityManagement: mocks.fetchCompanyEntityManagement,
   fetchCompanyEntityManagementCapability: mocks.fetchCompanyEntityManagementCapability,
   updateCompanyEntityStatus: mocks.updateCompanyEntityStatus
-}));
-
-vi.mock("../api/project-close-profit.api", () => ({
-  attestProjectDownstreamContractCost: vi.fn(),
-  attestProjectDownstreamFinanceCost: vi.fn(),
-  completeProjectCloseStage: mocks.completeProjectCloseStage,
-  confirmProjectFinalProfit: mocks.confirmProjectFinalProfit,
-  confirmProjectProfitDistribution: mocks.confirmProjectProfitDistribution,
-  submitProjectFinalProfit: vi.fn(),
-  submitProjectProfitDistribution: vi.fn(),
-  postTemporaryProfitDistribution: mocks.postTemporaryProfitDistribution,
-  fetchProjectCloseProfitWorkbench: mocks.fetchProjectCloseProfitWorkbench
 }));
 
 vi.mock("../api/public-cash-handover.api", () => ({
@@ -267,7 +248,6 @@ import SettingsPage from "./settings/SettingsPage.vue";
 import JgActiveSessionsPanel from "./settings/components/JgActiveSessionsPanel.vue";
 import CompanyEntityListPage from "./company-entities/CompanyEntityListPage.vue";
 import AuditLogPage from "./audit/AuditLogPage.vue";
-import ProjectCloseProfitPanel from "./projects/components/ProjectCloseProfitPanel.vue";
 import PublicCashHandoverPanel from "./funds/PublicCashHandoverPanel.vue";
 import SignedContractSettlementPage from "./settlements/SignedContractSettlementPage.vue";
 import ExternalContractDetailPage from "./contracts/ExternalContractDetailPage.vue";
@@ -297,7 +277,6 @@ for (const [comp, rel] of [
   [JgActiveSessionsPanel, "./settings/components/JgActiveSessionsPanel.vue"],
   [CompanyEntityListPage, "./company-entities/CompanyEntityListPage.vue"],
   [AuditLogPage, "./audit/AuditLogPage.vue"],
-  [ProjectCloseProfitPanel, "./projects/components/ProjectCloseProfitPanel.vue"],
   [PublicCashHandoverPanel, "./funds/PublicCashHandoverPanel.vue"],
   [SignedContractSettlementPage, "./settlements/SignedContractSettlementPage.vue"],
   [ExternalContractDetailPage, "./contracts/ExternalContractDetailPage.vue"],
@@ -737,123 +716,6 @@ describe("PR-P0-2: 4 Trust-Collapsing Bugs", () => {
 });
 
 describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () => {
-  it("ProjectCloseProfitPanel: blocks direct profit/distribution mutations until L3 password confirmation succeeds", async () => {
-    const auth = useAuthStore();
-    const verifySpy = vi.spyOn(auth, "verifyUnlockPassword")
-      .mockRejectedValueOnce(new Error("当前登录密码不正确"))
-      .mockResolvedValueOnce({ ok: true });
-    mocks.fetchProjectCloseProfitWorkbench.mockResolvedValue({
-      availableActions: ["confirm_final_profit"]
-    });
-    mocks.confirmProjectFinalProfit.mockResolvedValue({});
-
-    const root = mountComponent(ProjectCloseProfitPanel, {
-      projectId: "proj-1",
-      loading: false,
-      error: "",
-      workbench: {
-        schema: "project_close_profit/V1",
-        projectId: "proj-1",
-        canReconcileImpacts: false,
-        availableActions: ["confirm_final_profit"],
-        projection: {
-          readAt: "2026-12-10T08:00:00Z",
-          cutoffAt: "2026-12-10T08:00:00Z",
-          fingerprint: "fp-1",
-          view: {
-            integrity: { statusLabel: "完整", moneyComplete: true, notices: [] },
-            operating: { confirmedIncomeCents: "5000000", confirmedCostCents: "3000000" },
-            actualFunds: {},
-            restrictions: {},
-            profitAndLoss: {
-              currentOperatingProfitCents: "2000000",
-              estimatedClearingExpenseCents: "0",
-              currentEstimatedProfitCents: "2000000"
-            },
-            distribution: {
-              cashCeilingCents: "2000000",
-              projectedProfitCeilingCents: "2000000",
-              currentDistributableProfitCents: "2000000"
-            },
-            evidence: {}
-          }
-        },
-        stages: [
-          {
-            key: "final_profit",
-            label: "最终盈亏确认",
-            status: "ready",
-            responsibility: "高管确认",
-            blockedReason: null,
-            currentVersion: null,
-            availableActions: ["confirm_final_profit"]
-          }
-        ],
-        currentProfitConfirmation: null,
-        currentDistribution: null,
-        currentDecisionSubmissions: {
-          finalProfit: {
-            id: "sub-1",
-            decisionKind: "final_profit",
-            revision: 1,
-            projectionFingerprint: "fp-1",
-            proposalSnapshot: { finalProfitCents: "2000000" },
-            basisSnapshot: {},
-            preparedAt: "2026-12-10T07:00:00Z",
-            submittedAt: "2026-12-10T07:30:00Z"
-          },
-          distribution: null
-        },
-        downstreamCostAttestations: [],
-        participatingCompanies: [],
-        temporaryDistributions: [],
-        impacts: [],
-        history: {
-          stageVersions: [],
-          profitConfirmations: [],
-          distributions: [],
-          decisionSubmissions: []
-        }
-      }
-    });
-    await flush();
-
-    // Clicking button opens L3 confirmation dialog, does NOT call API
-    const actionBtn = allNodes(root).find(
-      (n) => n.tag === "t-button-stub" && nodeText(n).includes("最终确认盈亏")
-    )!;
-    (actionBtn.props.onClick as () => void)();
-    await flush();
-
-    expect(mocks.confirmProjectFinalProfit).not.toHaveBeenCalled();
-    const dialog = allNodes(root).find((n) => n.tag === "t-dialog-stub")!;
-    expect(dialog).toBeDefined();
-    expect(nodeText(dialog)).toContain("¥20,000.00");
-
-    // Wrong password -> blocked, error shown in dialog
-    const pwdInput = allNodes(dialog).find((n) => n.tag === "t-input-stub" && n.props.type === "password")!;
-    (pwdInput.props["onUpdate:modelValue"] as (v: string) => void)("wrong");
-    await nextTick();
-    const confirmBtn = allNodes(dialog).find(
-      (n) => n.tag === "t-button-stub" && nodeText(n).includes("确认最终确认盈亏")
-    )!;
-    (confirmBtn.props.onClick as () => void)();
-    await flush();
-
-    expect(verifySpy).toHaveBeenCalledTimes(1);
-    expect(mocks.confirmProjectFinalProfit).not.toHaveBeenCalled();
-    expect(nodeText(dialog)).toContain("当前登录密码不正确");
-
-    // Correct password -> executes API once
-    (pwdInput.props["onUpdate:modelValue"] as (v: string) => void)("Correct@2026");
-    await nextTick();
-    (confirmBtn.props.onClick as () => void)();
-    await flush();
-
-    expect(verifySpy).toHaveBeenCalledTimes(2);
-    expect(mocks.confirmProjectFinalProfit).toHaveBeenCalledTimes(1);
-  });
-
   it("PublicCashHandoverPanel: requires L3 password confirmation with facts before starting cash handover", async () => {
     const auth = useAuthStore();
     const verifySpy = vi.spyOn(auth, "verifyUnlockPassword").mockResolvedValue({ ok: true });

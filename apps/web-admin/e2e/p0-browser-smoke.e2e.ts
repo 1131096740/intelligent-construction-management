@@ -668,7 +668,7 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await expect(page.locator(".business-detail-header").filter({ hasText: "主管确认归档" })).toBeVisible();
   await expect(page.getByText("剩余可申请")).toBeVisible();
   await expect(page.locator(".detail-navigation").getByText("结算详情与归档", { exact: true })).toBeVisible();
-  await expect(page.locator(".detail-navigation").getByText("关联付款与回收台账", { exact: true })).toBeVisible();
+  await expect(page.locator(".detail-navigation").getByText("关联付款与业务单据", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "结算附件与凭证资料" }).getByText("E2E-结算签认件.pdf", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-结算签认件.pdf", { exact: true })).toBeVisible();
 

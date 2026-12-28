@@ -12,7 +12,6 @@ const runtime = vi.hoisted(() => ({
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
   fetchProjectUpstreamFundFacts: vi.fn(),
   fetchCostAttributions: vi.fn(),
-  fetchProjectCloseProfitWorkbench: vi.fn(),
   fetchProjectUpstreamFundRecordCapability: vi.fn(),
   fetchProjectUpstreamFundConfirmationCapability: vi.fn(),
   fetchProjectCreateCapability: vi.fn(),
@@ -86,7 +85,6 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
     fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
     fetchCostAttributions: runtime.fetchCostAttributions,
-    fetchProjectCloseProfitWorkbench: runtime.fetchProjectCloseProfitWorkbench,
     fetchProjectUpstreamFundRecordCapability: runtime.fetchProjectUpstreamFundRecordCapability,
     fetchProjectUpstreamFundConfirmationCapability: runtime.fetchProjectUpstreamFundConfirmationCapability,
     fetchProjectCreateCapability: runtime.fetchProjectCreateCapability,
@@ -133,7 +131,6 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
     runtime.fetchProjectUpstreamFundReferenceOptions.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundFacts.mockResolvedValue({ facts: [], nextCursor: null });
     runtime.fetchCostAttributions.mockResolvedValue(null);
-    runtime.fetchProjectCloseProfitWorkbench.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundRecordCapability.mockResolvedValue({ availableActions: [] });
     runtime.fetchProjectUpstreamFundConfirmationCapability.mockResolvedValue({ availableActions: [] });
     runtime.fetchProjectCreateCapability.mockResolvedValue({ availableActions: [] });

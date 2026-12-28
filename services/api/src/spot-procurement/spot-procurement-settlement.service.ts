@@ -6,7 +6,8 @@ import {
   HttpException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
@@ -30,7 +31,7 @@ import {
   PROCUREMENT_REFUND_METHODS,
   type RecordProcurementRefundDto
 } from "./dto/record-procurement-refund.dto";
-import { SpotProcurementBalanceService } from "./spot-procurement-balance.service";
+import { SpotProcurementAccessService } from "./spot-procurement-access.service";
 import { SpotProcurementClosureService } from "./spot-procurement-closure.service";
 import { deriveSpotProcurementPaymentExecutionStatus } from "./spot-procurement-payment-status";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
@@ -185,7 +186,6 @@ export class SpotProcurementSettlementService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly pilot: SpotProcurementPilotService,
-    private readonly balances: SpotProcurementBalanceService,
     private readonly files: FileService,
     private readonly approvalForms: ApprovalFormService,
     private readonly closure: SpotProcurementClosureService,
@@ -193,8 +193,151 @@ export class SpotProcurementSettlementService {
     private readonly archives?: SpotProcurementPaymentArchiveService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService()
+      missingOperatingSourceReplayService(),
+    @Optional() private readonly access?: SpotProcurementAccessService
   ) {}
+
+  async assertRefundActionAvailable(
+    procurementId: string,
+    actorUserId: string
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const receipt = await tx.spotProcurementReceipt.findUnique({
+        where: { procurementId },
+        select: {
+          id: true,
+          projectId: true,
+          procurementId: true,
+          procurementVersionId: true,
+          currentRevisionNo: true,
+          status: true
+        }
+      });
+      const procurement = await tx.spotProcurement.findUnique({
+        where: { id: procurementId },
+        select: { id: true, projectId: true, currentVersionId: true, status: true }
+      });
+      if (
+        !receipt ||
+        !procurement ||
+        procurement.projectId !== receipt.projectId ||
+        procurement.currentVersionId !== receipt.procurementVersionId ||
+        procurement.status !== "approved_in_progress" ||
+        !["reviewed", "locked"].includes(receipt.status)
+      ) {
+        throw new ForbiddenException("当前账号不能执行该零星采购退款操作");
+      }
+      this.pilot.assertEnabled(receipt.projectId);
+      const [user, projectAssignments, memberships] = await Promise.all([
+        tx.user.findUnique({
+          where: { id: actorUserId },
+          select: { id: true, isActive: true }
+        }),
+        tx.userPosition.findMany({
+          where: { userId: actorUserId, projectId: receipt.projectId },
+          select: { positionId: true }
+        }),
+        tx.projectMember.findMany({
+          where: { userId: actorUserId, projectId: receipt.projectId },
+          select: { positionKey: true }
+        })
+      ]);
+      const positionIds = [...new Set(projectAssignments.map((item) => item.positionId))];
+      const positions = positionIds.length
+        ? await tx.position.findMany({
+            where: { id: { in: positionIds } },
+            select: { id: true, key: true }
+          })
+        : [];
+      const keyById = new Map(positions.map((position) => [position.id, position.key as RoleKey]));
+      const projectRoleKeys = [
+        ...new Set<RoleKey>([
+          ...projectAssignments.flatMap((item) => {
+            const role = keyById.get(item.positionId);
+            return role ? [role] : [];
+          }),
+          ...memberships.map((item) => item.positionKey as RoleKey)
+        ])
+      ];
+      if (!user?.isActive || !projectRoleKeys.includes("finance_staff")) {
+        throw new ForbiddenException("当前账号不能执行该零星采购退款操作");
+      }
+      const version = await tx.spotProcurementVersion.findUnique({
+        where: { id: receipt.procurementVersionId },
+        select: { id: true, procurementId: true, status: true }
+      });
+      const latestReview = await tx.spotProcurementReceiptReview.findFirst({
+        where: { receiptId: receipt.id },
+        orderBy: [{ sequenceNo: "desc" }, { createdAt: "desc" }],
+        select: {
+          id: true,
+          receiptRevisionNo: true,
+          procurementId: true,
+          procurementVersionId: true,
+          decision: true
+        }
+      });
+      if (
+        !version ||
+        version.procurementId !== procurementId ||
+        version.status !== "approved" ||
+        !latestReview ||
+        latestReview.decision !== "approved" ||
+        latestReview.receiptRevisionNo !== receipt.currentRevisionNo ||
+        latestReview.procurementId !== procurementId ||
+        latestReview.procurementVersionId !== receipt.procurementVersionId
+      ) {
+        throw new ForbiddenException("当前账号不能执行该零星采购退款操作");
+      }
+      const discrepancies = await tx.spotProcurementDiscrepancy.findMany({
+        where: {
+          receiptId: receipt.id,
+          procurementId,
+          procurementVersionId: receipt.procurementVersionId,
+          projectId: receipt.projectId,
+          status: "awaiting_refund",
+          resolutionType: "full_refund",
+          invalidatedAt: null
+        },
+        select: {
+          procurementId: true,
+          procurementVersionId: true,
+          receiptRevisionNo: true,
+          receiptReviewId: true
+        }
+      });
+      if (
+        discrepancies.length !== 1 ||
+        discrepancies[0]!.receiptRevisionNo !== receipt.currentRevisionNo ||
+        discrepancies[0]!.receiptReviewId !== latestReview.id
+      ) {
+        throw new ForbiddenException("当前账号不能执行该零星采购退款操作");
+      }
+      const discrepancy = discrepancies[0]!;
+      const payments = await tx.spotProcurementPayment.findMany({
+        where: { procurementId, invalidatedAt: null },
+        select: {
+          id: true,
+          procurementId: true,
+          procurementVersionId: true,
+          status: true,
+          createdAt: true
+        }
+      });
+      const ownerPaymentId = spotPaymentRefundOwnerId(discrepancy, payments);
+      if (
+        !ownerPaymentId ||
+        (this.access &&
+          (await this.access.resolvePaymentViewAccess(ownerPaymentId, actorUserId, tx)) !== "allowed")
+      ) {
+        throw new ForbiddenException("当前账号不能执行该零星采购退款操作");
+      }
+      return {
+        receipt: { procurementId },
+        availableActions: [{ key: "record_refund", enabled: true }]
+      };
+    });
+  }
 
   async createOrConfirmDiscrepancy(
     procurementId: string,
@@ -1305,17 +1448,9 @@ export class SpotProcurementSettlementService {
       );
       remaining -= canceledBalance;
       if (canceledBalance > 0n) {
-        await this.balances.releaseForShortage(tx, {
-          paymentId: payment.id,
-          expectedReservedAmountCents:
-            payment.supplierBalanceAmountCents,
-          releaseAmountCents: canceledBalance,
-          expectedProjectId: context.procurement.projectId,
-          expectedSupplierKey:
-            context.procurement.supplierKey,
-          actorUserId,
-          reason: "最终收货少货，取消不再需要的供应商余额预留"
-        });
+        throw new ConflictException(
+          "供应商余额预留状态异常，请联系财务处理"
+        );
       }
       const canceledCompanyAfter =
         payment.canceledCompanyPaymentAmountCents +

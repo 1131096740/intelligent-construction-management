@@ -86,7 +86,6 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
     { path: "contracts/SignedContractChanges.vue", count: 2, maxDecimals: 4, signed: true },
     { path: "contracts/components/SimpleTakeoverOpeningPaidCorrectionPanel.vue", count: 1, maxDecimals: 2, signed: false },
     { path: "settlements/SignedContractSettlementPage.vue", count: 4, maxDecimals: 4, signed: true },
-    { path: "settlements/components/SettlementRecoveryLedgerPanel.vue", count: 1, maxDecimals: 2, signed: false },
     { path: "payments/RegisteredPaymentExecutionPanel.vue", count: 2, maxDecimals: 2, signed: false },
     { path: "payments/components/PaymentOutboundLoanOffsetSection.vue", count: 1, maxDecimals: 2, signed: false },
     { path: "loan-ledger/LoanBilateralOffsetFormPage.vue", count: 1, maxDecimals: 4, signed: false },
@@ -101,7 +100,7 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
     vi.clearAllMocks();
   });
 
-  it("uses <JgMoneyInput> with explicit unit, decimal precision, and signedness across all 15 migrated pages (23 fields)", () => {
+  it("uses <JgMoneyInput> with explicit unit, decimal precision, and signedness across all 14 migrated pages (22 fields)", () => {
     let totalCount = 0;
     for (const item of migratedFiles) {
       const source = readPage(item.path);
@@ -116,7 +115,7 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
         expect(source, `${item.path} allows negative reversals/deltas`).toMatch(/<JgMoneyInput[\s\S]*?\bsigned\b/);
       }
     }
-    expect(totalCount).toBe(23);
+    expect(totalCount).toBe(22);
   });
 
   it("keeps non-money fields (tax rates, codes, passwords) as plain <t-input> and removes stale CSS & unsafe currency concat", () => {
@@ -132,7 +131,6 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
 
     for (const cleanedFile of [
       "contracts/ContractLegacyDebtOffsetFormPage.vue",
-      "settlements/components/SettlementRecoveryLedgerPanel.vue",
       "payments/RegisteredPaymentExecutionPanel.vue",
       "payments/components/PaymentOutboundLoanOffsetSection.vue"
     ]) {

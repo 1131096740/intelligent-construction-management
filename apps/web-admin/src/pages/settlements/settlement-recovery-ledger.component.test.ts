@@ -7,7 +7,6 @@ import { useAuthStore } from "../../auth/auth.store";
 import { webAdminRoutes } from "../../routes/route-records";
 
 const mocks = vi.hoisted(() => ({
-  fetchSettlementRecovery: vi.fn(),
   fetchContractRelationshipLedger: vi.fn(),
   fetchSettlementWorkbenchLedger: vi.fn(),
   fetchProjects: vi.fn()
@@ -27,15 +26,8 @@ vi.mock("vue", async (original) => {
   };
 });
 
-vi.mock("../../api/settlement-recovery.api", () => ({
-  fetchSettlementRecovery: mocks.fetchSettlementRecovery,
-  recordSettlementRecovery: vi.fn(),
-  reverseSettlementRecovery: vi.fn()
-}));
-
 vi.mock("../../api/core-flow-read.api", () => ({
   fetchSettlementActionCapability: vi.fn(),
-  uploadSettlementRecoveryPrivateFile: vi.fn(),
   fetchSettlementWorkbenchLedger: mocks.fetchSettlementWorkbenchLedger,
   downloadSettlementLedgerExport: vi.fn(),
   fetchProjects: mocks.fetchProjects,
@@ -56,7 +48,6 @@ vi.mock("tdesign-vue-next", () => ({
   }
 }));
 
-import SettlementRecoveryLedgerPanel from "./components/SettlementRecoveryLedgerPanel.vue";
 import FullSettlementLedgerPanel from "./components/FullSettlementLedgerPanel.vue";
 import SettlementListPage from "./SettlementListPage.vue";
 
@@ -188,71 +179,10 @@ async function renderPanel(component: object, props: Record<string, unknown>) {
   return { html, captured };
 }
 
-describe("SettlementRecoveryLedgerPanel & FullSettlementLedgerPanel behavior", () => {
+describe("FullSettlementLedgerPanel & SettlementListPage behavior", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.fetchProjects.mockResolvedValue([{ id: "proj-1", code: "P01", name: "西山区项目" }]);
-    mocks.fetchSettlementRecovery.mockResolvedValue({
-      balance: {
-        id: "bal-1",
-        settlementId: "set-1",
-        projectId: "proj-1",
-        contractId: "con-1",
-        originalAmountCents: "500000",
-        resolvedAmountCents: "200000",
-        outstandingAmountCents: "300000",
-        status: "partially_resolved",
-        revision: 1,
-        createdAt: "2026-12-01T00:00:00.000Z",
-        updatedAt: "2026-12-02T00:00:00.000Z"
-      },
-      entries: [
-        {
-          id: "entry-offset",
-          balanceId: "bal-1",
-          entryType: "offset",
-          amountCents: "150000",
-          occurredAt: "2026-12-02T00:00:00.000Z",
-          relatedPaymentId: "pay-offset-99",
-          relatedPaymentCode: "FK-2026-0099",
-          evidenceFileId: "file-1",
-          reason: "从第 3 期进度款付款申请中抵扣负结算金额",
-          recordedByUserId: "user-1",
-          idempotencyKey: "k-1",
-          reversalOfEntryId: null,
-          createdAt: "2026-12-02T00:00:00.000Z"
-        },
-        {
-          id: "entry-offset-no-code",
-          balanceId: "bal-1",
-          entryType: "offset",
-          amountCents: "25000",
-          occurredAt: "2026-12-02T12:00:00.000Z",
-          relatedPaymentId: "8f31f0aa-1111-4222-8333-444455556666",
-          relatedPaymentCode: null,
-          evidenceFileId: "file-3",
-          reason: "历史抵扣未返回付款编号时显示友好标签",
-          recordedByUserId: "user-1",
-          idempotencyKey: "k-3",
-          reversalOfEntryId: null,
-          createdAt: "2026-12-02T12:00:00.000Z"
-        },
-        {
-          id: "entry-refund",
-          balanceId: "bal-1",
-          entryType: "refund",
-          amountCents: "50000",
-          occurredAt: "2026-12-03T00:00:00.000Z",
-          relatedPaymentId: null,
-          evidenceFileId: "file-2",
-          reason: "供应商直接银行退款",
-          recordedByUserId: "user-1",
-          idempotencyKey: "k-2",
-          reversalOfEntryId: null,
-          createdAt: "2026-12-03T00:00:00.000Z"
-        }
-      ]
-    });
     mocks.fetchContractRelationshipLedger.mockResolvedValue({
       readAt: "2026-12-15T00:00:00.000Z",
       rows: [
@@ -322,26 +252,6 @@ describe("SettlementRecoveryLedgerPanel & FullSettlementLedgerPanel behavior", (
         all: 1
       }
     });
-  });
-
-  it("renders relatedPaymentCode in SettlementRecoveryLedgerPanel as a direct link, falls back to friendly label instead of raw UUID, and renders dash when null", async () => {
-    const { html, captured } = await renderPanel(SettlementRecoveryLedgerPanel, {
-      settlementId: "set-1",
-      canRecord: false
-    });
-
-    const tableCall = captured.find((item) => item.name === "TTable");
-    expect(tableCall).toBeDefined();
-    const columns = (tableCall!.attrs.columns as Array<{ colKey: string; ellipsis?: unknown }>) ?? [];
-    expect(columns.every((col) => col.ellipsis !== true)).toBe(true);
-
-    expect(html).toContain('href="/付款管理/pay-offset-99"');
-    expect(html).toContain("FK-2026-0099");
-    expect(html).toContain('href="/付款管理/8f31f0aa-1111-4222-8333-444455556666"');
-    expect(html).toContain("已关联付款单");
-    expect(html).not.toContain(">8f31f0aa-1111-4222-8333-444455556666<");
-    expect(html).toContain('data-row-id="entry-refund"');
-    expect(html).toMatch(/<div data-cell-key="relatedPaymentId"><span[^>]*>—<\/span><\/div>/);
   });
 
   it("renders FullSettlementLedgerPanel with initiatorName and createdAt columns and supports header sort click", async () => {

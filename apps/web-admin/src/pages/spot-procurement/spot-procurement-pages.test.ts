@@ -328,7 +328,7 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain("payerManagement");
     expect(detail).toContain("paymentChannelId");
     expect(component).not.toContain("supplierBalanceAmountCents");
-    expect(detail).toContain(
+    expect(detail).not.toContain(
       "requiresLegacySupplierBalanceAdjustment"
     );
     expect(`${component}\n${detail}`).not.toMatch(/转商户余额/u);
@@ -456,9 +456,9 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain('@return="confirmLegacyPaymentReturn"');
     expect(detail).toContain(":requires-self-review=\"reviewRequiresSelfReviewConfirmation\"");
     expect(detail).toContain("!selfReviewReason || !confirmationPassword");
-    expect(detail).toContain("legacyAdjustedSupplierBalanceAmountYuan");
-    expect(detail).toContain("调整后供应商余额抵扣金额");
-    expect(detail).toContain('currentRoleKeys[0] === "finance_director"');
+    expect(detail).not.toContain("legacyAdjustedSupplierBalanceAmountYuan");
+    expect(detail).not.toContain("调整后供应商余额抵扣金额");
+    expect(detail).not.toContain('currentRoleKeys[0] === "finance_director"');
     expect(detail).not.toContain("selfReviewReason: values.reason");
     expect(detail).not.toContain("reviewSpotProcurementA5Payment");
     expect(detail).not.toContain("reviewSpotProcurementPayment");

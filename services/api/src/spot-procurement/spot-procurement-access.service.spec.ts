@@ -893,7 +893,7 @@ describe("SpotProcurementAccessService", () => {
     }
   );
 
-  it("resolves real procurement, payment, receipt, and invoice-allocation resources and fails closed when missing", async () => {
+  it("resolves real procurement, payment, and invoice-allocation resources and fails closed when missing", async () => {
     const prisma = buildPrisma({
       procurements: [
         {
@@ -911,14 +911,6 @@ describe("SpotProcurementAccessService", () => {
           handlerUserId: "handler-1"
         }
       ],
-      receipts: [
-        {
-          id: "receipt-1",
-          procurementId: "procurement-1",
-          projectId: "project-1",
-          handlerUserId: "handler-1"
-        }
-      ],
       invoiceAllocations: [
         { id: "allocation-1", projectId: "project-1" }
       ]
@@ -927,15 +919,11 @@ describe("SpotProcurementAccessService", () => {
 
     await expect(service.requireProcurementProjectId("procurement-1")).resolves.toBe("project-1");
     await expect(service.requirePaymentProjectId("payment-1")).resolves.toBe("project-1");
-    await expect(service.requireReceiptProjectId("receipt-1")).resolves.toBe("project-1");
     await expect(
       service.requireInvoiceAllocationProjectId("allocation-1")
     ).resolves.toBe("project-1");
     await expect(service.findPaymentProjectId("missing-payment")).resolves.toBeNull();
     await expect(service.requireProcurementProjectId("missing-procurement")).rejects.toBeInstanceOf(
-      ForbiddenException
-    );
-    await expect(service.requireReceiptProjectId("missing-receipt")).rejects.toBeInstanceOf(
       ForbiddenException
     );
     await expect(
@@ -1015,194 +1003,6 @@ describe("SpotProcurementAccessService", () => {
             "invoice-evidence-file",
             "evidence-submitter"
           )
-      ).resolves.toBe("denied");
-    }
-  );
-
-  it.each([
-    ["applicant-1", "allowed"],
-    ["handler-1", "allowed"],
-    ["material-director", "allowed"],
-    ["unrelated-user", "denied"]
-  ] as const)("applies the minimal receipt ACL for %s", async (actorUserId, expected) => {
-    const fixture: AccessFixture = {
-      procurements: [
-        {
-          id: "procurement-1",
-          projectId: "project-1",
-          applicantUserId: "applicant-1",
-          handlerUserId: "handler-1"
-        }
-      ],
-      receipts: [
-        {
-          id: "receipt-1",
-          projectId: "project-1",
-          procurementId: "procurement-1",
-          handlerUserId: "handler-1"
-        }
-      ],
-      projectRoleKeys: actorUserId === "material-director" ? ["material_director"] : []
-    };
-
-    await expect(
-      new SpotProcurementAccessService(buildPrisma(fixture) as never)
-        .resolveReceiptViewAccess("receipt-1", actorUserId)
-    ).resolves.toBe(expected);
-  });
-
-  it("allows only a current active same-project receipt delegate", async () => {
-    const base: AccessFixture = {
-      procurements: [
-        {
-          id: "procurement-1",
-          projectId: "project-1",
-          applicantUserId: "applicant-1",
-          handlerUserId: "handler-1"
-        }
-      ],
-      receipts: [
-        {
-          id: "receipt-1",
-          projectId: "project-1",
-          procurementId: "procurement-1",
-          handlerUserId: "handler-1"
-        }
-      ],
-      users: [{ id: "delegate-1", isActive: true }],
-      projectRosterUserIds: ["delegate-1"]
-    };
-
-    await expect(
-      new SpotProcurementAccessService(buildPrisma({
-        ...base,
-        receiptDelegations: [
-          {
-            receiptId: "receipt-1",
-            delegatorUserId: "handler-1",
-            delegateUserId: "delegate-1",
-            revokedAt: null
-          }
-        ]
-      }) as never).resolveReceiptViewAccess("receipt-1", "delegate-1")
-    ).resolves.toBe("allowed");
-
-    await expect(
-      new SpotProcurementAccessService(buildPrisma({
-        ...base,
-        receiptDelegations: [
-          {
-            receiptId: "receipt-1",
-            delegatorUserId: "handler-1",
-            delegateUserId: "delegate-1",
-            revokedAt: new Date("2026-07-17T00:00:00.000Z")
-          }
-        ]
-      }) as never).resolveReceiptViewAccess("receipt-1", "delegate-1")
-    ).resolves.toBe("denied");
-
-    await expect(
-      new SpotProcurementAccessService(buildPrisma({
-        ...base,
-        projectRosterUserIds: [],
-        receiptDelegations: [
-          {
-            receiptId: "receipt-1",
-            delegatorUserId: "handler-1",
-            delegateUserId: "delegate-1",
-            revokedAt: null
-          }
-        ]
-      }) as never).resolveReceiptViewAccess("receipt-1", "delegate-1")
-    ).resolves.toBe("denied");
-
-    await expect(
-      new SpotProcurementAccessService(buildPrisma({
-        ...base,
-        users: [{ id: "delegate-1", isActive: false }],
-        receiptDelegations: [
-          {
-            receiptId: "receipt-1",
-            delegatorUserId: "handler-1",
-            delegateUserId: "delegate-1",
-            revokedAt: null
-          }
-        ]
-      }) as never).resolveReceiptViewAccess("receipt-1", "delegate-1")
-    ).resolves.toBe("denied");
-  });
-
-  it("does not retain receipt delegation access after the current handler changes", async () => {
-    const service = new SpotProcurementAccessService(buildPrisma({
-      procurements: [
-        {
-          id: "procurement-1",
-          projectId: "project-1",
-          applicantUserId: "applicant-1",
-          handlerUserId: "new-handler"
-        }
-      ],
-      receipts: [
-        {
-          id: "receipt-1",
-          projectId: "project-1",
-          procurementId: "procurement-1",
-          handlerUserId: "new-handler"
-        }
-      ],
-      receiptDelegations: [
-        {
-          receiptId: "receipt-1",
-          delegatorUserId: "old-handler",
-          delegateUserId: "delegate-1",
-          revokedAt: null
-        }
-      ],
-      users: [{ id: "delegate-1", isActive: true }],
-      projectRosterUserIds: ["delegate-1"]
-    }) as never);
-
-    await expect(service.resolveReceiptViewAccess("receipt-1", "delegate-1")).resolves.toBe(
-      "denied"
-    );
-  });
-
-  it.each(["original-file", "watermarked-file"])(
-    "protects a bound receipt %s with business ACL instead of uploader fallback",
-    async (fileId) => {
-      const fixture: AccessFixture = {
-        procurements: [
-          {
-            id: "procurement-1",
-            projectId: "project-1",
-            applicantUserId: "applicant-1",
-            handlerUserId: "handler-1"
-          }
-        ],
-        receipts: [
-          {
-            id: "receipt-1",
-            projectId: "project-1",
-            procurementId: "procurement-1",
-            handlerUserId: "handler-1"
-          }
-        ],
-        receiptPhotos: [
-          {
-            receiptId: "receipt-1",
-            originalFileId: "original-file",
-            watermarkedFileId: "watermarked-file"
-          }
-        ]
-      };
-
-      await expect(
-        new SpotProcurementAccessService(buildPrisma(fixture) as never)
-          .resolveFileDownloadAccess(fileId, "applicant-1")
-      ).resolves.toBe("allowed");
-      await expect(
-        new SpotProcurementAccessService(buildPrisma(fixture) as never)
-          .resolveFileDownloadAccess(fileId, "unrelated-uploader")
       ).resolves.toBe("denied");
     }
   );
@@ -2624,93 +2424,6 @@ describe("SpotProcurementAccessService", () => {
     ).resolves.toBe("allowed");
   });
 
-  it.each(["reviewed", "locked"])(
-    "allows a %s receipt PDF business download through the receipt ACL",
-    async (status) => {
-      const service = new SpotProcurementAccessService(buildPrisma({
-        procurements: [
-          {
-            id: "procurement-1",
-            projectId: "project-1",
-            applicantUserId: "applicant-1",
-            handlerUserId: "handler-1"
-          }
-        ],
-        receipts: [
-          {
-            id: "receipt-1",
-            projectId: "project-1",
-            procurementId: "procurement-1",
-            handlerUserId: "handler-1",
-            status,
-            currentRevisionNo: 1
-          }
-        ],
-        pdfDocuments: [
-          {
-            id: "receipt-pdf-document",
-            fileId: "receipt-pdf",
-            businessType: "spot_procurement_receipt",
-            businessId: "receipt-1",
-            templateKey: "spot_procurement_receipt_v1"
-          }
-        ],
-        ...receiptPdfRefreshFacts({ status })
-      }) as never);
-
-      await expect(
-        service.resolveBusinessDownloadAccess(
-          "spot_procurement_receipt",
-          "receipt-1",
-          "applicant-1"
-        )
-      ).resolves.toBe("allowed");
-    }
-  );
-
-  it("keeps the last reviewed PDF formal after automatic closure locks the receipt", async () => {
-    const service = new SpotProcurementAccessService(buildPrisma({
-      procurements: [
-        {
-          id: "procurement-1",
-          projectId: "project-1",
-          applicantUserId: "applicant-1",
-          handlerUserId: "handler-1"
-        }
-      ],
-      receipts: [
-        {
-          id: "receipt-1",
-          projectId: "project-1",
-          procurementId: "procurement-1",
-          handlerUserId: "handler-1",
-          status: "locked",
-          currentRevisionNo: 1
-        }
-      ],
-      pdfDocuments: [
-        {
-          id: "receipt-pdf-document",
-          fileId: "receipt-pdf",
-          businessType: "spot_procurement_receipt",
-          businessId: "receipt-1",
-          templateKey: "spot_procurement_receipt_v1"
-        }
-      ],
-      ...receiptPdfRefreshFacts({
-        status: "reviewed"
-      })
-    }) as never);
-
-    await expect(
-      service.resolveBusinessDownloadAccess(
-        "spot_procurement_receipt",
-        "receipt-1",
-        "applicant-1"
-      )
-    ).resolves.toBe("allowed");
-  });
-
   it.each(["submitted", "returned", "review_revoked"])(
     "denies a %s receipt PDF business download even to the applicant",
     async (status) => {
@@ -2751,54 +2464,6 @@ describe("SpotProcurementAccessService", () => {
           "receipt-1",
           "applicant-1"
         )
-      ).resolves.toBe("denied");
-    }
-  );
-
-  it.each(["file-current", "file-ancestor"])(
-    "keeps a reviewed receipt PDF at %s inside the current receipt ACL",
-    async (fileId) => {
-      const base: AccessFixture = {
-        procurements: [
-          {
-            id: "procurement-1",
-            projectId: "project-1",
-            applicantUserId: "applicant-1",
-            handlerUserId: "handler-1"
-          }
-        ],
-        receipts: [
-          {
-            id: "receipt-1",
-            projectId: "project-1",
-            procurementId: "procurement-1",
-            handlerUserId: "handler-1",
-            status: "reviewed",
-            currentRevisionNo: 1
-          }
-        ],
-        fileObjects: [
-          { id: "file-current", supersedesFileObjectId: "file-ancestor" }
-        ],
-        pdfDocuments: [
-          {
-            id: "receipt-pdf-document",
-            fileId: "file-current",
-            businessType: "spot_procurement_receipt",
-            businessId: "receipt-1",
-            templateKey: "spot_procurement_receipt_v1"
-          }
-        ],
-        ...receiptPdfRefreshFacts({ status: "reviewed", fileId: "file-current" })
-      };
-
-      await expect(
-        new SpotProcurementAccessService(buildPrisma(base) as never)
-          .resolveFileDownloadAccess(fileId, "applicant-1")
-      ).resolves.toBe("allowed");
-      await expect(
-        new SpotProcurementAccessService(buildPrisma(base) as never)
-          .resolveFileDownloadAccess(fileId, "unrelated-user")
       ).resolves.toBe("denied");
     }
   );

@@ -1,10 +1,6 @@
 import {
   isSettlementInApprovalStatus,
-  type DetailActionReadModel,
-  type EvidenceFileReadModel,
-  type SettlementDetailReadModel,
-  type SettlementPaymentEligibilityReadModel,
-  type SettlementSignatureGenerationStateReadModel
+  type SettlementPaymentEligibilityReadModel
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
@@ -191,109 +187,9 @@ export interface SettlementDetailHeaderView {
   amount: string;
 }
 
-export const settlementSignatureEvidenceKinds = [
-  "counterparty_signed_original",
-  "final_internal_signed_copy"
-] as const;
-
-export type SettlementSignatureEvidenceKind = typeof settlementSignatureEvidenceKinds[number];
-export type SettlementSignatureGenerationState = SettlementSignatureGenerationStateReadModel;
-
-export interface SettlementSignatureGenerationStateOptions {
-  signatureGenerationState?: SettlementSignatureGenerationState | null;
-  status?: string | null;
-}
-
-export interface SettlementSignatureEvidenceSlot {
-  kind: SettlementSignatureEvidenceKind;
-  title: string;
-  description: string;
-  emptyText: string;
-  files: EvidenceFileReadModel[];
-}
-
-export function isGovernedSettlementEvidence(files: readonly EvidenceFileReadModel[]) {
-  return files.some((file) =>
-    file.purposeKey === "counterparty_signed_original" ||
-    file.purposeKey === "final_internal_signed_copy"
-  );
-}
-
-/** 仅依据结构化治理版本、生成中状态、治理证据或重试动作判断是否为受控内部签名流（绝不因默认 signatureGenerationState 误判旧版结算）。 */
-export function isGovernedSettlementSignatureFlow(
-  detail:
-    | Pick<
-        SettlementDetailReadModel,
-        "governanceVersion" | "status" | "archiveFiles" | "availableActions"
-      >
-    | null
-    | undefined
-): boolean {
-  if (!detail) return false;
-  return (
-    (typeof detail.governanceVersion === "number" && detail.governanceVersion >= 1) ||
-    detail.status === "pending_generation" ||
-    isGovernedSettlementEvidence(detail.archiveFiles ?? []) ||
-    detail.availableActions.some(
-      (action) => action.key === "retry_signed_document_generation"
-    )
-  );
-}
-
-export function buildSettlementSignatureEvidenceSlots(
-  files: readonly EvidenceFileReadModel[]
-): SettlementSignatureEvidenceSlot[] {
-  return [
-    {
-      kind: "counterparty_signed_original",
-      title: "乙方签章原件",
-      description: "提交审批前归档留存的乙方签字、盖章完整扫描件。",
-      emptyText: "尚未读取到乙方签章原件。",
-      files: files.filter((file) => file.purposeKey === "counterparty_signed_original")
-    },
-    {
-      kind: "final_internal_signed_copy",
-      title: "最终内部签名合成件",
-      description: "审批通过后由系统在归档留存原件上合成我方审批签名。",
-      emptyText: "审批完成后由系统生成，无需人工上传。",
-      files: files.filter((file) => file.purposeKey === "final_internal_signed_copy")
-    }
-  ];
-}
-
-export function settlementSignatureGenerationState(
-  files: readonly EvidenceFileReadModel[],
-  actions: readonly DetailActionReadModel[],
-  context?: SettlementSignatureGenerationStateOptions | string | null
-): SettlementSignatureGenerationState {
-  const structuredState =
-    typeof context === "object" && context !== null
-      ? context.signatureGenerationState
-      : undefined;
-  if (structuredState) return structuredState;
-  const status =
-    typeof context === "object" && context !== null
-      ? context.status
-      : typeof context === "string"
-        ? context
-        : undefined;
-  const finalFile = files.find((file) => file.purposeKey === "final_internal_signed_copy");
-  if (finalFile?.generationStatus === "completed" && finalFile.canDownload) return "completed";
-  if (actions.some((action) => action.key === "retry_signed_document_generation")) return "failed";
-  if (finalFile?.generationStatus === "failed") return "failed";
-  if (
-    status === "pending_generation" ||
-    finalFile?.downloadability === "pending_generation" ||
-    ["pending", "generating"].includes(finalFile?.generationStatus ?? "")
-  ) {
-    return "generating";
-  }
-  return finalFile?.canDownload ? "completed" : "waiting";
-}
-
 export const settlementDetailTabs = [
   { value: "overview", label: "结算详情与归档" },
-  { value: "related", label: "关联付款与回收台账" }
+  { value: "related", label: "关联付款与业务单据" }
 ];
 
 const SETTLEMENT_HT_OPEN_UUID_PATTERN =

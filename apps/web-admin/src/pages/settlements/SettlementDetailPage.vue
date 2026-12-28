@@ -382,32 +382,10 @@
         </section>
 
         <section
-          v-if="isGovernedSignatureFlow"
+          v-if="hasSettlementArchiveActions"
           class="content-panel"
-          aria-label="结算附件与凭证资料"
+          aria-label="结算归档办理"
         >
-          <SettlementSignatureEvidencePanel
-            :files="settlementSignatureEvidenceFilesView"
-            :approval-timeline="settlementApprovalTimelineView"
-            :generation-state="settlementSignatureGenerationStateView"
-            :can-retry="isSettlementActionEnabled('retry_signed_document_generation')"
-            :can-regenerate="canRegenerateSettlementSignatureEvidence"
-            :can-confirm="isSettlementActionEnabled('confirm_archive')"
-            :disabled="detailLoading || Boolean(archiveActionBusy)"
-            :busy-action="archiveActionBusy"
-            @download="requestGovernedSettlementFileDownload"
-            @retry="retrySettlementSignatureGeneration"
-            @regenerate="requestSettlementSignatureRegeneration"
-            @confirm="requestSettlementArchiveConfirmation"
-          />
-        </section>
-
-        <template v-else>
-          <section
-            v-if="hasSettlementArchiveActions"
-            class="content-panel"
-            aria-label="结算归档办理"
-          >
             <header class="section-heading">
               <div>
                 <h2>归档办理</h2>
@@ -569,13 +547,12 @@
               empty-description="归档文件上传并关联后，将在此显示文件状态和下载能力。"
             />
           </section>
-        </template>
       </section>
 
       <section
         v-else
         class="tab-content"
-        aria-label="关联付款与回收台账"
+        aria-label="关联付款与业务单据"
       >
         <section class="content-panel table-panel">
           <header class="section-heading">
@@ -638,19 +615,6 @@
             v-else
             empty-title="暂无付款规则"
             empty-description="当前结算没有可展示的付款阶段记录。"
-          />
-        </section>
-
-        <section
-          v-if="showRecoveryLedgerPanel"
-          class="content-panel"
-          aria-label="结算回收台账"
-        >
-          <SettlementRecoveryLedgerPanel
-            :settlement-id="settlementDetail.settlementId || settlementDetail.id"
-            :can-record="canRecordSettlementRecovery"
-            :download-busy="archiveActionBusy === 'download'"
-            @download="requestGovernedSettlementFileDownload"
           />
         </section>
 
@@ -757,8 +721,6 @@ import {
   fetchSettlementDetail,
   getPrivateFileDownloadTicketCapability,
   generateSettlementPdfArchive,
-  regenerateSettlementSignedDocument,
-  retrySettlementSignedDocumentGeneration,
   uploadSettlementArchivePrivateFile,
   uploadSettlementArchiveFile
 } from "../../api/core-flow-read.api";
@@ -777,7 +739,6 @@ import {
   buildSettlementDetailHeader,
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
-  isGovernedSettlementSignatureFlow,
   isSettlementDraftExcelAvailable,
   isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
@@ -787,11 +748,8 @@ import {
   settlementDetailTabs,
   settlementLineColumns,
   settlementOverviewBaseInfo,
-  settlementPaymentRuleColumns,
-  settlementSignatureGenerationState
+  settlementPaymentRuleColumns
 } from "./settlement-detail.config";
-import SettlementSignatureEvidencePanel from "./components/SettlementSignatureEvidencePanel.vue";
-import SettlementRecoveryLedgerPanel from "./components/SettlementRecoveryLedgerPanel.vue";
 
 type SettlementDetailWithEnhancedFields = SettlementDetailReadModel & {
   projectName?: string | null;
@@ -806,7 +764,6 @@ type SettlementDetailWithEnhancedFields = SettlementDetailReadModel & {
 type SensitiveActionKind =
   | "approvalFormDownload"
   | "archiveConfirm"
-  | "generationRegeneration"
   | "fileDownload";
 
 interface SensitiveActionState {
@@ -1028,11 +985,7 @@ usePageTitle(
   { fallback: "结算详情" }
 );
 const settlementEffectivenessStepsView = computed(() =>
-  (settlementDetail.value?.effectivenessSteps ?? []).map((step) =>
-    isGovernedSignatureFlow.value && step.label === "签字盖章归档上传"
-      ? { ...step, label: "最终内部签名合成件", status: step.status === "已上传" ? "已归档留存" : step.status }
-      : step
-  )
+  settlementDetail.value?.effectivenessSteps ?? []
 );
 const settlementTaxFactSummaryView = computed(() => settlementDetail.value?.taxFactSummary ?? []);
 const settlementPaymentRulesView = computed(() =>
@@ -1151,9 +1104,6 @@ const showSettlementArchiveProgress = computed(() => {
     isSettlementActionEnabled("confirm_archive")
   );
 });
-const showRecoveryLedgerPanel = computed(() =>
-  settlementNonPayableState.value === "negative" || canRecordSettlementRecovery.value
-);
 const hasSettlementArchiveActions = computed(() =>
   showSettlementFileActions.value ||
   isSettlementActionEnabled("upload_archive") ||
@@ -1165,26 +1115,6 @@ const settlementArchiveFilesView = computed(() =>
     ...file,
     businessRef: settlementDetail.value?.id ?? "当前结算"
   }))
-);
-const settlementApprovalTimelineView = computed(() => settlementDetail.value?.approvalTimeline ?? []);
-const settlementSignatureEvidenceFilesView = computed(() =>
-  settlementArchiveFilesView.value.filter((file) =>
-    file.purposeKey === "counterparty_signed_original" ||
-    file.purposeKey === "final_internal_signed_copy"
-  )
-);
-const isGovernedSignatureFlow = computed(() =>
-  isGovernedSettlementSignatureFlow(settlementDetail.value)
-);
-const settlementSignatureGenerationStateView = computed(() =>
-  settlementSignatureGenerationState(
-    settlementDetail.value?.archiveFiles ?? [],
-    settlementDetail.value?.availableActions ?? [],
-    {
-      signatureGenerationState: settlementDetail.value?.signatureGenerationState,
-      status: settlementDetail.value?.status
-    }
-  )
 );
 const settlementArchiveFileOptions = computed(() => settlementArchiveFilesView.value
   .filter((file) => file.canDownload)
@@ -1208,10 +1138,6 @@ const settlementAvailableActionsView = computed(() =>
 );
 const settlementActionByKey = computed(() =>
   new Map(settlementAvailableActionsView.value.map((action) => [action.key, action]))
-);
-const canRegenerateSettlementSignatureEvidence = computed(() =>
-  isSettlementActionEnabled("confirm_archive") &&
-  settlementSignatureGenerationStateView.value === "completed"
 );
 const settlementHeaderPrimaryAction = computed(() => {
   const primaryAction = settlementDetail.value?.primaryAction;
@@ -1244,9 +1170,6 @@ const canUploadSettlementArchive = computed(() =>
 const canConfirmSettlementArchive = computed(() =>
   canPerform("settlement.archive.confirm", userRoleKeys.value)
 );
-const canRecordSettlementRecovery = computed(() =>
-  userRoleKeys.value.includes("finance_staff")
-);
 const showSettlementFileActions = computed(() =>
   canRunSettlementAction.value || isSettlementActionEnabled("generate_pdf_archive")
 );
@@ -1273,7 +1196,7 @@ function isSettlementActionEnabled(key: string) {
   if ((key === "upload_archive" || key === "generate_pdf_archive") && !canUploadSettlementArchive.value) {
     return false;
   }
-  if ((key === "confirm_archive" || key === "retry_signed_document_generation") && !canConfirmSettlementArchive.value) {
+  if (key === "confirm_archive" && !canConfirmSettlementArchive.value) {
     return false;
   }
   return settlementActionByKey.value.get(key)?.enabled ?? false;
@@ -1535,33 +1458,6 @@ async function confirmSettlementArchiveWithCapability(
   return confirmSettlementArchive(settlementId, body);
 }
 
-async function regenerateSettlementSignedDocumentWithCapability(
-  settlementId: string,
-  body: {
-    confirmPureRenderingIssue: true;
-    reason: string;
-    confirmationPassword: string;
-  }
-) {
-  const capability = await fetchSettlementActionCapability(settlementId);
-  const matchesRequestedSettlement = capability.settlementId === settlementId;
-  if (!matchesRequestedSettlement) throw new Error("结算已变化，请刷新详情后重试");
-  const operationAllowed = capability.availableActions.includes("confirm_archive");
-  if (!operationAllowed) throw new Error("当前用户不能重新生成该签章结算单");
-  return regenerateSettlementSignedDocument(settlementId, body);
-}
-
-async function retrySettlementSignedDocumentWithCapability(settlementId: string) {
-  const capability = await fetchSettlementActionCapability(settlementId);
-  const matchesRequestedSettlement = capability.settlementId === settlementId;
-  if (!matchesRequestedSettlement) throw new Error("结算已变化，请刷新详情后重试");
-  const operationAllowed = capability.availableActions.includes(
-    "retry_signed_document_generation"
-  );
-  if (!operationAllowed) throw new Error("当前用户不能重试生成该签章结算单");
-  return retrySettlementSignedDocumentGeneration(settlementId);
-}
-
 async function generateSettlementPdfArchiveWithCapability(settlementId: string) {
   const capability = await fetchSettlementActionCapability(settlementId);
   const matchesRequestedSettlement = capability.settlementId === settlementId;
@@ -1614,26 +1510,6 @@ function requestSettlementArchiveConfirmation() {
   });
 }
 
-async function retrySettlementSignatureGeneration() {
-  if (!isSettlementActionEnabled("retry_signed_document_generation")) return;
-  await runArchiveAction("generationRetry", () =>
-    retrySettlementSignedDocumentWithCapability(currentSettlementId())
-  );
-}
-
-function requestSettlementSignatureRegeneration() {
-  if (!canRegenerateSettlementSignatureEvidence.value) return;
-  openSensitiveAction("generationRegeneration", {
-    title: "仅修复渲染问题并重新生成？",
-    description:
-      "此操作只适用于错页、错位或签名显示异常等纯渲染问题，不会改变乙方原件、结算事实或审批结果。",
-    confirmText: "确认重新生成",
-    requireReason: true,
-    requirePassword: true,
-    reasonLabel: "渲染问题说明"
-  });
-}
-
 async function requestApprovalFormDownload() {
   try {
     currentSettlementId();
@@ -1656,11 +1532,6 @@ async function requestSettlementFileDownload() {
     return;
   }
   await performSettlementFileDownload();
-}
-
-async function requestGovernedSettlementFileDownload(fileId: string) {
-  settlementArchiveForm.downloadFileId = fileId;
-  await requestSettlementFileDownload();
 }
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
@@ -1691,15 +1562,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
           }
         );
         break;
-      case "generationRegeneration":
-        result = await runArchiveAction("regeneration", () =>
-          regenerateSettlementSignedDocumentWithCapability(currentSettlementId(), {
-            confirmPureRenderingIssue: true,
-            reason: values.reason,
-            confirmationPassword: values.password
-          })
-        );
-        break;
       default:
         throw new Error("未识别的结算操作，请关闭对话框后重试");
     }
@@ -1721,7 +1583,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
     sensitiveAction.kind = null;
     sensitiveAction.errorCode = null;
     progressRefreshCounter.value += 1;
-    // 仅业务归档确认完成后上报连审；generationRegeneration 属于渲染修复重生成，不得误触发连审完成
     if (actionKind === "archiveConfirm") {
       await notifySettlementContinuousApprovalCompleted({
         action: "confirm_archive",

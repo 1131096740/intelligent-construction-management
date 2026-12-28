@@ -933,10 +933,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
           activeNavigationPath: "/零星采购工作台"
         }
       },
-      {
-        path: "收货确认工作台",
-        redirect: "/零星采购工作台"
-      },
       { path: "综合采购申请", component: () => import("../pages/general-procurement/GeneralProcurementWorkbenchPage.vue"), meta: { accessMode: "authenticated_any", title: "综合采购申请" } },
       { path: "综合采购申请/:procurementId", component: () => import("../pages/general-procurement/GeneralProcurementDetailPage.vue"), meta: { accessMode: "authenticated_any", title: "综合采购申请详情", activeNavigationPath: "/综合采购申请" } },
       {
@@ -1015,10 +1011,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
           title: "线下已付补录详情",
           activeNavigationPath: "/费用与报销工作台"
         }
-      },
-      {
-        path: "零星采购收货/:procurementId",
-        redirect: "/零星采购工作台"
       },
       {
         path: "资料库",
@@ -1116,10 +1108,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "spot-procurement-payments/:paymentId",
         redirect: spotProcurementPaymentRedirect
-      },
-      {
-        path: "spot-procurement-receipts",
-        redirect: "/零星采购工作台"
       },
       { path: "archives", redirect: "/资料库" },
       { path: "project-roster", redirect: "/项目花名册" },

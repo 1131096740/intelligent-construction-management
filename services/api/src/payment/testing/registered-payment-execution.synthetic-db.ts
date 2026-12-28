@@ -209,13 +209,10 @@ export function createRegisteredPaymentSyntheticDb() {
   operating.operatingImpactEntry.findUnique = async ({where}) => rows.operatingImpactEntry.findFirst({where:(where.sourceType_sourceBusinessId_sourceImpactKey as Record<string,unknown>)??where});
   const execution = database.prisma as unknown as {paymentExecution:{aggregate(args:{where:Record<string,unknown>}):Promise<unknown>}};
   execution.paymentExecution.aggregate = async ({where}) => ({_sum:{amountCents:(await rows.paymentExecution.findMany({where})).reduce((sum,row)=>sum+BigInt(String(row.amountCents)),0n)}});
-  const closeAggregate = database.prisma as unknown as {projectCloseAggregate:{upsert(args:{where:Record<string,unknown>;create:Record<string,unknown>;update:Record<string,unknown>}):Promise<unknown>}};
-  closeAggregate.projectCloseAggregate.upsert = async ({where,create}) => (await rows.projectCloseAggregate.findFirst({where})) ?? rows.projectCloseAggregate.create({data:create});
   const originalExecuteRaw = database.prisma.$executeRaw;
   Object.assign(database.prisma, { $executeRaw: async (query: Prisma.Sql) => {
     if (/\bSET\s+TRANSACTION\s+READ\s+ONLY\b/iu.test(query.sql)) return originalExecuteRaw(query);
     if (query.sql.includes("pg_advisory_xact_lock")) return 0;
-    if (query.sql.includes('SELECT 1 FROM "ProjectCloseAggregate"') && query.sql.includes("FOR UPDATE")) return 0;
     throw new Error("Synthetic payment adapter received an unexpected SQL execution boundary");
   } });
   return {

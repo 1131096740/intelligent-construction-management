@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildSettlementFlowSummary,
   buildSettlementDetailHeader,
-  buildSettlementSignatureEvidenceSlots,
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
-  isGovernedSettlementSignatureFlow,
   isSettlementDraftExcelAvailable,
   isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
@@ -21,8 +19,6 @@ import {
   settlementPaymentRuleColumns,
   settlementLineColumns,
   settlementDetailTabs,
-  settlementSignatureEvidenceKinds,
-  settlementSignatureGenerationState,
   settlementOverviewBaseInfo,
   type SettlementDetailMetaItem
 } from "./settlement-detail.config";
@@ -96,102 +92,12 @@ describe("settlement detail page configuration", () => {
     expect(settlementLineColumns.some((column) => column.colKey === "overageReason")).toBe(true);
   });
 
-  it("renders the governed settlement evidence pair without the legacy upload instruction", () => {
+  it("removes retired signature-evidence and recovery panels from SettlementDetailPage while retaining ApprovalProgressPanel and password-protected archive confirmation", () => {
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
-    const panel = readFileSync(
-      new URL("./components/SettlementSignatureEvidencePanel.vue", import.meta.url),
-      "utf8"
-    );
-    expect(settlementSignatureEvidenceKinds).toEqual([
-      "counterparty_signed_original",
-      "final_internal_signed_copy"
-    ]);
-    expect(source).toContain("<SettlementSignatureEvidencePanel");
-    expect(panel).toContain("<EvidenceFileCards");
-    expect(panel).not.toContain("<ApprovalTimeline");
+    expect(source).not.toContain("<SettlementSignatureEvidencePanel");
+    expect(source).not.toContain("<SettlementRecoveryLedgerPanel");
     expect(source).toContain("<ApprovalProgressPanel");
-    expect(source).not.toContain("审批通过后上传归档件");
-    expect(source).toContain("retrySettlementSignedDocumentGeneration");
-    expect(source).toContain("regenerateSettlementSignedDocument");
-    expect(source).toContain("confirmPureRenderingIssue: true");
-    expect(source).toContain("requireReason: true");
     expect(source).toContain("requirePassword: true");
-    expect(source).toContain(":disabled=\"detailLoading || Boolean(archiveActionBusy)\"");
-  });
-
-  it("keeps generated evidence states machine readable", () => {
-    const original = {
-      recordId: "original-record",
-      fileId: "original-file",
-      fileName: "乙方签章件.pdf",
-      purpose: "乙方签章原件",
-      purposeKey: "counterparty_signed_original" as const,
-      mimeType: "application/pdf",
-      sizeBytes: 100,
-      status: "active",
-      statusLabel: "证据已冻结",
-      uploadedByName: "合同员",
-      uploadedAt: "2026-07-18T00:00:00.000Z",
-      confirmedByName: null,
-      confirmedAt: null,
-      canDownload: true,
-      disabledReason: null,
-      generationStatus: "not_applicable" as const,
-      downloadability: "available" as const
-    };
-    expect(buildSettlementSignatureEvidenceSlots([original]).map((slot) => slot.files.length))
-      .toEqual([1, 0]);
-    expect(settlementSignatureGenerationState([original], [{
-      key: "retry_signed_document_generation",
-      label: "重试",
-      kind: "primary",
-      enabled: true,
-      disabledReason: null
-    }], { status: "pending_generation" })).toBe("failed");
-    expect(
-      settlementSignatureGenerationState([original], [], {
-        signatureGenerationState: "completed"
-      })
-    ).toBe("completed");
-    expect(
-      settlementSignatureGenerationState([original], [], {
-        status: "pending_generation"
-      })
-    ).toBe("generating");
-    expect(
-      settlementSignatureGenerationState([original], [], "最终结算文件生成失败")
-    ).toBe("waiting");
-
-    expect(
-      isGovernedSettlementSignatureFlow({
-        governanceVersion: 0,
-        status: "pending_archive_confirm",
-        archiveFiles: [],
-        availableActions: []
-      })
-    ).toBe(false);
-    expect(
-      isGovernedSettlementSignatureFlow({
-        governanceVersion: 1,
-        status: "approval_pending",
-        archiveFiles: [],
-        availableActions: []
-      })
-    ).toBe(true);
-    expect(
-      isGovernedSettlementSignatureFlow({
-        governanceVersion: 0,
-        status: "pending_generation",
-        archiveFiles: [],
-        availableActions: []
-      })
-    ).toBe(true);
-    expect(
-      isGovernedSettlementSignatureFlow({
-        archiveFiles: [original],
-        availableActions: []
-      })
-    ).toBe(true);
   });
 
   it("does not export hardcoded prototype mock settlement records", () => {
@@ -233,7 +139,7 @@ describe("settlement detail page configuration", () => {
   it("organizes settlement detail into two clean business tabs", () => {
     expect(settlementDetailTabs.map((tab) => tab.label)).toEqual([
       "结算详情与归档",
-      "关联付款与回收台账"
+      "关联付款与业务单据"
     ]);
   });
 
@@ -450,30 +356,11 @@ describe("settlement detail page configuration", () => {
     expect(source).not.toContain("governanceVersion >= 2");
   });
 
-  it("uses plain-Chinese archive retention wording instead of misleading '冻结' copy on frontend settlement signature surfaces", () => {
-    const detailSource = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
-    const panelSource = readFileSync(
-      new URL("./components/SettlementSignatureEvidencePanel.vue", import.meta.url),
-      "utf8"
-    );
+  it("uses plain-Chinese archive retention wording instead of misleading '冻结' copy on historical settlement draft surface", () => {
     const historicalSource = readFileSync(
       new URL("./HistoricalSettlementDraftPage.vue", import.meta.url),
       "utf8"
     );
-    const slots = buildSettlementSignatureEvidenceSlots([]);
-
-    expect(slots[0]?.description).toContain("归档留存的乙方签字");
-    expect(slots[0]?.description).not.toContain("冻结");
-    expect(slots[1]?.description).toContain("归档留存原件上合成我方审批签名");
-    expect(slots[1]?.description).not.toContain("冻结");
-
-    expect(panelSource).toContain("分别归档留存");
-    expect(panelSource).toContain("最终件已归档留存");
-    expect(panelSource).not.toContain("最终件已冻结");
-    expect(panelSource).not.toContain("分别冻结");
-
-    expect(detailSource).toContain('status: step.status === "已上传" ? "已归档留存" : step.status');
-    expect(detailSource).not.toContain('? "已冻结"');
 
     expect(historicalSource).toContain('label: "归档结算单"');
     expect(historicalSource).not.toContain('label: "冻结结算单"');

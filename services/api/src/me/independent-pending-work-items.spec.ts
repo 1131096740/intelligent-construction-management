@@ -378,11 +378,6 @@ describe("independentPendingWorkItems", () => {
           { id: "pfd-1", status: "submitted", amountCents: 33000n, disputeSummary: "争议1", preparedByUserId: "u-staff", submittedByUserId: "u-staff", attestedByUserId: null, submittedAt: T1, attestedAt: null, updatedAt: T1, dispute: { id: "d-1", projectId: "p-1", businessCode: "ZY-01", counterpartyNameSnapshot: "争议对方" } }
         ])
       },
-      projectCloseDecisionSubmission: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "pcds-1", projectId: "p-1", decisionKind: "final_profit", revision: 1, status: "submitted", submittedByUserId: "u-staff", submittedAt: T1, profitConfirmation: null, distribution: null }
-        ])
-      },
       clearingEvent: {
         findMany: jest.fn().mockResolvedValue([
           { id: "ce-1", clearingCaseId: "cc-1", kind: "withhold", workflowStatus: "submitted", currentVersionNo: 1, createdByUserId: "u-staff", updatedAt: T1, clearingCase: { projectId: "p-1", category: "wage" }, versions: [{ versionNo: 1, amountCents: 44000n, workflowStatus: "submitted", createdByUserId: "u-staff" }] }
@@ -553,7 +548,6 @@ describe("independentPendingWorkItems", () => {
       "project_owner_contract_supplement",
       "necessary_expense_reserve",
       "project_fund_dispute",
-      "project_close_decision_submission",
       "clearing_event",
       "affiliate_clearing_authority",
       "contract_tax_fact_revision",
@@ -599,9 +593,6 @@ describe("independentPendingWorkItems", () => {
     );
     expect(allItems.every((i) => i.canHandle === true && Boolean(i.applicantName))).toBe(true);
     expect(allItems.some((i) => i.id.includes("uff-rev"))).toBe(false);
-    expect(
-      allItems.find((i) => i.businessType === "project_close_decision_submission")?.actionGroup
-    ).toBe("approval");
     for (const affiliateType of [
       "project_affiliate_contract_fact",
       "project_affiliate_settlement_fact",
@@ -772,7 +763,7 @@ describe("independentPendingWorkItems", () => {
     ]);
   });
 
-  it("excludes non-pending publicCashHandover, projectCloseDecisionSubmission, and companyHistoryExpenseBatch using explicit status columns with empty AuditLog", async () => {
+  it("excludes non-pending publicCashHandover and companyHistoryExpenseBatch using explicit status columns with empty AuditLog", async () => {
     const prisma = {
       publicCashHandover: {
         findMany: jest.fn().mockResolvedValue([
@@ -827,32 +818,6 @@ describe("independentPendingWorkItems", () => {
             createdAt: T1,
             receipt: null,
             account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
-          }
-        ])
-      },
-      projectCloseDecisionSubmission: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "pcs-withdrawn",
-            projectId: "p-1",
-            decisionKind: "final_profit",
-            revision: 1,
-            status: "withdrawn",
-            submittedByUserId: "u-fin",
-            submittedAt: T1,
-            profitConfirmation: null,
-            distribution: null
-          },
-          {
-            id: "pcs-confirmed",
-            projectId: "p-1",
-            decisionKind: "distribution",
-            revision: 2,
-            status: "confirmed",
-            submittedByUserId: "u-fin",
-            submittedAt: T1,
-            profitConfirmation: null,
-            distribution: null
           }
         ])
       },
@@ -918,11 +883,6 @@ describe("independentPendingWorkItems", () => {
         where: expect.objectContaining({ status: "pending", receipt: null })
       })
     );
-    expect(prisma.projectCloseDecisionSubmission.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ status: "submitted" })
-      })
-    );
     expect(prisma.companyHistoryExpenseBatch.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ status: { in: ["under_review", "partially_activated"] } })
@@ -960,32 +920,6 @@ describe("independentPendingWorkItems", () => {
             createdAt: sameMs,
             receipt: null,
             account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
-          }
-        ])
-      },
-      projectCloseDecisionSubmission: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "pcs-dist-active",
-            projectId: "p-1",
-            decisionKind: "distribution",
-            revision: 1,
-            status: "submitted",
-            submittedByUserId: "u-fin",
-            submittedAt: sameMs,
-            profitConfirmation: null,
-            distribution: null
-          },
-          {
-            id: "pcs-dist-withdrawn",
-            projectId: "p-1",
-            decisionKind: "distribution",
-            revision: 2,
-            status: "withdrawn",
-            submittedByUserId: "u-fin",
-            submittedAt: sameMs,
-            profitConfirmation: null,
-            distribution: null
           }
         ])
       },
@@ -1060,12 +994,9 @@ describe("independentPendingWorkItems", () => {
     expect(items.map((item) => item.businessId).sort()).toEqual([
       "che-partial-pending-confirm",
       "che-resubmitted",
-      "pch-pending",
-      "pcs-dist-active"
+      "pch-pending"
     ]);
     expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
-    const distItem = items.find((item) => item.businessId === "pcs-dist-active");
-    expect(distItem?.businessCode).toBe("项目利润分配确认");
   });
 
   it("formats stayed duration accurately across seconds, minutes, hours, and days", () => {

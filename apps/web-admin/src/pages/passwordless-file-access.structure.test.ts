@@ -73,7 +73,6 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
 
     const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
     expect(settlementDetail).toContain("archiveConfirm");
-    expect(settlementDetail).toContain("generationRegeneration");
     expect(settlementDetail).toContain("requirePassword: true");
 
     const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");

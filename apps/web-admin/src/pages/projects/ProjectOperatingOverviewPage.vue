@@ -372,21 +372,6 @@
       </t-tab-panel>
 
       <t-tab-panel
-        v-if="selectedProjectId"
-        value="close-profit"
-        label="项目收口与盈亏"
-      >
-        <ProjectCloseProfitPanel
-          v-if="visitedTabs.has('close-profit')"
-          :project-id="selectedProjectId"
-          :workbench="closeProfitWorkbench"
-          :loading="closeProfitLoading"
-          :error="closeProfitError"
-          @updated="handleCloseProfitUpdated"
-        />
-      </t-tab-panel>
-
-      <t-tab-panel
         v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
         value="operations"
         label="资金办理"
@@ -985,11 +970,6 @@ import {
   fetchProjectParticipatingCompanyOptions,
   type ProjectParticipatingCompanyOption
 } from "../../api/project-operating-profile.api";
-import {
-  fetchProjectCloseProfitWorkbench,
-  reconcileProjectCloseImpacts,
-  type ProjectCloseProfitWorkbenchReadModel
-} from "../../api/project-close-profit.api";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
@@ -1015,7 +995,6 @@ import ConstructionEnterpriseDeductionDrawer from "./components/ConstructionEnte
 import ConstructionEnterprisePaidDrawer from "./components/ConstructionEnterprisePaidDrawer.vue";
 import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
 import OperatingMetricPanel from "./components/OperatingMetricPanel.vue";
-import ProjectCloseProfitPanel from "./components/ProjectCloseProfitPanel.vue";
 import ProjectContractDrilldownTable from "./components/ProjectContractDrilldownTable.vue";
 import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
 import ProjectCreateForm from "./components/ProjectCreateForm.vue";
@@ -1103,9 +1082,6 @@ const costAttributionReviewPassword = ref("");
 const executiveOverview = ref<ExecutiveProjectOverview | null>(null);
 const financingQuotaWorkbench = ref<ProjectFinancingQuotaWorkbenchReadModel | null>(null);
 const financingQuotaError = ref("");
-const closeProfitWorkbench = ref<ProjectCloseProfitWorkbenchReadModel | null>(null);
-const closeProfitLoading = ref(false);
-const closeProfitError = ref("");
 const overviewRequestOwner = createProjectOverviewRequestOwner();
 const selectedProjectId = ref("");
 const loadedProjectId = ref("");
@@ -1263,12 +1239,12 @@ const cockpitHeroKpis = computed(() => {
     {
       to: canOpenFinanceReports.value
         ? { path: "/财务报表中心", query: { tab: "projects", ...projectQuery } }
-        : { path: route.path, query: { ...projectQuery, tab: "close-profit" } },
-      hint: canOpenFinanceReports.value ? "对比多项目盈亏" : "查看收口与盈亏"
+        : { path: route.path, query: { ...projectQuery, tab: "overview" } },
+      hint: canOpenFinanceReports.value ? "对比多项目盈亏" : "查看经营总览"
     },
     {
-      to: { path: route.path, query: { ...projectQuery, tab: "close-profit" } },
-      hint: "查看收口与可分配上限"
+      to: { path: route.path, query: { ...projectQuery, tab: "operations" } },
+      hint: "查看资金与费用明细"
     },
     {
       to: { path: "/付款管理", query: projectQuery },
@@ -2427,7 +2403,6 @@ function syncOperatingRouteQuery(projectId: string, tab: string) {
 
 const visitedTabs = ref<Set<string>>(new Set(["overview", activeTab.value]));
 const operationsLoadedForProject = ref("");
-const closeProfitLoadedForProject = ref("");
 let overviewAbortController: AbortController | null = null;
 
 watch(
@@ -2443,8 +2418,6 @@ watch(
     }
     if (tab === "operations" && operationsLoadedForProject.value !== projectId) {
       void loadOperationsTabData(projectId);
-    } else if (tab === "close-profit" && closeProfitLoadedForProject.value !== projectId) {
-      void loadCloseProfitTabData(projectId);
     }
   },
   { immediate: true }
@@ -2551,7 +2524,6 @@ async function refreshProjectStatus() {
   overviewRequestOwner.invalidate();
   overview.value = null;
   financingQuotaWorkbench.value = null;
-  closeProfitWorkbench.value = null;
   await loadProjects();
 }
 
@@ -2660,53 +2632,6 @@ async function requestProjectChange(projectId: string) {
   }
 }
 
-async function fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId: string) {
-  const workbench = await fetchProjectCloseProfitWorkbench(projectId);
-  const projection = workbench.projection;
-  if (!projection) return workbench;
-  const hasProjectionDrift = workbench.stages.some(
-    (stage) =>
-      stage.currentVersion?.status === "completed" &&
-      stage.currentVersion.projectionFingerprint !== projection.fingerprint
-  );
-  if (!hasProjectionDrift || !workbench.canReconcileImpacts) return workbench;
-  await reconcileProjectCloseImpactsWithCapability(projectId, projection.fingerprint);
-  return fetchProjectCloseProfitWorkbench(projectId);
-}
-
-async function reconcileProjectCloseImpactsWithCapability(
-  projectId: string,
-  expectedProjectionFingerprint: string
-) {
-  const capability = await fetchProjectCloseProfitWorkbench(projectId);
-  const operationAllowed = capability.canReconcileImpacts;
-  if (!operationAllowed) throw new Error("当前用户不能同步项目收口影响");
-  return reconcileProjectCloseImpacts(projectId, {
-    expectedProjectionFingerprint,
-    idempotencyKey: crypto.randomUUID(),
-    basis: { summary: "页面刷新检测到新的经营记录", evidenceFileIds: [] }
-  });
-}
-
-async function loadCloseProfitTabData(projectId: string) {
-  if (!projectId) return;
-  closeProfitLoading.value = true;
-  closeProfitError.value = "";
-  try {
-    const workbench = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId);
-    if (selectedProjectId.value !== projectId) return;
-    closeProfitWorkbench.value = workbench;
-    closeProfitLoadedForProject.value = projectId;
-  } catch (error) {
-    if (selectedProjectId.value !== projectId) return;
-    closeProfitError.value = formatUnknownApiError(error, "读取项目收口与盈亏失败");
-  } finally {
-    if (selectedProjectId.value === projectId) {
-      closeProfitLoading.value = false;
-    }
-  }
-}
-
 async function loadOperationsTabData(projectId: string) {
   if (!projectId) return;
   try {
@@ -2778,21 +2703,6 @@ async function loadOperationsTabData(projectId: string) {
     financingQuotaError.value = nextFinancingQuota.error;
   } catch {
     // Individual companion requests capture their own error states above.
-  }
-}
-
-async function handleCloseProfitUpdated() {
-  if (!selectedProjectId.value) return;
-  closeProfitLoading.value = true;
-  closeProfitError.value = "";
-  try {
-    closeProfitWorkbench.value = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(
-      selectedProjectId.value
-    );
-  } catch (error) {
-    closeProfitError.value = formatUnknownApiError(error, "刷新项目收口与盈亏失败");
-  } finally {
-    closeProfitLoading.value = false;
   }
 }
 
@@ -2975,7 +2885,6 @@ async function loadOverview() {
   const projectId = selectedProjectId.value;
   visitedTabs.value = new Set([activeTab.value]);
   operationsLoadedForProject.value = "";
-  closeProfitLoadedForProject.value = "";
   overview.value = null;
   upstreamFundFacts.value = [];
   upstreamFundFactsNextCursor.value = null;
@@ -2984,11 +2893,7 @@ async function loadOverview() {
   upstreamFundReferenceOptions.value = null;
   financingQuotaWorkbench.value = null;
   financingQuotaError.value = "";
-  closeProfitWorkbench.value = null;
-  closeProfitError.value = "";
   const shouldLoadOperations = activeTab.value === "operations" || !canReadProjectOverview.value;
-  const shouldLoadCloseProfit = activeTab.value === "close-profit";
-  closeProfitLoading.value = shouldLoadCloseProfit;
   receiptMessage.value = "";
   receiptOpeningRequiredError.value = false;
   upstreamReceiptPassword.value = "";
@@ -3002,7 +2907,6 @@ async function loadOverview() {
   if (!projectId) {
     overview.value = null;
     loadingOverview.value = false;
-    closeProfitLoading.value = false;
     return;
   }
 
@@ -3084,19 +2988,6 @@ async function loadOverview() {
       nextUpstreamFundReferenceOptions,
       nextReceiptEntryDefinition
     ] = await companionRequests;
-    let closeProfitResult: { workbench: ProjectCloseProfitWorkbenchReadModel | null; error: string } = {
-      workbench: null,
-      error: ""
-    };
-    if (shouldLoadCloseProfit) {
-      const nextCloseProfit = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId)
-        .then((workbench) => ({ workbench, error: "" }))
-        .catch((error: unknown) => ({
-          workbench: null,
-          error: formatUnknownApiError(error, "读取项目收口与盈亏失败")
-        }));
-      closeProfitResult = nextCloseProfit;
-    }
     await costAttributionTask;
     if (
       !controller.signal.aborted &&
@@ -3121,12 +3012,6 @@ async function loadOverview() {
         financingQuotaWorkbench.value = nextFinancingQuota.workbench;
         financingQuotaError.value = nextFinancingQuota.error;
       }
-      if (shouldLoadCloseProfit) {
-        closeProfitLoadedForProject.value = projectId;
-        closeProfitWorkbench.value = closeProfitResult.workbench;
-        closeProfitError.value = closeProfitResult.error;
-        closeProfitLoading.value = false;
-      }
       if (!nextOverview && nextFinancingQuota.workbench && activeTab.value === "overview") {
         activeTab.value = "operations";
       }
@@ -3141,9 +3026,6 @@ async function loadOverview() {
       upstreamFundFactsNextCursor.value = null;
       financingQuotaWorkbench.value = null;
       financingQuotaError.value = "";
-      closeProfitWorkbench.value = null;
-      closeProfitError.value = "";
-      closeProfitLoading.value = false;
       message.value = formatUnknownApiError(error, "加载项目经营数据失败");
     }
   } finally {
@@ -3152,7 +3034,6 @@ async function loadOverview() {
       selectedProjectId.value === projectId
     ) {
       loadingOverview.value = false;
-      closeProfitLoading.value = false;
     }
   }
 }

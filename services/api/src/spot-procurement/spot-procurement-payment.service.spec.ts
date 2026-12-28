@@ -311,7 +311,6 @@ function harness() {
     prisma,
     audit,
     pilot,
-    balance,
     auth,
     files,
     approvalForms,
@@ -455,8 +454,8 @@ name: "签批人甲", id: actorUserId, isActive: true }])
 function validDraftInput(): UpdateSpotProcurementPaymentDraftDto {
   return {
     settlementAmountCents: "8000",
-    supplierBalanceAmountCents: "3000",
-    companyPaymentAmountCents: "5000",
+    supplierBalanceAmountCents: "0",
+    companyPaymentAmountCents: "8000",
     paymentPath: "supplier_direct",
     paymentMethod: "bank_transfer",
     payeeAccountName: "北京某某商贸",
@@ -995,13 +994,13 @@ describe("Spot procurement payment DTOs", () => {
 });
 
 describe("SpotProcurementPaymentService", () => {
-  it("deletes an unsubmitted handler draft, releases only the residual reservation, and retains files", async () => {
-    const { service, tx, balance } = harness();
+  it("deletes an unsubmitted handler draft without balance reservation and retains files", async () => {
+    const { service, tx } = harness();
     tx.$queryRaw
       .mockResolvedValueOnce([version])
       .mockResolvedValueOnce([draftPayment])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ paymentId: "payment-1", amountCents: 100n, releasedAmountCents: 40n, status: "reserved" }])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -1022,14 +1021,6 @@ describe("SpotProcurementPaymentService", () => {
       deleted: true
     });
 
-    expect(balance.releaseForShortage).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        paymentId: "payment-1",
-        expectedReservedAmountCents: 100n,
-        releaseAmountCents: 60n
-      })
-    );
     expect(tx.spotProcurementPayment.updateMany).not.toHaveBeenCalled();
     expect(tx.$queryRaw.mock.calls.some(([query]) => query.strings.join("").includes("jg_delete_unsubmitted_spot_payment"))).toBe(true);
     expect((tx as Record<string, unknown>).fileObject).toBeDefined();
@@ -1262,17 +1253,13 @@ describe("SpotProcurementPaymentService", () => {
         }
     ]);
     role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "1500",
-      suggestedBalanceAmountCents: "1500"
-    });
     tx.spotProcurementPayment.create.mockResolvedValue({
       ...draftPayment,
       id: "payment-2",
       code: "LXCG-001-V1-P002",
       settlementAmountCents: 4_000n,
-      supplierBalanceAmountCents: 1_500n,
-      companyPaymentAmountCents: 2_500n
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 4_000n
     });
 
     const result = await service.createNextDraft(
@@ -1285,16 +1272,16 @@ describe("SpotProcurementPaymentService", () => {
         id: "payment-2",
         status: "draft",
         settlementAmountCents: "4000",
-        supplierBalanceAmountCents: "1500",
-        companyPaymentAmountCents: "2500",
+        supplierBalanceAmountCents: "0",
+        companyPaymentAmountCents: "4000",
         handlerUserId: "material-1"
       })
     );
     expect(tx.spotProcurementPayment.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         settlementAmountCents: 4_000n,
-        supplierBalanceAmountCents: 1_500n,
-        companyPaymentAmountCents: 2_500n,
+        supplierBalanceAmountCents: 0n,
+        companyPaymentAmountCents: 4_000n,
         paymentNote: null,
         supportingAttachmentFileId: null
       })
@@ -1398,8 +1385,8 @@ describe("SpotProcurementPaymentService", () => {
       ...draftPayment,
       ...validDraftInput(),
       settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 3_000n,
-      companyPaymentAmountCents: 5_000n,
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 8_000n,
       paymentPath: "supplier_direct",
       payeePartyId: "party-1",
       payeeUserId: null,
@@ -1419,8 +1406,8 @@ describe("SpotProcurementPaymentService", () => {
         payeeUserId: null,
         payeeNameSnapshot: "北京某某商贸",
         settlementAmountCents: 8_000n,
-        supplierBalanceAmountCents: 3_000n,
-        companyPaymentAmountCents: 5_000n
+        supplierBalanceAmountCents: 0n,
+        companyPaymentAmountCents: 8_000n
       })
     });
   });
@@ -1450,41 +1437,6 @@ describe("SpotProcurementPaymentService", () => {
       new ForbiddenException("商家付款证明必须由采购经办人本人上传")
     );
     expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
-  });
-
-  it("allows a zero-company-payment balance-only draft without bank account but keeps supplier payee", async () => {
-    const { service, tx } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([draftPayment]);
-    role(tx, "material_staff");
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...draftPayment,
-      settlementAmountCents: 5_000n,
-      supplierBalanceAmountCents: 5_000n,
-      companyPaymentAmountCents: 0n,
-      paymentPath: "supplier_direct",
-      payeePartyId: "party-1",
-      payeeNameSnapshot: "北京某某商贸"
-    });
-
-    await service.updateDraft("payment-1", "material-1", {
-      settlementAmountCents: "5000",
-      supplierBalanceAmountCents: "5000",
-      companyPaymentAmountCents: "0",
-      paymentPath: "supplier_direct",
-      expectedPaymentAt: "2026-07-20T00:00:00.000Z",
-      paymentNote: "全部使用供应商余额"
-    });
-
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        payeePartyId: "party-1",
-        payeeNameSnapshot: "北京某某商贸",
-        payeeBankAccountSnapshot: null
-      })
-    });
   });
 
   it.each([
@@ -1644,12 +1596,12 @@ describe("SpotProcurementPaymentService", () => {
     expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
   });
 
-  it("submits under Serializable after version then stable payment locks, reserves balance and freezes approval facts", async () => {
-    const { service, prisma, tx, balance, audit, approvalForms } = harness();
+  it("submits under Serializable after version then stable payment locks and freezes approval facts", async () => {
+    const { service, prisma, tx, audit, approvalForms } = harness();
     const completeDraft = completePayment({
       settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 3_000n,
-      companyPaymentAmountCents: 5_000n
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 8_000n
     });
     tx.$queryRaw
       .mockResolvedValueOnce([version])
@@ -1660,14 +1612,6 @@ describe("SpotProcurementPaymentService", () => {
       status: "approval_pending",
       submittedAt: new Date()
     });
-    balance.reserve.mockResolvedValue({
-      reservationId: "reservation-1",
-      amountCents: 3_000n
-    });
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "3000",
-      suggestedBalanceAmountCents: "3000"
-    });
 
     mockConfiguredApprovalAssignments(tx);
     const result = await service.submit("payment-1", "material-1");
@@ -1675,13 +1619,6 @@ describe("SpotProcurementPaymentService", () => {
     expect(result.status).toBe("approval_pending");
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       tx.$queryRaw.mock.invocationCallOrder[1]
-    );
-    expect(balance.reserve).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        paymentId: "payment-1",
-        amountCents: 3_000n
-      })
     );
     expect(tx.approvalInstance.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -1739,9 +1676,9 @@ describe("SpotProcurementPaymentService", () => {
         action: "spot_procurement.payment.approval.submit",
         metadata: expect.objectContaining({
           settlementAmountCents: "8000",
-          supplierBalanceAmountCents: "3000",
-          companyPaymentAmountCents: "5000",
-          reservationId: "reservation-1",
+          supplierBalanceAmountCents: "0",
+          companyPaymentAmountCents: "8000",
+          reservationId: null,
           bankAccountProvided: true,
           bankAccountLast4: "0001"
         })
@@ -1773,56 +1710,39 @@ describe("SpotProcurementPaymentService", () => {
   it.each([
     {
       account: "12",
-      companyPaymentAmountCents: 5_000n,
-      supplierBalanceAmountCents: 3_000n,
+      paymentMethod: "bank_transfer" as const,
       expectedProvided: true,
       expectedLast4: "12"
     },
     {
       account: null,
-      companyPaymentAmountCents: 0n,
-      supplierBalanceAmountCents: 8_000n,
+      paymentMethod: "cash" as const,
       expectedProvided: false,
       expectedLast4: null
     }
   ])("stores only safe bank-account audit facts for short or absent accounts", async ({
     account,
-    companyPaymentAmountCents,
-    supplierBalanceAmountCents,
+    paymentMethod,
     expectedProvided,
     expectedLast4
   }) => {
-    const { service, tx, balance, audit } = harness();
+    const { service, tx, audit } = harness();
     const completeDraft = completePayment({
       settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents,
-      companyPaymentAmountCents,
-      paymentMethod:
-        companyPaymentAmountCents === 0n ? null : "bank_transfer",
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 8_000n,
+      paymentMethod,
       payeeAccountNameSnapshot:
-        companyPaymentAmountCents === 0n ? null : "北京某某商贸",
+        paymentMethod === "cash" ? null : "北京某某商贸",
       payeeBankNameSnapshot:
-        companyPaymentAmountCents === 0n ? null : "中国建设银行",
+        paymentMethod === "cash" ? null : "中国建设银行",
       payeeBankAccountSnapshot: account,
-      expectedPaymentAt:
-        companyPaymentAmountCents === 0n
-          ? null
-          : new Date("2026-07-20T00:00:00.000Z")
+      expectedPaymentAt: new Date("2026-07-20T00:00:00.000Z")
     });
     tx.$queryRaw
       .mockResolvedValueOnce([version])
       .mockResolvedValueOnce([completeDraft]);
     role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents:
-        supplierBalanceAmountCents.toString(),
-      suggestedBalanceAmountCents:
-        supplierBalanceAmountCents.toString()
-    });
-    balance.reserve.mockResolvedValue({
-      reservationId: "reservation-safe-audit",
-      amountCents: supplierBalanceAmountCents
-    });
     tx.spotProcurementPayment.update.mockResolvedValue({
       ...completeDraft,
       status: "approval_pending"
@@ -2835,7 +2755,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
   ] as const)(
     "records trimmed chairman self-review metadata for %s without persisting the password",
     async (decision, expectedStatus) => {
-      const { service, tx, balance, audit, auth } =
+      const { service, tx, audit, auth } =
         chairmanSelfReviewHarness();
       tx.spotProcurementPayment.update.mockResolvedValue({
         ...draftPayment,
@@ -2859,7 +2779,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         "leader-1",
         "Current@123"
       );
-      expect(balance.releaseReservation).toHaveBeenCalled();
       const actionData =
         tx.approvalActionLog.create.mock.calls[0]?.[0].data;
       expect(actionData.metadata).toEqual(
@@ -2894,7 +2813,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
   ] as const)(
     "%s releases the reservation and preserves the submitted payment as a terminal frozen fact",
     async (decision, expectedStatus) => {
-      const { service, tx, balance, approvalForms } = harness();
+      const { service, tx, approvalForms } = harness();
       tx.$queryRaw
         .mockResolvedValueOnce([version])
         .mockResolvedValueOnce([
@@ -2935,17 +2854,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         comment: "请重新确认"
       });
 
-      expect(balance.releaseReservation).toHaveBeenCalledWith(
-        tx,
-        expect.objectContaining({
-          paymentId: "payment-1",
-          expectedAmountCents: 0n,
-          expectedProjectId: "project-1",
-          expectedSupplierKey: "party:party-1",
-          actorUserId: "comprehensive-1",
-          reason: expect.any(String)
-        })
-      );
       expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
         where: { id: "payment-1" },
         data: expect.objectContaining({ status: expectedStatus })
@@ -2970,69 +2878,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         "comprehensive-1",
         `approval.${decision}`
       );
-    }
-  );
-
-  it.each(["reject", "return_to_applicant"] as const)(
-    "aborts %s before writing any approval or payment terminal fact when balance release fails",
-    async (decision) => {
-      const { service, tx, balance, audit } = harness();
-      tx.$queryRaw
-        .mockResolvedValueOnce([version])
-        .mockResolvedValueOnce([
-          {
-            ...draftPayment,
-            status: "approval_pending",
-            supplierBalanceAmountCents: 3_000n,
-            companyPaymentAmountCents: 7_000n,
-            submittedAt: new Date()
-          }
-        ])
-        .mockResolvedValueOnce([
-          {
-            id: "approval-1",
-            status: "approval_pending",
-            currentNodeIndex: 0,
-            applicantUserId: "material-1",
-            frozenNodes: [
-              {
-                name: "综合部主管审批",
-                mode: "any",
-                roleKeys: ["comprehensive_director"]
-              }
-            ]
-          }
-        ]);
-      role(tx, "comprehensive_director");
-      balance.releaseReservation.mockRejectedValue(
-        new ConflictException(
-          "供应商余额预留状态异常，请联系财务处理"
-        )
-      );
-
-      await expect(
-        service.review("payment-1", "comprehensive-1", {
-          decision,
-          comment: "冻结事实异常，停止终止付款"
-        })
-      ).rejects.toThrow("供应商余额预留状态异常，请联系财务处理");
-
-      expect(balance.releaseReservation).toHaveBeenCalledWith(
-        tx,
-        expect.objectContaining({
-          paymentId: "payment-1",
-          expectedAmountCents: 3_000n,
-          expectedProjectId: "project-1",
-          expectedSupplierKey: "party:party-1",
-          actorUserId: "comprehensive-1",
-          reason: expect.any(String)
-        })
-      );
-      expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
-      expect(tx.approvalInstance.update).not.toHaveBeenCalled();
-      expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
-      expect(tx.spotProcurementPayment.create).not.toHaveBeenCalled();
-      expect(audit.record).not.toHaveBeenCalled();
     }
   );
 
@@ -3087,716 +2932,8 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("lets the finance director return a payment and release its legacy reservation (cutover=%s)", async (legacySerialCutover) => {
-    const { service, tx, balance, audit } = harness();
-    const submitted = {
-      ...draftPayment,
-      status: "approval_pending",
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 3_000n,
-      companyPaymentAmountCents: 5_000n,
-      paymentPath: "supplier_direct",
-      submittedAt: new Date("2026-07-17T02:00:00.000Z")
-    };
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([submitted])
-      .mockResolvedValueOnce([
-        {
-          id: "approval-1",
-          status: "approval_pending",
-          currentNodeIndex: legacySerialCutover ? 1 : 2,
-          applicantUserId: "material-1",
-          frozenNodes: [
-            {
-              name: legacySerialCutover ? "物资部主管审批" : "综合部主管审批",
-              mode: "any",
-              roleKeys: [legacySerialCutover ? "material_director" : "comprehensive_director"],
-              approvedRoleKeys: [legacySerialCutover ? "material_director" : "comprehensive_director"]
-            },
-            {
-              name: "项目经理审批",
-              mode: "any",
-              roleKeys: ["project_manager"],
-              ...(legacySerialCutover ? {} : { approvedRoleKeys: ["project_manager"] })
-            },
-            {
-              name: "财务主管审批",
-              mode: "any",
-              roleKeys: ["finance_director"]
-            },
-            {
-              name: "董事长或总经理审批",
-              mode: "any",
-              roleKeys: ["chairman", "general_manager"]
-            }
-          ].map((node) => legacySerialCutover
-            ? { ...node, protocolVersion: 1, executionMode: "parallel", legacySerialCutover: true }
-            : node)
-        }
-      ]);
-    role(tx, "finance_director");
-    balance.releaseReservation.mockResolvedValue({
-      released: true,
-      amountCents: 3_000n
-    });
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "5000",
-      suggestedBalanceAmountCents: "5000"
-    });
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...submitted,
-      status: "returned"
-    });
-    tx.spotProcurementPayment.create.mockResolvedValue({
-      ...submitted,
-      id: "payment-2",
-      code: "LXCG-001-V1-P002",
-      status: "draft",
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      balanceOverrideReason: "项目现金安排需要保留供应商余额",
-      submittedAt: null,
-      approvedAt: null
-    });
-
-    const result = await service.review("payment-1", "finance-1", {
-      decision: "return_to_applicant",
-      comment: "项目现金安排需要保留供应商余额",
-      adjustedSupplierBalanceAmountCents: "1000"
-    });
-
-    expect(result).toEqual(
-      expect.objectContaining({
-        status: "returned",
-        newDraftPaymentId: "payment-2"
-      })
-    );
-    expect(balance.releaseReservation).toHaveBeenCalledWith(
-      tx,
-      {
-        paymentId: "payment-1",
-        expectedAmountCents: 3_000n,
-        expectedProjectId: "project-1",
-        expectedSupplierKey: "party:party-1",
-        actorUserId: "finance-1",
-        reason:
-          "付款申请退回经办人：项目现金安排需要保留供应商余额"
-      }
-    );
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: { status: "returned" }
-    });
-    expect(tx.spotProcurementPayment.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        code: "LXCG-001-V1-P002",
-        status: "draft",
-        handlerUserId: "material-1",
-        settlementAmountCents: 8_000n,
-        supplierBalanceAmountCents: 1_000n,
-        companyPaymentAmountCents: 7_000n,
-        balanceOverrideReason: "项目现金安排需要保留供应商余额",
-        draftOrigin: "approval_return_clone",
-        sourcePaymentId: "payment-1"
-      })
-    });
-    expect(tx.spotProcurementPayment.update).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ submittedAt: null })
-      })
-    );
-    expect(audit.record).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        action: "spot_procurement.payment.approval.return_to_applicant",
-        metadata: expect.objectContaining({
-          oldPaymentId: "payment-1",
-          newDraftPaymentId: "payment-2",
-          originalSupplierBalanceAmountCents: "3000",
-          adjustedSupplierBalanceAmountCents: "1000",
-          suggestedBalanceAmountCents: "5000",
-          balanceOverrideReason: "项目现金安排需要保留供应商余额",
-          reservationReleased: true,
-          releasedReservationAmountCents: "3000"
-        })
-      })
-    );
-  });
-
-  it("rejects adjusted balance fields outside a finance-director return action", async () => {
-    const { service, tx, balance } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        { ...draftPayment, status: "approval_pending", submittedAt: new Date() }
-      ])
-      .mockResolvedValueOnce([
-        {
-          id: "approval-1",
-          status: "approval_pending",
-          currentNodeIndex: 0,
-          applicantUserId: "material-1",
-          frozenNodes: [
-            {
-              name: "综合部主管审批",
-              mode: "any",
-              roleKeys: ["comprehensive_director"]
-            }
-          ]
-        }
-      ]);
-    role(tx, "comprehensive_director");
-
-    await expect(
-      service.review("payment-1", "comprehensive-1", {
-        decision: "return_to_applicant",
-        comment: "尝试修改抵扣",
-        adjustedSupplierBalanceAmountCents: "0"
-      })
-    ).rejects.toEqual(
-      new BadRequestException(
-        "只有财务主管在退回申请人时可以指定调整后的供应商余额抵扣金额"
-      )
-    );
-    expect(balance.releaseReservation).not.toHaveBeenCalled();
-  });
-
-  it.each(["approve", "reject"] as const)(
-    "rejects finance %s with an adjusted balance field",
-    async (decision) => {
-      const { service, tx, balance } = harness();
-      tx.$queryRaw
-        .mockResolvedValueOnce([version])
-        .mockResolvedValueOnce([
-          {
-            ...draftPayment,
-            status: "approval_pending",
-            submittedAt: new Date()
-          }
-        ])
-        .mockResolvedValueOnce([
-          {
-            id: "approval-1",
-            status: "approval_pending",
-            currentNodeIndex: 0,
-            applicantUserId: "material-1",
-            frozenNodes: [
-              {
-                name: "财务主管审批",
-                mode: "any",
-                roleKeys: ["finance_director"]
-              }
-            ]
-          }
-        ]);
-      role(tx, "finance_director");
-
-      await expect(
-        service.review("payment-1", "finance-1", {
-          decision,
-          comment: decision === "reject" ? "不同意" : undefined,
-          adjustedSupplierBalanceAmountCents: "0"
-        })
-      ).rejects.toEqual(
-        new BadRequestException(
-          "财务调整后的供应商余额抵扣金额只能随退回申请人动作提交"
-        )
-      );
-      expect(balance.releaseReservation).not.toHaveBeenCalled();
-    }
-  );
-
-  it("requires both adjusted balance amount and reason on a finance-director return", async () => {
-    const makeHarness = () => {
-      const current = harness();
-      current.tx.$queryRaw
-        .mockResolvedValueOnce([version])
-        .mockResolvedValueOnce([
-          {
-            ...draftPayment,
-            status: "approval_pending",
-            submittedAt: new Date()
-          }
-        ])
-        .mockResolvedValueOnce([
-          {
-            id: "approval-1",
-            status: "approval_pending",
-            currentNodeIndex: 0,
-            applicantUserId: "material-1",
-            frozenNodes: [
-              {
-                name: "财务主管审批",
-                mode: "any",
-                roleKeys: ["finance_director"]
-              }
-            ]
-          }
-        ]);
-      role(current.tx, "finance_director");
-      return current;
-    };
-    const missingAmount = makeHarness();
-    await expect(
-      missingAmount.service.review("payment-1", "finance-1", {
-        decision: "return_to_applicant",
-        comment: "需要减少抵扣"
-      })
-    ).rejects.toEqual(
-      new BadRequestException("财务主管退回付款申请时必须指定调整后的供应商余额抵扣金额")
-    );
-
-    const missingReason = makeHarness();
-    await expect(
-      missingReason.service.review("payment-1", "finance-1", {
-        decision: "return_to_applicant",
-        adjustedSupplierBalanceAmountCents: "0"
-      })
-    ).rejects.toEqual(
-      new BadRequestException("财务主管调整供应商余额抵扣时必须填写原因")
-    );
-  });
-
-  it("rejects finance adjustment above settlement or the latest available balance after release", async () => {
-    const { service, tx, balance } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        {
-          ...draftPayment,
-          status: "approval_pending",
-          settlementAmountCents: 8_000n,
-          supplierBalanceAmountCents: 3_000n,
-          companyPaymentAmountCents: 5_000n,
-          submittedAt: new Date()
-        }
-      ])
-      .mockResolvedValueOnce([
-        {
-          id: "approval-1",
-          status: "approval_pending",
-          currentNodeIndex: 0,
-          applicantUserId: "material-1",
-          frozenNodes: [
-            {
-              name: "财务主管审批",
-              mode: "any",
-              roleKeys: ["finance_director"]
-            }
-          ]
-        }
-      ]);
-    role(tx, "finance_director");
-    balance.releaseReservation.mockResolvedValue({
-      released: true,
-      amountCents: 3_000n
-    });
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "2000",
-      suggestedBalanceAmountCents: "2000"
-    });
-
-    await expect(
-      service.review("payment-1", "finance-1", {
-        decision: "return_to_applicant",
-        comment: "只允许少量抵扣",
-        adjustedSupplierBalanceAmountCents: "2500"
-      })
-    ).rejects.toEqual(
-      new BadRequestException(
-        "调整后的供应商余额抵扣金额不能超过当前可用供应商余额"
-      )
-    );
-    expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
-  });
-
-  it("blocks a handler from submitting below the latest suggestion without a finance-bound override reason", async () => {
-    const { service, tx, balance } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        completePayment({
-          settlementAmountCents: 8_000n,
-          supplierBalanceAmountCents: 1_000n,
-          companyPaymentAmountCents: 7_000n,
-          paymentNote: "申请付款"
-        })
-      ]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "5000",
-      suggestedBalanceAmountCents: "5000"
-    });
-
-    await expect(
-      service.submit("payment-1", "material-1")
-    ).rejects.toEqual(
-      new BadRequestException(
-        "本次供应商余额抵扣低于系统建议，请先由财务主管退回并指定调整金额"
-      )
-    );
-    expect(balance.reserve).not.toHaveBeenCalled();
-  });
-
-  it("allows the handler to submit the finance-adjusted draft unchanged and freezes the reason", async () => {
-    const { service, tx, balance, audit } = harness();
-    const financeDraft = completePayment({
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      paymentNote: "申请付款",
-      balanceOverrideReason: "项目现金安排需要保留供应商余额"
-    });
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([financeDraft]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "5000",
-      suggestedBalanceAmountCents: "5000"
-    });
-    balance.reserve.mockResolvedValue({
-      reservationId: "reservation-2",
-      amountCents: 1_000n
-    });
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...financeDraft,
-      status: "approval_pending",
-      submittedAt: new Date()
-    });
-
-    mockConfiguredApprovalAssignments(tx);
-    const result = await service.submit("payment-1", "material-1");
-
-    expect(result.status).toBe("approval_pending");
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        status: "approval_pending",
-        supplierBalanceAmountCents: 1_000n,
-        balanceOverrideReason: "项目现金安排需要保留供应商余额"
-      })
-    });
-    expect(audit.record).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        action: "spot_procurement.payment.approval.submit",
-        metadata: expect.objectContaining({
-          suggestedBalanceAmountCents: "5000",
-          balanceOverrideReason: "项目现金安排需要保留供应商余额"
-        })
-      })
-    );
-  });
-
-  it("preserves the finance reason when the handler raises but remains below suggestion, and rejects any later decrease", async () => {
-    const { service, tx, balance } = harness();
-    const financeDraft = {
-      ...draftPayment,
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      paymentPath: "supplier_direct",
-      balanceOverrideReason: "项目现金安排需要保留供应商余额"
-    };
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([financeDraft]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "5000",
-      suggestedBalanceAmountCents: "5000"
-    });
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...financeDraft,
-      supplierBalanceAmountCents: 2_000n,
-      companyPaymentAmountCents: 6_000n
-    });
-
-    await service.updateDraft("payment-1", "material-1", {
-      supplierBalanceAmountCents: "2000",
-      companyPaymentAmountCents: "6000"
-    });
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        supplierBalanceAmountCents: 2_000n,
-        balanceOverrideReason: "项目现金安排需要保留供应商余额"
-      })
-    });
-
-    const lower = harness();
-    lower.tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        {
-          ...financeDraft,
-          supplierBalanceAmountCents: 2_000n,
-          companyPaymentAmountCents: 6_000n
-        }
-      ]);
-    role(lower.tx, "material_staff");
-    lower.balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "5000",
-      suggestedBalanceAmountCents: "5000"
-    });
-    await expect(
-      lower.service.updateDraft("payment-1", "material-1", {
-        supplierBalanceAmountCents: "1500",
-        companyPaymentAmountCents: "6500"
-      })
-    ).rejects.toEqual(
-      new BadRequestException(
-        "经办人不能把供应商余额抵扣金额降到财务主管指定金额以下，请再次提交财务主管调整"
-      )
-    );
-  });
-
-  it("clears the finance override reason after the handler restores balance use to the latest system suggestion", async () => {
-    const { service, tx, balance } = harness();
-    const financeDraft = {
-      ...draftPayment,
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      paymentPath: "supplier_direct",
-      balanceOverrideReason: "项目现金安排需要保留供应商余额"
-    };
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([financeDraft]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "5000",
-      suggestedBalanceAmountCents: "5000"
-    });
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...financeDraft,
-      supplierBalanceAmountCents: 5_000n,
-      companyPaymentAmountCents: 3_000n,
-      balanceOverrideReason: null
-    });
-
-    await service.updateDraft("payment-1", "material-1", {
-      supplierBalanceAmountCents: "5000",
-      companyPaymentAmountCents: "3000"
-    });
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        supplierBalanceAmountCents: 5_000n,
-        balanceOverrideReason: null
-      })
-    });
-  });
-
-  it("allows only an exact latest-suggestion decrease when availability falls below the finance floor and audits the system adjustment", async () => {
-    const { service, tx, balance, audit } = harness();
-    const financeDraft = completePayment({
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      balanceOverrideReason: "财务指定保留现金"
-    });
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([financeDraft]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "500",
-      suggestedBalanceAmountCents: "500"
-    });
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...financeDraft,
-      supplierBalanceAmountCents: 500n,
-      companyPaymentAmountCents: 7_500n,
-      balanceOverrideReason: null
-    });
-
-    await service.updateDraft("payment-1", "material-1", {
-      supplierBalanceAmountCents: "500",
-      companyPaymentAmountCents: "7500"
-    });
-
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        supplierBalanceAmountCents: 500n,
-        balanceOverrideReason: null
-      })
-    });
-    expect(audit.record).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        action: "spot_procurement.payment.balance.system_adjust",
-        businessId: "payment-1",
-        metadata: expect.objectContaining({
-          procurementVersionId: "version-1",
-          oldSupplierBalanceAmountCents: "1000",
-          financeFloorAmountCents: "1000",
-          latestSuggestedBalanceAmountCents: "500",
-          reason: "供应商可用余额变化，按最新系统建议同步降低抵扣金额"
-        })
-      })
-    );
-  });
-
-  it("does not treat a handler-driven settlement reduction as a system-constrained floor adjustment", async () => {
-    const { service, tx, balance, audit } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        completePayment({
-          settlementAmountCents: 8_000n,
-          supplierBalanceAmountCents: 1_000n,
-          companyPaymentAmountCents: 7_000n,
-          balanceOverrideReason: "财务指定保留现金"
-        })
-      ]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "500",
-      suggestedBalanceAmountCents: "500"
-    });
-
-    await expect(
-      service.updateDraft("payment-1", "material-1", {
-        settlementAmountCents: "500",
-        supplierBalanceAmountCents: "500",
-        companyPaymentAmountCents: "0"
-      })
-    ).rejects.toThrow(
-      "经办人不能把供应商余额抵扣金额降到财务主管指定金额以下，请再次提交财务主管调整"
-    );
-    expect(audit.record).not.toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        action: "spot_procurement.payment.balance.system_adjust"
-      })
-    );
-  });
-
-  it("does not clear a finance override merely because the handler raises above the latest suggestion, preventing a two-step decrease", async () => {
-    const raised = harness();
-    const financeDraft = completePayment({
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      balanceOverrideReason: "财务指定保留现金"
-    });
-    raised.tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([financeDraft]);
-    role(raised.tx, "material_staff");
-    raised.balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "500",
-      suggestedBalanceAmountCents: "500"
-    });
-    raised.tx.spotProcurementPayment.update.mockResolvedValue({
-      ...financeDraft,
-      supplierBalanceAmountCents: 1_500n,
-      companyPaymentAmountCents: 6_500n
-    });
-
-    await raised.service.updateDraft("payment-1", "material-1", {
-      supplierBalanceAmountCents: "1500",
-      companyPaymentAmountCents: "6500"
-    });
-    expect(raised.tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        balanceOverrideReason: "财务指定保留现金"
-      })
-    });
-
-    const lowered = harness();
-    lowered.tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        {
-          ...financeDraft,
-          supplierBalanceAmountCents: 1_500n,
-          companyPaymentAmountCents: 6_500n
-        }
-      ]);
-    role(lowered.tx, "material_staff");
-    lowered.balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "500",
-      suggestedBalanceAmountCents: "500"
-    });
-    await expect(
-      lowered.service.updateDraft("payment-1", "material-1", {
-        supplierBalanceAmountCents: "700",
-        companyPaymentAmountCents: "7300"
-      })
-    ).rejects.toThrow(
-      "经办人不能把供应商余额抵扣金额降到财务主管指定金额以下，请再次提交财务主管调整"
-    );
-  });
-
-  it("keeps the finance override when the handler only edits the payment note", async () => {
-    const { service, tx, balance } = harness();
-    const financeDraft = completePayment({
-      settlementAmountCents: 8_000n,
-      supplierBalanceAmountCents: 1_000n,
-      companyPaymentAmountCents: 7_000n,
-      balanceOverrideReason: "财务指定保留现金"
-    });
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([financeDraft]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "500",
-      suggestedBalanceAmountCents: "500"
-    });
-    tx.spotProcurementPayment.update.mockResolvedValue({
-      ...financeDraft,
-      paymentNote: "只修改付款备注"
-    });
-
-    await service.updateDraft("payment-1", "material-1", {
-      paymentNote: "只修改付款备注"
-    });
-
-    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: expect.objectContaining({
-        supplierBalanceAmountCents: 1_000n,
-        balanceOverrideReason: "财务指定保留现金"
-      })
-    });
-  });
-
-  it("rejects submit with a fixed re-adjust message when the latest suggestion changed again", async () => {
-    const { service, tx, balance } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        completePayment({
-          settlementAmountCents: 8_000n,
-          supplierBalanceAmountCents: 500n,
-          companyPaymentAmountCents: 7_500n,
-          balanceOverrideReason: null
-        })
-      ]);
-    role(tx, "material_staff");
-    balance.suggestionWithClient.mockResolvedValue({
-      availableBalanceAmountCents: "400",
-      suggestedBalanceAmountCents: "400"
-    });
-
-    await expect(
-      service.submit("payment-1", "material-1")
-    ).rejects.toThrow(
-      "供应商可用余额已变化，请将抵扣金额调整为最新系统建议后重新提交"
-    );
-    expect(balance.reserve).not.toHaveBeenCalled();
-  });
-
   it("applicant withdrawal releases once, keeps old submission immutable and creates a new draft", async () => {
-    const { service, tx, balance, approvalForms } = harness();
+    const { service, tx, approvalForms } = harness();
     tx.$queryRaw
       .mockResolvedValueOnce([version])
       .mockResolvedValueOnce([
@@ -3824,7 +2961,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
 
     await service.withdrawApproval("payment-1", "material-1");
 
-    expect(balance.releaseReservation).toHaveBeenCalledTimes(1);
     expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
       where: { id: "payment-1" },
       data: expect.objectContaining({ status: "withdrawn" })
@@ -3860,57 +2996,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     );
   });
 
-  it("aborts withdrawal before writing any approval or payment fact when balance release fails", async () => {
-    const { service, tx, balance, audit } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        {
-          ...draftPayment,
-          status: "approval_pending",
-          supplierBalanceAmountCents: 3_000n,
-          companyPaymentAmountCents: 7_000n,
-          submittedAt: new Date()
-        }
-      ])
-      .mockResolvedValueOnce([
-        {
-          id: "approval-1",
-          status: "approval_pending",
-          currentNodeIndex: 0,
-          applicantUserId: "material-1",
-          frozenNodes: []
-        }
-      ]);
-    role(tx, "material_staff");
-    balance.releaseReservation.mockRejectedValue(
-      new ConflictException(
-        "供应商余额预留状态异常，请联系财务处理"
-      )
-    );
-
-    await expect(
-      service.withdrawApproval("payment-1", "material-1")
-    ).rejects.toThrow("供应商余额预留状态异常，请联系财务处理");
-
-    expect(balance.releaseReservation).toHaveBeenCalledWith(
-      tx,
-      {
-        paymentId: "payment-1",
-        expectedAmountCents: 3_000n,
-        expectedProjectId: "project-1",
-        expectedSupplierKey: "party:party-1",
-        actorUserId: "material-1",
-        reason: "采购经办人撤回付款审批"
-      }
-    );
-    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
-    expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
-    expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
-    expect(tx.spotProcurementPayment.create).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
-  });
-
   it("blocks payment withdrawal once an approver has approved in the current round", async () => {
     const { service, tx, balance, audit } = harness();
     tx.$queryRaw
@@ -3942,7 +3027,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
   });
 
   it("voids a non-executed approved payment and releases its balance reservation", async () => {
-    const { service, tx, balance, audit, approvalForms } = harness();
+    const { service, tx, audit, approvalForms } = harness();
     tx.$queryRaw
       .mockResolvedValueOnce([version])
       .mockResolvedValueOnce([
@@ -3974,17 +3059,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         invalidatedReason: "采购已取消"
       })
     });
-    expect(balance.releaseReservation).toHaveBeenCalledWith(
-      tx,
-      {
-        paymentId: "payment-1",
-        expectedAmountCents: 0n,
-        expectedProjectId: "project-1",
-        expectedSupplierKey: "party:party-1",
-        actorUserId: "finance-1",
-        reason: "付款申请作废：采购已取消"
-      }
-    );
     expect(approvalForms.tryRefreshLatestForBusiness).toHaveBeenCalledWith(
       "spot_procurement_payment",
       "payment-1",
@@ -4050,48 +3124,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     });
   });
 
-  it("aborts voiding before writing any terminal fact when balance release fails", async () => {
-    const { service, tx, balance, audit } = harness();
-    tx.$queryRaw
-      .mockResolvedValueOnce([version])
-      .mockResolvedValueOnce([
-        {
-          ...draftPayment,
-          status: "approved_pending_payment",
-          supplierBalanceAmountCents: 3_000n,
-          companyPaymentAmountCents: 7_000n,
-          submittedAt: new Date(),
-          approvedAt: new Date()
-        }
-      ]);
-    role(tx, "finance_director");
-    balance.releaseReservation.mockRejectedValue(
-      new ConflictException(
-        "供应商余额预留状态异常，请联系财务处理"
-      )
-    );
-
-    await expect(
-      service.voidPayment("payment-1", "finance-1", "采购已取消")
-    ).rejects.toThrow("供应商余额预留状态异常，请联系财务处理");
-
-    expect(balance.releaseReservation).toHaveBeenCalledWith(
-      tx,
-      {
-        paymentId: "payment-1",
-        expectedAmountCents: 3_000n,
-        expectedProjectId: "project-1",
-        expectedSupplierKey: "party:party-1",
-        actorUserId: "finance-1",
-        reason: "付款申请作废：采购已取消"
-      }
-    );
-    expect(tx.spotProcurementPayment.updateMany).not.toHaveBeenCalled();
-    expect(tx.approvalInstance.updateMany).not.toHaveBeenCalled();
-    expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
-  });
-
   it.each([
     "returned",
     "rejected",
@@ -4130,17 +3162,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         "并发测试"
       )
     ).rejects.toThrow("付款状态已变化，请重试付款作废");
-    expect(paymentRace.balance.releaseReservation).toHaveBeenCalledWith(
-      paymentRace.tx,
-      {
-        paymentId: "payment-1",
-        expectedAmountCents: 0n,
-        expectedProjectId: "project-1",
-        expectedSupplierKey: "party:party-1",
-        actorUserId: "finance-1",
-        reason: "付款申请作废：并发测试"
-      }
-    );
 
     const approvalRace = harness();
     approvalRace.tx.approvalInstance.updateMany.mockResolvedValue({
@@ -4168,17 +3189,6 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         "并发测试"
       )
     ).rejects.toThrow("付款审批状态已变化，请重试付款作废");
-    expect(approvalRace.balance.releaseReservation).toHaveBeenCalledWith(
-      approvalRace.tx,
-      {
-        paymentId: "payment-1",
-        expectedAmountCents: 0n,
-        expectedProjectId: "project-1",
-        expectedSupplierKey: "party:party-1",
-        actorUserId: "finance-1",
-        reason: "付款申请作废：并发测试"
-      }
-    );
   });
 
   it("does not expose a direct version-invalidation shortcut for active payments", () => {
@@ -5904,7 +4914,6 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
       prisma as never,
       { record: jest.fn() } as never,
       { assertEnabled: jest.fn() } as never,
-      {} as never,
       authWithCrypto as never,
       { assertCanDownloadFileById: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,

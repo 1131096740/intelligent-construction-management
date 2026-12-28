@@ -310,7 +310,6 @@ describe("短信服务边界（不连接真实短信服务）", () => {
       ["spot_procurement_payment", "payment"],
       ["spot_procurement_version", "procurement"],
       ["general_procurement", "procurement"],
-      ["receipt_review", "procurement"],
       ["expense_claim", "expense"],
       ["fund_execution_case", "fund_ledger"],
       ["company_transfer", "fund_ledger"],

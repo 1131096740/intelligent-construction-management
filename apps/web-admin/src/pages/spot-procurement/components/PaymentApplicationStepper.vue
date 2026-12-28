@@ -248,7 +248,7 @@ function snapshot() {
         <label><span>付款类型</span><t-radio-group
           :model-value="form.paymentType"
           @update:model-value="updatePaymentType"
-        ><t-radio value="company_direct">公司直付</t-radio><t-radio value="handler_reimbursement">经办人垫付报回</t-radio></t-radio-group></label>
+        ><t-radio value="company_direct">公司直付</t-radio></t-radio-group></label>
         <label><span>实际商户名称</span><t-input
           v-model="form.merchantName"
           placeholder="实际购买的商户"

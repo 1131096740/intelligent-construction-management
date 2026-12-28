@@ -1,5 +1,4 @@
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
-import { SpotProcurementReceiptReviewNotificationService } from "./spot-procurement-receipt-review-notification.service";
 import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { ApprovalModule } from "../approval/approval.module";
@@ -13,15 +12,11 @@ import { BusinessEntryTransactionModule } from "../business-entry-definition/bus
 import { BusinessEntryDefinitionModule } from "../business-entry-definition/business-entry-definition.module";
 import { SpotProcurementApplicationService } from "./spot-procurement-application.service";
 import { SpotProcurementAccessModule } from "./spot-procurement-access.module";
-import { SpotProcurementBalanceService } from "./spot-procurement-balance.service";
 import { SpotProcurementClosureModule } from "./spot-procurement-closure.module";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { SpotProcurementReadService } from "./spot-procurement-read.service";
-import { SpotProcurementReceiptController } from "./spot-procurement-receipt.controller";
-import { SpotProcurementReceiptPdfService } from "./spot-procurement-receipt-pdf.service";
-import { SpotProcurementReceiptService } from "./spot-procurement-receipt.service";
 import { SpotProcurementSettlementService } from "./spot-procurement-settlement.service";
 import { SpotProcurementController } from "./spot-procurement.controller";
 import { SpotProcurementInvoiceController } from "./spot-procurement-invoice.controller";
@@ -46,33 +41,25 @@ import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment
   controllers: [
     SpotProcurementController,
     SpotProcurementInvoiceController,
-    SpotProcurementPaymentController,
-    SpotProcurementReceiptController
+    SpotProcurementPaymentController
   ],
   providers: [
     SpotProcurementApplicationService,
     SpotProcurementInvoiceService,
     SpotProcurementPaymentArchiveService,
-    SpotProcurementBalanceService,
     SpotPaymentExecutionNotificationService,
     SpotProcurementPaymentService,
     SpotProcurementPilotService,
     SpotProcurementReadService,
-    SpotProcurementReceiptPdfService,
-    SpotProcurementReceiptService,
-    SpotProcurementReceiptReviewNotificationService,
     SpotProcurementSettlementService
   ],
   exports: [
     SpotProcurementApplicationService,
     SpotProcurementInvoiceService,
     SpotProcurementPaymentArchiveService,
-    SpotProcurementBalanceService,
     SpotProcurementPaymentService,
     SpotProcurementPilotService,
     SpotProcurementReadService,
-    SpotProcurementReceiptPdfService,
-    SpotProcurementReceiptService,
     SpotProcurementSettlementService
   ]
 })

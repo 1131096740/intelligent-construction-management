@@ -315,7 +315,7 @@ describe("OperatingLedgerService", () => {
     expect(prisma.operatingImpactEntry.create).not.toHaveBeenCalled();
   });
 
-  it("checks locked inactive close stages once per source envelope while retaining every guarded write", async () => {
+  it("retains every guarded write across a 20-impact source envelope without extra project-close queries", async () => {
     const prisma = createPrismaMock({
       user: { id: "actor-1", isActive: true },
       projectMembers: [{ positionKey: "finance_staff" }],
@@ -329,56 +329,6 @@ describe("OperatingLedgerService", () => {
     expect(result.impactIds).toHaveLength(20);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(21);
     expect(prisma.operatingImpactEntry.findUnique).toHaveBeenCalledTimes(20);
-    expect(prisma.projectCloseAggregate.upsert).toHaveBeenCalledTimes(1);
-    expect(prisma.projectCloseStageVersion.findMany).toHaveBeenCalledTimes(1);
-  });
-
-  it("invalidates completed close stages in the same transaction when a new economic impact is appended", async () => {
-    // The business confirmation date in baseInput is historical. Reopening must
-    // use the database insertion watermark, not that older business date.
-    const completedAt = new Date("2026-09-17T00:00:00.000Z");
-    const prisma = createPrismaMock({
-      user: { id: "actor-1", isActive: true },
-      projectMembers: [{ positionKey: "finance_staff" }],
-      project: projectRecord(),
-      assignment: assignmentRecord(),
-      closeAggregate: { projectId: "project-1" },
-      closeStages: [
-        closeStage("downstream_cost_confirmed", completedAt),
-        closeStage("final_profit_confirmed", completedAt),
-        closeStage("profit_distribution_completed", completedAt)
-      ]
-    });
-    const service = new OperatingLedgerService(prisma as never);
-
-    await service.appendFromSource(baseInput(), "actor-1");
-
-    expect(prisma.projectCloseImpact.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        projectId: "project-1",
-        sourceType: "expense_claim",
-        sourceId: "expense-1:cost",
-        reason: "下游成本、应付款或待清算费用发生变化",
-        affectedStages: [
-          "downstream_cost_confirmed",
-          "final_profit_confirmed",
-          "profit_distribution_completed"
-        ]
-      })
-    });
-    expect(prisma.projectCloseStageVersion.create).toHaveBeenCalledTimes(3);
-    expect(prisma.projectCloseStageVersion.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        stageKey: "downstream_cost_confirmed",
-        revision: 2,
-        status: "needs_reconfirmation",
-        previousVersionId: "stage-downstream_cost_confirmed"
-      })
-    });
-
-    await service.appendFromSource(baseInput(), "actor-1");
-    expect(prisma.projectCloseImpact.create).toHaveBeenCalledTimes(1);
-    expect(prisma.projectCloseStageVersion.create).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the original fact and rejects a correction that crosses projects", async () => {

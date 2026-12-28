@@ -230,107 +230,12 @@ function paymentDetailFor(
   };
 }
 
-function receiptDetail() {
-  return {
-    receipt: {
-      id: "receipt-1", projectId: "project-1", procurementId: "procurement-1", procurementCode: "LXCG-E2E-001", procurementVersionId: "version-1", procurementVersionNo: 1, procurementVersionStatus: "approved", status: "draft", currentRevisionNo: 1,
-      receiptOpen: true, firstActualPayment: { executionId: "execution-1", paidAt: now }, blockedReason: null, handler,
-      note: null, actualCostCents: "0", firstSubmittedAt: null, submittedAt: null, submittedBy: null, lockedAt: null
-    },
-    delegation: null, latestPdf: null, availableActions: [],
-    lines: [{ procurementLineId: "line-1", sortOrder: 1, materialName: "免烧砖", specification: "240×115×53", unit: "块", approvedQuantity: "1000", frozenUnitPrice: "4.4", qualifiedQuantity: null, unqualifiedQuantity: null, unqualifiedReason: null, freeGiftQuantity: null, replenishmentPending: false, discrepancyNote: null, actualCostCents: null }],
-    photos: [], reviews: [], discrepancy: { status: "none", nextStep: null }
-  };
-}
-
-function receiptDetailFor(
-  procurementId: string,
-  code: string,
-  availableActions: Array<{ key: string; label: string; kind: string; enabled: boolean; disabledReason: string | null }> = [],
-  overrides: Record<string, unknown> = {}
-) {
-  const base = receiptDetail();
-  return {
-    ...base,
-    ...overrides,
-    receipt: {
-      ...base.receipt,
-      id: `receipt-${procurementId}`,
-      procurementId,
-      procurementCode: code
-    },
-    availableActions
-  };
-}
-
-function procurementDetailFor(procurementId: string, code: string, projectName: string) {
-  const base = procurementDetail();
-  return {
-    ...base,
-    procurement: {
-      ...base.procurement,
-      id: procurementId,
-      code,
-      project: { ...project, id: `project-${procurementId}`, name: projectName }
-    },
-    payments: [],
-    paymentSummary: null
-  };
-}
-
-async function switchReceiptRoute(page: Page, procurementId: string) {
-  await page.evaluate((nextProcurementId) => {
-    history.pushState({}, "", `/零星采购收货/${nextProcurementId}`);
-    window.dispatchEvent(new PopStateEvent("popstate"));
-  }, procurementId);
-}
-
-async function mockReceiptPair(
-  page: Page,
-  receiptA: ReturnType<typeof receiptDetailFor>,
-  options: { delayA?: Promise<void>; onARead?: () => void } = {}
-) {
-  await page.route("**/api/spot-procurements/**", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    const pathname = decodeURIComponent(new URL(route.request().url()).pathname);
-    const isA = pathname.includes("procurement-A");
-    if (isA) {
-      options.onARead?.();
-      await options.delayA;
-    }
-    if (pathname === "/api/spot-procurements/procurement-A/receipt") {
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify(receiptA) });
-    }
-    if (pathname === "/api/spot-procurements/procurement-A") {
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify(procurementDetailFor("procurement-A", "LXCG-A", "项目A")) });
-    }
-    if (pathname === "/api/spot-procurements/procurement-B/receipt") {
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify(receiptDetailFor("procurement-B", "LXCG-B")) });
-    }
-    if (pathname === "/api/spot-procurements/procurement-B") {
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify(procurementDetailFor("procurement-B", "LXCG-B", "项目B")) });
-    }
-    return route.fallback();
-  });
-}
-
-async function loginAndOpenReceipt(page: Page) {
-  await page.goto("/login");
-  await page.getByPlaceholder("请输入手机号").fill("13900000000");
-  await page.getByPlaceholder("请输入密码").fill("Spot@2026");
-  await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).not.toHaveURL(/\/login(?:\?|$)/u);
-  await page.goto("/零星采购收货/procurement-A");
-}
-
-test("renders A4 application, A5 payment and historical receipt without legacy balance fields", async ({ page }, testInfo) => {
+test("renders A4 application and A5 payment without legacy balance fields", async ({ page }, testInfo) => {
   const paymentListViews: string[] = [];
   await mockLogin(page);
   await page.route("**/api/spot-procurements**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    const body = path.endsWith("/receipt")
-      ? receiptDetail()
-      : path.endsWith("/procurement-fill")
+    const body = path.endsWith("/procurement-fill")
         ? procurementDetail({
             status: "draft",
             statusLabel: "付款草稿",
@@ -579,71 +484,6 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
   await page.getByRole("button", { name: "返回工作台" }).click();
   await expect(page.getByRole("heading", { name: "零星材料付款工作台" })).toBeVisible();
   expect(decodeURIComponent(new URL(page.url()).pathname)).toBe("/零星材料付款工作台");
-
-  await page.goto("/收货确认工作台");
-  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
-  await expect(page.getByText("采购/付款编号", { exact: true })).toBeVisible();
-  await expect(page.getByText("材料摘要", { exact: true })).toBeVisible();
-  await expect(page.getByText("已付金额", { exact: true })).toBeVisible();
-  await expect(page.getByText("收货责任人/受托人", { exact: true })).toBeVisible();
-  const receiptLedger = page.getByRole("table");
-  await expect(receiptLedger.getByText("免烧砖（240×115×53）", { exact: true })).toBeVisible();
-  await expect(receiptLedger.getByText("物资员甲（委托：受托人乙）", { exact: true })).toBeVisible();
-  await expect(receiptLedger.getByText("待确认收货", { exact: true })).toBeVisible();
-
-  await page.goto("/零星采购收货/procurement-1");
-  await expect(page.getByText("历史收货明细", { exact: true })).toBeVisible();
-  await expect(page.getByText("发票是整张付款申请的可选附件", { exact: true })).toBeVisible();
-});
-
-test("returns from a historical receipt to the same ledger page and filter on mobile", async ({ page }, testInfo) => {
-  await mockLogin(page);
-  await page.route("**/api/spot-procurements**", (route) => {
-    const url = new URL(route.request().url());
-    const pageNumber = Number(url.searchParams.get("page"));
-    const body = url.pathname.endsWith("/receipt")
-      ? receiptDetail()
-      : url.pathname.endsWith("/procurement-1")
-        ? procurementDetail()
-        : {
-            items: [procurementListRow()],
-            pagination: { page: pageNumber || 1, pageSize: 20, total: 21, totalPages: 2 }
-          };
-    return route.fulfill({ json: body });
-  });
-  await page.route("**/api/spot-procurement-payments/payment-1", (route) => route.fulfill({ json: paymentDetail() }));
-  await page.goto("/login");
-  await page.getByPlaceholder("请输入手机号").fill("13900000000");
-  await page.getByPlaceholder("请输入密码").fill("Spot@2026");
-  await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).not.toHaveURL(/\/login(?:\?|$)/u);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/收货确认工作台?status=approved_in_progress&page=2");
-  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
-  await expect(page.getByRole("article").filter({ hasText: "LXCG-E2E-001" }).getByText("批准数量")).toBeVisible();
-  for (const viewport of procurementViewports) {
-    await page.setViewportSize(viewport);
-    await expectNoDocumentHorizontalOverflow(page);
-    await page.screenshot({ path: path.join(testInfo.outputDir, `receipt-ledger-${viewport.width}.png`), fullPage: true });
-  }
-  await page.getByRole("button", { name: "查看历史收货" }).click();
-  await expect(page.getByRole("heading", { name: /一号项目.*历史收货/u })).toBeVisible();
-  await expect(page.getByText("历史收货明细", { exact: true })).toBeVisible();
-  for (const viewport of procurementViewports) {
-    await page.setViewportSize(viewport);
-    await expectNoDocumentHorizontalOverflow(page);
-    await page.screenshot({ path: path.join(testInfo.outputDir, `receipt-detail-${viewport.width}.png`), fullPage: true });
-  }
-  await expect(page.getByRole("link", { name: "返回历史收货记录" })).toBeVisible();
-  const ledgerRead = page.waitForRequest((request) => {
-    const url = new URL(request.url());
-    return url.pathname.endsWith("/spot-procurements") && url.searchParams.get("surface") === "receipt"
-      && url.searchParams.get("status") === "approved_in_progress" && url.searchParams.get("page") === "2";
-  });
-  await page.getByRole("link", { name: "返回历史收货记录" }).click();
-  await ledgerRead;
-  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
 });
 
 test("opens the current general procurement request from its responsive ledger", async ({ page }, testInfo) => {
@@ -2096,79 +1936,6 @@ test("keeps only the latest payment workbench request when views resolve out of 
   await expect(page.getByText("零星材料付款暂不可用", { exact: true })).toHaveCount(0);
 });
 
-test("keeps receipt B visible when delayed receipt A reads finish after an SPA route switch", async ({ page }) => {
-  const releaseA = deferred();
-  let pendingAReads = 0;
-  await mockLogin(page);
-  await mockReceiptPair(page, receiptDetailFor("procurement-A", "LXCG-A"), {
-    delayA: releaseA.promise,
-    onARead: () => { pendingAReads += 1; }
-  });
-
-  await loginAndOpenReceipt(page);
-  await expect.poll(() => pendingAReads).toBe(2);
-  await switchReceiptRoute(page, "procurement-B");
-  await expect(page.getByRole("heading", { name: "项目B · 历史收货", exact: true })).toBeVisible();
-  releaseA.resolve();
-  await expect(page.getByRole("heading", { name: "项目B · 历史收货", exact: true })).toBeVisible();
-  await expect(page.getByText("LXCG-A", { exact: true })).toHaveCount(0);
-});
-
-test("keeps a historical receipt read-only even when an older response advertises writing", async ({ page }) => {
-  await mockLogin(page);
-  await mockReceiptPair(page, receiptDetailFor("procurement-A", "LXCG-A", [
-    { key: "append_receipt_photo", label: "补充收货照片", kind: "primary", enabled: true, disabledReason: null },
-    { key: "submit_receipt", label: "提交最终收货", kind: "primary", enabled: true, disabledReason: null },
-    { key: "review_receipt", label: "复核收货", kind: "primary", enabled: true, disabledReason: null }
-  ]));
-  await loginAndOpenReceipt(page);
-  await expect(page.getByRole("heading", { name: "项目A · 历史收货", exact: true })).toBeVisible();
-  await expect(page.getByText("收货照片与乙方送货单", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "上传并生成水印", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "提交最终收货", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "复核通过", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "待办短信" })).toHaveCount(0);
-});
-
-test("does not record a delayed refund upload after switching from receipt A to B", async ({ page }) => {
-  const uploadStarted = deferred();
-  const releaseUpload = deferred();
-  let refundWrites = 0;
-  const refundReceipt = receiptDetailFor("procurement-A", "LXCG-A", [
-    { key: "record_refund", label: "登记退款", kind: "danger", enabled: true, disabledReason: null }
-  ], {
-    discrepancy: {
-      status: "awaiting_refund", resolutionType: "full_refund",
-      refundExpectedAmountCents: "44000", nextStep: "待财务登记退款"
-    }
-  });
-  await mockLogin(page, { id: "finance-1", name: "财务甲", roleKeys: ["finance_staff"] });
-  await mockReceiptPair(page, refundReceipt);
-  await page.route("**/api/spot-procurements/*/refunds", async (route) => {
-    refundWrites += 1;
-    await route.fulfill({ contentType: "application/json", body: "{}" });
-  });
-  await page.route("**/api/spot-procurements/procurement-A/refund-voucher-file-uploads", async (route) => {
-    uploadStarted.resolve();
-    await releaseUpload.promise;
-    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "refund-voucher-A" }) });
-  });
-
-  await loginAndOpenReceipt(page);
-  await expect(page.getByRole("heading", { name: "项目A · 历史收货", exact: true })).toBeVisible();
-  await page.locator(".refund-form input[type=file]").setInputFiles({
-    name: "退款凭证.pdf", mimeType: "application/pdf", buffer: Buffer.from("refund-proof")
-  });
-  await page.getByRole("button", { name: "确认登记退款", exact: true }).click();
-  await page.getByRole("button", { name: "确定", exact: true }).click();
-  await uploadStarted.promise;
-  await switchReceiptRoute(page, "procurement-B");
-  await expect(page.getByRole("heading", { name: "项目B · 历史收货", exact: true })).toBeVisible();
-  releaseUpload.resolve();
-  await expect(page.getByText("已阻止跨单写入", { exact: true })).toBeVisible();
-  await expect.poll(() => refundWrites).toBe(0);
-});
-
 test("posts frozen spot procurement review coordinates after a fresh preflight", async ({ page }, testInfo) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
@@ -2768,8 +2535,7 @@ test("executes server-owned procurement and A5 payment draft lifecycle actions",
       requests.push({ path: pathName, body: request.postDataJSON() });
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "ok" }) });
     }
-    const body = pathName.endsWith("/receipt") ? receiptDetail() : draftProcurement;
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(draftProcurement) });
   });
   await page.route("**/api/spot-procurement-payments/**", async (route) => {
     const request = route.request();

@@ -10,7 +10,6 @@ import {
 } from "./core-flow-read.api";
 
 import { fetchFundsWorkbench } from "./funds-workbench.api";
-import { fetchProjectCloseProfitWorkbench, submitProjectFinalProfit } from "./project-close-profit.api";
 
 const response = (status = 200) => new Response(JSON.stringify(
   status === 200 ? { marker: "fresh" } : { message: "经营投影读取过于频繁，请稍后重试" }
@@ -44,7 +43,7 @@ describe("operating projection page request concurrency", () => {
     expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
-  it("shares the budget with close-profit reads, commands and exports", async () => {
+  it("shares the budget with financial balance reads and exports", async () => {
     vi.stubGlobal("document", {
       createElement: () => ({ click: vi.fn(), remove: vi.fn() }),
       body: { appendChild: vi.fn() }
@@ -64,19 +63,14 @@ describe("operating projection page request concurrency", () => {
     const results = await Promise.allSettled([
       fetchContractFinancialBalances({ projectId: "project-a" }),
       fetchContractFinancialBalances({ companyEntityId: "company-a" }),
-      fetchProjectCloseProfitWorkbench("project-a"),
-      submitProjectFinalProfit("project-a", {
-        expectedProjectionFingerprint: "synthetic-fingerprint", idempotencyKey: "synthetic-key",
-        basis: { summary: "合成依据", evidenceFileIds: [] }
-      }),
       downloadOperatingProjectionExport({
         scopeKind: "project", projectId: "project-a", exportKind: "project_operating_ledger_detail",
         confirmationPassword: "synthetic-password"
       })
     ]);
-    expect(results.map((result) => result.status)).toEqual(Array(5).fill("fulfilled"));
+    expect(results.map((result) => result.status)).toEqual(Array(3).fill("fulfilled"));
     expect(maximum).toBeLessThanOrEqual(2);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("releases a failed read without retrying it or blocking subsequent reads", async () => {

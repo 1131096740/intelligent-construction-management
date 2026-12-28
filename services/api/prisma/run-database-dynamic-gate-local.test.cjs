@@ -383,16 +383,6 @@ test("334 routes the original POL275 with the pinned collision source", () => {
     "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
 });
 
-test("334 routes the original POL109 database, HTTP and browser lane", () => {
-  const group = loadManifest().coveredGroups.find(item => item.id === "project_close_profit_pol109");
-  assert.equal(group.pendingTests, 4);
-  const sha = "e".repeat(40);
-  const resolved = resolveGroupCommand(group, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(resolved.command, "bash");
-  assert.match(resolved.args[0], /run-contract-adjacent-ci[.]sh$/u);
-  assert.deepEqual(resolved.args.slice(1), [sha, "pol109", "--historical-settlement-334"]);
-});
-
 test("334 routes the three original POL108 shards with their original case counts", () => {
   const manifest = loadManifest();
   const sha = "e".repeat(40);
@@ -431,8 +421,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 41, files: 105, tests: 587 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 589);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 40, files: 103, tests: 583 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 585);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -523,9 +513,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 40, files: 104, tests: 579 });
-  assert.equal(receipt.coveredFiles, 104);
-  assert.equal(receipt.coveredTests, 579);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 39, files: 102, tests: 575 });
+  assert.equal(receipt.coveredFiles, 102);
+  assert.equal(receipt.coveredTests, 575);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -756,19 +746,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 107,
-    fullyPendingSuites: 89,
+    pendingFiles: 105,
+    fullyPendingSuites: 87,
     partiallyPendingSuites: 18,
-    pendingTests: 589,
-    coveredFiles: 107,
-    coveredTests: 589,
+    pendingTests: 585,
+    coveredFiles: 105,
+    coveredTests: 585,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 587);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 583);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -783,72 +773,6 @@ test("canonical manifest executes all 14 POL-108 PG16 tests across three indepen
     assert.equal(group.pendingTests, config.titles.length);
     assert.deepEqual(group.testFiles, [{ path: `services/api/${config.file}`, pendingTests: config.titles.length, suiteStatus: "fully_pending" }]);
     assert.equal(group.runner.script, `verify:pol108-operating-projection:${shard}:local`);
-  }
-});
-
-test("canonical manifest executes the POL-109 project close PG16 and HTTP acceptance", () => {
-  const manifest = loadManifest();
-  const group = manifest.coveredGroups.find(
-    (candidate) => candidate.id === "project_close_profit_pol109"
-  );
-
-  assert.deepEqual(group, {
-    id: "project_close_profit_pol109",
-    pendingTests: 4,
-    testFiles: [
-      {
-        path: "services/api/src/database/project-close-profit-postgresql.spec.ts",
-        pendingTests: 3,
-        suiteStatus: "fully_pending"
-      },
-      {
-        path: "services/api/src/project-close-profit/project-close-profit.http.pg.spec.ts",
-        pendingTests: 1,
-        suiteStatus: "fully_pending"
-      }
-    ],
-    runner: {
-      kind: "workspaceScript",
-      script: "verify:pol109-project-close-profit:local",
-      path: "services/api/prisma/run-pol109-project-close-profit-local.cjs"
-    },
-    state: "executable_local_runner"
-  });
-});
-
-test("POL-109 runner resolves Playwright from the Web workspace", () => {
-  const source = readFileSync(
-    path.join(__dirname, "run-pol109-project-close-profit-local.cjs"),
-    "utf8"
-  );
-
-  assert.match(
-    source,
-    /require\.resolve\("@playwright\/test\/cli",\s*\{\s*paths:\s*\[path\.join\(root,\s*"apps\/web-admin"\)\]\s*\}\)/u
-  );
-});
-
-test("POL-109 readiness ignores the Unix-only initialization server until TCP PostgreSQL is ready", async () => {
-  const source = readFileSync(path.join(__dirname, "run-pol109-project-close-profit-local.cjs"), "utf8");
-  const start = source.indexOf("async function waitForPostgres(");
-  const end = source.indexOf("async function waitForApi(", start);
-  assert.ok(start >= 0 && end > start);
-  const calls = [];
-  const command = async (_bin, args) => {
-    calls.push(args);
-    // PostgreSQL's temporary init server accepts Unix sockets before its final TCP server starts.
-    if (args.includes("-h") && calls.length === 1) throw new Error("TCP server still initializing");
-    return { stdout: "accepting connections" };
-  };
-  const wait = new Function("command", "docker", "DATABASE_NAME", "fail", "setTimeout",
-    `${source.slice(start, end)}; return waitForPostgres;`)(
-    command, "docker", "jiangkong_pol109", (message) => { throw new Error(message); }, (callback) => callback()
-  );
-  await wait("owned-disposable-container");
-  assert.equal(calls.length, 2, "Unix-only readiness must not allow migration to start");
-  for (const args of calls) {
-    assert.deepEqual(args.slice(0, 3), ["exec", "owned-disposable-container", "pg_isready"]);
-    assert.equal(args[args.indexOf("-h") + 1], "127.0.0.1");
   }
 });
 
@@ -1180,7 +1104,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=589/u
+    /inventory\.coveredTests=26，派生值=585/u
   );
 });
 

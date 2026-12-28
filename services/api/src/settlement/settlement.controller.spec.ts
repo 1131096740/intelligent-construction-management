@@ -208,27 +208,13 @@ describe("SettlementController authorization wiring", () => {
     ).toBeUndefined();
   });
 
-  it("limits settlement recovery writes and evidence uploads to finance staff", () => {
-    for (const method of ["recordRecovery", "reverseRecovery", "uploadRecoveryFile"] as const) {
-      expect(
-        Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype[method])
-      ).toEqual(["finance_staff"]);
-    }
-  });
-
-  it("uploads archive and recovery evidence through the settlement-scoped file service", async () => {
+  it("uploads archive evidence through the settlement-scoped file service", async () => {
     const files = { uploadPrivateFile: jest.fn().mockResolvedValue({ id: "file-1" }) };
     const settlementRead = {
-      getDetail: jest
-        .fn()
-        .mockResolvedValueOnce({
-          settlementId: "settlement-1",
-          availableActionKeys: ["upload_archive"]
-        })
-        .mockResolvedValueOnce({
-          settlementId: "settlement-1",
-          availableActionKeys: ["record_recovery", "reverse_recovery"]
-        })
+      getDetail: jest.fn().mockResolvedValueOnce({
+        settlementId: "settlement-1",
+        availableActionKeys: ["upload_archive"]
+      })
     };
     const projectVisibility = {
       visibleProjectIds: jest.fn().mockResolvedValue(["project-1"])
@@ -238,8 +224,6 @@ describe("SettlementController authorization wiring", () => {
       {} as never,
       {} as never,
       projectVisibility as never,
-      undefined,
-      undefined,
       files as never
     );
     const file = {
@@ -257,25 +241,12 @@ describe("SettlementController authorization wiring", () => {
         { idempotencyKey: "upload-1" }
       )
     ).resolves.toEqual({ id: "file-1" });
-    await expect(
-      controller.uploadRecoveryFile(
-        "settlement-1",
-        file,
-        { id: "finance-1" } as never,
-        { idempotencyKey: "upload-2" }
-      )
-    ).resolves.toEqual({ id: "file-1" });
 
     expect(files.uploadPrivateFile).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ uploadedByUserId: "contract-1", idempotencyKey: "upload-1" })
     );
-    expect(files.uploadPrivateFile).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ uploadedByUserId: "finance-1", idempotencyKey: "upload-2" })
-    );
     expect(projectVisibility.visibleProjectIds).toHaveBeenNthCalledWith(1, "contract-1");
-    expect(projectVisibility.visibleProjectIds).toHaveBeenNthCalledWith(2, "finance-1");
   });
 
   it("rejects settlement evidence uploads before storage when the action is unavailable", async () => {
@@ -294,8 +265,6 @@ describe("SettlementController authorization wiring", () => {
       {} as never,
       {} as never,
       projectVisibility as never,
-      undefined,
-      undefined,
       files as never
     );
     const file = {
@@ -312,13 +281,6 @@ describe("SettlementController authorization wiring", () => {
         { id: "contract-1" } as never
       )
     ).rejects.toThrow("当前结算状态或操作权限不允许上传归档资料");
-    await expect(
-      controller.uploadRecoveryFile(
-        "settlement-1",
-        file,
-        { id: "finance-1" } as never
-      )
-    ).rejects.toThrow("当前结算状态或操作权限不允许上传回收凭证");
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
 
@@ -433,36 +395,6 @@ describe("SettlementController authorization wiring", () => {
     });
   });
 
-  it("guards and forwards a pure-rendering signed-document regeneration", async () => {
-    const signedDocuments = { generateFinal: jest.fn().mockResolvedValue({ id: "final-2" }) };
-    const controller = new SettlementController(
-      {} as never, {} as never, {} as never, {} as never, signedDocuments as never
-    );
-
-    await expect(controller.regenerateSignedDocument(
-      "settlement-1",
-      { id: "director-1" } as never,
-      { confirmPureRenderingIssue: true, reason: "签名位置修复", confirmationPassword: "secret" }
-    )).resolves.toEqual({ id: "final-2" });
-    expect(signedDocuments.generateFinal).toHaveBeenCalledWith(
-      "settlement-1", "director-1", true, "签名位置修复", undefined, "secret"
-    );
-    expect(Reflect.getMetadata(
-      REQUIRED_PROJECT_ACTION_KEY,
-      SettlementController.prototype.regenerateSignedDocument
-    )).toBe("settlement.archive.confirm");
-  });
-
-  it("rejects regeneration without an explicit pure-rendering confirmation", async () => {
-    const controller = new SettlementController(
-      {} as never, {} as never, {} as never, {} as never, {} as never
-    );
-    expect(() => controller.regenerateSignedDocument(
-      "settlement-1", { id: "director-1" } as never,
-      { confirmPureRenderingIssue: false, reason: "事实变化", confirmationPassword: "secret" }
-    )).toThrow("请确认仅修复渲染问题");
-  });
-
   it("forwards visible projects, actor and filters to the signed settlement ledger", async () => {
     const signedSettlementLedger = {
       list: jest.fn().mockResolvedValue({ rows: [], meta: {}, summary: {}, filters: {}, columns: [] }),
@@ -475,7 +407,7 @@ describe("SettlementController authorization wiring", () => {
     const response = { set: jest.fn() };
     const controller = new SettlementController(
       {} as never, {} as never, {} as never, projectVisibility as never,
-      undefined, undefined, undefined, undefined, signedSettlementLedger as never
+      undefined, undefined, signedSettlementLedger as never
     );
 
     await controller.signedLedger(
@@ -507,19 +439,6 @@ describe("SettlementController authorization wiring", () => {
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype.signedLedgerExport)
     ).toEqual(CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS);
-  });
-
-  it("retries a missing or failed pending-generation claim without force regeneration", async () => {
-    const signedDocuments = { generateFinal: jest.fn().mockResolvedValue({ id: "final-1" }) };
-    const controller = new SettlementController(
-      {} as never, {} as never, {} as never, {} as never, signedDocuments as never
-    );
-    await controller.retrySignedDocumentGeneration("settlement-1", { id: "director-1" } as never);
-    expect(signedDocuments.generateFinal).toHaveBeenCalledWith("settlement-1", "director-1", false);
-    expect(Reflect.getMetadata(
-      REQUIRED_PROJECT_ACTION_KEY,
-      SettlementController.prototype.retrySignedDocumentGeneration
-    )).toBe("settlement.archive.confirm");
   });
 
   it("forwards keyword, projectId, status, and archiveStatus filters to settlementRead.workbenchLedger while preserving default calls", async () => {
@@ -597,8 +516,6 @@ describe("SettlementController authorization wiring", () => {
       projectVisibility as never,
       undefined,
       undefined,
-      undefined,
-      undefined,
       signedSettlementLedger as never
     );
 
@@ -607,25 +524,5 @@ describe("SettlementController authorization wiring", () => {
 
     await controller.signedLedgerExport({ id: "staff-1" } as never, response, {});
     expect(signedSettlementLedger.exportLedger).toHaveBeenCalledWith(["project-a"], "staff-1", {});
-  });
-
-  it("forwards actor userId to settlement recovery read service (P1-9)", async () => {
-    const recoveries = {
-      listForSettlement: jest.fn().mockResolvedValue(null)
-    };
-    const projectVisibility = {
-      visibleProjectIds: jest.fn().mockResolvedValue(["project-a"])
-    };
-    const controller = new SettlementController(
-      {} as never,
-      {} as never,
-      {} as never,
-      projectVisibility as never,
-      undefined,
-      recoveries as never
-    );
-
-    await controller.recovery("settlement-1", { id: "emp-1" } as never);
-    expect(recoveries.listForSettlement).toHaveBeenCalledWith("settlement-1", ["project-a"], "emp-1");
   });
 });

@@ -26,7 +26,6 @@ import { RegisteredPaymentNotificationService } from "../payment/registered-paym
 import { SettlementArchiveNotificationService } from "../settlement/settlement-archive-notification.service";
 import { SpotPaymentExecutionNotificationService } from "../spot-procurement/spot-payment-execution-notification.service";
 import { SpotProcurementApprovalNotificationService } from "../spot-procurement/spot-procurement-approval-notification.service";
-import { SpotProcurementReceiptReviewNotificationService } from "../spot-procurement/spot-procurement-receipt-review-notification.service";
 import { TemporaryContractAdvanceNotificationService } from "../temporary-contract-advance/temporary-contract-advance-notification.service";
 import {
   getDutyNotificationOutboxDispatcher,
@@ -342,7 +341,6 @@ describe("DutyNotificationPollingBase (unified DutyNotificationOutbox)", () => {
       { name: "FundAccountTransferNotificationService", instance: new FundAccountTransferNotificationService(prisma, sms) },
       { name: "FundBalanceReviewNotificationService", instance: new FundBalanceReviewNotificationService(prisma, sms, worker) },
       { name: "SpotProcurementApprovalNotificationService", instance: new SpotProcurementApprovalNotificationService(prisma, sms, pilot) },
-      { name: "SpotProcurementReceiptReviewNotificationService", instance: new SpotProcurementReceiptReviewNotificationService(prisma, sms, pilot) },
       { name: "ContractDutyNotificationService", instance: new ContractDutyNotificationService(prisma, sms) },
       { name: "ContractSignedChangeNotificationService", instance: new ContractSignedChangeNotificationService(prisma, sms) },
       { name: "ContractWorkCompletionNotificationService", instance: new ContractWorkCompletionNotificationService(prisma, sms) },

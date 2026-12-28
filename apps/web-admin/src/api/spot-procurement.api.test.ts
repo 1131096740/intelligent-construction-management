@@ -18,7 +18,6 @@ import {
   fetchSpotProcurementCapabilities,
   fetchSpotProcurementDetail,
   fetchSpotProcurementPaymentDetail,
-  fetchSpotProcurementReceipt,
   fetchSpotProcurementPayments,
   fetchSpotProcurements,
   recordSpotProcurementPaymentExecution,
@@ -130,13 +129,6 @@ describe("spot procurement API client", () => {
     ]);
   });
 
-  it("reads historical receipt facts", async () => {
-    await fetchSpotProcurementReceipt("procurement/1");
-    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/receipt"
-    ]);
-  });
-
   it("connects semantic procurement and payment draft lifecycle routes with CAS", async () => {
     await abandonSpotProcurementDraft("procurement/1", {
       action: "abandon_application",
@@ -232,18 +224,13 @@ describe("spot procurement API client", () => {
     mockApiFetch
       .mockResolvedValueOnce(
         jsonResponse({
-          receipt: { procurementId: "procurement/1" },
-          availableActions: [{ key: "append_invoice", enabled: true }]
-        })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
           payment: {
             id: "payment/1",
             procurement: { id: "procurement/1" },
             status: "paid",
             paymentType: "company_direct"
           },
+          invoice: { canAppend: true },
           executions: [{ active: true }]
         })
       )
@@ -275,11 +262,10 @@ describe("spot procurement API client", () => {
     ).resolves.toMatchObject({ status: "completed" });
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/receipt",
       "/spot-procurement-payments/payment%2F1",
       "/spot-procurement-payments/payment%2F1/invoices"
     ]);
-    expect(mockApiFetch.mock.calls[2]?.[1]?.body).toBe(
+    expect(mockApiFetch.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({ fileId: "invoice-file-1" })
     );
     expect(upload).toHaveBeenCalledWith(
@@ -296,8 +282,14 @@ describe("spot procurement API client", () => {
   it("fails closed without upload or append when the fresh capability is disabled", async () => {
     mockApiFetch.mockResolvedValueOnce(
       jsonResponse({
-        receipt: { procurementId: "procurement/1" },
-        availableActions: [{ key: "append_invoice", enabled: false }]
+        payment: {
+          id: "payment/1",
+          procurement: { id: "procurement/1" },
+          status: "paid",
+          paymentType: "company_direct"
+        },
+        invoice: { canAppend: false },
+        executions: [{ active: true }]
       })
     );
     const upload = vi.fn().mockResolvedValue({ id: "invoice-file-1" });
@@ -323,50 +315,15 @@ describe("spot procurement API client", () => {
     ).resolves.toMatchObject({ status: "failed" });
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/receipt"
+      "/spot-procurement-payments/payment%2F1"
     ]);
     expect(upload).not.toHaveBeenCalled();
     expect(fail).toHaveBeenCalledWith(
       expect.objectContaining({ paymentId: "payment/1" }),
       expect.objectContaining({
-        message: "发票追加权限或采购坐标已变化，请刷新当前收货单后重试"
+        message: "发票上传权限或付款状态已变化，请刷新付款详情后重试"
       })
     );
-  });
-
-  it("fails closed before upload when the server returns duplicate append capabilities", async () => {
-    mockApiFetch.mockResolvedValueOnce(
-      jsonResponse({
-        receipt: { procurementId: "procurement/1" },
-        availableActions: [
-          { key: "append_invoice", enabled: true },
-          { key: "append_invoice", enabled: true }
-        ]
-      })
-    );
-    const upload = vi.fn();
-
-    await expect(
-      executeSpotProcurementInvoiceAppend({
-        capture: () => ({
-          procurementId: "procurement/1",
-          paymentId: "payment/1",
-          file: new Blob(["invoice"]),
-          fileName: "发票.pdf",
-          uploadIdempotencyKey: "invoice-upload-attempt-1"
-        }),
-        upload,
-        current: () => true,
-        stale: vi.fn(),
-        complete: vi.fn(),
-        completionFail: vi.fn(),
-        fail: vi.fn(),
-        finish: vi.fn()
-      })
-    ).resolves.toMatchObject({ status: "failed" });
-
-    expect(upload).not.toHaveBeenCalled();
-    expect(mockApiFetch).toHaveBeenCalledTimes(1);
   });
 
   it("keeps not-started, upload failure and POST failure mutually exclusive and finishes each started attempt once", async () => {
@@ -392,10 +349,6 @@ describe("spot procurement API client", () => {
       fileName: "发票.pdf",
       uploadIdempotencyKey: "invoice-upload-attempt-1"
     };
-    const freshReceipt = {
-      receipt: { procurementId: "procurement/1" },
-      availableActions: [{ key: "append_invoice", enabled: true }]
-    };
     const freshPayment = {
       payment: {
         id: "payment/1",
@@ -403,12 +356,11 @@ describe("spot procurement API client", () => {
         status: "paid",
         paymentType: "company_direct"
       },
+      invoice: { canAppend: true },
       executions: [{ active: true }]
     };
 
-    mockApiFetch
-      .mockResolvedValueOnce(jsonResponse(freshReceipt))
-      .mockResolvedValueOnce(jsonResponse(freshPayment));
+    mockApiFetch.mockResolvedValueOnce(jsonResponse(freshPayment));
     const uploadFail = vi.fn();
     const uploadFinish = vi.fn();
     await expect(
@@ -428,7 +380,6 @@ describe("spot procurement API client", () => {
 
     mockApiFetch.mockReset();
     mockApiFetch
-      .mockResolvedValueOnce(jsonResponse(freshReceipt))
       .mockResolvedValueOnce(jsonResponse(freshPayment))
       .mockResolvedValueOnce(jsonResponse({ message: "unknown" }, 503));
     const postFail = vi.fn();
@@ -459,10 +410,6 @@ describe("spot procurement API client", () => {
       fileName: "发票.pdf",
       uploadIdempotencyKey: "invoice-upload-attempt-1"
     };
-    const freshReceipt = {
-      receipt: { procurementId: context.procurementId },
-      availableActions: [{ key: "append_invoice", enabled: true }]
-    };
     const freshPayment = {
       payment: {
         id: context.paymentId,
@@ -470,14 +417,13 @@ describe("spot procurement API client", () => {
         status: "paid",
         paymentType: "company_direct"
       },
+      invoice: { canAppend: true },
       executions: [{ active: true }]
     };
     mockApiFetch.mockReset();
     mockApiFetch
-      .mockResolvedValueOnce(jsonResponse(freshReceipt))
       .mockResolvedValueOnce(jsonResponse(freshPayment))
       .mockResolvedValueOnce(jsonResponse({ message: "unknown" }, 503))
-      .mockResolvedValueOnce(jsonResponse(freshReceipt))
       .mockResolvedValueOnce(jsonResponse(freshPayment))
       .mockResolvedValueOnce(jsonResponse({ id: "invoice-link-1" }));
     const upload = vi.fn(
@@ -514,25 +460,19 @@ describe("spot procurement API client", () => {
     ]);
   });
 
-  it("fails closed before upload when the captured payment no longer belongs to the procurement", async () => {
-    mockApiFetch
-      .mockResolvedValueOnce(
-        jsonResponse({
-          receipt: { procurementId: "procurement/1" },
-          availableActions: [{ key: "append_invoice", enabled: true }]
-        })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          payment: {
-            id: "payment/1",
-            procurement: { id: "procurement/2" },
-            status: "paid",
-            paymentType: "company_direct"
-          },
-          executions: [{ active: true }]
-        })
-      );
+  it("fails closed before upload when the fresh payment id does not match the captured payment", async () => {
+    mockApiFetch.mockResolvedValueOnce(
+      jsonResponse({
+        payment: {
+          id: "payment/2",
+          procurement: { id: "procurement/1" },
+          status: "paid",
+          paymentType: "company_direct"
+        },
+        invoice: { canAppend: true },
+        executions: [{ active: true }]
+      })
+    );
     const upload = vi.fn().mockResolvedValue({ id: "invoice-file-1" });
     const fail = vi.fn();
 
@@ -556,37 +496,30 @@ describe("spot procurement API client", () => {
     ).resolves.toMatchObject({ status: "failed" });
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/receipt",
       "/spot-procurement-payments/payment%2F1"
     ]);
     expect(upload).not.toHaveBeenCalled();
     expect(fail).toHaveBeenCalledWith(
       expect.objectContaining({ paymentId: "payment/1" }),
       expect.objectContaining({
-        message: "发票对应付款已变化或尚无有效实付，请刷新当前收货单后重试"
+        message: "发票上传权限或付款状态已变化，请刷新付款详情后重试"
       })
     );
   });
 
   it("discards a stale owner after upload without appending any invoice", async () => {
-    mockApiFetch
-      .mockResolvedValueOnce(
-        jsonResponse({
-          receipt: { procurementId: "procurement/1" },
-          availableActions: [{ key: "append_invoice", enabled: true }]
-        })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          payment: {
-            id: "payment/1",
-            procurement: { id: "procurement/1" },
-            status: "paid",
-            paymentType: "company_direct"
-          },
-          executions: [{ active: true }]
-        })
-      );
+    mockApiFetch.mockResolvedValueOnce(
+      jsonResponse({
+        payment: {
+          id: "payment/1",
+          procurement: { id: "procurement/1" },
+          status: "paid",
+          paymentType: "company_direct"
+        },
+        invoice: { canAppend: true },
+        executions: [{ active: true }]
+      })
+    );
     const upload = vi.fn().mockResolvedValue({ id: "invoice-file-1" });
     const stale = vi.fn();
     let currentCheck = 0;
@@ -601,7 +534,7 @@ describe("spot procurement API client", () => {
           uploadIdempotencyKey: "invoice-upload-attempt-1"
         }),
         upload,
-        current: () => ++currentCheck < 4,
+        current: () => ++currentCheck < 3,
         stale,
         complete: vi.fn(),
         completionFail: vi.fn(),
@@ -611,7 +544,6 @@ describe("spot procurement API client", () => {
     ).resolves.toMatchObject({ status: "stale" });
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/receipt",
       "/spot-procurement-payments/payment%2F1"
     ]);
     expect(upload).toHaveBeenCalledTimes(1);
@@ -622,18 +554,13 @@ describe("spot procurement API client", () => {
     mockApiFetch
       .mockResolvedValueOnce(
         jsonResponse({
-          receipt: { procurementId: "procurement/1" },
-          availableActions: [{ key: "append_invoice", enabled: true }]
-        })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
           payment: {
             id: "payment/1",
             procurement: { id: "procurement/1" },
             status: "paid",
             paymentType: "company_direct"
           },
+          invoice: { canAppend: true },
           executions: [{ active: true }]
         })
       )
@@ -653,7 +580,7 @@ describe("spot procurement API client", () => {
           uploadIdempotencyKey: "invoice-upload-attempt-1"
         }),
         upload: vi.fn().mockResolvedValue({ id: "invoice-file-1" }),
-        current: () => ++currentCheck < 5,
+        current: () => ++currentCheck < 4,
         stale,
         complete,
         completionFail: vi.fn(),
@@ -663,7 +590,6 @@ describe("spot procurement API client", () => {
     ).resolves.toMatchObject({ status: "completed_detached" });
 
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([
-      "/spot-procurements/procurement%2F1/receipt",
       "/spot-procurement-payments/payment%2F1",
       "/spot-procurement-payments/payment%2F1/invoices"
     ]);
@@ -676,18 +602,13 @@ describe("spot procurement API client", () => {
     mockApiFetch
       .mockResolvedValueOnce(
         jsonResponse({
-          receipt: { procurementId: "procurement/1" },
-          availableActions: [{ key: "append_invoice", enabled: true }]
-        })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
           payment: {
             id: "payment/1",
             procurement: { id: "procurement/1" },
             status: "paid",
             paymentType: "company_direct"
           },
+          invoice: { canAppend: true },
           executions: [{ active: true }]
         })
       )
@@ -1105,103 +1026,6 @@ describe("spot procurement API client", () => {
     }
   );
 
-  it("preserves the finance-director legacy balance adjustment through preflight and POST", async () => {
-    mockApiFetch
-      .mockResolvedValueOnce(
-        jsonResponse(
-          paymentReviewDetail({
-            paymentForm: "legacy",
-            currentRoleKeys: ["finance_director"],
-            supplierBalanceAmountCents: "3000"
-          })
-        )
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          id: "payment-a",
-          status: "returned",
-          newDraftPaymentId: "payment-draft-b"
-        })
-      );
-    const input = {
-      ...paymentReviewActionInput({
-        paymentForm: "legacy",
-        decision: "return_to_applicant",
-        comment: "余额改为 20 元"
-      }),
-      requiresLegacySupplierBalanceAdjustment: true,
-      adjustedSupplierBalanceAmountCents: "2000"
-    } as PrepareSpotProcurementPaymentReviewActionInput;
-
-    const result = await executeSpotProcurementPaymentReviewAction({
-      decision: "return_to_applicant",
-      capture: () => input,
-      preflight: (context) =>
-        prepareSpotProcurementPaymentReviewAction({
-          ...context,
-          decision: "return_to_applicant",
-          isCurrent: () => true
-        }),
-      current: (_context, prepared) => prepared.status === "ready",
-      complete: vi.fn(),
-      fail: vi.fn(),
-      finish: vi.fn()
-    });
-
-    expect(result.status).toBe("completed");
-    expect(mockApiFetch.mock.calls[1]?.[1]).toEqual(
-      expect.objectContaining({
-        body: JSON.stringify({
-          decision: "return_to_applicant",
-          comment: "余额改为 20 元",
-          adjustedSupplierBalanceAmountCents: "2000"
-        })
-      })
-    );
-  });
-
-  it("rejects a legacy balance-adjustment field on the real A5 form before any request", async () => {
-    const input = {
-      ...paymentReviewActionInput({
-        paymentForm: "real_payment",
-        decision: "return_to_applicant",
-        comment: "退回补充"
-      }),
-      requiresLegacySupplierBalanceAdjustment: false,
-      adjustedSupplierBalanceAmountCents: "0"
-    } as PrepareSpotProcurementPaymentReviewActionInput;
-
-    await expect(
-      prepareSpotProcurementPaymentReviewAction(input)
-    ).rejects.toThrow();
-    expect(mockApiFetch).not.toHaveBeenCalled();
-  });
-
-  it("refuses a stale legacy finance adjustment when the latest server node is not finance director", async () => {
-    mockApiFetch.mockResolvedValueOnce(
-      jsonResponse(
-        paymentReviewDetail({
-          paymentForm: "legacy",
-          currentRoleKeys: ["project_manager"]
-        })
-      )
-    );
-    const input = {
-      ...paymentReviewActionInput({
-        paymentForm: "legacy",
-        decision: "return_to_applicant",
-        comment: "调整余额后退回"
-      }),
-      requiresLegacySupplierBalanceAdjustment: true,
-      adjustedSupplierBalanceAmountCents: "2000"
-    } as PrepareSpotProcurementPaymentReviewActionInput;
-
-    await expect(
-      prepareSpotProcurementPaymentReviewAction(input)
-    ).rejects.toThrow();
-    expect(mockApiFetch).toHaveBeenCalledTimes(1);
-  });
-
   it("requires a distinct self-review reason for legacy approve before any request", async () => {
     const input = paymentReviewActionInput({
       paymentForm: "legacy",
@@ -1568,7 +1392,6 @@ function paymentReviewActionInput(
     decision: "approve",
     comment: "",
     requiresSelfReviewConfirmation: false,
-    requiresLegacySupplierBalanceAdjustment: false,
     isCurrent: () => true,
     ...overrides
   };
@@ -1751,8 +1574,7 @@ it("零星采购与零星付款审批 preflight 返回 stale 时回调 stale 通
     paymentId: "payment-a",
     paymentForm: "real_payment" as const,
     decision: "approve" as const,
-    requiresSelfReviewConfirmation: false,
-    requiresLegacySupplierBalanceAdjustment: false
+    requiresSelfReviewConfirmation: false
   };
   const payResult = await executeSpotProcurementPaymentReviewAction({
     decision: "approve",

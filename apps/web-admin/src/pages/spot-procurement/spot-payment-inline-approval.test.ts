@@ -85,8 +85,6 @@ type ReviewContext = {
   decision: "approve" | "return_to_applicant" | "return_to_previous";
   comment?: string;
   requiresSelfReviewConfirmation: boolean;
-  requiresLegacySupplierBalanceAdjustment: boolean;
-  adjustedSupplierBalanceAmountCents?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;
 };
@@ -139,7 +137,6 @@ type PaymentDetailBindings = {
     canHandle: boolean;
     updatedAt?: string;
   } | null) => void;
-  legacyAdjustedSupplierBalanceAmountYuan: MutableValue<string>;
   detail: MutableValue<unknown>;
   spotProcurementPaymentCapability: MutableValue<unknown>;
   confirmA5PaymentApprove: (payload: InlinePayload) => Promise<unknown>;
@@ -305,8 +302,7 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
           paymentForm: "real_payment",
           decision: "approve",
           comment: "金额与凭证一致",
-          requiresSelfReviewConfirmation: false,
-          requiresLegacySupplierBalanceAdjustment: false
+          requiresSelfReviewConfirmation: false
         })
       );
       expect(paymentReviewRuntime.notifyActionCompleted).toHaveBeenCalledTimes(1);
@@ -373,7 +369,7 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
     }
   });
 
-  it("supports legacy finance_director return with supplier balance adjustment while omitting it on legacy approve", async () => {
+  it("supports legacy payment approve and return without retired supplier balance adjustment fields", async () => {
     const { bindings, scope } = setupPaymentPage({
       form: "legacy",
       currentRoleKeys: ["finance_director"],
@@ -381,10 +377,7 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
     });
     try {
       await bindings.loadDetail();
-      expect(bindings.legacyAdjustedSupplierBalanceAmountYuan.value).toBe("120.00");
 
-      // Approve should not require or send supplier balance adjustment even if edited to invalid text
-      bindings.legacyAdjustedSupplierBalanceAmountYuan.value = "invalid";
       await bindings.confirmLegacyPaymentApprove({
         comment: "核对通过",
         selfReviewReason: "",
@@ -394,29 +387,13 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
       expect(paymentReviewRuntime.prepareReview.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
           paymentForm: "legacy",
-          decision: "approve",
-          requiresLegacySupplierBalanceAdjustment: false
+          decision: "approve"
         })
       );
-      expect(
-        paymentReviewRuntime.prepareReview.mock.calls[0]?.[0]
-          .adjustedSupplierBalanceAmountCents
-      ).toBeUndefined();
 
-      // Return on legacy finance_director requires valid supplier balance amount
       paymentReviewRuntime.prepareReview.mockClear();
-      bindings.legacyAdjustedSupplierBalanceAmountYuan.value = "abc";
       await bindings.confirmLegacyPaymentReturn({
-        comment: "抵扣金额有误",
-        selfReviewReason: "",
-        confirmationPassword: ""
-      });
-      expect(paymentReviewRuntime.prepareReview).not.toHaveBeenCalled();
-      expect(bindings.approvalError.value).not.toBe("");
-
-      bindings.legacyAdjustedSupplierBalanceAmountYuan.value = "88.50";
-      await bindings.confirmLegacyPaymentReturn({
-        comment: "抵扣金额调整为 88.50",
+        comment: "请补充单据说明",
         selfReviewReason: "",
         confirmationPassword: ""
       });
@@ -425,8 +402,7 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
         expect.objectContaining({
           paymentForm: "legacy",
           decision: "return_to_applicant",
-          requiresLegacySupplierBalanceAdjustment: true,
-          adjustedSupplierBalanceAmountCents: "8850"
+          comment: "请补充单据说明"
         })
       );
     } finally {

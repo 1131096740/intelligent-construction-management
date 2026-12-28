@@ -23,7 +23,6 @@ describe("work item action group projection", () => {
       ["付款实付", item({ id: "payment-execution:1", type: "payment_execution", businessType: "payment_request" }), "payment"],
       ["零星采购", item({ id: "spot-procurement-purchase:1", type: "procurement", businessType: "spot_procurement" }), "procurement"],
       ["综合采购任务", item({ id: "general-procurement:1", type: "procurement", businessType: "general_procurement" }), "procurement"],
-      ["收货复核", item({ id: "spot-receipt-review:1", type: "procurement", businessType: "receipt_review" }), "review"],
       ["履约复核", item({ id: "contract_economic_review:1", type: "approval", businessType: "contract_economic_review" }), "review"],
       ["银行核验", item({ id: "contract_bank_verification:1", type: "approval", businessType: "contract_bank_verification" }), "review"],
       ["用章同意", item({ type: "archive", currentNode: "待同意用章" }), "approval"],

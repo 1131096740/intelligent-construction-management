@@ -88,7 +88,6 @@ import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
-import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { centsTextToInputYuanText, centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import PaymentCompositionCard from "./components/PaymentCompositionCard.vue";
@@ -381,13 +380,11 @@ const confirmation = reactive({
   reasonLabel: "操作说明"
 });
 const confirmationError = ref("");
-const legacyAdjustedSupplierBalanceAmountYuan = ref("");
 const paymentReviewConfirmation = reactive({
   dialogGeneration: -1,
   paymentId: "",
   paymentForm: "legacy" as "real_payment" | "legacy",
-  requiresSelfReviewConfirmation: false,
-  requiresLegacySupplierBalanceAdjustment: false
+  requiresSelfReviewConfirmation: false
 });
 let latestDetailRequestId = 0;
 let historicalMerchantRequestId = 0;
@@ -430,12 +427,6 @@ const reviewRequiresSelfReviewConfirmation = computed(() =>
       action.enabled &&
       action.requiresSelfReviewConfirmation === true
   ) === true
-);
-const isLegacyFinanceDirectorReview = computed(() =>
-  !isRealPayment.value &&
-  paymentReviewActionEnabled("review_approval") &&
-  spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
-  spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director"
 );
 const payerManagement = computed(() =>
   isAccountantReadonly.value ? null : payment.value?.payerManagement ?? null
@@ -996,19 +987,6 @@ async function loadDetail() {
     const viewDetail = structuredClone(serverDetail);
     spotProcurementPaymentCapability.value = serverDetail;
     detail.value = viewDetail;
-    if (
-      viewDetail.payment.form !== "real_payment" &&
-      viewDetail.approval.currentRoleKeys.length === 1 &&
-      viewDetail.approval.currentRoleKeys[0] === "finance_director"
-    ) {
-      try {
-        legacyAdjustedSupplierBalanceAmountYuan.value = centsTextToYuanText(
-          viewDetail.payment.supplierBalanceAmountCents ?? ""
-        ).replaceAll(",", "");
-      } catch {
-        legacyAdjustedSupplierBalanceAmountYuan.value = "";
-      }
-    }
     const stored = readRegisteredAttempt(requestedPaymentId);
     if (stored && recordedRegisteredAttempt(viewDetail, stored)) {
       forgetRegisteredAttempt(requestedPaymentId);
@@ -1395,13 +1373,11 @@ function invalidatePaymentReviewSelection() {
     dialogGeneration: -1,
     paymentId: "",
     paymentForm: "legacy",
-    requiresSelfReviewConfirmation: false,
-    requiresLegacySupplierBalanceAdjustment: false
+    requiresSelfReviewConfirmation: false
   });
   inlineApprovalComment.value = "";
   inlineSelfReviewReason.value = "";
   inlineConfirmationPassword.value = "";
-  legacyAdjustedSupplierBalanceAmountYuan.value = "";
   clearApprovalError();
 }
 
@@ -1418,18 +1394,11 @@ function paymentReviewCapabilityMatches(
     spotProcurementPaymentCapability.value?.availableActions.filter(
       (action) => action.key === "review_approval" && action.enabled
     ) ?? [];
-  const requiresLegacySupplierBalanceAdjustment =
-    context.paymentForm === "legacy" &&
-    context.decision === "return_to_applicant" &&
-    spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
-    spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director";
   return (
     detail.value?.payment.id === context.paymentId &&
     capabilityPaymentId === context.paymentId &&
     capabilityForm === context.paymentForm &&
     enabledReviewActions.length === 1 &&
-    requiresLegacySupplierBalanceAdjustment ===
-      context.requiresLegacySupplierBalanceAdjustment &&
     (enabledReviewActions[0]?.requiresSelfReviewConfirmation === true) ===
       context.requiresSelfReviewConfirmation
   );
@@ -1444,9 +1413,7 @@ function paymentReviewSelectionMatches(
     paymentReviewConfirmation.paymentId === context.paymentId &&
     paymentReviewConfirmation.paymentForm === context.paymentForm &&
     paymentReviewConfirmation.requiresSelfReviewConfirmation ===
-      context.requiresSelfReviewConfirmation &&
-    paymentReviewConfirmation.requiresLegacySupplierBalanceAdjustment ===
-      context.requiresLegacySupplierBalanceAdjustment
+      context.requiresSelfReviewConfirmation
   );
 }
 
@@ -1501,31 +1468,12 @@ function capturePaymentReviewContext(
   }
   const requiresSelfReviewConfirmation =
     enabledReviewActions[0]?.requiresSelfReviewConfirmation === true;
-  const requiresLegacySupplierBalanceAdjustment =
-    paymentForm === "legacy" &&
-    decision === "return_to_applicant" &&
-    spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
-    spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director";
   const selfReviewReason = requiresSelfReviewConfirmation
     ? values.selfReviewReason.trim()
     : undefined;
   const confirmationPassword = requiresSelfReviewConfirmation
     ? values.confirmationPassword
     : undefined;
-  let adjustedSupplierBalanceAmountCents: string | undefined;
-  if (requiresLegacySupplierBalanceAdjustment) {
-    try {
-      adjustedSupplierBalanceAmountCents = yuanTextToCentsText(
-        legacyAdjustedSupplierBalanceAmountYuan.value.trim()
-      );
-    } catch (error) {
-      approvalError.value = formatUnknownApiError(
-        error,
-        "请填写有效的调整后供应商余额抵扣金额"
-      );
-      return null;
-    }
-  }
   if (
     requiresSelfReviewConfirmation &&
     (!selfReviewReason || !confirmationPassword)
@@ -1538,8 +1486,7 @@ function capturePaymentReviewContext(
     dialogGeneration: paymentReviewDialogGeneration,
     paymentId: capabilityPaymentId,
     paymentForm,
-    requiresSelfReviewConfirmation,
-    requiresLegacySupplierBalanceAdjustment
+    requiresSelfReviewConfirmation
   });
   const context = Object.freeze({
     ownerScope: paymentReviewOwnerScope,
@@ -1551,10 +1498,6 @@ function capturePaymentReviewContext(
     paymentForm,
     decision,
     requiresSelfReviewConfirmation,
-    requiresLegacySupplierBalanceAdjustment,
-    ...(adjustedSupplierBalanceAmountCents !== undefined
-      ? { adjustedSupplierBalanceAmountCents }
-      : {}),
     ...(comment ? { comment } : {}),
     ...(selfReviewReason ? { selfReviewReason } : {}),
     ...(confirmationPassword ? { confirmationPassword } : {})
@@ -1582,10 +1525,6 @@ function samePaymentReviewContext(
     left.comment === right.comment &&
     left.requiresSelfReviewConfirmation ===
       right.requiresSelfReviewConfirmation &&
-    left.requiresLegacySupplierBalanceAdjustment ===
-      right.requiresLegacySupplierBalanceAdjustment &&
-    left.adjustedSupplierBalanceAmountCents ===
-      right.adjustedSupplierBalanceAmountCents &&
     left.selfReviewReason === right.selfReviewReason &&
     left.confirmationPassword === right.confirmationPassword
   );
@@ -3516,24 +3455,7 @@ function canInvalidateInvoiceRow(row: {
             @clear-error="clearApprovalError"
             @approve="confirmLegacyPaymentApprove"
             @return="confirmLegacyPaymentReturn"
-          >
-            <template
-              v-if="isLegacyFinanceDirectorReview"
-              #extra
-            >
-              <label class="payment-review-confirmation__field">
-                <span>调整后供应商余额抵扣金额（元，仅退回申请人时生效）</span>
-                <JgMoneyInput
-                  v-model="legacyAdjustedSupplierBalanceAmountYuan"
-                  unit="yuan"
-                  :max-decimals="2"
-                  :disabled="actionBusy"
-                  placeholder="请输入非负金额，最多两位小数"
-                />
-                <small>当前已确认为财务主管环节；该金额将随退回动作留存。</small>
-              </label>
-            </template>
-          </JgInlineApprovalPanel>
+          />
         </div>
 
         <t-card

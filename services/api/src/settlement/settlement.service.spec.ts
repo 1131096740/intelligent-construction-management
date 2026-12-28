@@ -3012,7 +3012,6 @@ describe("SettlementService", () => {
     const prisma = {
       $transaction: jest.fn(async (callback) => callback(tx))
     };
-    const recoveries = { ensureBalanceForEffectiveSettlement: jest.fn() };
     const processes = { completeSettlement: jest.fn() };
     const operatingSources = {
       appendConfirmedSourceIfEnabledInTransaction: jest.fn()
@@ -3025,7 +3024,6 @@ describe("SettlementService", () => {
       undefined,
       undefined,
       undefined,
-      recoveries as never,
       processes as never,
       operatingSources as never
     );
@@ -3073,11 +3071,6 @@ describe("SettlementService", () => {
       where: { id: "settlement-1" },
       data: { status: "effective" }
     });
-    expect(recoveries.ensureBalanceForEffectiveSettlement).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({ id: "settlement-1", amountCents: -10_000n }),
-      "user-contract-director"
-    );
     expect(tx.projectSettlementExceptionQuotaUsage.updateMany).toHaveBeenCalledWith({
       where: { settlementId: "settlement-1", status: "occupied" },
       data: { status: "used" }

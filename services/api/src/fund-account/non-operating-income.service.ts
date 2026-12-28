@@ -45,7 +45,6 @@ import {
   RegisteredBalanceDecimal
 } from "../payment/registered-payment-funding";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
-import { invalidateProjectCloseForNonOperatingIncome } from "../project-close-profit/project-close-impact-invalidation";
 import {
   FUND_RECEIPT_OPENING_TREATMENT_LABELS,
   FUND_RECEIPT_READ_ROLES,
@@ -767,20 +766,6 @@ export class NonOperatingIncomeService {
 
           await bumpProjectLedgerWatermarks(tx, [record.projectId]);
 
-          if (record.status === "confirmed" && record.projectId && record.confirmedAt) {
-            await invalidateProjectCloseForNonOperatingIncome(tx, {
-              id: record.id,
-              projectId: record.projectId,
-              openingTreatment: record.openingTreatment,
-              accountKind: record.accountKind,
-              companyEntityId: record.companyEntityId,
-              amountCents: record.amountCents,
-              event: "confirmed",
-              observedAt: record.confirmedAt,
-              actorUserId: actorId
-            });
-          }
-
           if (record.status === "pending_review" && this.reviewNotifications) {
             noticeQueued = await this.reviewNotifications.queuePendingReview(tx, {
               reviewKind: "non_operating_income",
@@ -871,20 +856,6 @@ export class NonOperatingIncomeService {
         });
 
         await bumpProjectLedgerWatermarks(tx, [existing.projectId]);
-
-        if (existing.projectId) {
-          await invalidateProjectCloseForNonOperatingIncome(tx, {
-            id: existing.id,
-            projectId: existing.projectId,
-            openingTreatment: existing.openingTreatment,
-            accountKind: existing.accountKind,
-            companyEntityId: existing.companyEntityId,
-            amountCents: existing.amountCents,
-            event: "confirmed",
-            observedAt: confirmedAt,
-            actorUserId: actorId
-          });
-        }
 
         const updated =
           await tx.nonOperatingIncomeRegistration.findUniqueOrThrow({
@@ -1868,20 +1839,6 @@ export class NonOperatingIncomeService {
           }
 
           await bumpProjectLedgerWatermarks(tx, [updated.projectId]);
-
-          if (updated.projectId) {
-            await invalidateProjectCloseForNonOperatingIncome(tx, {
-              id: updated.id,
-              projectId: updated.projectId,
-              openingTreatment: updated.openingTreatment,
-              accountKind: updated.accountKind,
-              companyEntityId: updated.companyEntityId,
-              amountCents: updated.amountCents,
-              event: "reversed",
-              observedAt: reversedAt,
-              actorUserId: actorId
-            });
-          }
 
           return {
             id: updated.id,

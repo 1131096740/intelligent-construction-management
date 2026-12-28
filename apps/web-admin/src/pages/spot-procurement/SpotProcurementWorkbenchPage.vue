@@ -644,12 +644,6 @@ function paymentLabel(row: SpotProcurementListItemReadModel) {
   return row.payment.statusLabel;
 }
 
-function receiptLabel(row: SpotProcurementListItemReadModel) {
-  return "label" in row.receipt
-    ? row.receipt.label
-    : row.receipt.statusLabel;
-}
-
 function formatDateTime(value: string | null | undefined) {
   return formatBeijingDateTime(value, { emptyText: "—" });
 }
@@ -1144,7 +1138,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   meta: `${row.project.code} · ${row.project.name}`, status: row.statusLabel, tone: statusTheme(row.status),
   facts: [{ label: "申请人", value: row.applicationName ?? row.applicant.name },
     { label: "到位日期", value: arrivalDateText(row) },
-    ...(row.requestProtocolVersion === 2 ? [{label: "采购待办", value: row.purchaseTask?.pending ? row.purchaseTask.label : row.statusLabel}] : [{ label: "付款", value: paymentLabel(row) }, { label: "收货", value: receiptLabel(row) }]),
+    ...(row.requestProtocolVersion === 2 ? [{label: "采购待办", value: row.purchaseTask?.pending ? row.purchaseTask.label : row.statusLabel}] : [{ label: "付款", value: paymentLabel(row) }]),
     {
       label: "当前待办人",
       value: appendUpcomingTurnMobileText(

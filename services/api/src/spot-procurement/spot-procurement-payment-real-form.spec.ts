@@ -140,7 +140,6 @@ function createHarness() {
     { assertEnabled: jest.fn() } as never,
     {} as never,
     {} as never,
-    {} as never,
     { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
     {} as never,
     {} as never
