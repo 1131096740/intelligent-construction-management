@@ -221,7 +221,8 @@ const TTextareaStub = defineComponent({
   props: {
     modelValue: { type: String, default: "" },
     placeholder: { type: String, default: "" },
-    disabled: { type: Boolean, default: false }
+    disabled: { type: Boolean, default: false },
+    status: { type: String, default: "default" }
   },
   emits: ["update:modelValue"],
   setup(props, { attrs, emit, expose }) {
@@ -232,6 +233,7 @@ const TTextareaStub = defineComponent({
         modelValue: props.modelValue,
         placeholder: props.placeholder,
         disabled: props.disabled,
+        status: props.status,
         onInputValue: (val: string) => emit("update:modelValue", val)
       });
   }
@@ -243,7 +245,9 @@ const TInputStub = defineComponent({
   props: {
     modelValue: { type: String, default: "" },
     type: { type: String, default: "text" },
-    placeholder: { type: String, default: "" }
+    placeholder: { type: String, default: "" },
+    disabled: { type: Boolean, default: false },
+    status: { type: String, default: "default" }
   },
   emits: ["update:modelValue"],
   setup(props, { attrs, emit }) {
@@ -253,6 +257,8 @@ const TInputStub = defineComponent({
         modelValue: props.modelValue,
         type: props.type,
         placeholder: props.placeholder,
+        disabled: props.disabled,
+        status: props.status,
         onInputValue: (val: string) => emit("update:modelValue", val)
       });
   }
@@ -566,6 +572,46 @@ describe("JgApprovalDecisionSheet", () => {
     expect(textOf(nodeBadge!)).toContain("付款审批");
     const handlerHint = walk(root).find((n) => n.props["data-testid"] === "decision-sheet-handler-hint");
     expect(textOf(handlerHint!)).toContain("待办人：张总");
+
+    app.unmount();
+  });
+
+  it("passes selfReviewMessage and field-level error props down to comment and ApprovalSelfReviewFields", () => {
+    const customMsg = "本单由经办人代您提交，但报销人为您本人且已进入您的审批节点。";
+    const { root, app } = mountSheet(() =>
+      h(JgApprovalDecisionSheetClient, {
+        visible: true,
+        requiresSelfReview: true,
+        selfReviewMessage: customMsg,
+        commentError: "请填写驳回原因",
+        selfReviewReasonError: "请填写自审原因",
+        confirmationPasswordError: "请输入当前密码"
+      })
+    );
+
+    expect(textOf(root)).toContain(customMsg);
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "decision-sheet-comment"
+    );
+    expect(commentBox?.props.status).toBe("error");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "decision-sheet-comment-error")!).trim()
+    ).toBe("请填写驳回原因");
+
+    const reasonBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "self-review-reason"
+    );
+    const pwdBox = walk(root).find(
+      (node) => node.tag === "t-input" && node.props["data-testid"] === "self-review-password"
+    );
+    expect(reasonBox?.props.status).toBe("error");
+    expect(pwdBox?.props.status).toBe("error");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "self-review-reason-error")!).trim()
+    ).toBe("请填写自审原因");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "self-review-password-error")!).trim()
+    ).toBe("请输入当前密码");
 
     app.unmount();
   });

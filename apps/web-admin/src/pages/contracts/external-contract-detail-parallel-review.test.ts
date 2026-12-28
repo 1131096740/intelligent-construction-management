@@ -443,7 +443,9 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     expect(radioGroup).toBeDefined();
     expect(radioGroup?.props.modelValue).toBe(1);
     expect(allNodes(root).filter((n) => n.tag === "t-radio-button-stub")).toHaveLength(2);
-    expect(nodeText(root)).toContain("当前单据由您本人创建或提交，且已进入您的审批节点。请说明自审原因并输入当前密码。");
+    expect(nodeText(root)).toContain(
+      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(false);
 
     // 3. Approving non-executive duty[0] via t-popconfirm requires self-review fields, does NOT require owner risk checkbox, and sends expectedNodeIndex=1
@@ -484,7 +486,9 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     mocks.reviewExternalContractApplication.mockClear();
     (radioGroup!.props["onUpdate:modelValue"] as (val: number) => void)(3);
     await flush();
-    expect(nodeText(root)).not.toContain("当前单据由您本人创建或提交，且已进入您的审批节点");
+    expect(nodeText(root)).not.toContain(
+      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点"
+    );
     const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"));
     expect(riskCheckbox).toBeDefined();
 
@@ -645,7 +649,9 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
 
     expect(allNodes(root).some((n) => n.tag === "t-radio-group-stub")).toBe(false);
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(true);
-    expect(nodeText(root)).toContain("当前单据由您本人创建或提交，且已进入您的审批节点。请说明自审原因并输入当前密码。");
+    expect(nodeText(root)).toContain(
+      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
 
     const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))!;
     (riskCheckbox.props["onUpdate:modelValue"] as (val: boolean) => void)(true);

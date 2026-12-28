@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
+import { toastWarning } from "../lib/feedback-toast";
 import { registerApprovalDraftHandler } from "../lib/use-unsaved-changes-guard";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import ApprovalSelfReviewFields from "./ApprovalSelfReviewFields.vue";
@@ -55,6 +56,7 @@ const props = withDefaults(
     returnToApplicantLabel?: string;
     returnToPreviousLabel?: string;
     requiresSelfReview?: boolean;
+    selfReviewMessage?: string;
     selfReviewReason?: string;
     confirmationPassword?: string;
     extraValidationError?: string;
@@ -92,6 +94,7 @@ const props = withDefaults(
     returnToApplicantLabel: "退回原发起人修改重提",
     returnToPreviousLabel: "退回上一审批节点重审",
     requiresSelfReview: false,
+    selfReviewMessage: undefined,
     selfReviewReason: undefined,
     confirmationPassword: undefined,
     extraValidationError: "",
@@ -112,23 +115,57 @@ const emit = defineEmits<{
 
 const commentInputId = `jg-inline-approval-comment-${++panelInstanceSeq}`;
 
+type InlineApprovalErrorField =
+  | "comment"
+  | "selfReviewReason"
+  | "confirmationPassword"
+  | "extra"
+  | null;
+
 const internalComment = ref("");
 const internalSelfReviewReason = ref("");
 const internalConfirmationPassword = ref("");
 const validationError = ref("");
+const commentFieldError = ref("");
+const selfReviewReasonError = ref("");
+const confirmationPasswordError = ref("");
+const approveConfirmVisible = ref(false);
 const rejectConfirmVisible = ref(false);
 const sheetRejectConfirmVisible = ref(false);
 const selectedReturnTarget = ref<InlineApprovalReturnTarget>("applicant");
 const decisionSheetVisible = ref(false);
 const decisionSheetIntent = ref<ApprovalDecisionSheetIntent>("approve");
 
+const topAlertWrapRef = ref<HTMLElement | null>(null);
+const extraSlotRef = ref<HTMLElement | null>(null);
+const commentFieldRef = ref<HTMLElement | null>(null);
+const commentTextareaRef = ref<{
+  focus?: (options?: { preventScroll?: boolean }) => void;
+  $el?: HTMLElement;
+} | null>(null);
+const selfReviewFieldsRef = ref<{ focusField?: (field: "reason" | "password") => void } | null>(null);
+const decisionSheetRef = ref<{
+  focusField?: (field: "comment" | "selfReviewReason" | "confirmationPassword") => void;
+} | null>(null);
+
+let lastNotifiedInTickKey = "";
+
 const injectedRoute = inject(routeLocationKey, null);
+
+function clearFieldErrors() {
+  commentFieldError.value = "";
+  selfReviewReasonError.value = "";
+  confirmationPasswordError.value = "";
+}
 
 function reset() {
   internalComment.value = "";
   internalSelfReviewReason.value = "";
   internalConfirmationPassword.value = "";
   validationError.value = "";
+  clearFieldErrors();
+  lastNotifiedInTickKey = "";
+  approveConfirmVisible.value = false;
   rejectConfirmVisible.value = false;
   sheetRejectConfirmVisible.value = false;
   selectedReturnTarget.value = "applicant";
@@ -147,6 +184,8 @@ function reset() {
 
 function openDecisionSheet(intent: ApprovalDecisionSheetIntent = "approve") {
   validationError.value = "";
+  clearFieldErrors();
+  approveConfirmVisible.value = false;
   sheetRejectConfirmVisible.value = false;
   decisionSheetIntent.value = intent;
   decisionSheetVisible.value = true;
@@ -249,6 +288,7 @@ const commentModel = computed<string>({
   set: (value: string) => {
     internalComment.value = value;
     emit("update:comment", value);
+    commentFieldError.value = "";
     validationError.value = "";
   }
 });
@@ -258,6 +298,7 @@ const selfReviewReasonModel = computed<string>({
   set: (value: string) => {
     internalSelfReviewReason.value = value;
     emit("update:selfReviewReason", value);
+    selfReviewReasonError.value = "";
     validationError.value = "";
   }
 });
@@ -270,26 +311,55 @@ const confirmationPasswordModel = computed<string>({
   set: (value: string) => {
     internalConfirmationPassword.value = value;
     emit("update:confirmationPassword", value);
+    confirmationPasswordError.value = "";
     validationError.value = "";
   }
 });
 
 watch(
-  [
-    () => props.comment,
-    () => props.selfReviewReason,
-    () => props.confirmationPassword,
-    () => props.extraValidationError,
-    () => props.requiresSelfReview
-  ],
+  () => props.comment,
   () => {
+    commentFieldError.value = "";
     validationError.value = "";
   }
 );
 
 watch(
-  [() => props.busy, () => props.rejectDisabled, () => props.rejectRequireConfirm],
+  () => props.selfReviewReason,
+  () => {
+    selfReviewReasonError.value = "";
+    validationError.value = "";
+  }
+);
+
+watch(
+  () => props.confirmationPassword,
+  () => {
+    confirmationPasswordError.value = "";
+    validationError.value = "";
+  }
+);
+
+watch(
+  [() => props.extraValidationError, () => props.requiresSelfReview],
+  ([, nextSelfReview]) => {
+    validationError.value = "";
+    if (!nextSelfReview) {
+      selfReviewReasonError.value = "";
+      confirmationPasswordError.value = "";
+    }
+  }
+);
+
+watch(
+  [
+    () => props.busy,
+    () => props.approveDisabled,
+    () => props.rejectDisabled,
+    () => props.rejectRequireConfirm
+  ],
   ([nextBusy], [prevBusy]) => {
+    approveConfirmVisible.value = false;
     rejectConfirmVisible.value = false;
     sheetRejectConfirmVisible.value = false;
     if (prevBusy && !nextBusy && !activeErrorMessage.value) {
@@ -315,19 +385,81 @@ const commentFieldLabel = computed(() => {
   return "审批意见（选填）";
 });
 
+function scrollAndFocusComment() {
+  const scrollTarget = commentFieldRef.value ?? commentTextareaRef.value?.$el ?? null;
+  if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {
+    scrollTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  const textareaRef = commentTextareaRef.value;
+  if (textareaRef && typeof textareaRef.focus === "function") {
+    textareaRef.focus({ preventScroll: true });
+    return;
+  }
+  const hostEl = textareaRef?.$el ?? commentFieldRef.value;
+  if (hostEl && typeof hostEl.querySelector === "function") {
+    const nativeTextarea = hostEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (nativeTextarea && typeof nativeTextarea.focus === "function") {
+      nativeTextarea.focus({ preventScroll: true });
+    }
+  }
+}
+
+function focusInvalidField(field: InlineApprovalErrorField) {
+  if (!field) return;
+  if (decisionSheetVisible.value) {
+    if (field === "comment" || field === "selfReviewReason" || field === "confirmationPassword") {
+      decisionSheetRef.value?.focusField?.(field);
+    }
+    return;
+  }
+  if (field === "comment") {
+    scrollAndFocusComment();
+    return;
+  }
+  if (field === "selfReviewReason") {
+    selfReviewFieldsRef.value?.focusField?.("reason");
+    return;
+  }
+  if (field === "confirmationPassword") {
+    selfReviewFieldsRef.value?.focusField?.("password");
+    return;
+  }
+  const extraTarget = extraSlotRef.value ?? topAlertWrapRef.value;
+  if (extraTarget && typeof extraTarget.scrollIntoView === "function") {
+    extraTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function notifyValidationFailure(message: string, field: InlineApprovalErrorField) {
+  const key = `${field ?? ""}:${message}`;
+  if (lastNotifiedInTickKey === key) return;
+  lastNotifiedInTickKey = key;
+  Promise.resolve().then(() => {
+    if (lastNotifiedInTickKey === key) {
+      lastNotifiedInTickKey = "";
+    }
+  });
+  toastWarning(message);
+  focusInvalidField(field);
+}
+
 function buildValidatedPayload(
   requiredCommentMessage?: string,
   includeReturnTarget = true
 ): JgInlineApprovalActionPayload | null {
+  clearFieldErrors();
   const trimmedComment = commentModel.value.trim();
   if (requiredCommentMessage && !trimmedComment) {
+    commentFieldError.value = requiredCommentMessage;
     validationError.value = requiredCommentMessage;
+    notifyValidationFailure(requiredCommentMessage, "comment");
     return null;
   }
 
   const externalGuard = props.extraValidationError.trim();
   if (externalGuard) {
     validationError.value = externalGuard;
+    notifyValidationFailure(externalGuard, "extra");
     return null;
   }
 
@@ -350,7 +482,24 @@ function buildValidatedPayload(
         ...returnTargetExtra
       };
     } catch (err) {
-      validationError.value = err instanceof Error ? err.message : "请完善自审确认信息";
+      const message = err instanceof Error ? err.message : "请完善自审确认信息";
+      validationError.value = message;
+      const reasonMissingOrInvalid =
+        !selfReviewReasonModel.value.trim() || message.includes("自审原因");
+      const passwordMissingOrInvalid =
+        !confirmationPasswordModel.value.trim() || message.includes("密码");
+      if (reasonMissingOrInvalid) {
+        selfReviewReasonError.value = message.includes("自审原因") ? message : "请填写自审原因";
+      }
+      if (passwordMissingOrInvalid) {
+        confirmationPasswordError.value = message.includes("密码") ? message : "请输入当前密码";
+      }
+      const focusTarget: InlineApprovalErrorField = reasonMissingOrInvalid
+        ? "selfReviewReason"
+        : passwordMissingOrInvalid
+          ? "confirmationPassword"
+          : null;
+      notifyValidationFailure(message, focusTarget);
       return null;
     }
   }
@@ -364,7 +513,29 @@ function buildValidatedPayload(
   };
 }
 
+function handleApproveTriggerClick() {
+  if (props.busy || props.approveDisabled) return;
+  const payload = buildValidatedPayload(undefined, false);
+  if (!payload) {
+    approveConfirmVisible.value = false;
+  }
+}
+
+function handleApprovePopconfirmVisibleChange(nextVisible: boolean) {
+  if (!nextVisible) {
+    approveConfirmVisible.value = false;
+    return;
+  }
+  if (props.busy || props.approveDisabled) {
+    approveConfirmVisible.value = false;
+    return;
+  }
+  const payload = buildValidatedPayload(undefined, false);
+  approveConfirmVisible.value = Boolean(payload);
+}
+
 function handleApproveConfirm() {
+  approveConfirmVisible.value = false;
   if (props.busy || props.approveDisabled) return;
   const payload = buildValidatedPayload(undefined, false);
   if (!payload) return;
@@ -481,7 +652,10 @@ const resolvedDecisionSheetNodeName = computed(
       </div>
     </header>
 
-    <div class="jg-inline-approval__body">
+    <div
+      ref="topAlertWrapRef"
+      class="jg-inline-approval__body"
+    >
       <t-alert
         v-if="activeErrorMessage"
         theme="error"
@@ -492,12 +666,16 @@ const resolvedDecisionSheetNodeName = computed(
 
       <div
         v-if="$slots.extra"
+        ref="extraSlotRef"
         class="jg-inline-approval__extra"
       >
         <slot name="extra" />
       </div>
 
-      <div class="jg-inline-approval__field">
+      <div
+        ref="commentFieldRef"
+        class="jg-inline-approval__field"
+      >
         <label
           :for="commentInputId"
           class="jg-inline-approval__label"
@@ -506,12 +684,22 @@ const resolvedDecisionSheetNodeName = computed(
         </label>
         <t-textarea
           :id="commentInputId"
+          ref="commentTextareaRef"
           v-model="commentModel"
           :placeholder="commentPlaceholder"
           :disabled="busy"
+          :status="commentFieldError ? 'error' : 'default'"
           :autosize="{ minRows: 2, maxRows: 5 }"
           data-testid="jg-inline-approval-comment"
         />
+        <p
+          v-if="commentFieldError"
+          class="jg-inline-approval__field-error"
+          role="alert"
+          data-testid="jg-inline-approval-comment-error"
+        >
+          {{ commentFieldError }}
+        </p>
       </div>
 
       <div
@@ -535,7 +723,12 @@ const resolvedDecisionSheetNodeName = computed(
 
       <ApprovalSelfReviewFields
         v-if="requiresSelfReview"
+        ref="selfReviewFieldsRef"
         :required="requiresSelfReview"
+        :disabled="busy"
+        :message="selfReviewMessage"
+        :reason-error="selfReviewReasonError"
+        :password-error="confirmationPasswordError"
         :self-review-reason="selfReviewReasonModel"
         :confirmation-password="confirmationPasswordModel"
         @update:self-review-reason="(value: string) => { selfReviewReasonModel = value; }"
@@ -544,104 +737,119 @@ const resolvedDecisionSheetNodeName = computed(
     </div>
 
     <footer class="jg-inline-approval__actions">
-      <div class="jg-inline-approval__primary-actions">
-        <template v-if="showApprove">
-          <t-popconfirm
-            v-if="!approveDisabled && !busy"
-            theme="default"
-            placement="top"
-            :content="approveConfirmText"
-            :confirm-btn="approveConfirmBtn"
-            cancel-btn="取消"
-            data-popconfirm-action="approve"
-            @confirm="handleApproveConfirm"
-          >
-            <t-button
+      <p
+        v-if="activeErrorMessage"
+        class="jg-inline-approval__actions-error"
+        role="alert"
+        data-testid="jg-inline-approval-actions-error"
+      >
+        {{ activeErrorMessage }}
+      </p>
+      <div class="jg-inline-approval__actions-row">
+        <div class="jg-inline-approval__primary-actions">
+          <template v-if="showApprove">
+            <t-popconfirm
+              v-if="!approveDisabled && !busy"
+              :visible="approveConfirmVisible"
+              theme="default"
+              placement="top"
+              :content="approveConfirmText"
+              :confirm-btn="approveConfirmBtn"
+              cancel-btn="取消"
+              data-popconfirm-action="approve"
+              @visible-change="handleApprovePopconfirmVisibleChange"
+              @confirm="handleApproveConfirm"
+              @cancel="approveConfirmVisible = false"
+            >
+              <t-button
+                class="jg-inline-approval__btn"
+                theme="primary"
+                :loading="busy"
+                data-action="approve"
+                @click="handleApproveTriggerClick"
+              >
+                {{ approveLabel }}
+              </t-button>
+            </t-popconfirm>
+            <JgActionButton
+              v-else
               class="jg-inline-approval__btn"
               theme="primary"
               :loading="busy"
+              :disabled="true"
+              :disabled-reason="busy ? '正在提交审批，请稍候' : approveDisabledReason"
               data-action="approve"
             >
               {{ approveLabel }}
-            </t-button>
-          </t-popconfirm>
+            </JgActionButton>
+          </template>
+
           <JgActionButton
-            v-else
+            v-if="showReturn"
             class="jg-inline-approval__btn"
-            theme="primary"
+            theme="default"
+            variant="outline"
             :loading="busy"
-            :disabled="true"
-            :disabled-reason="busy ? '正在提交审批，请稍候' : approveDisabledReason"
-            data-action="approve"
+            :disabled="returnDisabled || busy"
+            :disabled-reason="busy ? '正在提交审批，请稍候' : returnDisabledReason"
+            data-action="return"
+            @click="handleReturnClick"
           >
-            {{ approveLabel }}
+            {{ effectiveReturnLabel }}
           </JgActionButton>
-        </template>
 
-        <JgActionButton
-          v-if="showReturn"
-          class="jg-inline-approval__btn"
-          theme="default"
-          variant="outline"
-          :loading="busy"
-          :disabled="returnDisabled || busy"
-          :disabled-reason="busy ? '正在提交审批，请稍候' : returnDisabledReason"
-          data-action="return"
-          @click="handleReturnClick"
-        >
-          {{ effectiveReturnLabel }}
-        </JgActionButton>
-
-        <template v-if="showReject">
-          <t-popconfirm
-            v-if="rejectRequireConfirm && !rejectDisabled && !busy"
-            :visible="rejectConfirmVisible"
-            theme="danger"
-            placement="top"
-            :content="effectiveRejectConfirmText"
-            :confirm-btn="effectiveRejectConfirmBtn"
-            cancel-btn="取消"
-            data-popconfirm-action="reject"
-            @visible-change="handleRejectPopconfirmVisibleChange"
-            @confirm="handleRejectConfirm"
-            @cancel="rejectConfirmVisible = false"
-          >
-            <t-button
+          <template v-if="showReject">
+            <t-popconfirm
+              v-if="rejectRequireConfirm && !rejectDisabled && !busy"
+              :visible="rejectConfirmVisible"
+              theme="danger"
+              placement="top"
+              :content="effectiveRejectConfirmText"
+              :confirm-btn="effectiveRejectConfirmBtn"
+              cancel-btn="取消"
+              data-popconfirm-action="reject"
+              @visible-change="handleRejectPopconfirmVisibleChange"
+              @confirm="handleRejectConfirm"
+              @cancel="rejectConfirmVisible = false"
+            >
+              <t-button
+                class="jg-inline-approval__btn"
+                theme="danger"
+                variant="outline"
+                :loading="busy"
+                data-action="reject"
+                @click="handleRejectTriggerClick"
+              >
+                {{ effectiveRejectLabel }}
+              </t-button>
+            </t-popconfirm>
+            <JgActionButton
+              v-else
               class="jg-inline-approval__btn"
               theme="danger"
               variant="outline"
               :loading="busy"
+              :disabled="rejectDisabled || busy"
+              :disabled-reason="busy ? '正在提交审批，请稍候' : rejectDisabledReason"
               data-action="reject"
-              @click="handleRejectTriggerClick"
+              @click="handleRejectClick"
             >
               {{ effectiveRejectLabel }}
-            </t-button>
-          </t-popconfirm>
-          <JgActionButton
-            v-else
-            class="jg-inline-approval__btn"
-            theme="danger"
-            variant="outline"
-            :loading="busy"
-            :disabled="rejectDisabled || busy"
-            :disabled-reason="busy ? '正在提交审批，请稍候' : rejectDisabledReason"
-            data-action="reject"
-            @click="handleRejectClick"
-          >
-            {{ effectiveRejectLabel }}
-          </JgActionButton>
-        </template>
-      </div>
+            </JgActionButton>
+          </template>
+        </div>
 
-      <div
-        v-if="$slots['actions-extra']"
-        class="jg-inline-approval__actions-extra"
-      >
-        <slot name="actions-extra" />
+        <div
+          v-if="$slots['actions-extra']"
+          class="jg-inline-approval__actions-extra"
+        >
+          <slot name="actions-extra" />
+        </div>
       </div>
     </footer>
 
     <JgApprovalDecisionSheet
+      ref="decisionSheetRef"
       v-model:visible="decisionSheetVisible"
       v-model:comment="commentModel"
       v-model:return-target="selectedReturnTarget"
@@ -665,6 +873,9 @@ const resolvedDecisionSheetNodeName = computed(
       :comment-placeholder="commentPlaceholder"
       :busy="busy"
       :error="activeErrorMessage"
+      :comment-error="commentFieldError"
+      :self-review-reason-error="selfReviewReasonError"
+      :confirmation-password-error="confirmationPasswordError"
       :show-approve="showApprove"
       :approve-disabled="approveDisabled"
       :approve-disabled-reason="approveDisabledReason"
@@ -681,6 +892,7 @@ const resolvedDecisionSheetNodeName = computed(
       :return-to-applicant-label="returnToApplicantLabel"
       :return-to-previous-label="returnToPreviousLabel"
       :requires-self-review="requiresSelfReview"
+      :self-review-message="selfReviewMessage"
       @approve="handleApproveConfirm"
       @return="handleReturnClick"
       @reject="handleDecisionSheetReject"
@@ -775,27 +987,50 @@ const resolvedDecisionSheetNodeName = computed(
 .jg-inline-approval__field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
   min-width: 0;
+  scroll-margin-top: var(--jg-layout-header-height);
 }
 
 .jg-inline-approval__label {
   margin: 0;
-  margin-bottom: var(--jg-space-xs);
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-medium);
   line-height: var(--jg-line-height-compact);
 }
 
+.jg-inline-approval__field-error {
+  margin: 0;
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
 .jg-inline-approval__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  background: var(--jg-color-bg-muted);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.jg-inline-approval__actions-error {
+  margin: 0;
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-inline-approval__actions-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm) var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  background: var(--jg-color-bg-muted);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  min-width: 0;
 }
 
 .jg-inline-approval__primary-actions,
@@ -814,7 +1049,7 @@ const resolvedDecisionSheetNodeName = computed(
     padding: var(--jg-space-md);
   }
 
-  .jg-inline-approval__actions {
+  .jg-inline-approval__actions-row {
     flex-direction: column;
     align-items: stretch;
   }

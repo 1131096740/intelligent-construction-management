@@ -181,8 +181,12 @@ const props = withDefaults(
     returnToApplicantLabel?: string;
     returnToPreviousLabel?: string;
     requiresSelfReview?: boolean;
+    selfReviewMessage?: string;
     selfReviewReason?: string;
     confirmationPassword?: string;
+    commentError?: string;
+    selfReviewReasonError?: string;
+    confirmationPasswordError?: string;
   }>(),
   {
     title: "审批确认",
@@ -228,8 +232,12 @@ const props = withDefaults(
     returnToApplicantLabel: "退回原发起人修改重提",
     returnToPreviousLabel: "退回上一审批节点重审",
     requiresSelfReview: false,
+    selfReviewMessage: undefined,
     selfReviewReason: "",
-    confirmationPassword: ""
+    confirmationPassword: "",
+    commentError: "",
+    selfReviewReasonError: "",
+    confirmationPasswordError: ""
   }
 );
 
@@ -247,7 +255,11 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const commentTextareaRef = ref<{ focus?: () => void; $el?: HTMLElement } | null>(null);
+const commentTextareaRef = ref<{
+  focus?: (options?: { preventScroll?: boolean }) => void;
+  $el?: HTMLElement;
+} | null>(null);
+const selfReviewFieldsRef = ref<{ focusField?: (field: "reason" | "password") => void } | null>(null);
 const internalRejectConfirmVisible = ref(false);
 
 const resolvedTitle = computed(() => props.title.trim() || "审批确认");
@@ -260,6 +272,7 @@ const headerNodeDisplay = computed(() =>
   })
 );
 const normalizedError = computed(() => props.error.trim());
+const normalizedCommentError = computed(() => props.commentError.trim());
 const resolvedPayerName = computed(() => props.payerName.trim());
 const resolvedPayerLabel = computed(() => props.payerLabel.trim() || "付款方 / 付款单位");
 const resolvedPayeeName = computed(() => props.payeeName.trim());
@@ -372,15 +385,34 @@ const rejectConfirmOpen = computed<boolean>({
 function focusCommentInput() {
   const target = commentTextareaRef.value;
   if (!target) return;
+  const rootEl = target.$el;
+  if (rootEl && typeof rootEl.scrollIntoView === "function") {
+    rootEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
   if (typeof target.focus === "function") {
     target.focus();
     return;
   }
-  const rootEl = target.$el;
   if (rootEl && typeof rootEl.querySelector === "function") {
     rootEl.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }
 }
+
+function focusField(field: "comment" | "selfReviewReason" | "confirmationPassword") {
+  if (field === "comment") {
+    focusCommentInput();
+    return;
+  }
+  if (field === "selfReviewReason") {
+    selfReviewFieldsRef.value?.focusField?.("reason");
+    return;
+  }
+  selfReviewFieldsRef.value?.focusField?.("password");
+}
+
+defineExpose({
+  focusField
+});
 
 watch(
   [() => props.visible, () => props.initialIntent],
@@ -588,9 +620,18 @@ function handleDialogClose() {
           v-model="commentModel"
           :placeholder="commentPlaceholder"
           :disabled="busy"
+          :status="normalizedCommentError ? 'error' : 'default'"
           :autosize="{ minRows: 2, maxRows: 4 }"
           data-testid="decision-sheet-comment"
         />
+        <p
+          v-if="normalizedCommentError"
+          class="jg-decision-sheet__field-error"
+          role="alert"
+          data-testid="decision-sheet-comment-error"
+        >
+          {{ normalizedCommentError }}
+        </p>
       </div>
 
       <div
@@ -624,8 +665,12 @@ function handleDialogClose() {
           公司内控规定：经办人本人审批本单需输入登录密码核验身份
         </p>
         <ApprovalSelfReviewFields
+          ref="selfReviewFieldsRef"
           :required="requiresSelfReview"
           :disabled="busy"
+          :message="selfReviewMessage"
+          :reason-error="selfReviewReasonError"
+          :password-error="confirmationPasswordError"
           :self-review-reason="selfReviewReasonModel"
           :confirmation-password="confirmationPasswordModel"
           @update:self-review-reason="(value: string) => { selfReviewReasonModel = value; }"
@@ -877,6 +922,13 @@ function handleDialogClose() {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-decision-sheet__field-error {
+  margin: 0;
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-compact);
 }
 

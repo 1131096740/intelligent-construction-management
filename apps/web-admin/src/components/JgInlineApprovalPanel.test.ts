@@ -17,14 +17,20 @@ interface TestNode {
   props: Record<string, unknown>;
   children: TestNode[];
   parent: TestNode | null;
+  scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
 }
+
+const scrollIntoViewSpy = vi.fn();
 
 const makeNode = (tag: string, text = ""): TestNode => ({
   tag,
   text,
   props: {},
   children: [],
-  parent: null
+  parent: null,
+  scrollIntoView: function (options?: ScrollIntoViewOptions) {
+    scrollIntoViewSpy(this.props["data-testid"] ?? this.tag, options);
+  }
 });
 
 const renderer = createRenderer<TestNode, TestNode>({
@@ -97,6 +103,7 @@ function compileSfc(
 }
 
 const continuousApprovalSignalState = Vue.reactive({ sameRecordNextStepSignal: 0 });
+const toastWarningSpy = vi.fn();
 const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
 const JgStatusTagClient = compileSfc("./JgStatusTag.vue", (name: string) => {
@@ -151,6 +158,9 @@ const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (n
   if (name === "../lib/use-unsaved-changes-guard") {
     return useUnsavedChangesGuardModule;
   }
+  if (name === "../lib/feedback-toast") {
+    return { toastWarning: toastWarningSpy };
+  }
   if (name === "./ApprovalSelfReviewFields.vue") {
     return { __esModule: true, default: ApprovalSelfReviewFieldsClient };
   }
@@ -195,22 +205,29 @@ const TAlertStub = defineComponent({
   }
 });
 
+const focusControlSpy = vi.fn();
+
 const TTextareaStub = defineComponent({
   name: "TTextarea",
   inheritAttrs: false,
   props: {
     modelValue: { type: String, default: "" },
     placeholder: { type: String, default: "" },
-    disabled: { type: Boolean, default: false }
+    disabled: { type: Boolean, default: false },
+    status: { type: String, default: "default" }
   },
   emits: ["update:modelValue"],
-  setup(props, { attrs, emit }) {
+  setup(props, { attrs, emit, expose }) {
+    expose({
+      focus: (options?: FocusOptions) => focusControlSpy(attrs["data-testid"] ?? "t-textarea", options)
+    });
     return () =>
       h("t-textarea", {
         ...attrs,
         modelValue: props.modelValue,
         placeholder: props.placeholder,
         disabled: props.disabled,
+        status: props.status,
         onInputValue: (val: string) => emit("update:modelValue", val)
       });
   }
@@ -222,16 +239,23 @@ const TInputStub = defineComponent({
   props: {
     modelValue: { type: String, default: "" },
     type: { type: String, default: "text" },
-    placeholder: { type: String, default: "" }
+    placeholder: { type: String, default: "" },
+    disabled: { type: Boolean, default: false },
+    status: { type: String, default: "default" }
   },
   emits: ["update:modelValue"],
-  setup(props, { attrs, emit }) {
+  setup(props, { attrs, emit, expose }) {
+    expose({
+      focus: (options?: FocusOptions) => focusControlSpy(attrs["data-testid"] ?? "t-input", options)
+    });
     return () =>
       h("t-input", {
         ...attrs,
         modelValue: props.modelValue,
         type: props.type,
         placeholder: props.placeholder,
+        disabled: props.disabled,
+        status: props.status,
         onInputValue: (val: string) => emit("update:modelValue", val)
       });
   }
@@ -753,23 +777,38 @@ describe("JgInlineApprovalPanel", () => {
     const tooltip = walk(root).find((node) => node.tag === "t-tooltip");
     expect(tooltip?.props.content).toBe("当前节点不支持退回申请人");
 
-    // extraValidationError blocks approve confirm
+    // extraValidationError blocks approve popconfirm before opening AND blocks direct confirm
     const approvePopconfirm = walk(root).find(
       (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
     );
+    toastWarningSpy.mockClear();
+    (approvePopconfirm!.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+    expect(approvePopconfirm?.props.visible).toBe(false);
+    expect(toastWarningSpy).toHaveBeenCalledWith("请先勾选业主主合同风险确认");
+
     (approvePopconfirm!.props.onTriggerConfirm as () => void)();
     await nextTick();
     expect(onApprove).not.toHaveBeenCalled();
     expect(
       walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
     ).toBe("请先勾选业主主合同风险确认");
+    expect(
+      textOf(
+        walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-actions-error")!
+      ).trim()
+    ).toBe("请先勾选业主主合同风险确认");
 
-    // Clear extra guard -> approve succeeds
+    // Clear extra guard -> approve popconfirm opens and confirms cleanly
     extraGuard.value = "";
     serverError.value = "";
     await nextTick();
+    (approvePopconfirm!.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+    expect(approvePopconfirm?.props.visible).toBe(true);
     (approvePopconfirm!.props.onTriggerConfirm as () => void)();
     await nextTick();
+    expect(approvePopconfirm?.props.visible).toBe(false);
     expect(onApprove).toHaveBeenCalledTimes(1);
     app.unmount();
 
@@ -1242,6 +1281,195 @@ describe("JgInlineApprovalPanel", () => {
       confirmationPassword: "",
       returnTarget: "previous"
     });
+
+    app.unmount();
+  });
+
+  it("blocks approve popconfirm before opening when self-review fields or extraValidationError fail, shows toast + bottom error + field highlights, scrolls/focuses missing field, and passes selfReviewMessage", async () => {
+    toastWarningSpy.mockClear();
+    scrollIntoViewSpy.mockClear();
+    focusControlSpy.mockClear();
+
+    const onApprove = vi.fn();
+    const proxyMessage =
+      "本单由经办人代您提交，但报销人为您本人且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。";
+    const panelRef = ref<{
+      reset: () => void;
+      openDecisionSheet: (intent?: "approve" | "return" | "reject") => void;
+    } | null>(null);
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgInlineApprovalPanelClient, {
+            ref: panelRef,
+            showApprove: true,
+            requiresSelfReview: true,
+            selfReviewMessage: proxyMessage,
+            onApprove
+          })
+      })
+    );
+    app.component("TTag", TTagStub);
+    app.component("TAlert", TAlertStub);
+    app.component("TTextarea", TTextareaStub);
+    app.component("TInput", TInputStub);
+    app.component("TButton", TButtonStub);
+    app.component("TPopconfirm", TPopconfirmStub);
+    app.component("TTooltip", TTooltipStub);
+    app.component("TRadioGroup", TRadioGroupStub);
+    app.component("TRadio", TRadioStub);
+    app.component("TDialog", TDialogStub);
+    app.mount(root);
+
+    // Custom selfReviewMessage & required labels rendered cleanly
+    const selfReviewWrapper = walk(root).find(
+      (node) => node.props["data-testid"] === "self-review-fields"
+    );
+    expect(selfReviewWrapper).toBeDefined();
+    expect(textOf(selfReviewWrapper!)).toContain(proxyMessage);
+    expect(textOf(selfReviewWrapper!)).toContain("自审原因");
+    expect(textOf(selfReviewWrapper!)).toContain("当前登录密码");
+
+    const approvePopconfirm = walk(root).find(
+      (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "approve"
+    )!;
+    const approveBtn = walk(approvePopconfirm).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "approve"
+    )!;
+    expect(approvePopconfirm.props.visible).toBe(false);
+
+    // Simulate real browser click firing both button @click and popconfirm @visible-change(true) in same tick
+    (approveBtn.props.onClick as () => void)();
+    (approvePopconfirm.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+
+    expect(approvePopconfirm.props.visible).toBe(false);
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(toastWarningSpy).toHaveBeenCalledTimes(1);
+    expect(toastWarningSpy).toHaveBeenCalledWith("请填写自审原因");
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")?.props.message
+    ).toBe("请填写自审原因");
+    expect(
+      textOf(
+        walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-actions-error")!
+      ).trim()
+    ).toBe("请填写自审原因");
+
+    // Both missing self-review fields get error status & messages, and reason field is scrolled & focused
+    const reasonTextarea = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "self-review-reason"
+    )!;
+    const passwordInput = walk(root).find(
+      (node) => node.tag === "t-input" && node.props["data-testid"] === "self-review-password"
+    )!;
+    expect(reasonTextarea.props.status).toBe("error");
+    expect(passwordInput.props.status).toBe("error");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "self-review-reason-error")!).trim()
+    ).toBe("请填写自审原因");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "self-review-password-error")!).trim()
+    ).toBe("请输入当前密码");
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith("self-review-reason-field", {
+      behavior: "smooth",
+      block: "center"
+    });
+    expect(focusControlSpy).toHaveBeenCalledWith("self-review-reason", { preventScroll: true });
+
+    // Typing into self-review reason clears reason error immediately
+    (reasonTextarea.props.onInputValue as (val: string) => void)("本人为报销人，核对票据无误");
+    await nextTick();
+    expect(reasonTextarea.props.status).toBe("default");
+    expect(walk(root).find((node) => node.props["data-testid"] === "self-review-reason-error")).toBeUndefined();
+
+    // Click approve again with password still empty -> still blocks popconfirm, warns & focuses password
+    toastWarningSpy.mockClear();
+    scrollIntoViewSpy.mockClear();
+    focusControlSpy.mockClear();
+    (approvePopconfirm.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+    expect(approvePopconfirm.props.visible).toBe(false);
+    expect(toastWarningSpy).toHaveBeenCalledTimes(1);
+    expect(toastWarningSpy).toHaveBeenCalledWith("请输入当前密码");
+    expect(passwordInput.props.status).toBe("error");
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith("self-review-password-field", {
+      behavior: "smooth",
+      block: "center"
+    });
+    expect(focusControlSpy).toHaveBeenCalledWith("self-review-password", { preventScroll: true });
+
+    // Fill password -> clears password error, popconfirm now opens and confirms cleanly
+    (passwordInput.props.onInputValue as (val: string) => void)("Pass#2026");
+    await nextTick();
+    expect(passwordInput.props.status).toBe("default");
+    expect(walk(root).find((node) => node.props["data-testid"] === "self-review-password-error")).toBeUndefined();
+
+    (approvePopconfirm.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+    await nextTick();
+    expect(approvePopconfirm.props.visible).toBe(true);
+
+    (approvePopconfirm.props.onTriggerConfirm as () => void)();
+    await nextTick();
+    expect(approvePopconfirm.props.visible).toBe(false);
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(onApprove).toHaveBeenCalledWith({
+      comment: "",
+      selfReviewReason: "本人为报销人，核对票据无误",
+      confirmationPassword: "Pass#2026"
+    });
+
+    // Embedded decision sheet also receives custom selfReviewMessage
+    panelRef.value?.openDecisionSheet("approve");
+    await nextTick();
+    const sheet = walk(root).find(
+      (node) => node.props["data-testid"] === "jg-approval-decision-sheet"
+    )!;
+    expect(textOf(sheet)).toContain(proxyMessage);
+
+    app.unmount();
+  });
+
+  it("renders updated neutral default self-review message when selfReviewMessage is omitted and highlights comment error on empty return/reject", async () => {
+    toastWarningSpy.mockClear();
+    focusControlSpy.mockClear();
+
+    const { root, app } = mountPanel({
+      showApprove: true,
+      showReturn: true,
+      requiresSelfReview: true
+    });
+
+    const selfReviewAlert = walk(root).find(
+      (node) => node.props["data-testid"] === "self-review-alert"
+    );
+    expect(selfReviewAlert?.props.message).toBe(
+      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
+
+    const returnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "return"
+    )!;
+    (returnBtn.props.onClick as () => void)();
+    await nextTick();
+
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+    )!;
+    expect(commentBox.props.status).toBe("error");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-comment-error")!).trim()
+    ).toBe("请填写退回原因");
+    expect(toastWarningSpy).toHaveBeenCalledWith("请填写退回原因");
+    expect(focusControlSpy).toHaveBeenCalledWith("jg-inline-approval-comment", { preventScroll: true });
+
+    // Typing comment clears field error state immediately
+    (commentBox.props.onInputValue as (val: string) => void)("请补齐附件");
+    await nextTick();
+    expect(commentBox.props.status).toBe("default");
+    expect(walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-comment-error")).toBeUndefined();
 
     app.unmount();
   });
