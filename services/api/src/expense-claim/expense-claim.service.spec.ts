@@ -3343,4 +3343,34 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
       )
     ).toBe(true);
   });
+
+  it("hides stale finalPaymentPdf in getMine() when a reimbursement claim is not paid (e.g. reverted after payment reversal)", async () => {
+    const { service, tx, prisma } = createHarness({ roles: ["finance_director"] });
+    const baseClaim = {
+      id: "reimb-reversed-1",
+      code: "BX-2026-REV",
+      claimType: "reimbursement",
+      status: "approved_pending_payment",
+      projectId: "project-1",
+      companyEntityId: "company-1",
+      companyEntityNameSnapshot: "建工公司",
+      applicantUserId: "user-a",
+      handledByUserId: "user-a",
+      requestedAmountCents: 15000n,
+      companyPayableAmountCents: 15000n,
+      loanOffsetAmountCents: 0n,
+      fundedAmountCents: 0n
+    };
+    tx.expenseClaim.findFirst.mockResolvedValue(baseClaim);
+    tx.project.findUnique.mockResolvedValue({ id: "project-1", code: "XM-001", name: "一号项目" });
+    prisma.pdfDocument.findFirst.mockResolvedValue({ id: "pdf-stale-1", fileId: "file-stale-1", createdAt: new Date("2026-12-20T00:00:00Z") });
+
+    const unpaidDetail = await service.getMine("reimb-reversed-1", "user-a");
+    expect(unpaidDetail.finalPaymentPdf).toBeNull();
+    expect(prisma.pdfDocument.findFirst).not.toHaveBeenCalled();
+
+    tx.expenseClaim.findFirst.mockResolvedValue({ ...baseClaim, status: "paid", fundedAmountCents: 15000n });
+    const paidDetail = await service.getMine("reimb-reversed-1", "user-a");
+    expect(paidDetail.finalPaymentPdf).toMatchObject({ id: "pdf-stale-1", fileId: "file-stale-1" });
+  });
 });
