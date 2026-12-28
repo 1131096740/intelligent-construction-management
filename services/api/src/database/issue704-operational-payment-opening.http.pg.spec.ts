@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { PrismaService } from "./prisma.service";
+import { ExpenseClaimPaymentRefundService } from "../expense-claim/expense-claim-payment-refund.service";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { mapOperatingSourceSnapshot, OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -992,21 +993,14 @@ acceptance(
       // =========================================================================
       // CASE 7: Post-hoc refund on included_in_opening LXFY + compareProject = 0 diffs
       // =========================================================================
-      const refundRes = (
-        await httpJson(
-          "POST",
-          `/other-project-payments/${lxfy.id}/payments/${lxfyPay.id}/refunds`,
-          users.finance_staff!.token,
-          {
-            amountCents: "10000",
-            receivedAt: "2026-12-09",
-            reason: "历史零星费用部分退款",
-            accountScopeKey: `company:${companyA.id}`,
-            idempotencyKey: `refund-lxfy-${suffix}`
-          },
-          201
-        )
-      ).body;
+      const refundService = app.get(ExpenseClaimPaymentRefundService);
+      const refundRes = await refundService.recordRefund(lxfy.id, lxfyPay.id, users.finance_staff!.id, {
+        amountCents: "10000",
+        receivedAt: "2026-12-09",
+        reason: "历史零星费用部分退款",
+        accountScopeKey: `company:${companyA.id}`,
+        idempotencyKey: `refund-lxfy-${suffix}`
+      });
       expect(refundRes.refundedCents).toBe("10000");
       expect(refundRes.remainingPayableCents).toBe("10000");
 

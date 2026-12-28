@@ -83,7 +83,6 @@ import {
   type SpotProcurementPaymentPath,
   type UpdateSpotProcurementPaymentDraftDto
 } from "./dto/update-spot-procurement-payment-draft.dto";
-import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { SpotProcurementBalanceService } from "./spot-procurement-balance.service";
 import { SpotProcurementClosureService } from "./spot-procurement-closure.service";
 import {
@@ -278,7 +277,6 @@ export class SpotProcurementPaymentService {
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
     @Optional() private readonly paymentNotifications?: SpotPaymentExecutionNotificationService,
-    @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
     @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService,
     @Optional() private readonly bankFees?: BankFeeService
   ) {}
@@ -742,12 +740,6 @@ export class SpotProcurementPaymentService {
             )}`
           );
         }
-
-        await this.actualBatches?.assertSpotPaymentExecutionInTransaction(
-          tx,
-          payment.id,
-          amountCents
-        );
 
         const vouchers = isRealFormPayment
           ? await tx.fileObject.findMany({
@@ -2668,11 +2660,6 @@ export class SpotProcurementPaymentService {
           return this.paymentReadModel(payment);
         }
 
-        await this.actualBatches?.assertSpotPaymentCommitInTransaction(
-          tx,
-          payment.id,
-          payment.approvalAmountCents
-        );
         const now = new Date();
         await tx.approvalInstance.update({
           where: { id: approval.id },
@@ -2689,14 +2676,7 @@ export class SpotProcurementPaymentService {
             approvedAt: now
           }
         });
-        if (payment.actualPurchaseBatchId) {
-          await this.actualBatches?.confirmCostForSpotPaymentInTransaction(
-            tx,
-            payment.id,
-            actorUserId,
-            now
-          );
-        } else if (payment.draftOrigin === "direct_v2") {
+        if (payment.draftOrigin === "direct_v2") {
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
             tx,
             {
@@ -3979,7 +3959,7 @@ export class SpotProcurementPaymentService {
         orderBy: { createdAt: "asc" }
       })
     ]);
-    const isFlexibleV2 = Boolean(source.actualPurchaseBatchId) || source.draftOrigin === "direct_v2";
+    const isFlexibleV2 = source.draftOrigin === "direct_v2";
     const primaryChannels = channels.filter(
       (channel) => channel.isPrimary
     );
@@ -4002,7 +3982,7 @@ export class SpotProcurementPaymentService {
         projectId: version.projectId,
         procurementId: version.procurementId,
         procurementVersionId: version.id,
-        actualPurchaseBatchId: source.actualPurchaseBatchId ?? null,
+        actualPurchaseBatchId: null,
         draftOrigin: source.draftOrigin ?? null,
         actualLines:
           source.actualLines === undefined || source.actualLines === null
@@ -4445,11 +4425,6 @@ export class SpotProcurementPaymentService {
       );
       return this.paymentReadModel(payment);
     }
-    await this.actualBatches?.assertSpotPaymentCommitInTransaction(
-      tx,
-      payment.id,
-      payment.approvalAmountCents
-    );
     const now = new Date();
     await tx.approvalInstance.update({
       where: { id: approval.id },
@@ -4463,14 +4438,7 @@ export class SpotProcurementPaymentService {
       where: { id: payment.id },
       data: { status: "approved_pending_payment", approvedAt: now }
     });
-    if (payment.actualPurchaseBatchId) {
-      await this.actualBatches?.confirmCostForSpotPaymentInTransaction(
-        tx,
-        payment.id,
-        actorUserId,
-        now
-      );
-    } else if (payment.draftOrigin === "direct_v2") {
+    if (payment.draftOrigin === "direct_v2") {
       await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
         tx,
         {
@@ -4605,8 +4573,7 @@ export class SpotProcurementPaymentService {
         if (payment.status !== "draft") {
           throw new ConflictException("当前付款申请不是可编辑草稿");
         }
-        const isFlexibleV2 =
-          Boolean(payment.actualPurchaseBatchId) || payment.draftOrigin === "direct_v2";
+        const isFlexibleV2 = payment.draftOrigin === "direct_v2";
         const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, payment.projectId);
         if (payment.handlerUserId !== actorUserId) {
           if (!isFlexibleV2 || (!actorRoles.includes("material_director") && !actorRoles.includes("material_staff"))) {
@@ -4968,9 +4935,8 @@ export class SpotProcurementPaymentService {
         if (payment.status !== "draft") {
           throw new ConflictException("当前付款申请不是可提交草稿");
         }
-        const batchLinked = Boolean(payment.actualPurchaseBatchId);
         const directV2 = payment.draftOrigin === "direct_v2";
-        const flexibleV2 = batchLinked || directV2;
+        const flexibleV2 = directV2;
         const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, payment.projectId);
         if (payment.handlerUserId !== actorUserId) {
           if (!flexibleV2 || (!actorRoles.includes("material_director") && !actorRoles.includes("material_staff"))) {
@@ -5029,13 +4995,6 @@ export class SpotProcurementPaymentService {
         if (flexibleV2) {
           if (payment.approvalAmountCents <= 0n) {
             throw new ConflictException("付款申请金额必须大于 0，请刷新后重试");
-          }
-          if (batchLinked) {
-            await this.actualBatches?.assertSpotPaymentCommitInTransaction(
-              tx,
-              payment.id,
-              payment.approvalAmountCents
-            );
           }
         } else {
           if (siblingPayments.length) {

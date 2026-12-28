@@ -6,7 +6,6 @@ import { OPERATIONAL_WRITE_MODULES } from "../operational-write-freeze/operation
 import type { ApprovalSmsService } from "./approval-sms.service";
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
 import { IndependentRejectionNotificationService } from "./independent-rejection-notification.service";
-import { ActualPurchaseBatchNotificationService } from "../actual-purchase/actual-purchase-batch-notification.service";
 import { CompanyTransferNotificationService } from "../company-transfer/company-transfer-notification.service";
 import { ContractBankVerificationNotificationService } from "../contract-ledger/contract-bank-verification-notification.service";
 import { ContractProxyNotificationService } from "../contract-ledger/contract-proxy-notification.service";
@@ -344,7 +343,6 @@ describe("DutyNotificationPollingBase (unified DutyNotificationOutbox)", () => {
       { name: "FundBalanceReviewNotificationService", instance: new FundBalanceReviewNotificationService(prisma, sms, worker) },
       { name: "SpotProcurementApprovalNotificationService", instance: new SpotProcurementApprovalNotificationService(prisma, sms, pilot) },
       { name: "SpotProcurementReceiptReviewNotificationService", instance: new SpotProcurementReceiptReviewNotificationService(prisma, sms, pilot) },
-      { name: "ActualPurchaseBatchNotificationService", instance: new ActualPurchaseBatchNotificationService(prisma, sms) },
       { name: "ContractDutyNotificationService", instance: new ContractDutyNotificationService(prisma, sms) },
       { name: "ContractSignedChangeNotificationService", instance: new ContractSignedChangeNotificationService(prisma, sms) },
       { name: "ContractWorkCompletionNotificationService", instance: new ContractWorkCompletionNotificationService(prisma, sms) },
@@ -389,9 +387,7 @@ describe("DutyNotificationPollingBase (unified DutyNotificationOutbox)", () => {
         await protectedAccess.dispatchQueued(
           name === "RegisteredPaymentNotificationService"
             ? "biz-1"
-            : name === "ActualPurchaseBatchNotificationService"
-              ? ["i-1"]
-              : undefined
+            : undefined
         );
       }
       if (protectedAccess.reconcilePending) {

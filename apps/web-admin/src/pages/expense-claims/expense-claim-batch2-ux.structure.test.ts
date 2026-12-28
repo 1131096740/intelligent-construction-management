@@ -42,13 +42,11 @@ describe("第二批：费用报销单屏新建、台账修正、完整卡号复�
   it("费用台账修正待付金额扣除已付金额，支持三类业务筛选并正确映射导出列，同时修复 API 导出兜底文案", () => {
     const workbench = read("./ExpenseClaimWorkbenchPage.vue");
     const api = read("../../api/expense-claim.api.ts");
-    const routes = read("../../routes/route-records.ts");
 
     expect(workbench).toContain("BigInt(row.companyPayableAmountCents) - BigInt(row.fundedAmountCents)");
     expect(workbench).toContain("无合同直接付款");
     expect(workbench).toContain("EXPORT_COLUMN_KEY_MAP");
     expect(api).not.toContain("${fallback");
-    expect(routes).toContain('redirect: "/费用与报销工作台?type=incidental_expense"');
   });
 
   it("Batch 4-D：费用新建支持拼音筛选与失焦校验，退回编辑支持一步保存并重提且消除岗位前缀误报代办", () => {

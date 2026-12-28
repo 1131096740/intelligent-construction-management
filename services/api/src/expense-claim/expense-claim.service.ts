@@ -18,7 +18,6 @@ import {
   type ProcurementLinkKind
 } from "./expense-claim-procurement-links";
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
-import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { prepareProcurementPayment } from "../general-procurement/general-procurement-payment";
 import { generalRequestActor } from "../general-procurement/general-procurement-request-access";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_PAYMENT_CATEGORIES } from "@jiangkong/shared-domain";
@@ -110,7 +109,6 @@ import {
 } from "./expense-claim-operating-source.adapter";
 import { renderExpenseClaimFinalPaymentPdf } from "./expense-claim-final-payment-pdf";
 import { freezeExpenseClaimEntryInTransaction } from "./expense-claim-entry.adapter";
-import { assertEmployeeAdvanceBatchSource } from "./expense-claim-batch-source";
 import { DEFAULT_EXPENSE_CATEGORIES, expenseCategoryKey, mergeExpenseCategories, resolveExpenseCategoryName } from "./expense-claim-category";
 import { parseExpenseQuantity } from "./expense-claim-quantity";
 import { exactReimbursementAmounts, parseNonReimbursementAmountYuanToCents } from "./expense-claim-amount";
@@ -273,7 +271,6 @@ export class ExpenseClaimService {
       missingOperatingSourceReplayService(),
     @Optional() private readonly approvalProgress?: ApprovalProgressService,
     @Optional() private readonly fundingNotifications?: ExpenseClaimFundingNotificationService,
-    @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
     @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService(),
     @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
     @Optional() private readonly bankFees?: BankFeeService,
@@ -1089,9 +1086,6 @@ export class ExpenseClaimService {
     const requestedAmountCents = exactAmounts?.requestedAmountCents
       ?? positiveCents(input.requestedAmountCents, "申请金额必须大于零");
     const requestedAmountYuan = exactAmounts?.requestedAmountYuan;
-    if (input.actualPurchaseBatchId && claimType === "reimbursement" && requestedAmountCents === 0n) {
-      throw new BadRequestException("关联实际采购批次的报销可付金额必须大于零");
-    }
     if (claimType === "reimbursement" && !exactAmounts) {
       const lineAmountCents = lines.reduce((total, line) => total + positiveCents(line.amountCents, "费用明细金额必须大于零"), 0n);
       if (lineAmountCents !== requestedAmountCents) throw new BadRequestException("费用明细合计必须等于申请金额");
@@ -1186,27 +1180,19 @@ export class ExpenseClaimService {
       if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
       if (companyLookupId && !company) throw new NotFoundException("使用单位不存在或已停用");
       if (requestedProjectId && !project) throw new NotFoundException("项目不存在或已停用");
-      const employeeAdvanceBatch = claimType === "reimbursement" && Boolean(input.actualPurchaseBatchId);
       const directProcurementReimbursement =
         claimType === "reimbursement" &&
-        !input.actualPurchaseBatchId &&
         Boolean(normalizedLinks);
       const procurementPayment =
-        employeeAdvanceBatch || directProcurementReimbursement
+        directProcurementReimbursement
           ? null
           : await prepareProcurementPayment(
               tx,
               this.prisma,
               actorUserId,
               input,
-              requestedAmountCents,
-              this.actualBatches
-                ? async (client, batch) => this.actualBatches!.assertClaimCommitInTransaction(client, batch)
-                : undefined
+              requestedAmountCents
             );
-      const advance = employeeAdvanceBatch
-        ? await this.resolveEmployeeAdvanceSource(tx, actorUserId, input, requestedAmountCents)
-        : null;
       const isComprehensiveProxy = directProcurementReimbursement
         ? await hasComprehensiveProxyRole(tx, actorUserId, requestedProjectId)
         : false;
@@ -1258,7 +1244,7 @@ export class ExpenseClaimService {
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
             companyId: effectiveCostBearingInput, projectId: project?.id,
-            linkedPurchase: Boolean(input.actualPurchaseBatchId || normalizedLinks || input.generalProcurementId || input.spotProcurementId)
+            linkedPurchase: Boolean(normalizedLinks || input.generalProcurementId || input.spotProcurementId)
           });
       const factWitness = await this.factWitnessSnapshot(tx, input, project?.id);
       const code = await this.numbering.allocateDaily(
@@ -1275,7 +1261,7 @@ export class ExpenseClaimService {
               : company!.name;
       const claim = await tx.expenseClaim.create({
         data: {
-          actualPurchaseBatchId: advance?.batch.id ?? input.actualPurchaseBatchId ?? null,
+          actualPurchaseBatchId: null,
           generalProcurementId: claimType === "reimbursement" ? null : (input.generalProcurementId ?? null),
           spotProcurementId: null,
           linkedProcurementKind: normalizedLinks?.kind ?? null,
@@ -1321,7 +1307,7 @@ export class ExpenseClaimService {
       }
       if (lines.length) {
         await tx.expenseClaimLine.createMany({
-          data: await this.prepareExpenseLines(tx, claim.id, company?.id ?? null, lines, advance?.sourceCategory, exactAmounts?.lineAmounts)
+          data: await this.prepareExpenseLines(tx, claim.id, company?.id ?? null, lines, undefined, exactAmounts?.lineAmounts)
         });
       }
       const createdAttachmentIds: string[] = [];
@@ -1380,7 +1366,7 @@ export class ExpenseClaimService {
           loanFundingChannel,
           incidentalExpenseCategory,
           projectId: project?.id ?? null,
-          actualPurchaseBatchId: advance?.batch.id ?? null,
+          actualPurchaseBatchId: null,
           generalProcurementId: claimType === "reimbursement" ? null : (input.generalProcurementId ?? null),
           spotProcurementId: null,
           linkedProcurementKind: normalizedLinks?.kind ?? null,
@@ -2035,9 +2021,7 @@ export class ExpenseClaimService {
     const loanAvailableToRepayCents = loanAccount
       ? loanAccount.balanceAmountCents - loanAccount.reservedOffsetAmountCents
       : 0n;
-    const sourcePurchase = claim.actualPurchaseBatchId
-      ? await this.readSourcePurchase(claim.actualPurchaseBatchId)
-      : null;
+    const sourcePurchase = null;
     const isReturnedOrRejectedForAbandon =
       isReturnedExpenseDraft(claim) ||
       claim.status === "rejected" ||
@@ -2078,7 +2062,7 @@ export class ExpenseClaimService {
       latestRejection,
       costBearingCompanyName,
       cashCostAllocationOptions,
-      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && !claim.spotProcurementId && !claim.linkedProcurementKind && claim.claimType !== "loan"
+      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.generalProcurementId && !claim.spotProcurementId && !claim.linkedProcurementKind && claim.claimType !== "loan"
         ? await expenseBearingCompanyOptions(this.prisma, [claim.projectId]) : [],
       canEditReturnedDraft,
       canAbandonReturnedDraft,
@@ -3035,8 +3019,7 @@ export class ExpenseClaimService {
         hasLinkPatch && preNextClaimType === "reimbursement"
           ? normalizeProcurementLinkInput({
               claimType: preNextClaimType,
-              ...input,
-              actualPurchaseBatchId: source?.actualPurchaseBatchId
+              ...input
             })
           : null;
       const preTargetProjectId =
@@ -3049,7 +3032,7 @@ export class ExpenseClaimService {
       }
       const preGpIds = [
         ...new Set([
-          ...(source?.generalProcurementId && !source.actualPurchaseBatchId ? [source.generalProcurementId] : []),
+          ...(source?.generalProcurementId ? [source.generalProcurementId] : []),
           ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v)),
           ...(prePatchedLinks?.kind === "general" ? prePatchedLinks.ids : [])
         ])
@@ -3090,9 +3073,6 @@ export class ExpenseClaimService {
       if (claim.generalProcurementId && projectChanged) {
         throw new BadRequestException("关联综合采购对公付款单不允许修改所属项目");
       }
-      if (claim.actualPurchaseBatchId && (claimTypeChanged || projectChanged)) {
-        throw new BadRequestException("绑定实际采购批次的草稿不允许修改业务类型或所属项目");
-      }
       if (hasLinkPatch && nextClaimType !== "reimbursement" && hasNonEmptyLinkValues) {
         throw new BadRequestException("只有费用报销可以关联采购申请");
       }
@@ -3113,8 +3093,7 @@ export class ExpenseClaimService {
       } else if (hasLinkPatch) {
         targetLinks = normalizeProcurementLinkInput({
           claimType: nextClaimType,
-          ...input,
-          actualPurchaseBatchId: claim.actualPurchaseBatchId
+          ...input
         });
         shouldSyncLinks = true;
       } else if (projectChanged) {
@@ -3383,9 +3362,6 @@ export class ExpenseClaimService {
             }
           }
           requestedAmountYuan = exactAmounts?.requestedAmountYuan;
-          if (claim.actualPurchaseBatchId && requestedAmountCents === 0n) {
-            throw new BadRequestException("关联实际采购批次的报销可付金额必须大于零");
-          }
           await tx.expenseClaimLine.deleteMany({ where: { expenseClaimId: claimId } });
           await tx.expenseClaimLine.createMany({ data: lines });
         } else {
@@ -3453,22 +3429,13 @@ export class ExpenseClaimService {
         });
       }
       if (claim.generalProcurementId) {
-        if (claim.actualPurchaseBatchId) {
-          if (requestedAmountCents !== claim.requestedAmountCents) {
-            if (!this.actualBatches) throw new ConflictException("实际采购批次容量校验未启用，请联系管理员核对");
-            await this.actualBatches.assertClaimCommitInTransaction(tx, {
-              batchId: claim.actualPurchaseBatchId, amountCents: requestedAmountCents, excludeClaimId: claimId
-            });
-          }
-        } else {
-          const procurement = await tx.generalProcurement.findUnique({ where: { id: claim.generalProcurementId } });
-          if (procurement?.requestProtocolVersion === 2) {
-            if (procurement.status !== "approved_pending_procurement") {
-              throw new ConflictException("原综合采购申请已完成或状态已变化，不能修改关联付款或报销草稿");
-            }
-          } else if (!procurement || procurement.requestProtocolVersion !== 1 || procurement.status !== "archived") {
+        const procurement = await tx.generalProcurement.findUnique({ where: { id: claim.generalProcurementId } });
+        if (procurement?.requestProtocolVersion === 2) {
+          if (procurement.status !== "approved_pending_procurement") {
             throw new ConflictException("原综合采购申请已完成或状态已变化，不能修改关联付款或报销草稿");
           }
+        } else if (!procurement || procurement.requestProtocolVersion !== 1 || procurement.status !== "archived") {
+          throw new ConflictException("原综合采购申请已完成或状态已变化，不能修改关联付款或报销草稿");
         }
       }
       if (claim.spotProcurementId) {
@@ -3511,8 +3478,7 @@ export class ExpenseClaimService {
           companyId: effectiveCostBearingUpdate,
           projectId: nextProjectId,
           linkedPurchase: Boolean(
-            claim.actualPurchaseBatchId ||
-              claim.generalProcurementId ||
+            claim.generalProcurementId ||
               claim.spotProcurementId ||
               nextLinkedProcurementKind
           )
@@ -3544,7 +3510,7 @@ export class ExpenseClaimService {
       let incidentalCategoryPatch: Record<string, unknown> = {};
       if (nextClaimType === "incidental_expense") {
         if (input.incidentalExpenseCategory !== undefined || claimTypeChanged) {
-          if (claim.generalProcurementId || claim.actualPurchaseBatchId || nextLinkedProcurementKind) {
+          if (claim.generalProcurementId || nextLinkedProcurementKind) {
             throw new BadRequestException("关联采购申请的付款单不能修改费用分类");
           }
           const nextCategory = input.incidentalExpenseCategory?.trim() || "";
@@ -3755,7 +3721,7 @@ export class ExpenseClaimService {
       ]);
       const preGpIds = [
         ...new Set([
-          ...(source?.generalProcurementId && !source.actualPurchaseBatchId ? [source.generalProcurementId] : []),
+          ...(source?.generalProcurementId ? [source.generalProcurementId] : []),
           ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v))
         ])
       ];
@@ -3800,7 +3766,7 @@ export class ExpenseClaimService {
       if (claim.status !== "draft") throw new BadRequestException("当前费用申请不可提交");
       if (source?.costBearingCompanySpecified) {
         await expenseCostBearingCompanySelection(tx, { companyId: source.costBearingCompanyEntityId, projectId: claim.projectId,
-          linkedPurchase: Boolean(claim.actualPurchaseBatchId || source.generalProcurementId || source.spotProcurementId || claim.linkedProcurementKind) });
+          linkedPurchase: Boolean(source.generalProcurementId || source.spotProcurementId || claim.linkedProcurementKind) });
       }
       const currentActor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!currentActor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
@@ -3817,9 +3783,6 @@ export class ExpenseClaimService {
           const projectIds = await this.selfApplicationProjectIds(tx, actorUserId);
           if (!projectIds.includes(claim.projectId)) throw new ForbiddenException("当前账号已不属于申请项目，不能提交");
         }
-      }
-      if (claim.actualPurchaseBatchId && !source?.generalProcurementId && claim.applicantUserId !== actorUserId) {
-        throw new ForbiddenException("原采购批次垫付报销只能由垫付人本人提交");
       }
       if (claim.linkedProcurementKind) {
         if (claim.claimType !== "reimbursement" || activeLinks.length === 0) {
@@ -3885,13 +3848,6 @@ export class ExpenseClaimService {
         if (claim.applicantUserId !== actorUserId) {
           throw new ForbiddenException("关联零星材料采购的员工垫付报销只能由垫付人本人提交");
         }
-      }
-      if (claim.actualPurchaseBatchId && this.actualBatches) {
-        await this.actualBatches.assertClaimCommitInTransaction(tx, {
-          batchId: claim.actualPurchaseBatchId,
-          amountCents: claim.requestedAmountCents,
-          excludeClaimId: claim.id
-        });
       }
       const draftOptions = await this.readClaimDraftOptions(tx, claim.id);
       const offset = await this.reserveLoanOffsets(tx, claim, actorUserId, {
@@ -4167,7 +4123,7 @@ export class ExpenseClaimService {
       if (approvedAt && claim.costBearingCompanySpecified) {
         await expenseCostBearingCompanySelection(tx, {
           companyId: claim.costBearingCompanyEntityId, projectId: claim.projectId,
-          linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId || claim.linkedProcurementKind), occurredAt: approvedAt
+          linkedPurchase: Boolean(claim.generalProcurementId || claim.linkedProcurementKind), occurredAt: approvedAt
         });
       }
       const postedAmountCents = completed && claim.claimType === "reimbursement"
@@ -4213,19 +4169,6 @@ export class ExpenseClaimService {
             linkedProcurementKind: claim.linkedProcurementKind as ProcurementLinkKind
           });
         }
-      }
-      if (completed && claim.actualPurchaseBatchId) {
-        await this.actualBatches?.assertClaimCommitInTransaction(tx, {
-          batchId: claim.actualPurchaseBatchId,
-          amountCents: claim.requestedAmountCents,
-          excludeClaimId: claim.id
-        });
-        await this.actualBatches?.confirmCostForClaimInTransaction(
-          tx,
-          claim.id,
-          actorUserId,
-          updated.approvedAt ?? new Date()
-        );
       }
       if (
         completed &&
@@ -6388,209 +6331,6 @@ export class ExpenseClaimService {
   }
 
   /**
-   * #404 PUR-12：垫付报销详情带出原采购信息及附件，便于审批人核对同一成本来源。
-   * 只读；原采购事实、附件与批次成本均不被报销改写。
-   */
-  private async readSourcePurchase(batchId: string) {
-    const batch = await this.prisma.actualPurchaseBatch.findUnique({
-      where: { id: batchId },
-      select: {
-        id: true, kind: true, supplierName: true, status: true, totalAmountCents: true,
-        effectiveTotalAmountCents: true, costVersion: true, costConfirmedAt: true,
-        procurementId: true, procurementVersionId: true, projectId: true, companyEntityId: true
-      }
-    });
-    if (!batch) return null;
-    let procurementCode: string | null = null;
-    let categoryLabel: string | null = batch.kind === "spot_material" ? "零星材料" : null;
-    let attachmentRefs: Array<{ fileId: string; category: string }> = [];
-    if (batch.kind === "general") {
-      const source = await this.prisma.generalProcurement.findUnique({
-        where: { id: batch.procurementId },
-        select: { id: true, code: true, category: true, archiveFileId: true }
-      });
-      procurementCode = source?.code ?? null;
-      categoryLabel = GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === source?.category)?.label ?? null;
-      if (source?.archiveFileId) attachmentRefs = [{ fileId: source.archiveFileId, category: "procurement_archive" }];
-    } else if (batch.kind === "spot_material") {
-      const [source, version] = await Promise.all([
-        this.prisma.spotProcurement.findUnique({ where: { id: batch.procurementId }, select: { id: true, code: true, currentVersionId: true } }),
-        this.prisma.spotProcurementVersion.findFirst({
-          where: { procurementId: batch.procurementId, id: batch.procurementVersionId ?? undefined },
-          orderBy: { versionNo: "desc" },
-          select: { id: true }
-        })
-      ]);
-      procurementCode = source?.code ?? null;
-      const versionId = batch.procurementVersionId ?? version?.id ?? source?.currentVersionId ?? null;
-      const spotAttachments = versionId
-        ? await this.prisma.spotProcurementAttachment.findMany({
-            where: { versionId },
-            select: { fileId: true, category: true },
-            orderBy: { createdAt: "asc" }
-          })
-        : [];
-      attachmentRefs = spotAttachments.map((item) => ({ fileId: item.fileId, category: item.category }));
-    }
-    const files = attachmentRefs.length
-      ? await this.prisma.fileObject.findMany({
-          where: { id: { in: attachmentRefs.map((item) => item.fileId) } },
-          select: { id: true, originalName: true, mimeType: true, sizeBytes: true, storageStatus: true }
-        })
-      : [];
-    const fileById = new Map(files.map((file) => [file.id, file]));
-    return {
-      batchId: batch.id,
-      kind: batch.kind,
-      supplierName: batch.supplierName,
-      status: batch.status,
-      totalAmountCents: moneyCentsToApi(batch.totalAmountCents),
-      effectiveTotalAmountCents: moneyCentsToApi(batch.effectiveTotalAmountCents),
-      costConfirmed: batch.costVersion > 0,
-      costConfirmedAt: batch.costConfirmedAt,
-      procurementId: batch.procurementId,
-      procurementCode,
-      categoryLabel,
-      projectId: batch.projectId,
-      companyEntityId: batch.companyEntityId,
-      attachments: attachmentRefs.map((ref) => {
-        const file = fileById.get(ref.fileId);
-        return {
-          fileId: ref.fileId,
-          category: ref.category,
-          fileName: file?.originalName ?? "文件信息不可用",
-          mimeType: file?.mimeType ?? "application/octet-stream",
-          sizeBytes: file?.sizeBytes ?? 0,
-          fileStatus: file?.storageStatus ?? "missing"
-        };
-      })
-    };
-  }
-
-  /**
-   * #404 EXP-01/PUR-12：员工手工选择已有实际采购批次办理垫付报销。
-   * 不做任何自动识别或金额匹配；只列同一公司、同一项目下仍可占用容量的批次，
-   * 由填单人核对供应商和原采购信息后自行选择。
-   */
-  async selectableAdvanceBatches(
-    actorUserId: string,
-    filter: { companyEntityId?: string; projectId?: string }
-  ) {
-    const actor = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
-    if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-    if (filter.companyEntityId !== undefined && typeof filter.companyEntityId !== "string") {
-      throw new BadRequestException("使用单位筛选参数必须是文字");
-    }
-    if (filter.projectId !== undefined && typeof filter.projectId !== "string") {
-      throw new BadRequestException("项目筛选参数必须是文字");
-    }
-    const globalRoles = await this.loadRoleKeys(this.prisma, actorUserId);
-    if (globalRoles.length > 0 && globalRoles.every((role) => role === "super_admin")) {
-      throw new ForbiddenException("技术管理员不参与业务报销采购选单");
-    }
-    const canReadAllCompanyDaily = globalRoles.some((role) =>
-      COMPANY_DAILY_PROCUREMENT_SELECT_ROLES.has(role)
-    );
-    const companyId = filter.companyEntityId?.trim() || null;
-    if (companyId) {
-      const company = await this.prisma.companyEntity.findFirst({ where: { id: companyId, isActive: true }, select: { id: true } });
-      if (!company) throw new NotFoundException("使用单位不存在或已停用");
-    }
-    const projectId = filter.projectId?.trim() || null;
-    if (!companyId && !projectId) return { batches: [] };
-    if (projectId) {
-      const projectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
-      if (
-        !projectIds.includes(projectId) &&
-        !(await hasComprehensiveProxyRole(this.prisma, actorUserId, projectId))
-      ) {
-        throw new ForbiddenException("当前账号无权选择该项目");
-      }
-    }
-    let companyDailyOwnershipFilter: Prisma.ActualPurchaseBatchWhereInput | undefined;
-    if (!projectId && !canReadAllCompanyDaily) {
-      const ownCompanyDailyGeneral = this.prisma.generalProcurement?.findMany
-        ? await this.prisma.generalProcurement.findMany({
-            where: {
-              scope: "company_daily",
-              projectId: null,
-              applicantUserId: actorUserId
-            },
-            select: { id: true }
-          })
-        : [];
-      const ownGeneralIds = ownCompanyDailyGeneral.map((row) => row.id);
-      companyDailyOwnershipFilter = {
-        OR: [
-          { createdByUserId: actorUserId },
-          ...(ownGeneralIds.length
-            ? [{ kind: "general", procurementId: { in: ownGeneralIds } }]
-            : [])
-        ]
-      };
-    }
-    const batchWhereAnd: Prisma.ActualPurchaseBatchWhereInput[] = [
-      {
-        projectId,
-        status: { in: ["recorded", "cost_confirmed"] }
-      }
-    ];
-    if (companyId) {
-      batchWhereAnd.push({
-        OR: [
-          { companyEntityId: companyId },
-          { companyEntityId: null }
-        ]
-      });
-    }
-    if (companyDailyOwnershipFilter) {
-      batchWhereAnd.push(companyDailyOwnershipFilter);
-    }
-    const rows = await this.prisma.actualPurchaseBatch.findMany({
-      where: { AND: batchWhereAnd },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 100,
-      select: { id: true, kind: true, procurementId: true, supplierName: true, status: true, totalAmountCents: true, effectiveTotalAmountCents: true, costVersion: true }
-    });
-    if (!rows.length) return { batches: [] };
-    const generalIds = rows.filter((row) => row.kind === "general").map((row) => row.procurementId);
-    const spotIds = rows.filter((row) => row.kind === "spot_material").map((row) => row.procurementId);
-    const [generalSources, spotSources] = await Promise.all([
-      generalIds.length
-        ? this.prisma.generalProcurement.findMany({ where: { id: { in: generalIds } }, select: { id: true, code: true, category: true } })
-        : Promise.resolve([]),
-      spotIds.length
-        ? this.prisma.spotProcurement.findMany({ where: { id: { in: spotIds } }, select: { id: true, code: true } })
-        : Promise.resolve([])
-    ]);
-    const generalById = new Map(generalSources.map((source) => [source.id, source]));
-    const spotById = new Map(spotSources.map((source) => [source.id, source]));
-    const batches = [];
-    for (const row of rows) {
-      const capacity = this.actualBatches ? await this.actualBatches.capacityForBatch(row.id) : null;
-      if (!capacity || capacity.availableAmountCents <= 0n || capacity.suspended) continue;
-      const general = generalById.get(row.procurementId);
-      const spot = spotById.get(row.procurementId);
-      batches.push({
-        batchId: row.id,
-        kind: row.kind,
-        supplierName: row.supplierName,
-        status: row.status,
-        totalAmountCents: moneyCentsToApi(row.totalAmountCents),
-        effectiveTotalAmountCents: moneyCentsToApi(row.effectiveTotalAmountCents),
-        availableAmountCents: moneyCentsToApi(capacity.availableAmountCents),
-        costConfirmed: row.costVersion > 0,
-        procurementId: row.procurementId,
-        procurementCode: general?.code ?? spot?.code ?? null,
-        categoryLabel: row.kind === "spot_material"
-          ? "零星材料"
-          : GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === general?.category)?.label ?? null
-      });
-    }
-    return { batches };
-  }
-
-  /**
    * 员工垫付报销直连可选的原采购单（已审批办理中/已归档的新旧两版零星材料采购与综合采购），
    * 不再要求先手工建“实际采购批次”。
    */
@@ -6962,40 +6702,6 @@ export class ExpenseClaimService {
    * 供应商、原采购信息与附件从批次/原申请带出；此处只校验来源身份、沿用类别
    * 并在事务内占用批次剩余可付金额，成本仍由批次确认一次。
    */
-  private async resolveEmployeeAdvanceSource(
-    tx: Prisma.TransactionClient,
-    actorUserId: string,
-    input: CreateExpenseClaimDto,
-    amountCents: bigint
-  ) {
-    const batchId = input.actualPurchaseBatchId?.trim();
-    if (!batchId) throw new BadRequestException("请选择实际采购批次");
-    const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
-    if (!batch) throw new BadRequestException("实际采购批次不存在，请刷新后重选");
-    let categoryLabel: string | null = null;
-    if (batch.kind === "general") {
-      const source = await tx.generalProcurement.findUnique({ where: { id: batch.procurementId }, select: { category: true } });
-      categoryLabel = GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === source?.category)?.label ?? null;
-    }
-    const sourceCategory = assertEmployeeAdvanceBatchSource({
-      claimType: input.claimType,
-      generalProcurementId: input.generalProcurementId,
-      generalProcurementRequestKey: input.generalProcurementRequestKey,
-      actualPurchaseBatchId: batch.id,
-      projectId: input.projectId?.trim() || undefined,
-      companyEntityId:
-        input.paymentSubjectKind === "public_cash" || input.paymentSubjectKind === "pending"
-          ? input.companyEntityId?.trim() || batch.companyEntityId || ""
-          : requiredText(input.companyEntityId, "使用单位不能为空"),
-      applicantUserId: input.applicantUserId?.trim(),
-      actorUserId
-    }, batch, categoryLabel);
-    if (this.actualBatches) {
-      await this.actualBatches.assertClaimCommitInTransaction(tx, { batchId: batch.id, amountCents });
-    }
-    return { batch, sourceCategory };
-  }
-
   // Company business positions apply to every active project; project positions
   // and roster membership stay local. Technical administrator alone is not a business position.
   private async selfApplicationProjectIds(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {

@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 112,
+    "pendingFiles": 110,
     "fullyPendingSuites": 92,
-    "partiallyPendingSuites": 20,
-    "pendingTests": 600,
-    "coveredFiles": 112,
-    "coveredTests": 600,
+    "partiallyPendingSuites": 18,
+    "pendingTests": 594,
+    "coveredFiles": 110,
+    "coveredTests": 594,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -908,29 +908,12 @@
       "state": "executable_local_runner"
     },
     {
-      "id": "issue403_actual_purchase_batch",
+      "id": "issue404_reimbursement",
       "pendingTests": 3,
       "testFiles": [
         {
-          "path": "services/api/src/database/issue403-actual-purchase-batch.pg.spec.ts",
-          "pendingTests": 3,
-          "suiteStatus": "partial_pending"
-        }
-      ],
-      "runner": {
-        "kind": "workspaceScript",
-        "script": "verify:issue403-actual-purchase:local",
-        "path": "services/api/prisma/run-issue403-actual-purchase-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "issue404_reimbursement",
-      "pendingTests": 5,
-      "testFiles": [
-        {
           "path": "services/api/src/database/issue404-reimbursement.pg.spec.ts",
-          "pendingTests": 3,
+          "pendingTests": 1,
           "suiteStatus": "partial_pending"
         },
         {
@@ -943,23 +926,6 @@
         "kind": "workspaceScript",
         "script": "verify:issue404-reimbursement:local",
         "path": "services/api/prisma/run-issue404-reimbursement-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "issue405_other_project_payment",
-      "pendingTests": 1,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/issue405-other-project-payment.pg.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "partial_pending"
-        }
-      ],
-      "runner": {
-        "kind": "workspaceScript",
-        "script": "verify:issue405-other-project-payment:local",
-        "path": "services/api/prisma/run-issue405-other-project-payment-local.cjs"
       },
       "state": "executable_local_runner"
     },
@@ -1196,9 +1162,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 46,
-      "files": 110,
-      "tests": 598
+      "groups": 44,
+      "files": 108,
+      "tests": 592
     },
     "manualOnly": {
       "groups": 2,

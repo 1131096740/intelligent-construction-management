@@ -91,7 +91,6 @@ const BUSINESS_TYPE_TO_NAV: Readonly<Record<string, string>> = {
   spot_procurement_payment: "/零星采购工作台",
   spot_procurement: "/零星采购工作台",
   spot_payment: "/零星采购工作台",
-  actual_purchase_batch_correction: "/零星采购工作台",
   receipt_review: "/零星采购工作台",
   spot_procurement_receipt: "/零星采购工作台",
   spot_procurement_abnormal_termination: "/零星采购工作台",

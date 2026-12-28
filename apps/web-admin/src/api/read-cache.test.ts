@@ -300,7 +300,6 @@ describe("read-cache", () => {
     for (const writePath of [
       "/public-cash-handovers",
       "/company-transfers",
-      "/other-project-payments",
       "/spot-procurement-payments",
       "/upward-receipt-matches",
       "/project-fund-plans"
@@ -313,7 +312,6 @@ describe("read-cache", () => {
     }
 
     for (const writePath of [
-      "/other-project-payments",
       "/upward-receipt-matches",
       "/upward-contract-amount-revisions"
     ]) {

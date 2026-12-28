@@ -27,7 +27,7 @@ const tasks = computed(() =>
 
 function taskIcon(path: string): JgNavIconName {
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
-  if (path === "/付款工作台" || path === "/其他项目付款") return "payment";
+  if (path === "/付款工作台") return "payment";
   if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
   if (path === "/合同工作台") return "contract";
   if (path === "/结算工作台") return "settlement";

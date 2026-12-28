@@ -9,7 +9,6 @@ import { resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { hash } from "bcryptjs";
-import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -117,20 +116,12 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
         supplierName: "合成批次供应商", totalAmountCents: "50000", idempotencyKey: randomUUID(),
         lines: [{ materialName: "办公用品一批", amountCents: "50000" }]
       }, director.token);
-      expect(retiredCreate.status).toBe(410);
-      const batch = {
-        body: await app.get(ActualPurchaseBatchService).create(director.id, {
-          kind: "general", procurementId: modern.body.id, companyEntityId,
-          supplierName: "合成批次供应商", totalAmountCents: "50000", idempotencyKey: randomUUID(),
-          lines: [{ materialName: "办公用品一批", amountCents: "50000" }]
-        })
-      };
-      expect(batch.body).toMatchObject({ kind: "general", procurementId: modern.body.id });
+      expect(retiredCreate.status).toBe(404);
       const batchClaim = await request("/expense-claims", "POST", {
         claimType: "incidental_expense", incidentalExpenseCategory: "procurement_office_supplies",
         generalProcurementId: modern.body.id, generalProcurementRequestKey: randomUUID(),
-        actualPurchaseBatchId: batch.body.id, companyEntityId, projectId,
-        reason: "综合采购批次首笔付款", requestedAmountCents: "20000", payeeName: "合成批次供应商"
+        companyEntityId, projectId,
+        reason: "综合采购直付首笔付款", requestedAmountCents: "20000", payeeName: "合成批次供应商"
       }, director.token);
       expect(batchClaim.status).toBe(201);
       const batchClaimPath = `/expense-claims/${batchClaim.body.id}`;
@@ -147,7 +138,7 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
       ];
       for (const { reviewer, index } of reviews) {
         expect(await request(batchClaimPath, "GET", undefined, reviewer.token)).toMatchObject({
-          status: 200, body: { actualPurchaseBatchId: batch.body.id, approval: { approvalInstanceId, canReview: true, actionableDuties: [{ index }] } }
+          status: 200, body: { approval: { approvalInstanceId, canReview: true, actionableDuties: [{ index }] } }
         });
       }
       const materialDirector = await actor("material_director");

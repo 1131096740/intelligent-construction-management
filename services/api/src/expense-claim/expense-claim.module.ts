@@ -1,5 +1,4 @@
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
-import { ActualPurchaseBatchModule } from "../actual-purchase/actual-purchase-batch.module";
 import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { ApprovalModule } from "../approval/approval.module";
@@ -14,11 +13,9 @@ import { ExpenseClaimCorrectionService } from "./expense-claim-correction.servic
 import { ExpenseClaimPaymentBatchService } from "./expense-claim-payment-batch.service";
 import { ExpenseClaimPaymentRefundService } from "./expense-claim-payment-refund.service";
 import { ExpenseClaimService } from "./expense-claim.service";
-import { OtherProjectPaymentController } from "./other-project-payment.controller";
 
 @Module({
   imports: [
-    ActualPurchaseBatchModule,
     ApprovalModule,
     AuditModule,
     AuthModule,
@@ -28,7 +25,7 @@ import { OtherProjectPaymentController } from "./other-project-payment.controlle
     OperatingLedgerModule,
     ProjectFundingModule
   ],
-  controllers: [ExpenseClaimController, OtherProjectPaymentController],
+  controllers: [ExpenseClaimController],
   providers: [
     ExpenseClaimService,
     ExpenseClaimFundingNotificationService,

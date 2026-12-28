@@ -654,7 +654,6 @@ describe("untruncated pending queue display, truncation titles, and business typ
       "fund_execution_case",
       "project_financing_quota",
       "project_settlement_exception_quota",
-      "actual_purchase_batch_correction",
       "contract_work_completion",
       "temporary_contract_advance",
       "temporary_contract_advance_expense_conversion",

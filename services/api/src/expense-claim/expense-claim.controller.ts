@@ -104,16 +104,6 @@ export class ExpenseClaimController {
     return this.claims.expenseCategories(user.id, companyEntityId);
   }
 
-  @Get("selectable-purchase-batches")
-  @ServiceScopedAuth("服务层按登录人经办与项目授权过滤可选采购批次")
-  selectablePurchaseBatches(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query("companyEntityId") companyEntityId?: string,
-    @Query("projectId") projectId?: string
-  ) {
-    return this.claims.selectableAdvanceBatches(user.id, { companyEntityId, projectId });
-  }
-
   @Get("selectable-procurements")
   @ServiceScopedAuth("服务层按登录人经办与项目授权过滤可选采购单据")
   selectableProcurements(

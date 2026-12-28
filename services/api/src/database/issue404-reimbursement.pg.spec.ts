@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { ForbiddenException } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 
-import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { AuditService } from "../audit/audit.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -12,7 +11,7 @@ import {
   ExpenseClaimApprovalOperatingSourceAdapter
 } from "../expense-claim/expense-claim-operating-source.adapter";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
-import type { AppendOperatingFactInput, OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
+import type { AppendOperatingFactInput } from "../operating-ledger/operating-ledger.service";
 
 /**
  * #404 真库证据（真实 PostgreSQL 16）：
@@ -267,323 +266,6 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
     }
   });
 
-  integrationTest("lets an employee claim only the advanced part of a purchase batch without a second cost", async () => {
-    const databaseUrl = assertDedicatedDatabase();
-    const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
-    const fixture = await seedFixture(prisma);
-    const batchLedgerCalls: bigint[] = [];
-    const batchLedger = {
-      appendConfirmedSourceInTransaction: async (_tx: unknown, input: AppendOperatingFactInput) => {
-        batchLedgerCalls.push(input.amountCents ?? 0n);
-        return { id: randomUUID() };
-      }
-    } as unknown as OperatingLedgerService;
-    const batches = new ActualPurchaseBatchService(
-      prisma as never,
-      new AuditService(),
-      batchLedger,
-      { confirmPassword: async () => undefined } as never
-    );
-    const claimAppendCalls: Array<{ impacts: NonNullable<AppendOperatingFactInput["impacts"]> }> = [];
-    const approvalAdapter = new ExpenseClaimApprovalOperatingSourceAdapter();
-    const claims = buildExpenseClaimService(prisma, async (tx, locator) => {
-      if (locator.sourceType !== EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE) return;
-      const snapshot = await approvalAdapter.readSourceSnapshot(tx, locator);
-      if (!snapshot) return;
-      const fact = approvalAdapter.toOperatingFactInput(snapshot);
-      claimAppendCalls.push({ impacts: fact.input.impacts ?? [] });
-    }, batches);
-    try {
-      // 1000 元实际采购批次；供应商直付 600，员工垫付 400。
-      const batch = await batches.create(fixture.materialUserId, {
-        kind: "spot_material",
-        procurementId: fixture.procurementId,
-        supplierName: "合成五金供应商",
-        totalAmountCents: "100000",
-        idempotencyKey: `batch-404-${fixture.prefix}`,
-        lines: [{ materialName: "角钢", quantity: "10", unitPrice: "100", amountCents: "100000" }]
-      });
-      const companyPayment = await batches.createSpotPayment(fixture.materialUserId, batch.id, {
-        requestedAmountCents: "60000",
-        paymentType: "company_direct",
-        payeeName: "合成五金供应商",
-        paymentMethods: ["bank_transfer"],
-        channels: [{ channelType: "bank_transfer", accountName: "合成五金供应商", accountNumber: "6222000000000001", bankName: "合成银行", isPrimary: true }],
-        idempotencyKey: `spot-payment-404-${fixture.prefix}`
-      });
-      await prisma.spotProcurementPayment.update({ where: { id: companyPayment.id }, data: { status: "approval_pending", approvalAmountCents: 60000n } });
-      await prisma.$transaction(async (tx) => {
-        await batches.confirmCostForSpotPaymentInTransaction(tx, companyPayment.id, fixture.materialUserId, new Date("2026-11-19T02:00:00.000Z"));
-      });
-      await executeSpot(prisma, companyPayment.id, 60000n, "2026-11-19", fixture.prefix, fixture.materialUserId);
-      expect(batchLedgerCalls).toEqual([100000n]);
-      const costConfirmedBatch = await prisma.actualPurchaseBatch.findUniqueOrThrow({ where: { id: batch.id } });
-      expect(costConfirmedBatch.costVersion).toBe(1);
-
-      // 原采购单垫付报销只能由垫付人本人发起，并沿用原采购类别。
-      await expect(claims.create(fixture.comprehensiveDirectorUserId, {
-        actualPurchaseBatchId: batch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "代他人垫付",
-        requestedAmountCents: "40000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "零星材料", occurredOn: "2026-11-20", purpose: "员工垫付", receiptCount: 1, amountCents: "40000", evidenceType: "invoice" }]
-      })).rejects.toThrow("垫付人本人");
-      await expect(claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: batch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "改类别",
-        requestedAmountCents: "40000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "餐饮", occurredOn: "2026-11-20", purpose: "改类别", receiptCount: 1, amountCents: "40000", evidenceType: "invoice" }]
-      })).rejects.toThrow("沿用原采购类别");
-      // 超过批次剩余可付金额（1000-600=400）被拒绝，不能重复占用。
-      await expect(claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: batch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "超额垫付报销",
-        requestedAmountCents: "50000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "零星材料", occurredOn: "2026-11-20", purpose: "超额", receiptCount: 1, amountCents: "50000", evidenceType: "invoice" }]
-      })).rejects.toThrow("超过批次剩余可付金额");
-
-      const advance = await claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: batch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "员工垫付 400 采购款",
-        requestedAmountCents: "40000",
-        paymentMethod: "bank_transfer",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "零星材料", occurredOn: "2026-11-20", purpose: "员工垫付采购", quantity: "4", receiptCount: 1, amountCents: "40000", evidenceType: "invoice" }]
-      });
-      // PUR-12：详情带出原采购信息、供应商、原申请编号与附件。
-      const detail = await claims.getMine(advance.id, fixture.employeeUserId);
-      expect(detail.sourcePurchase).toMatchObject({
-        batchId: batch.id,
-        kind: "spot_material",
-        supplierName: "合成五金供应商",
-        categoryLabel: "零星材料",
-        procurementCode: `LXCG-404-${fixture.prefix}`,
-        costConfirmed: true,
-        totalAmountCents: "100000"
-      });
-      expect(detail.lines.map((line) => [line.expenseCategory, line.quantity?.toFixed() ?? null])).toEqual([["零星材料", "4"]]);
-      expect(detail.sourcePurchase?.attachments).toHaveLength(1);
-      expect(detail.sourcePurchase?.attachments[0]).toMatchObject({
-        fileId: fixture.procurementAttachmentFileId,
-        category: "invoice",
-        fileName: "原采购发票.pdf"
-      });
-      // 选择器只列同一项目仍可占用的批次，由填单人手工选择。
-      const selectable = await claims.selectableAdvanceBatches(fixture.employeeUserId, {
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId
-      });
-      expect(selectable.batches).toEqual([
-        expect.objectContaining({ batchId: batch.id, supplierName: "合成五金供应商", availableAmountCents: "40000", costConfirmed: true })
-      ]);
-
-      // 采购批次垫付统一走串联审批（无须再选事实证明人）：项目经理 → 综合部主管 → 财务主管 → 董事长/总经理；
-      // 未轮到节点 canReview: false 且越序审批报 403。
-      const submittedAdvance = await claims.submit(advance.id, fixture.employeeUserId);
-      const approvalInstanceId = submittedAdvance.approvalInstanceId!;
-      const beforeTurn = await claims.getMine(advance.id, fixture.comprehensiveDirectorUserId);
-      expect(beforeTurn.approval).toMatchObject({ currentNodeName: "项目经理", canReview: false });
-      await expect(
-        claims.review(advance.id, fixture.comprehensiveDirectorUserId, {
-          decision: "approve",
-          approvalInstanceId
-        })
-      ).rejects.toThrow(ForbiddenException);
-      await claims.review(advance.id, fixture.managerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 0 });
-      await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 1 });
-      await claims.review(advance.id, fixture.financeDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 2 });
-      const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 3 });
-      expect(completed.completed).toBe(true);
-      // 成本仍只由批次确认一次：垫付报销审批不写第二笔 confirmed_cost。
-      const afterClaim = await prisma.actualPurchaseBatch.findUniqueOrThrow({ where: { id: batch.id } });
-      expect(afterClaim.costVersion).toBe(1);
-      expect(batchLedgerCalls).toEqual([100000n]);
-      expect(claimAppendCalls).toHaveLength(1);
-      expect(claimAppendCalls[0]!.impacts.some((impact) => impact.impactKind === "confirmed_cost")).toBe(false);
-      expect(claimAppendCalls[0]!.impacts.filter((impact) => impact.impactKind === "payable_increase").map((impact) => impact.amountCents)).toEqual([40000n]);
-      const afterApprovalCapacity = await batches.capacityForBatch(batch.id);
-      expect(afterApprovalCapacity.usedAmountCents).toBe(100000n);
-      expect(afterApprovalCapacity.availableAmountCents).toBe(0n);
-
-      // 公司补付员工 400，批次净实付 1000、容量用尽。
-      const voucher = await createVoucher(prisma, fixture.financeStaffUserId, fixture.prefix, "advance-payment");
-      const payment = await claims.recordPayment(advance.id, fixture.financeStaffUserId, {
-        amountCents: "40000",
-        paidAt: "2026-11-21",
-        paymentMethod: "bank_transfer",
-        voucherFileId: voucher,
-        confirmationPassword: "current-password"
-      });
-      expect(payment.status).toBe("paid");
-      const execution = await prisma.expenseClaimPaymentExecution.findFirstOrThrow({ where: { expenseClaimId: advance.id } });
-      expect(execution.amountCents).toBe(40000n);
-      expect((await batches.capacityForBatch(batch.id)).availableAmountCents).toBe(0n);
-      // 数据库层兜底：批次关联报销实付累计不得越过批次确认金额（触发器按批次汇总报销实付）。
-      const overPayVoucher = await createVoucher(prisma, fixture.financeStaffUserId, fixture.prefix, "advance-overpay");
-      await expect(prisma.expenseClaimPaymentExecution.create({
-        data: {
-          expenseClaimId: advance.id,
-          amountCents: 60001n,
-          paidAt: new Date("2026-11-21T00:00:00.000Z"),
-          paymentMethod: "bank_transfer",
-          voucherFileId: overPayVoucher,
-          recordedByUserId: fixture.financeStaffUserId
-        }
-      })).rejects.toThrow(/actual_purchase_batch_overpay/u);
-
-      // 退款后容量恢复：批次净实付回到 600，可再占用 400；成本不因退款减少或重复。
-      await batches.recordRefund(fixture.financeStaffUserId, batch.id, {
-        executionType: "expense_claim_payment_execution",
-        executionId: execution.id,
-        amountCents: "40000",
-        receivedAt: "2026-11-22",
-        reason: "员工垫付报销退回",
-        accountId: fixture.accountId,
-        idempotencyKey: `refund-advance-404-${fixture.prefix}`,
-        confirmationPassword: "current-password"
-      });
-      const restored = await batches.capacityForBatch(batch.id);
-      expect(restored.refundedAmountCents).toBe(40000n);
-      expect(restored.netPaidAmountCents).toBe(60000n);
-      expect(restored.availableAmountCents).toBe(40000n);
-      const stillOneCost = await prisma.actualPurchaseBatch.findUniqueOrThrow({ where: { id: batch.id } });
-      expect(stillOneCost.costVersion).toBe(1);
-      expect(batchLedgerCalls).toEqual([100000n]);
-
-      const reClaim = await claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: batch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "退款后重新垫付",
-        requestedAmountCents: "40000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "零星材料", occurredOn: "2026-11-22", purpose: "重新垫付", quantity: "4", receiptCount: 1, amountCents: "40000", evidenceType: "invoice" }]
-      });
-      expect(reClaim.id).not.toBe(advance.id);
-      await expect(claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: batch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "超额再次占用",
-        requestedAmountCents: "40001",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "零星材料", occurredOn: "2026-11-22", purpose: "超额", receiptCount: 1, amountCents: "40001", evidenceType: "invoice" }]
-      })).rejects.toThrow("超过批次剩余可付金额");
-    } finally {
-      await prisma.$disconnect();
-    }
-  });
-  integrationTest("carries general procurement and company-daily sources into employee advance claims", async () => {
-    const databaseUrl = assertDedicatedDatabase();
-    const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
-    const fixture = await seedFixture(prisma);
-    const batches = new ActualPurchaseBatchService(
-      prisma as never,
-      new AuditService(),
-      { appendConfirmedSourceInTransaction: async () => ({ id: randomUUID() }) } as unknown as OperatingLedgerService,
-      { confirmPassword: async () => undefined } as never
-    );
-    const claims = buildExpenseClaimService(prisma, async () => undefined, batches);
-    try {
-      const projectBatch = await batches.create(fixture.comprehensiveDirectorUserId, {
-        kind: "general",
-        procurementId: fixture.generalProcurementId,
-        companyEntityId: fixture.companyId,
-        supplierName: "合成办公用品供应商",
-        totalAmountCents: "100000",
-        idempotencyKey: `general-batch-404-${fixture.prefix}`,
-        lines: [{ materialName: "办公用品一批", amountCents: "100000" }]
-      });
-      const generalAdvance = await claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: projectBatch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "员工垫付办公用品",
-        requestedAmountCents: "40000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: " 办公用品 ", occurredOn: "2026-11-20", purpose: "垫付办公用品", quantity: "4", receiptCount: 1, amountCents: "40000", evidenceType: "invoice" }]
-      });
-      const generalDetail = await claims.getMine(generalAdvance.id, fixture.employeeUserId);
-      expect(generalDetail.sourcePurchase).toMatchObject({
-        kind: "general",
-        categoryLabel: "办公用品",
-        procurementCode: `ZHCG-404-${fixture.prefix}`,
-        supplierName: "合成办公用品供应商"
-      });
-      expect(generalDetail.lines.map((line) => line.expenseCategory)).toEqual(["办公用品"]);
-      await expect(claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: projectBatch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        projectId: fixture.projectId,
-        reason: "改类别",
-        requestedAmountCents: "40000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "餐饮", occurredOn: "2026-11-20", purpose: "改类别", receiptCount: 1, amountCents: "40000", evidenceType: "invoice" }]
-      })).rejects.toThrow("沿用原采购类别");
-
-      // 公司日常综合采购（不选项目）：允许不关联项目报销，沿用原采购类别，不虚构项目。
-      const companyDailyBatch = await batches.create(fixture.comprehensiveDirectorUserId, {
-        kind: "general",
-        procurementId: fixture.companyDailyProcurementId,
-        companyEntityId: fixture.companyId,
-        supplierName: "合成后勤供应商",
-        totalAmountCents: "50000",
-        idempotencyKey: `general-rc-batch-404-${fixture.prefix}`,
-        lines: [{ materialName: "后勤用品", amountCents: "50000" }]
-      });
-      const companyDailyAdvance = await claims.create(fixture.employeeUserId, {
-        actualPurchaseBatchId: companyDailyBatch.id,
-        claimType: "reimbursement",
-        applicantUserId: fixture.employeeUserId,
-        companyEntityId: fixture.companyId,
-        reason: "公司日常后勤垫付",
-        requestedAmountCents: "5000",
-        payeeName: "垫付员工",
-        lines: [{ expenseCategory: "后勤费用", occurredOn: "2026-11-20", purpose: "公司日常后勤", receiptCount: 1, amountCents: "5000", evidenceType: "invoice" }]
-      });
-      const companyDailyDetail = await claims.getMine(companyDailyAdvance.id, fixture.employeeUserId);
-      expect(companyDailyDetail.projectId).toBeNull();
-      expect(companyDailyDetail.factWitnessNameSnapshot).toBeNull();
-      const companyDailySubmit = await claims.submit(companyDailyAdvance.id, fixture.employeeUserId);
-      expect(companyDailySubmit.status).toBe("approval_pending");
-      expect(companyDailySubmit.approvalInstanceId).toBeTruthy();
-      expect(companyDailyDetail.sourcePurchase).toMatchObject({
-        kind: "general",
-        categoryLabel: "后勤费用",
-        projectId: null,
-        procurementCode: `ZHCG-RC-${fixture.prefix}`
-      });
-    } finally {
-      await prisma.$disconnect();
-    }
-  });
-
 });
 
 function buildExpenseClaimService(
@@ -592,7 +274,6 @@ function buildExpenseClaimService(
     tx: Parameters<ExpenseClaimApprovalOperatingSourceAdapter["readSourceSnapshot"]>[0],
     locator: Parameters<ExpenseClaimApprovalOperatingSourceAdapter["readSourceSnapshot"]>[1]
   ) => Promise<void>,
-  batches?: ActualPurchaseBatchService
 ) {
   const files = {
     assertFileHasNoBusinessBinding: async (_tx: unknown, fileId: string) => {
@@ -615,10 +296,7 @@ function buildExpenseClaimService(
     files as never,
     undefined,
     undefined,
-    operatingSources as never,
-    undefined,
-    undefined,
-    batches
+    operatingSources as never
   );
 }
 
@@ -638,25 +316,6 @@ async function createVoucher(prisma: PrismaClient, userId: string, prefix: strin
     }
   });
   return id;
-}
-
-async function executeSpot(prisma: PrismaClient, paymentId: string, amountCents: bigint, paidOn: string, prefix: string, actorUserId: string) {
-  const payment = await prisma.spotProcurementPayment.findUniqueOrThrow({ where: { id: paymentId } });
-  await prisma.spotProcurementPaymentExecution.create({
-    data: {
-      paymentId,
-      amountCents,
-      paidAt: new Date(`${paidOn}T00:00:00.000Z`),
-      paymentMethod: "bank_transfer",
-      executedByUserId: actorUserId,
-      idempotencyKey: `exec-${prefix}-${randomUUID()}`
-    }
-  });
-  const paidAmountCents = payment.paidAmountCents + amountCents;
-  await prisma.spotProcurementPayment.update({
-    where: { id: paymentId },
-    data: { paidAmountCents, status: paidAmountCents >= payment.approvalAmountCents ? "paid" : "partially_paid" }
-  });
 }
 
 function sha(value: string) {

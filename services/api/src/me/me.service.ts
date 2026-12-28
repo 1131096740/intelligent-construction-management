@@ -552,8 +552,7 @@ const LEGACY_APPROVAL_TYPES = [
   "project_financing_quota",
   "project_settlement_exception_quota",
   "outbound_loan",
-  "outbound_loan_write_off",
-  "actual_purchase_batch_correction"
+  "outbound_loan_write_off"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const RELEVANT_APPROVAL_TYPES = [
@@ -573,8 +572,7 @@ const COMPANY_LEVEL_HANDLED_APPROVAL_TYPES = new Set<string>([
   "outbound_loan_write_off",
   "company_transfer",
   "fund_account_balance_registration",
-  "registered_principal_return",
-  "actual_purchase_batch_correction"
+  "registered_principal_return"
 ]);
 
 const activeTakeoverStatuses = [
@@ -1261,8 +1259,7 @@ export class MeService {
       const total = approvalCounts.total + fundReviewTodos.length;
       const extraParts = [
         approvalCounts.fundExecution ? `资金执行 ${approvalCounts.fundExecution}` : "",
-        approvalCounts.quota ? `额度审批 ${approvalCounts.quota}` : "",
-        approvalCounts.batchCorrection ? `实际采购更正 ${approvalCounts.batchCorrection}` : ""
+        approvalCounts.quota ? `额度审批 ${approvalCounts.quota}` : ""
       ].filter(Boolean);
       cards.push({
         id: "approval_todo",
@@ -6142,34 +6139,6 @@ export class MeService {
       );
     }
 
-    const batchCorrectionIds = uniqueIdsByType("actual_purchase_batch_correction");
-    if (
-      batchCorrectionIds.length &&
-      typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
-    ) {
-      tasks.push(
-        this.prisma.actualPurchaseBatchCorrection
-          .findMany({
-            where: { id: { in: batchCorrectionIds } },
-            select: {
-              id: true,
-              status: true,
-              requestedByUserId: true,
-              batch: { select: { status: true } }
-            }
-          })
-          .then((rows) => {
-            for (const row of rows) {
-              result.set(`actual_purchase_batch_correction:${row.id}`, {
-                status: row.status,
-                requestedByUserId: row.requestedByUserId,
-                batchStatus: row.batch?.status
-              });
-            }
-          })
-      );
-    }
-
     await Promise.all(tasks);
     return result;
   }
@@ -7151,13 +7120,6 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const batchCorrectionIds = [
-      ...new Set(
-        instances
-          .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
-          .map((instance) => instance.businessId)
-      )
-    ];
     const companyTransferIds = [
       ...new Set(
         instances
@@ -7179,7 +7141,7 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const [fundCases, financingQuotas, settlementQuotas, batchCorrections, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
+    const [fundCases, financingQuotas, settlementQuotas, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
       fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function"
         ? this.prisma.fundExecutionCase.findMany({
             where: { caseKey: { in: fundCaseKeys } },
@@ -7214,26 +7176,6 @@ export class MeService {
               projectId: true,
               amountCents: true,
               reason: true
-            }
-          })
-        : Promise.resolve([]),
-      batchCorrectionIds.length && typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
-        ? this.prisma.actualPurchaseBatchCorrection.findMany({
-            where: { id: { in: batchCorrectionIds } },
-            select: {
-              id: true,
-              batchId: true,
-              correctedTotalAmountCents: true,
-              reason: true,
-              createdAt: true,
-              batch: {
-                select: {
-                  id: true,
-                  projectId: true,
-                  supplierName: true,
-                  status: true
-                }
-              }
             }
           })
         : Promise.resolve([]),
@@ -7288,7 +7230,6 @@ export class MeService {
     const extraProjectIds = [
       ...financingQuotas.map((row) => row.projectId),
       ...settlementQuotas.map((row) => row.projectId),
-      ...batchCorrections.flatMap((row) => (row.batch?.projectId ? [row.batch.projectId] : [])),
       ...companyTransfers.flatMap((row) => {
         const pid = row.sourceProjectId ?? row.destinationProjectId;
         return pid ? [pid] : [];
@@ -7347,24 +7288,6 @@ export class MeService {
         title: `超结算例外额度审批：${row.reason || "超结算付款例外额度"}`,
         amountCents: row.amountCents,
         targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
-      });
-    }
-    for (const row of batchCorrections) {
-      if (row.batch?.status === "voided") continue;
-      const pid = row.batch?.projectId ?? null;
-      const supplierName = cleanOptionalText(row.batch?.supplierName);
-      result.set(`actual_purchase_batch_correction:${row.id}`, {
-        projectId: pid,
-        projectName: pid ? (extraProjectNames.get(pid) ?? pid) : "公司日常",
-        businessCode: "实际采购更正",
-        businessTypeLabel: "实际采购更正确认",
-        title: `实际采购更正确认：${supplierName || row.reason}`,
-        summary: cleanOptionalText(row.reason) ?? supplierName,
-        summaryTags: buildSummaryTags(["实际采购更正", pid ? null : "公司日常"]),
-        payeeName: supplierName,
-        submittedAt: toIsoDate(row.createdAt),
-        amountCents: row.correctedTotalAmountCents,
-        targetPath: "/零星采购工作台"
       });
     }
     for (const row of companyTransfers) {
@@ -7607,7 +7530,6 @@ export class MeService {
       incidentalExpense: 0,
       fundExecution: 0,
       quota: 0,
-      batchCorrection: 0,
       total: 0
     };
 
@@ -7721,9 +7643,6 @@ export class MeService {
         instance.businessType === "project_settlement_exception_quota"
       ) {
         counts.quota += 1;
-      }
-      if (instance.businessType === "actual_purchase_batch_correction") {
-        counts.batchCorrection += 1;
       }
       counts.total += 1;
     }
@@ -7975,22 +7894,6 @@ export class MeService {
         ids.set(`outbound_loan_write_off:${row.id}`, row.projectId);
       }
     }
-    const batchCorrectionIds = instances
-      .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
-      .map((instance) => instance.businessId);
-    if (
-      batchCorrectionIds.length &&
-      typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
-    ) {
-      const corrections = await this.prisma.actualPurchaseBatchCorrection.findMany({
-        where: { id: { in: batchCorrectionIds } },
-        select: { id: true, batch: { select: { projectId: true, status: true } } }
-      });
-      for (const row of corrections) {
-        if (row.batch?.status === "voided") continue;
-        ids.set(`actual_purchase_batch_correction:${row.id}`, row.batch?.projectId ?? null);
-      }
-    }
 
     return ids;
   }
@@ -8138,8 +8041,7 @@ export class MeService {
       businessType !== "expense_claim" &&
       businessType !== "project_expense_request" &&
       businessType !== "spot_procurement_version" &&
-      businessType !== "spot_procurement_payment" &&
-      businessType !== "actual_purchase_batch_correction"
+      businessType !== "spot_procurement_payment"
     );
   }
 
@@ -8575,7 +8477,6 @@ export class MeService {
     incidentalExpense: number;
     fundExecution?: number;
     quota?: number;
-    batchCorrection?: number;
   }) {
     if (
       counts.reimbursement > 0 ||
@@ -8583,8 +8484,7 @@ export class MeService {
       counts.procurement > 0 ||
       counts.procurementPayment > 0 ||
       (counts.fundExecution ?? 0) > 0 ||
-      (counts.quota ?? 0) > 0 ||
-      (counts.batchCorrection ?? 0) > 0
+      (counts.quota ?? 0) > 0
     ) {
       return "/审批中心";
     }

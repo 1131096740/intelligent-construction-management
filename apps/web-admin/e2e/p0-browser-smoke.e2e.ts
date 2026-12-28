@@ -1648,7 +1648,6 @@ test("general procurement keeps SMS retry on the current independent duty", asyn
     return route.fulfill({ status: 201, json: { ...selected, attemptId: selected.attemptId + "-retry", status: "accepted", canRetry: false } });
   });
   await mockRead(page, "/api/projects", []);
-  await mockRead(page, "/api/actual-purchase-batches", { items: [] });
   await loginWithMockedAuth(page, ["comprehensive_director"], ["comprehensive_director"]);
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/综合采购申请/synthetic-general");

@@ -587,46 +587,6 @@ describe("Wave 2A (#661) me/ Cache, N+1 Elimination, NOT EXISTS Anti-Join & Shar
       expect(cachedEntry?.scopeFingerprint).toBe("#");
     });
 
-    it("ActualPurchaseBatchService.actorRolesByProject preserves globalRoles when 1 projectId mixes with projectId:null and prevents project-role leakage", async () => {
-      const { ActualPurchaseBatchService } = await import("../actual-purchase/actual-purchase-batch.service");
-      const service = new ActualPurchaseBatchService({} as never, {} as never, {} as never, {} as never);
-      const actorRolesByProject = (
-        service as unknown as {
-          actorRolesByProject(
-            tx: unknown,
-            actorUserId: string,
-            rawProjectIds: readonly (string | null)[]
-          ): Promise<{ globalRoles: string[]; rolesByProject: Map<string, string[]> }>;
-        }
-      ).actorRolesByProject.bind(service);
-
-      // Case A: Global finance_director sees both proj-1 and null rows
-      const globalDirectorTx = {
-        user: { findUnique: jest.fn().mockResolvedValue({ id: "u-fd", isActive: true }) },
-        userPosition: {
-          findMany: jest.fn(async ({ where }: { where: { projectId: unknown } }) =>
-            where.projectId === null ? [{ positionId: "pos-fd" }] : []
-          )
-        },
-        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) }
-      };
-      const fdRoles = await actorRolesByProject(globalDirectorTx, "u-fd", ["proj-1", null]);
-      expect(fdRoles.globalRoles).toEqual(["finance_director"]);
-      expect(fdRoles.rolesByProject.get("proj-1")).toEqual(["finance_director"]);
-
-      // Case B: Project-only manager on proj-1 MUST have globalRoles=[] (no leak onto null rows)
-      const projectOnlyTx = {
-        user: { findUnique: jest.fn().mockResolvedValue({ id: "u-pm", isActive: true }) },
-        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-        projectMember: { findMany: jest.fn().mockResolvedValue([{ projectId: "proj-1", positionKey: "project_manager" }]) },
-        position: { findMany: jest.fn().mockResolvedValue([]) }
-      };
-      const pmRoles = await actorRolesByProject(projectOnlyTx, "u-pm", ["proj-1", null]);
-      expect(pmRoles.globalRoles).toEqual([]);
-      expect(pmRoles.rolesByProject.get("proj-1")).toEqual(["project_manager"]);
-    });
-
     it("CompanyTransferReadService.detail resolves real repaymentDebtorCompany from sourceCompanyId & list skips aggregate on 0-repayment loans when groupBy ran", async () => {
       const transferRow = {
         id: "t-ord",
