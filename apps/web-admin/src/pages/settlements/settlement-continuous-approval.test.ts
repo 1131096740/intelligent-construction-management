@@ -264,7 +264,10 @@ describe("Wave 2 A-group 12 core detail pages continuous approval invariants", (
 
     const plan = readPage("../payment-plans/PaymentPlanDetailPage.vue");
     expect(plan).toContain(':key="planId"');
-    expect(plan).toContain(':reset-key="`${planId}:${refreshCounter}`"');
+    expect(plan).toContain(':reset-key="inlineApprovalResetKey"');
+    expect(plan).toContain(
+      '`${planId.value}:${plan.value?.currentApprovalInstanceId ?? ""}:${headerCurrentNode.value}:${refreshCounter.value}`'
+    );
 
     const spot = readPage("../spot-procurement/SpotProcurementDetailPage.vue");
     expect(spot).toContain("confirm_abnormal_termination");
