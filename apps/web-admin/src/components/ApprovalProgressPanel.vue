@@ -440,13 +440,10 @@ async function sendReminderWithCapability(
   requestId: string,
   reminderToken: string,
   recipientIds: string[],
-  note?: string,
-  useViewableScope = false
+  note: string | undefined,
+  view: "participant" | "viewable"
 ) {
-  const capability = (await fetchApprovalProgress(
-    instanceId,
-    useViewableScope ? "viewable" : "participant"
-  )) as ReminderAwareFlow;
+  const capability = (await fetchApprovalProgress(instanceId, view)) as ReminderAwareFlow;
   const operationAllowed = capability.canRemind;
   if (!operationAllowed) throw new ReminderStateChangedError("审批状态已变化，请刷新进度");
   // Keep the recipient version confirmed on screen; the POST rejects any intervening change.
@@ -490,7 +487,7 @@ async function remind(flow: ReminderAwareFlow) {
       request.reminderToken,
       request.recipientIds,
       note || undefined,
-      Boolean(flow.viewerOnly || props.viewer)
+      flow.viewerOnly || props.viewer ? "viewable" : "participant"
     )) as ReminderAwareFlow;
     if (result.reminders.some(reminder => reminder.id === request.requestId)) requests.delete(flow.id);
     if (own === generation) {
