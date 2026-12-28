@@ -1649,7 +1649,7 @@ export class ExternalContractApplicationService {
         }
       }
       const updatedNodes = nodes.map((node, idx) => {
-        if (isReturnPrevious && idx === targetNodeIndex - 1) {
+        if (isReturnPrevious && (idx === targetNodeIndex - 1 || idx === targetNodeIndex)) {
           return {
             ...node,
             approvedRoleKeys: []

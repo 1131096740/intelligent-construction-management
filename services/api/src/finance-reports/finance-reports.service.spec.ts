@@ -918,6 +918,77 @@ describe("FinanceReportsService", () => {
       expect(detail.procurementUnpaids).toHaveLength(2);
     });
 
+    it("P1-8 defense-in-depth: excludes abnormally_terminated spot procurements from unpaid standalone spot-payment totals", async () => {
+      const tx = makeBaseTx(["finance_director"]);
+      (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "p-1", code: "XM-01", name: "示范项目一" }
+      ]);
+      (tx.businessParty as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "bp-1", name: "宏达建材有限公司" }
+      ]);
+      (tx.spotProcurement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "sp-active",
+          code: "LXCG-ACTIVE",
+          status: "approved_in_progress",
+          supplierPartyId: "bp-1",
+          supplierNameSnapshot: "宏达建材有限公司",
+          voidedAt: null,
+          abandonedAt: null
+        },
+        {
+          id: "sp-terminated",
+          code: "LXCG-TERM",
+          status: "abnormally_terminated",
+          supplierPartyId: "bp-1",
+          supplierNameSnapshot: "宏达建材有限公司",
+          voidedAt: null,
+          abandonedAt: null
+        }
+      ]);
+      (tx.spotProcurementPayment as Record<string, jest.Mock>).findMany.mockResolvedValueOnce([
+        {
+          id: "spp-active",
+          code: "LXFK-ACTIVE",
+          projectId: "p-1",
+          procurementId: "sp-active",
+          status: "approved_pending_payment",
+          companyPaymentAmountCents: 4_000_00n,
+          canceledCompanyPaymentAmountCents: 0n,
+          paidAmountCents: 0n,
+          payeePartyId: "bp-1",
+          merchantNameSnapshot: "宏达建材有限公司",
+          payeeNameSnapshot: "宏达建材有限公司",
+          paymentNote: "正常零采待付"
+        },
+        {
+          id: "spp-terminated",
+          code: "LXFK-TERM",
+          projectId: "p-1",
+          procurementId: "sp-terminated",
+          status: "partially_paid",
+          companyPaymentAmountCents: 10_000_00n,
+          canceledCompanyPaymentAmountCents: 0n,
+          paidAmountCents: 3_000_00n,
+          payeePartyId: "bp-1",
+          merchantNameSnapshot: "宏达建材有限公司",
+          payeeNameSnapshot: "宏达建材有限公司",
+          paymentNote: "已异常终止零采残留部分实付"
+        }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      const report = await service.getCounterpartiesReport("u-boss", { projectId: "p-1" }, fixedNow);
+      expect(report.rows).toHaveLength(1);
+      expect(report.rows[0]!.procurementUnpaidYuan).toBe("4000.00");
+      expect(report.summary.totalProcurementUnpaidYuan).toBe("4000.00");
+    });
+
     it("integrates Wave 2 contract invoice receipts, opening historicalInvoicedCents, and SignedContractSettlement retention/payable in Tab1 & detail drawer", async () => {
       const tx = makeBaseTx(["finance_director"]);
       (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([

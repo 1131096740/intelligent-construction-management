@@ -12,7 +12,17 @@ import { expenseClaimFundingDuty } from "./expense-claim-funding-duty";
 import { Injectable } from "@nestjs/common";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { Prisma, type AuditLog, type ExpenseClaim } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage, type DutyDispatchMessage } from "../approval/audit-duty-notification-delivery";
+import {
+  approvalRoundReturnEpoch,
+  auditDutyNoticeId,
+  auditDutyNoticeStatus,
+  collectAuditDutyDigestCandidates,
+  dispatchAuditDutyNotices,
+  dutyNodeDedupKey,
+  retryFailedAuditDutyNotice,
+  type AuditDutySmsMessage,
+  type DutyDispatchMessage
+} from "../approval/audit-duty-notification-delivery";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
@@ -178,19 +188,26 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     const nodes = round.frozenNodes;
     if (claim.status !== "approval_pending" || claim.approvalInstanceId !== round.id ||
         (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes))) return false;
+    const returnEpoch = await approvalRoundReturnEpoch(tx, round.id);
     const recipients = await loadExpenseApprovalCandidateIds(tx, claim.projectId, nodes);
-    const rows = activeApprovalNodeIndexes(nodes, round.currentNodeIndex ?? 0).flatMap(index =>
-      recipients[index].map(recipientId => ({
+    const rows = activeApprovalNodeIndexes(nodes, round.currentNodeIndex ?? 0).flatMap(index => {
+      const dedupKey = dutyNodeDedupKey(index, returnEpoch);
+      return recipients[index].map(recipientId => ({
         id: anchor
-          ? auditDutyNoticeId(approvalKind, claim.id, round.id, String(index), anchor, recipientId)
-          : auditDutyNoticeId(approvalKind, claim.id, round.id, String(index), recipientId),
+          ? auditDutyNoticeId(approvalKind, claim.id, round.id, dedupKey, anchor, recipientId)
+          : auditDutyNoticeId(approvalKind, claim.id, round.id, dedupKey, recipientId),
         action: "queued",
         businessType: approvalKind,
         businessId: claim.id,
         actorUserId,
-        metadata: { recipientId, approvalInstanceId: round.id, approvalDutyIndex: index }
-      }))
-    );
+        metadata: {
+          recipientId,
+          approvalInstanceId: round.id,
+          approvalDutyIndex: index,
+          ...(returnEpoch > 0 ? { returnEpoch } : {})
+        }
+      }));
+    });
     if (!rows.length) return false;
     return (await tx.auditLog.createMany({ skipDuplicates: true, data: rows })).count > 0;
   }
@@ -353,6 +370,13 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         round.flowType !== "expense_claim.approve" ||
         (!isParallelApprovalRound(nodes) && !isSerialApprovalRound(nodes)) ||
         !activeApprovalNodeIndexes(nodes, round.currentNodeIndex).includes(nodeIndex)) return null;
+    if (
+      typeof data?.returnEpoch === "number" &&
+      Number.isInteger(data.returnEpoch) &&
+      data.returnEpoch !== (await approvalRoundReturnEpoch(tx, instanceId))
+    ) {
+      return null;
+    }
     const node = nodes[nodeIndex];
     if (typeof node.name !== "string") return null;
     const user = await tx.user.findUnique({ where: { id: recipientId }, select: { phone: true, isActive: true } });

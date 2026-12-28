@@ -2351,6 +2351,78 @@ describe("SpotProcurementApplicationService real-form application", () => {
       new ConflictException("采购尚未发生真实付款，不能异常终止")
     );
   });
+
+  it("P1-8: blocks abnormal termination when a child payment is partially_paid or a linked reimbursement is active", async () => {
+    // 1. partially_paid payment blocks requestAbnormalTermination and confirmAbnormalTermination
+    const reqPartial = context("material_staff");
+    reqPartial.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    reqPartial.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-partial", status: "partially_paid" }
+    ]);
+    reqPartial.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue({ id: "exec-1" });
+    await expect(
+      reqPartial.service.requestAbnormalTermination("procurement-1", "material-1", {
+        reason: "商户中断供货"
+      })
+    ).rejects.toEqual(
+      new ConflictException(
+        "当前采购存在部分实付的付款申请，请先完成剩余实付或办理差额取消/核销后再异常终止"
+      )
+    );
+
+    const confirmPartial = context("finance_director");
+    confirmPartial.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    confirmPartial.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-partial", status: "partially_paid" }
+    ]);
+    confirmPartial.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue({ id: "exec-1" });
+    await expect(
+      confirmPartial.service.confirmAbnormalTermination("procurement-1", "finance-director-1", {
+        confirmTermination: true
+      })
+    ).rejects.toEqual(
+      new ConflictException(
+        "当前采购存在部分实付的付款申请，请先完成剩余实付或办理差额取消/核销后再异常终止"
+      )
+    );
+
+    // 2. active/pending linked reimbursement blocks confirmAbnormalTermination (both legacy and link table)
+    const confirmWithLegacyClaim = context("finance_director");
+    confirmWithLegacyClaim.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    confirmWithLegacyClaim.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-paid", status: "paid" }
+    ]);
+    confirmWithLegacyClaim.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue({ id: "exec-1" });
+    Object.assign(confirmWithLegacyClaim.tx, {
+      expenseClaim: { count: jest.fn().mockResolvedValue(1) },
+      expenseClaimProcurementLink: { count: jest.fn().mockResolvedValue(0) }
+    });
+    await expect(
+      confirmWithLegacyClaim.service.confirmAbnormalTermination("procurement-1", "finance-director-1", {
+        confirmTermination: true
+      })
+    ).rejects.toEqual(
+      new ConflictException("当前仍有审批中或已生效的零星材料垫付报销，不能确认异常终止")
+    );
+
+    const confirmWithLinkedClaim = context("finance_director");
+    confirmWithLinkedClaim.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    confirmWithLinkedClaim.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-paid", status: "paid" }
+    ]);
+    confirmWithLinkedClaim.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue({ id: "exec-1" });
+    Object.assign(confirmWithLinkedClaim.tx, {
+      expenseClaim: { count: jest.fn().mockResolvedValue(0) },
+      expenseClaimProcurementLink: { count: jest.fn().mockResolvedValue(1) }
+    });
+    await expect(
+      confirmWithLinkedClaim.service.confirmAbnormalTermination("procurement-1", "finance-director-1", {
+        confirmTermination: true
+      })
+    ).rejects.toEqual(
+      new ConflictException("当前仍有审批中或已生效的零星材料垫付报销，不能确认异常终止")
+    );
+  });
 });
 
 

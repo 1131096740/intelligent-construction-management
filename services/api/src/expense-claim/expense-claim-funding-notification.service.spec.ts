@@ -1,6 +1,10 @@
 import { Logger } from "@nestjs/common";
-import type { ExpenseClaim, Prisma } from "@prisma/client";
+import type { AuditLog, ExpenseClaim, Prisma } from "@prisma/client";
 import type { ApprovalSmsService } from "../approval/approval-sms.service";
+import {
+  auditDutyNoticeId,
+  dutyNodeDedupKey
+} from "../approval/audit-duty-notification-delivery";
 import {
   getDutyNotificationOutboxDispatcher,
   resetDutyNotificationOutboxDispatcherForTest
@@ -402,6 +406,264 @@ describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜�
     await expect(service.reconcilePendingApprovalDuties()).resolves.toBeUndefined();
     expect(findMany).toHaveBeenCalledTimes(2);
     expect(queryRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it("P1-11: serial ExpenseClaim Node 0 approve -> Node 1 return_to_previous -> Node 0 re-approve -> Node 1 generates distinct r1 dedup ID, dispatches SMS, and supports failed retry at returnEpoch=1", async () => {
+    const approvalKind = "expense_claim_approval_duty_notification";
+    let returnCount = 0;
+    const nodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], protocolVersion: 1, executionMode: "serial", candidateUserIds: ["u-pm"], approvedRoleKeys: [] as string[] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial", candidateUserIds: ["u-fin"], approvedRoleKeys: [] as string[] },
+      { name: "董事长", mode: "any", roleKeys: ["chairman"], protocolVersion: 1, executionMode: "serial", candidateUserIds: ["u-chair"], approvedRoleKeys: [] as string[] }
+    ];
+    const round = {
+      id: "round-exp-serial",
+      businessId: "claim-serial-1",
+      businessType: "expense_claim",
+      flowType: "expense_claim.approve",
+      status: "in_progress",
+      applicantUserId: "u-applicant",
+      currentNodeIndex: 1,
+      frozenNodes: nodes
+    };
+    const claim = {
+      id: "claim-serial-1",
+      code: "BX-20261228-001",
+      projectId: "proj-1",
+      claimType: "reimbursement",
+      status: "approval_pending",
+      approvalInstanceId: round.id,
+      actualPurchaseBatchId: null,
+      generalProcurementId: null,
+      linkedProcurementKind: null,
+      applicantNameSnapshot: "经办人",
+      requestedAmountCents: 10000n,
+      voidedAt: null
+    };
+    const users: Record<string, { id: string; isActive: boolean; phone: string }> = {
+      "u-pm": { id: "u-pm", isActive: true, phone: "13911110001" },
+      "u-fin": { id: "u-fin", isActive: true, phone: "13911110002" },
+      "u-chair": { id: "u-chair", isActive: true, phone: "13911110003" }
+    };
+    const rolesByUser: Record<string, { global: string[]; project: string[] }> = {
+      "u-pm": { global: [], project: ["project_manager"] },
+      "u-fin": { global: ["finance_director"], project: [] },
+      "u-chair": { global: ["chairman"], project: [] }
+    };
+    const rows: AuditLog[] = [];
+    let clock = 1_700_000_000_000;
+
+    const tx = {
+      $queryRaw: jest.fn(async (query: { strings?: string[]; values?: unknown[] }) => {
+        const sql = query?.strings?.join(" ") ?? "";
+        if (sql.includes('FROM "AuditLog" queued') && sql.includes("recipientId")) {
+          const recipientId = String(query.values?.[2] ?? "");
+          const matching = rows
+            .filter((row) => {
+              const meta = (row.metadata ?? {}) as Record<string, unknown>;
+              if (row.businessType !== approvalKind || row.businessId !== claim.id || row.action !== "queued") {
+                return false;
+              }
+              if (meta.recipientId !== recipientId) return false;
+              const superseded = rows.some(
+                (retry) =>
+                  retry.businessType === approvalKind &&
+                  retry.businessId === claim.id &&
+                  retry.action === "queued" &&
+                  (retry.metadata as Record<string, unknown> | null)?.retryOf === row.id
+              );
+              return !superseded;
+            })
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          return matching.slice(0, 1);
+        }
+        return [];
+      }),
+      approvalActionLog: {
+        count: jest.fn(async () => returnCount)
+      },
+      expenseClaim: {
+        findUnique: jest.fn(async () => ({ ...claim, lines: [{ expenseCategory: "差旅费", amountCents: 10000n }] }))
+      },
+      expenseClaimLine: {
+        findMany: jest.fn(async () => [{ expenseCategory: "差旅费", amountCents: 10000n }])
+      },
+      approvalInstance: {
+        findUnique: jest.fn(async () => ({ ...round }))
+      },
+      project: {
+        findUnique: jest.fn(async () => ({ id: "proj-1", isActive: true, name: "测试项目" }))
+      },
+      position: {
+        findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
+          const all = [
+            { id: "pos-pm", key: "project_manager" },
+            { id: "pos-fin", key: "finance_director" },
+            { id: "pos-chair", key: "chairman" }
+          ];
+          return where?.id?.in ? all.filter((p) => where.id!.in!.includes(p.id)) : all;
+        })
+      },
+      userPosition: {
+        findMany: jest.fn(async ({ where }: { where?: { userId?: string; projectId?: string | null; OR?: unknown[] } }) => {
+          const uid = where?.userId;
+          if (!uid || !rolesByUser[uid]) return [];
+          const keyToPos: Record<string, string> = {
+            project_manager: "pos-pm",
+            finance_director: "pos-fin",
+            chairman: "pos-chair"
+          };
+          const globalRows = rolesByUser[uid].global.map((k) => ({
+            userId: uid,
+            positionId: keyToPos[k],
+            projectId: null
+          }));
+          const projectRows = rolesByUser[uid].project.map((k) => ({
+            userId: uid,
+            positionId: keyToPos[k],
+            projectId: "proj-1"
+          }));
+          if (where?.OR) {
+            return [...globalRows, ...projectRows];
+          }
+          if (where?.projectId === null) {
+            return globalRows;
+          }
+          return projectRows;
+        })
+      },
+      projectMember: {
+        findMany: jest.fn(async ({ where }: { where?: { userId?: string } }) => {
+          const uid = where?.userId;
+          if (!uid || !rolesByUser[uid]) return [];
+          return rolesByUser[uid].project.map((positionKey) => ({ positionKey }));
+        })
+      },
+      user: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null),
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.filter((id) => Boolean(users[id])).map((id) => ({ id }))
+        )
+      },
+      auditLog: {
+        findFirst: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          rows.find((row) => where.id.in.includes(row.id)) ?? null
+        ),
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          rows.filter((row) => where.id.in.includes(row.id))
+        ),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          rows.find((row) => row.id === where.id) ?? null
+        ),
+        createMany: jest.fn(async ({ data, skipDuplicates }: { data: Array<Record<string, unknown>>; skipDuplicates?: boolean }) => {
+          let count = 0;
+          for (const item of data) {
+            if (skipDuplicates && rows.some((r) => r.id === item.id)) continue;
+            clock += 1000;
+            rows.push({
+              id: String(item.id),
+              actorUserId: (item.actorUserId as string | null) ?? null,
+              action: String(item.action),
+              businessType: String(item.businessType),
+              businessId: (item.businessId as string | null) ?? null,
+              metadata: (item.metadata as AuditLog["metadata"]) ?? null,
+              ipAddress: null,
+              userAgent: null,
+              createdAt: new Date(clock)
+            });
+            count += 1;
+          }
+          return { count };
+        })
+      }
+    };
+    const prisma = {
+      ...tx,
+      $queryRaw: jest.fn(async (query: { values?: unknown[] }) => {
+        const noticeKind = query.values?.[0];
+        return rows.filter(
+          (queued) =>
+            queued.businessType === noticeKind &&
+            queued.action === "queued" &&
+            !rows.some(
+              (outcome) =>
+                outcome.businessType === noticeKind &&
+                (outcome.metadata as Record<string, unknown> | null)?.intentId === queued.id
+            )
+        );
+      }),
+      $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx))
+    } as unknown as PrismaService;
+
+    const sendDutyIntent = jest.fn().mockResolvedValue({ status: "accepted" as const });
+    const sms = {
+      available: jest.fn().mockReturnValue(true),
+      sendDutyIntent,
+      sendForRoute: jest.fn().mockResolvedValue({ status: "accepted" as const })
+    } as unknown as ApprovalSmsService;
+    const service = new ExpenseClaimFundingNotificationService(prisma, sms);
+
+    // Step 1: Node 0 approves -> Node 1 queued at epoch 0
+    nodes[0]!.approvedRoleKeys = ["project_manager"];
+    round.currentNodeIndex = 1;
+    await expect(service.queueApprovalDuties(tx as never, claim, round, "u-pm")).resolves.toBe(true);
+    await service.afterCommit();
+
+    const firstNode1 = rows.find(
+      (r) => r.action === "queued" && (r.metadata as Record<string, unknown>).approvalDutyIndex === 1
+    );
+    expect(firstNode1?.id).toBe(auditDutyNoticeId(approvalKind, claim.id, round.id, "1", "u-fin"));
+    expect((firstNode1?.metadata as Record<string, unknown>).returnEpoch).toBeUndefined();
+    expect(sendDutyIntent).toHaveBeenCalledTimes(1);
+    expect(sendDutyIntent.mock.calls[0]?.[0]).toBe("13911110002");
+
+    // Step 2: Node 1 executes return_to_previous -> returnCount=1, rolls back to Node 0
+    returnCount = 1;
+    nodes[0]!.approvedRoleKeys = [];
+    nodes[1]!.approvedRoleKeys = [];
+    round.currentNodeIndex = 0;
+    await expect(service.queueApprovalDuties(tx as never, claim, round, "u-fin")).resolves.toBe(true);
+    await service.afterCommit();
+
+    const returnNode0 = rows.find(
+      (r) => r.action === "queued" && (r.metadata as Record<string, unknown>).approvalDutyIndex === 0
+    );
+    expect(returnNode0?.id).toBe(
+      auditDutyNoticeId(approvalKind, claim.id, round.id, dutyNodeDedupKey(0, 1), "u-pm")
+    );
+    expect((returnNode0?.metadata as Record<string, unknown>).returnEpoch).toBe(1);
+    expect(sendDutyIntent).toHaveBeenCalledTimes(2);
+    expect(sendDutyIntent.mock.calls[1]?.[0]).toBe("13911110001");
+
+    // Step 3: Node 0 re-approves -> Node 1 queued at epoch 1 with distinct r1 dedup ID; first attempt fails, then retry succeeds!
+    nodes[0]!.approvedRoleKeys = ["project_manager"];
+    round.currentNodeIndex = 1;
+    sendDutyIntent.mockResolvedValueOnce({ status: "failed" as const });
+    await expect(service.queueApprovalDuties(tx as never, claim, round, "u-pm")).resolves.toBe(true);
+    // Idempotent duplicate call (e.g. reconcile) at epoch 1 skips
+    await expect(service.queueApprovalDuties(tx as never, claim, round, "u-pm")).resolves.toBe(false);
+    await service.afterCommit();
+
+    const node1Intents = rows.filter(
+      (r) => r.action === "queued" && (r.metadata as Record<string, unknown>).approvalDutyIndex === 1
+    );
+    expect(node1Intents).toHaveLength(2);
+    const secondNode1 = node1Intents[1]!;
+    expect(secondNode1.id).toBe(
+      auditDutyNoticeId(approvalKind, claim.id, round.id, dutyNodeDedupKey(1, 1), "u-fin")
+    );
+    expect(secondNode1.id).not.toBe(firstNode1!.id);
+    expect((secondNode1.metadata as Record<string, unknown>).returnEpoch).toBe(1);
+    expect(sendDutyIntent).toHaveBeenCalledTimes(3);
+    expect(sendDutyIntent.mock.calls[2]?.[0]).toBe("13911110002");
+
+    // Retry the failed epoch-1 intent -> must preserve returnEpoch=1 and dispatch cleanly (NOT auto-cancelled)
+    const statusBeforeRetry = await service.approvalStatus(claim.id, "u-fin", 1, round.id);
+    expect(statusBeforeRetry).toMatchObject({ attemptId: secondNode1.id, status: "failed", canRetry: true });
+    const statusAfterRetry = await service.retryApproval(claim.id, "u-fin", secondNode1.id, 1, round.id);
+    expect(statusAfterRetry).toMatchObject({ status: "accepted", canRetry: false });
+    expect(sendDutyIntent).toHaveBeenCalledTimes(4);
+    expect(sendDutyIntent.mock.calls[3]?.[0]).toBe("13911110002");
   });
 });
 

@@ -29,6 +29,7 @@ import {
   type TemporaryContractAdvancePendingDutyReadModel,
   type TemporaryContractAdvanceStatus
 } from "@jiangkong/shared-domain";
+import { ApprovalFormService } from "../approval/approval-form.service";
 import { ApprovalFreezeService } from "../approval/approval-freeze.service";
 import {
   resolveApprovalReviewIdentity,
@@ -360,8 +361,47 @@ export class TemporaryContractAdvanceService {
     private readonly operatingSources: OperatingSourceReplayService,
     @Optional() private readonly auth?: AuthService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly notifications?: TemporaryContractAdvanceNotificationService
+    @Optional() private readonly notifications?: TemporaryContractAdvanceNotificationService,
+    @Optional() private readonly approvalForms?: ApprovalFormService
   ) {}
+
+  private async assertProjectActive(
+    client: PrismaService | Prisma.TransactionClient,
+    projectId: string,
+    message: string
+  ): Promise<void> {
+    if (typeof client.project?.findUnique !== "function") {
+      return;
+    }
+    const project = await client.project.findUnique({
+      where: { id: projectId },
+      select: { isActive: true }
+    });
+    if (!project || !project.isActive) {
+      throw new ConflictException(message);
+    }
+  }
+
+  private async assertApplicantProjectVisible(
+    client: PrismaService | Prisma.TransactionClient,
+    actorUserId: string,
+    projectId: string,
+    message: string
+  ): Promise<void> {
+    const visibility = this.projectVisibility as Partial<ProjectVisibilityService>;
+    const visibleProjectIds =
+      typeof visibility.visibleProjectIdsInTransaction === "function"
+        ? await visibility.visibleProjectIdsInTransaction(
+            client as Prisma.TransactionClient,
+            actorUserId
+          )
+        : typeof visibility.visibleProjectIds === "function"
+          ? await visibility.visibleProjectIds(actorUserId)
+          : null;
+    if (visibleProjectIds && !visibleProjectIds.includes(projectId)) {
+      throw new ForbiddenException(message);
+    }
+  }
 
   async createOptions(actorUserId: string): Promise<TemporaryContractAdvanceCreateOptionsReadModel> {
     const visibleProjectIds = await this.projectVisibility.visibleProjectIds(actorUserId);
@@ -1889,6 +1929,11 @@ export class TemporaryContractAdvanceService {
             throw new ForbiddenException("当前账号不存在或已停用");
           }
         }
+        await this.assertProjectActive(
+          this.prisma,
+          current.projectId,
+          "所属项目已停用，不能作废或放弃待补合同暂付款"
+        );
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
           this.prisma,
           actorUserId,
@@ -1901,12 +1946,18 @@ export class TemporaryContractAdvanceService {
         const isPureSuperAdmin =
           actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0;
         const isApplicant = current.applicantUserId === actorUserId;
-        if (
-          isPureSuperAdmin ||
-          (!isApplicant && !canPerform("temporary_contract_advance.void_approved", actorRoles))
-        ) {
+        const hasVoidRole = canPerform("temporary_contract_advance.void_approved", actorRoles);
+        if (isPureSuperAdmin || (!isApplicant && !hasVoidRole)) {
           throw new ForbiddenException(
             "只有财务主管、出纳、综合部主管或原申请人可以作废已批未付的待补合同暂付款"
+          );
+        }
+        if (isApplicant && !hasVoidRole) {
+          await this.assertApplicantProjectVisible(
+            this.prisma,
+            actorUserId,
+            current.projectId,
+            "您已不再具备该项目访问权限，不能作废该待补合同暂付款"
           );
         }
         if (
@@ -1943,7 +1994,7 @@ export class TemporaryContractAdvanceService {
       }
     }
 
-    return withSerializableRetry(
+    const { result, voidedApproved } = await withSerializableRetry(
       this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
@@ -1969,6 +2020,11 @@ export class TemporaryContractAdvanceService {
               throw new ForbiddenException("当前账号不存在或已停用");
             }
           }
+          await this.assertProjectActive(
+            tx,
+            current.projectId,
+            "所属项目已停用，不能作废或放弃待补合同暂付款"
+          );
           const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
             tx,
             actorUserId,
@@ -1981,12 +2037,18 @@ export class TemporaryContractAdvanceService {
           const isPureSuperAdmin =
             actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0;
           const isApplicant = current.applicantUserId === actorUserId;
-          if (
-            isPureSuperAdmin ||
-            (!isApplicant && !canPerform("temporary_contract_advance.void_approved", actorRoles))
-          ) {
+          const hasVoidRole = canPerform("temporary_contract_advance.void_approved", actorRoles);
+          if (isPureSuperAdmin || (!isApplicant && !hasVoidRole)) {
             throw new ForbiddenException(
               "只有财务主管、出纳、综合部主管或原申请人可以作废已批未付的待补合同暂付款"
+            );
+          }
+          if (isApplicant && !hasVoidRole) {
+            await this.assertApplicantProjectVisible(
+              tx,
+              actorUserId,
+              current.projectId,
+              "您已不再具备该项目访问权限，不能作废该待补合同暂付款"
             );
           }
           if (
@@ -2042,14 +2104,28 @@ export class TemporaryContractAdvanceService {
               actedAsApplicant: isApplicant
             }
           });
-          return { id: updated.id, code: updated.code, status: updated.status };
+          return {
+            result: { id: updated.id, code: updated.code, status: updated.status },
+            voidedApproved: true
+          };
         }
         if (current.status !== "draft" && current.status !== "returned_for_revision") {
           throw new ConflictException("只有草稿、退回待修订或已批准未实付状态的单据可以放弃或作废");
         }
+        await this.assertProjectActive(
+          tx,
+          current.projectId,
+          "所属项目已停用，不能作废或放弃待补合同暂付款"
+        );
         if (current.applicantUserId !== actorUserId) {
           throw new ForbiddenException("只有原经办申请人可以放弃该申请");
         }
+        await this.assertApplicantProjectVisible(
+          tx,
+          actorUserId,
+          current.projectId,
+          "您已不再具备该项目访问权限，不能放弃该待补合同暂付款"
+        );
         if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
           throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
         }
@@ -2064,10 +2140,22 @@ export class TemporaryContractAdvanceService {
           businessId: current.id,
           metadata: { code: current.code, reason }
         });
-        return { id: updated.id, code: updated.code, status: updated.status };
+        return {
+          result: { id: updated.id, code: updated.code, status: updated.status },
+          voidedApproved: false
+        };
       },
       { label: "temporary_contract_advance.abandon" }
     );
+    if (voidedApproved) {
+      await this.approvalForms?.tryRefreshLatestForBusiness(
+        TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+        id,
+        actorUserId,
+        "temporary_contract_advance.void_approved"
+      );
+    }
+    return result;
   }
 
   async withdrawApproval(
@@ -2288,9 +2376,10 @@ export class TemporaryContractAdvanceService {
             : undefined
         });
 
-        const signature = await snapshotApprovalSignature(tx, actorUserId, {
-          required: input.decision === "approve"
-        });
+        const signature =
+          input.decision === "approve"
+            ? await snapshotApprovalSignature(tx, actorUserId, { required: true })
+            : null;
 
         const isLastSerialNode = !isParallel && targetNodeIndex + 1 >= nodes.length;
         const canAdjustApprovedAmount = isParallel
@@ -2396,7 +2485,7 @@ export class TemporaryContractAdvanceService {
         }
 
         const actionName = isReturnToPrevious ? "return_to_previous" : input.decision;
-        const actionLog = await tx.approvalActionLog.create({
+        await tx.approvalActionLog.create({
           data: {
             approvalInstanceId: approval.id,
             actorUserId,
@@ -2404,13 +2493,13 @@ export class TemporaryContractAdvanceService {
             representedUserId: identity.representedUserId,
             action: actionName,
             comment,
-            signatureFileIdSnapshot: signature.fileId,
-            signatureSha256Snapshot: signature.sha256,
-            signatureVersionIdSnapshot: signature.versionId,
+            signatureFileIdSnapshot: signature?.fileId ?? null,
+            signatureSha256Snapshot: signature?.sha256 ?? null,
+            signatureVersionIdSnapshot: signature?.versionId ?? null,
             metadata: {
               nodeIndex: targetNodeIndex,
               ...(isReturnToPrevious ? { returnToNodeIndex: nextNodeIndex } : {}),
-              ...(signature.actorName ? { approverName: signature.actorName } : {}),
+              ...(signature?.actorName ? { approverName: signature.actorName } : {}),
               ...selfReview.metadata,
               ...(approvedAmountCents !== null &&
               input.decision === "approve" &&
@@ -2464,8 +2553,7 @@ export class TemporaryContractAdvanceService {
           if (nextApprovalStatus === "in_progress") {
             noticeQueued = await this.notifications.queueDuty(tx, {
               roundId: approval.id,
-              actorUserId,
-              ...(isReturnToPrevious ? { anchor: `return:${actionLog.id}` } : {})
+              actorUserId
             });
           } else if (nextApprovalStatus === "rejected" || nextApprovalStatus === "returned") {
             noticeQueued = await this.notifications.queueRejection(tx, {
@@ -2540,6 +2628,11 @@ export class TemporaryContractAdvanceService {
       }
       const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
       if (!current) throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      await this.assertProjectActive(
+        this.prisma,
+        current.projectId,
+        "所属项目已停用，不能登记待补合同暂付款实付"
+      );
       const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
         this.prisma,
         actorUserId,
@@ -2689,6 +2782,12 @@ export class TemporaryContractAdvanceService {
 
         if (!fundAccount) {
           await this.projectFunding.lockFundingContext(tx, current.projectId);
+        } else {
+          await this.assertProjectActive(
+            tx,
+            current.projectId,
+            "所属项目已停用，不能登记待补合同暂付款实付"
+          );
         }
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
@@ -3222,6 +3321,11 @@ export class TemporaryContractAdvanceService {
       }
       const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
       if (!current) throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      await this.assertProjectActive(
+        this.prisma,
+        current.projectId,
+        "所属项目已停用，不能登记待补合同暂付款退款"
+      );
       const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
         this.prisma,
         actorUserId,
@@ -3339,6 +3443,12 @@ export class TemporaryContractAdvanceService {
           : true;
         if (hasLegacyFundingAllocation) {
           await this.projectFunding.lockFundingContext(tx, current.projectId);
+        } else {
+          await this.assertProjectActive(
+            tx,
+            current.projectId,
+            "所属项目已停用，不能登记待补合同暂付款退款"
+          );
         }
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
@@ -3899,9 +4009,10 @@ export class TemporaryContractAdvanceService {
             : undefined
         });
 
-        const signature = await snapshotApprovalSignature(tx, actorUserId, {
-          required: input.decision === "approve"
-        });
+        const signature =
+          input.decision === "approve"
+            ? await snapshotApprovalSignature(tx, actorUserId, { required: true })
+            : null;
 
         const isReturnToPrevious =
           input.decision === "return_to_previous" || input.decision === "reject_previous";
@@ -4005,7 +4116,7 @@ export class TemporaryContractAdvanceService {
         }
 
         const actionName = isReturnToPrevious ? "return_to_previous" : input.decision;
-        const actionLog = await tx.approvalActionLog.create({
+        await tx.approvalActionLog.create({
           data: {
             approvalInstanceId: approval.id,
             actorUserId,
@@ -4013,13 +4124,13 @@ export class TemporaryContractAdvanceService {
             representedUserId: identity.representedUserId,
             action: actionName,
             comment,
-            signatureFileIdSnapshot: signature.fileId,
-            signatureSha256Snapshot: signature.sha256,
-            signatureVersionIdSnapshot: signature.versionId,
+            signatureFileIdSnapshot: signature?.fileId ?? null,
+            signatureSha256Snapshot: signature?.sha256 ?? null,
+            signatureVersionIdSnapshot: signature?.versionId ?? null,
             metadata: {
               nodeIndex: targetNodeIndex,
               ...(isReturnToPrevious ? { returnToNodeIndex: nextNodeIndex } : {}),
-              ...(signature.actorName ? { approverName: signature.actorName } : {}),
+              ...(signature?.actorName ? { approverName: signature.actorName } : {}),
               ...selfReview.metadata
             } as Prisma.InputJsonValue
           }
@@ -4056,8 +4167,7 @@ export class TemporaryContractAdvanceService {
           if (nextApprovalStatus === "in_progress") {
             noticeQueued = await this.notifications.queueDuty(tx, {
               roundId: approval.id,
-              actorUserId,
-              ...(isReturnToPrevious ? { anchor: `return:${actionLog.id}` } : {})
+              actorUserId
             });
           } else if (nextApprovalStatus === "rejected") {
             noticeQueued = await this.notifications.queueRejection(tx, {

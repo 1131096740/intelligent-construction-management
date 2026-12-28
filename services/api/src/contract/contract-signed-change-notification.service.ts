@@ -143,30 +143,30 @@ export class ContractSignedChangeNotificationService extends AuditDutyNotificati
     const recipientId = data.recipientId;
     const kind = data.kind === "rejected" ? "rejected" : "duty";
 
+    const contractId = typeof data.contractId === "string" ? data.contractId : null;
+    const projectId = typeof data.projectId === "string" ? data.projectId : null;
+    const baseVersionId =
+      typeof data.baseVersionId === "string" ? data.baseVersionId : null;
+    if (!contractId || !projectId || !baseVersionId) return null;
+
+    const [project, contract] = await Promise.all([
+      tx.project.findUnique({ where: { id: projectId }, select: { isActive: true } }),
+      tx.contract.findUnique({
+        where: { id: contractId },
+        select: { id: true, projectId: true, voidedAt: true }
+      })
+    ]);
+    if (!project?.isActive || !contract || contract.voidedAt || contract.projectId !== projectId) {
+      return null;
+    }
+
+    const status = await this.loadCurrentSignedChangeStatus(tx, {
+      changeId,
+      contractId,
+      projectId,
+      baseVersionId
+    });
     if (kind === "duty") {
-      const contractId = typeof data.contractId === "string" ? data.contractId : null;
-      const projectId = typeof data.projectId === "string" ? data.projectId : null;
-      const baseVersionId =
-        typeof data.baseVersionId === "string" ? data.baseVersionId : null;
-      if (!contractId || !projectId || !baseVersionId) return null;
-
-      const [project, contract] = await Promise.all([
-        tx.project.findUnique({ where: { id: projectId }, select: { isActive: true } }),
-        tx.contract.findUnique({
-          where: { id: contractId },
-          select: { id: true, projectId: true, voidedAt: true }
-        })
-      ]);
-      if (!project?.isActive || !contract || contract.voidedAt || contract.projectId !== projectId) {
-        return null;
-      }
-
-      const status = await this.loadCurrentSignedChangeStatus(tx, {
-        changeId,
-        contractId,
-        projectId,
-        baseVersionId
-      });
       if (status !== "pending_review") return null;
 
       const access = await resolveGovernedFinalArchiveAccess(tx, {
@@ -175,6 +175,8 @@ export class ContractSignedChangeNotificationService extends AuditDutyNotificati
         handlerUserId: recipientId
       });
       if (!access.canConfirm) return null;
+    } else if (status !== "rejected") {
+      return null;
     }
 
     const user = await tx.user.findUnique({

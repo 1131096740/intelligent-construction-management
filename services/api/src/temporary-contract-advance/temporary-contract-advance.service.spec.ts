@@ -1504,6 +1504,7 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
       confirmPassword: jest.fn().mockResolvedValue(undefined)
     };
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const approvalForms = { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) };
 
     const service = new TemporaryContractAdvanceService(
       prisma as never,
@@ -1513,10 +1514,13 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
       projectVisibility as never,
       {} as never,
       {} as never,
-      auth as never
+      auth as never,
+      undefined,
+      undefined,
+      approvalForms as never
     );
 
-    return { service, now, tx, prisma, auth, audit, updatedCalls, advanceRow };
+    return { service, now, tx, prisma, auth, audit, approvalForms, updatedCalls, advanceRow };
   }
 
   it.each([
@@ -1598,6 +1602,16 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
           actedAsApplicant
         })
       });
+      expect(fixture.approvalForms.tryRefreshLatestForBusiness).toHaveBeenCalledTimes(1);
+      expect(fixture.approvalForms.tryRefreshLatestForBusiness).toHaveBeenCalledWith(
+        "temporary_contract_advance",
+        "adv-void-1",
+        actorUserId,
+        "temporary_contract_advance.void_approved"
+      );
+      expect(fixture.prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
+        fixture.approvalForms.tryRefreshLatestForBusiness.mock.invocationCallOrder[0]
+      );
     }
   );
 
@@ -1735,6 +1749,7 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
         businessId: "adv-void-1",
         metadata: { code: "ZFK-20261220-001", reason: "草稿不再需要" }
       });
+      expect(f.approvalForms.tryRefreshLatestForBusiness).not.toHaveBeenCalled();
 
       // 非原申请人（即使是财务主管）不能放弃草稿/退回单
       const other = createAbandonFixture({
@@ -1858,5 +1873,206 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
     }).detail("adv-d1", "applicant-1");
     expect(draftDetail.capabilities.canVoidApproved).toBe(false);
     expect(draftDetail.capabilities.canAbandon).toBe(true);
+  });
+
+  it("P2-6: 登记账户路径实付/退款与作废/放弃均校验项目启用状态，且作废/放弃校验原申请人项目可见性", async () => {
+    // 1. abandon(approved_pending_payment) blocks inactive project without triggering bcrypt or tx
+    const inactiveVoid = createAbandonFixture({ globalRoleKeys: ["finance_director"] });
+    Object.assign(inactiveVoid.tx, {
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: false }) }
+    });
+    Object.assign(inactiveVoid.prisma, {
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: false }) }
+    });
+    await expect(
+      inactiveVoid.service.abandon("adv-void-1", "u-fin-dir", {
+        expectedUpdatedAt: inactiveVoid.now.toISOString(),
+        reason: "尝试在停用项目作废",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toThrow(ConflictException);
+    expect(inactiveVoid.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(inactiveVoid.prisma.$transaction).not.toHaveBeenCalled();
+
+    // 2. abandon(approved_pending_payment) blocks removed applicant without project visibility
+    const removedApplicantVoid = createAbandonFixture({
+      applicantUserId: "applicant-1",
+      globalRoleKeys: [],
+      projectRoleKeys: []
+    });
+    Object.assign(removedApplicantVoid.tx, {
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) }
+    });
+    Object.assign(removedApplicantVoid.prisma, {
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) }
+    });
+    const removedVisibility = (
+      removedApplicantVoid.service as unknown as {
+        projectVisibility: Record<string, jest.Mock>;
+      }
+    ).projectVisibility;
+    removedVisibility.visibleProjectIdsInTransaction = jest.fn().mockResolvedValue(["other-proj"]);
+    await expect(
+      removedApplicantVoid.service.abandon("adv-void-1", "applicant-1", {
+        expectedUpdatedAt: removedApplicantVoid.now.toISOString(),
+        reason: "已移出项目的原申请人尝试作废",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toThrow(ForbiddenException);
+    expect(removedApplicantVoid.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(removedApplicantVoid.prisma.$transaction).not.toHaveBeenCalled();
+
+    // 3. abandon(draft) blocks inactive project AND removed applicant
+    const inactiveDraft = createAbandonFixture({ status: "draft", applicantUserId: "applicant-1" });
+    Object.assign(inactiveDraft.tx, {
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: false }) }
+    });
+    await expect(
+      inactiveDraft.service.abandon("adv-void-1", "applicant-1", {
+        expectedUpdatedAt: inactiveDraft.now.toISOString(),
+        reason: "停用项目草稿放弃"
+      })
+    ).rejects.toThrow(ConflictException);
+
+    const removedDraft = createAbandonFixture({ status: "draft", applicantUserId: "applicant-1" });
+    Object.assign(removedDraft.tx, {
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) }
+    });
+    (
+      removedDraft.service as unknown as {
+        projectVisibility: Record<string, jest.Mock>;
+      }
+    ).projectVisibility.visibleProjectIdsInTransaction = jest.fn().mockResolvedValue(["other-proj"]);
+    await expect(
+      removedDraft.service.abandon("adv-void-1", "applicant-1", {
+        expectedUpdatedAt: removedDraft.now.toISOString(),
+        reason: "已移出项目原申请人草稿放弃"
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // 4. recordExecution & recordRefund on registered fund account path block inactive project
+    const execTx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "adv-exec-1" }]),
+      project: { findUnique: jest.fn().mockResolvedValue({ isActive: false }) },
+      temporaryContractAdvance: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "adv-exec-1",
+          code: "ZFK-20261220-002",
+          projectId: "proj-1",
+          payerCompanyEntityId: "comp-1",
+          status: "approved_pending_payment",
+          requestedAmountCents: 100000n,
+          approvedAmountCents: 100000n,
+          paidAmountCents: 0n,
+          convertedAmountCents: 0n,
+          refundedAmountCents: 0n,
+          expenseConvertedAmountCents: 0n,
+          updatedAt: new Date("2026-12-20T08:00:00.000Z")
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "adv-exec-1",
+          code: "ZFK-20261220-002",
+          projectId: "proj-1",
+          payerCompanyEntityId: "comp-1",
+          status: "approved_pending_payment",
+          requestedAmountCents: 100000n,
+          approvedAmountCents: 100000n,
+          paidAmountCents: 0n,
+          convertedAmountCents: 0n,
+          refundedAmountCents: 0n,
+          expenseConvertedAmountCents: 0n,
+          updatedAt: new Date("2026-12-20T08:00:00.000Z")
+        })
+      },
+      temporaryContractAdvanceExecution: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue({
+          id: "exec-1",
+          temporaryAdvanceId: "adv-exec-1",
+          amountCents: 50000n,
+          paidAt: new Date("2026-12-19T00:00:00.000Z"),
+          accountId: "acc-comp-1"
+        })
+      },
+      temporaryContractAdvanceRefund: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      temporaryContractAdvanceExpenseConversion: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectFundingAllocation: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "acc-comp-1",
+          scopeKey: "company:comp-1",
+          kind: "company",
+          companyEntityId: "comp-1",
+          company: { id: "comp-1", isActive: true }
+        })
+      }
+    };
+    const execService = new TemporaryContractAdvanceService(
+      {
+        ...execTx,
+        $transaction: jest.fn(async (fn: (client: typeof execTx) => unknown) => fn(execTx))
+      } as never,
+      { record: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      {
+        effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["finance_staff"],
+          projectRoleKeys: []
+        })
+      } as never,
+      { lockFundingContext: jest.fn() } as never,
+      {} as never,
+      {
+        preparePasswordConfirmation: jest.fn().mockResolvedValue({ passwordHash: "h" }),
+        assertConfirmedPasswordInTransaction: jest.fn().mockResolvedValue(undefined),
+        confirmPassword: jest.fn().mockResolvedValue(undefined)
+      } as never
+    );
+
+    await expect(
+      execService.recordExecution("adv-exec-1", "actor-1", {
+        idempotencyKey: "15151515-1515-4515-8515-151515151515",
+        amountCents: "50000",
+        paidAt: "2026-12-20",
+        voucherFileId: "file-v1",
+        expectedUpdatedAt: "2026-12-20T08:00:00.000Z",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toThrow("所属项目已停用");
+
+    execTx.temporaryContractAdvance.findUnique.mockResolvedValue({
+      id: "adv-exec-1",
+      code: "ZFK-20261220-002",
+      projectId: "proj-1",
+      payerCompanyEntityId: "comp-1",
+      status: "paid_open",
+      requestedAmountCents: 100000n,
+      approvedAmountCents: 100000n,
+      paidAmountCents: 50000n,
+      convertedAmountCents: 0n,
+      refundedAmountCents: 0n,
+      expenseConvertedAmountCents: 0n,
+      updatedAt: new Date("2026-12-20T08:00:00.000Z")
+    });
+    await expect(
+      execService.recordRefund("adv-exec-1", "actor-1", {
+        idempotencyKey: "16161616-1616-4616-8616-161616161616",
+        executionId: "exec-1",
+        amountCents: "10000",
+        receivedAt: "2026-12-20",
+        voucherFileId: "file-v2",
+        reason: "项目停用尝试退款",
+        expectedUpdatedAt: "2026-12-20T08:00:00.000Z",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toThrow("所属项目已停用");
   });
 });

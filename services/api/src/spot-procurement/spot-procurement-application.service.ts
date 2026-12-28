@@ -1427,6 +1427,7 @@ export class SpotProcurementApplicationService {
           );
         }
         await this.requireActualPayment(tx, procurement.id);
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "发起异常终止");
         const existing = await this.lockAbnormalTermination(tx, procurement.id);
         if (existing) {
           if (
@@ -1487,6 +1488,7 @@ export class SpotProcurementApplicationService {
           "只有本项目财务主管可以确认异常终止"
         );
         await this.requireActualPayment(tx, procurement.id);
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "确认异常终止");
         const termination = await this.lockAbnormalTermination(tx, procurement.id);
         if (!termination || termination.status !== "requested") {
           throw new ConflictException("当前采购不存在待确认的异常终止申请");
@@ -2536,9 +2538,15 @@ export class SpotProcurementApplicationService {
     const inFlightPayment = payments.find(
       (payment) =>
         payment.status === "approval_pending" ||
-        payment.status === "approved_pending_payment"
+        payment.status === "approved_pending_payment" ||
+        payment.status === "partially_paid"
     );
     if (inFlightPayment) {
+      if (inFlightPayment.status === "partially_paid") {
+        throw new ConflictException(
+          "当前采购存在部分实付的付款申请，请先完成剩余实付或办理差额取消/核销后再异常终止"
+        );
+      }
       throw new ConflictException(
         "当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止"
       );

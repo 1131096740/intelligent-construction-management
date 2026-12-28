@@ -324,4 +324,70 @@ describe("Wave 2: CompanyTransfer withdraw -> draft -> edit/resubmit/abandon", (
     expect(row.statusLabel).toBe("已撤回");
     expect(row.canEditDraft).toBe(false);
   });
+
+  it("P2-8: does not snapshot handwritten signature on withdraw, reject, or return_to_previous", async () => {
+    const signatureModule = await import("../approval/approval-signature-snapshot");
+    const snapshotSpy = jest.spyOn(signatureModule, "snapshotApprovalSignature");
+    try {
+      // 1. withdraw -> no signature snapshot
+      const withdrawH = createCompanyTransferHarness();
+      await withdrawH.service.decide("fin-1", "ct-1", { action: "withdraw" });
+      const withdrawLog = withdrawH.actionLogs.find((l) => l.action === "withdraw");
+      expect(withdrawLog).toMatchObject({
+        signatureFileIdSnapshot: null,
+        signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null
+      });
+
+      // 2. return_to_previous from node 1 -> no signature snapshot
+      const returnH = createCompanyTransferHarness({ approvedFirst: true });
+      const gmPrisma = (returnH.service as unknown as { prisma: { $transaction: jest.Mock } }).prisma;
+      const origTx = gmPrisma.$transaction.getMockImplementation()!;
+      gmPrisma.$transaction.mockImplementation(async (fn: (t: { $queryRaw: jest.Mock }) => Promise<unknown>) =>
+        origTx(async (tx: { $queryRaw: jest.Mock }) => {
+          tx.$queryRaw.mockResolvedValue([{ key: "chairman" }]);
+          return fn(tx);
+        })
+      );
+      await returnH.service.decide("gm-1", "ct-1", {
+        action: "return_to_previous",
+        nodeIndex: 1,
+        comment: "请财务主管补充资金来源",
+        confirmationPassword: "Password123!"
+      });
+      const returnLog = returnH.actionLogs.find((l) => l.action === "return_to_previous");
+      expect(returnLog).toMatchObject({
+        signatureFileIdSnapshot: null,
+        signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null
+      });
+
+      // 3. reject -> no signature snapshot
+      const rejectH = createCompanyTransferHarness({ approvedFirst: false });
+      const rejPrisma = (rejectH.service as unknown as { prisma: { $transaction: jest.Mock } }).prisma;
+      const origRejTx = rejPrisma.$transaction.getMockImplementation()!;
+      rejPrisma.$transaction.mockImplementation(async (fn: (t: { $queryRaw: jest.Mock }) => Promise<unknown>) =>
+        origRejTx(async (tx: { $queryRaw: jest.Mock }) => {
+          tx.$queryRaw.mockResolvedValue([{ key: "finance_director" }]);
+          return fn(tx);
+        })
+      );
+      await rejectH.service.decide("fd-1", "ct-1", {
+        action: "reject",
+        nodeIndex: 0,
+        comment: "金额不符请修改",
+        confirmationPassword: "Password123!"
+      });
+      const rejectLog = rejectH.actionLogs.find((l) => l.action === "return_to_applicant");
+      expect(rejectLog).toMatchObject({
+        signatureFileIdSnapshot: null,
+        signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null
+      });
+
+      expect(snapshotSpy).not.toHaveBeenCalled();
+    } finally {
+      snapshotSpy.mockRestore();
+    }
+  });
 });

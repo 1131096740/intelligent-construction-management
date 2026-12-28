@@ -939,10 +939,14 @@ function lifecycleStatusLabel(value: string) {
 function takeoverStatusLabel(value: string) {
   const labels: Record<string, string> = {
     draft: "草稿",
+    pending_cashier: "待出纳填期初已付",
+    pending_finance_review: "待财务主管复核",
+    pending_finance: "待财务核对",
     pending_review: "待复核",
     confirmed: "已接管",
     needs_supplement: "待补充",
-    voided: "已作废"
+    voided: "已作废",
+    abandoned: "已放弃"
   };
   return labels[value] ?? "状态未读取";
 }

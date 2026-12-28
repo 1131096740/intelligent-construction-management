@@ -1,5 +1,9 @@
 import type { AuditLog } from "@prisma/client";
 import type { ApprovalSmsService } from "../approval/approval-sms.service";
+import {
+  auditDutyNoticeId,
+  dutyNodeDedupKey
+} from "../approval/audit-duty-notification-delivery";
 import type { PrismaService } from "../database/prisma.service";
 import {
   TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
@@ -275,5 +279,134 @@ describe("TemporaryContractAdvanceNotificationService", () => {
       domain: "payment",
       kind: "rejected"
     });
+  });
+
+  it("P1-11: serial Node 0 approve -> Node 1 return_to_previous -> Node 0 re-approve -> Node 1 generates distinct r1 dedup ID and dispatches SMS to Node 1", async () => {
+    let returnCount = 0;
+    const serialNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], protocolVersion: 1, executionMode: "serial", approvedRoleKeys: [] as string[] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial", approvedRoleKeys: [] as string[] },
+      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"], protocolVersion: 1, executionMode: "serial", approvedRoleKeys: [] as string[] }
+    ];
+    const { service, tx, store, sendForRoute, round } = buildFixture({
+      round: {
+        id: "round-serial-1",
+        businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+        businessId: "adv-1",
+        status: "in_progress",
+        applicantUserId: "maker-1",
+        currentNodeIndex: 1,
+        frozenNodes: serialNodes
+      }
+    });
+    Object.assign(tx, {
+      approvalActionLog: {
+        count: jest.fn(async () => returnCount)
+      }
+    });
+
+    // Step 1: Node 0 approved -> Node 1 queued at epoch 0
+    serialNodes[0]!.approvedRoleKeys = ["project_manager"];
+    round.currentNodeIndex = 1;
+    const queuedFirstNode1 = await service.queueDuty(tx as never, {
+      roundId: round.id,
+      actorUserId: "pm-1"
+    });
+    expect(queuedFirstNode1).toBe(true);
+    await service.afterCommit();
+
+    const firstNode1Intent = store.rows.find(
+      (row) => row.action === "queued" && (row.metadata as Record<string, unknown>).nodeIndex === 1
+    );
+    expect(firstNode1Intent?.id).toBe(
+      auditDutyNoticeId(TEMPORARY_CONTRACT_ADVANCE_NOTIFICATION_KIND, round.id, "duty", "1", "fin-1")
+    );
+    expect((firstNode1Intent?.metadata as Record<string, unknown>).returnEpoch).toBeUndefined();
+    expect(sendForRoute).toHaveBeenCalledTimes(1);
+    expect(sendForRoute).toHaveBeenLastCalledWith("13900000002", { domain: "payment", kind: "duty" });
+
+    // Step 2: Node 1 executes return_to_previous -> action log recorded (returnCount=1), rolls back to Node 0
+    returnCount = 1;
+    serialNodes[0]!.approvedRoleKeys = [];
+    serialNodes[1]!.approvedRoleKeys = [];
+    round.currentNodeIndex = 0;
+    const queuedReturnNode0 = await service.queueDuty(tx as never, {
+      roundId: round.id,
+      actorUserId: "fin-1"
+    });
+    expect(queuedReturnNode0).toBe(true);
+    await service.afterCommit();
+
+    const returnNode0Intent = store.rows.find(
+      (row) => row.action === "queued" && (row.metadata as Record<string, unknown>).nodeIndex === 0
+    );
+    expect(returnNode0Intent?.id).toBe(
+      auditDutyNoticeId(
+        TEMPORARY_CONTRACT_ADVANCE_NOTIFICATION_KIND,
+        round.id,
+        "duty",
+        dutyNodeDedupKey(0, 1),
+        "pm-1"
+      )
+    );
+    expect((returnNode0Intent?.metadata as Record<string, unknown>).returnEpoch).toBe(1);
+    expect(sendForRoute).toHaveBeenCalledTimes(2);
+    expect(sendForRoute).toHaveBeenLastCalledWith("13900000001", { domain: "payment", kind: "duty" });
+
+    // Step 3: Node 0 re-approves -> moves forward to Node 1 at epoch 1 (must NOT collide with Step 1!)
+    serialNodes[0]!.approvedRoleKeys = ["project_manager"];
+    round.currentNodeIndex = 1;
+    const queuedSecondNode1 = await service.queueDuty(tx as never, {
+      roundId: round.id,
+      actorUserId: "pm-1"
+    });
+    expect(queuedSecondNode1).toBe(true);
+
+    // Idempotent duplicate call at epoch 1 inserts 0 rows
+    const dupAtEpoch1 = await service.queueDuty(tx as never, {
+      roundId: round.id,
+      actorUserId: "pm-1"
+    });
+    expect(dupAtEpoch1).toBe(false);
+
+    await service.afterCommit();
+    const secondNode1Intents = store.rows.filter(
+      (row) => row.action === "queued" && (row.metadata as Record<string, unknown>).nodeIndex === 1
+    );
+    expect(secondNode1Intents).toHaveLength(2);
+    expect(secondNode1Intents[1]!.id).toBe(
+      auditDutyNoticeId(
+        TEMPORARY_CONTRACT_ADVANCE_NOTIFICATION_KIND,
+        round.id,
+        "duty",
+        dutyNodeDedupKey(1, 1),
+        "fin-1"
+      )
+    );
+    expect(secondNode1Intents[1]!.id).not.toBe(firstNode1Intent!.id);
+    expect((secondNode1Intents[1]!.metadata as Record<string, unknown>).returnEpoch).toBe(1);
+    expect(sendForRoute).toHaveBeenCalledTimes(3);
+    expect(sendForRoute).toHaveBeenLastCalledWith("13900000002", { domain: "payment", kind: "duty" });
+
+    // Step 4: An undispatched epoch-1 intent becomes stale once round advances to epoch 2 and is cancelled
+    round.currentNodeIndex = 2;
+    const queuedEpoch1Node2 = await service.queueDuty(tx as never, {
+      roundId: round.id,
+      actorUserId: "fin-1"
+    });
+    expect(queuedEpoch1Node2).toBe(true);
+    returnCount = 2;
+    await service.afterCommit();
+    const epoch1Node2Intent = store.rows.find(
+      (row) => row.action === "queued" && (row.metadata as Record<string, unknown>).nodeIndex === 2
+    );
+    expect(
+      store.rows.some(
+        (row) =>
+          row.action === "cancelled" &&
+          (row.metadata as Record<string, unknown> | null)?.intentId === epoch1Node2Intent?.id
+      )
+    ).toBe(true);
+    expect(sendForRoute).toHaveBeenCalledTimes(3);
   });
 });

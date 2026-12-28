@@ -188,7 +188,10 @@ const ACTION_VERB_LABELS: Record<string, string> = {
   resubmit: "重新提交",
   approve: "批准",
   reject: "驳回",
+  reject_previous: "退回上一环节",
   return: "退回",
+  return_to_previous: "退回上一环节",
+  return_to_applicant: "退回经办人",
   withdraw: "撤回",
   confirm: "确认",
   attest: "复核确认",
@@ -313,7 +316,7 @@ export function matchesAuditActionCategory(action: string, category: AuditAction
       action.includes(".approval.") ||
       action.startsWith("approval.") ||
       action.startsWith("delegation.") ||
-      /\.(approve|reject|return|withdraw|submit|resubmit|attest|confirm)$/.test(action)
+      /\.(approve|reject|reject_previous|return|return_to_previous|return_to_applicant|withdraw|submit|resubmit|attest|confirm)$/.test(action)
     );
   }
   if (category === "file") {

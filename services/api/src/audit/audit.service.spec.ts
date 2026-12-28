@@ -1,4 +1,5 @@
 import { AuditService } from "./audit.service";
+import { matchesAuditActionCategory, resolveAuditActionLabel } from "./audit-format";
 
 describe("AuditService", () => {
   it("identifies deleted drafts from retained audit metadata without exposing private file data", async () => {
@@ -1130,5 +1131,21 @@ describe("AuditService", () => {
     } as never);
     const result = await service.listRecent();
     expect(result.rows.map((row) => row.action)).toEqual(["发送短信催办", "发送站内催办"]);
+  });
+
+  it("P2-5: maps non-.approval. return_to_previous actions to plain Chinese labels and includes them in approval category", () => {
+    const cases: Array<[string, string]> = [
+      ["payment_plan.return_to_previous", "退回项目资金计划至上一环节"],
+      ["general_procurement.return_to_previous", "退回综合采购申请至上一环节"],
+      ["company_transfer.return_to_previous", "退回公司互转申请至上一环节"],
+      ["contract.work_completion.return_to_previous", "退回合同完工确认至上一环节"]
+    ];
+    for (const [action, expectedLabel] of cases) {
+      expect(resolveAuditActionLabel(action)).toBe(expectedLabel);
+      expect(matchesAuditActionCategory(action, "approval")).toBe(true);
+    }
+    // Generic fallback verb also handles future *.return_to_previous actions cleanly
+    expect(resolveAuditActionLabel("project_expense.return_to_previous")).toBe("项目支出退回上一环节");
+    expect(matchesAuditActionCategory("project_expense.return_to_previous", "approval")).toBe(true);
   });
 });
