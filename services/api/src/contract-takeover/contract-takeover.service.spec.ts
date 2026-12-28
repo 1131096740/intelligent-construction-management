@@ -6641,6 +6641,31 @@ describe("ContractTakeoverService", () => {
     expect(tx.archiveRecord.count).toHaveBeenCalled();
   });
 
+  it("P2-7: allows abandoning 4-step takeovers in pending_cashier and pending_finance_review", async () => {
+    for (const takeoverStatus of ["pending_cashier", "pending_finance_review"] as const) {
+      const record = takeoverRecord({
+        takeoverStatus,
+        submittedAt: new Date("2026-07-03T01:00:00.000Z")
+      });
+      const tx = abandonmentTx(record);
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const service = new ContractTakeoverService(prisma as never, audit as never);
+
+      await expect(
+        service.abandonDraft(
+          "project-1",
+          "takeover-1",
+          {
+            expectedUpdatedAt: record.updatedAt.toISOString(),
+            action: "abandon_application",
+            reason: `在 ${takeoverStatus} 状态放弃申请`
+          },
+          "contract-user"
+        )
+      ).resolves.toMatchObject({ status: "abandoned", action: "abandon_application" });
+    }
+  });
+
   it("returns a stable batch preview hash and rejects an apply with a stale hash", async () => {
     const record = takeoverRecord({ takeoverBatchId: "batch-1", importRowNo: 1 });
     const batch = { id: "batch-1", projectId: "project-1", batchNo: "BATCH-1" };

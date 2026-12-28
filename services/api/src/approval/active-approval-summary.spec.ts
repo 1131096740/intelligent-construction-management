@@ -381,4 +381,92 @@ describe("loadActiveApprovalSummaries", () => {
       myUpcomingNodeName: "财务主管审批"
     });
   });
+
+  it("selects and forwards applicantUserId so self-review-blocked company_transfer applicants are excluded from currentHandlerNames and turn state", async () => {
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-ct-1",
+            businessId: "ct-1",
+            applicantUserId: "u-fin-applicant",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              {
+                protocolVersion: 1,
+                executionMode: "serial",
+                name: "财务主管审批",
+                mode: "any",
+                roleKeys: ["finance_director"],
+                roleScopesByRole: { finance_director: "global" },
+                candidateUserIdsByRole: { finance_director: ["u-fin-applicant", "u-fin-other"] },
+                approvedRoleKeys: []
+              },
+              {
+                protocolVersion: 1,
+                executionMode: "serial",
+                name: "总经理审批",
+                mode: "any",
+                roleKeys: ["general_manager"],
+                roleScopesByRole: { general_manager: "global" },
+                candidateUserIdsByRole: { general_manager: ["u-fin-applicant"] },
+                approvedRoleKeys: []
+              }
+            ]
+          }
+        ])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-fd", key: "finance_director" },
+          { id: "pos-gm", key: "general_manager" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([
+          { userId: "u-fin-applicant", positionId: "pos-fd", projectId: null },
+          { userId: "u-fin-applicant", positionId: "pos-gm", projectId: null },
+          { userId: "u-fin-other", positionId: "pos-fd", projectId: null }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-fin-applicant", name: "财务申请人", isActive: true },
+          { id: "u-fin-other", name: "财务复核人", isActive: true }
+        ])
+      }
+    };
+
+    const applicantSummary = (
+      await loadActiveApprovalSummaries(prisma as never, "company_transfer", ["ct-1"], {
+        prioritizeUserId: "u-fin-applicant"
+      })
+    ).get("ct-1");
+
+    expect(prisma.approvalInstance.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ applicantUserId: true })
+      })
+    );
+    expect(applicantSummary).toMatchObject({
+      currentHandlerNames: ["财务复核人"],
+      myApprovalTurnState: "none",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+
+    const otherSummary = (
+      await loadActiveApprovalSummaries(prisma as never, "company_transfer", ["ct-1"], {
+        prioritizeUserId: "u-fin-other"
+      })
+    ).get("ct-1");
+    expect(otherSummary).toMatchObject({
+      currentHandlerNames: ["财务复核人"],
+      myApprovalTurnState: "current",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+  });
 });

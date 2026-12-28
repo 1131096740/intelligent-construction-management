@@ -1264,5 +1264,77 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(findNodes(pureViewer.root, (item) => item.tag === "TPopconfirm")).toHaveLength(0);
     expect(collectText(pureViewer.root)).toContain("你当前只有查看权。");
     pureViewer.app.unmount();
+
+    // 16. P2-3：历史并签系统待办短信发送日志不进入精简「审批记录」，仅保留真实人工审批决策
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-filter-system-sms-logs",
+      history: [
+        {
+          id: "h-submit",
+          action: "发起申请",
+          actor: { id: "u-init", name: "林经办" },
+          comment: "提交零采申请",
+          createdAt: "2026-12-26T00:00:00.000Z"
+        },
+        {
+          id: "h-sms-accepted",
+          action: "已提交审批通知",
+          actor: { id: "system", name: "系统" },
+          comment: "财务主管审批 · 桂主管",
+          createdAt: "2026-12-26T00:01:00.000Z"
+        },
+        {
+          id: "h-sms-failed",
+          action: "审批通知发送失败",
+          actor: { id: "system", name: "系统" },
+          comment: "合同主管审批 · 陈主管",
+          createdAt: "2026-12-26T00:02:00.000Z"
+        },
+        {
+          id: "h-sms-unknown",
+          action: "审批通知结果待核对",
+          actor: { id: "system", name: "系统" },
+          comment: "董事长审批 · 王董",
+          createdAt: "2026-12-26T00:03:00.000Z"
+        },
+        {
+          id: "h-sms-cancelled",
+          action: "审批通知已取消",
+          actor: { id: "system", name: "系统" },
+          comment: "副总经理审批 · 李副总",
+          createdAt: "2026-12-26T00:04:00.000Z"
+        },
+        {
+          id: "h-sms-generic",
+          action: "审批通知",
+          actor: { id: "system", name: "系统" },
+          comment: "默认通知记录",
+          createdAt: "2026-12-26T00:04:30.000Z"
+        },
+        {
+          id: "h-approve",
+          action: "同意",
+          actor: { id: "u-fin", name: "桂主管" },
+          comment: "核对无误，同意",
+          createdAt: "2026-12-26T00:05:00.000Z"
+        }
+      ]
+    });
+    const systemLogsFiltered = await mountWithProps({ instanceId: "inst-filter-system-sms-logs" });
+    const filteredRecordItems = findNodes(systemLogsFiltered.root, (item) =>
+      String(item.props.class ?? "").includes("approval-progress__record-item")
+    );
+    expect(filteredRecordItems).toHaveLength(2);
+    const filteredRecordsText = filteredRecordItems.map(collectText).join(" | ");
+    expect(filteredRecordsText).toContain("林经办");
+    expect(filteredRecordsText).toContain("桂主管");
+    expect(filteredRecordsText).toContain("核对无误，同意");
+    expect(filteredRecordsText).not.toContain("已提交审批通知");
+    expect(filteredRecordsText).not.toContain("审批通知发送失败");
+    expect(filteredRecordsText).not.toContain("审批通知结果待核对");
+    expect(filteredRecordsText).not.toContain("审批通知已取消");
+    expect(filteredRecordsText).not.toContain("默认通知记录");
+    systemLogsFiltered.app.unmount();
   });
 });

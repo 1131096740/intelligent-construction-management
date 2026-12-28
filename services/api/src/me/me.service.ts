@@ -5138,7 +5138,9 @@ export class MeService {
         approvalEntries.map(({ instance, projectId }) => ({
           id: instance.id,
           businessId: instance.businessId,
+          businessType: instance.businessType,
           projectId,
+          applicantUserId: instance.applicantUserId ?? null,
           status: instance.status,
           currentNodeIndex: instance.currentNodeIndex,
           frozenNodes: instance.frozenNodes
@@ -5553,6 +5555,7 @@ export class MeService {
           businessId: instance.businessId,
           businessType: instance.businessType,
           projectId,
+          applicantUserId: instance.applicantUserId ?? null,
           status: instance.status,
           currentNodeIndex: instance.currentNodeIndex,
           frozenNodes: instance.frozenNodes
@@ -6282,7 +6285,9 @@ export class MeService {
         activeHandledEntries.map(({ instance, projectId }) => ({
           id: instance.id,
           businessId: instance.businessId,
+          businessType: instance.businessType,
           projectId,
+          applicantUserId: instance.applicantUserId ?? null,
           status: instance.status,
           currentNodeIndex: instance.currentNodeIndex,
           frozenNodes: instance.frozenNodes

@@ -202,6 +202,15 @@ export class ContractTaxFactsService {
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
+      if (input.action === "abandon_application") {
+        // Canonical parent -> child lock order: ContractVersion -> ContractTaxFactRevision
+        await tx.$queryRaw(Prisma.sql`
+          SELECT version."id" FROM "ContractVersion" version
+          JOIN "ContractTakeover" takeover ON takeover."contractVersionId" = version."id"
+          WHERE takeover."id" = ${takeoverId} AND takeover."projectId" = ${projectId}
+          FOR UPDATE OF version
+        `);
+      }
       const context = await this.loadContext(tx, projectId, takeoverId);
       const [revision] = await tx.$queryRaw<Array<NonNullable<Awaited<ReturnType<typeof tx.contractTaxFactRevision.findUnique>>>>>(Prisma.sql`
         SELECT * FROM "ContractTaxFactRevision"
@@ -255,6 +264,22 @@ export class ContractTaxFactsService {
       });
       if (updated.count !== 1) {
         throw new ConflictException("税务修订已被其他操作处理，请刷新后重试");
+      }
+      if (
+        (revision.status === "pending_finance_review" ||
+          revision.status === "pending_contract_confirmation") &&
+        revision.kind !== "correction"
+      ) {
+        const versionUpdated = await tx.contractVersion.updateMany({
+          where: {
+            id: context.version.id,
+            taxFactRevision: context.version.taxFactRevision
+          },
+          data: { taxFactStatus: "unconfirmed" }
+        });
+        if (versionUpdated.count !== 1) {
+          throw new ConflictException("合同税务事实版本状态已变化，请刷新后重试");
+        }
       }
       if (
         revision.status === "pending_contract_confirmation" ||

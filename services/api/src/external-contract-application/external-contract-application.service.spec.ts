@@ -1845,6 +1845,57 @@ describe("ExternalContractApplicationService", () => {
     expect(h.transitionNotices.queue).toHaveBeenCalledWith(h.tx, round2.approvalInstanceId, "director-1", true);
     expect(h.transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
   });
+
+  it("P2-9: clears approvedRoleKeys on both targetNodeIndex - 1 and targetNodeIndex when executing return_to_previous", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "upward",
+      contractTypeKey: "generic_contract",
+      contractName: "退回上一节点清残留测试合同",
+      companyEntityId: "comp-entity-1",
+      amountNature: "fixed",
+      amountCents: "3000000",
+      summary: "验证退回上一节点时同时清空当前节点与上一节点已批岗位",
+      draftFileIds: ["draft-p29-1"]
+    });
+    const submitted = await h.service.submit(created.id, "staff-1");
+    const round = h.approvalInstances.get(submitted.approvalInstanceId!)!;
+    const nodes: Array<Record<string, unknown>> = (
+      round.frozenNodes as Array<Record<string, unknown>>
+    ).map((node) => ({
+      ...node,
+      executionMode: "serial",
+      protocolVersion: 1
+    }));
+    // Simulate serial round at node 1 with a partial countersign entry already recorded on node 1
+    round.currentNodeIndex = 1;
+    nodes[0] = { ...nodes[0], approvedRoleKeys: ["contract_director"] };
+    nodes[1] = {
+      ...nodes[1],
+      mode: "all",
+      roleKeys: ["finance_director", "deputy_general_manager"],
+      candidateUserIds: ["finance-1", "dgm-1"],
+      candidateUserIdsByRole: {
+        finance_director: ["finance-1"],
+        deputy_general_manager: ["dgm-1"]
+      },
+      approvedRoleKeys: ["deputy_general_manager"]
+    };
+    round.frozenNodes = nodes;
+
+    const returned = await h.service.reviewApproval(created.id, "finance-1", {
+      decision: "return_to_previous",
+      expectedNodeIndex: 1,
+      comment: "请合同部补充核对金额"
+    });
+    expect(returned.status).toBe("in_approval");
+    const updatedRound = h.approvalInstances.get(submitted.approvalInstanceId!)!;
+    expect(updatedRound.currentNodeIndex).toBe(0);
+    const updatedNodes = updatedRound.frozenNodes as Array<{ approvedRoleKeys?: string[] }>;
+    expect(updatedNodes[0]!.approvedRoleKeys).toEqual([]);
+    expect(updatedNodes[1]!.approvedRoleKeys).toEqual([]);
+  });
 });
 
 describe("UploadExternalContractSignedArchiveDto via ApiValidationPipe", () => {

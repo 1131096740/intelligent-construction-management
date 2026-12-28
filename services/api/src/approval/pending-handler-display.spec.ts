@@ -275,6 +275,171 @@ describe("pending-handler-display", () => {
       expect(prisma.userPosition.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
     });
+
+    it("P1-6: suppresses false current/upcoming turn state for self-review-blocked applicants (company_transfer & assignment-only / non-role ordinary applicants) and strips dual-role super_admin from currentHandlerNames", async () => {
+      const prisma = {
+        position: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "pos-fd", key: "finance_director" },
+            { id: "pos-chair", key: "chairman" },
+            { id: "pos-sa", key: "super_admin" }
+          ])
+        },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([
+            { userId: "u-app-fd", positionId: "pos-fd", projectId: null },
+            { userId: "u-other-fd", positionId: "pos-fd", projectId: null },
+            { userId: "u-dual-sa", positionId: "pos-fd", projectId: null },
+            { userId: "u-dual-sa", positionId: "pos-sa", projectId: null },
+            { userId: "u-chair", positionId: "pos-chair", projectId: null }
+          ])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "u-app-fd", name: "申请人财务", isActive: true },
+            { id: "u-other-fd", name: "其他财务主管", isActive: true },
+            { id: "u-dual-sa", name: "双岗超管", isActive: true },
+            { id: "u-chair", name: "赵董", isActive: true },
+            { id: "u-ordinary-app", name: "普通申请人", isActive: true }
+          ])
+        }
+      };
+
+      // 1. company_transfer: applicant holding finance_director is blocked on current AND upcoming nodes;
+      //    dual-role super_admin is stripped from currentHandlerNames too!
+      const transferNodes = [
+        {
+          protocolVersion: 1,
+          executionMode: "serial",
+          name: "财务主管审批",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          approvedRoleKeys: []
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "serial",
+          name: "董事长终审",
+          mode: "any",
+          roleKeys: ["chairman"],
+          approvedRoleKeys: []
+        }
+      ];
+      const transferCurrent = await resolvePendingHandlersForInstances(
+        prisma as never,
+        [
+          {
+            id: "inst-ct-cur",
+            businessId: "ct-1",
+            businessType: "company_transfer",
+            projectId: null,
+            applicantUserId: "u-app-fd",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: transferNodes
+          }
+        ],
+        { prioritizeUserId: "u-app-fd" }
+      );
+      expect(transferCurrent.get("inst-ct-cur")).toMatchObject({
+        currentHandlerNames: ["其他财务主管"],
+        myApprovalTurnState: "none",
+        nodesAheadCount: null,
+        myUpcomingNodeName: null
+      });
+
+      const transferUpcoming = await resolvePendingHandlersForInstances(
+        prisma as never,
+        [
+          {
+            id: "inst-ct-up",
+            businessId: "ct-2",
+            businessType: "company_transfer",
+            projectId: null,
+            applicantUserId: "u-chair",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: transferNodes
+          }
+        ],
+        { prioritizeUserId: "u-chair" }
+      );
+      expect(transferUpcoming.get("inst-ct-up")).toMatchObject({
+        myApprovalTurnState: "none",
+        nodesAheadCount: null,
+        myUpcomingNodeName: null
+      });
+
+      // 2. Ordinary applicant on payment_request matched only via delegation assignment OR stale frozen candidate -> blocked ("none");
+      //    while a direct finance_director applicant on payment_request IS allowed self-review ("current")!
+      const delegatedOrdinary = await resolvePendingHandlersForInstances(
+        prisma as never,
+        [
+          {
+            id: "inst-ord-assign",
+            businessId: "pay-1",
+            businessType: "payment_request",
+            projectId: "proj-1",
+            applicantUserId: "u-ordinary-app",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              {
+                protocolVersion: 1,
+                executionMode: "serial",
+                name: "财务主管审批",
+                mode: "any",
+                roleKeys: ["finance_director"],
+                candidateUserIds: ["u-other-fd", "u-dual-sa"],
+                assignments: [{ kind: "delegate", fromUserId: "u-other-fd", fromRoleKey: "finance_director", toUserId: "u-ordinary-app" }],
+                approvedRoleKeys: []
+              },
+              {
+                protocolVersion: 1,
+                executionMode: "serial",
+                name: "董事长审批",
+                mode: "any",
+                roleKeys: ["chairman"],
+                candidateUserIds: ["u-chair"],
+                assignments: [{ kind: "delegate", fromUserId: "u-chair", fromRoleKey: "chairman", toUserId: "u-ordinary-app" }],
+                approvedRoleKeys: []
+              }
+            ]
+          }
+        ],
+        { prioritizeUserId: "u-ordinary-app" }
+      );
+      expect(delegatedOrdinary.get("inst-ord-assign")).toMatchObject({
+        currentHandlerNames: ["其他财务主管"],
+        myApprovalTurnState: "none",
+        nodesAheadCount: null,
+        myUpcomingNodeName: null
+      });
+
+      // 3. Direct role-holding applicant on payment_request remains eligible ("current")
+      const directSelfReview = await resolvePendingHandlersForInstances(
+        prisma as never,
+        [
+          {
+            id: "inst-direct-self",
+            businessId: "pay-2",
+            businessType: "payment_request",
+            projectId: "proj-1",
+            applicantUserId: "u-app-fd",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: transferNodes
+          }
+        ],
+        { prioritizeUserId: "u-app-fd" }
+      );
+      expect(directSelfReview.get("inst-direct-self")).toMatchObject({
+        currentHandlerNames: ["申请人财务", "其他财务主管"],
+        myApprovalTurnState: "current"
+      });
+      expect(directSelfReview.get("inst-direct-self")?.currentHandlerNames).not.toContain("双岗超管");
+    });
   });
 
   describe("formatPendingApprovalSubtitle", () => {

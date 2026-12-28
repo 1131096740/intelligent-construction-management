@@ -770,11 +770,26 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(awaitingReconHandover?.status).toBe("approved");
 
-    // 4. FundMovement: abandoned becomes cancelled with timeline event; draft stays null
+    // 4. FundMovement: never-submitted abandoned draft returns null; withdrawn-then-abandoned becomes cancelled with timeline event; draft stays null
     const draftMovement = await assertZeroAuditReads("fund_movement", {
       fundMovement: [row({ status: "draft", sourceProjectId: "p-src", createdByUserId: "acc", kind: "cross_project_payment" })]
     });
     expect(draftMovement).toBeNull();
+
+    const neverSubmittedAbandonedMovement = await assertZeroAuditReads("fund_movement", {
+      fundMovement: [
+        row({
+          status: "abandoned",
+          sourceProjectId: "p-src",
+          createdByUserId: "acc",
+          abandonedByUserId: "acc",
+          abandonedAt,
+          abandonReason: "草稿放弃",
+          kind: "cross_project_payment"
+        })
+      ]
+    });
+    expect(neverSubmittedAbandonedMovement).toBeNull();
 
     const abandonedMovement = await assertZeroAuditReads("fund_movement", {
       fundMovement: [
@@ -782,6 +797,8 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
           status: "abandoned",
           sourceProjectId: "p-src",
           createdByUserId: "acc",
+          lastWithdrawnByUserId: "acc",
+          lastWithdrawnAt: at,
           abandonedByUserId: "acc",
           abandonedAt,
           abandonReason: "方案取消",
@@ -836,13 +853,30 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
       { actorUserId: "chair", action: "确认盈亏分配", createdAt: withdrawnAt, comment: null }
     ]);
 
-    // 6. CompanyHistoryExpenseBatch: draft -> null, under_review -> in_progress, partially_activated/activated -> approved, abandoned -> cancelled (zero AuditLog reads)
+    // 6. CompanyHistoryExpenseBatch: draft/never-submitted abandoned -> null, under_review / unconfirmed partially_activated -> in_progress, confirmed partially_activated / activated -> approved, withdrawn+abandoned -> cancelled
     const draftHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
       companyHistoryExpenseBatch: [
         row({ status: "draft", batchNo: "HE-W3-1", revision: 1, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })
       ]
     });
     expect(draftHistBatch).toBeNull();
+
+    const neverSubmittedAbandonedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({
+          status: "abandoned",
+          batchNo: "HE-W3-2-DRAFT",
+          revision: 1,
+          confirmedRevision: null,
+          createdByUserId: "creator",
+          activatedAt: null,
+          abandonedByUserId: "creator",
+          abandonedAt,
+          abandonReason: "草稿放弃"
+        })
+      ]
+    });
+    expect(neverSubmittedAbandonedHistBatch).toBeNull();
 
     const abandonedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
       companyHistoryExpenseBatch: [
@@ -853,6 +887,8 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
           confirmedRevision: null,
           createdByUserId: "creator",
           activatedAt: null,
+          withdrawnByUserId: "creator",
+          withdrawnAt: at,
           abandonedByUserId: "creator",
           abandonedAt,
           abandonReason: "重复导入"
@@ -871,12 +907,20 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(resubmittedHistBatch?.status).toBe("in_progress");
 
-    const partialHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+    const partialUnconfirmedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
       companyHistoryExpenseBatch: [
         row({ status: "partially_activated", batchNo: "HE-W3-4", revision: 3, confirmedRevision: 2, createdByUserId: "creator", activatedAt: at })
       ]
     });
-    expect(partialHistBatch?.status).toBe("approved");
+    expect(partialUnconfirmedHistBatch?.status).toBe("in_progress");
+    expect(partialUnconfirmedHistBatch?.nodes[0]?.status).toBe("处理中");
+
+    const partialConfirmedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({ status: "partially_activated", batchNo: "HE-W3-4B", revision: 3, confirmedRevision: 3, createdByUserId: "creator", activatedAt: at })
+      ]
+    });
+    expect(partialConfirmedHistBatch?.status).toBe("approved");
 
     const activatedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
       companyHistoryExpenseBatch: [
@@ -1107,5 +1151,226 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
       new Date("2026-12-10T02:00:00.000Z")
     );
     expect(overdue.filter((c) => c.dutyKey.includes("signed_contract_settlement"))).toEqual([]);
+  });
+
+  it("P1-4, P1-12, P1-13: companyHistoryExpenseBatch includes partially_activated in listActiveIds; overdue skips ALL inactive project-scoped reviews and scopes dutyKey/enteredAt across resubmissions", async () => {
+    const client = db({});
+    const delegates = client as unknown as Record<string, { findMany: jest.Mock }>;
+    await source("company_history_expense_batch").listActiveIds!(client);
+    expect(delegates.companyHistoryExpenseBatch.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { status: { in: ["under_review", "partially_activated"] } }
+      })
+    );
+
+    // P1-12: project-scoped independent reviews without explicit requiresActiveProject (e.g., contract_signed_change, payment_execution_correction)
+    // MUST still skip inactive projects while allowing active projects and company-level (projectId=null) reviews.
+    const oldAt = new Date("2026-12-01T00:00:00.000Z");
+    const now = new Date("2026-12-10T02:00:00.000Z");
+    const overdueDb = db({
+      project: [
+        row({ id: "proj-inactive", isActive: false }),
+        row({ id: "proj-active", isActive: true })
+      ],
+      contract: [
+        row({ id: "con-inactive", projectId: "proj-inactive", code: "HT-INACTIVE", ownerUserId: "staff" }),
+        row({ id: "con-active", projectId: "proj-active", code: "HT-ACTIVE", ownerUserId: "staff" })
+      ],
+      contractSignedChange: [
+        row({ id: "csc-inactive", contractId: "con-inactive", status: "pending_review", submittedByUserId: "staff", createdAt: oldAt, updatedAt: oldAt }),
+        row({ id: "csc-active", contractId: "con-active", status: "pending_review", submittedByUserId: "staff", createdAt: oldAt, updatedAt: oldAt })
+      ],
+      outboundLoan: [
+        row({
+          id: "loan-rev2",
+          entryMode: "backfill",
+          status: "pending_review",
+          projectId: null,
+          revision: 2,
+          code: "CJ-REV2",
+          borrowerNameSnapshot: "张三",
+          createdByUserId: "staff",
+          returnedByUserId: "fd-1",
+          returnedAt: new Date("2026-12-05T00:00:00.000Z"),
+          returnReason: "补材料",
+          createdAt: oldAt,
+          updatedAt: new Date("2026-12-08T00:00:00.000Z")
+        })
+      ],
+      contractTakeover: [
+        row({
+          id: "to-resubmitted",
+          projectId: "proj-active",
+          contractId: "con-active",
+          takeoverStatus: "pending_cashier",
+          createdByUserId: "staff",
+          submittedByUserId: "staff",
+          submittedAt: new Date("2026-12-10T00:00:00.000Z"),
+          createdAt: oldAt,
+          updatedAt: new Date("2026-12-10T00:00:00.000Z")
+        }),
+        row({
+          id: "to-overdue-r1",
+          projectId: "proj-active",
+          contractId: "con-active",
+          takeoverStatus: "pending_cashier",
+          createdByUserId: "staff",
+          submittedByUserId: "staff",
+          submittedAt: new Date("2026-12-07T00:00:00.000Z"),
+          createdAt: oldAt,
+          updatedAt: new Date("2026-12-07T00:00:00.000Z")
+        })
+      ],
+      auditLog: [
+        {
+          id: "al-1",
+          businessType: "contract_takeover",
+          businessId: "to-resubmitted",
+          action: "contract_takeover.cashier_reject",
+          actorUserId: "cashier-1",
+          metadata: { reason: "金额不符" },
+          createdAt: new Date("2026-12-05T00:00:00.000Z")
+        },
+        {
+          id: "al-2",
+          businessType: "contract_takeover",
+          businessId: "to-overdue-r1",
+          action: "contract_takeover.cashier_reject",
+          actorUserId: "cashier-1",
+          metadata: { reason: "凭证不齐" },
+          createdAt: new Date("2026-12-05T00:00:00.000Z")
+        }
+      ],
+      user: [
+        row({ id: "dir-1", name: "合同主管", isActive: true }),
+        row({ id: "fd-1", name: "财务主管", isActive: true }),
+        row({ id: "cashier-1", name: "出纳", isActive: true })
+      ],
+      position: [
+        row({ id: "pos-cd", key: "contract_director" }),
+        row({ id: "pos-fd", key: "finance_director" }),
+        row({ id: "pos-fs", key: "finance_staff" })
+      ],
+      userPosition: [
+        { userId: "dir-1", positionId: "pos-cd", projectId: null },
+        { userId: "fd-1", positionId: "pos-fd", projectId: null },
+        { userId: "cashier-1", positionId: "pos-fs", projectId: null }
+      ],
+      projectMember: []
+    });
+    const service = new IndependentApprovalProgressService(
+      overdueDb as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+    const overdue = await service.listActiveOverdueCandidates(overdueDb, 24 * 3_600_000, now);
+
+    // Inactive project's contract_signed_change is skipped; active project's is included
+    expect(overdue.find((c) => c.dutyKey.includes("csc-inactive"))).toBeUndefined();
+    expect(overdue.find((c) => c.dutyKey === "independent:contract_signed_change:csc-active:node:0")).toBeDefined();
+
+    // P1-13: outbound_loan_backfill revision 2 after prior return gets revision+return suffix and uses updatedAt (2026-12-08), NOT stale returnedAt (2026-12-05)
+    const loanCandidate = overdue.find((c) => c.dutyKey.includes("loan-rev2"));
+    expect(loanCandidate).toBeDefined();
+    expect(loanCandidate?.dutyKey).toBe("independent:outbound_loan_backfill:loan-rev2:node:0:rev:2:r1");
+    expect(loanCandidate?.enteredAt.toISOString()).toBe("2026-12-08T00:00:00.000Z");
+
+    // P1-13: takeover_review resubmitted 2h ago after a 5-day-old return MUST NOT trigger premature 24h overdue SMS
+    expect(overdue.find((c) => c.dutyKey.includes("to-resubmitted"))).toBeUndefined();
+
+    // P1-13: takeover_review resubmitted 3 days ago after a prior return DOES trigger with :r1 suffix and enteredAt = resubmit submittedAt (2026-12-07)
+    const takeoverCandidate = overdue.find((c) => c.dutyKey.includes("to-overdue-r1"));
+    expect(takeoverCandidate).toBeDefined();
+    expect(takeoverCandidate?.dutyKey).toBe("independent:takeover_review:to-overdue-r1:node:0:r1");
+    expect(takeoverCandidate?.enteredAt.toISOString()).toBe("2026-12-07T00:00:00.000Z");
+  });
+
+  it("P2: companyHistoryExpenseBatch partially_activated never uses stale prior-revision confirmedAt as overdue enteredAt", async () => {
+    const now = new Date("2026-12-10T12:00:00.000Z");
+    const createdAt = new Date("2026-12-01T00:00:00.000Z");
+    const staleConfirmedAt = new Date("2026-12-02T00:00:00.000Z");
+    const activatedAt = new Date("2026-12-02T01:00:00.000Z");
+    const recentVerifyAt = new Date("2026-12-10T10:00:00.000Z"); // 2h ago -> must NOT trigger 24h overdue
+    const overdueVerifyAt = new Date("2026-12-08T06:00:00.000Z"); // 54h ago -> MUST trigger 24h overdue
+
+    const overdueDb = db({
+      companyHistoryExpenseBatch: [
+        row({
+          id: "he-recent-verify",
+          batchNo: "HE-PA-1",
+          status: "partially_activated",
+          revision: 4,
+          confirmedRevision: 2,
+          confirmedByUserId: "fd-1",
+          confirmedAt: staleConfirmedAt,
+          activatedAt,
+          createdByUserId: "staff",
+          createdAt
+        }),
+        row({
+          id: "he-no-post-verify",
+          batchNo: "HE-PA-2",
+          status: "partially_activated",
+          revision: 3,
+          confirmedRevision: 2,
+          confirmedByUserId: "fd-1",
+          confirmedAt: staleConfirmedAt,
+          activatedAt,
+          createdByUserId: "staff",
+          createdAt
+        }),
+        row({
+          id: "he-overdue-verify",
+          batchNo: "HE-PA-3",
+          status: "partially_activated",
+          revision: 4,
+          confirmedRevision: 2,
+          confirmedByUserId: "fd-1",
+          confirmedAt: staleConfirmedAt,
+          activatedAt,
+          createdByUserId: "staff",
+          createdAt
+        })
+      ],
+      auditLog: [
+        {
+          id: "al-he-1",
+          businessType: "company_history_expense_batch",
+          businessId: "he-recent-verify",
+          action: "company_history_expense.verify",
+          actorUserId: "staff",
+          metadata: {},
+          createdAt: recentVerifyAt
+        },
+        {
+          id: "al-he-2",
+          businessType: "company_history_expense_batch",
+          businessId: "he-overdue-verify",
+          action: "company_history_expense.verify",
+          actorUserId: "staff",
+          metadata: {},
+          createdAt: overdueVerifyAt
+        }
+      ],
+      user: [row({ id: "fd-1", name: "财务主管", isActive: true })],
+      position: [row({ id: "pos-fd", key: "finance_director" })],
+      userPosition: [{ userId: "fd-1", positionId: "pos-fd", projectId: null }],
+      projectMember: []
+    });
+
+    const service = new IndependentApprovalProgressService(
+      overdueDb as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+    const overdue = await service.listActiveOverdueCandidates(overdueDb, 24 * 3_600_000, now);
+
+    // Newly verified row (2h ago) on a 8-day-old partially_activated batch MUST NOT fire false overdue SMS
+    expect(overdue.find((c) => c.dutyKey.includes("he-recent-verify"))).toBeUndefined();
+    // Partially activated batch with no post-confirm verify/resubmit MUST NOT fire from stale confirmedAt
+    expect(overdue.find((c) => c.dutyKey.includes("he-no-post-verify"))).toBeUndefined();
+    // Row verified 54h ago DOES fire with :rev:4 and enteredAt = verify timestamp (NOT stale confirmedAt)
+    const overdueCandidate = overdue.find((c) => c.dutyKey.includes("he-overdue-verify"));
+    expect(overdueCandidate).toBeDefined();
+    expect(overdueCandidate?.dutyKey).toBe("independent:company_history_expense_batch:he-overdue-verify:node:0:rev:4");
+    expect(overdueCandidate?.enteredAt.toISOString()).toBe(overdueVerifyAt.toISOString());
   });
 });

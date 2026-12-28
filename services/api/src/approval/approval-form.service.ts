@@ -36,6 +36,7 @@ import { shanghaiDateKey } from "../core-flow/ledger-export-query";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
   EXPENSE_FORM_V7_MARKER,
+  formalApprovalMarkerForBusinessType,
   isCurrentFormalApprovalPdf,
   markFormalApprovalPdf,
   watermarkApprovalPdf,
@@ -61,7 +62,7 @@ import {
   type OnModuleDestroy,
   Optional
 } from "@nestjs/common";
-import { Prisma, type ApprovalInstance } from "@prisma/client";
+import { Prisma, type ApprovalInstance, type PdfDocument } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import {
@@ -89,6 +90,7 @@ import {
 } from "../spot-procurement/spot-procurement-form-renderer";
 
 const APPROVAL_FORM_TEMPLATE_KEY = "approval_form";
+const VOIDED_TEMPORARY_ADVANCE_PDF_MARKER = "建工智管审批单V6-已作废";
 const RETIRED_EMPLOYEE_LOAN_ARCHIVE = "历史员工借款缺少归档审批单，已停止补生成";
 const RETIRED_WAGE_OUTFLOW_ARCHIVE = "历史工资出款缺少归档审批单，已停止补生成";
 const SPOT_PROCUREMENT_APPROVAL_TYPES = new Set([
@@ -114,6 +116,8 @@ interface ApprovalFormFreezeToken {
   approvalInstanceId: string;
   approvalInstanceUpdatedAt: string;
   latestActionLogId: string | null;
+  businessStatus?: string | null;
+  businessUpdatedAt?: string | null;
 }
 
 type SpotPaymentSettlementDiscrepancy = {
@@ -975,6 +979,9 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
       if (!pendingContract && !pendingActiveRound && !pendingSpotRound && instance.status !== "approved") return { available: false };
       if (instance.status === "approved" && await this.missingRetiredArchiveReason(this.prisma, instance)) return { available: false };
+      if (instance.status === "approved" && await this.isVoidedTemporaryAdvance(this.prisma, businessType, businessId)) {
+        return { available: false };
+      }
       if (isParallelApprovalRound(instance.frozenNodes)) await this.currentParallelApplication(businessType, businessId);
       const logs = await this.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
       const incomplete = pendingContract || pendingActiveRound || pendingSpotRound;
@@ -1093,6 +1100,13 @@ export class ApprovalFormService implements OnModuleDestroy {
         } catch (error) {
           if (!(error instanceof BadRequestException)) throw error;
           available = false;
+        }
+        if (
+          instance.businessType === "temporary_contract_advance" &&
+          (facts?.summary.some((item) => item.label === "暂付款状态" && item.value.includes("已作废")) ||
+            (!facts && await this.isVoidedTemporaryAdvance(this.prisma, instance.businessType, instance.businessId)))
+        ) {
+          continue;
         }
         const missingRetiredArchive = available && await this.missingRetiredArchiveReason(this.prisma, instance);
         const summaryWithMeta = available && !missingRetiredArchive
@@ -1214,7 +1228,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     actorUserId: string,
     expectedApprovalInstanceId: string | undefined,
     auditAction: "approval.form.download" | "approval.form.preview"
-  ): Promise<{ buffer: Buffer; fileName: string; approvalInstanceId: string }> {
+  ): Promise<{ buffer: Buffer; fileName: string; approvalInstanceId: string; businessType: string; businessId: string }> {
     const target = await this.resolveProxiedApprovalTarget(businessType, businessId);
     businessType = target.businessType;
     businessId = target.businessId;
@@ -1258,7 +1272,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       businessId,
       metadata: { approvalInstanceId: instance.id, originalName: result.fileName, deliveryMode: "retained_form" }
     });
-    return { buffer: result.buffer, fileName: result.fileName, approvalInstanceId: instance.id };
+    return { buffer: result.buffer, fileName: result.fileName, approvalInstanceId: instance.id, businessType, businessId };
   }
 
   async readRetainedForm(
@@ -1287,9 +1301,17 @@ export class ApprovalFormService implements OnModuleDestroy {
       expectedApprovalInstanceId,
       disposition === "attachment" ? "approval.form.download" : "approval.form.preview"
     );
-    const buffer = disposition === "attachment"
-      ? (await applyDynamicPdfWatermark(result.buffer, { name: actor.name, phone: actor.phone })).buffer
-      : result.buffer;
+    const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(prisma, result.businessType, result.businessId);
+    const buffer = voidedTemporaryAdvance
+      ? await watermarkApprovalPdf(
+          result.buffer,
+          disposition === "attachment"
+            ? ["已作废 · 严禁作为付款依据", ...buildDynamicPdfWatermarkLines({ name: actor.name, phone: actor.phone })]
+            : ["已作废 · 严禁作为付款依据"]
+        )
+      : disposition === "attachment"
+        ? (await applyDynamicPdfWatermark(result.buffer, { name: actor.name, phone: actor.phone })).buffer
+        : result.buffer;
     return { buffer, fileName: result.fileName };
   }
 
@@ -1316,7 +1338,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
 
     // 有限并发（上限 6）校验并读取无水印留存原件，同时保持原勾选顺序。
-    const fetched = new Array<{ buffer: Buffer; approvalInstanceId: string }>(items.length);
+    const fetched = new Array<{ buffer: Buffer; approvalInstanceId: string; voidedTemporaryAdvance: boolean }>(items.length);
     const concurrency = Math.min(6, items.length);
     let nextIndex = 0;
     const worker = async () => {
@@ -1333,7 +1355,16 @@ export class ApprovalFormService implements OnModuleDestroy {
           item.expectedApprovalInstanceId,
           "approval.form.download"
         );
-        fetched[index] = { buffer: original.buffer, approvalInstanceId: original.approvalInstanceId };
+        const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(
+          prisma,
+          original.businessType,
+          original.businessId
+        );
+        fetched[index] = {
+          buffer: original.buffer,
+          approvalInstanceId: original.approvalInstanceId,
+          voidedTemporaryAdvance
+        };
       }
     };
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
@@ -1344,7 +1375,10 @@ export class ApprovalFormService implements OnModuleDestroy {
     for (const entry of fetched) {
       if (seenApprovalInstanceIds.has(entry.approvalInstanceId)) continue;
       seenApprovalInstanceIds.add(entry.approvalInstanceId);
-      const source = await PdfLibDocument.load(entry.buffer, { ignoreEncryption: true, updateMetadata: false });
+      const sourceBuffer = entry.voidedTemporaryAdvance
+        ? await watermarkApprovalPdf(entry.buffer, ["已作废 · 严禁作为付款依据"])
+        : entry.buffer;
+      const source = await PdfLibDocument.load(sourceBuffer, { ignoreEncryption: true, updateMetadata: false });
       const copied = await merged.copyPages(source, source.getPageIndices());
       for (const page of copied) {
         merged.addPage(page);
@@ -1468,6 +1502,145 @@ export class ApprovalFormService implements OnModuleDestroy {
     }
   }
 
+  private async isVoidedTemporaryAdvance(
+    client: ApprovalFormClient,
+    businessType: string,
+    businessId: string
+  ): Promise<boolean> {
+    if (
+      businessType !== "temporary_contract_advance" ||
+      typeof client.temporaryContractAdvance?.findUnique !== "function"
+    ) {
+      return false;
+    }
+    const row = await client.temporaryContractAdvance.findUnique({
+      where: { id: businessId },
+      select: { status: true }
+    });
+    return row?.status === "abandoned";
+  }
+
+  private async isMarkedVoidedTemporaryAdvancePdf(buffer: Buffer): Promise<boolean> {
+    const pdf = await PdfLibDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
+    return pdf.getKeywords()?.includes(VOIDED_TEMPORARY_ADVANCE_PDF_MARKER) === true;
+  }
+
+  private async markFormalOrVoidedApprovalPdf(
+    buffer: Buffer,
+    businessType: string,
+    voidedTemporaryAdvance: boolean
+  ): Promise<Buffer> {
+    if (!voidedTemporaryAdvance) {
+      return markFormalApprovalPdf(buffer, businessType);
+    }
+    const pdf = await PdfLibDocument.load(buffer);
+    pdf.setKeywords([VOIDED_TEMPORARY_ADVANCE_PDF_MARKER]);
+    return Buffer.from(await pdf.save());
+  }
+
+  private async persistRefreshedTemporaryAdvanceArchive(
+    prisma: PrismaService,
+    files: FileService,
+    params: {
+      pdfDocument: { id: string; fileId: string; approvalInstanceId: string | null };
+      instance: Pick<ApprovalInstance, "id" | "businessType" | "businessId">;
+      actorUserId: string;
+      buffer: Buffer;
+      fileName: string;
+      voidedTemporaryAdvance: boolean;
+    }
+  ): Promise<string> {
+    const { pdfDocument, instance, actorUserId, buffer, fileName, voidedTemporaryAdvance } = params;
+    if (
+      instance.businessType !== "temporary_contract_advance" ||
+      typeof files.uploadPrivateFile !== "function" ||
+      typeof prisma.$transaction !== "function" ||
+      typeof prisma.pdfDocument?.updateMany !== "function"
+    ) {
+      return pdfDocument.fileId;
+    }
+    let uploadedFileId: string | null = null;
+    try {
+      const uploaded = await files.uploadPrivateFile({
+        buffer,
+        originalName: fileName,
+        mimeType: "application/pdf",
+        sizeBytes: buffer.length,
+        uploadedByUserId: actorUserId
+      });
+      uploadedFileId = uploaded.id;
+      const result = await prisma.$transaction(async (tx) => {
+        const updatedDoc = await tx.pdfDocument.updateMany({
+          where: {
+            id: pdfDocument.id,
+            fileId: pdfDocument.fileId,
+            businessType: "temporary_contract_advance",
+            businessId: instance.businessId,
+            approvalInstanceId: pdfDocument.approvalInstanceId
+          },
+          data: { fileId: uploaded.id }
+        });
+        if (updatedDoc.count !== 1) {
+          return { swapped: false as const };
+        }
+        if (
+          pdfDocument.approvalInstanceId &&
+          typeof tx.approvalFormGenerationClaim?.updateMany === "function"
+        ) {
+          const existingClaim =
+            typeof tx.approvalFormGenerationClaim.findUnique === "function"
+              ? await tx.approvalFormGenerationClaim.findUnique({
+                  where: { approvalInstanceId: pdfDocument.approvalInstanceId },
+                  select: { status: true, uploadedFileId: true, pdfDocumentId: true }
+                })
+              : null;
+          if (existingClaim) {
+            const updatedClaim = await tx.approvalFormGenerationClaim.updateMany({
+              where: {
+                approvalInstanceId: pdfDocument.approvalInstanceId,
+                status: "completed",
+                uploadedFileId: pdfDocument.fileId,
+                pdfDocumentId: pdfDocument.id
+              },
+              data: { uploadedFileId: uploaded.id }
+            });
+            if (updatedClaim.count !== 1) {
+              throw new Error("审批单归档锚点状态已变化，取消写回");
+            }
+          }
+        }
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "approval.form.archive_refresh",
+          businessType: "temporary_contract_advance",
+          businessId: instance.businessId,
+          metadata: {
+            pdfDocumentId: pdfDocument.id,
+            previousFileId: pdfDocument.fileId,
+            fileId: uploaded.id,
+            approvalInstanceId: instance.id,
+            marker: voidedTemporaryAdvance
+              ? VOIDED_TEMPORARY_ADVANCE_PDF_MARKER
+              : formalApprovalMarkerForBusinessType(instance.businessType)
+          }
+        });
+        return { swapped: true as const, fileId: uploaded.id };
+      });
+      if (!result.swapped) {
+        if (typeof files.discardUnlinkedGeneratedFile === "function") {
+          await files.discardUnlinkedGeneratedFile(uploaded.id, actorUserId).catch(() => undefined);
+        }
+        return pdfDocument.fileId;
+      }
+      return result.fileId;
+    } catch {
+      if (uploadedFileId && typeof files.discardUnlinkedGeneratedFile === "function") {
+        await files.discardUnlinkedGeneratedFile(uploadedFileId, actorUserId).catch(() => undefined);
+      }
+      return pdfDocument.fileId;
+    }
+  }
+
   private async readRetainedOriginal(
     prisma: PrismaService,
     files: FileService,
@@ -1482,6 +1655,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     }
 
     const spot = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType);
+    const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(prisma, businessType, businessId);
     const archived = await prisma.pdfDocument.findFirst({
       where: spot
         ? { businessType, businessId, templateKey: SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY }
@@ -1527,6 +1701,30 @@ export class ApprovalFormService implements OnModuleDestroy {
         }
         return { buffer: refreshedBuffer, fileName: refreshedFileName };
       }
+      if (voidedTemporaryAdvance && !(await this.isMarkedVoidedTemporaryAdvancePdf(buffer))) {
+        const input = await this.buildRenderInput(instance);
+        const refreshedBuffer = await this.markFormalOrVoidedApprovalPdf(
+          await this.renderPdf(input),
+          businessType,
+          true
+        );
+        const refreshedFileName = file.originalName || approvalFileName(input);
+        if (actorUserId) {
+          await this.persistRefreshedTemporaryAdvanceArchive(prisma, files, {
+            pdfDocument: {
+              id: archived.id,
+              fileId: archived.fileId,
+              approvalInstanceId: archived.approvalInstanceId ?? null
+            },
+            instance,
+            actorUserId,
+            buffer: refreshedBuffer,
+            fileName: refreshedFileName,
+            voidedTemporaryAdvance: true
+          });
+        }
+        return { buffer: refreshedBuffer, fileName: refreshedFileName };
+      }
       return { buffer, fileName: file.originalName };
     }
 
@@ -1537,7 +1735,11 @@ export class ApprovalFormService implements OnModuleDestroy {
     }
     const input = await this.buildRenderInput(instance);
     return {
-      buffer: await markFormalApprovalPdf(await this.renderPdf(input), businessType),
+      buffer: await this.markFormalOrVoidedApprovalPdf(
+        await this.renderPdf(input),
+        businessType,
+        voidedTemporaryAdvance
+      ),
       fileName: approvalFileName(input)
     };
   }
@@ -1636,7 +1838,7 @@ export class ApprovalFormService implements OnModuleDestroy {
   }
 
   // 审批通过后由各业务流程事务外调用，best-effort 生成审批单 PDF 并归档。幂等。
-  async generateForInstance(instanceId: string, actorUserId: string) {
+  async generateForInstance(instanceId: string, actorUserId: string): Promise<PdfDocument | null> {
     if (!this.prisma || !this.files) {
       throw new Error("Prisma and file services are required to generate approval form");
     }
@@ -1731,9 +1933,15 @@ export class ApprovalFormService implements OnModuleDestroy {
     try {
       input = await this.buildRenderInput(acquisition.instance);
       if (!uploadedFileId) {
-        const buffer = await markFormalApprovalPdf(
+        const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(
+          this.prisma,
+          acquisition.instance.businessType,
+          acquisition.instance.businessId
+        );
+        const buffer = await this.markFormalOrVoidedApprovalPdf(
           await this.renderPdf(input),
-          acquisition.instance.businessType
+          acquisition.instance.businessType,
+          voidedTemporaryAdvance
         );
         const file = await this.files.uploadPrivateFile({
         buffer,
@@ -1880,8 +2088,8 @@ export class ApprovalFormService implements OnModuleDestroy {
   async tryRefreshLatestForBusiness(
     businessType: string,
     businessId: string,
-    actorUserId: string,
-    trigger: string
+    actorUserId?: string,
+    trigger = "approval.refresh"
   ): Promise<void> {
     try {
       await this.refreshLatestForBusiness(businessType, businessId, actorUserId, trigger);
@@ -1889,7 +2097,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       await this.recordRefreshFailure(
         businessType,
         businessId,
-        actorUserId,
+        actorUserId ?? "system",
         trigger,
         error
       ).catch(() => undefined);
@@ -1897,23 +2105,74 @@ export class ApprovalFormService implements OnModuleDestroy {
   }
 
   /**
-   * 生成零星采购原始审批单。
+   * 生成或刷新业务原始审批单。
    *
-   * 原始审批单在审批通过时冻结；之后的实际付款、退款、发票等事实不得
-   * 改写或替换该文件，统一由付款归档版本承载。
+   * 零星采购原始审批单在审批通过时冻结；待补合同暂付款若在已批未付阶段作废，
+   * 允许按最新业务状态刷新留存 PDF 为带「已作废」标识的正式件。
    */
   async refreshLatestForBusiness(
     businessType: string,
     businessId: string,
-    actorUserId: string,
-    trigger: string
-  ) {
+    actorUserId?: string,
+    trigger = "approval.refresh"
+  ): Promise<PdfDocument | null> {
     if (!this.prisma || !this.files) {
       throw new Error("审批单刷新依赖未正确配置");
+    }
+    if (businessType === "temporary_contract_advance") {
+      const instance = await this.prisma.approvalInstance.findFirst({
+        where: { businessType, businessId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      if (!instance || instance.status !== "approved") {
+        return null;
+      }
+      const effectiveActorId = actorUserId ?? instance.applicantUserId;
+      const existing = await this.prisma.pdfDocument.findFirst({
+        where: { approvalInstanceId: instance.id }
+      });
+      if (!existing) {
+        return this.generateForInstance(instance.id, effectiveActorId);
+      }
+      const freezeToken = await this.loadApprovalFormFreezeToken(this.prisma, instance);
+      const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(this.prisma, businessType, businessId);
+      const input = await this.buildRenderInput(instance);
+      const buffer = await this.markFormalOrVoidedApprovalPdf(
+        await this.renderPdf(input),
+        businessType,
+        voidedTemporaryAdvance
+      );
+      const fileName = approvalFileName(input);
+      const currentInstance = await this.prisma.approvalInstance.findFirst({
+        where: { businessType, businessId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      if (
+        !currentInstance ||
+        currentInstance.id !== instance.id ||
+        currentInstance.status !== "approved" ||
+        !this.sameApprovalFormFreezeToken(freezeToken, await this.loadApprovalFormFreezeToken(this.prisma, currentInstance))
+      ) {
+        throw new ConflictException("审批单状态已变化，本次刷新已取消");
+      }
+      const swappedFileId = await this.persistRefreshedTemporaryAdvanceArchive(this.prisma, this.files, {
+        pdfDocument: {
+          id: existing.id,
+          fileId: existing.fileId,
+          approvalInstanceId: existing.approvalInstanceId ?? null
+        },
+        instance,
+        actorUserId: effectiveActorId,
+        buffer,
+        fileName,
+        voidedTemporaryAdvance
+      });
+      return { ...existing, fileId: swappedFileId };
     }
     if (!SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)) {
       throw new Error("当前业务类型不支持最新审批单刷新");
     }
+    const effectiveSpotActorId = actorUserId ?? "system";
 
     const source = await this.prisma.$transaction(async (tx) => {
       const instance = await this.loadLatestApprovalInstance(tx, businessType, businessId);
@@ -1939,7 +2198,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     if ("notApproved" in source) {
       return null;
     }
-    if ("currentPdf" in source) {
+    if ("currentPdf" in source && source.currentPdf) {
       return source.currentPdf;
     }
     const { instance, freezeToken } = source;
@@ -1951,7 +2210,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       originalName: spotProcurementApprovalFileName(input),
       mimeType: "application/pdf",
       sizeBytes: buffer.length,
-      uploadedByUserId: actorUserId
+      uploadedByUserId: effectiveSpotActorId
     });
 
     let orphanReason: "stale_snapshot" | "association_failed" = "association_failed";
@@ -1994,7 +2253,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         });
 
         await this.audit.record(tx, {
-          actorUserId,
+          actorUserId: effectiveSpotActorId,
           action: "approval.form.freeze",
           businessType,
           businessId,
@@ -2016,7 +2275,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       await this.handleUnlinkedApprovalFormFile({
         businessType,
         businessId,
-        actorUserId,
+        actorUserId: effectiveSpotActorId,
         trigger,
         orphanFileId: file.id,
         reason: orphanReason
@@ -2028,7 +2287,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       await this.handleUnlinkedApprovalFormFile({
         businessType,
         businessId,
-        actorUserId,
+        actorUserId: effectiveSpotActorId,
         trigger,
         orphanFileId: file.id,
         reason: "already_current"
@@ -2187,15 +2446,21 @@ export class ApprovalFormService implements OnModuleDestroy {
       throw new ConflictException("该费用审批轮已失效，请查看当前审批单");
     }
     const downloadToken = await this.loadApprovalFormFreezeToken(this.prisma, instance);
+    const voidedTemporaryAdvance = await this.isVoidedTemporaryAdvance(this.prisma, businessType, businessId);
     const downloader = await this.prisma.user.findUnique({ where: { id: downloaderUserId } });
-    const watermark = buildDynamicPdfWatermarkLines({
+    const baseWatermark = buildDynamicPdfWatermarkLines({
       name: downloader?.name ?? "下载人未读取",
       phone: downloader?.phone
     });
+    const watermark = voidedTemporaryAdvance
+      ? ["已作废 · 严禁作为付款依据", ...baseWatermark]
+      : baseWatermark;
     const archived = await this.files.getFileBuffer(pdfDocument.fileId);
     const canReuseArchived =
       businessType !== "settlement" &&
-      (await isCurrentFormalApprovalPdf(archived.buffer, businessType));
+      (voidedTemporaryAdvance
+        ? await this.isMarkedVoidedTemporaryAdvancePdf(archived.buffer)
+        : await isCurrentFormalApprovalPdf(archived.buffer, businessType));
     let businessCode: string;
     let fileName: string;
     let original: Buffer;
@@ -2221,11 +2486,14 @@ export class ApprovalFormService implements OnModuleDestroy {
       businessCode = input.businessCode;
       fileName = approvalFileName(input);
       original = businessType === "settlement" ? await this.renderPdf(input) : archived.buffer;
-      if (!(await isCurrentFormalApprovalPdf(original, businessType))) {
+      const upToDate = voidedTemporaryAdvance
+        ? await this.isMarkedVoidedTemporaryAdvancePdf(original)
+        : await isCurrentFormalApprovalPdf(original, businessType);
+      if (!upToDate) {
         original = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)
           ? await renderSpotProcurementApprovalForm(await this.buildSpotProcurementApprovalFormInput(instance))
           : await this.renderPdf(input);
-        original = await markFormalApprovalPdf(original, businessType);
+        original = await this.markFormalOrVoidedApprovalPdf(original, businessType, voidedTemporaryAdvance);
         if (businessType === "expense_claim") {
           activeFileId = await this.persistRefreshedExpenseArchive(this.prisma, this.files, {
             pdfDocument: {
@@ -2237,6 +2505,19 @@ export class ApprovalFormService implements OnModuleDestroy {
             actorUserId: downloaderUserId,
             buffer: original,
             fileName
+          });
+        } else if (voidedTemporaryAdvance) {
+          activeFileId = await this.persistRefreshedTemporaryAdvanceArchive(this.prisma, this.files, {
+            pdfDocument: {
+              id: pdfDocument.id,
+              fileId: pdfDocument.fileId,
+              approvalInstanceId: pdfDocument.approvalInstanceId ?? null
+            },
+            instance,
+            actorUserId: downloaderUserId,
+            buffer: original,
+            fileName,
+            voidedTemporaryAdvance: true
           });
         }
       }
@@ -3159,17 +3440,33 @@ export class ApprovalFormService implements OnModuleDestroy {
 
   private async loadApprovalFormFreezeToken(
     client: ApprovalFormClient,
-    instance: { id: string; updatedAt: Date }
+    instance: { id: string; updatedAt: Date; businessType?: string; businessId?: string }
   ): Promise<ApprovalFormFreezeToken> {
     const latestAction = await client.approvalActionLog.findFirst({
       where: { approvalInstanceId: instance.id },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true }
     });
+    let businessStatus: string | null = null;
+    let businessUpdatedAt: string | null = null;
+    if (
+      instance.businessType === "temporary_contract_advance" &&
+      instance.businessId &&
+      typeof client.temporaryContractAdvance?.findUnique === "function"
+    ) {
+      const advance = await client.temporaryContractAdvance.findUnique({
+        where: { id: instance.businessId },
+        select: { status: true, updatedAt: true }
+      });
+      businessStatus = advance?.status ?? null;
+      businessUpdatedAt = advance?.updatedAt instanceof Date ? advance.updatedAt.toISOString() : null;
+    }
     return {
       approvalInstanceId: instance.id,
       approvalInstanceUpdatedAt: instance.updatedAt.toISOString(),
-      latestActionLogId: latestAction?.id ?? null
+      latestActionLogId: latestAction?.id ?? null,
+      businessStatus,
+      businessUpdatedAt
     };
   }
 
@@ -3180,7 +3477,9 @@ export class ApprovalFormService implements OnModuleDestroy {
     return (
       left.approvalInstanceId === right.approvalInstanceId &&
       left.approvalInstanceUpdatedAt === right.approvalInstanceUpdatedAt &&
-      left.latestActionLogId === right.latestActionLogId
+      left.latestActionLogId === right.latestActionLogId &&
+      (left.businessStatus ?? null) === (right.businessStatus ?? null) &&
+      (left.businessUpdatedAt ?? null) === (right.businessUpdatedAt ?? null)
     );
   }
 

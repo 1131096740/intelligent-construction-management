@@ -607,7 +607,9 @@ export class FundExecutionService {
           ? [{
               id: row.caseId,
               businessId: row.caseId,
+              businessType: "fund_execution_case",
               projectId: null,
+              applicantUserId: row.approvalApplicantUserId ?? row.submittedByUserId ?? null,
               status: row.approvalStatus,
               currentNodeIndex: row.approvalCurrentNodeIndex,
               frozenNodes: row.approvalFrozenNodes

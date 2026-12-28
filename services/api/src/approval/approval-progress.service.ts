@@ -145,10 +145,27 @@ const NEW_APPROVAL_FINANCE_VIEW_ROLES = new Set<RoleKey>([
   "finance_staff",
   "comprehensive_director"
 ]);
+const D11_CONFIDENTIAL_BUSINESS_TYPES = new Set<string>([
+  "fund_account_balance_registration",
+  "registered_principal_return",
+  "outbound_loan",
+  "outbound_loan_write_off"
+]);
 const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
 interface ProgressKeyset {
   updatedAt: string;
   id: string;
+}
+function isVoidedApprovedTemporaryAdvance(
+  instance: Pick<ApprovalInstance, "businessType" | "status">,
+  business: Record<string, unknown>
+): boolean {
+  return (
+    instance.businessType === "temporary_contract_advance" &&
+    instance.status === "approved" &&
+    "status" in business &&
+    business.status === "abandoned"
+  );
 }
 function compareIdsDesc(a: string, b: string): number {
   return a === b ? 0 : b > a ? 1 : -1;
@@ -461,12 +478,19 @@ export class ApprovalProgressService {
           viewableOnly: viewable,
           ...independentMergeExtra
         });
+        const indScanWatermark = "scanWatermark" in ind ? ind.scanWatermark ?? null : null;
         const pageItems = ind.items.slice(0, PAGE_SIZE);
         const hasMore = ind.items.length > PAGE_SIZE || ind.hasMore;
         const last = pageItems.at(-1);
+        const nextCursor =
+          indScanWatermark && pageItems.length < PAGE_SIZE
+            ? encodeProgressCursor(indScanWatermark)
+            : hasMore && last
+              ? encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id })
+              : null;
         return {
           items: pageItems,
-          nextCursor: hasMore && last ? encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id }) : null
+          nextCursor
         };
       }
       return this.independent.list(actorId, cursor, businessType, businessId, PAGE_SIZE, viewable);
@@ -521,21 +545,32 @@ export class ApprovalProgressService {
           }))
     ]);
 
+    const indScanWatermark = "scanWatermark" in ind ? ind.scanWatermark ?? null : null;
+    const watermarks = [inst.scanWatermark, indScanWatermark].filter(
+      (wm): wm is ProgressKeyset => Boolean(wm)
+    );
+    const effectiveWatermark = watermarks.length
+      ? [...watermarks].sort(compareProgressDesc)[0]!
+      : null;
+
     const dedup = new Map<string, Awaited<ReturnType<ApprovalProgressService["detail"]>>>();
-    for (const item of inst.items) dedup.set(item.id, item);
+    for (const item of inst.items) {
+      if (effectiveWatermark && compareProgressDesc(item, effectiveWatermark) > 0) continue;
+      dedup.set(item.id, item);
+    }
     for (const item of ind.items) {
-      if (inst.scanWatermark && compareProgressDesc(item, inst.scanWatermark) >= 0) continue;
+      if (effectiveWatermark && compareProgressDesc(item, effectiveWatermark) > 0) continue;
       if (!dedup.has(item.id)) dedup.set(item.id, item);
     }
     const merged = [...dedup.values()].sort(compareProgressDesc);
 
-    if (inst.scanWatermark) {
+    if (effectiveWatermark) {
       if (merged.length >= PAGE_SIZE) {
         const pageItems = merged.slice(0, PAGE_SIZE);
         const last = pageItems[PAGE_SIZE - 1];
         return { items: pageItems, nextCursor: encodeProgressCursor({ updatedAt: last.updatedAt, id: last.id }) };
       }
-      return { items: merged, nextCursor: encodeProgressCursor(inst.scanWatermark) };
+      return { items: merged, nextCursor: encodeProgressCursor(effectiveWatermark) };
     }
 
     const pageItems = merged.slice(0, PAGE_SIZE);
@@ -574,7 +609,14 @@ export class ApprovalProgressService {
           ? outcome === "approved"
             ? { status: "approved" }
             : outcome === "rejected_or_withdrawn"
-              ? { status: { in: [...ENDED_REJECTED_OR_WITHDRAWN_STATUSES] } }
+              ? !businessType || businessType === "temporary_contract_advance"
+                ? {
+                    OR: [
+                      { status: { in: [...ENDED_REJECTED_OR_WITHDRAWN_STATUSES] } },
+                      { businessType: "temporary_contract_advance", status: "approved" }
+                    ]
+                  }
+                : { status: { in: [...ENDED_REJECTED_OR_WITHDRAWN_STATUSES] } }
               : { status: { notIn: [...ACTIVE, "draft"] } }
           : {};
     const baseWhere = {
@@ -585,14 +627,18 @@ export class ApprovalProgressService {
     };
     // Page in newest-first order before authorization; continue scanning so unrelated rows never hide later matches.
     for (;;) {
-      const where = batchAfter
+      const keysetFilter = batchAfter
         ? {
-            ...baseWhere,
             OR: [
               { updatedAt: { lt: new Date(batchAfter.updatedAt) } },
               { updatedAt: new Date(batchAfter.updatedAt), id: { lt: batchAfter.id } }
             ]
           }
+        : null;
+      const where = keysetFilter
+        ? "OR" in baseWhere
+          ? { AND: [baseWhere, keysetFilter] }
+          : { ...baseWhere, ...keysetFilter }
         : baseWhere;
       const rows = await this.prisma.approvalInstance.findMany({
         where,
@@ -1764,7 +1810,7 @@ export class ApprovalProgressService {
         const row = await db.outboundLoan.findUnique({
           where: { id },
           select: {
-            projectId: true, code: true, borrowerNameSnapshot: true,
+            projectId: true, code: true, entryMode: true, borrowerNameSnapshot: true,
             accountNameSnapshot: true, fundingChannel: true, preferredFundingChannel: true, externalChannelLabel: true,
             reason: true, amountYuan: true, status: true, approvalInstanceId: true, createdByUserId: true, createdAt: true
           }
@@ -2389,13 +2435,31 @@ export class ApprovalProgressService {
         : false;
     const isDraftBusinessRecord =
       ("status" in business && business.status === "draft") ||
-      ("contractVersionStatus" in business && business.contractVersionStatus === "draft");
+      ("contractVersionStatus" in business && business.contractVersionStatus === "draft") ||
+      ("versionStatus" in business && business.versionStatus === "draft") ||
+      (instance.businessType === "general_procurement" &&
+        "status" in business &&
+        business.status === "returned");
+    const isD11ConfidentialBusinessType = D11_CONFIDENTIAL_BUSINESS_TYPES.has(instance.businessType);
     const canViewNewBusinessType = actorId !== null && !isActorSuperAdmin && !isDraftBusinessRecord && (() => {
       const actorScopes = roles.get(actorId);
       if (!actorScopes) return false;
-      if (instance.businessType === "fund_account_balance_registration" || instance.businessType === "registered_principal_return" || instance.businessType === "outbound_loan" || instance.businessType === "outbound_loan_write_off") {
-        if (actorScopes.globalRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role))) return true;
-        return Boolean(projectId && actorScopes.projectRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role)));
+      if (isD11ConfidentialBusinessType) {
+        if (actorScopes.globalRoleKeys.some(role => NEW_APPROVAL_FINANCE_VIEW_ROLES.has(role))) {
+          return true;
+        }
+        // D11 规范（organization-roles-and-access.md）：项目经理仅可在审批中心查看所辖项目关联的对外出借审批单（非补录）与坏账核销审批单；
+        // 资金余额核对更正、垫资本金归还及项目级财务/其他角色一律拦截，且绝不回退到 files.canViewApprovalFlow。
+        if (
+          projectId &&
+          actorScopes.projectRoleKeys.includes("project_manager") &&
+          (instance.businessType === "outbound_loan_write_off" ||
+            (instance.businessType === "outbound_loan" &&
+              (!("entryMode" in business) || business.entryMode !== "backfill")))
+        ) {
+          return true;
+        }
+        return false;
       }
       if (instance.businessType === "actual_purchase_batch_correction") {
         if (actorScopes.globalRoleKeys.some(role => GLOBAL_VIEW_ROLES.has(role))) return true;
@@ -2409,7 +2473,9 @@ export class ApprovalProgressService {
         isGlobalRemindLeader ||
         canViewGeneralProcurement ||
         canViewNewBusinessType ||
-        (this.files ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId) : false)
+        (!isD11ConfidentialBusinessType && this.files
+          ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId)
+          : false)
       );
       if (!viewerAllowed) throw new NotFoundException("审批流程不存在或无权查看");
     }
@@ -2642,11 +2708,54 @@ export class ApprovalProgressService {
           let cursor = 0;
           for (const log of roundLogs) {
             if (isReturnToPreviousAction(log.action)) {
-              cursor = Math.max(0, cursor - 1);
+              const meta = object(log.metadata);
+              const explicitTarget =
+                typeof meta.returnToNodeIndex === "number" && Number.isInteger(meta.returnToNodeIndex)
+                  ? meta.returnToNodeIndex
+                  : typeof meta.toNodeIndex === "number" && Number.isInteger(meta.toNodeIndex)
+                    ? meta.toNodeIndex
+                    : typeof meta.targetNodeIndex === "number" && Number.isInteger(meta.targetNodeIndex)
+                      ? meta.targetNodeIndex
+                      : null;
+              cursor =
+                explicitTarget !== null && explicitTarget >= 0 && explicitTarget < buckets.length
+                  ? Math.min(explicitTarget, Math.max(0, cursor - 1))
+                  : Math.max(0, cursor - 1);
               for (let i = cursor; i < buckets.length; i += 1) buckets[i] = [];
+            } else if (log.action === "node_skipped") {
+              if (cursor < buckets.length) cursor += 1;
             } else if (log.action === "approve") {
-              const metaIdx = typeof object(log.metadata).nodeIndex === "number" ? Number(object(log.metadata).nodeIndex) : cursor;
-              const targetIdx = metaIdx >= 0 && metaIdx < buckets.length ? metaIdx : cursor;
+              const meta = object(log.metadata);
+              const rawMetaIdx =
+                typeof meta.nodeIndex === "number" && Number.isInteger(meta.nodeIndex)
+                  ? meta.nodeIndex
+                  : typeof meta.paymentPlanNodeIndex === "number" && Number.isInteger(meta.paymentPlanNodeIndex)
+                    ? meta.paymentPlanNodeIndex
+                    : null;
+              const roleKey =
+                typeof log.approvedRoleKey === "string" && log.approvedRoleKey.trim()
+                  ? log.approvedRoleKey.trim()
+                  : null;
+              let targetIdx = cursor;
+              if (
+                rawMetaIdx !== null &&
+                rawMetaIdx >= 0 &&
+                rawMetaIdx < buckets.length &&
+                (!roleKey || strings(rawNodes[rawMetaIdx]?.roleKeys).length === 0 || strings(rawNodes[rawMetaIdx]?.roleKeys).includes(roleKey))
+              ) {
+                targetIdx = rawMetaIdx;
+              } else if (targetIdx >= buckets.length) {
+                continue;
+              } else if (
+                roleKey &&
+                strings(rawNodes[targetIdx]?.roleKeys).length > 0 &&
+                !strings(rawNodes[targetIdx]?.roleKeys).includes(roleKey)
+              ) {
+                const matchedIdx = rawNodes.findIndex(
+                  (node, idx) => idx >= cursor && strings(node?.roleKeys).includes(roleKey)
+                );
+                if (matchedIdx >= 0) targetIdx = matchedIdx;
+              }
               if (targetIdx >= 0 && targetIdx < buckets.length) {
                 buckets[targetIdx].push(log);
                 const node = rawNodes[targetIdx];
@@ -2772,7 +2881,12 @@ export class ApprovalProgressService {
       cleanProgressText(byId.get(instance.applicantUserId)?.name) ??
       resolvedApplicantName;
     const submittedAt = cleanProgressText(meta?.submittedAt) ?? instance.createdAt.toISOString();
-    const resultLabel = resolveApprovalProgressResultLabel(instance.status);
+    const voidedApprovedAdvance = isVoidedApprovedTemporaryAdvance(
+      instance,
+      business as unknown as Record<string, unknown>
+    );
+    const effectiveStatus = voidedApprovedAdvance ? "voided" : instance.status;
+    const resultLabel = resolveApprovalProgressResultLabel(effectiveStatus);
     const activeNodeIndexes = active
       ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).filter(
           (idx) => idx >= 0 && idx < rawNodes.length
@@ -2877,7 +2991,7 @@ export class ApprovalProgressService {
       resultLabel,
       businessCode,
       projectId: business.projectId ?? null,
-      projectName: project?.name ?? "非项目费用", applicant: applicantPerson, status: instance.status,
+      projectName: project?.name ?? "非项目费用", applicant: applicantPerson, status: effectiveStatus,
       executionMode: executionModeOfApprovalRound(instance.frozenNodes),
       canReturnToPrevious: canReturnToPreviousApprovalNode(instance.frozenNodes, instance.currentNodeIndex, instance.status),
       createdAt: instance.createdAt.toISOString(), updatedAt: instance.updatedAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,

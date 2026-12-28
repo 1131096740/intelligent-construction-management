@@ -4,7 +4,16 @@ import type { Prisma } from "@prisma/client";
 import { FileService } from "../file/file.service";
 
 describe("project fund dispute evidence file access", () => {
-  function createService(role: string, scope: "project" | "global" = "project") {
+  function createService(
+    role: string,
+    scope: "project" | "global" = "project",
+    entryOverrides: {
+      status?: string;
+      preparedByUserId?: string;
+      submittedAt?: Date | null;
+      returnedAt?: Date | null;
+    } = {}
+  ) {
     const file = {
       id: "dispute-evidence-1",
       bucket: "private-local",
@@ -22,11 +31,22 @@ describe("project fund dispute evidence file access", () => {
       findUnique: jest.fn().mockResolvedValue(null)
     };
     const bindingQuery = '/* private_file_project_binding */ SELECT dispute."projectId" FROM public."ProjectFundDisputeEntry" entry JOIN public."ProjectFundDispute" dispute ON dispute.id = entry."disputeId" WHERE entry."evidenceFileId" = $1 LIMIT 1';
-    const rawLookup = jest.fn(async (query: Prisma.Sql): Promise<Array<{ projectId: string } | { state: string }>> => {
+    const privacyQuery = '/* private_file_entry_draft_privacy */ SELECT entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt" FROM public."ProjectFundDisputeEntry" entry WHERE entry."evidenceFileId" = $1 LIMIT 1';
+    const rawLookup = jest.fn(async (query: Prisma.Sql): Promise<Array<Record<string, unknown>>> => {
       if (query.text.includes("/* registered_payment_voucher_catalog */")) return [{ state: "absent" }];
       const statement = query.text.replace(/\s+/gu, " ").trim();
       if (query.values.length && query.values.every(value => value === file.id)) {
-        if (statement === bindingQuery) return [{ projectId: "project-1" }];
+        if (statement === bindingQuery) {
+          return [{ projectId: "project-1" }];
+        }
+        if (statement === privacyQuery) {
+          return [{
+            status: entryOverrides.status ?? "submitted",
+            preparedByUserId: entryOverrides.preparedByUserId ?? "preparer-1",
+            submittedAt: entryOverrides.submittedAt === undefined ? new Date("2026-12-01T00:00:00.000Z") : entryOverrides.submittedAt,
+            returnedAt: entryOverrides.returnedAt ?? null
+          }];
+        }
         if (/^\/\* private_file_(offline_revision|expense_attachment|project)_binding \*\//u.test(statement)) {
           if (statement.includes('FROM public."ProjectFundDisputeEntry"')) throw new Error("Unexpected project binding projection");
           return [];
@@ -141,4 +161,38 @@ describe("project fund dispute evidence file access", () => {
       expect.arrayContaining([expect.stringContaining('FROM public."ProjectFundDisputeEntry"')])
     );
   });
+
+  it.each(["draft", "abandoned"] as const)(
+    "P1-10a: restricts %s never-submitted dispute evidence strictly to preparedByUserId and blocks other project/global roles",
+    async (status) => {
+      const { service } = createService("project_manager", "project", {
+        status,
+        preparedByUserId: "preparer-1",
+        submittedAt: null,
+        returnedAt: null
+      });
+      await expect(service.createDownloadTicket("dispute-evidence-1", {
+        actorUserId: "project-manager-other",
+        downloadReason: "尝试查看他人争议草稿依据"
+      })).rejects.toThrow("当前账号无权下载该一般争议资金依据");
+
+      const { service: globalFinService } = createService("finance_director", "global", {
+        status,
+        preparedByUserId: "preparer-1",
+        submittedAt: null,
+        returnedAt: null
+      });
+      await expect(globalFinService.createDownloadTicket("dispute-evidence-1", {
+        actorUserId: "global-finance-director-other",
+        downloadReason: "尝试查看他人争议草稿依据"
+      })).rejects.toThrow("当前账号无权下载该一般争议资金依据");
+
+      await expect(service.createDownloadTicket("dispute-evidence-1", {
+        actorUserId: "preparer-1",
+        downloadReason: "编制人查看本人争议草稿依据"
+      })).resolves.toMatchObject({
+        downloadUrl: expect.stringContaining("expiresAt=")
+      });
+    }
+  );
 });

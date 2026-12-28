@@ -22,7 +22,8 @@ const READ_ROLES = {
   payment_request: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS),
   project_fund_plan: new Set<string>(SENSITIVE_LEDGER_READ_ROLE_KEYS)
 };
-const BATCH_CHUNK_SIZE = 5_000;
+const BATCH_CHUNK_SIZE = 1_000;
+const BATCH_MAX_ROLE_PAIRS = 15_000;
 
 export type SensitiveBusinessReadType = "settlement" | "payment_request" | "project_fund_plan";
 
@@ -104,8 +105,14 @@ function buildActiveDelegationReadClause(
           SELECT 1
           FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
-          ) AS d_node
+          ) WITH ORDINALITY AS d_nodes(d_node, ord)
           WHERE jsonb_typeof(d_node) = 'object'
+            AND (
+              d."resourceId" IS NULL
+              OR d."resourceId" = instance."businessId"
+              OR d."resourceId" = instance."id"
+              OR d."resourceId" = instance."id" || ':' || (d_nodes.ord - 1)::text
+            )
             AND (d_node ? 'roleKeys')
             AND jsonb_typeof(d_node->'roleKeys') = 'array'
             AND (
@@ -114,44 +121,70 @@ function buildActiveDelegationReadClause(
             )
             AND (
               NOT (d_node ? 'selectedUserId')
+              OR COALESCE(jsonb_typeof(d_node->'selectedUserId'), '') = 'null'
               OR (
-                jsonb_typeof(d_node->'selectedUserId') = 'string'
-                AND d_node->>'selectedUserId' = d."fromUserId"
+                COALESCE(jsonb_typeof(d_node->'selectedUserId'), '') = 'string'
+                AND (
+                  length(COALESCE(d_node->>'selectedUserId', '')) = 0
+                  OR d_node->>'selectedUserId' = d."fromUserId"
+                )
               )
             )
             AND EXISTS (
               SELECT 1
-              FROM jsonb_array_elements_text(d_node->'roleKeys') AS d_rk(role_key)
+              FROM jsonb_array_elements_text(
+                CASE WHEN jsonb_typeof(d_node->'roleKeys') = 'array' THEN d_node->'roleKeys' ELSE '[]'::jsonb END
+              ) AS d_rk(role_key)
               WHERE d_rk.role_key <> 'super_admin'
                 AND NOT (
-                  jsonb_typeof(d_node->'approvedRoleKeys') = 'array'
+                  COALESCE(jsonb_typeof(d_node->'approvedRoleKeys'), '') = 'array'
                   AND EXISTS (
                     SELECT 1
-                    FROM jsonb_array_elements_text(d_node->'approvedRoleKeys') AS d_ark(role_key)
+                    FROM jsonb_array_elements_text(
+                      CASE WHEN jsonb_typeof(d_node->'approvedRoleKeys') = 'array' THEN d_node->'approvedRoleKeys' ELSE '[]'::jsonb END
+                    ) AS d_ark(role_key)
                     WHERE d_ark.role_key = d_rk.role_key
                   )
                 )
                 AND (
-                  NOT (d_node ? 'candidateUserIdsByRole' OR d_node ? 'candidateUserIds' OR d_node ? 'selectedUserId')
+                  NOT (
+                    COALESCE(d_node ? 'candidateUserIdsByRole', FALSE)
+                    OR COALESCE(d_node ? 'candidateUserIds', FALSE)
+                    OR (
+                      COALESCE(jsonb_typeof(d_node->'selectedUserId'), '') = 'string'
+                      AND length(COALESCE(d_node->>'selectedUserId', '')) > 0
+                    )
+                  )
                   OR (
                     CASE
                       WHEN d_node ? 'candidateUserIdsByRole' THEN
-                        jsonb_typeof(d_node->'candidateUserIdsByRole') = 'object'
-                        AND jsonb_typeof(d_node->'candidateUserIdsByRole'->d_rk.role_key) = 'array'
+                        COALESCE(jsonb_typeof(d_node->'candidateUserIdsByRole'), '') = 'object'
+                        AND COALESCE(jsonb_typeof(d_node->'candidateUserIdsByRole'->d_rk.role_key), '') = 'array'
                         AND EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements_text(d_node->'candidateUserIdsByRole'->d_rk.role_key) AS d_cand(user_id)
+                          FROM jsonb_array_elements_text(
+                            CASE WHEN jsonb_typeof(d_node->'candidateUserIdsByRole'->d_rk.role_key) = 'array'
+                              THEN d_node->'candidateUserIdsByRole'->d_rk.role_key
+                              ELSE '[]'::jsonb
+                            END
+                          ) AS d_cand(user_id)
                           WHERE d_cand.user_id = d."fromUserId"
                         )
                       WHEN d_node ? 'candidateUserIds' THEN
-                        jsonb_typeof(d_node->'candidateUserIds') = 'array'
+                        COALESCE(jsonb_typeof(d_node->'candidateUserIds'), '') = 'array'
                         AND EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements_text(d_node->'candidateUserIds') AS d_cand(user_id)
+                          FROM jsonb_array_elements_text(
+                            CASE WHEN jsonb_typeof(d_node->'candidateUserIds') = 'array'
+                              THEN d_node->'candidateUserIds'
+                              ELSE '[]'::jsonb
+                            END
+                          ) AS d_cand(user_id)
                           WHERE d_cand.user_id = d."fromUserId"
                         )
                       ELSE
-                        jsonb_typeof(d_node->'selectedUserId') = 'string'
+                        COALESCE(jsonb_typeof(d_node->'selectedUserId'), '') = 'string'
+                        AND length(COALESCE(d_node->>'selectedUserId', '')) > 0
                         AND d_node->>'selectedUserId' = d."fromUserId"
                     END
                   )
@@ -198,6 +231,157 @@ function buildActiveDelegationReadClause(
   )`;
 }
 
+type RoleNodeMatchTarget =
+  | { kind: "single"; roleList: readonly string[] }
+  | { kind: "batch"; pairs: ReadonlyArray<{ businessId: string; roleKey: string }> };
+
+function buildRoleNodeMatchClause(
+  businessType: SensitiveBusinessReadType,
+  actorUserId: string,
+  target: RoleNodeMatchTarget
+): Prisma.Sql {
+  if (target.kind === "single" && !target.roleList.length) {
+    return Prisma.empty;
+  }
+  if (target.kind === "batch" && !target.pairs.length) {
+    return Prisma.empty;
+  }
+  const config = DELEGATION_CONFIG[businessType];
+  const roleMatchPredicate =
+    target.kind === "single"
+      ? Prisma.sql`rk.role_key IN (${Prisma.join(target.roleList)})`
+      : Prisma.sql`EXISTS (
+          SELECT 1
+          FROM unnest(
+            ARRAY[${Prisma.join(target.pairs.map((pair) => pair.businessId))}]::text[],
+            ARRAY[${Prisma.join(target.pairs.map((pair) => pair.roleKey))}]::text[]
+          ) AS item_role(business_id, role_key)
+          WHERE item_role.business_id = instance."businessId"
+            AND item_role.role_key = rk.role_key
+        )`;
+
+  return Prisma.sql`OR (
+    NOT EXISTS (
+      SELECT 1 FROM "UserPosition" sa_up
+      INNER JOIN "Position" sa_p ON sa_p."id" = sa_up."positionId"
+      WHERE sa_up."userId" = ${actorUserId}
+        AND sa_up."projectId" IS NULL
+        AND sa_p."key" = 'super_admin'
+    )
+    AND EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
+      ) AS node
+      WHERE jsonb_typeof(node) = 'object'
+        AND (node ? 'roleKeys')
+        AND jsonb_typeof(node->'roleKeys') = 'array'
+        AND (
+          NOT (node ? 'selectedUserId')
+          OR COALESCE(jsonb_typeof(node->'selectedUserId'), '') = 'null'
+          OR (
+            COALESCE(jsonb_typeof(node->'selectedUserId'), '') = 'string'
+            AND (
+              length(COALESCE(node->>'selectedUserId', '')) = 0
+              OR node->>'selectedUserId' = ${actorUserId}
+            )
+          )
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(node->'roleKeys') = 'array' THEN node->'roleKeys' ELSE '[]'::jsonb END
+          ) AS rk(role_key)
+          WHERE rk.role_key <> 'super_admin'
+            AND ${roleMatchPredicate}
+            AND (
+              NOT (
+                COALESCE(node ? 'candidateUserIdsByRole', FALSE)
+                OR COALESCE(node ? 'candidateUserIds', FALSE)
+                OR (
+                  COALESCE(jsonb_typeof(node->'selectedUserId'), '') = 'string'
+                  AND length(COALESCE(node->>'selectedUserId', '')) > 0
+                )
+              )
+              OR (
+                CASE
+                  WHEN node ? 'candidateUserIdsByRole' THEN
+                    COALESCE(jsonb_typeof(node->'candidateUserIdsByRole'), '') = 'object'
+                    AND COALESCE(jsonb_typeof(node->'candidateUserIdsByRole'->rk.role_key), '') = 'array'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements_text(
+                        CASE WHEN jsonb_typeof(node->'candidateUserIdsByRole'->rk.role_key) = 'array'
+                          THEN node->'candidateUserIdsByRole'->rk.role_key
+                          ELSE '[]'::jsonb
+                        END
+                      ) AS cand(user_id)
+                      WHERE cand.user_id = ${actorUserId}
+                    )
+                  WHEN node ? 'candidateUserIds' THEN
+                    COALESCE(jsonb_typeof(node->'candidateUserIds'), '') = 'array'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements_text(
+                        CASE WHEN jsonb_typeof(node->'candidateUserIds') = 'array'
+                          THEN node->'candidateUserIds'
+                          ELSE '[]'::jsonb
+                        END
+                      ) AS cand(user_id)
+                      WHERE cand.user_id = ${actorUserId}
+                    )
+                  ELSE
+                    COALESCE(jsonb_typeof(node->'selectedUserId'), '') = 'string'
+                    AND length(COALESCE(node->>'selectedUserId', '')) > 0
+                    AND node->>'selectedUserId' = ${actorUserId}
+                END
+              )
+            )
+            AND (
+              COALESCE(
+                CASE WHEN jsonb_typeof(node->'roleScopesByRole') = 'object' THEN node->'roleScopesByRole'->>rk.role_key ELSE NULL END,
+                ''
+              ) NOT IN ('global', 'project')
+              OR (
+                COALESCE(
+                  CASE WHEN jsonb_typeof(node->'roleScopesByRole') = 'object' THEN node->'roleScopesByRole'->>rk.role_key ELSE NULL END,
+                  ''
+                ) = 'global'
+                AND EXISTS (
+                  SELECT 1 FROM "UserPosition" rup
+                  INNER JOIN "Position" rp ON rp."id" = rup."positionId"
+                  WHERE rup."userId" = ${actorUserId}
+                    AND rp."key" = rk.role_key
+                    AND rup."projectId" IS NULL
+                )
+              )
+              OR (
+                COALESCE(
+                  CASE WHEN jsonb_typeof(node->'roleScopesByRole') = 'object' THEN node->'roleScopesByRole'->>rk.role_key ELSE NULL END,
+                  ''
+                ) = 'project'
+                AND (
+                  EXISTS (
+                    SELECT 1 FROM "UserPosition" rup
+                    INNER JOIN "Position" rp ON rp."id" = rup."positionId"
+                    WHERE rup."userId" = ${actorUserId}
+                      AND rp."key" = rk.role_key
+                      AND rup."projectId" = ${config.projectSubquery}
+                  )
+                  OR EXISTS (
+                    SELECT 1 FROM "ProjectMember" rpm
+                    WHERE rpm."userId" = ${actorUserId}
+                      AND rpm."positionKey" = rk.role_key
+                      AND rpm."projectId" = ${config.projectSubquery}
+                  )
+                )
+              )
+            )
+        )
+    )
+  )`;
+}
+
 /** Project membership alone is not participation in another person's financial record. */
 export async function sensitiveBusinessReadAllowed(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
@@ -210,21 +394,13 @@ export async function sensitiveBusinessReadAllowed(
   if (hasSensitiveLedgerReadRole(businessType, roleKeys) || preparedByUserId === actorUserId) return true;
   if (typeof tx.$queryRaw !== "function") return false;
   const isSuperAdmin = roleKeys.includes("super_admin");
-  const roleList = [...new Set(roleKeys.filter((role) => Boolean(role) && role !== "super_admin"))];
-  const roleNodeMatchClause = roleList.length
-    ? Prisma.sql`OR EXISTS (
-        SELECT 1
-        FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
-        ) AS node
-        WHERE (node ? 'roleKeys')
-          AND jsonb_typeof(node->'roleKeys') = 'array'
-          AND EXISTS (
-            SELECT 1 FROM jsonb_array_elements_text(node->'roleKeys') AS rk(role_key)
-            WHERE rk.role_key IN (${Prisma.join(roleList)})
-          )
-      )`
-    : Prisma.empty;
+  const roleList = isSuperAdmin
+    ? []
+    : [...new Set(roleKeys.filter((role) => Boolean(role) && role !== "super_admin"))];
+  const roleNodeMatchClause = buildRoleNodeMatchClause(businessType, actorUserId, {
+    kind: "single",
+    roleList
+  });
   const delegationMatchClause = isSuperAdmin
     ? Prisma.empty
     : buildActiveDelegationReadClause(businessType, actorUserId);
@@ -311,26 +487,30 @@ export async function sensitiveBusinessReadAllowedBatch(
   }
 
   const unresolvedSet = new Set(unresolvedIds);
-  for (let offset = 0; offset < unresolvedIds.length; offset += BATCH_CHUNK_SIZE) {
-    const chunk = unresolvedIds.slice(offset, offset + BATCH_CHUNK_SIZE);
-    const chunkRoles = [
-      ...new Set(chunk.flatMap((id) => [...(pendingRolesById.get(id) ?? [])]))
-    ];
+  let cursor = 0;
+  while (cursor < unresolvedIds.length) {
+    const chunk: string[] = [];
+    const chunkRolePairs: Array<{ businessId: string; roleKey: string }> = [];
+    while (cursor < unresolvedIds.length && chunk.length < BATCH_CHUNK_SIZE) {
+      const id = unresolvedIds[cursor]!;
+      const itemRoles = superAdminBlockedIds.has(id)
+        ? []
+        : [...(pendingRolesById.get(id) ?? [])];
+      if (chunk.length > 0 && chunkRolePairs.length + itemRoles.length > BATCH_MAX_ROLE_PAIRS) {
+        break;
+      }
+      chunk.push(id);
+      for (const roleKey of itemRoles) {
+        chunkRolePairs.push({ businessId: id, roleKey });
+      }
+      cursor += 1;
+    }
+
     const delegatableChunkIds = chunk.filter((id) => !superAdminBlockedIds.has(id));
-    const roleNodeMatchClause = chunkRoles.length
-      ? Prisma.sql`OR EXISTS (
-          SELECT 1
-          FROM jsonb_array_elements(
-            CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
-          ) AS node
-          WHERE (node ? 'roleKeys')
-            AND jsonb_typeof(node->'roleKeys') = 'array'
-            AND EXISTS (
-              SELECT 1 FROM jsonb_array_elements_text(node->'roleKeys') AS rk(role_key)
-              WHERE rk.role_key IN (${Prisma.join(chunkRoles)})
-            )
-        )`
-      : Prisma.empty;
+    const roleNodeMatchClause = buildRoleNodeMatchClause(businessType, actorUserId, {
+      kind: "batch",
+      pairs: chunkRolePairs
+    });
     const delegationMatchClause = buildActiveDelegationReadClause(
       businessType,
       actorUserId,

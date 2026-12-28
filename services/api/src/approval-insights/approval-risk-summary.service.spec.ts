@@ -1563,4 +1563,403 @@ describe("ApprovalRiskSummaryService", () => {
     expect(paidMetric?.valueCents).toBe("1700000");
     expect(paidMetric?.sublabel).toBe("含历史期初 ¥15,000.00");
   });
+
+  it("P0-3: enforces owner-only draft & never-submitted abandoned privacy across all 6 business types plus spot super_admin draft block", async () => {
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const makeService = (prisma: Record<string, unknown>, roleScopes: { globalRoleKeys: string[]; projectRoleKeys: string[] }) => {
+      const visibility = {
+        visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+        effectiveRoleScopes: jest.fn().mockResolvedValue(roleScopes)
+      };
+      return new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+    };
+
+    const financeScopes = { globalRoleKeys: ["finance_accountant"], projectRoleKeys: ["project_manager"] };
+    const superAdminScopes = { globalRoleKeys: ["super_admin"], projectRoleKeys: [] };
+
+    for (const privStatus of ["draft", "abandoned"] as const) {
+      const prisma = {
+        paymentRequest: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `pr-${privStatus}`,
+            projectId: "proj-1",
+            contractId: null,
+            contractVersionId: null,
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: null,
+            code: `FK-${privStatus}`,
+            status: privStatus,
+            sourceType: "settlement",
+            abandonedByUserId: "u-owner",
+            paymentPlanId: null,
+            requestedAmountCents: 10_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            paymentMatter: "私有草稿付款"
+          })
+        },
+        settlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `st-${privStatus}`,
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "v-1",
+            preparedByUserId: "u-owner",
+            code: `JS-${privStatus}`,
+            periodLabel: "2026-12",
+            status: privStatus,
+            amountCents: 50_000n,
+            payableAmountCents: 50_000n,
+            paidAmountCents: 0n,
+            sourceType: "system",
+            sourceTakeoverId: null
+          })
+        },
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `plan-${privStatus}`,
+            code: `ZJJH-${privStatus}`,
+            projectId: "proj-1",
+            title: "私密资金计划",
+            periodType: "weekly",
+            periodStartDate: "2026-12-20",
+            periodEndDate: "2026-12-26",
+            status: privStatus,
+            submissionCount: 0,
+            submittedAt: null,
+            currentApprovalInstanceId: null,
+            ourCompanyTotalCents: 100_000n,
+            affiliateTotalCents: 0n,
+            itemCount: 0,
+            createdByUserId: "u-owner",
+            submittedByUserId: null,
+            project: { name: "示范项目" },
+            items: []
+          })
+        },
+        outboundLoan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `loan-${privStatus}`,
+            code: `DWJC-${privStatus}`,
+            entryMode: "approval",
+            status: privStatus,
+            borrowerKind: "external",
+            borrowerNameSnapshot: "外部借款人",
+            projectId: "proj-1",
+            projectNameSnapshot: "示范项目",
+            amountYuan: { toString: () => "5000.0000" },
+            disbursedYuan: { toString: () => "0.0000" },
+            expectedRepayOn: null,
+            preferredFundingChannel: "company_bank",
+            reason: "私密出借草稿",
+            evidenceFileId: null,
+            approvalInstanceId: null,
+            registrationId: null,
+            confirmedAt: null,
+            approvedAt: null,
+            rejectedAt: null,
+            withdrawnAt: null,
+            createdByUserId: "u-owner"
+          })
+        },
+        companyTransfer: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `ct-${privStatus}`,
+            code: `HZ-${privStatus}`,
+            kind: "deposit",
+            protocolVersion: 2,
+            status: privStatus,
+            approvalInstanceId: null,
+            approvedAt: null,
+            sourceCompanyId: "comp-a",
+            destinationCompanyId: "comp-b",
+            sourceProjectId: "proj-1",
+            destinationProjectId: "proj-1",
+            sourceAccountLast4: "1111",
+            destinationAccountLast4: "2222",
+            amountCents: 200_000n,
+            reason: "私密互转草稿",
+            evidenceFileId: null,
+            frozenParties: {},
+            requiresParallelRepaymentApproval: false,
+            applicantUserId: "u-owner"
+          })
+        },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `bx-${privStatus}`,
+            code: `BX-${privStatus}`,
+            claimType: "reimbursement",
+            status: privStatus,
+            submittedAt: null,
+            approvalInstanceId: null,
+            projectId: "proj-1",
+            generalProcurementId: null,
+            linkedProcurementKind: null,
+            applicantUserId: "u-beneficiary",
+            handledByUserId: "u-owner",
+            applicantNameSnapshot: "同事",
+            companyEntityNameSnapshot: "建工",
+            reason: "私密报销",
+            requestedAmountCents: 8_000n,
+            loanOffsetAmountCents: 0n,
+            companyPayableAmountCents: 8_000n,
+            fundedAmountCents: 0n,
+            payeeNameSnapshot: "同事",
+            payeeAccountNameSnapshot: "同事",
+            payeeBankNameSnapshot: "工行",
+            payeeBankAccountSnapshot: "62220001"
+          })
+        },
+        spotProcurement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `sp-${privStatus}`,
+            projectId: "proj-1",
+            code: `LX-${privStatus}`,
+            status: privStatus,
+            applicantUserId: "u-owner",
+            handlerUserId: "u-owner",
+            supplierNameSnapshot: "五金店",
+            approvedAmountCents: 5_000n,
+            currentVersionId: `spv-${privStatus}`
+          })
+        },
+        spotProcurementPayment: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: `spp-${privStatus}`,
+            procurementId: `sp-${privStatus}`,
+            projectId: "proj-1",
+            status: privStatus,
+            handlerUserId: "u-owner",
+            submittedAt: null
+          })
+        },
+        approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+
+      const finService = makeService(prisma, financeScopes);
+      const saService = makeService(prisma, superAdminScopes);
+
+      for (const [bType, bId] of [
+        ["payment_request", `pr-${privStatus}`],
+        ["settlement", `st-${privStatus}`],
+        ["project_fund_plan", `plan-${privStatus}`],
+        ["outbound_loan", `loan-${privStatus}`],
+        ["company_transfer", `ct-${privStatus}`],
+        ["expense_claim", `bx-${privStatus}`],
+        ["spot_procurement", `sp-${privStatus}`],
+        ["spot_procurement_payment", `spp-${privStatus}`]
+      ] as const) {
+        await expect(finService.getRiskSummary("u-fin", bType, bId)).rejects.toThrow(ForbiddenException);
+        await expect(saService.getRiskSummary("u-sa", bType, bId)).rejects.toThrow(ForbiddenException);
+      }
+
+      // Proxy beneficiary on expense_claim draft/never-submitted-abandoned is also denied (handler-only)
+      await expect(
+        makeService(prisma, { globalRoleKeys: [], projectRoleKeys: ["employee"] }).getRiskSummary(
+          "u-beneficiary",
+          "expense_claim",
+          `bx-${privStatus}`
+        )
+      ).rejects.toThrow(ForbiddenException);
+
+      // Owners CAN still read their own project_fund_plan, outbound_loan, and company_transfer drafts/abandoned
+      const ownerService = makeService(prisma, { globalRoleKeys: [], projectRoleKeys: ["employee"] });
+      await expect(ownerService.getRiskSummary("u-owner", "project_fund_plan", `plan-${privStatus}`)).resolves.toMatchObject({
+        businessType: "project_fund_plan",
+        businessId: `plan-${privStatus}`
+      });
+      await expect(ownerService.getRiskSummary("u-owner", "outbound_loan", `loan-${privStatus}`)).resolves.toMatchObject({
+        businessType: "outbound_loan",
+        businessId: `loan-${privStatus}`
+      });
+      await expect(ownerService.getRiskSummary("u-owner", "company_transfer", `ct-${privStatus}`)).resolves.toMatchObject({
+        businessType: "company_transfer",
+        businessId: `ct-${privStatus}`
+      });
+    }
+  });
+
+  it("P0-3: blocks project_manager on backfill outbound_loan (D11 global-only) and requires BOTH project finance roles on cross-project company_transfer", async () => {
+    const duplicateRadar = { check: jest.fn() };
+    const prisma = {
+      outboundLoan: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          code: `DWJC-${where.id}`,
+          entryMode: where.id === "loan-backfill" ? "backfill" : "approval",
+          status: "pending_review",
+          borrowerKind: "external",
+          borrowerNameSnapshot: "某借款人",
+          projectId: "proj-1",
+          projectNameSnapshot: "项目一",
+          amountYuan: { toString: () => "10000.0000" },
+          disbursedYuan: { toString: () => "10000.0000" },
+          expectedRepayOn: "2027-01-01",
+          preferredFundingChannel: "company_bank",
+          reason: "历史补录对外出借",
+          evidenceFileId: "file-ev-1",
+          approvalInstanceId: null,
+          registrationId: "reg-1",
+          confirmedAt: null,
+          approvedAt: null,
+          rejectedAt: null,
+          withdrawnAt: null,
+          createdByUserId: "u-creator"
+        }))
+      },
+      companyTransfer: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          code: `HZ-${where.id}`,
+          kind: "temporary_loan",
+          protocolVersion: 2,
+          status: "submitted",
+          approvalInstanceId: "inst-ct-1",
+          approvedAt: null,
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: "proj-a",
+          destinationProjectId: where.id === "ct-company-dest" ? null : "proj-b",
+          sourceAccountLast4: "1111",
+          destinationAccountLast4: "9999",
+          amountCents: 500_000n,
+          reason: "跨项目资金互转",
+          evidenceFileId: "file-ev-2",
+          frozenParties: { sourceCompany: { name: "公司甲" }, destinationCompany: { name: "公司乙" } },
+          requiresParallelRepaymentApproval: false,
+          applicantUserId: "u-creator"
+        }))
+      },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    // 1) Outbound Loan backfill: project_manager on proj-1 is DENIED; approval mode is ALLOWED; global D11 finance_accountant is ALLOWED on backfill
+    const pmVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["project_manager"] })
+    };
+    const pmService = new ApprovalRiskSummaryService(prisma as never, pmVisibility as never, duplicateRadar as never);
+    await expect(pmService.getRiskSummary("u-pm", "outbound_loan", "loan-backfill")).rejects.toThrow(ForbiddenException);
+    await expect(pmService.getRiskSummary("u-pm", "outbound_loan", "loan-approval")).resolves.toMatchObject({
+      businessType: "outbound_loan",
+      businessId: "loan-approval"
+    });
+
+    const d11Visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_accountant"], projectRoleKeys: [] })
+    };
+    const d11Service = new ApprovalRiskSummaryService(prisma as never, d11Visibility as never, duplicateRadar as never);
+    await expect(d11Service.getRiskSummary("u-fin-global", "outbound_loan", "loan-backfill")).resolves.toMatchObject({
+      businessType: "outbound_loan",
+      businessId: "loan-backfill"
+    });
+
+    // 2) Cross-project company_transfer: finance role on ONLY proj-a (proj-b invisible) -> DENIED
+    const oneSideOnlyVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-a"]),
+      effectiveRoleScopes: jest.fn().mockImplementation(async (_u: string, pid: string) =>
+        pid === "proj-a"
+          ? { globalRoleKeys: [], projectRoleKeys: ["finance_director"] }
+          : { globalRoleKeys: [], projectRoleKeys: [] }
+      )
+    };
+    const oneSideService = new ApprovalRiskSummaryService(prisma as never, oneSideOnlyVis as never, duplicateRadar as never);
+    await expect(oneSideService.getRiskSummary("u-fin-a", "company_transfer", "ct-cross")).rejects.toThrow(ForbiddenException);
+
+    // 3) Cross-project company_transfer: finance on proj-a + employee on proj-b (both projects visible!) -> DENIED
+    const mismatchedRolesVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-a", "proj-b"]),
+      effectiveRoleScopes: jest.fn().mockImplementation(async (_u: string, pid: string) =>
+        pid === "proj-a"
+          ? { globalRoleKeys: [], projectRoleKeys: ["finance_director"] }
+          : { globalRoleKeys: [], projectRoleKeys: ["employee"] }
+      )
+    };
+    const mismatchedService = new ApprovalRiskSummaryService(prisma as never, mismatchedRolesVis as never, duplicateRadar as never);
+    await expect(mismatchedService.getRiskSummary("u-fin-a-emp-b", "company_transfer", "ct-cross")).rejects.toThrow(ForbiddenException);
+
+    // 4) Project-to-company transfer (destinationProjectId === null): project finance alone -> DENIED
+    await expect(oneSideService.getRiskSummary("u-fin-a", "company_transfer", "ct-company-dest")).rejects.toThrow(ForbiddenException);
+
+    // 5) Project finance role on BOTH proj-a AND proj-b -> ALLOWED
+    const bothSidesFinVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-a", "proj-b"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["finance_accountant"] })
+    };
+    const bothSidesService = new ApprovalRiskSummaryService(prisma as never, bothSidesFinVis as never, duplicateRadar as never);
+    await expect(bothSidesService.getRiskSummary("u-fin-both", "company_transfer", "ct-cross")).resolves.toMatchObject({
+      businessType: "company_transfer",
+      businessId: "ct-cross"
+    });
+  });
+
+  it("P2 (#98): blocks non-owner/non-contract_director readers on returned-editable contract drafts (status='draft' with firstSubmittedAt != null)", async () => {
+    const prisma = {
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-ret-draft",
+          projectId: "proj-1",
+          ownerUserId: "u-owner",
+          contractTypeKey: "subcontract_labor",
+          code: "HT-2026-RET",
+          temporaryCode: null,
+          name: "退回编辑合同",
+          counterparty: "甲劳务公司"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({ id: "v-ret-draft", contractId: "c-ret-draft" }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "v-ret-draft",
+            versionNo: 1,
+            status: "draft",
+            firstSubmittedAt: new Date("2026-12-01T00:00:00.000Z"),
+            amountCents: 5000000n,
+            amountLimitType: "capped",
+            changeType: "initial",
+            taxFactStatus: "pending",
+            draftData: {}
+          }
+        ])
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const duplicateRadar = { check: jest.fn() };
+
+    const finVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+    const finService = new ApprovalRiskSummaryService(prisma as never, finVis as never, duplicateRadar as never);
+    await expect(finService.getRiskSummary("u-fin", "contract", "c-ret-draft")).rejects.toThrow(ForbiddenException);
+    await expect(finService.getRiskSummary("u-fin", "contract_version", "v-ret-draft")).rejects.toThrow(ForbiddenException);
+
+    // contract_director still retains documented supervision exception on ordinary contract drafts
+    const cdVis = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["contract_director"], projectRoleKeys: [] })
+    };
+    const cdService = new ApprovalRiskSummaryService(prisma as never, cdVis as never, duplicateRadar as never);
+    await expect(cdService.getRiskSummary("u-cd", "contract_version", "v-ret-draft")).resolves.toMatchObject({
+      businessType: "contract",
+      businessId: "c-ret-draft"
+    });
+  });
 });

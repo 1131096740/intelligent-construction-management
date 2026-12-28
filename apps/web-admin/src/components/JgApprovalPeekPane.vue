@@ -117,6 +117,10 @@ const isUpcomingPeek = computed(
   () => props.activeView === "upcomingApproval" || props.row.myQueueStage === "upcoming_me"
 );
 
+const canRemindUpcomingPeek = computed(
+  () => isUpcomingPeek.value && props.row.canRemind !== false
+);
+
 const upcomingBannerText = computed(() => {
   if (!isUpcomingPeek.value) return "";
   const stepIndex =
@@ -138,11 +142,14 @@ const upcomingBannerText = computed(() => {
     typeof ahead === "number" && ahead > 0
       ? `，前方还差 ${ahead} 棒轮到你审批`
       : "，后续将轮到你审批";
-  return `当前在${stepPart}${waitPart}${aheadPart}；暂不可审批，可查看原单或点击催办`;
+  const actionPart = canRemindUpcomingPeek.value
+    ? "可查看原单或点击催办"
+    : "可查看原单或查看进度";
+  return `当前在${stepPart}${waitPart}${aheadPart}；暂不可审批，${actionPart}`;
 });
 
 const progressActionLabel = computed(() =>
-  isUpcomingPeek.value ? "催办 / 查看进度" : "查看进度"
+  canRemindUpcomingPeek.value ? "催办 / 查看进度" : "查看进度"
 );
 
 const reminderText = computed(() => {

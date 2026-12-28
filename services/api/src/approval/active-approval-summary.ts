@@ -50,6 +50,7 @@ export async function loadActiveApprovalSummaries(
     select: {
       id: true,
       businessId: true,
+      applicantUserId: true,
       status: true,
       currentNodeIndex: true,
       frozenNodes: true
@@ -75,6 +76,7 @@ export async function loadActiveApprovalSummaries(
       businessId: instance.businessId,
       businessType,
       projectId: options?.projectIdByBusinessId?.get(instance.businessId) ?? null,
+      applicantUserId: instance.applicantUserId ?? null,
       status: instance.status,
       currentNodeIndex: instance.currentNodeIndex,
       frozenNodes: instance.frozenNodes

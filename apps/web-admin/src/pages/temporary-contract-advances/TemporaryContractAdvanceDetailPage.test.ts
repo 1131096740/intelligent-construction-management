@@ -104,6 +104,40 @@ vi.mock("../../api/private-file.api", () => ({
   getPrivateFileDownloadTicketCapability: vi.fn()
 }));
 
+vi.mock("../../components/JgDetailHeader.vue", () => ({
+  default: defineComponent({
+    name: "JgDetailHeader",
+    inheritAttrs: false,
+    setup(_, { attrs, slots }) {
+      return () =>
+        h("jg-detail-header-stub", attrs, [
+          ...(slots.actions?.() ?? []),
+          ...(slots.default?.() ?? [])
+        ]);
+    }
+  })
+}));
+
+vi.mock("../../components/approval/ApprovalDocumentDownload.vue", () => ({
+  default: defineComponent({
+    name: "ApprovalDocumentDownload",
+    props: {
+      businessType: { type: String, required: true },
+      businessId: { type: String, required: true },
+      refreshKey: { type: String, default: "" }
+    },
+    setup(props) {
+      return () =>
+        h("approval-document-download-stub", {
+          "data-testid": "header-approval-doc-download",
+          businessType: props.businessType,
+          businessId: props.businessId,
+          refreshKey: props.refreshKey
+        });
+    }
+  })
+}));
+
 import TemporaryContractAdvanceDetailPage from "./TemporaryContractAdvanceDetailPage.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 
@@ -190,6 +224,8 @@ interface DetailBindings {
   refundVoucher: { value: { id: string; originalName: string } | null };
   execPaidAt: { value: string };
   refundReceivedAt: { value: string };
+  mainCanReturnToPrevious: { value: boolean };
+  expenseCanReturnToPreviousById: { value: Record<string, boolean> };
   voidApprovedDialogVisible: { value: boolean };
   voidApprovedLoading: { value: boolean };
   voidApprovedError: { value: string };
@@ -387,6 +423,39 @@ describe("TemporaryContractAdvanceDetailPage loadDetail race regression", () => 
     expect(bindings.detail.value?.item.id).toBe("adv-2");
     expect(bindings.execVoucher.value).toBeNull();
     expect(bindings.refundVoucher.value).toBeNull();
+    scope.stop();
+  });
+
+  it("resets mainCanReturnToPrevious and expenseCanReturnToPreviousById immediately on route switch (P2-1)", async () => {
+    const adv1 = makeDetail("adv-1", "一号暂付款", "1000000");
+    const slowAdv2 = deferred<TemporaryContractAdvanceDetailReadModel>();
+    runtime.fetchTemporaryContractAdvanceDetail
+      .mockResolvedValueOnce(adv1)
+      .mockReturnValueOnce(slowAdv2.promise);
+
+    const { bindings, scope } = setupDetailPage();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+    await nextTick();
+
+    // Simulate ApprovalProgressPanel @loaded on adv-1 (node >= 1) setting return-to-previous flags
+    bindings.mainCanReturnToPrevious.value = true;
+    bindings.expenseCanReturnToPreviousById.value = { "conv-1": true };
+
+    // Switch route to adv-2 before adv-2 resolves -> both flags must clear immediately (zero stale flash)
+    runtime.route.params.advanceId = "adv-2";
+    await nextTick();
+
+    expect(bindings.mainCanReturnToPrevious.value).toBe(false);
+    expect(bindings.expenseCanReturnToPreviousById.value).toEqual({});
+
+    slowAdv2.resolve(makeDetail("adv-2", "二号暂付款", "2000000"));
+    await slowAdv2.promise;
+    await nextTick();
+    expect(bindings.mainCanReturnToPrevious.value).toBe(false);
+    expect(bindings.expenseCanReturnToPreviousById.value).toEqual({});
+
     scope.stop();
   });
 });
@@ -995,6 +1064,44 @@ describe("TemporaryContractAdvanceDetailPage void approved unpaid advance", () =
       expect(cardTitles).not.toContain("退回修订与重新提交");
     } finally {
       unmount();
+    }
+  });
+
+  it("hides header ApprovalDocumentDownload when detail status is abandoned and shows it when approved_pending_payment (P1-7)", async () => {
+    const approved = makeApprovedUnpaidDetail("adv-active", {
+      canVoidApproved: true
+    });
+    const abandoned = makeApprovedUnpaidDetail("adv-voided", {
+      canVoidApproved: false
+    });
+    abandoned.item.status = "abandoned";
+    abandoned.item.statusLabel = "已放弃";
+
+    runtime.fetchTemporaryContractAdvanceDetail.mockResolvedValueOnce(approved);
+    const activeView = mountDetailPageView();
+    try {
+      await flushRender();
+      const activeDownloadNodes = allNodes(activeView.root).filter(
+        (n) => n.props["data-testid"] === "header-approval-doc-download"
+      );
+      expect(activeDownloadNodes).toHaveLength(1);
+      expect(activeDownloadNodes[0]?.props.businessType).toBe("temporary_contract_advance");
+      expect(activeDownloadNodes[0]?.props.businessId).toBe("adv-active");
+    } finally {
+      activeView.unmount();
+    }
+
+    runtime.route.params.advanceId = "adv-voided";
+    runtime.fetchTemporaryContractAdvanceDetail.mockResolvedValueOnce(abandoned);
+    const voidedView = mountDetailPageView();
+    try {
+      await flushRender();
+      const voidedDownloadNodes = allNodes(voidedView.root).filter(
+        (n) => n.props["data-testid"] === "header-approval-doc-download"
+      );
+      expect(voidedDownloadNodes).toHaveLength(0);
+    } finally {
+      voidedView.unmount();
     }
   });
 });

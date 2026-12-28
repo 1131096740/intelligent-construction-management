@@ -236,14 +236,172 @@ export async function hasApprovalParticipationHistory(
   return result;
 }
 
+export async function loadLatestApprovalMetaByBusinessIds(
+  prisma: PrismaService,
+  businessType: string,
+  businessIds: readonly string[]
+): Promise<Map<string, { applicantUserId: string | null }>> {
+  const result = new Map<string, { applicantUserId: string | null }>();
+  const ids = [...new Set(businessIds.filter(Boolean))];
+  if (!ids.length) return result;
+
+  const approvalClient = (prisma as unknown as {
+    approvalInstance?: {
+      findMany?: (args: {
+        where: { businessType: string; businessId: { in: string[] } };
+        orderBy: Array<{ createdAt: "desc" } | { id: "desc" }>;
+        select: { businessId: true; applicantUserId: true };
+      }) => Promise<Array<{ businessId?: string | null; applicantUserId?: string | null }>>;
+      findFirst?: (args: {
+        where: { businessType: string; businessId: string };
+        orderBy: Array<{ createdAt: "desc" } | { id: "desc" }>;
+        select: { id: true; applicantUserId: true };
+      }) => Promise<{ id?: string; applicantUserId?: string | null } | null>;
+    };
+  }).approvalInstance;
+
+  if (typeof approvalClient?.findMany === "function") {
+    const rows = await approvalClient.findMany({
+      where: { businessType, businessId: { in: ids } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { businessId: true, applicantUserId: true }
+    });
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        const key = typeof row?.businessId === "string" ? row.businessId : ids.length === 1 ? ids[0] : null;
+        if (key && !result.has(key)) {
+          result.set(key, {
+            applicantUserId: typeof row?.applicantUserId === "string" ? row.applicantUserId : null
+          });
+        }
+      }
+    }
+    return result;
+  }
+
+  if (typeof approvalClient?.findFirst === "function") {
+    await Promise.all(
+      ids.map(async (businessId) => {
+        const row = await approvalClient.findFirst!({
+          where: { businessType, businessId },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true, applicantUserId: true }
+        });
+        if (row) {
+          result.set(businessId, {
+            applicantUserId: typeof row.applicantUserId === "string" ? row.applicantUserId : null
+          });
+        }
+      })
+    );
+  }
+  return result;
+}
+
+export async function hasAnyApprovalInstance(
+  prisma: PrismaService,
+  businessType: string,
+  businessId: string
+): Promise<boolean> {
+  const map = await loadLatestApprovalMetaByBusinessIds(prisma, businessType, [businessId]);
+  return map.has(businessId);
+}
+
+async function loadPaymentPlanOwnersById(
+  prisma: PrismaService,
+  planIds: readonly string[]
+): Promise<Map<string, Set<string>>> {
+  const owners = new Map<string, Set<string>>();
+  const ids = [...new Set(planIds.filter(Boolean))];
+  if (!ids.length) return owners;
+
+  const planClient = (prisma as unknown as {
+    paymentPlan?: {
+      findMany?: (args: {
+        where: { id: { in: string[] } };
+        select: { id: true; createdByUserId: true; submittedByUserId: true };
+      }) => Promise<Array<{ id: string; createdByUserId?: string | null; submittedByUserId?: string | null }>>;
+      findUnique?: (args: {
+        where: { id: string };
+        select: { id: true; createdByUserId: true; submittedByUserId: true };
+      }) => Promise<{ id: string; createdByUserId?: string | null; submittedByUserId?: string | null } | null>;
+    };
+  }).paymentPlan;
+
+  const recordOwner = (row: { id: string; createdByUserId?: string | null; submittedByUserId?: string | null }) => {
+    const set = new Set<string>();
+    if (row.createdByUserId) set.add(row.createdByUserId);
+    if (row.submittedByUserId) set.add(row.submittedByUserId);
+    owners.set(row.id, set);
+  };
+
+  if (typeof planClient?.findMany === "function") {
+    const rows = await planClient.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, createdByUserId: true, submittedByUserId: true }
+    });
+    for (const row of rows ?? []) {
+      if (row?.id) recordOwner(row);
+    }
+    return owners;
+  }
+
+  if (typeof planClient?.findUnique === "function") {
+    await Promise.all(
+      ids.map(async (id) => {
+        const row = await planClient.findUnique!({
+          where: { id },
+          select: { id: true, createdByUserId: true, submittedByUserId: true }
+        });
+        if (row?.id) recordOwner(row);
+      })
+    );
+  }
+  return owners;
+}
+
 export async function canReadPaymentRequestRecord(
   prisma: PrismaService,
   visibility: ProjectVisibilityService,
-  payment: { id: string; projectId: string; status: string },
+  payment: {
+    id: string;
+    projectId: string;
+    status: string;
+    abandonedByUserId?: string | null;
+    paymentPlanId?: string | null;
+  },
   actorUserId: string,
   visibleProjectSet: ReadonlySet<string>,
   scopeCache?: Map<string, ActorRoleScopes>
 ): Promise<boolean> {
+  if (payment.status === "draft" || payment.status === "abandoned") {
+    const approvalMeta = await loadLatestApprovalMetaByBusinessIds(
+      prisma,
+      "payment_request",
+      [payment.id]
+    );
+    const latestApproval = approvalMeta.get(payment.id);
+    if (payment.status === "draft") {
+      if (!visibleProjectSet.has(payment.projectId)) return false;
+      if (latestApproval?.applicantUserId === actorUserId) return true;
+      if (!latestApproval && payment.paymentPlanId) {
+        const planOwners = await loadPaymentPlanOwnersById(prisma, [payment.paymentPlanId]);
+        if (planOwners.get(payment.paymentPlanId)?.has(actorUserId)) return true;
+      }
+      return false;
+    }
+    // Never-submitted abandoned payment draft is strictly owner-only (no oversight or super_admin bypass).
+    if (!latestApproval) {
+      if (!visibleProjectSet.has(payment.projectId)) return false;
+      if (payment.abandonedByUserId === actorUserId) return true;
+      if (payment.paymentPlanId) {
+        const planOwners = await loadPaymentPlanOwnersById(prisma, [payment.paymentPlanId]);
+        if (planOwners.get(payment.paymentPlanId)?.has(actorUserId)) return true;
+      }
+      return false;
+    }
+  }
+
   const scopes = await loadActorRoleScopes(visibility, actorUserId, payment.projectId, scopeCache);
   const canActCurrent = await hasActiveApprovalReviewerAccess(
     prisma,
@@ -271,7 +429,13 @@ export async function canReadPaymentRequestRecord(
 export async function filterReadablePaymentRequestIds(
   prisma: PrismaService,
   visibility: ProjectVisibilityService,
-  payments: ReadonlyArray<{ id: string; projectId: string; status: string }>,
+  payments: ReadonlyArray<{
+    id: string;
+    projectId: string;
+    status: string;
+    abandonedByUserId?: string | null;
+    paymentPlanId?: string | null;
+  }>,
   actorUserId: string,
   visibleProjectSet: ReadonlySet<string>,
   scopeCache?: Map<string, ActorRoleScopes>
@@ -279,8 +443,53 @@ export async function filterReadablePaymentRequestIds(
   const visiblePayments = payments.filter((p) => visibleProjectSet.has(p.projectId));
   if (!visiblePayments.length) return new Set();
 
+  const draftOrAbandoned = visiblePayments.filter(
+    (p) => p.status === "draft" || p.status === "abandoned"
+  );
+  const approvalMetaById = draftOrAbandoned.length
+    ? await loadLatestApprovalMetaByBusinessIds(
+        prisma,
+        "payment_request",
+        draftOrAbandoned.map((p) => p.id)
+      )
+    : new Map<string, { applicantUserId: string | null }>();
+  const neededPlanIds = draftOrAbandoned
+    .filter((p) => !approvalMetaById.has(p.id) && Boolean(p.paymentPlanId))
+    .map((p) => p.paymentPlanId!);
+  const planOwnersById = neededPlanIds.length
+    ? await loadPaymentPlanOwnersById(prisma, neededPlanIds)
+    : new Map<string, Set<string>>();
+
+  const ownerAllowed = new Set<string>();
+  const batchEligible: typeof visiblePayments = [];
+  for (const payment of visiblePayments) {
+    if (payment.status === "draft") {
+      const latestApproval = approvalMetaById.get(payment.id);
+      const isDraftOwner =
+        latestApproval?.applicantUserId === actorUserId ||
+        (!latestApproval &&
+          Boolean(payment.paymentPlanId) &&
+          planOwnersById.get(payment.paymentPlanId!)?.has(actorUserId) === true);
+      if (isDraftOwner) ownerAllowed.add(payment.id);
+      continue;
+    }
+    if (payment.status === "abandoned" && !approvalMetaById.has(payment.id)) {
+      const isOwner =
+        payment.abandonedByUserId === actorUserId ||
+        (Boolean(payment.paymentPlanId) &&
+          planOwnersById.get(payment.paymentPlanId!)?.has(actorUserId) === true);
+      if (isOwner) ownerAllowed.add(payment.id);
+      continue;
+    }
+    batchEligible.push(payment);
+  }
+
+  if (!batchEligible.length) {
+    return ownerAllowed;
+  }
+
   const items = await Promise.all(
-    visiblePayments.map(async (p) => {
+    batchEligible.map(async (p) => {
       const scopes = await loadActorRoleScopes(visibility, actorUserId, p.projectId, scopeCache);
       return {
         businessId: p.id,
@@ -289,18 +498,44 @@ export async function filterReadablePaymentRequestIds(
     })
   );
 
-  return sensitiveBusinessReadAllowedBatch(prisma, "payment_request", actorUserId, items);
+  const allowed = await sensitiveBusinessReadAllowedBatch(
+    prisma,
+    "payment_request",
+    actorUserId,
+    items
+  );
+  for (const id of ownerAllowed) {
+    allowed.add(id);
+  }
+  return allowed;
 }
 
 export async function canReadSettlementRecord(
   prisma: PrismaService,
   visibility: ProjectVisibilityService,
-  settlement: { id: string; projectId: string; preparedByUserId?: string | null },
+  settlement: { id: string; projectId: string; status?: string; preparedByUserId?: string | null },
   actorUserId: string,
   visibleProjectSet: ReadonlySet<string>,
   scopeCache?: Map<string, ActorRoleScopes>
 ): Promise<boolean> {
   if (!visibleProjectSet.has(settlement.projectId)) return false;
+  if (settlement.status === "draft") {
+    if (settlement.preparedByUserId) {
+      return settlement.preparedByUserId === actorUserId;
+    }
+    const approvalMeta = await loadLatestApprovalMetaByBusinessIds(prisma, "settlement", [
+      settlement.id
+    ]);
+    return approvalMeta.get(settlement.id)?.applicantUserId === actorUserId;
+  }
+  if (settlement.status === "abandoned") {
+    const approvalMeta = await loadLatestApprovalMetaByBusinessIds(prisma, "settlement", [
+      settlement.id
+    ]);
+    if (!approvalMeta.has(settlement.id)) {
+      return Boolean(settlement.preparedByUserId && settlement.preparedByUserId === actorUserId);
+    }
+  }
   const scopes = await loadActorRoleScopes(visibility, actorUserId, settlement.projectId, scopeCache);
   if (
     await sensitiveBusinessReadAllowed(
@@ -323,7 +558,7 @@ export function canReadContractVersionDraft(
   actorUserId: string,
   scopes: ActorRoleScopes
 ): boolean {
-  if (version.status !== "draft" || version.firstSubmittedAt) {
+  if (version.status !== "draft") {
     return true;
   }
   if (ownerUserId === actorUserId) {
@@ -396,6 +631,8 @@ export async function canReadExpenseClaimRecord(
     id: string;
     projectId: string | null;
     status: string;
+    submittedAt?: Date | null;
+    approvalInstanceId?: string | null;
     applicantUserId?: string | null;
     handledByUserId?: string | null;
     generalProcurementId?: string | null;
@@ -410,6 +647,15 @@ export async function canReadExpenseClaimRecord(
   const draftOwnerId = claim.handledByUserId ?? claim.applicantUserId;
   if (claim.status === "draft") {
     return draftOwnerId === actorUserId;
+  }
+  if (claim.status === "abandoned") {
+    const isNeverSubmitted =
+      !claim.submittedAt &&
+      !claim.approvalInstanceId &&
+      !(await hasAnyApprovalInstance(prisma, "expense_claim", claim.id));
+    if (isNeverSubmitted) {
+      return draftOwnerId === actorUserId;
+    }
   }
 
   const isOwner = claim.applicantUserId === actorUserId || claim.handledByUserId === actorUserId;
@@ -523,6 +769,7 @@ export async function canReadSpotProcurementRecord(
     applicantUserId?: string | null;
     handlerUserId?: string | null;
     currentVersionId?: string | null;
+    submittedAt?: Date | null;
   },
   actorUserId: string,
   visibleProjectSet: ReadonlySet<string>,
@@ -530,20 +777,30 @@ export async function canReadSpotProcurementRecord(
   scopeCache?: Map<string, ActorRoleScopes>
 ): Promise<boolean> {
   if (!visibleProjectSet.has(procurement.projectId)) return false;
+  const isOwner =
+    procurement.applicantUserId === actorUserId ||
+    procurement.handlerUserId === actorUserId;
+  if (procurement.status === "draft") {
+    return isOwner;
+  }
+  if (procurement.status === "abandoned") {
+    const targetApprovalId = procurement.currentVersionId ?? procurement.id;
+    const isNeverSubmitted =
+      !procurement.submittedAt &&
+      !(await hasAnyApprovalInstance(prisma, "spot_procurement_version", targetApprovalId));
+    if (isNeverSubmitted) {
+      return isOwner;
+    }
+  }
   if (spotAccess) {
     const allowed = await spotAccess.accessibleProcurementIds([procurement.id], actorUserId);
     return allowed.has(procurement.id);
   }
 
   const scopes = await loadActorRoleScopes(visibility, actorUserId, procurement.projectId, scopeCache);
-  if (
-    procurement.applicantUserId === actorUserId ||
-    procurement.handlerUserId === actorUserId ||
-    scopes.isGlobalSuperAdmin
-  ) {
+  if (isOwner || scopes.isGlobalSuperAdmin) {
     return true;
   }
-  if (procurement.status === "draft") return false;
 
   if (scopes.globalRoleKeys.some((role) => SPOT_PROCUREMENT_GLOBAL_OVERSIGHT_ROLES.has(role))) {
     return true;
@@ -576,6 +833,7 @@ export async function filterReadableSpotPaymentIds(
     projectId: string;
     status: string;
     handlerUserId?: string | null;
+    submittedAt?: Date | null;
   }>,
   actorUserId: string,
   visibleProjectSet: ReadonlySet<string>,
@@ -585,19 +843,58 @@ export async function filterReadableSpotPaymentIds(
   const visible = payments.filter((p) => visibleProjectSet.has(p.projectId));
   if (!visible.length) return new Set();
 
-  if (spotAccess) {
-    return spotAccess.accessiblePaymentIds(visible.map((p) => p.id), actorUserId);
+  const abandonedWithoutSubmittedAt = visible.filter(
+    (p) => p.status === "abandoned" && !p.submittedAt
+  );
+  const abandonedApprovalMeta = abandonedWithoutSubmittedAt.length
+    ? await loadLatestApprovalMetaByBusinessIds(
+        prisma,
+        "spot_procurement_payment",
+        abandonedWithoutSubmittedAt.map((p) => p.id)
+      )
+    : new Map<string, { applicantUserId: string | null }>();
+
+  const ownerOnlyAllowed = new Set<string>();
+  const nonPrivate: typeof visible = [];
+  for (const payment of visible) {
+    const isOwner = payment.handlerUserId === actorUserId;
+    if (payment.status === "draft") {
+      if (isOwner) ownerOnlyAllowed.add(payment.id);
+      continue;
+    }
+    if (
+      payment.status === "abandoned" &&
+      !payment.submittedAt &&
+      !abandonedApprovalMeta.has(payment.id)
+    ) {
+      if (isOwner) ownerOnlyAllowed.add(payment.id);
+      continue;
+    }
+    nonPrivate.push(payment);
   }
 
-  const allowed = new Set<string>();
+  if (!nonPrivate.length) {
+    return ownerOnlyAllowed;
+  }
+
+  if (spotAccess) {
+    const allowed = await spotAccess.accessiblePaymentIds(
+      nonPrivate.map((p) => p.id),
+      actorUserId
+    );
+    for (const id of ownerOnlyAllowed) allowed.add(id);
+    return allowed;
+  }
+
+  const allowed = new Set<string>(ownerOnlyAllowed);
   const participating = await hasApprovalParticipationHistory(
     prisma,
     "spot_procurement_payment",
-    visible.map((p) => p.id),
+    nonPrivate.map((p) => p.id),
     actorUserId
   );
 
-  for (const payment of visible) {
+  for (const payment of nonPrivate) {
     const scopes = await loadActorRoleScopes(visibility, actorUserId, payment.projectId, scopeCache);
     if (
       payment.handlerUserId === actorUserId ||
@@ -607,7 +904,6 @@ export async function filterReadableSpotPaymentIds(
       allowed.add(payment.id);
       continue;
     }
-    if (payment.status === "draft") continue;
 
     if (
       scopes.globalRoleKeys.some((role) => SPOT_PAYMENT_GLOBAL_OVERSIGHT_ROLES.has(role)) ||

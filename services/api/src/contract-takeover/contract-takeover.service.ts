@@ -4585,7 +4585,14 @@ export class ContractTakeoverService {
     const changeBaselineConfirmed = contract.contractVersion?.originalBaseAmountCents != null;
 
     const terminal = takeover.takeoverStatus === "confirmed" || Boolean(takeover.confirmedAt);
-    const allowed = ["draft", "needs_supplement", "pending_finance", "pending_review"].includes(takeover.takeoverStatus);
+    const allowed = [
+      "draft",
+      "needs_supplement",
+      "pending_cashier",
+      "pending_finance_review",
+      "pending_finance",
+      "pending_review"
+    ].includes(takeover.takeoverStatus);
     const owns = Boolean(actorUserId) && (
       takeover.createdByUserId === actorUserId || takeover.responsibleUserId === actorUserId
     );
@@ -4945,9 +4952,14 @@ export class ContractTakeoverService {
       tx.paymentRequest.count({ where: { contractVersionId: takeover.contractVersionId } })
     ]);
     const terminal = takeover.takeoverStatus === "confirmed" || Boolean(takeover.confirmedAt);
-    const allowed = ["draft", "needs_supplement", "pending_finance", "pending_review"].includes(
-      takeover.takeoverStatus
-    );
+    const allowed = [
+      "draft",
+      "needs_supplement",
+      "pending_cashier",
+      "pending_finance_review",
+      "pending_finance",
+      "pending_review"
+    ].includes(takeover.takeoverStatus);
     const blockers = [
       ...(takeover.takeoverStatus === "abandoned" ? ["接管记录已放弃"] : []),
       ...(terminal ? ["接管已确认"] : []),

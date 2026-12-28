@@ -99,7 +99,10 @@ export class ContractV2SubmissionService {
         if (input.decision === "approve" && index === input.expectedNodeIndex) {
           return { ...node, approvedRoleKeys: [...((node.approvedRoleKeys as string[] | undefined) ?? []), identity.approvedRoleKey] };
         }
-        if (isReturnPrevious && index === input.expectedNodeIndex - 1) {
+        if (
+          isReturnPrevious &&
+          (index === input.expectedNodeIndex - 1 || index === input.expectedNodeIndex)
+        ) {
           return { ...node, approvedRoleKeys: [] };
         }
         return node;

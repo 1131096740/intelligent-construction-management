@@ -686,7 +686,10 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         confirmationPassword: input.confirmationPassword, confirmPassword: password => this.auth.confirmPassword(actor, password, tx),
       }) : null;
       const confirmedAt = new Date();
-      const signature = await snapshotApprovalSignature(tx, actor, { required: input.action === "approve" });
+      const signature =
+        input.action === "approve"
+          ? await snapshotApprovalSignature(tx, actor, { required: true })
+          : null;
       const action = isReturnToPrevious ? "return_to_previous" : input.action === "reject" ? "return_to_applicant" : input.action;
       const withdrawComment = input.action === "withdraw"
         ? (input.comment?.trim() || "申请人主动撤回")
@@ -701,8 +704,8 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       await tx.approvalActionLog.create({ data: await withApprovalIdentity(tx, {
         approvalInstanceId: approval.id, action, actorUserId: actor, createdAt: confirmedAt,
         approvedRoleKey: identity?.approvedRoleKey, representedUserId: identity?.representedUserId, comment: withdrawComment,
-        signatureFileIdSnapshot: signature.fileId, signatureSha256Snapshot: signature.sha256,
-        signatureVersionIdSnapshot: signature.versionId, metadata,
+        signatureFileIdSnapshot: signature?.fileId ?? null, signatureSha256Snapshot: signature?.sha256 ?? null,
+        signatureVersionIdSnapshot: signature?.versionId ?? null, metadata,
       }, signature) });
       let status: "submitted" | "approved" | "rejected" | "draft" = isReturnToPrevious ? "submitted" : input.action === "approve" ? "approved" : input.action === "reject" ? "rejected" : "draft";
       let leader = input.action === "approve" ? { actorUserId: actor, createdAt: confirmedAt } : null;

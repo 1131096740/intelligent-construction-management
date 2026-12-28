@@ -165,4 +165,10 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain("voidApprovedDialogVisible.value = false;");
     expect(detailPage).toContain('voidApprovedError.value = "";');
   });
+
+  it("hides header ApprovalDocumentDownload on abandoned advances (P1-7) and resets return-to-previous refs on advanceId switch (P2-1)", () => {
+    expect(detailPage).toContain("v-if=\"item && item.status !== 'abandoned'\"");
+    expect(detailPage).toContain("mainCanReturnToPrevious.value = false;");
+    expect(detailPage).toContain("expenseCanReturnToPreviousById.value = {};");
+  });
 });

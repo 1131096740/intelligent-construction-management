@@ -36,6 +36,7 @@ export interface ApprovalInstanceForPendingHandlers {
   businessId: string;
   businessType?: string;
   projectId?: string | null;
+  applicantUserId?: string | null;
   status: string;
   currentNodeIndex: number;
   frozenNodes: unknown;
@@ -354,6 +355,7 @@ export async function resolvePendingHandlersForInstances(
       instance,
       allNodes,
       parallel,
+      activeIndexes,
       activeNodes,
       completedCount,
       totalCount: allNodes.length,
@@ -395,20 +397,29 @@ export async function resolvePendingHandlersForInstances(
   };
 
   for (const entry of parsed) {
+    const applicantId = entry.instance.applicantUserId?.trim() || undefined;
     entry.activeNodes.forEach((node, idx) => {
-      if (entry.explicitByNode[idx]!.length > 0) return;
-      collectNodeRolesForLookup(node, entry.instance.projectId);
+      const explicit = entry.explicitByNode[idx]!;
+      if (explicit.length === 0 || (applicantId && explicit.includes(applicantId))) {
+        collectNodeRolesForLookup(node, entry.instance.projectId);
+      }
     });
     if (prioritizeUserId && !entry.parallel) {
       for (let idx = entry.instance.currentNodeIndex + 1; idx < entry.allNodes.length; idx += 1) {
         const node = entry.allNodes[idx]!;
         if (isApprovalDutyComplete(node as Record<string, unknown>)) continue;
-        if (typeof node.selectedUserId === "string") continue;
+        if (typeof node.selectedUserId === "string") {
+          if (applicantId && applicantId === prioritizeUserId && node.selectedUserId === applicantId) {
+            collectNodeRolesForLookup(node, entry.instance.projectId);
+          }
+          continue;
+        }
         const explicit = explicitCandidateUserIds(node);
         const allowRoleFallback =
           explicit.length === 0 ||
           node.candidatePolicy === "current_role_scope" ||
-          entry.instance.businessType === "contract_version";
+          entry.instance.businessType === "contract_version" ||
+          Boolean(applicantId && applicantId === prioritizeUserId && explicit.includes(applicantId));
         if (allowRoleFallback) {
           collectNodeRolesForLookup(node, entry.instance.projectId);
         }
@@ -417,7 +428,7 @@ export async function resolvePendingHandlersForInstances(
   }
 
   const allNeededRoles = [...new Set([...neededGlobalRoles, ...neededProjectRoles])];
-  if (allNeededRoles.length > 0 && prioritizeUserId) {
+  if (allNeededRoles.length > 0) {
     neededGlobalRoles.add("super_admin");
   }
   const queryRoles = [...new Set([...neededGlobalRoles, ...neededProjectRoles])];
@@ -556,24 +567,95 @@ export async function resolvePendingHandlersForInstances(
     return false;
   };
 
+  const isApplicantBlockedFromSelfReviewOnNode = (
+    entry: (typeof parsed)[number],
+    node: FrozenApprovalNodeLike,
+    nodeIndex: number,
+    userId: string
+  ): boolean => {
+    const applicantId = entry.instance.applicantUserId?.trim();
+    if (!applicantId || applicantId !== userId) return false;
+    const businessType = entry.instance.businessType;
+    if (businessType === "company_transfer") return true;
+    if (
+      businessType === "fund_execution_case" ||
+      businessType === "project_settlement_exception_quota"
+    ) {
+      return false;
+    }
+
+    const directFrozen = frozenCandidateUserIds(node);
+    const inDirectFrozen = directFrozen.includes(userId);
+    const inAssignments =
+      Array.isArray(node.assignments) &&
+      node.assignments.some(
+        (assignment) =>
+          Boolean(assignment && typeof assignment === "object" && !Array.isArray(assignment)) &&
+          (assignment as { toUserId?: unknown }).toUserId === userId
+      );
+    const pendingRoles = pendingRoleKeysOfNode(node);
+    const scopes = roleScopeMap(node);
+    const holdsDirectRole = (role: string): boolean => {
+      const scope = scopes[role];
+      if (scope !== "project" && globalUsersByRole.get(role)?.has(userId)) return true;
+      if (
+        scope !== "global" &&
+        entry.instance.projectId &&
+        projectUsersByKey.get(`${entry.instance.projectId}\u0000${role}`)?.has(userId)
+      ) {
+        return true;
+      }
+      return false;
+    };
+    const matchedDirectRoles = pendingRoles.filter(
+      (role) => role !== "super_admin" && holdsDirectRole(role)
+    );
+
+    if (businessType === "project_financing_quota") {
+      if (nodeIndex !== 0 || !pendingRoles.includes("finance_director")) return true;
+      if (roleLookupPerformed && !holdsDirectRole("finance_director")) return true;
+      if (inAssignments && !inDirectFrozen && !holdsDirectRole("finance_director")) return true;
+      return false;
+    }
+
+    if (inAssignments && !inDirectFrozen && matchedDirectRoles.length === 0) {
+      return true;
+    }
+    if (roleLookupPerformed && pendingRoles.length > 0 && matchedDirectRoles.length === 0) {
+      return true;
+    }
+    return false;
+  };
+
   // 合并每个实例的所有待办候选人 ID，并一次性查询姓名
-  const candidateIdsByEntry = parsed.map((entry) => {
+  const rawCandidateIdsByEntry = parsed.map((entry) => {
     const orderedIds = new Set<string>();
     entry.activeNodes.forEach((node, idx) => {
+      const nodeIndex = entry.activeIndexes[idx]!;
       const explicit = entry.explicitByNode[idx]!;
       if (explicit.length > 0) {
-        for (const id of explicit) orderedIds.add(id);
+        for (const id of explicit) {
+          if (!isApplicantBlockedFromSelfReviewOnNode(entry, node, nodeIndex, id)) {
+            orderedIds.add(id);
+          }
+        }
         return;
       }
       const scopes = roleScopeMap(node);
       for (const role of pendingRoleKeysOfNode(node)) {
         const scope = scopes[role];
         if (scope !== "project") {
-          for (const id of globalUsersByRole.get(role) ?? []) orderedIds.add(id);
+          for (const id of globalUsersByRole.get(role) ?? []) {
+            if (!isApplicantBlockedFromSelfReviewOnNode(entry, node, nodeIndex, id)) {
+              orderedIds.add(id);
+            }
+          }
         }
         if (scope !== "global" && entry.instance.projectId) {
           for (const id of projectUsersByKey.get(`${entry.instance.projectId}\u0000${role}`) ?? []) {
-            orderedIds.add(id);
+            if (!isApplicantBlockedFromSelfReviewOnNode(entry, node, nodeIndex, id)) {
+              orderedIds.add(id);
+            }
           }
         }
       }
@@ -583,11 +665,14 @@ export async function resolvePendingHandlersForInstances(
 
   const upcomingMatchByEntry = parsed.map((entry, entryIdx) => {
     if (!prioritizeUserId || entry.parallel) return null;
-    if (candidateIdsByEntry[entryIdx]!.includes(prioritizeUserId)) return null;
+    if (rawCandidateIdsByEntry[entryIdx]!.includes(prioritizeUserId)) return null;
     for (let idx = entry.instance.currentNodeIndex + 1; idx < entry.allNodes.length; idx += 1) {
       const node = entry.allNodes[idx]!;
       if (isApprovalDutyComplete(node as Record<string, unknown>)) continue;
-      if (userMatchesFutureNode(node, entry.instance.projectId, entry.instance.businessType, prioritizeUserId)) {
+      if (
+        userMatchesFutureNode(node, entry.instance.projectId, entry.instance.businessType, prioritizeUserId) &&
+        !isApplicantBlockedFromSelfReviewOnNode(entry, node, idx, prioritizeUserId)
+      ) {
         return {
           index: idx,
           nodesAheadCount: idx - entry.instance.currentNodeIndex,
@@ -600,13 +685,18 @@ export async function resolvePendingHandlersForInstances(
 
   const prioritizedMatchedAny = Boolean(
     prioritizeUserId &&
-      (candidateIdsByEntry.some((ids) => ids.includes(prioritizeUserId)) ||
+      (rawCandidateIdsByEntry.some((ids) => ids.includes(prioritizeUserId)) ||
         upcomingMatchByEntry.some(Boolean))
   );
+  const superAdminCheckIds = [
+    ...new Set([
+      ...rawCandidateIdsByEntry.flat(),
+      ...(prioritizeUserId && prioritizedMatchedAny ? [prioritizeUserId] : [])
+    ])
+  ];
   if (
-    prioritizeUserId &&
     allNeededRoles.length === 0 &&
-    prioritizedMatchedAny &&
+    superAdminCheckIds.length > 0 &&
     typeof prisma.position?.findMany === "function" &&
     typeof prisma.userPosition?.findMany === "function"
   ) {
@@ -622,21 +712,57 @@ export async function resolvePendingHandlersForInstances(
         .map((pos) => pos.id);
       if (superAdminPositionIds.length > 0) {
         const superAdminPositionIdSet = new Set(superAdminPositionIds);
-        const rawSuperAdminUsers = await prisma.userPosition.findMany({
-          where: {
-            userId: prioritizeUserId,
-            positionId: { in: superAdminPositionIds },
-            projectId: null
-          },
-          select: { userId: true, positionId: true, projectId: true }
-        });
-        for (const row of Array.isArray(rawSuperAdminUsers) ? rawSuperAdminUsers : []) {
-          if (
-            row.userId === prioritizeUserId &&
-            (row.projectId === null || row.projectId === undefined) &&
-            superAdminPositionIdSet.has(row.positionId)
-          ) {
-            addToSetMap(globalUsersByRole, "super_admin", row.userId);
+        const otherCheckIds = prioritizeUserId
+          ? superAdminCheckIds.filter((id) => id !== prioritizeUserId)
+          : superAdminCheckIds;
+        const queries: Array<Promise<Array<{ userId: string; positionId: string; projectId: string | null }>>> = [];
+        if (prioritizeUserId && superAdminCheckIds.includes(prioritizeUserId)) {
+          queries.push(
+            prisma.userPosition.findMany({
+              where: {
+                userId: prioritizeUserId,
+                positionId: { in: superAdminPositionIds },
+                projectId: null
+              },
+              select: { userId: true, positionId: true, projectId: true }
+            })
+          );
+        }
+        if (otherCheckIds.length === 1) {
+          queries.push(
+            prisma.userPosition.findMany({
+              where: {
+                userId: otherCheckIds[0]!,
+                positionId: { in: superAdminPositionIds },
+                projectId: null
+              },
+              select: { userId: true, positionId: true, projectId: true }
+            })
+          );
+        } else if (otherCheckIds.length > 1) {
+          queries.push(
+            prisma.userPosition.findMany({
+              where: {
+                userId: { in: otherCheckIds },
+                positionId: { in: superAdminPositionIds },
+                projectId: null
+              },
+              select: { userId: true, positionId: true, projectId: true }
+            })
+          );
+        }
+        const queryResults = await Promise.all(queries);
+        const superAdminCheckSet = new Set(superAdminCheckIds);
+        for (const rows of queryResults) {
+          for (const row of Array.isArray(rows) ? rows : []) {
+            if (
+              row.userId &&
+              superAdminCheckSet.has(row.userId) &&
+              (row.projectId === null || row.projectId === undefined) &&
+              superAdminPositionIdSet.has(row.positionId)
+            ) {
+              addToSetMap(globalUsersByRole, "super_admin", row.userId);
+            }
           }
         }
       }
@@ -646,6 +772,11 @@ export async function resolvePendingHandlersForInstances(
       }
     }
   }
+
+  const superAdminUserIds = globalUsersByRole.get("super_admin") ?? new Set<string>();
+  const candidateIdsByEntry = rawCandidateIdsByEntry.map((ids) =>
+    ids.filter((id) => !superAdminUserIds.has(id))
+  );
 
   const allUserIds = [
     ...new Set([

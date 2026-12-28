@@ -488,6 +488,45 @@ describe("ContractTakeoverExcelService", () => {
     expect(workbook.getWorksheet("资料与更正")?.getRow(2).getCell(2).value).toBe("'\u00a0@附件.pdf");
     expect(workbook.getWorksheet("资料与更正")?.getRow(3).getCell(3).value).toBe("'-更正公式");
   });
+
+  it("P2-7: maps pending_cashier, pending_finance_review, pending_finance, and abandoned to Chinese labels in takeover detail export", async () => {
+    const cases: Array<[string, string]> = [
+      ["pending_cashier", "待出纳填期初已付"],
+      ["pending_finance_review", "待财务主管复核"],
+      ["pending_finance", "待财务核对"],
+      ["abandoned", "已放弃"]
+    ];
+    for (const [status, expectedLabel] of cases) {
+      const takeover = takeoverReadModel();
+      takeover.takeoverStatus = status;
+      const takeovers = { detail: jest.fn().mockResolvedValue(takeover) };
+      const taxFacts = {
+        list: jest.fn().mockResolvedValue({
+          current: { status: "unconfirmed" },
+          rows: [],
+          revisions: []
+        })
+      };
+      const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
+      const service = new ContractTakeoverExcelService(
+        {} as never,
+        takeovers as never,
+        taxFacts as never,
+        audit as never,
+        {} as never
+      );
+      const result = await service.exportDetail("project-1", "takeover-1", "comprehensive-user");
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(result.buffer as unknown as ExcelJS.Buffer);
+      const sheet = workbook.getWorksheet("接管详情");
+      const rows: Array<{ label: unknown; value: unknown }> = [];
+      sheet?.eachRow((row) => {
+        rows.push({ label: row.getCell(1).value, value: row.getCell(2).value });
+      });
+      const statusRow = rows.find((r) => r.label === "接管状态");
+      expect(statusRow?.value).toBe(expectedLabel);
+    }
+  });
 });
 
 function takeoverReadModel() {

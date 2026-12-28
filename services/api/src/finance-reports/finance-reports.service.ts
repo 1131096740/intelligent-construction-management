@@ -2165,7 +2165,14 @@ export class FinanceReportsService {
 
       for (const spPay of filteredStandaloneSpotPayments) {
         const spMeta = spotProcById.get(spPay.procurementId);
-        if (spMeta && (spMeta.voidedAt !== null || spMeta.abandonedAt !== null)) continue;
+        if (
+          spMeta &&
+          (spMeta.voidedAt !== null ||
+            spMeta.abandonedAt !== null ||
+            spMeta.status === "abnormally_terminated")
+        ) {
+          continue;
+        }
         const effectiveCompanyPayable = maxZero(
           (spPay.companyPaymentAmountCents ?? 0n) - (spPay.canceledCompanyPaymentAmountCents ?? 0n)
         );

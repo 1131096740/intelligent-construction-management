@@ -1427,6 +1427,9 @@ export class SpotProcurementApplicationService {
           );
         }
         await this.requireActualPayment(tx, procurement.id);
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "发起异常终止", {
+          inFlightOnly: true
+        });
         const existing = await this.lockAbnormalTermination(tx, procurement.id);
         if (existing) {
           if (
@@ -1487,6 +1490,9 @@ export class SpotProcurementApplicationService {
           "只有本项目财务主管可以确认异常终止"
         );
         await this.requireActualPayment(tx, procurement.id);
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "确认异常终止", {
+          inFlightOnly: true
+        });
         const termination = await this.lockAbnormalTermination(tx, procurement.id);
         if (!termination || termination.status !== "requested") {
           throw new ConflictException("当前采购不存在待确认的异常终止申请");
@@ -2282,22 +2288,24 @@ export class SpotProcurementApplicationService {
   private async assertNoPendingLinkedReimbursement(
     tx: Prisma.TransactionClient,
     procurementId: string,
-    actionLabel: string
+    actionLabel: string,
+    options?: { inFlightOnly?: boolean }
   ): Promise<void> {
+    const blockingStatuses = options?.inFlightOnly
+      ? ["approval_pending", "approved_pending_payment", "partially_paid"]
+      : [
+          "approval_pending",
+          "approved_pending_payment",
+          "partially_paid",
+          "paid",
+          "offset_completed"
+        ];
     const pendingLegacyCount =
       typeof tx.expenseClaim?.count === "function"
         ? await tx.expenseClaim.count({
             where: {
               spotProcurementId: procurementId,
-              status: {
-                in: [
-                  "approval_pending",
-                  "approved_pending_payment",
-                  "partially_paid",
-                  "paid",
-                  "offset_completed"
-                ]
-              }
+              status: { in: blockingStatuses }
             }
           })
         : 0;
@@ -2308,22 +2316,16 @@ export class SpotProcurementApplicationService {
               spotProcurementId: procurementId,
               isActive: true,
               expenseClaim: {
-                status: {
-                  in: [
-                    "approval_pending",
-                    "approved_pending_payment",
-                    "partially_paid",
-                    "paid",
-                    "offset_completed"
-                  ]
-                }
+                status: { in: blockingStatuses }
               }
             }
           })
         : 0;
     if (pendingLegacyCount > 0 || pendingLinkedCount > 0) {
       throw new ConflictException(
-        `当前仍有审批中或已生效的零星材料垫付报销，不能${actionLabel}`
+        options?.inFlightOnly
+          ? `当前仍有审批中、已批待付或部分实付的零星材料垫付报销，不能${actionLabel}`
+          : `当前仍有审批中或已生效的零星材料垫付报销，不能${actionLabel}`
       );
     }
   }
@@ -2536,9 +2538,15 @@ export class SpotProcurementApplicationService {
     const inFlightPayment = payments.find(
       (payment) =>
         payment.status === "approval_pending" ||
-        payment.status === "approved_pending_payment"
+        payment.status === "approved_pending_payment" ||
+        payment.status === "partially_paid"
     );
     if (inFlightPayment) {
+      if (inFlightPayment.status === "partially_paid") {
+        throw new ConflictException(
+          "当前采购存在部分实付的付款申请，请先完成剩余实付或办理差额取消/核销后再异常终止"
+        );
+      }
       throw new ConflictException(
         "当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止"
       );

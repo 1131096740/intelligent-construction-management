@@ -4077,7 +4077,7 @@ export class ExpenseClaimService {
             status: "in_progress"
           }
         });
-        const actionLog = await tx.approvalActionLog.create({
+        await tx.approvalActionLog.create({
           data: {
             approvalInstanceId: instance.id,
             action: "return_to_previous",
@@ -4106,8 +4106,7 @@ export class ExpenseClaimService {
             tx,
             { id: claim.id, projectId: claim.projectId, status: claim.status, approvalInstanceId: instance.id },
             { id: instance.id, frozenNodes: nextNodes, currentNodeIndex: previousNodeIndex },
-            actorUserId,
-            `return:${actionLog.id}`
+            actorUserId
           );
         }
         return { id: claim.id, status: "approval_pending", completed: false, approvalInstanceId: null };

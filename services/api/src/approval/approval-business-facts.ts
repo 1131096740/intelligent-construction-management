@@ -86,7 +86,7 @@ export async function additionalApprovalFacts(
     return form as unknown as ApprovalBusinessFacts;
   }
   if (ledgerSource !== undefined) throw new BadRequestException("该历史审批缺少业务与签名快照，不能补造正式审批单");
-  const title = ADDITIONAL_APPROVAL_TITLES[businessType];
+  let title = ADDITIONAL_APPROVAL_TITLES[businessType];
   let projectId: string | null = null;
   let companyName = "";
   let code = title;
@@ -138,11 +138,18 @@ export async function additionalApprovalFacts(
   } else if (businessType === "temporary_contract_advance") {
     const row = await tx.temporaryContractAdvance.findUniqueOrThrow({ where: { id: businessId } });
     const applicant = await tx.user.findUnique({ where: { id: row.applicantUserId }, select: { name: true } });
+    const isVoidedApproved = row.status === "abandoned";
+    if (isVoidedApproved) {
+      title = `${title}（已作废）`;
+    }
     projectId = row.projectId;
     code = row.code;
     companyName = row.payerCompanyNameSnapshot;
     applicantName = applicant?.name;
     summary.push(
+      ...(isVoidedApproved
+        ? [{ label: "暂付款状态", value: "已作废（已批未付作废）" }]
+        : []),
       { label: "付款方", value: row.payerCompanyNameSnapshot },
       { label: "收款方", value: row.payeeNameSnapshot },
       ...(row.payeeBankName?.trim() ? [{ label: "开户银行", value: row.payeeBankName.trim() }] : []),

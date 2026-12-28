@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { AuditService } from "../audit/audit.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import type { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
@@ -90,7 +91,9 @@ export async function createPrincipalReturnDelegation(prisma: PrismaService, aud
     if (!target?.isActive) throw new BadRequestException("委托接收人不存在或已停用");
     if (duty.createdByUserId === toUserId) throw new ForbiddenException("不能将审批委托给单据申请人本人");
     const targetRoles = await currentFundCompanyRoles(tx, toUserId);
-    if (targetRoles.includes("super_admin")) throw new BadRequestException("技术管理员不能办理业务审批");
+    if (targetRoles.includes("super_admin") || (await isActiveSuperAdmin(tx, toUserId))) {
+      throw new BadRequestException("技术管理员不能办理业务审批");
+    }
     const row = await tx.approvalDelegation.create({ data: {
       fromUserId: actorId, toUserId, startsAt, endsAt,
       actionKey: duty.actionKey, resourceType: duty.resourceType, resourceId,

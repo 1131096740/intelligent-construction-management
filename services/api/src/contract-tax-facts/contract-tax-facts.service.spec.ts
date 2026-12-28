@@ -1083,4 +1083,63 @@ describe("ContractTaxFactsService", () => {
     });
     expect(evidenceInstance?.status).toBe("terminated");
   });
+
+  it("P1-9: resets ContractVersion.taxFactStatus to unconfirmed when abandoning pending_finance_review or pending_contract_confirmation initial revisions, but preserves confirmed status for correction revisions", async () => {
+    for (const status of ["pending_finance_review", "pending_contract_confirmation"] as const) {
+      const current = revision({
+        kind: "supplement",
+        status,
+        submittedAt: new Date("2026-07-17T01:00:00.000Z"),
+        updatedAt: new Date("2026-07-18T00:00:00.000Z")
+      });
+      const { prisma, tx } = createPrisma({
+        $queryRaw: jest.fn().mockResolvedValue([current])
+      });
+      const service = new ContractTaxFactsService(prisma as never);
+      const result = await service.abandon(
+        "project-1",
+        "takeover-1",
+        "revision-1",
+        {
+          expectedUpdatedAt: current.updatedAt.toISOString(),
+          action: "abandon_application",
+          reason: "取消本次首次税务补录"
+        },
+        "contract-staff-1"
+      );
+
+      expect(result).toMatchObject({ status: "abandoned", action: "abandon_application" });
+      expect(tx.contractVersion.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: "version-1",
+          taxFactRevision: 0
+        },
+        data: { taxFactStatus: "unconfirmed" }
+      });
+    }
+
+    // Correction revision must NOT reset already-confirmed ContractVersion.taxFactStatus
+    const correctionRev = revision({
+      kind: "correction",
+      status: "pending_finance_review",
+      submittedAt: new Date("2026-07-17T01:00:00.000Z"),
+      updatedAt: new Date("2026-07-18T00:00:00.000Z")
+    });
+    const corrCtx = createPrisma({
+      $queryRaw: jest.fn().mockResolvedValue([correctionRev])
+    });
+    const corrService = new ContractTaxFactsService(corrCtx.prisma as never);
+    await corrService.abandon(
+      "project-1",
+      "takeover-1",
+      "revision-1",
+      {
+        expectedUpdatedAt: correctionRev.updatedAt.toISOString(),
+        action: "abandon_application",
+        reason: "取消本次更正修订"
+      },
+      "contract-staff-1"
+    );
+    expect(corrCtx.tx.contractVersion.updateMany).not.toHaveBeenCalled();
+  });
 });

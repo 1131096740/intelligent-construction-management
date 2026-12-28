@@ -133,6 +133,14 @@ function legacyFileTransaction<T extends object>(transaction: T): T {
           const lookup = Reflect.get(target, "projectFileBinding", target);
           return typeof lookup === "function" ? lookup(table, values[0]) : [];
         }
+        if (sql?.startsWith("/* private_file_entry_draft_privacy */")) {
+          const entryShape = /SELECT entry\."status", entry\."preparedByUserId", entry\."submittedAt", entry\."returnedAt" FROM public\."(ProjectNecessaryExpenseReserveEntry|ProjectFundDisputeEntry)" entry WHERE entry\."evidenceFileId" = \? LIMIT 1$/u.exec(sql);
+          const values = input?.values;
+          if (args.length || !entryShape || !Array.isArray(values) || values.length !== 1 || typeof values[0] !== "string") {
+            throw new Error("Unsupported entry draft privacy projection");
+          }
+          return [{ status: "submitted", preparedByUserId: null, submittedAt: new Date("2026-12-01T00:00:00.000Z"), returnedAt: null }];
+        }
         const original = Reflect.get(target, property, target);
         if (typeof original !== "function") throw new Error("Legacy file fixture has no adapter for this SQL query");
         return Reflect.apply(original,target,[query,...args]);
@@ -7733,7 +7741,13 @@ describe("FileService", () => {
     expect(ticket.downloadUrl).toContain("actorUserId=budget-director-1");
     expect(tx.projectExpenseRequest.findFirst).toHaveBeenCalledWith({
       where: { attachmentFileId: "file-1", voidedAt: null },
-      select: { projectId: true, applicantUserId: true }
+      select: {
+        id: true,
+        projectId: true,
+        applicantUserId: true,
+        handlerUserId: true,
+        status: true
+      }
     });
     expect(audit.record).toHaveBeenCalledWith(tx, {
       actorUserId: "budget-director-1",

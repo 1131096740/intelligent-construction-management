@@ -251,7 +251,7 @@ describe("ContractSignedChangeNotificationService", () => {
   });
 
   it("queues rejection SMS for submitter using contract/rejected route and skips self-rejection", async () => {
-    const { service, tx, sendForRoute } = buildFixture();
+    const { service, tx, sendForRoute } = buildFixture({ changeStatus: "rejected" });
 
     const selfRejected = await service.queueRejection(tx as never, {
       changeId: "chg-self",
@@ -281,5 +281,40 @@ describe("ContractSignedChangeNotificationService", () => {
       domain: "contract",
       kind: "rejected"
     });
+  });
+
+  it("P2-16: cancels stale delayed rejection SMS when the signed change is no longer rejected or contract/project is inactive", async () => {
+    for (const staleStatus of ["pending_review", "approved"] as const) {
+      const { service, tx, store, sendForRoute } = buildFixture({ changeStatus: staleStatus });
+      const queued = await service.queueRejection(tx as never, {
+        changeId: "chg-1",
+        contractId: "c-1",
+        projectId: "p-1",
+        baseVersionId: "v-1",
+        sequenceNo: 1,
+        recipientUserId: "staff-1",
+        actorUserId: "dir-1"
+      });
+      expect(queued).toBe(true);
+      await service.afterCommit();
+      expect(sendForRoute).not.toHaveBeenCalled();
+      expect(store.rows.some((row) => row.action === "cancelled")).toBe(true);
+    }
+
+    // Inactive project cancels rejection SMS
+    const inactiveProj = buildFixture({ changeStatus: "rejected" });
+    inactiveProj.tx.project.findUnique.mockResolvedValue({ isActive: false });
+    await inactiveProj.service.queueRejection(inactiveProj.tx as never, {
+      changeId: "chg-1",
+      contractId: "c-1",
+      projectId: "p-1",
+      baseVersionId: "v-1",
+      sequenceNo: 1,
+      recipientUserId: "staff-1",
+      actorUserId: "dir-1"
+    });
+    await inactiveProj.service.afterCommit();
+    expect(inactiveProj.sendForRoute).not.toHaveBeenCalled();
+    expect(inactiveProj.store.rows.some((row) => row.action === "cancelled")).toBe(true);
   });
 });

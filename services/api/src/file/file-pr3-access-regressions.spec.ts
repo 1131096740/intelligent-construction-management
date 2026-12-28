@@ -979,4 +979,299 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       expect(forgedAssignment).toBe(false);
     });
   });
+
+  describe("7. P1-10a draft/never-submitted-abandoned attachment privacy & P2-4 returned general_procurement guard", () => {
+    it("blocks non-owner project/global role holders from downloading draft & never-submitted abandoned projectExpenseRequest, reserve, and dispute attachments", async () => {
+      const roles = {
+        "u-pm": { projects: { "proj-1": ["project_manager"] } },
+        "u-bd": { projects: { "proj-1": ["budget_director"] } },
+        "u-fd": { global: ["finance_director"] },
+        "u-owner": { projects: { "proj-1": ["employee"] } },
+        "u-handler": { projects: { "proj-1": ["employee"] } }
+      };
+
+      for (const privStatus of ["draft", "abandoned"] as const) {
+        // 1) projectExpenseRequest draft & never-submitted abandoned
+        const expTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          projectExpenseRequest: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: `per-${privStatus}`,
+              projectId: "proj-1",
+              applicantUserId: "u-owner",
+              handlerUserId: "u-handler",
+              status: privStatus
+            })
+          },
+          approvalInstance: { findFirst: jest.fn().mockResolvedValue(null) }
+        });
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-bd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-handler")).resolves.toMatchObject({ id: "file-1" });
+
+        // 2) necessaryExpenseReserveEvidence draft & never-submitted abandoned
+        const reserveTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
+            const sql = typeof query?.sql === "string" ? query.sql : query?.strings?.join("?") ?? "";
+            if (sql.includes("to_regclass") || sql.includes("state")) return [{ state: "absent" }];
+            if (sql.includes('FROM public."ProjectNecessaryExpenseReserveEntry"')) {
+              return [{ projectId: "proj-1", status: privStatus, preparedByUserId: "u-owner", submittedAt: null, returnedAt: null }];
+            }
+            return [];
+          })
+        });
+        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
+
+        // 3) projectFundDisputeEvidence draft & never-submitted abandoned
+        const disputeTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
+            const sql = typeof query?.sql === "string" ? query.sql : query?.strings?.join("?") ?? "";
+            if (sql.includes("to_regclass") || sql.includes("state")) return [{ state: "absent" }];
+            if (sql.includes('FROM public."ProjectFundDisputeEntry"')) {
+              return [{ projectId: "proj-1", status: privStatus, preparedByUserId: "u-owner", submittedAt: null, returnedAt: null }];
+            }
+            return [];
+          })
+        });
+        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
+      }
+    });
+
+    it("P2-4: blocks prior reviewers on returned/draft general_procurement in assertApprovalFormBusinessAccess while allowing applicant", async () => {
+      const roles = {
+        "u-prior-reviewer": { global: ["comprehensive_director"] },
+        "u-applicant": { projects: { "proj-1": ["employee"] } }
+      };
+      for (const status of ["draft", "returned"] as const) {
+        const gpTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "inst-gp-ret",
+              businessType: "general_procurement",
+              businessId: "gp-ret-1",
+              status: "rejected",
+              applicantUserId: "u-applicant",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  protocolVersion: 1,
+                  executionMode: "serial",
+                  name: "综合部主管",
+                  mode: "any",
+                  roleKeys: ["comprehensive_director"],
+                  approvedRoleKeys: []
+                }
+              ]
+            })
+          },
+          approvalActionLog: {
+            findFirst: jest.fn().mockResolvedValue({ id: "log-prior-review" }),
+            findMany: jest.fn().mockResolvedValue([])
+          },
+          generalProcurement: {
+            findUnique: jest.fn().mockResolvedValue({
+              status,
+              applicantUserId: "u-applicant",
+              projectId: "proj-1"
+            })
+          }
+        });
+        await expect(
+          makeService(gpTx).assertCanViewApprovalFlow("general_procurement", "gp-ret-1", "u-prior-reviewer")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          makeService(gpTx).assertCanViewApprovalFlow("general_procurement", "gp-ret-1", "u-applicant")
+        ).resolves.toBeUndefined();
+      }
+    });
+
+    it("P0-2 (#98): enforces dedicated D11 global-7-role + draft/never-submitted-abandoned privacy for fund_account_balance_registration and registered_principal_return (never falling through to APPROVAL_FORM_FALLBACK_ROLES)", async () => {
+      const roles = {
+        "u-global-fd": { global: ["finance_director"] },
+        "u-global-acc": { global: ["finance_accountant"] },
+        "u-global-cd": { global: ["comprehensive_director"] },
+        "u-global-contract": { global: ["contract_director"] },
+        "u-global-budget": { global: ["budget_director"] },
+        "u-global-sa": { global: ["super_admin"] },
+        "u-proj-fd": { projects: { "proj-1": ["finance_director"] } },
+        "u-proj-acc": { projects: { "proj-1": ["finance_accountant"] } },
+        "u-proj-pm": { projects: { "proj-1": ["project_manager"] } },
+        "u-proj-eng": { projects: { "proj-1": ["engineering_tech"] } },
+        "u-creator": { projects: { "proj-1": ["employee"] } },
+        "u-reviewer": { projects: { "proj-1": ["employee"] } }
+      };
+
+      // 1) registered_principal_return (project-linked): D11 global 7 roles ALLOWED; project-scoped finance/PM/eng + global non-D11 + super_admin DENIED!
+      const makePrTx = (
+        status: string,
+        opts: { hasActionLog?: boolean; approvalInstanceId?: string | null; reviewerId?: string } = {}
+      ) =>
+        makeBaseTx({
+          ...makeRoleResolvers(roles),
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "inst-rpr-1",
+              businessType: "registered_principal_return",
+              businessId: "rpr-1",
+              status: status === "approved" ? "approved" : "in_progress",
+              applicantUserId: "u-creator",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  protocolVersion: 1,
+                  executionMode: "serial",
+                  name: "财务主管审批",
+                  mode: "any",
+                  roleKeys: ["finance_director"],
+                  approvedRoleKeys: status === "approved" ? ["finance_director"] : [],
+                  roleScopesByRole: { finance_director: "global" }
+                }
+              ]
+            })
+          },
+          approvalActionLog: {
+            findFirst: jest.fn().mockImplementation(async ({ where }: { where?: { OR?: unknown[]; action?: unknown } }) => {
+              if (where?.OR && opts.reviewerId) {
+                return { id: "log-rev" };
+              }
+              if (where?.action && opts.hasActionLog) {
+                return { id: "log-submit" };
+              }
+              return null;
+            }),
+            findMany: jest.fn().mockResolvedValue([])
+          },
+          registeredPrincipalReturnApplication: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "rpr-1",
+              projectId: "proj-1",
+              status,
+              createdByUserId: "u-creator",
+              approvalInstanceId: opts.approvalInstanceId === undefined ? "inst-rpr-1" : opts.approvalInstanceId
+            })
+          }
+        });
+
+      const activePrTx = makePrTx("pending");
+      for (const allowedUser of ["u-creator", "u-global-fd", "u-global-acc", "u-global-cd"]) {
+        await expect(
+          makeService(activePrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", allowedUser)
+        ).resolves.toBeUndefined();
+      }
+      for (const deniedUser of [
+        "u-proj-fd",
+        "u-proj-acc",
+        "u-proj-pm",
+        "u-proj-eng",
+        "u-global-contract",
+        "u-global-budget",
+        "u-global-sa"
+      ]) {
+        await expect(
+          makeService(activePrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", deniedUser)
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      }
+
+      // Approved PDF download path (requireApproved = true) also enforces global D11 7-role only
+      const approvedPrTx = makePrTx("approved");
+      await expect(
+        makeService(approvedPrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", "u-global-acc")
+      ).resolves.toBeUndefined();
+      await expect(
+        makeService(approvedPrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", "u-proj-fd")
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        makeService(approvedPrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", "u-proj-pm")
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Draft & never-submitted abandoned registered_principal_return: strictly creator-only (even global D11 & prior reviewers denied!)
+      for (const privStatus of ["draft", "abandoned"] as const) {
+        const privPrTx = makePrTx(privStatus, { hasActionLog: false, reviewerId: "u-reviewer" });
+        await expect(
+          makeService(privPrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", "u-global-fd")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          makeService(privPrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", "u-reviewer")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          makeService(privPrTx).assertCanViewApprovalFlow("registered_principal_return", "rpr-1", "u-creator")
+        ).resolves.toBeUndefined();
+      }
+
+      // 2) fund_account_balance_registration: D11 global 7 roles ALLOWED; global non-D11 + project-scoped + super_admin DENIED!
+      const makeRegTx = (
+        status: string,
+        opts: { approvalInstanceId?: string | null; confirmedAt?: Date | null } = {}
+      ) =>
+        makeBaseTx({
+          ...makeRoleResolvers(roles),
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "inst-fbr-1",
+              businessType: "fund_account_balance_registration",
+              businessId: "fbr-1",
+              status: status === "confirmed" ? "approved" : "in_progress",
+              applicantUserId: "u-creator",
+              currentNodeIndex: 0,
+              frozenNodes: []
+            })
+          },
+          fundAccountBalanceRegistration: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "fbr-1",
+              status,
+              createdByUserId: "u-creator",
+              confirmedByUserId: "u-reviewer",
+              approvalInstanceId: opts.approvalInstanceId === undefined ? "inst-fbr-1" : opts.approvalInstanceId,
+              confirmedAt: opts.confirmedAt ?? null
+            })
+          }
+        });
+
+      const activeRegTx = makeRegTx("pending_review");
+      for (const allowedUser of ["u-creator", "u-global-fd", "u-global-acc", "u-global-cd"]) {
+        await expect(
+          makeService(activeRegTx).assertCanViewApprovalFlow("fund_account_balance_registration", "fbr-1", allowedUser)
+        ).resolves.toBeUndefined();
+      }
+      for (const deniedUser of [
+        "u-proj-fd",
+        "u-proj-acc",
+        "u-proj-pm",
+        "u-global-contract",
+        "u-global-budget",
+        "u-global-sa"
+      ]) {
+        await expect(
+          makeService(activeRegTx).assertCanViewApprovalFlow("fund_account_balance_registration", "fbr-1", deniedUser)
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      }
+
+      // Draft & never-submitted abandoned fund_account_balance_registration: strictly creator-only
+      for (const [privStatus, instId] of [
+        ["draft", "inst-fbr-1"],
+        ["abandoned", null]
+      ] as const) {
+        const privRegTx = makeRegTx(privStatus, { approvalInstanceId: instId, confirmedAt: null });
+        await expect(
+          makeService(privRegTx).assertCanViewApprovalFlow("fund_account_balance_registration", "fbr-1", "u-global-fd")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          makeService(privRegTx).assertCanViewApprovalFlow("fund_account_balance_registration", "fbr-1", "u-reviewer")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          makeService(privRegTx).assertCanViewApprovalFlow("fund_account_balance_registration", "fbr-1", "u-creator")
+        ).resolves.toBeUndefined();
+      }
+    });
+  });
 });

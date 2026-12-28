@@ -889,6 +889,8 @@ export async function startedAdditionalIndependentWorkItems(
           id: true,
           contractId: true,
           status: true,
+          contractGovernanceVersion: true,
+          numericProtocolVersion: true,
           amountCents: true,
           signingSubjectType: true,
           companyEntityNameSnapshot: true,
@@ -902,6 +904,34 @@ export async function startedAdditionalIndependentWorkItems(
           (validOwnedContractIds.has(v.contractId) || initiatedVersionIds.has(v.id))
       );
       if (!candidateVersions.length) return;
+
+      // 针对受控合同的 approved_pending_seal，仅当存在未取消的 ContractSealTask 时才存在 independent:contract_seal:* 进度源；
+      // 未生成用章任务或任务已取消前不拼接 progressInstanceId，避免「查看进度」404（sources.ts:381）。
+      const versionIdsWithActiveSealTask = new Set<string>(
+        sealTasks.filter((t) => t.status !== "cancelled").map((t) => t.contractVersionId)
+      );
+      const uncheckedGovernedSealIds = candidateVersions
+        .filter(
+          (v) =>
+            v.status === "approved_pending_seal" &&
+            (v.contractGovernanceVersion === 1 || v.numericProtocolVersion === 2) &&
+            !versionIdsWithActiveSealTask.has(v.id)
+        )
+        .map((v) => v.id);
+      if (uncheckedGovernedSealIds.length && hasFindMany(prisma, "contractSealTask")) {
+        const extraSealTasks = await prisma.contractSealTask.findMany({
+          where: {
+            contractVersionId: { in: uncheckedGovernedSealIds },
+            status: { not: "cancelled" }
+          },
+          select: { contractVersionId: true, status: true }
+        });
+        for (const t of extraSealTasks) {
+          if (t.status !== "cancelled") {
+            versionIdsWithActiveSealTask.add(t.contractVersionId);
+          }
+        }
+      }
 
       // 针对 seal_approved_pending_archive，仅当存在已提交归档复核或归档文件时才存在 independent:contract_archive:* 进度源；
       // 未上传/未提交复核前不拼接 progressInstanceId，避免「查看进度」404（sources.ts:421）。
@@ -971,9 +1001,13 @@ export async function startedAdditionalIndependentWorkItems(
         seenVersionIds.add(version.id);
         const code = contract.code ?? contract.temporaryCode ?? contract.id;
         const isSeal = version.status === "approved_pending_seal";
+        const isGovernedSeal =
+          isSeal && (version.contractGovernanceVersion === 1 || version.numericProtocolVersion === 2);
+        const hasSealProgressSource =
+          isSeal && (!isGovernedSeal || versionIdsWithActiveSealTask.has(version.id));
         const progressKind = isSeal ? "contract_seal" : "contract_archive";
         const hasProgressSource =
-          isSeal ||
+          hasSealProgressSource ||
           version.status === "pending_archive_confirm" ||
           sealPendingArchiveHasProgress.has(version.id);
         pushStarted({

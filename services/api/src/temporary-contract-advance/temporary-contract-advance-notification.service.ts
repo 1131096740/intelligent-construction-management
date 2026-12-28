@@ -2,7 +2,9 @@ import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import {
+  approvalRoundReturnEpoch,
   auditDutyNoticeId,
+  dutyNodeDedupKey,
   type DutyDispatchMessage
 } from "../approval/audit-duty-notification-delivery";
 import type { DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
@@ -95,6 +97,7 @@ export class TemporaryContractAdvanceNotificationService extends AuditDutyNotifi
       ? (round.frozenNodes as FrozenNodeLike[])
       : [];
     const activeIndexes = activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex);
+    const returnEpoch = await approvalRoundReturnEpoch(tx, round.id);
     const rows: Prisma.AuditLogCreateManyInput[] = [];
 
     for (const nodeIndex of activeIndexes) {
@@ -105,12 +108,13 @@ export class TemporaryContractAdvanceNotificationService extends AuditDutyNotifi
         : [];
       if (!roleKeys.length) continue;
 
+      const dedupKey = dutyNodeDedupKey(nodeIndex, returnEpoch);
       const recipients = await this.loadEligibleRecipients(tx, target.projectId, roleKeys);
       for (const recipientId of recipients) {
         rows.push({
           id: input.anchor
-            ? auditDutyNoticeId(KIND, round.id, "duty", String(nodeIndex), input.anchor, recipientId)
-            : auditDutyNoticeId(KIND, round.id, "duty", String(nodeIndex), recipientId),
+            ? auditDutyNoticeId(KIND, round.id, "duty", dedupKey, input.anchor, recipientId)
+            : auditDutyNoticeId(KIND, round.id, "duty", dedupKey, recipientId),
           action: "queued",
           businessType: KIND,
           businessId: round.id,
@@ -123,7 +127,8 @@ export class TemporaryContractAdvanceNotificationService extends AuditDutyNotifi
             targetBusinessId: round.businessId,
             projectId: target.projectId,
             nodeIndex,
-            recipientId
+            recipientId,
+            returnEpoch
           }
         });
       }
@@ -216,6 +221,13 @@ export class TemporaryContractAdvanceNotificationService extends AuditDutyNotifi
         : [];
       const activeIndexes = activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex);
       if (!activeIndexes.includes(data.nodeIndex)) return null;
+      if (
+        typeof data.returnEpoch === "number" &&
+        Number.isInteger(data.returnEpoch) &&
+        data.returnEpoch !== (await approvalRoundReturnEpoch(tx, round.id))
+      ) {
+        return null;
+      }
 
       const node = nodes[data.nodeIndex];
       if (!node || isApprovalDutyComplete(node)) return null;

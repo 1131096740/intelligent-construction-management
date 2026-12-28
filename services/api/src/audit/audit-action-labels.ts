@@ -127,6 +127,7 @@ export const EXTRA_AUDIT_ACTION_LABELS: Record<string, string> = {
   "contract.approval.remind": "催办合同审批",
   "contract.approval.reject_previous": "驳回合同至上一环节",
   "contract.approval.return_to_applicant": "退回合同给经办人",
+  "contract.work_completion.return_to_previous": "退回合同完工确认至上一环节",
   "contract.approval.legacy_cutover": "迁移旧版合同审批流程",
   "contract.approval_form.generate_failed": "生成合同审批单失败",
   "contract.seal.approve": "批准合同用印",
@@ -318,6 +319,7 @@ export const EXTRA_AUDIT_ACTION_LABELS: Record<string, string> = {
   "payment_plan.withdraw": "撤回项目资金计划审批",
   "payment_plan.approve": "通过项目资金计划审批",
   "payment_plan.reject": "驳回项目资金计划审批",
+  "payment_plan.return_to_previous": "退回项目资金计划至上一环节",
   "payment_plan.void": "作废项目资金计划",
 
   // 费用报销与员工借款
@@ -409,6 +411,7 @@ export const EXTRA_AUDIT_ACTION_LABELS: Record<string, string> = {
   "general_procurement.withdraw": "撤回综合采购审批",
   "general_procurement.approve": "批准综合采购申请",
   "general_procurement.return": "退回综合采购申请",
+  "general_procurement.return_to_previous": "退回综合采购申请至上一环节",
   "general_procurement.reject": "驳回综合采购申请",
   "general_procurement.archive": "归档综合采购申请",
   "general_procurement.close": "标记综合采购完成",
@@ -496,6 +499,7 @@ export const EXTRA_AUDIT_ACTION_LABELS: Record<string, string> = {
   "company_transfer.approve": "批准公司互转申请",
   "company_transfer.reject": "驳回公司互转申请",
   "company_transfer.return": "退回公司互转申请",
+  "company_transfer.return_to_previous": "退回公司互转申请至上一环节",
   "company_transfer.withdraw": "撤回公司互转申请",
   "company_transfer.cancel": "作废公司互转申请",
   "company_transfer.confirm": "确认公司互转",

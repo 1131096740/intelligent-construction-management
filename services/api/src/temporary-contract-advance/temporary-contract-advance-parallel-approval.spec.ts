@@ -83,6 +83,9 @@ interface InMemoryLogRow {
   representedUserId: string | null;
   action: string;
   comment: string | null;
+  signatureFileIdSnapshot: string | null;
+  signatureSha256Snapshot: string | null;
+  signatureVersionIdSnapshot: string | null;
   metadata: Record<string, unknown> | null;
   createdAt: Date;
 }
@@ -385,6 +388,9 @@ function createInMemoryHarness(roleScopesByUser: Record<string, RoleScope>) {
             representedUserId: data.representedUserId ?? null,
             action: data.action!,
             comment: data.comment ?? null,
+            signatureFileIdSnapshot: data.signatureFileIdSnapshot ?? null,
+            signatureSha256Snapshot: data.signatureSha256Snapshot ?? null,
+            signatureVersionIdSnapshot: data.signatureVersionIdSnapshot ?? null,
             metadata: (data.metadata as Record<string, unknown> | null) ?? null,
             createdAt: nextDate()
           };
@@ -1242,6 +1248,16 @@ describe("TemporaryContractAdvance parallel approval & legacy serial compatibili
     expect(round.status).toBe("in_progress");
     expect(round.currentNodeIndex).toBe(0);
     expect((round.frozenNodes as Array<{ approvedRoleKeys: string[] }>)[0].approvedRoleKeys).toEqual([]);
-    expect(h.logs.some(l => l.action === "return_to_previous" && l.actorUserId === "u-contract")).toBe(true);
+    const approveLog = h.logs.find(l => l.action === "approve" && l.actorUserId === "u-pm");
+    const returnLog = h.logs.find(l => l.action === "return_to_previous" && l.actorUserId === "u-contract");
+    expect(approveLog?.signatureVersionIdSnapshot).toBeTruthy();
+    expect(returnLog).toBeDefined();
+    expect(returnLog?.signatureFileIdSnapshot).toBeNull();
+    expect(returnLog?.signatureSha256Snapshot).toBeNull();
+    expect(returnLog?.signatureVersionIdSnapshot).toBeNull();
+    expect(h.notifications.queueDuty).toHaveBeenLastCalledWith(expect.anything(), {
+      roundId: created.approvalInstanceId,
+      actorUserId: "u-contract"
+    });
   });
 });
