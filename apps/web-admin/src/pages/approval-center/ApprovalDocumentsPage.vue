@@ -669,7 +669,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
@@ -732,6 +732,7 @@ interface EndedProgressFeedState {
   loading: boolean;
   loaded: boolean;
   error: string;
+  lastFailedLoadMore: boolean;
 }
 
 const archiveTabs: JgLedgerCardTab[] = [
@@ -739,22 +740,31 @@ const archiveTabs: JgLedgerCardTab[] = [
   { value: "rejected_or_withdrawn", label: "已驳回 / 已撤回" }
 ];
 
-const initialTabQuery =
-  typeof route.query.tab === "string" && route.query.tab === "rejected_or_withdrawn"
+function readArchiveQueryValue(value: unknown): string {
+  return typeof value === "string"
+    ? value
+    : Array.isArray(value) && typeof value[0] === "string"
+      ? value[0]
+      : "";
+}
+
+function resolveArchiveTabQuery(value: unknown): ApprovalArchiveTabKey {
+  return readArchiveQueryValue(value) === "rejected_or_withdrawn"
     ? "rejected_or_withdrawn"
     : "approved";
-const initialScopeQuery =
-  typeof route.query.scope === "string" && route.query.scope === "all_ended"
-    ? "all_ended"
-    : "pdf_forms";
+}
 
-const activeArchiveTab = ref<ApprovalArchiveTabKey>(initialTabQuery);
-const approvedScope = ref<ApprovalArchiveApprovedScope>(initialScopeQuery);
+function resolveApprovedScopeQuery(value: unknown): ApprovalArchiveApprovedScope {
+  return readArchiveQueryValue(value) === "all_ended" ? "all_ended" : "pdf_forms";
+}
+
+const activeArchiveTab = ref<ApprovalArchiveTabKey>(resolveArchiveTabQuery(route.query.tab));
+const approvedScope = ref<ApprovalArchiveApprovedScope>(resolveApprovedScopeQuery(route.query.scope));
 const endedProgressRow = ref<ApprovalArchiveEndedRow | null>(null);
 
 const endedFeeds = ref<Record<EndedOutcomeKey, EndedProgressFeedState>>({
-  approved: { items: [], nextCursor: null, loading: false, loaded: false, error: "" },
-  rejected_or_withdrawn: { items: [], nextCursor: null, loading: false, loaded: false, error: "" }
+  approved: { items: [], nextCursor: null, loading: false, loaded: false, error: "", lastFailedLoadMore: false },
+  rejected_or_withdrawn: { items: [], nextCursor: null, loading: false, loaded: false, error: "", lastFailedLoadMore: false }
 });
 const endedGenerations: Record<EndedOutcomeKey, number> = {
   approved: 0,
@@ -786,16 +796,37 @@ const showMoreFilters = ref(false);
 const selectedIds = ref<Array<string | number>>([]);
 const batchBusy = ref<"print" | "download" | null>(null);
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
-const seenDocTypes = ref<Array<{ label: string; value: string }>>([]);
+const seenPdfDocTypes = ref<Array<{ label: string; value: string }>>([]);
+const seenEndedDocTypes = ref<Array<{ label: string; value: string }>>([]);
 const seenApplicants = ref<string[]>([]);
+const pdfFiltersDirty = ref(false);
+const lastLoadedPdfFilterKey = ref<string | null>(null);
+const lastFailedLoadMore = ref(false);
 
-const docTypeOptions = computed(() =>
+const pdfDocTypeOptions = computed(() =>
   buildVisibleApprovalDocTypeOptions(
     auth.user?.roleKeys,
     auth.user?.globalRoleKeys,
-    seenDocTypes.value
+    seenPdfDocTypes.value
   )
 );
+
+const endedDocTypeOptions = computed(() =>
+  buildVisibleApprovalDocTypeOptions(
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys,
+    [...seenPdfDocTypes.value, ...seenEndedDocTypes.value]
+  )
+);
+
+const docTypeOptions = computed(() =>
+  isPdfFormsMode.value ? pdfDocTypeOptions.value : endedDocTypeOptions.value
+);
+
+function isSupportedPdfDocType(docType: string): boolean {
+  if (!docType) return true;
+  return pdfDocTypeOptions.value.some((option) => option.value === docType);
+}
 
 const applicantOptions = computed(() => {
   const unique = [...new Set(seenApplicants.value.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
@@ -866,11 +897,70 @@ function buildServerQuery(cursor?: string): ApprovalDocumentListQuery {
   return query;
 }
 
+function buildPdfFilterFingerprint(): string {
+  return JSON.stringify(buildServerQuery());
+}
+
+function syncPdfFormsOnReturn() {
+  let docTypeCleared = false;
+  if (selectedDocType.value && !isSupportedPdfDocType(selectedDocType.value)) {
+    selectedDocType.value = "";
+    docTypeCleared = true;
+  }
+  const filterKeyChanged =
+    lastLoadedPdfFilterKey.value !== null &&
+    buildPdfFilterFingerprint() !== lastLoadedPdfFilterKey.value;
+  if (pdfFiltersDirty.value || docTypeCleared || filterKeyChanged) {
+    pdfFiltersDirty.value = false;
+    void load(false);
+  }
+}
+
+watch(
+  [search, selectedDocType, selectedProjectId, selectedApplicant, dateRange],
+  () => {
+    if (!isPdfFormsMode.value) {
+      pdfFiltersDirty.value = true;
+    }
+  },
+  { deep: true }
+);
+
+watch(
+  () => [route.query.tab, route.query.scope],
+  ([nextTabRaw, nextScopeRaw]) => {
+    const wasPdfForms = isPdfFormsMode.value;
+    const nextTab = resolveArchiveTabQuery(nextTabRaw);
+    const nextScope = resolveApprovedScopeQuery(nextScopeRaw);
+    activeArchiveTab.value = nextTab;
+    approvedScope.value = nextScope;
+    if (nextTab === "rejected_or_withdrawn") {
+      const feed = endedFeeds.value.rejected_or_withdrawn;
+      if (!feed.loaded && !feed.loading) {
+        void loadEndedOutcome("rejected_or_withdrawn", false);
+      }
+    } else if (nextScope === "all_ended") {
+      const feed = endedFeeds.value.approved;
+      if (!feed.loaded && !feed.loading) {
+        void loadEndedOutcome("approved", false);
+      }
+    } else if (!wasPdfForms) {
+      syncPdfFormsOnReturn();
+    }
+  }
+);
+
 function applyServerFilters() {
   if (isPdfFormsMode.value) {
+    if (selectedDocType.value && !isSupportedPdfDocType(selectedDocType.value)) {
+      selectedDocType.value = "";
+    }
     void load(false);
-  } else if (!activeEndedFeed.value.loaded) {
-    void loadEndedOutcome(activeEndedOutcome.value, false);
+  } else {
+    pdfFiltersDirty.value = true;
+    if (!activeEndedFeed.value.loaded) {
+      void loadEndedOutcome(activeEndedOutcome.value, false);
+    }
   }
 }
 
@@ -882,6 +972,8 @@ function removeFilterChip(key: string) {
   else if (key === "dateRange") dateRange.value = [];
   if (isPdfFormsMode.value) {
     void load(false);
+  } else {
+    pdfFiltersDirty.value = true;
   }
 }
 
@@ -893,10 +985,13 @@ function resetFilters() {
   dateRange.value = [];
   if (isPdfFormsMode.value) {
     void load(false);
+  } else {
+    pdfFiltersDirty.value = true;
   }
 }
 
 function handleArchiveTabChange(value: string) {
+  const wasPdfForms = isPdfFormsMode.value;
   const next: ApprovalArchiveTabKey =
     value === "rejected_or_withdrawn" ? "rejected_or_withdrawn" : "approved";
   activeArchiveTab.value = next;
@@ -910,16 +1005,21 @@ function handleArchiveTabChange(value: string) {
     if (!feed.loaded && !feed.loading) {
       void loadEndedOutcome("approved", false);
     }
+  } else if (!wasPdfForms) {
+    syncPdfFormsOnReturn();
   }
 }
 
 function switchApprovedScope(scope: ApprovalArchiveApprovedScope) {
+  const wasPdfForms = isPdfFormsMode.value;
   approvedScope.value = scope;
   if (scope === "all_ended") {
     const feed = endedFeeds.value.approved;
     if (!feed.loaded && !feed.loading) {
       void loadEndedOutcome("approved", false);
     }
+  } else if (!wasPdfForms && isPdfFormsMode.value) {
+    syncPdfFormsOnReturn();
   }
 }
 
@@ -1166,7 +1266,7 @@ const printNotice = ref("");
 let loadGeneration = 0;
 function recordSeenFilterOptions(rows: ApprovalDocumentItem[]) {
   const nextApplicants = new Set(seenApplicants.value);
-  const nextDocTypes = new Map(seenDocTypes.value.map((entry) => [entry.value, entry.label]));
+  const nextDocTypes = new Map(seenPdfDocTypes.value.map((entry) => [entry.value, entry.label]));
   for (const row of rows) {
     if (row.applicantName?.trim()) nextApplicants.add(row.applicantName.trim());
     if (row.businessType && row.title && !nextDocTypes.has(row.businessType)) {
@@ -1174,11 +1274,11 @@ function recordSeenFilterOptions(rows: ApprovalDocumentItem[]) {
     }
   }
   seenApplicants.value = [...nextApplicants];
-  seenDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
+  seenPdfDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
 }
 function recordSeenEndedOptions(rows: ApprovalProgress[]) {
   const nextApplicants = new Set(seenApplicants.value);
-  const nextDocTypes = new Map(seenDocTypes.value.map((entry) => [entry.value, entry.label]));
+  const nextDocTypes = new Map(seenEndedDocTypes.value.map((entry) => [entry.value, entry.label]));
   for (const row of rows) {
     const person = row.applicantName?.trim() || row.applicant?.name?.trim() || row.handlerName?.trim();
     if (person) nextApplicants.add(person);
@@ -1187,7 +1287,7 @@ function recordSeenEndedOptions(rows: ApprovalProgress[]) {
     }
   }
   seenApplicants.value = [...nextApplicants];
-  seenDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
+  seenEndedDocTypes.value = [...nextDocTypes.entries()].map(([value, label]) => ({ value, label }));
 }
 async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
   const current = endedFeeds.value[outcome];
@@ -1198,7 +1298,7 @@ async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
   endedControllers[outcome] = controller;
   endedFeeds.value = {
     ...endedFeeds.value,
-    [outcome]: { ...current, loading: true, error: "" }
+    [outcome]: { ...current, loading: true, error: "", lastFailedLoadMore: false }
   };
   try {
     const cursor = more ? current.nextCursor ?? undefined : undefined;
@@ -1217,7 +1317,8 @@ async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
         nextCursor: result.nextCursor,
         loading: false,
         loaded: true,
-        error: ""
+        error: "",
+        lastFailedLoadMore: false
       }
     };
   } catch (cause) {
@@ -1227,7 +1328,8 @@ async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
         [outcome]: {
           ...endedFeeds.value[outcome],
           loading: false,
-          error: formatUnknownApiError(cause, "读取审批归档失败，请重试")
+          error: formatUnknownApiError(cause, "读取审批归档失败，请重试"),
+          lastFailedLoadMore: more
         }
       };
     }
@@ -1245,19 +1347,24 @@ async function loadEndedOutcome(outcome: EndedOutcomeKey, more: boolean) {
 }
 function retryActiveArchiveLoad() {
   if (isPdfFormsMode.value) {
-    void load(nextCursor.value !== null);
+    void load(lastFailedLoadMore.value);
   } else {
-    void loadEndedOutcome(activeEndedOutcome.value, false);
+    void loadEndedOutcome(activeEndedOutcome.value, activeEndedFeed.value.lastFailedLoadMore);
   }
 }
 async function load(more: boolean) {
   if (more && loading.value) return;
+  if (selectedDocType.value && !isSupportedPdfDocType(selectedDocType.value)) {
+    selectedDocType.value = "";
+  }
   const requestId = ++loadGeneration;
   loading.value = true;
   error.value = "";
+  lastFailedLoadMore.value = false;
   if (!more) {
     selectedIds.value = [];
   }
+  const filterFingerprint = buildPdfFilterFingerprint();
   try {
     const query = buildServerQuery(more ? nextCursor.value ?? undefined : undefined);
     const hasQuery = Object.keys(query).length > 0;
@@ -1267,8 +1374,17 @@ async function load(more: boolean) {
     items.value = [...new Map(merged.map((row) => [row.id, row])).values()];
     recordSeenFilterOptions(result.items);
     nextCursor.value = result.nextCursor;
+    lastFailedLoadMore.value = false;
+    if (!more) {
+      pdfFiltersDirty.value = false;
+      lastLoadedPdfFilterKey.value = filterFingerprint;
+    }
   } catch (cause) {
     if (requestId !== loadGeneration) return;
+    lastFailedLoadMore.value = more;
+    if (!more) {
+      pdfFiltersDirty.value = true;
+    }
     error.value = formatUnknownApiError(cause, "审批单读取失败，请重试");
   } finally {
     if (requestId === loadGeneration) loading.value = false;

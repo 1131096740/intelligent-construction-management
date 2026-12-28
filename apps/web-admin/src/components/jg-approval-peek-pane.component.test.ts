@@ -542,4 +542,61 @@ describe("JgApprovalPeekPane", () => {
       findNodes(allActiveContainer, (node) => node.props["data-testid"] === "peek-upcoming-banner")
     ).toHaveLength(1);
   });
+
+  it("renders 查看进度 (without 催办) when upcomingApproval row is in cooldown (canRemind=false) and stays free of approve/reject/return buttons", async () => {
+    const onOpenProgress = vi.fn();
+    const cooldownUpcomingRow = makeRow({
+      id: "upcoming:inst-89",
+      canHandle: false,
+      canRemind: false,
+      currentNode: "财务主管审批",
+      currentHandlerNames: ["财务主管张"],
+      currentHandlerMode: "single",
+      currentNodeIndex: 1,
+      totalNodeCount: 4,
+      myUpcomingNodeIndex: 3,
+      myUpcomingNodeName: "董事长/总经理审批",
+      nodesAheadCount: 2,
+      overdue: false,
+      latestInAppReminder: null
+    });
+
+    const container = mountPeekPane({
+      row: cooldownUpcomingRow,
+      activeView: "upcomingApproval",
+      onOpenProgress
+    });
+    await nextTick();
+
+    const banner = findNodes(container, (node) => node.props["data-testid"] === "peek-upcoming-banner");
+    expect(banner).toHaveLength(1);
+    const bannerText = collectText(banner[0]!);
+    expect(bannerText).toContain("暂不可审批，可查看原单或查看进度");
+    expect(bannerText).not.toContain("点击催办");
+
+    const actionButtons = findNodes(container, (node) => node.tag === "TButton");
+    const actionLabels = actionButtons.map((btn) => collectText(btn).trim());
+    expect(actionLabels).toContain("查看进度");
+    expect(actionLabels).not.toContain("催办 / 查看进度");
+    expect(actionLabels).not.toContain("同意");
+    expect(actionLabels).not.toContain("审批通过");
+    expect(actionLabels).not.toContain("驳回");
+    expect(actionLabels).not.toContain("退回");
+
+    const progressBtn = actionButtons.find((btn) => collectText(btn).trim() === "查看进度");
+    (progressBtn?.props.onClick as (() => void) | undefined)?.();
+    expect(onOpenProgress).toHaveBeenCalledWith(cooldownUpcomingRow);
+
+    // Also renders 查看进度 when activeView is allActive and myQueueStage === "upcoming_me" with canRemind=false
+    const allActiveCooldown = mountPeekPane({
+      row: cooldownUpcomingRow,
+      activeView: "allActive"
+    });
+    await nextTick();
+    const allActiveLabels = findNodes(allActiveCooldown, (node) => node.tag === "TButton").map((btn) =>
+      collectText(btn).trim()
+    );
+    expect(allActiveLabels).toContain("查看进度");
+    expect(allActiveLabels).not.toContain("催办 / 查看进度");
+  });
 });

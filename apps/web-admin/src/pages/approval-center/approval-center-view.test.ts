@@ -1502,6 +1502,93 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     }
   });
 
+  it("maps the 6 P1-3 backend businessStatus values cleanly without falling back to 审批中 and keeps abandoned/voided neutral grey", () => {
+    const cases = [
+      {
+        status: "rejected_held",
+        expectedLabel: "已驳回待处理",
+        expectedTheme: "danger",
+        expectedRejected: true
+      },
+      {
+        status: "approved_pending_archive",
+        expectedLabel: "已审批待归档",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "archive_pending",
+        expectedLabel: "待归档",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "attested",
+        expectedLabel: "已核实待复核",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "drafts_generated",
+        expectedLabel: "已生成草稿待确认",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "partially_activated",
+        expectedLabel: "部分生效待复核",
+        expectedTheme: "warning",
+        expectedRejected: false
+      },
+      {
+        status: "abandoned",
+        expectedLabel: "已放弃",
+        expectedTheme: "default",
+        expectedRejected: false
+      },
+      {
+        status: "voided",
+        expectedLabel: "已作废",
+        expectedTheme: "default",
+        expectedRejected: false
+      },
+      {
+        status: "cancelled",
+        expectedLabel: "已作废",
+        expectedTheme: "default",
+        expectedRejected: false
+      },
+      {
+        status: "canceled",
+        expectedLabel: "已作废",
+        expectedTheme: "default",
+        expectedRejected: false
+      }
+    ] as const;
+
+    for (const c of cases) {
+      expect(approvalStatusLabel(c.status)).toBe(c.expectedLabel);
+      expect(approvalStatusLabel(c.status)).not.toBe("审批中");
+      expect(approvalResultLabel(c.status, null)).toBe(c.expectedLabel);
+      expect(approvalStatusTheme(c.status, null)).toBe(c.expectedTheme);
+      expect(isRejectedWorkItem(item({ businessStatus: c.status }))).toBe(c.expectedRejected);
+
+      const workRow = workItemToApprovalCenterRow(
+        item({ id: `approval:${c.status}`, businessStatus: c.status })
+      );
+      expect(workRow.statusLabel).toBe(c.expectedLabel);
+      expect(workRow.statusTheme).toBe(c.expectedTheme);
+      expect(workRow.isRejected).toBe(c.expectedRejected);
+
+      const progressRow = approvalProgressToApprovalCenterRow(
+        progressItem({ id: `prog-${c.status}`, status: c.status, resultLabel: null })
+      );
+      expect(progressRow.statusLabel).toBe(c.expectedLabel);
+      expect(progressRow.statusTheme).toBe(c.expectedTheme);
+      expect(progressRow.isRejected).toBe(c.expectedRejected);
+    }
+  });
+
   it("prefers direct boolean canWithdraw from GET /me/work-items past 30 rows and detects unresolved fallback rows", () => {
     const directTrueRow = workItemToApprovalCenterRow(
       item({

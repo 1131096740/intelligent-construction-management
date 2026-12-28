@@ -215,6 +215,13 @@ const formatRecordActionTheme = (
   }
   return "primary";
 };
+const SYSTEM_DUTY_NOTIFICATION_ACTIONS = new Set([
+  "已提交审批通知",
+  "审批通知发送失败",
+  "审批通知结果待核对",
+  "审批通知已取消",
+  "审批通知"
+]);
 const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolean => {
   const trimmed = entry.action.trim();
   const lower = trimmed.toLowerCase();
@@ -223,7 +230,8 @@ const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolea
     lower !== "remind" &&
     trimmed !== "催办" &&
     !trimmed.includes("短信催办") &&
-    !trimmed.includes("站内催办")
+    !trimmed.includes("站内催办") &&
+    !SYSTEM_DUTY_NOTIFICATION_ACTIONS.has(trimmed)
   );
 };
 const coreApprovalRecords = (flow: ApprovalProgress) =>

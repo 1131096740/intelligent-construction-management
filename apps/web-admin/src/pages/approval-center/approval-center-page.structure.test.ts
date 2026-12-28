@@ -146,6 +146,7 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain("upcomingTurnSubtitle(row)");
     expect(source).toContain('data-testid="approval-row-remind-btn"');
     expect(source).toContain("openProgressDialog(row, true)");
+    expect(source).toContain("openProgressDialog(row, isUpcomingRow(row) && canRemindRow(row))");
     expect(source).toContain(':auto-open-remind="progressDialogFocusRemind"');
     expect(source).toContain(':viewer="Boolean(progressDialogRow.viewerOnly)"');
     expect(source).toContain('view: "all_active"');

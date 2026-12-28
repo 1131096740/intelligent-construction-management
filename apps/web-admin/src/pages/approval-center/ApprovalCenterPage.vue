@@ -1837,7 +1837,7 @@ function openProgressDialog(row: ApprovalCenterRow, focusRemind = false) {
 }
 
 function handlePeekOpenProgress(row: ApprovalCenterRow) {
-  openProgressDialog(row, isUpcomingRow(row));
+  openProgressDialog(row, isUpcomingRow(row) && canRemindRow(row));
 }
 
 function closeProgressDialog() {

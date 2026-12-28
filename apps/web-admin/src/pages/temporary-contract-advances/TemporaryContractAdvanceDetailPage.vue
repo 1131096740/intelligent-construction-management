@@ -1860,6 +1860,7 @@ function resetTemporaryAdvanceTransientState() {
   approveAmountYuan.value = "";
   approveSelfReason.value = "";
   approveSelfPassword.value = "";
+  mainCanReturnToPrevious.value = false;
   mainApprovalDialogDecision.value = null;
   mainApprovalDialogError.value = "";
   abandonDialogVisible.value = false;
@@ -1905,6 +1906,7 @@ function resetTemporaryAdvanceTransientState() {
   expenseReviewSelfReasons.value = {};
   expenseReviewPasswords.value = {};
   selectedExpenseDutyNodeIndexes.value = {};
+  expenseCanReturnToPreviousById.value = {};
   pendingExpenseReview.value = null;
   expenseReviewDialogError.value = "";
   expenseWithdrawDialogVisible.value = false;
@@ -1951,7 +1953,7 @@ onBeforeUnmount(() => {
     >
       <template #actions>
         <ApprovalDocumentDownload
-          v-if="item"
+          v-if="item && item.status !== 'abandoned'"
           business-type="temporary_contract_advance"
           :business-id="item.id"
           :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
