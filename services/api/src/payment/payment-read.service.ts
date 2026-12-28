@@ -1911,6 +1911,7 @@ export class PaymentReadService {
               id: true,
               amountCents: true,
               effectDirection: true,
+              basisType: true,
               paidAt: true,
               createdAt: true,
               externalPaymentReference: true,
@@ -2660,14 +2661,80 @@ export class PaymentReadService {
         .filter((file) => file.purpose === "付款凭证")
         .map((file) => file.recordId)
     );
+    const zeroCashOffsetExecutionIds = new Set<string>();
+    const offsetClient = (this.prisma as unknown as {
+      paymentExecutionOutboundLoanOffset?: {
+        findMany?: (args: {
+          where: { paymentExecutionId: { in: string[] }; status: string };
+          select: { paymentExecutionId: true; cashPaidCents: true };
+        }) => Promise<Array<{ paymentExecutionId: string; cashPaidCents: bigint }>>;
+      };
+    }).paymentExecutionOutboundLoanOffset;
+    if (
+      !isAffiliatePayment &&
+      executions.length > 0 &&
+      typeof offsetClient?.findMany === "function"
+    ) {
+      const offsetRows = await offsetClient.findMany({
+        where: {
+          paymentExecutionId: { in: executions.map((execution) => execution.id) },
+          status: "confirmed"
+        },
+        select: { paymentExecutionId: true, cashPaidCents: true }
+      });
+      for (const row of offsetRows) {
+        if (row.cashPaidCents === 0n) {
+          zeroCashOffsetExecutionIds.add(row.paymentExecutionId);
+        }
+      }
+    }
+    const refundedByExecutionId = new Map<string, bigint>();
+    for (const refund of refundRows) {
+      refundedByExecutionId.set(
+        refund.paymentExecutionId,
+        (refundedByExecutionId.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents
+      );
+    }
+    const correctionDeltaByExecutionId = new Map<string, bigint>();
+    for (const correction of correctionRows) {
+      if (!correction.paymentExecutionId) continue;
+      correctionDeltaByExecutionId.set(
+        correction.paymentExecutionId,
+        (correctionDeltaByExecutionId.get(correction.paymentExecutionId) ?? 0n) +
+          correction.amountDeltaCents
+      );
+    }
+    const voucherRequiredExecutions = isAffiliatePayment
+      ? []
+      : executions.filter((execution) => {
+          if (zeroCashOffsetExecutionIds.has(execution.id)) {
+            return false;
+          }
+          const effectiveAmountCents =
+            execution.amountCents + (correctionDeltaByExecutionId.get(execution.id) ?? 0n);
+          const refundedForExecutionCents = refundedByExecutionId.get(execution.id) ?? 0n;
+          return effectiveAmountCents - refundedForExecutionCents > 0n;
+        });
+    const affiliateIncreaseFacts = isAffiliatePayment
+      ? affiliatePaymentFacts.filter((fact) => fact.effectDirection !== "decrease")
+      : [];
+    const affiliateWrittenIncreaseFacts = affiliateIncreaseFacts.filter(
+      (fact) => (fact as { basisType?: string | null }).basisType === "written"
+    );
+    const voucherRequiredCount = isAffiliatePayment
+      ? affiliateWrittenIncreaseFacts.length
+      : voucherRequiredExecutions.length;
     const hasExecutionVoucher = isAffiliatePayment
-      ? affiliatePaymentFacts.some((fact) => Boolean(fact.evidenceFileId))
-      : uploadedVoucherExecutionIds.size > 0;
+      ? affiliateWrittenIncreaseFacts.length > 0
+        ? affiliateWrittenIncreaseFacts.some((fact) => Boolean(fact.evidenceFileId))
+        : affiliateIncreaseFacts.some((fact) => Boolean(fact.evidenceFileId))
+      : voucherRequiredExecutions.some((execution) => uploadedVoucherExecutionIds.has(execution.id));
     const allExecutionsHaveVoucher = isAffiliatePayment
-      ? affiliatePaymentFacts.length > 0 &&
-        affiliatePaymentFacts.every((fact) => Boolean(fact.evidenceFileId))
-      : executions.length > 0 &&
-        executions.every((execution) => uploadedVoucherExecutionIds.has(execution.id));
+      ? affiliateWrittenIncreaseFacts.length > 0
+        ? affiliateWrittenIncreaseFacts.every((fact) => Boolean(fact.evidenceFileId))
+        : affiliateIncreaseFacts.some((fact) => Boolean(fact.evidenceFileId))
+      : voucherRequiredExecutions.length > 0 &&
+        voucherRequiredExecutions.every((execution) => uploadedVoucherExecutionIds.has(execution.id));
     const titleContractPrefix = contract?.name ? `${contract.name} · ` : "";
     const settlementPeriodTitle = isOpeningSettlementRow(settlement)
       ? "历史期初结算"
@@ -2956,6 +3023,8 @@ export class PaymentReadService {
         financeRecordedAmountCents,
         {
           remainingWithdrawnCents,
+          isAffiliatePayment,
+          voucherRequiredCount,
           hasExecutionVoucher,
           allExecutionsHaveVoucher
         }
@@ -4725,12 +4794,17 @@ export class PaymentReadService {
     financeRecordedAmountCents = 0n,
     options: {
       remainingWithdrawnCents?: bigint | null;
+      isAffiliatePayment?: boolean;
+      voucherRequiredCount?: number;
       hasExecutionVoucher?: boolean;
       allExecutionsHaveVoucher?: boolean;
     } = {}
   ): PaymentDetailReadModel["executionSteps"] {
     const remainderWithdrawn =
       options.remainingWithdrawnCents !== null && options.remainingWithdrawnCents !== undefined;
+    const isAffiliatePayment = options.isAffiliatePayment === true;
+    const noVoucherRequired = options.voucherRequiredCount === 0;
+    const voucherOwner = isAffiliatePayment ? "施工企业/项目财务" : "出纳/财务";
     const hasPayment = paidAmountCents > 0n;
     const fullyPaid =
       status === "paid" || (paidAmountCents >= payableAmountCents && payableAmountCents > 0n);
@@ -4755,13 +4829,25 @@ export class PaymentReadService {
 
     const voucherStep: PaymentDetailReadModel["executionSteps"][number] = !hasPayment
       ? remainderWithdrawn
-        ? { label: "付款凭证上传", status: "无需上传", owner: "出纳/财务", tone: "default" }
-        : { label: "付款凭证上传", status: "待处理", owner: "出纳/财务", tone: "default" }
-      : hasExecutionVoucher && allExecutionsHaveVoucher
-        ? { label: "付款凭证上传", status: "已上传", owner: "出纳/财务", tone: "success" }
-        : hasExecutionVoucher
-          ? { label: "付款凭证上传", status: "部分已上传（待补传）", owner: "出纳/财务", tone: "warning" }
-          : { label: "付款凭证上传", status: "待补传", owner: "出纳/财务", tone: "warning" };
+        ? { label: "付款凭证上传", status: "无需上传", owner: voucherOwner, tone: "default" }
+        : { label: "付款凭证上传", status: "待处理", owner: voucherOwner, tone: "default" }
+      : isAffiliatePayment
+        ? noVoucherRequired
+          ? hasExecutionVoucher
+            ? { label: "付款凭证上传", status: "已附凭据", owner: voucherOwner, tone: "success" }
+            : { label: "付款凭证上传", status: "外部实付已登记", owner: voucherOwner, tone: "default" }
+          : hasExecutionVoucher && allExecutionsHaveVoucher
+            ? { label: "付款凭证上传", status: "已附凭据", owner: voucherOwner, tone: "success" }
+            : hasExecutionVoucher
+              ? { label: "付款凭证上传", status: "部分已上传（待补传）", owner: voucherOwner, tone: "warning" }
+              : { label: "付款凭证上传", status: "待补传", owner: voucherOwner, tone: "warning" }
+        : noVoucherRequired
+          ? { label: "付款凭证上传", status: "无需上传", owner: voucherOwner, tone: "default" }
+          : hasExecutionVoucher && allExecutionsHaveVoucher
+            ? { label: "付款凭证上传", status: "已上传", owner: voucherOwner, tone: "success" }
+            : hasExecutionVoucher
+              ? { label: "付款凭证上传", status: "部分已上传（待补传）", owner: voucherOwner, tone: "warning" }
+              : { label: "付款凭证上传", status: "待补传", owner: voucherOwner, tone: "warning" };
 
     const financeStep: PaymentDetailReadModel["executionSteps"][number] =
       remainderWithdrawn && !hasPayment
