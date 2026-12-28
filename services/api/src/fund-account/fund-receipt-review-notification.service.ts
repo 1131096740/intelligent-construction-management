@@ -267,7 +267,17 @@ export class FundReceiptReviewNotificationService extends AuditDutyNotificationS
       if (!directors.includes(recipientId)) return null;
     } else {
       if (record.status !== record.returnedStatus) return null;
-      if (record.revision !== null && expectedRevision !== null && record.revision !== expectedRevision) {
+      if (record.revision !== null) {
+        if (expectedRevision !== null && record.revision !== expectedRevision) return null;
+      } else if (
+        expectedRevision !== null &&
+        (await this.hasNewerPendingReviewRevision(
+          tx,
+          reviewKind as FundReceiptReviewKind,
+          businessId,
+          expectedRevision
+        ))
+      ) {
         return null;
       }
     }

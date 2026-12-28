@@ -676,6 +676,14 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
     recordState.payment_execution_correction.status = "rejected";
     const curRev = await service.currentPendingReviewRevision(tx as never, "payment_execution_correction", "corr-1");
     expect(curRev).toBe(2);
+    // Stale rev:1 rejected intent is cancelled when a newer rev:2 duty intent exists; rev:2 rejected intent dispatches
+    await service.queueReturned(tx as never, {
+      reviewKind: "payment_execution_correction",
+      businessId: "corr-1",
+      revision: 1,
+      recipientUserId: "staff-1",
+      actorUserId: "fin-dir-1"
+    });
     await service.queueReturned(tx as never, {
       reviewKind: "payment_execution_correction",
       businessId: "corr-1",
@@ -684,6 +692,7 @@ describe("FundReceiptReviewNotificationService (4 historical receipt / offline b
       actorUserId: "fin-dir-1"
     });
     await service.afterCommit();
+    expect(store.rows.filter((r) => r.businessId === "corr-1" && r.action === "cancelled")).toHaveLength(3);
     expect(sendForRoute).toHaveBeenCalledTimes(1);
     expect(sendForRoute).toHaveBeenCalledWith("13700000099", { domain: "fund_ledger", kind: "rejected" });
   });

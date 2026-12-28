@@ -252,7 +252,9 @@ export function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
           ? meta.returnToNodeIndex
           : typeof meta.toNodeIndex === "number" && Number.isInteger(meta.toNodeIndex)
             ? meta.toNodeIndex
-            : null;
+            : typeof meta.targetNodeIndex === "number" && Number.isInteger(meta.targetNodeIndex)
+              ? meta.targetNodeIndex
+              : null;
       const targetIndex =
         explicitTarget !== null && explicitTarget >= 0 && explicitTarget < nodes.length
           ? Math.min(explicitTarget, Math.max(0, cursor - 1))

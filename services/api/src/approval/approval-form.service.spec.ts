@@ -4502,7 +4502,7 @@ describe("Wave D: parallel purchase notification whitelist, pending spot payment
         ])
       ).toEqual([]);
 
-      // node_skipped advances cursor without leaving ghost entries
+      // node_skipped advances cursor without leaving ghost entries, and targetNodeIndex rewinds across skipped nodes cleanly
       const n2 = signed("n2", "chairman");
       expect(
         pendingSerialApprovalEvidence(anyNodes, [
@@ -4511,6 +4511,13 @@ describe("Wave D: parallel purchase notification whitelist, pending spot payment
           n2
         ]).map((l) => l.id)
       ).toEqual(["n0", "n2"]);
+      expect(
+        pendingSerialApprovalEvidence(anyNodes, [
+          n0,
+          { id: "skip-1", action: "node_skipped" },
+          { id: "ret-target-0", action: "return_to_previous", metadata: { targetNodeIndex: 0 } }
+        ])
+      ).toEqual([]);
     });
   });
 });
