@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../../components/JgInlineApprovalPanel.vue";
 import ExpenseClaimAttachmentGallery from "./ExpenseClaimAttachmentGallery.vue";
@@ -37,18 +38,48 @@ const props = defineProps<{
   reviewForm: ExpenseClaimReviewFormState;
   reviewing: boolean;
   actionError: string;
+  errorCode?: string | null;
   canSubmitReview?: boolean;
   reviewSubmitDisabledReason?: string;
   extraValidationError?: string;
+  selfReviewMessage?: string;
+  selfReviewQuickReasons?: readonly string[];
   canReturnToPrevious?: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:selectedApprovalDutyIndex": [value: number | undefined];
   "update:reviewForm": [value: ExpenseClaimReviewFormState];
+  "clear-error": [];
   approve: [payload: JgInlineApprovalActionPayload];
   reject: [payload: JgInlineApprovalActionPayload];
 }>();
+
+const inlineApprovalPanelRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+
+const inlineApprovalResetKey = computed(() =>
+  [
+    props.detail.id,
+    props.detail.approval?.approvalInstanceId ?? "",
+    props.detail.approval?.currentNodeName ?? ""
+  ].join(":")
+);
+
+function completeDecision(outcome: InlineApprovalDecisionOutcome = "succeeded") {
+  inlineApprovalPanelRef.value?.completeDecision?.(outcome);
+}
+
+function reset() {
+  inlineApprovalPanelRef.value?.reset?.();
+}
+
+defineExpose({
+  completeDecision,
+  reset
+});
 
 function updateReviewField<K extends keyof ExpenseClaimReviewFormState>(
   key: K,
@@ -202,6 +233,9 @@ const rejectConfirmText = computed(() =>
     />
     <JgInlineApprovalPanel
       v-else
+      ref="inlineApprovalPanelRef"
+      :key="detail.id"
+      :reset-key="inlineApprovalResetKey"
       title="审批办理"
       :node-label="nodeLabel"
       :next-step-hint="nextStepHint"
@@ -209,8 +243,11 @@ const rejectConfirmText = computed(() =>
       :self-review-reason="reviewForm.selfReviewReason"
       :confirmation-password="reviewForm.confirmationPassword"
       :requires-self-review="detail.approval?.requiresSelfReviewConfirmation === true"
+      :self-review-message="selfReviewMessage"
+      :self-review-quick-reasons="selfReviewQuickReasons"
       :busy="reviewing"
       :error="actionError"
+      :error-code="errorCode ?? null"
       :extra-validation-error="extraValidationError ?? ''"
       :show-approve="true"
       approve-label="同意通过"
@@ -230,6 +267,7 @@ const rejectConfirmText = computed(() =>
       @update:comment="updateReviewField('comment', $event)"
       @update:self-review-reason="updateReviewField('selfReviewReason', $event)"
       @update:confirmation-password="updateReviewField('confirmationPassword', $event)"
+      @clear-error="emit('clear-error')"
       @approve="emit('approve', $event)"
       @reject="emit('reject', $event)"
     >

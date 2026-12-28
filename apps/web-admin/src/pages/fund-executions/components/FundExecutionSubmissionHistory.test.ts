@@ -6,7 +6,7 @@ import FundExecutionSubmissionHistory from "./FundExecutionSubmissionHistory.vue
 
 describe("FundExecutionSubmissionHistory", () => {
   it("按冻结定义展示每次提交且不泄露技术标识", async () => {
-    const html = await renderToString(createSSRApp({
+    const app = createSSRApp({
       render: () => h(FundExecutionSubmissionHistory, {
         snapshots: [{
           id: "a04f6c0f-56ab-4dbf-b96d-968c31ff91b4",
@@ -22,11 +22,15 @@ describe("FundExecutionSubmissionHistory", () => {
           valuesSnapshot: { reason: "公司项目资金到账", direction: "inflow" }
         }]
       })
-    }));
+    });
+    app.component("TAlert", (props: { message?: string }) => h("div", { class: "t-alert-stub" }, props.message));
+    const html = await renderToString(app);
 
     expect(html).toContain("第 1 次提交");
     expect(html).toContain("公司项目资金到账");
     expect(html).toContain("入账");
+    expect(html).toContain("每次提交时留存的资料快照（不可改）");
+    expect(html).not.toContain("冻结的办理资料");
     expect(html).not.toContain("a04f6c0f-56ab-4dbf-b96d-968c31ff91b4");
     expect(html).not.toContain("fund_execution.case");
   });

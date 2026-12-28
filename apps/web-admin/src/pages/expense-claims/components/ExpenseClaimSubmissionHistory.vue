@@ -40,7 +40,7 @@ function lines(snapshot: ExpenseClaimEntrySnapshotReadModel): Record<string, unk
       <h3>历史提交记录</h3>
       <JgBusinessHelp
         title="提交记录说明"
-        text="以下内容来自提交时冻结的资料，不随当前填写规则变化。附件请在附件与证据中查看。"
+        text="以下内容来自提交时留存的资料快照（不可改），不随当前填写规则变化。附件请在附件与证据中查看。"
       />
     </header>
     <p v-if="!snapshots.length">

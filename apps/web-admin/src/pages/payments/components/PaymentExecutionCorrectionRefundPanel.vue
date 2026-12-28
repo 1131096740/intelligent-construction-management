@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, reactive, ref, watch } from "vue";
-import { formatUnknownApiError } from "../../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../../api/error-message";
+import { useAuthStore } from "../../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../../stores/continuous-approval.store";
 import {
   abandonPaymentCorrection,
@@ -93,8 +94,47 @@ const confirmDialogVisible = ref(false);
 const confirmTarget = ref<PaymentExecutionCorrectionItem | null>(null);
 const confirmBusy = ref(false);
 const confirmError = ref("");
+const confirmErrorCode = ref<string | null>(null);
 const confirmReviewNote = ref("");
 const confirmIdempotencyKey = ref("");
+
+function getCurrentReviewerUserId(): string {
+  try {
+    return useAuthStore().user?.id ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function isExecutorSelfReviewOnly(item: PaymentExecutionCorrectionItem | null | undefined): boolean {
+  if (!item?.requiresSelfReview) return false;
+  const currentUserId = getCurrentReviewerUserId();
+  if (!currentUserId) return false;
+  const executedByUserId =
+    item.executedByUserId || executionById.value.get(item.executionId)?.executedByUserId || "";
+  return Boolean(
+    executedByUserId &&
+      executedByUserId === currentUserId &&
+      item.requestedByUserId !== currentUserId
+  );
+}
+
+function buildSelfReviewConfirmationNotice(item: PaymentExecutionCorrectionItem | null | undefined): string {
+  if (!item?.requiresSelfReview) return "";
+  if (isExecutorSelfReviewOnly(item)) {
+    return "原实付记录由您经办，按内控规定，复核本人经办实付的更正/退款须说明自审原因并验证当前登录密码。";
+  }
+  const currentUserId = getCurrentReviewerUserId();
+  const executedByUserId =
+    item.executedByUserId || executionById.value.get(item.executionId)?.executedByUserId || "";
+  if (currentUserId && executedByUserId === currentUserId && item.requestedByUserId === currentUserId) {
+    return "原实付记录与本条更正申请均由您本人经办，按内控规定，复核确认须说明自审原因并验证当前登录密码。";
+  }
+  if (currentUserId && item.requestedByUserId === currentUserId) {
+    return "本条实付更正申请由您本人发起，按内控规定，本人复核确认须说明自审原因并验证当前登录密码。";
+  }
+  return "本条实付更正涉及本人自审，按内控规定须说明自审原因并验证当前登录密码。";
+}
 
 // Director rejection dialog state
 const rejectDialogVisible = ref(false);
@@ -192,6 +232,9 @@ const confirmDialogFacts = computed<SensitiveActionFact[]>(() => {
       emphasis: true
     },
     { label: "本次金额变动", value: formatSignedCentsDelta(delta), emphasis: delta !== 0n },
+    ...(target.executedByName || exec?.executedByName
+      ? [{ label: "原实付经办人", value: target.executedByName || exec?.executedByName || "" }]
+      : []),
     { label: "更正发起人", value: target.requestedByName || "经办人" },
     { label: "更正原因", value: target.correctionReason }
   ];
@@ -217,14 +260,20 @@ const confirmDialogFacts = computed<SensitiveActionFact[]>(() => {
 const confirmDialogDescription = computed(() => {
   const target = confirmTarget.value;
   if (!target) return "确认后将追加生效更正记录并重算付款净已付，原实付记录保留。";
+  const selfReviewPrefix = buildSelfReviewConfirmationNotice(target);
+  let impactMessage =
+    "确认后将按差额同步回补或补扣原资金账户余额，并重算付款单与结算单净已付，原实付记录完整保留。";
   if (target.openingTreatment === "included") {
-    return "确认后将更新付款单、结算单及经营账对外支付依据；因原实付已含期初余额，不会变动当前资金账户余额。";
+    impactMessage =
+      "确认后将更新付款单、结算单及经营账对外支付依据；因原实付已含期初余额，不会变动当前资金账户余额。";
+  } else {
+    const exec = executionById.value.get(target.executionId);
+    if (exec?.outboundLoanOffset && BigInt(target.amountDeltaCents) !== 0n) {
+      impactMessage =
+        "确认后将同事务自动冲销原对外出借抵扣及跨公司往来，并按更正后金额与原现金打款的差额重算资金账户余额，原实付记录保留。";
+    }
   }
-  const exec = executionById.value.get(target.executionId);
-  if (exec?.outboundLoanOffset && BigInt(target.amountDeltaCents) !== 0n) {
-    return "确认后将同事务自动冲销原对外出借抵扣及跨公司往来，并按更正后金额与原现金打款的差额重算资金账户余额，原实付记录保留。";
-  }
-  return "确认后将按差额同步回补或补扣原资金账户余额，并重算付款单与结算单净已付，原实付记录完整保留。";
+  return selfReviewPrefix ? `${selfReviewPrefix}${impactMessage}` : impactMessage;
 });
 
 async function loadData() {
@@ -513,6 +562,7 @@ function openConfirmDialog(item: PaymentExecutionCorrectionItem) {
   confirmTarget.value = item;
   confirmReviewNote.value = "";
   confirmError.value = "";
+  confirmErrorCode.value = null;
   confirmIdempotencyKey.value = crypto.randomUUID();
   confirmDialogVisible.value = true;
 }
@@ -521,6 +571,7 @@ function submitConfirmCorrection(values: { reason: string; password: string }) {
   const target = confirmTarget.value!;
   confirmBusy.value = true;
   confirmError.value = "";
+  confirmErrorCode.value = null;
   const request = confirmPaymentCorrection(target.correctionId, {
     confirmationPassword: values.password,
     idempotencyKey: confirmIdempotencyKey.value,
@@ -550,12 +601,14 @@ function submitConfirmCorrection(values: { reason: string; password: string }) {
           stolenHandled = true;
           confirmDialogVisible.value = false;
           confirmError.value = "";
+          confirmErrorCode.value = null;
         }
       } catch {
         // Ignore when continuous approval store is unavailable in isolated unit tests.
       }
       if (!stolenHandled) {
         confirmError.value = formatUnknownApiError(cause, "确认实付更正失败，请核对密码及资金状态后重试");
+        confirmErrorCode.value = extractApiErrorCode(cause);
       }
     })
     .finally(() => {
@@ -761,7 +814,7 @@ function submitRefund() {
                 theme="danger"
                 variant="light"
               >
-                本人自审（须填自审原因）
+                {{ isExecutorSelfReviewOnly(item) ? "本人经办实付自审（须填自审原因）" : "本人自审（须填自审原因）" }}
               </t-tag>
               <t-tag
                 v-if="item.openingTreatment === 'included'"
@@ -1312,8 +1365,10 @@ function submitRefund() {
       :require-password="true"
       :loading="confirmBusy"
       :error="confirmError"
+      :error-code="confirmErrorCode"
       @confirm="submitConfirmCorrection"
-      @cancel="confirmError = ''"
+      @cancel="confirmError = ''; confirmErrorCode = null"
+      @clear-error="confirmError = ''; confirmErrorCode = null"
     >
       <div class="payment-fin-panel__field">
         <span>复核备注（选填）</span>

@@ -9,10 +9,13 @@ import { useContinuousApprovalStore } from "../../stores/continuous-approval.sto
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useElementInViewport } from "../../composables/useElementInViewport";
+import { toastWarning } from "../../lib/feedback-toast";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -233,9 +236,51 @@ const applicationError = ref("");
 const applicationLocalDraftNotice = ref("");
 const payerError = ref("");
 const approvalError = ref("");
+const approvalErrorCode = ref<string | null>(null);
 const inlineApprovalComment = ref("");
 const inlineSelfReviewReason = ref("");
 const inlineConfirmationPassword = ref("");
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+let lastProgressSyncKey = "";
+
+function readStructuredErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0 ? code.trim() : null;
+}
+
+function clearApprovalError() {
+  approvalError.value = "";
+  approvalErrorCode.value = null;
+}
+
+function isApprovalFlowActive(flow: ApprovalProgress): boolean {
+  return flow.status === "in_progress" || flow.status === "approval_pending";
+}
+
+function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (
+    !flow ||
+    props.workbenchAction ||
+    !payment.value ||
+    !paymentReviewActionEnabled("review_approval") ||
+    loading.value ||
+    actionBusy.value
+  ) {
+    return;
+  }
+  const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
+  if (!flowStaleForReview) return;
+  const syncKey = `${payment.value.id}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;
+  if (lastProgressSyncKey === syncKey) return;
+  lastProgressSyncKey = syncKey;
+  void loadDetail();
+}
 const executionError = ref("");
 const companies = ref<CompanyEntityModel[]>([]);
 const historicalMerchants = ref<string[]>([]);
@@ -1301,9 +1346,11 @@ async function scrollToInlineApproval() {
     await selectPaymentTab("business");
   }
   await nextTick();
-  document
-    .getElementById("spot-payment-inline-approval")
-    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const target =
+    inlineApprovalSectionRef.value ??
+    document.getElementById("spot-payment-inline-approval");
+  target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  target?.focus?.({ preventScroll: true });
 }
 
 function openPayerFromEvent(event: MouseEvent) {
@@ -1327,10 +1374,11 @@ function handleSubmitApprovalAction(event: MouseEvent) {
 }
 
 function resetApprovalEditorState() {
-  approvalError.value = "";
+  clearApprovalError();
   inlineApprovalComment.value = "";
   inlineSelfReviewReason.value = "";
   inlineConfirmationPassword.value = "";
+  inlineApprovalPanelRef.value?.reset?.();
   invalidatePaymentReviewSelection();
 }
 
@@ -1347,7 +1395,7 @@ function invalidatePaymentReviewSelection() {
   inlineSelfReviewReason.value = "";
   inlineConfirmationPassword.value = "";
   legacyAdjustedSupplierBalanceAmountYuan.value = "";
-  approvalError.value = "";
+  clearApprovalError();
 }
 
 function paymentReviewCapabilityMatches(
@@ -1506,7 +1554,7 @@ function capturePaymentReviewContext(
   });
   paymentReviewBusyOwnerId = context.operationId;
   actionBusy.value = true;
-  approvalError.value = "";
+  clearApprovalError();
   confirmationError.value = "";
   return context;
 }
@@ -1556,31 +1604,64 @@ async function completePaymentReview(
   inlineApprovalComment.value = "";
   inlineSelfReviewReason.value = "";
   inlineConfirmationPassword.value = "";
-  approvalError.value = "";
+  clearApprovalError();
+  inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
+  finishPaymentReview(context);
   if (context.decision === "return_to_applicant") {
     const newDraftPaymentId = response.newDraftPaymentId?.trim();
     if (!newDraftPaymentId) {
-      throw new Error(
-        "付款申请已退回，但系统未返回新草稿编号，请刷新页面核对"
-      );
+      actionState.value = "error";
+      actionMessage.value = "付款申请已退回，但系统未返回新草稿编号，请刷新页面核对";
+      toastWarning("付款申请已退回，但系统未返回新草稿编号，请刷新页面核对");
+      return;
     }
     showSuccess("付款申请已退回，并生成新的付款草稿。");
-    await router.replace({
-      path: `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}`,
-      query: { ...route.query, tab: "business" }
-    });
-    await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
+    try {
+      await router.replace({
+        path: `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}`,
+        query: { ...route.query, tab: "business" }
+      });
+    } catch (refreshError) {
+      toastWarning(formatUnknownApiError(refreshError, "付款申请已退回，但跳转新草稿失败，请手动刷新核对"));
+    }
+    try {
+      await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
+    } catch {
+      // 审批已成功提交，连续审批队列通知失败不回显假失败报错
+    }
     return;
   }
-  if (context.decision === "return_to_previous") {
-    showSuccess("已退回上一审批节点重新审批。");
+  showSuccess(
+    context.decision === "return_to_previous"
+      ? "已退回上一审批节点重新审批。"
+      : "付款审批已通过。"
+  );
+  try {
     await loadDetail();
+  } catch (refreshError) {
+    toastWarning(formatUnknownApiError(refreshError, "付款审批已提交成功，但页面刷新失败，请手动刷新核对"));
+  }
+  try {
     await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
+  } catch {
+    // 审批已成功提交，连续审批队列通知失败不回显假失败报错
+  }
+}
+
+function stalePaymentReview(
+  context: SpotProcurementPaymentReviewActionContext
+) {
+  if (
+    !paymentReviewComponentActive ||
+    context.ownerScope !== paymentReviewOwnerScope ||
+    context.routeGeneration !== paymentReviewRouteGeneration ||
+    context.paymentId !== paymentId.value ||
+    paymentReviewBusyOwnerId !== context.operationId
+  ) {
     return;
   }
-  showSuccess("付款审批已通过。");
-  await loadDetail();
-  await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
+  approvalError.value = "审批状态已变化，请刷新页面核对后重试";
+  approvalErrorCode.value = null;
 }
 
 async function failPaymentReview(
@@ -1595,10 +1676,15 @@ async function failPaymentReview(
   );
   if (!paymentReviewContextIsCurrent(context)) return;
   if (stolenCheck.handledAsStolen) {
-    approvalError.value = "";
+    inlineApprovalComment.value = "";
+    inlineSelfReviewReason.value = "";
+    inlineConfirmationPassword.value = "";
+    clearApprovalError();
+    inlineApprovalPanelRef.value?.completeDecision?.("stolen");
     return;
   }
   approvalError.value = stolenCheck.errorMessage;
+  approvalErrorCode.value = readStructuredErrorCode(error);
 }
 
 function finishPaymentReview(
@@ -1622,6 +1708,7 @@ function confirmA5PaymentApprove(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedPaymentReviewIsCurrent,
     complete: completePaymentReview,
+    stale: stalePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
   });
@@ -1644,6 +1731,7 @@ function confirmA5PaymentReturn(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedPaymentReviewIsCurrent,
     complete: completePaymentReview,
+    stale: stalePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
   });
@@ -1662,6 +1750,7 @@ function confirmLegacyPaymentApprove(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedPaymentReviewIsCurrent,
     complete: completePaymentReview,
+    stale: stalePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
   });
@@ -1684,6 +1773,7 @@ function confirmLegacyPaymentReturn(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedPaymentReviewIsCurrent,
     complete: completePaymentReview,
+    stale: stalePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
   });
@@ -1726,7 +1816,7 @@ async function confirmAction(values: { reason: string; password: string }) {
   let nextPaymentId: string | null = null;
   try {
     if (confirmation.kind === "withdraw") {
-      const result = await withdrawSpotProcurementPaymentWithCapability(current.payment.id); nextPaymentId = result.newDraftPaymentId ?? null; showSuccess("付款审批已撤回。");
+      const result = await withdrawSpotProcurementPaymentWithCapability(current.payment.id); nextPaymentId = result.newDraftPaymentId ?? null; resetApprovalEditorState(); showSuccess("付款审批已撤回。");
     } else if (confirmation.kind === "abandon_payment_draft") {
       await abandonSpotProcurementPaymentDraftWithCapability(current.payment.id, {
         expectedUpdatedAt: current.payment.updatedAt,
@@ -2566,11 +2656,35 @@ function resetApplicationEditorState() {
   });
 }
 
+const inlineApprovalViewportEnabled = computed(() =>
+  Boolean(!props.workbenchAction && payment.value && paymentReviewActionEnabled("review_approval"))
+);
+const inlineApprovalViewportResetKey = computed(
+  () => `${paymentId.value}:${activeTab.value}:${payment.value?.updatedAt ?? ""}:${payment.value?.form ?? ""}`
+);
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: inlineApprovalViewportEnabled,
+  resetKey: inlineApprovalViewportResetKey
+});
+
+const inlineApprovalResetKey = computed(() =>
+  [
+    paymentId.value,
+    payment.value?.form ?? "",
+    detail.value?.approval?.status ?? "",
+    detail.value?.approval?.currentNodeName ?? "",
+    (detail.value?.approval?.currentRoleKeys ?? []).join(","),
+    String(detail.value?.approvalTimeline?.length ?? 0)
+  ].join(":")
+);
+
 watch(
   paymentId,
   () => {
     paymentReviewRouteGeneration += 1;
     paymentReviewBusyOwnerId = 0;
+    lastProgressSyncKey = "";
+    latestApprovalFlow.value = null;
     spotProcurementPaymentCapability.value = null;
     const interruptedPaymentAction = Boolean(
       applicationOpenedPaymentId || payerOpenedPaymentId || executionOpenedPaymentId
@@ -3324,74 +3438,86 @@ function canInvalidateInvoiceRow(row: {
           <EvidenceFileCards :files="detail.evidenceFiles" />
         </t-card>
 
-        <JgInlineApprovalPanel
-          v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
+        <div
+          v-if="paymentReviewActionEnabled('review_approval')"
           id="spot-payment-inline-approval"
-          :key="`real:${paymentId}`"
-          :reset-key="paymentId"
-          v-model:comment="inlineApprovalComment"
-          v-model:self-review-reason="inlineSelfReviewReason"
-          v-model:confirmation-password="inlineConfirmationPassword"
-          title="付款审批办理"
-          :node-label="detail.approval.currentNodeName"
-          :next-step-hint="`通过后：${approvalApproveDestination}；退回后：${approvalReturnDestination}`"
-          :busy="actionBusy"
-          :error="approvalError"
-          approve-label="同意通过"
-          :approve-confirm-text="`确认同意通过本笔 ${money(payment.approvalAmountCents)} 付款审批？通过后进入：${approvalApproveDestination}`"
-          approve-confirm-btn="确认通过"
-          :show-return="true"
-          return-label="退回申请人修改"
-          :show-reject="false"
-          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
-          :requires-self-review="reviewRequiresSelfReviewConfirmation"
-          test-id="spot-payment-inline-approval"
-          @approve="confirmA5PaymentApprove"
-          @return="confirmA5PaymentReturn"
-        />
-
-        <JgInlineApprovalPanel
-          v-if="!isRealPayment && paymentReviewActionEnabled('review_approval')"
-          id="spot-payment-inline-approval"
-          :key="`legacy:${paymentId}`"
-          :reset-key="paymentId"
-          v-model:comment="inlineApprovalComment"
-          v-model:self-review-reason="inlineSelfReviewReason"
-          v-model:confirmation-password="inlineConfirmationPassword"
-          title="历史付款审批办理"
-          :node-label="detail.approval.currentNodeName"
-          next-step-hint="审批通过只进入待付款；退回会保留当前审批历史并生成新的付款草稿。"
-          :busy="actionBusy"
-          :error="approvalError"
-          approve-label="同意通过"
-          approve-confirm-text="审批通过只进入待付款，不会自动生成实际付款记录。确认通过？"
-          approve-confirm-btn="确认通过"
-          :show-return="true"
-          return-label="退回申请人"
-          :show-reject="false"
-          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
-          :requires-self-review="reviewRequiresSelfReviewConfirmation"
-          test-id="spot-payment-inline-approval"
-          @approve="confirmLegacyPaymentApprove"
-          @return="confirmLegacyPaymentReturn"
+          ref="inlineApprovalSectionRef"
+          tabindex="-1"
+          class="spot-payment-inline-approval"
         >
-          <template
-            v-if="isLegacyFinanceDirectorReview"
-            #extra
+          <JgInlineApprovalPanel
+            v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
+            ref="inlineApprovalPanelRef"
+            :key="`real:${paymentId}`"
+            :reset-key="inlineApprovalResetKey"
+            v-model:comment="inlineApprovalComment"
+            v-model:self-review-reason="inlineSelfReviewReason"
+            v-model:confirmation-password="inlineConfirmationPassword"
+            title="付款审批办理"
+            :node-label="detail.approval.currentNodeName"
+            :next-step-hint="`通过后：${approvalApproveDestination}；退回后：${approvalReturnDestination}`"
+            :busy="actionBusy"
+            :error="approvalError"
+            :error-code="approvalErrorCode"
+            approve-label="同意通过"
+            :approve-confirm-text="`确认同意通过本笔 ${money(payment.approvalAmountCents)} 付款审批？通过后进入：${approvalApproveDestination}`"
+            approve-confirm-btn="确认通过"
+            :show-return="true"
+            return-label="退回申请人修改"
+            :show-reject="false"
+            :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
+            :requires-self-review="reviewRequiresSelfReviewConfirmation"
+            test-id="spot-payment-inline-approval"
+            @clear-error="clearApprovalError"
+            @approve="confirmA5PaymentApprove"
+            @return="confirmA5PaymentReturn"
+          />
+
+          <JgInlineApprovalPanel
+            v-if="!isRealPayment && paymentReviewActionEnabled('review_approval')"
+            ref="inlineApprovalPanelRef"
+            :key="`legacy:${paymentId}`"
+            :reset-key="inlineApprovalResetKey"
+            v-model:comment="inlineApprovalComment"
+            v-model:self-review-reason="inlineSelfReviewReason"
+            v-model:confirmation-password="inlineConfirmationPassword"
+            title="历史付款审批办理"
+            :node-label="detail.approval.currentNodeName"
+            next-step-hint="审批通过只进入待付款；退回会保留当前审批历史并生成新的付款草稿。"
+            :busy="actionBusy"
+            :error="approvalError"
+            :error-code="approvalErrorCode"
+            approve-label="同意通过"
+            approve-confirm-text="审批通过只进入待付款，不会自动生成实际付款记录。确认通过？"
+            approve-confirm-btn="确认通过"
+            :show-return="true"
+            return-label="退回申请人"
+            :show-reject="false"
+            :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
+            :requires-self-review="reviewRequiresSelfReviewConfirmation"
+            test-id="spot-payment-inline-approval"
+            @clear-error="clearApprovalError"
+            @approve="confirmLegacyPaymentApprove"
+            @return="confirmLegacyPaymentReturn"
           >
-            <label class="payment-review-confirmation__field">
-              <span>调整后供应商余额抵扣金额（元，仅退回申请人时生效）</span>
-              <JgMoneyInput
-                v-model="legacyAdjustedSupplierBalanceAmountYuan"
-                unit="yuan"
-                :max-decimals="2"
-                :disabled="actionBusy"
-                placeholder="请输入非负金额，最多两位小数"
-              />
-              <small>当前已确认为财务主管环节；该金额将随退回动作留存。</small>
-            </label>
-          </template>
-        </JgInlineApprovalPanel>
+            <template
+              v-if="isLegacyFinanceDirectorReview"
+              #extra
+            >
+              <label class="payment-review-confirmation__field">
+                <span>调整后供应商余额抵扣金额（元，仅退回申请人时生效）</span>
+                <JgMoneyInput
+                  v-model="legacyAdjustedSupplierBalanceAmountYuan"
+                  unit="yuan"
+                  :max-decimals="2"
+                  :disabled="actionBusy"
+                  placeholder="请输入非负金额，最多两位小数"
+                />
+                <small>当前已确认为财务主管环节；该金额将随退回动作留存。</small>
+              </label>
+            </template>
+          </JgInlineApprovalPanel>
+        </div>
 
         <t-card
           v-if="!refundCompletedReceipt && detail.currentTask.key === 'record_refund' && detail.currentTask.enabled && detail.discrepancy?.status === 'awaiting_refund'"
@@ -4017,11 +4143,12 @@ function canInvalidateInvoiceRow(row: {
       business-type="spot_procurement_payment"
       :business-id="payment?.id"
       :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}`"
-      @loaded="latestApprovalFlow = $event"
+      @loaded="handleApprovalProgressLoaded"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(!workbenchAction && payment && paymentReviewActionEnabled('review_approval'))"
+        :hidden-by-target="inlineApprovalInView"
         summary-label="零星采购付款审批"
         primary-label="前往审批办理"
         :show-secondary="false"
@@ -4269,9 +4396,7 @@ small {
   font-variant-numeric: tabular-nums;
 }
 
-.spot-payment-mobile-card__wide {
-  grid-column: 1 / -1;
-}
+.spot-payment-mobile-card__wide { grid-column: 1 / -1; }
 
 .spot-payment-mobile-card__actions {
   display: flex;
@@ -4332,6 +4457,8 @@ small {
   font-weight: var(--jg-font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
+
+.spot-payment-inline-approval { min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 
 @media (max-width: 767px) {
   .payment-refund-form .form-grid {

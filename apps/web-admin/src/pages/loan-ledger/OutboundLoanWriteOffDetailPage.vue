@@ -7,7 +7,7 @@ import { useRoute } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
-import { formatUnknownApiError } from "../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
   abandonOutboundLoanWriteOff,
@@ -32,8 +32,10 @@ import JgDetailHeader, {
   type JgDetailHeaderPartyFact
 } from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { borrowerKindLabel, formatLoanLedgerYuan } from "./loan-ledger.helpers";
 import { formatOutboundLoanRoleLabel } from "./components/OutboundLoanFormHelpers";
@@ -47,6 +49,8 @@ const recordId = computed(() => String(route.params.id ?? ""));
 const loading = ref(true);
 const loadError = ref("");
 const actionError = ref("");
+const approvalError = ref("");
+const approvalErrorCode = ref<string | null>(null);
 const approvalBusy = ref(false);
 const draftBusy = ref(false);
 const draftError = ref("");
@@ -54,6 +58,8 @@ const detail = ref<OutboundLoanWriteOffRecord | null>(null);
 const eligibleOrigins = ref<OutboundLoanWriteOffEligibleOrigin[]>([]);
 const abandonDialogVisible = ref(false);
 const abandonReason = ref("");
+const approvalPanelRef = ref<InstanceType<typeof OutboundLoanApprovalPanel> | null>(null);
+const approvalSectionRef = ref<HTMLElement | null>(null);
 
 const draftEvidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
 const draftStagedFiles = ref<UploadFile[]>([]);
@@ -164,9 +170,36 @@ const lossAttributionMessage = computed(() => {
   return "原出借未关联具体项目：审批全通过后不动任何资金账户余额，同步扣减该笔待还本金，损失归集至「公司日常 / 坏账损失」统计，绝不污染任何项目成本。日后如追回款项请单独登记为「营业外收入」。";
 });
 
-const approvalRefreshKey = computed(() =>
-  detail.value ? `${detail.value.id}:${detail.value.status}:${detail.value.updatedAt}` : ""
+const approvalRefreshKey = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  const dutiesSig = (row.approvalDuties ?? [])
+    .map((duty) => `${duty.nodeIndex}:${duty.requiresSelfPassword ? 1 : 0}`)
+    .join(",");
+  return `${row.id}:${row.approvalInstanceId ?? ""}:${row.status}:${row.canApprove ? 1 : 0}:${row.canWithdraw ? 1 : 0}:${dutiesSig}:${row.approvalLogs?.length ?? 0}`;
+});
+
+const showMobileApprovalStickyBar = computed(() =>
+  Boolean(!loading.value && detail.value?.canApprove)
 );
+
+const { isInViewport: approvalSectionInView } = useElementInViewport(approvalSectionRef, {
+  enabled: showMobileApprovalStickyBar,
+  resetKey: computed(() => `${recordId.value}:${approvalRefreshKey.value}`)
+});
+
+function clearApprovalError() {
+  approvalError.value = "";
+  approvalErrorCode.value = null;
+}
+
+function scrollToApprovalSection() {
+  const panelEl = approvalPanelRef.value?.$el as HTMLElement | undefined;
+  const target = panelEl && typeof panelEl.scrollIntoView === "function"
+    ? panelEl
+    : approvalSectionRef.value;
+  target?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 const headerEyebrowItems = computed<string[]>(() => {
   const row = detail.value;
@@ -494,7 +527,7 @@ async function withdrawWriteOffWithCapability(
 async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) {
   if (!detail.value) return;
   approvalBusy.value = true;
-  actionError.value = "";
+  clearApprovalError();
   try {
     const actionPayload = {
       action: payload.action,
@@ -509,6 +542,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
         ? await withdrawWriteOffWithCapability(detail.value.id, actionPayload)
         : await approveOrRejectWriteOffWithCapability(detail.value.id, actionPayload);
     detail.value = updated;
+    approvalPanelRef.value?.completeDecision("succeeded");
     if (updated.status === "draft" && updated.canEditDraft) {
       syncDraftFormFromDetail(updated);
       const opts = await fetchOutboundLoanWriteOffOptions().catch(() => ({ eligibleOrigins: [] }));
@@ -543,11 +577,14 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
         routeFullPath: route.fullPath ?? ""
       });
       if (stolen.handledAsStolen) {
-        actionError.value = "";
+        clearApprovalError();
+        approvalPanelRef.value?.completeDecision("stolen");
+        await load();
         return;
       }
     }
-    actionError.value = formatUnknownApiError(failure, "坏账核销审批执行失败");
+    approvalErrorCode.value = extractApiErrorCode(failure);
+    approvalError.value = formatUnknownApiError(failure, "坏账核销审批执行失败");
   } finally {
     approvalBusy.value = false;
   }
@@ -559,6 +596,8 @@ function resetTransientState() {
   eligibleOrigins.value = [];
   loadError.value = "";
   actionError.value = "";
+  clearApprovalError();
+  approvalPanelRef.value?.reset();
   draftError.value = "";
   abandonDialogVisible.value = false;
   abandonReason.value = "";
@@ -837,19 +876,28 @@ onBeforeUnmount(() => {
         </div>
       </t-card>
 
-      <OutboundLoanApprovalPanel
-        :key="detail.id"
-        business-type="outbound_loan_write_off"
-        :business-id="detail.id"
-        :approval-instance-id="detail.approvalInstanceId"
-        :refresh-key="approvalRefreshKey"
-        :can-approve="detail.canApprove"
-        :can-withdraw="detail.canWithdraw"
-        :approval-duties="detail.approvalDuties"
-        :busy="approvalBusy"
-        :error="actionError"
-        @submit="handleApprovalSubmit"
-      />
+      <div
+        ref="approvalSectionRef"
+        id="outbound-loan-write-off-approval-section"
+        class="outbound-loan-write-off-detail__approval-anchor"
+      >
+        <OutboundLoanApprovalPanel
+          ref="approvalPanelRef"
+          :key="detail.id"
+          business-type="outbound_loan_write_off"
+          :business-id="detail.id"
+          :approval-instance-id="detail.approvalInstanceId"
+          :refresh-key="approvalRefreshKey"
+          :can-approve="detail.canApprove"
+          :can-withdraw="detail.canWithdraw"
+          :approval-duties="detail.approvalDuties"
+          :busy="approvalBusy"
+          :error="approvalError"
+          :error-code="approvalErrorCode"
+          @submit="handleApprovalSubmit"
+          @clear-error="clearApprovalError"
+        />
+      </div>
 
       <t-card
         v-if="detail.approvalLogs.length > 0"
@@ -907,6 +955,17 @@ onBeforeUnmount(() => {
         />
       </div>
     </t-dialog>
+
+    <JgMobileStickyActionBar
+      :visible="showMobileApprovalStickyBar"
+      :hidden-by-target="approvalSectionInView"
+      :summary-label="detail ? `坏账核销审批 · ${formatLoanLedgerYuan(detail.amountYuan)}` : '坏账核销审批'"
+      primary-label="前往审批办理"
+      :show-secondary="false"
+      :primary-loading="approvalBusy"
+      :primary-disabled="approvalBusy"
+      @primary="scrollToApprovalSection"
+    />
   </JgActionPageShell>
 </template>
 

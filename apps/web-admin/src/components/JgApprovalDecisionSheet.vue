@@ -125,12 +125,15 @@ export function extractNumericYuanText(raw?: string | null): string | null {
 </script>
 
 <script setup lang="ts">
+import { isPasswordFieldErrorCode } from "@jiangkong/shared-domain";
 import { computed, nextTick, ref, watch } from "vue";
 import {
   formatRmbUppercase,
   formatRmbUppercaseFromCents
 } from "../lib/rmb-uppercase";
-import ApprovalSelfReviewFields from "./ApprovalSelfReviewFields.vue";
+import ApprovalSelfReviewFields, {
+  DEFAULT_SELF_REVIEW_QUICK_REASONS
+} from "./ApprovalSelfReviewFields.vue";
 import JgActionButton from "./JgActionButton.vue";
 import JgAmount from "./JgAmount.vue";
 import JgStatusTag from "./JgStatusTag.vue";
@@ -158,6 +161,7 @@ const props = withDefaults(
     quickComments?: readonly string[];
     busy?: boolean;
     error?: string;
+    errorCode?: string | null;
     showApprove?: boolean;
     approveLabel?: string;
     approveDisabled?: boolean;
@@ -181,8 +185,14 @@ const props = withDefaults(
     returnToApplicantLabel?: string;
     returnToPreviousLabel?: string;
     requiresSelfReview?: boolean;
+    selfReviewMessage?: string;
+    selfReviewQuickReasons?: readonly string[];
+    passwordInputKey?: number;
     selfReviewReason?: string;
     confirmationPassword?: string;
+    commentError?: string;
+    selfReviewReasonError?: string;
+    confirmationPasswordError?: string;
   }>(),
   {
     title: "审批确认",
@@ -205,6 +215,7 @@ const props = withDefaults(
     quickComments: () => DEFAULT_APPROVAL_QUICK_COMMENTS,
     busy: false,
     error: "",
+    errorCode: null,
     showApprove: true,
     approveLabel: "确认同意",
     approveDisabled: false,
@@ -228,8 +239,14 @@ const props = withDefaults(
     returnToApplicantLabel: "退回原发起人修改重提",
     returnToPreviousLabel: "退回上一审批节点重审",
     requiresSelfReview: false,
+    selfReviewMessage: undefined,
+    selfReviewQuickReasons: () => DEFAULT_SELF_REVIEW_QUICK_REASONS,
+    passwordInputKey: undefined,
     selfReviewReason: "",
-    confirmationPassword: ""
+    confirmationPassword: "",
+    commentError: "",
+    selfReviewReasonError: "",
+    confirmationPasswordError: ""
   }
 );
 
@@ -247,8 +264,13 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const commentTextareaRef = ref<{ focus?: () => void; $el?: HTMLElement } | null>(null);
+const commentTextareaRef = ref<{
+  focus?: (options?: { preventScroll?: boolean }) => void;
+  $el?: HTMLElement;
+} | null>(null);
+const selfReviewFieldsRef = ref<{ focusField?: (field: "reason" | "password") => void } | null>(null);
 const internalRejectConfirmVisible = ref(false);
+const internalPasswordKey = ref(0);
 
 const resolvedTitle = computed(() => props.title.trim() || "审批确认");
 const headerNodeDisplay = computed(() =>
@@ -260,6 +282,23 @@ const headerNodeDisplay = computed(() =>
   })
 );
 const normalizedError = computed(() => props.error.trim());
+const normalizedCommentError = computed(() => props.commentError.trim());
+const isServerPasswordError = computed(() =>
+  Boolean(
+    props.requiresSelfReview &&
+      normalizedError.value &&
+      (isPasswordFieldErrorCode(props.errorCode) || normalizedError.value.includes("密码"))
+  )
+);
+const effectiveConfirmationPasswordError = computed(() => {
+  if (props.confirmationPasswordError.trim()) return props.confirmationPasswordError.trim();
+  if (isServerPasswordError.value) return normalizedError.value;
+  return "";
+});
+const resolvedPasswordInputKey = computed(() =>
+  props.passwordInputKey !== undefined ? props.passwordInputKey : internalPasswordKey.value
+);
+
 const resolvedPayerName = computed(() => props.payerName.trim());
 const resolvedPayerLabel = computed(() => props.payerLabel.trim() || "付款方 / 付款单位");
 const resolvedPayeeName = computed(() => props.payeeName.trim());
@@ -369,33 +408,110 @@ const rejectConfirmOpen = computed<boolean>({
   }
 });
 
+function isDesktopViewport(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return true;
+  }
+  return !window.matchMedia("(max-width: 767px)").matches;
+}
+
+function clearPlaintextPasswordIfPresent() {
+  if (props.confirmationPassword !== "") {
+    emit("update:confirmationPassword", "");
+  }
+}
+
 function focusCommentInput() {
   const target = commentTextareaRef.value;
   if (!target) return;
+  const rootEl = target.$el;
+  if (rootEl && typeof rootEl.scrollIntoView === "function") {
+    rootEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
   if (typeof target.focus === "function") {
     target.focus();
     return;
   }
-  const rootEl = target.$el;
   if (rootEl && typeof rootEl.querySelector === "function") {
     rootEl.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }
 }
 
+function focusField(field: "comment" | "selfReviewReason" | "confirmationPassword") {
+  if (field === "comment") {
+    focusCommentInput();
+    return;
+  }
+  if (field === "selfReviewReason") {
+    selfReviewFieldsRef.value?.focusField?.("reason");
+    return;
+  }
+  selfReviewFieldsRef.value?.focusField?.("password");
+}
+
+defineExpose({
+  focusField
+});
+
 watch(
   [() => props.visible, () => props.initialIntent],
-  async ([nextVisible, nextIntent]) => {
+  async ([nextVisible, nextIntent], [prevVisible]) => {
     if (!nextVisible) {
       rejectConfirmOpen.value = false;
+      if (prevVisible) {
+        clearPlaintextPasswordIfPresent();
+      }
       return;
     }
-    if (nextIntent === "return" || nextIntent === "reject") {
+    if (!prevVisible) {
+      internalPasswordKey.value += 1;
+    }
+    if (isDesktopViewport() && (nextIntent === "return" || nextIntent === "reject")) {
       await nextTick();
-      focusCommentInput();
+      if (props.visible) {
+        focusCommentInput();
+      }
     }
   },
   { immediate: true }
 );
+
+watch(
+  [() => props.visible, isServerPasswordError, normalizedError, () => props.busy],
+  async ([visible, pwdErr, , busy], [, prevPwdErr, prevErr, prevBusy]) => {
+    if (!visible || busy || !pwdErr) return;
+    const errorArrived = !prevPwdErr || normalizedError.value !== prevErr || prevBusy;
+    if (!errorArrived) return;
+    await nextTick();
+    if (props.visible && !props.busy) {
+      focusField("confirmationPassword");
+    }
+  }
+);
+
+function handleSelfReviewQuickReasonSelected() {
+  if (!isDesktopViewport()) return;
+  void nextTick(() => {
+    if (props.visible && !props.busy) {
+      focusField("confirmationPassword");
+    }
+  });
+}
+
+function handleSelfReviewEnterSubmit() {
+  if (props.busy) return;
+  if (props.initialIntent === "return" && props.showReturn && !props.returnDisabled) {
+    emit("return");
+    return;
+  }
+  if (props.initialIntent === "reject" && props.showReject && !props.rejectDisabled) {
+    handleRejectTrigger();
+    return;
+  }
+  if (props.showApprove && !props.approveDisabled) {
+    emit("approve");
+  }
+}
 
 function applyQuickComment(text: string) {
   if (props.busy) return;
@@ -430,18 +546,12 @@ function handleVisibleChange(nextVisible: boolean) {
   if (!nextVisible && props.busy) return;
   if (!nextVisible) {
     rejectConfirmOpen.value = false;
+    clearPlaintextPasswordIfPresent();
   }
   emit("update:visible", nextVisible);
   if (!nextVisible) {
     emit("close");
   }
-}
-
-function handleDialogClose() {
-  if (props.busy) return;
-  rejectConfirmOpen.value = false;
-  emit("update:visible", false);
-  emit("close");
 }
 </script>
 
@@ -453,14 +563,14 @@ function handleDialogClose() {
     width="min(var(--jg-dialog-width-sm), 94vw)"
     class="jg-approval-decision-sheet-ctx"
     dialog-class-name="jg-approval-decision-sheet"
-    :footer="false"
+    :footer="showApprove || showReturn"
+    :destroy-on-close="true"
     :close-btn="!busy"
     :close-on-overlay-click="!busy"
     :close-on-esc-keydown="!busy"
     :z-index="2555"
     :aria-label="resolvedTitle"
     @update:visible="handleVisibleChange"
-    @close="handleDialogClose"
   >
     <template #header>
       <div class="jg-decision-sheet__header">
@@ -588,9 +698,18 @@ function handleDialogClose() {
           v-model="commentModel"
           :placeholder="commentPlaceholder"
           :disabled="busy"
+          :status="normalizedCommentError ? 'error' : 'default'"
           :autosize="{ minRows: 2, maxRows: 4 }"
           data-testid="decision-sheet-comment"
         />
+        <p
+          v-if="normalizedCommentError"
+          class="jg-decision-sheet__field-error"
+          role="alert"
+          data-testid="decision-sheet-comment-error"
+        >
+          {{ normalizedCommentError }}
+        </p>
       </div>
 
       <div
@@ -617,19 +736,22 @@ function handleDialogClose() {
         class="jg-decision-sheet__self-review"
         data-testid="decision-sheet-self-review"
       >
-        <p
-          class="jg-decision-sheet__self-review-notice"
-          data-testid="decision-sheet-self-review-notice"
-        >
-          公司内控规定：经办人本人审批本单需输入登录密码核验身份
-        </p>
         <ApprovalSelfReviewFields
+          ref="selfReviewFieldsRef"
           :required="requiresSelfReview"
+          :compact="true"
           :disabled="busy"
+          :message="selfReviewMessage"
+          :quick-reasons="selfReviewQuickReasons"
+          :password-input-key="resolvedPasswordInputKey"
+          :reason-error="selfReviewReasonError"
+          :password-error="effectiveConfirmationPasswordError"
           :self-review-reason="selfReviewReasonModel"
           :confirmation-password="confirmationPasswordModel"
           @update:self-review-reason="(value: string) => { selfReviewReasonModel = value; }"
           @update:confirmation-password="(value: string) => { confirmationPasswordModel = value; }"
+          @quick-reason-selected="handleSelfReviewQuickReasonSelected"
+          @enter-submit="handleSelfReviewEnterSubmit"
         />
       </div>
 
@@ -657,9 +779,13 @@ function handleDialogClose() {
           {{ effectiveRejectConsequenceHint }}
         </span>
       </div>
+    </div>
 
+    <template
+      v-if="showApprove || showReturn"
+      #footer
+    >
       <div
-        v-if="showApprove || showReturn"
         class="jg-decision-sheet__actions"
         data-testid="decision-sheet-primary-actions"
       >
@@ -705,17 +831,17 @@ function handleDialogClose() {
           </JgActionButton>
         </div>
       </div>
-    </div>
+    </template>
   </t-dialog>
 
   <t-dialog
-    v-if="rejectConfirmOpen"
     :visible="rejectConfirmOpen"
     attach="body"
     placement="center"
     width="min(400px, 90vw)"
     class="jg-approval-reject-confirm-ctx"
     :footer="false"
+    :destroy-on-close="true"
     :close-btn="!busy"
     :close-on-overlay-click="!busy"
     :close-on-esc-keydown="!busy"
@@ -723,7 +849,6 @@ function handleDialogClose() {
     :aria-label="effectiveRejectLabel"
     data-testid="decision-sheet-reject-confirm-dialog"
     @update:visible="(next: boolean) => { if (!next) handleRejectConfirmCancel(); }"
-    @close="handleRejectConfirmCancel"
   >
     <template #header>
       <h3 class="jg-decision-sheet__confirm-title">
@@ -796,7 +921,7 @@ function handleDialogClose() {
 .jg-decision-sheet {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
   min-width: 0;
 }
 
@@ -880,6 +1005,13 @@ function handleDialogClose() {
   line-height: var(--jg-line-height-compact);
 }
 
+.jg-decision-sheet__field-error {
+  margin: 0;
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
 .jg-decision-sheet__quick-list {
   display: flex;
   flex-wrap: wrap;
@@ -888,18 +1020,6 @@ function handleDialogClose() {
 
 .jg-decision-sheet__quick-chip {
   flex: 0 0 auto;
-}
-
-.jg-decision-sheet__self-review-notice {
-  margin: 0;
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  background: var(--jg-color-bg-warning-soft);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  color: var(--jg-status-warning-ink);
-  font-size: var(--jg-font-size-compact);
-  font-weight: var(--jg-font-weight-medium);
-  line-height: var(--jg-line-height-body);
 }
 
 .jg-decision-sheet__danger-zone {
@@ -918,14 +1038,11 @@ function handleDialogClose() {
 }
 
 .jg-decision-sheet__actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
-  padding: var(--jg-space-md) 0 max(var(--jg-space-sm), env(safe-area-inset-bottom));
-  background: var(--jg-color-bg-surface);
+  width: 100%;
+  padding-top: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 
@@ -990,10 +1107,6 @@ function handleDialogClose() {
     padding-right: var(--jg-space-lg);
   }
 
-  .jg-decision-sheet__actions {
-    padding: var(--jg-space-md) 0 max(var(--jg-space-md), env(safe-area-inset-bottom));
-  }
-
   .jg-decision-sheet__confirm-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1012,10 +1125,10 @@ function handleDialogClose() {
     display: flex;
     flex-direction: column;
     width: 100% !important;
-    max-width: 100vw;
+    max-width: 100%;
     max-height: var(--jg-visible-height, 100dvh);
     margin: 0;
-    padding: var(--jg-space-md) var(--jg-space-lg) 0;
+    padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom));
     border-radius: var(--jg-radius-overlay) var(--jg-radius-overlay) 0 0;
   }
 
@@ -1026,15 +1139,34 @@ function handleDialogClose() {
     -webkit-overflow-scrolling: touch;
   }
 
-  :global(html[data-keyboard="open"] .t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet) {
-    max-height: var(--jg-visible-height, 100dvh);
+  :global(.t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet .t-dialog__footer) {
+    flex-shrink: 0;
+    padding-top: var(--jg-space-xs);
     padding-bottom: 0;
   }
 
+  :global(html[data-keyboard="open"] .t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet) {
+    max-height: var(--jg-visible-height, 100dvh);
+    padding: var(--jg-space-sm) var(--jg-space-md);
+  }
+
+  :global(html[data-keyboard="open"] .t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet .t-dialog__header) {
+    padding-bottom: var(--jg-space-xs);
+  }
+
+  :global(html[data-keyboard="open"] .t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet .t-dialog__body) {
+    padding-top: var(--jg-space-xs);
+    padding-bottom: var(--jg-space-xs);
+  }
+
   html[data-keyboard="open"] .jg-decision-sheet__actions {
-    padding-top: var(--jg-space-sm);
-    padding-bottom: var(--jg-space-sm);
     gap: var(--jg-space-sm);
+    padding-top: var(--jg-space-xs);
+  }
+
+  html[data-keyboard="open"] .jg-decision-sheet__handler-hint,
+  html[data-keyboard="open"] .jg-decision-sheet__consequence {
+    display: none;
   }
 }
 </style>

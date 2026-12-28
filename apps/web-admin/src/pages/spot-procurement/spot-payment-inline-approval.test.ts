@@ -106,6 +106,10 @@ type ExecuteInput = {
     context: ReviewContext,
     response: { newDraftPaymentId?: string }
   ) => void | Promise<void>;
+  stale?: (
+    context: ReviewContext,
+    prepared: { status: "ready" | "stale"; context: ReviewContext }
+  ) => void | Promise<void>;
   fail: (context: ReviewContext, error: unknown) => void | Promise<void>;
   finish: (context: ReviewContext) => void;
 };
@@ -116,6 +120,21 @@ type PaymentDetailBindings = {
   approvalError: MutableValue<string>;
   continuousApprovalSignal: MutableValue<number>;
   inlineApprovalComment: MutableValue<string>;
+  inlineSelfReviewReason: MutableValue<string>;
+  inlineConfirmationPassword: MutableValue<string>;
+  inlineApprovalSectionRef: MutableValue<HTMLElement | null>;
+  inlineApprovalPanelRef: MutableValue<{
+    completeDecision?: (outcome?: "succeeded" | "stolen") => void;
+    reset?: () => void;
+  } | null>;
+  scrollToInlineApproval: () => Promise<void>;
+  handleApprovalProgressLoaded: (flow: {
+    id: string;
+    status: string;
+    currentNodeIndex: number;
+    canHandle: boolean;
+    updatedAt?: string;
+  } | null) => void;
   legacyAdjustedSupplierBalanceAmountYuan: MutableValue<string>;
   detail: MutableValue<unknown>;
   spotProcurementPaymentCapability: MutableValue<unknown>;
@@ -246,6 +265,7 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
         try {
           const prepared = await input.preflight(context);
           if (!input.current(context, prepared)) {
+            await input.stale?.(context, prepared);
             return { status: "stale", context };
           }
           const response =
@@ -471,6 +491,88 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
       resolvePrepare({ status: "ready", context: ctx });
       await pending;
       expect(paymentReviewRuntime.notifyActionCompleted).not.toHaveBeenCalled();
+      expect(bindings.approvalError.value).toBe("");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("Bug 1/4 & Wave A：同单 preflight stale 回显错误、审批成功/抢审调 completeDecision、刷新失败不报假错且进度终结去重刷新", async () => {
+    const completeDecision = vi.fn();
+    const reset = vi.fn();
+    const { bindings, scope } = setupPaymentPage({ form: "real_payment" });
+    bindings.inlineApprovalPanelRef.value = { completeDecision, reset };
+    try {
+      await bindings.loadDetail();
+
+      // 1. 同单 preflight stale 回显明确中文错误（防静默关窗）
+      paymentReviewRuntime.prepareReview.mockImplementationOnce((input: PrepareInput) =>
+        Promise.resolve({ status: "stale", context: stripIsCurrent(input) })
+      );
+      await bindings.confirmA5PaymentApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.approvalError.value).toBe("审批状态已变化，请刷新页面核对后重试");
+      expect(completeDecision).not.toHaveBeenCalled();
+
+      // 2. 审批成功但后续 loadDetail 失败：调 completeDecision("succeeded") 且 approvalError 不报假错
+      paymentReviewRuntime.fetchDetail.mockRejectedValueOnce(new Error("刷新超时"));
+      await bindings.confirmA5PaymentApprove({
+        comment: "核对无误",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(completeDecision).toHaveBeenCalledWith("succeeded");
+      expect(bindings.approvalError.value).toBe("");
+
+      // 3. 抢审 handledAsStolen：调 completeDecision("stolen") 并清空表单密码
+      paymentReviewRuntime.fetchDetail.mockResolvedValueOnce(makePaymentDetail({ form: "real_payment" }));
+      await bindings.loadDetail();
+      bindings.inlineApprovalComment.value = "残留";
+      bindings.inlineSelfReviewReason.value = "残留原因";
+      bindings.inlineConfirmationPassword.value = "secret";
+      paymentReviewRuntime.executeReview.mockImplementationOnce(async (input: ExecuteInput) => {
+        const ctx = input.capture();
+        if (!ctx) return { status: "not_started" };
+        try {
+          await input.fail(ctx, new Error("409 conflict"));
+          return { status: "failed", context: ctx };
+        } finally {
+          input.finish(ctx);
+        }
+      });
+      paymentReviewRuntime.handleActionErrorAndCheckStolen.mockResolvedValueOnce({
+        handledAsStolen: true,
+        errorMessage: ""
+      });
+      await bindings.confirmA5PaymentApprove({
+        comment: "残留",
+        selfReviewReason: "残留原因",
+        confirmationPassword: "secret"
+      });
+      expect(completeDecision).toHaveBeenCalledWith("stolen");
+      expect(bindings.inlineApprovalComment.value).toBe("");
+      expect(bindings.inlineSelfReviewReason.value).toBe("");
+      expect(bindings.inlineConfirmationPassword.value).toBe("");
+
+      // 4. scrollToInlineApproval 使用 block: 'start'
+      const scrollIntoView = vi.fn();
+      const focus = vi.fn();
+      bindings.inlineApprovalSectionRef.value = { scrollIntoView, focus } as unknown as HTMLElement;
+      await bindings.scrollToInlineApproval();
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+
+      // 5. ApprovalProgressPanel @loaded 发现流程终结/不可办理时去重刷新一次
+      paymentReviewRuntime.fetchDetail.mockClear();
+      paymentReviewRuntime.fetchDetail.mockResolvedValue(makePaymentDetail({ form: "real_payment" }));
+      const endedFlow = { id: "flow-1", status: "withdrawn", currentNodeIndex: 0, canHandle: false };
+      bindings.handleApprovalProgressLoaded(endedFlow);
+      bindings.handleApprovalProgressLoaded(endedFlow);
+      await nextTick();
+      expect(paymentReviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
     } finally {
       scope.stop();
     }

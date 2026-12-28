@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import * as Vue from "vue";
-import { createRenderer, defineComponent, h, nextTick, ssrContextKey } from "vue";
+import { createRenderer, defineComponent, h, nextTick, reactive, ssrContextKey } from "vue";
 import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,7 @@ function attachClientRender(component: Record<string, unknown>, sfcUrl: URL) {
 const mocks = vi.hoisted(() => ({
   getExternalContractApplicationDetail: vi.fn(),
   reviewExternalContractApplication: vi.fn(),
+  withdrawExternalContractApplication: vi.fn(),
   toastWarning: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -71,7 +72,7 @@ vi.mock("../../api/external-contract-application.api", () => ({
   submitExternalContractApplication: vi.fn(),
   uploadExternalContractApplicationFile: vi.fn(),
   uploadExternalContractSignedArchive: vi.fn(),
-  withdrawExternalContractApplication: vi.fn(),
+  withdrawExternalContractApplication: mocks.withdrawExternalContractApplication,
   abandonExternalContractApplication: vi.fn(),
   confirmExternalContractArchive: vi.fn(),
   confirmExternalContractSeal: vi.fn()
@@ -81,11 +82,13 @@ vi.mock("../../components/ApprovalProgressPanel.vue", () => ({
   default: defineComponent({
     name: "ApprovalProgressPanel",
     props: ["businessType", "businessId", "refreshKey"],
-    setup(props) {
+    emits: ["loaded"],
+    setup(props, { emit }) {
       return () => h("approval-progress-panel-stub", {
         businessType: props.businessType,
         businessId: props.businessId,
-        refreshKey: props.refreshKey
+        refreshKey: props.refreshKey,
+        onEmitLoaded: (flow: unknown) => emit("loaded", flow)
       });
     }
   })
@@ -126,6 +129,8 @@ import JgAmount from "../../components/JgAmount.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel from "../../components/JgInlineApprovalPanel.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgSelfReviewConfirmDialog from "../../components/JgSelfReviewConfirmDialog.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -167,6 +172,16 @@ attachClientRender(
   JgInlineApprovalPanel as unknown as Record<string, unknown>,
   new URL("../../components/JgInlineApprovalPanel.vue", import.meta.url)
 );
+attachClientRender(
+  JgMobileStickyActionBar as unknown as Record<string, unknown>,
+  new URL("../../components/JgMobileStickyActionBar.vue", import.meta.url)
+);
+attachClientRender(
+  JgSelfReviewConfirmDialog as unknown as Record<string, unknown>,
+  new URL("../../components/JgSelfReviewConfirmDialog.vue", import.meta.url)
+);
+
+mocks.route = reactive(mocks.route);
 attachClientRender(
   SensitiveActionDialog as unknown as Record<string, unknown>,
   new URL("../../components/SensitiveActionDialog.vue", import.meta.url)
@@ -273,6 +288,7 @@ function mountPage() {
           return () => {
             if (name === "TDialog" && attrs.visible === false) return null;
             return h(tag, attrs, [
+              ...(slots.header?.() ?? []),
               ...(slots.default?.() ?? []),
               ...(slots.operation?.() ?? []),
               ...(slots.footer?.() ?? [])
@@ -398,8 +414,11 @@ function makeDetail(overrides: Partial<ExternalContractApplicationDetail> = {}):
 describe("ExternalContractDetailPage visual flowchart & parallel multi-duty review", () => {
   beforeEach(() => {
     setActiveStoreRegistry(createStoreRegistry());
+    mocks.route.params.applicationId = "ext-parallel-1";
+    mocks.route.query = {};
     mocks.getExternalContractApplicationDetail.mockReset();
     mocks.reviewExternalContractApplication.mockReset();
+    mocks.withdrawExternalContractApplication.mockReset();
     mocks.toastWarning.mockReset();
     mocks.toastSuccess.mockReset();
     mocks.toastError.mockReset();
@@ -443,24 +462,43 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     expect(radioGroup).toBeDefined();
     expect(radioGroup?.props.modelValue).toBe(1);
     expect(allNodes(root).filter((n) => n.tag === "t-radio-button-stub")).toHaveLength(2);
-    expect(nodeText(root)).toContain("当前单据由您本人创建或提交，且已进入您的审批节点。请说明自审原因并输入当前密码。");
+    expect(nodeText(root)).toContain("本单涉及本人自审，点击下方按钮后将核验登录密码");
+    expect(allNodes(root).some((n) => n.tag === "t-input-stub" && n.props.type === "password")).toBe(false);
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(false);
 
-    // 3. Approving non-executive duty[0] via t-popconfirm requires self-review fields, does NOT require owner risk checkbox, and sends expectedNodeIndex=1
+    // 3. Approving non-executive duty[0] opens JgSelfReviewConfirmDialog (skipping popconfirm), does NOT require owner risk checkbox, and sends expectedNodeIndex=1
     const approvePopconfirm = () =>
       allNodes(root).find(
         (n) => n.tag === "t-popconfirm-stub" && n.props["data-popconfirm-action"] === "approve"
       )!;
-    const selfReviewTextarea = allNodes(root).find(
+    expect(approvePopconfirm()).toBeUndefined();
+    const selfReviewApproveBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-action"] === "approve"
+    )!;
+    expect(nodeText(selfReviewApproveBtn)).toContain("自审并同意通过");
+    (selfReviewApproveBtn.props.onClick as () => void)();
+    await flush();
+
+    const selfReviewDialog = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+    )!;
+    expect(selfReviewDialog).toBeDefined();
+    expect(nodeText(selfReviewDialog)).toContain(
+      "当前单据由您本人发起或与您关联，且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
+    const selfReviewTextarea = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-textarea-stub" && n.props.placeholder === "请填写独立的自审原因"
     )!;
-    const selfReviewPassword = allNodes(root).find(
+    const selfReviewPassword = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-input-stub" && n.props.type === "password"
     )!;
     (selfReviewTextarea.props["onUpdate:modelValue"] as (val: string) => void)("合同部主管亲自核验");
     (selfReviewPassword.props["onUpdate:modelValue"] as (val: string) => void)("pass-123");
     await flush();
-    (approvePopconfirm().props.onConfirm as () => void)();
+    const dialogConfirmBtn = allNodes(selfReviewDialog).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-testid"] === "self-review-dialog-confirm"
+    )!;
+    (dialogConfirmBtn.props.onClick as () => void)();
     await flush();
     expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
       decision: "approve",
@@ -484,7 +522,7 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     mocks.reviewExternalContractApplication.mockClear();
     (radioGroup!.props["onUpdate:modelValue"] as (val: number) => void)(3);
     await flush();
-    expect(nodeText(root)).not.toContain("当前单据由您本人创建或提交，且已进入您的审批节点");
+    expect(nodeText(root)).not.toContain("本单涉及本人自审，点击下方按钮后将核验登录密码");
     const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"));
     expect(riskCheckbox).toBeDefined();
 
@@ -645,23 +683,37 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
 
     expect(allNodes(root).some((n) => n.tag === "t-radio-group-stub")).toBe(false);
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(true);
-    expect(nodeText(root)).toContain("当前单据由您本人创建或提交，且已进入您的审批节点。请说明自审原因并输入当前密码。");
+    expect(nodeText(root)).toContain("本单涉及本人自审，点击下方按钮后将核验登录密码");
 
     const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))!;
     (riskCheckbox.props["onUpdate:modelValue"] as (val: boolean) => void)(true);
-    const selfReviewTextarea = allNodes(root).find(
+    await flush();
+    const selfReviewApproveBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-action"] === "approve"
+    )!;
+    (selfReviewApproveBtn.props.onClick as () => void)();
+    await flush();
+
+    const selfReviewDialog = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+    )!;
+    expect(selfReviewDialog).toBeDefined();
+    expect(nodeText(selfReviewDialog)).toContain(
+      "当前单据由您本人发起或与您关联，且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
+    const selfReviewTextarea = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-textarea-stub" && n.props.placeholder === "请填写独立的自审原因"
     )!;
-    const selfReviewPassword = allNodes(root).find(
+    const selfReviewPassword = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-input-stub" && n.props.type === "password"
     )!;
     (selfReviewTextarea.props["onUpdate:modelValue"] as (val: string) => void)("本人经办并复核");
     (selfReviewPassword.props["onUpdate:modelValue"] as (val: string) => void)("pass-456");
     await flush();
-    const approvePopconfirm = allNodes(root).find(
-      (n) => n.tag === "t-popconfirm-stub" && n.props["data-popconfirm-action"] === "approve"
+    const dialogConfirmBtn = allNodes(selfReviewDialog).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-testid"] === "self-review-dialog-confirm"
     )!;
-    (approvePopconfirm.props.onConfirm as () => void)();
+    (dialogConfirmBtn.props.onClick as () => void)();
     await flush();
 
     expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
@@ -799,5 +851,234 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     );
     expect(editBtn).toBeDefined();
     expect(editBtn?.props.disabled).toBe(false);
+  });
+
+  it("blocks self-review modal BEFORE opening when ownerRiskConfirmed is unchecked, and resets password/modal when switching duties", async () => {
+    const detail = makeDetail({
+      reviewContext: {
+        canReview: true,
+        isLastApprovalNode: true,
+        isSelfReview: true,
+        isParallel: true,
+        pendingDuties: [
+          {
+            nodeIndex: 1,
+            name: "合同部主管审核",
+            roleKeys: ["contract_director"],
+            isSelfReview: true,
+            requiresOwnerRiskConfirmation: false
+          },
+          {
+            nodeIndex: 3,
+            name: "董事长/总经理审批",
+            roleKeys: ["chairman", "general_manager"],
+            isSelfReview: true,
+            requiresOwnerRiskConfirmation: true
+          }
+        ]
+      }
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+
+    const root = mountPage();
+    await flush();
+
+    // 1. Open self-review dialog on duty[0] and type a plaintext password
+    const selfReviewApproveBtn = () =>
+      allNodes(root).find((n) => n.tag === "t-button-stub" && n.props["data-action"] === "approve")!;
+    (selfReviewApproveBtn().props.onClick as () => void)();
+    await flush();
+    const dialog1 = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+    )!;
+    expect(dialog1).toBeDefined();
+    const pwdInput1 = allNodes(dialog1).find(
+      (n) => n.tag === "t-input-stub" && n.props.type === "password"
+    )!;
+    (pwdInput1.props["onUpdate:modelValue"] as (val: string) => void)("secret-duty-1");
+    await flush();
+
+    // 2. Switch to duty[1] (requiresOwnerRiskConfirmation=true + isSelfReview=true) -> dialog closes & password clears
+    const radioGroup = allNodes(root).find((n) => n.tag === "t-radio-group-stub")!;
+    (radioGroup.props["onUpdate:modelValue"] as (val: number) => void)(3);
+    await flush();
+    expect(
+      allNodes(root).find(
+        (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+      )
+    ).toBeUndefined();
+
+    // 3. Clicking approve on duty[1] WITHOUT checking ownerRiskConfirmed must NOT open the self-review dialog!
+    (selfReviewApproveBtn().props.onClick as () => void)();
+    await flush();
+    expect(
+      allNodes(root).find(
+        (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+      )
+    ).toBeUndefined();
+    expect(mocks.toastWarning).toHaveBeenCalledWith("请先勾选确认业主主合同风险提示后再同意终审");
+
+    // 4. After checking ownerRiskConfirmed, opening self-review dialog shows an empty password field (no residue from duty[0])
+    const riskCheckbox = allNodes(root).find(
+      (n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示")
+    )!;
+    (riskCheckbox.props["onUpdate:modelValue"] as (val: boolean) => void)(true);
+    await flush();
+    (selfReviewApproveBtn().props.onClick as () => void)();
+    await flush();
+    const dialog2 = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+    )!;
+    expect(dialog2).toBeDefined();
+    const pwdInput2 = allNodes(dialog2).find(
+      (n) => n.tag === "t-input-stub" && n.props.type === "password"
+    )!;
+    expect(pwdInput2.props.modelValue).toBe("");
+  });
+
+  it("guards loadDetail against out-of-order responses across rapid applicationId switches", async () => {
+    let resolveA!: (value: ExternalContractApplicationDetail) => void;
+    const deferredA = new Promise<ExternalContractApplicationDetail>((resolve) => {
+      resolveA = resolve;
+    });
+    const detailA = makeDetail({ id: "ext-a", contractName: "旧单据合同 A" });
+    const detailB = makeDetail({ id: "ext-b", contractName: "新单据合同 B" });
+    mocks.route.params.applicationId = "ext-a";
+    mocks.getExternalContractApplicationDetail.mockImplementation((id: string) =>
+      id === "ext-a" ? deferredA : Promise.resolve(detailB)
+    );
+
+    const root = mountPage();
+    await flush();
+
+    // Switch rapidly to ext-b before ext-a responds
+    mocks.route.params.applicationId = "ext-b";
+    await flush();
+    expect(nodeText(root)).toContain("新单据合同 B");
+
+    // Now stale ext-a response arrives -> must be ignored completely
+    resolveA(detailA);
+    await flush();
+    expect(nodeText(root)).toContain("新单据合同 B");
+    expect(nodeText(root)).not.toContain("旧单据合同 A");
+  });
+
+  it("mounts JgMobileStickyActionBar with hiddenByTarget + smooth scroll without focusing textarea, closes modal & reloads on stolen/withdraw, and deduplicates @loaded", async () => {
+    const detail = makeDetail({
+      availableActions: ["review", "withdraw"]
+    });
+    mocks.getExternalContractApplicationDetail.mockResolvedValue(detail);
+    mocks.reviewExternalContractApplication.mockRejectedValueOnce(new Error("409 stolen"));
+    continuousApprovalMocks.handleActionErrorAndCheckStolen.mockResolvedValueOnce({
+      handledAsStolen: true,
+      errorMessage: "该审批节点已被其他审批人处理"
+    });
+    mocks.withdrawExternalContractApplication.mockResolvedValueOnce({ ok: true });
+
+    const scrollIntoView = vi.fn();
+    const containerFocus = vi.fn();
+    const textareaFocus = vi.fn();
+    const prevDoc = globalThis.document;
+    vi.stubGlobal("document", {
+      getElementById: vi.fn((id: string) =>
+        id === "external-contract-inline-approval-panel"
+          ? {
+              scrollIntoView,
+              focus: containerFocus,
+              querySelector: vi.fn(() => ({ focus: textareaFocus }))
+            }
+          : null
+      ),
+      querySelector: vi.fn(() => null)
+    });
+
+    try {
+      const root = mountPage();
+      await flush();
+
+      // 1. Mobile sticky bar rendered and clicking it scrolls to start without focusing textarea
+      const stickyBar = allNodes(root).find((n) => n.props.class === "jg-mobile-sticky-bar jg-no-print");
+      expect(stickyBar).toBeDefined();
+      const stickyPrimaryBtn = allNodes(stickyBar!).find(
+        (n) => n.tag === "t-button-stub" && nodeText(n).includes("去审批通过")
+      )!;
+      expect(stickyPrimaryBtn).toBeDefined();
+      (stickyPrimaryBtn.props.onClick as (event: MouseEvent) => void)({} as MouseEvent);
+      await flush();
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(containerFocus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(textareaFocus).not.toHaveBeenCalled();
+
+      // 2. Stolen 409 during self-review closes modal, clears password, and reloads detail
+      const selfReviewApproveBtn = allNodes(root).find(
+        (n) => n.tag === "t-button-stub" && n.props["data-action"] === "approve"
+      )!;
+      (selfReviewApproveBtn.props.onClick as () => void)();
+      await flush();
+      const selfReviewDialog = allNodes(root).find(
+        (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+      )!;
+      const reasonBox = allNodes(selfReviewDialog).find(
+        (n) => n.tag === "t-textarea-stub" && n.props.placeholder === "请填写独立的自审原因"
+      )!;
+      const pwdBox = allNodes(selfReviewDialog).find(
+        (n) => n.tag === "t-input-stub" && n.props.type === "password"
+      )!;
+      (reasonBox.props["onUpdate:modelValue"] as (v: string) => void)("本人复核");
+      (pwdBox.props["onUpdate:modelValue"] as (v: string) => void)("pass-999");
+      await flush();
+      mocks.getExternalContractApplicationDetail.mockClear();
+      const confirmBtn = allNodes(selfReviewDialog).find(
+        (n) => n.tag === "t-button-stub" && n.props["data-testid"] === "self-review-dialog-confirm"
+      )!;
+      (confirmBtn.props.onClick as () => void)();
+      await flush();
+      expect(
+        allNodes(root).find(
+          (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+        )
+      ).toBeUndefined();
+      expect(mocks.getExternalContractApplicationDetail).toHaveBeenCalledTimes(1);
+
+      // 3. Withdraw clears review comment & reloads detail
+      const commentBox = allNodes(root).find(
+        (n) => n.tag === "t-textarea-stub" && n.props["data-testid"] === "jg-inline-approval-comment"
+      )!;
+      (commentBox.props["onUpdate:modelValue"] as (v: string) => void)("未提交的草稿意见");
+      await flush();
+      const withdrawBtn = allNodes(root).find(
+        (n) => n.tag === "t-button-stub" && n.props["data-testid"] === "ext-detail-withdraw-btn"
+      )!;
+      (withdrawBtn.props.onClick as () => void)();
+      await flush();
+      const withdrawDialog = allNodes(root).find(
+        (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "ext-detail-withdraw-dialog"
+      )!;
+      mocks.getExternalContractApplicationDetail.mockClear();
+      (withdrawDialog.props.onConfirm as () => void)();
+      await flush();
+      expect(mocks.withdrawExternalContractApplication).toHaveBeenCalledTimes(1);
+      expect(mocks.getExternalContractApplicationDetail).toHaveBeenCalledTimes(1);
+      expect(commentBox.props.modelValue).toBe("");
+
+      // 4. ApprovalProgressPanel @loaded terminal status deduplicates anti-zombie reload
+      mocks.getExternalContractApplicationDetail.mockClear();
+      const progressStub = allNodes(root).find((n) => n.tag === "approval-progress-panel-stub")!;
+      const terminalFlow = {
+        id: "ai-9",
+        businessId: "ext-parallel-1",
+        status: "withdrawn",
+        currentNodeIndex: 0,
+        updatedAt: "2026-12-10T01:00:00Z",
+        canHandle: false,
+        history: []
+      };
+      (progressStub.props.onEmitLoaded as (flow: unknown) => void)(terminalFlow);
+      (progressStub.props.onEmitLoaded as (flow: unknown) => void)(terminalFlow);
+      await flush();
+      expect(mocks.getExternalContractApplicationDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.stubGlobal("document", prevDoc);
+    }
   });
 });

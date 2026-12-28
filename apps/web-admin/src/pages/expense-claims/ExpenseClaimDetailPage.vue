@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { chinaDateOnly, GENERAL_PROCUREMENT_CATEGORIES, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import {
@@ -71,8 +71,10 @@ import { buildApprovalSelfReviewPayload } from "../../components/approval-self-r
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgResultState from "../../components/JgResultState.vue";
@@ -301,8 +303,39 @@ function parsePaymentSubjectChoice(choice: string): { paymentSubjectKind: Expens
 }
 const reviewVisible = ref(false);
 const reviewError = ref("");
+const reviewErrorCode = ref<string | null>(null);
 const reviewing = ref(false);
 const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+const reviewViewRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+
+function readStructuredErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0 ? code.trim() : null;
+}
+
+function clearInlineReviewError() {
+  reviewError.value = "";
+  reviewErrorCode.value = null;
+}
+
+function completeInlineApprovalDecision(outcome: InlineApprovalDecisionOutcome) {
+  inlineApprovalPanelRef.value?.completeDecision?.(outcome);
+  reviewViewRef.value?.completeDecision?.(outcome);
+}
+
+function resetInlineApprovalPanel() {
+  inlineApprovalPanelRef.value?.reset?.();
+  reviewViewRef.value?.reset?.();
+}
+
 const paymentSubjectVisible = ref(false);
 const paymentSubjectAdjusting = ref(false);
 const paymentSubjectConfirmVisible = ref(false);
@@ -337,9 +370,14 @@ const leaveActionConfirmVisible = ref(false);
 const pendingActionLeaveTarget = ref<RouteLocationRaw | null>(null);
 let bypassActionLeaveGuard = false;
 let initialActionDigest = "";
+let initializedActionContextKey = "";
+let loadRequestSeq = 0;
+let attachmentUploadSeq = 0;
+let lastProgressSyncKey = "";
 const detailPagePath = computed(() => `/费用与报销/${encodeURIComponent(String(route.params.claimId ?? detail.value?.id ?? ""))}`);
 const attachmentFiles = ref<UploadFile[]>([]);
 const attachmentUploading = ref(false);
+const attachmentCompressing = ref(false);
 const attachmentUploadProgress = ref("");
 const failedAttachmentFiles = ref<File[]>([]);
 const attachmentCategory = ref<"invoice" | "receipt_or_other" | "other">("receipt_or_other");
@@ -347,6 +385,8 @@ const attachmentExpenseCategory = ref("");
 const reviewForm = ref({ decision: "approve" as "approve" | "reject" | "return_to_previous", comment: "", selfReviewReason: "", confirmationPassword: "" });
 const detail = ref<ExpenseClaimDetailReadModel | null>(null);
 watch([() => route.params.claimId, () => auth.user?.id], () => {
+  attachmentUploadSeq += 1;
+  lastProgressSyncKey = "";
   abandonVisible.value = false;
   abandonError.value = "";
   abandonTarget.value = null;
@@ -355,7 +395,13 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
   selectedApprovalDutyIndex.value = undefined;
   reviewError.value = "";
+  reviewErrorCode.value = null;
+  resetInlineApprovalPanel();
+  appendUploaderExpanded.value = false;
+  attachmentUploading.value = false;
+  attachmentCompressing.value = false;
   tab.value = "business";
+  latestApprovalFlow.value = null;
   paymentSubjectVisible.value = false;
   paymentSubjectConfirmVisible.value = false;
   paymentSubjectDialogError.value = "";
@@ -396,7 +442,7 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   failedAttachmentFiles.value = [];
   attachmentUploadProgress.value = "";
 });
-const reviewTarget = ref<{ claimId: string; actorId?: string; parallel: boolean; approvalInstanceId?: string } | null>(null);
+const reviewTarget = ref<{ claimId: string; actorId?: string; parallel: boolean; approvalInstanceId?: string; currentNodeName?: string } | null>(null);
 const selectedApprovalDutyIndex = ref<number>();
 const approvalDuties = computed(() => detail.value?.approval?.actionableDuties);
 const selectedApprovalDuty = computed(() => approvalDuties.value?.find(duty => duty.index === selectedApprovalDutyIndex.value));
@@ -436,11 +482,24 @@ const inlineApproveConfirmText = computed(() =>
     : "确认同意通过当前费用申请审批？"
 );
 const inlineReviewExtraValidationError = computed(() => {
+  if (attachmentUploading.value || attachmentCompressing.value) {
+    return "追加资料正在处理或上传中，请等待完成后再办理审批";
+  }
+  if (failedAttachmentFiles.value.length > 0) {
+    return "仍有未上传成功的追加资料，请先重试上传或清除失败记录后再办理审批";
+  }
   if (reviewTarget.value?.parallel && (!canSubmitReview.value || selectedApprovalDutyIndex.value === undefined)) {
     return "请选择当前可办理的审批职责";
   }
   return "";
 });
+const inlineApprovalResetKey = computed(() =>
+  [
+    String(route.params.claimId ?? detail.value?.id ?? ""),
+    detail.value?.approval?.approvalInstanceId ?? "",
+    detail.value?.approval?.currentNodeName ?? ""
+  ].join(":")
+);
 const registeredFundingMode = ref(false);
 const fundingAccounts = ref<FundAccount[]>([]);
 const fundingLoading = ref(false);
@@ -616,12 +675,39 @@ watch(paymentScope, (scope) => {
   }
 }, { immediate: true });
 const tab = ref("business");
+const inlineApprovalViewportEnabled = computed(() =>
+  Boolean(detail.value?.approval?.canReview && !props.workbenchAction && !props.actionPage)
+);
+const inlineApprovalViewportResetKey = computed(
+  () => `${String(route.params.claimId ?? "")}:${tab.value}:${detail.value?.approval?.approvalInstanceId ?? ""}`
+);
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: inlineApprovalViewportEnabled,
+  resetKey: inlineApprovalViewportResetKey
+});
 const activeAttachmentCount = computed(() =>
   (detail.value?.attachments ?? []).filter((attachment) => !attachment.removedAt).length
 );
 const canManageAttachments = computed(() => Boolean(
   detail.value &&
   (detail.value.status === "draft" || detail.value.attachmentPermissions?.canAppendEvidence)
+));
+const appendUploaderExpanded = ref(false);
+const shouldCollapseAppendUploader = computed(() => Boolean(
+  canManageAttachments.value &&
+  detail.value &&
+  detail.value.status !== "draft" &&
+  detail.value.approval?.canReview
+));
+const showAttachmentUploader = computed(() => Boolean(
+  canManageAttachments.value &&
+  (
+    !shouldCollapseAppendUploader.value ||
+    appendUploaderExpanded.value ||
+    attachmentUploading.value ||
+    attachmentCompressing.value ||
+    failedAttachmentFiles.value.length > 0
+  )
 ));
 const isMobile = useCompactViewport();
 const tabs = computed(() =>
@@ -690,6 +776,58 @@ const isProxySubmission = computed(() => {
   const handler = detail.value?.handledByNameSnapshot;
   if (isSameExpensePerson(applicant, handler)) return false;
   return isExpenseProxySubmission(applicant, handler);
+});
+const PROXY_SELF_REVIEW_MESSAGE =
+  "本单由经办人代您提交，但报销人为您本人且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。";
+const HANDLER_PROXY_SELF_REVIEW_MESSAGE =
+  "本单由您作为经办人代员工提交，且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。";
+const PROXY_SELF_REVIEW_QUICK_REASONS = [
+  "经办人代录，本人复核金额与收款无误",
+  "本人因公支出，票据与事由属实",
+  "本人兼任审批岗位，复核无误"
+] as const;
+const OWN_SELF_REVIEW_QUICK_REASONS = [
+  "本人因公支出，票据与事由属实",
+  "本人兼任审批岗位，复核无误"
+] as const;
+const HANDLER_PROXY_SELF_REVIEW_QUICK_REASONS = [
+  "本人代员工提交，已核实票据与事由属实",
+  "本人兼任审批岗位，复核无误"
+] as const;
+
+const currentClaimHandledByUserId = computed(
+  () =>
+    (detail.value as (ExpenseClaimDetailReadModel & { handledByUserId?: string | null }) | null)
+      ?.handledByUserId ?? null
+);
+const isHandlerProxySelfReview = computed(() => {
+  const userId = auth.user?.id;
+  const row = detail.value;
+  if (!userId || !row) return false;
+  const handlerId = currentClaimHandledByUserId.value;
+  return Boolean(handlerId && handlerId === userId && row.applicantUserId !== userId);
+});
+const isApplicantProxySelfReview = computed(() => {
+  const row = detail.value;
+  if (!row || isHandlerProxySelfReview.value) return false;
+  const userId = auth.user?.id;
+  const handlerId = currentClaimHandledByUserId.value;
+  if (userId && row.applicantUserId && row.applicantUserId === userId) {
+    if (handlerId) return handlerId !== userId;
+    return isProxySubmission.value;
+  }
+  return isProxySubmission.value;
+});
+const inlineSelfReviewMessage = computed<string | undefined>(() => {
+  if (!detail.value) return undefined;
+  if (isHandlerProxySelfReview.value) return HANDLER_PROXY_SELF_REVIEW_MESSAGE;
+  if (isApplicantProxySelfReview.value) return PROXY_SELF_REVIEW_MESSAGE;
+  return undefined;
+});
+const inlineSelfReviewQuickReasons = computed<readonly string[]>(() => {
+  if (isHandlerProxySelfReview.value) return HANDLER_PROXY_SELF_REVIEW_QUICK_REASONS;
+  if (isApplicantProxySelfReview.value) return PROXY_SELF_REVIEW_QUICK_REASONS;
+  return OWN_SELF_REVIEW_QUICK_REASONS;
 });
 
 async function copyBankAccount(accountNumber: string | null | undefined) {
@@ -767,13 +905,22 @@ function matchesRecordedCashPayment(
 }
 const approvalProgressRefreshCount = ref(0);
 async function loadDetail() {
-  loading.value = true; loadError.value = "";
+  const requestSeq = ++loadRequestSeq;
   const scope = paymentScope.value;
-  const claimId = String(route.params.claimId);
-  const currentWorkbenchRequest = () => scope === paymentScope.value && claimId === route.params.claimId;
+  const claimId = String(route.params.claimId ?? "");
+  if (!claimId) {
+    loading.value = false;
+    return;
+  }
+  const isCurrentRequest = () =>
+    requestSeq === loadRequestSeq &&
+    claimId === String(route.params.claimId ?? "") &&
+    scope === paymentScope.value;
+  loading.value = true;
+  loadError.value = "";
   try {
     const current = await fetchExpenseClaimDetail(claimId);
-    if (scope !== paymentScope.value || (props.workbenchAction && !currentWorkbenchRequest())) return;
+    if (!isCurrentRequest()) return;
     detail.value = current;
     approvalProgressRefreshCount.value += 1;
     syncInlineReviewState();
@@ -787,11 +934,31 @@ async function loadDetail() {
     }
   }
   catch (error) {
-    if (!props.workbenchAction || currentWorkbenchRequest()) loadError.value = formatUnknownApiError(error, "费用详情读取失败");
+    if (!isCurrentRequest()) return;
+    loadError.value = formatUnknownApiError(error, "费用详情读取失败");
   }
   finally {
-    if (!props.workbenchAction || currentWorkbenchRequest()) loading.value = false;
+    if (isCurrentRequest()) loading.value = false;
   }
+}
+
+function isApprovalFlowActive(flow: ApprovalProgress): boolean {
+  return flow.status === "in_progress" || flow.status === "approval_pending";
+}
+
+function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (!flow || !detail.value?.approval?.canReview || loading.value || reviewing.value || submitting.value) {
+    return;
+  }
+  const expectedApprovalInstanceId = detail.value.approval.approvalInstanceId ?? "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
+  const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
+  if (!flowStaleForReview) return;
+  const syncKey = `${detail.value.id}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;
+  if (lastProgressSyncKey === syncKey) return;
+  lastProgressSyncKey = syncKey;
+  void loadDetail();
 }
 async function submitExpenseClaimWithCapability(claimId: string, actorId: string) {
   const capability = await fetchExpenseClaimActionCapability(claimId);
@@ -1128,6 +1295,10 @@ async function submit() {
     actionError.value = "附件正在上传中，请等待上传完成后再提交审批";
     return;
   }
+  if (attachmentCompressing.value) {
+    actionError.value = "附件正在压缩处理中，请等待上传完成后再提交审批";
+    return;
+  }
   if (failedAttachmentFiles.value.length > 0) {
     actionError.value = "仍有未上传成功的附件，请先重试上传或清除失败记录后再提交审批";
     return;
@@ -1188,6 +1359,9 @@ async function withdrawApproval() {
       withdrawDialogVisible.value = false;
       withdrawReason.value = "";
     }
+    reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+    clearInlineReviewError();
+    resetInlineApprovalPanel();
     if (matchesExpenseActor(target.claimId, target.actorId)) {
       await loadDetail();
       if (detail.value?.canEditReturnedDraft) {
@@ -1327,8 +1501,8 @@ async function saveReturnedDraft(resubmitAfterSave = false) {
   if (!target || !row || submitting.value || !matchesExpenseActor(target.claimId, target.actorId)) return;
   await draftEditViewRef.value?.commitActiveEdit?.();
   await nextTick();
-  if (shouldResubmit && attachmentUploading.value) {
-    draftWriteError.value = "附件正在上传中，请等待上传完成后再保存并提交审批";
+  if (shouldResubmit && (attachmentUploading.value || attachmentCompressing.value)) {
+    draftWriteError.value = "附件正在处理或上传中，请等待上传完成后再保存并提交审批";
     return;
   }
   if (shouldResubmit && failedAttachmentFiles.value.length > 0) {
@@ -1490,14 +1664,15 @@ function initReview(options?: { preserveDuty?: boolean }) {
     claimId: detail.value.id,
     actorId: auth.user?.id,
     parallel: duties !== undefined,
-    approvalInstanceId: approval.approvalInstanceId
+    approvalInstanceId: approval.approvalInstanceId,
+    currentNodeName: approval.currentNodeName
   };
   if (!keepExistingDuty) {
     selectedApprovalDutyIndex.value = duties?.length === 1 ? duties[0].index : undefined;
   }
   reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
   actionError.value = "";
-  reviewError.value = "";
+  clearInlineReviewError();
   reviewVisible.value = true;
   return true;
 }
@@ -1523,7 +1698,8 @@ function syncInlineReviewState(options?: { preserveDuty?: boolean }) {
     reviewTarget.value.claimId === row.id &&
     reviewTarget.value.actorId === auth.user?.id &&
     reviewTarget.value.parallel === isParallel &&
-    reviewTarget.value.approvalInstanceId === approval.approvalInstanceId;
+    reviewTarget.value.approvalInstanceId === approval.approvalInstanceId &&
+    reviewTarget.value.currentNodeName === approval.currentNodeName;
   if (!sameTarget) {
     return initReview(options);
   }
@@ -1548,11 +1724,8 @@ async function scrollToInlineApproval() {
   await nextTick();
   const container = inlineApprovalSectionRef.value;
   if (!container) return;
-  container.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  const focusTarget =
-    container.querySelector<HTMLElement>('[data-testid="jg-inline-approval-comment"] textarea, textarea, input') ??
-    container;
-  focusTarget.focus?.({ preventScroll: true });
+  container.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  container.focus?.({ preventScroll: true });
 }
 function openReview() {
   void scrollToInlineApproval();
@@ -1976,7 +2149,18 @@ async function review() {
   if (!detail.value || !target || reviewing.value || !isReviewTargetCurrent(target)) return;
   const form = { ...reviewForm.value, comment: reviewForm.value.comment.trim() };
   actionError.value = "";
-  reviewError.value = "";
+  clearInlineReviewError();
+
+  if (attachmentUploading.value || attachmentCompressing.value) {
+    reviewError.value = "追加资料正在处理或上传中，请等待完成后再办理审批";
+    return;
+  }
+  if (failedAttachmentFiles.value.length > 0) {
+    reviewError.value = "仍有未上传成功的追加资料，请先重试上传或清除失败记录后再办理审批";
+    return;
+  }
+
+  let reviewResult: Awaited<ReturnType<typeof reviewExpenseClaimWithCapability>>;
   try {
     if (form.decision !== "approve" && !form.comment) throw new Error("驳回或退回必须填写驳回意见");
     const dutyIndex = selectedApprovalDutyIndex.value;
@@ -2005,78 +2189,112 @@ async function review() {
     }
 
     const selfReview = buildApprovalSelfReviewPayload(approval?.requiresSelfReviewConfirmation === true, form);
-    const reviewResult = await reviewExpenseClaimWithCapability(target.claimId, {
+    reviewResult = await reviewExpenseClaimWithCapability(target.claimId, {
       decision: form.decision,
       comment: form.comment || undefined,
       ...(target.parallel && { approvalInstanceId: target.approvalInstanceId, approvalDutyIndex: dutyIndex }),
       ...selfReview
     }, target);
-    reviewVisible.value = false;
-    reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
-    const inContinuousQueue = isContinuousApprovalQuery(route.query as Record<string, unknown>);
-    if (props.actionPage === "review") {
-      bypassActionLeaveGuard = true;
-      initialActionDigest = "";
+  } catch (error) {
+    const stolenCheck = await checkExpenseClaimStolenError(error, form.decision, target.claimId);
+    if (stolenCheck.handledAsStolen) {
+      reviewVisible.value = false;
+      reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+      clearInlineReviewError();
+      completeInlineApprovalDecision("stolen");
+      if (props.actionPage === "review") {
+        bypassActionLeaveGuard = true;
+        initialActionDigest = "";
+        initializedActionContextKey = "";
+      }
+      return;
     }
-    if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
-      toastSuccess("已退回给报销人修改");
+    reviewError.value = stolenCheck.errorMessage;
+    reviewErrorCode.value = readStructuredErrorCode(error);
+    return;
+  } finally {
+    reviewing.value = false;
+  }
+
+  // 审批 POST 已成功落库，立即完成弹窗关闭、清空表单与释放提交锁，再独立执行页面刷新与连审推进
+  reviewVisible.value = false;
+  reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+  clearInlineReviewError();
+  completeInlineApprovalDecision("succeeded");
+  const inContinuousQueue = isContinuousApprovalQuery(route.query as Record<string, unknown>);
+  if (props.actionPage === "review") {
+    bypassActionLeaveGuard = true;
+    initialActionDigest = "";
+    initializedActionContextKey = "";
+  }
+  if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
+    toastSuccess("已退回给报销人修改");
+    try {
       if (inContinuousQueue) {
         await loadDetail();
         if (props.actionPage === "review") {
           bypassActionLeaveGuard = true;
           initialActionDigest = "";
+          initializedActionContextKey = "";
         }
-        await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
-        return;
+      } else {
+        await router.replace(postReturnPath);
       }
-      await router.replace(postReturnPath);
-      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
-      return;
+    } catch (refreshError) {
+      toastWarning(formatUnknownApiError(refreshError, "审批已提交成功，但页面跳转或刷新失败，请手动刷新核对"));
     }
-    toastSuccess(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
+    try {
+      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
+    } catch {
+      // 审批已成功落库，连续审批队列通知失败不覆盖为假失败报错
+    }
+    return;
+  }
+
+  toastSuccess(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
+  try {
     if (inContinuousQueue) {
       await loadDetail();
       if (props.actionPage === "review") {
         bypassActionLeaveGuard = true;
         initialActionDigest = "";
+        initializedActionContextKey = "";
       }
-      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
     } else if (props.actionPage === "review") {
       await router.replace(detailPagePath.value);
-      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
     } else {
       await loadDetail();
-      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
     }
-  } catch (error) {
-    const stolenCheck = await checkExpenseClaimStolenError(error, form.decision, target.claimId);
-    if (stolenCheck.handledAsStolen) {
-      reviewVisible.value = false;
-      reviewError.value = "";
-      if (props.actionPage === "review") {
-        bypassActionLeaveGuard = true;
-        initialActionDigest = "";
-      }
-      return;
-    }
-    reviewError.value = stolenCheck.errorMessage;
+  } catch (refreshError) {
+    toastWarning(formatUnknownApiError(refreshError, "审批已通过提交，但页面刷新失败，请手动刷新核对"));
   }
-  finally {
-    reviewing.value = false;
+
+  try {
+    await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
+  } catch {
+    // 审批已成功落库，连续审批队列通知失败不覆盖为假失败报错
   }
 }
 function selectedAttachmentFiles() {
   return attachmentFiles.value.map((file) => file.raw).filter((file): file is File => file instanceof File);
 }
-async function uploadAttachments(incomingFiles?: File[]) {
+async function uploadAttachments(incomingFiles?: File[], expectedClaimId?: string) {
   if (!detail.value || attachmentUploading.value) return;
+  const claimId = expectedClaimId ?? detail.value.id;
+  if (!claimId || claimId !== String(route.params.claimId ?? "") || detail.value.id !== claimId) {
+    return;
+  }
   if (detail.value.status !== "draft" && !detail.value.attachmentPermissions?.canAppendEvidence) {
     actionError.value = "当前岗位不能在此阶段追加费用资料";
     return;
   }
   const files = incomingFiles?.length ? incomingFiles : selectedAttachmentFiles();
   if (!files.length) { actionError.value = "请先选择需要上传的费用附件"; return; }
-  const claimId = detail.value.id;
+  const uploadSeq = ++attachmentUploadSeq;
+  const isCurrentClaimUpload = () =>
+    uploadSeq === attachmentUploadSeq &&
+    claimId === String(route.params.claimId ?? "") &&
+    detail.value?.id === claimId;
   const isDraft = detail.value.status === "draft";
   attachmentUploading.value = true;
   actionError.value = "";
@@ -2085,11 +2303,13 @@ async function uploadAttachments(incomingFiles?: File[]) {
   let lastError: unknown = null;
   try {
     for (const [index, file] of files.entries()) {
+      if (!isCurrentClaimUpload()) return;
       attachmentUploadProgress.value = `正在自动上传并绑定第 ${index + 1} / ${files.length} 份：${file.name}`;
       try {
         const uploaded = isDraft
           ? await uploadExpenseClaimDraftAttachmentWithCapability(claimId, file)
           : await uploadExpenseClaimAppendAttachmentWithCapability(claimId, file);
+        if (!isCurrentClaimUpload()) return;
         const attach = isDraft ? attachExpenseClaimAttachmentWithCapability : appendExpenseClaimAttachmentWithCapability;
         await attach(claimId, {
           fileId: uploaded.id,
@@ -2098,29 +2318,34 @@ async function uploadAttachments(incomingFiles?: File[]) {
         });
         succeeded += 1;
       } catch (failure) {
+        if (!isCurrentClaimUpload()) return;
         nextFailed.push(file);
         lastError = failure;
       }
     }
+    if (!isCurrentClaimUpload()) return;
     attachmentFiles.value = [];
     failedAttachmentFiles.value = nextFailed;
     if (succeeded > 0) {
       attachmentExpenseCategory.value = "";
       await loadDetail();
     }
-    if (nextFailed.length > 0) {
+    if (isCurrentClaimUpload() && nextFailed.length > 0) {
       actionError.value = formatUnknownApiError(lastError, "部分费用附件上传失败，请点击重试");
     }
   } finally {
-    attachmentUploading.value = false;
-    attachmentUploadProgress.value = "";
+    if (uploadSeq === attachmentUploadSeq) {
+      attachmentUploading.value = false;
+      attachmentUploadProgress.value = "";
+    }
   }
 }
 function retryFailedAttachments() {
-  if (!failedAttachmentFiles.value.length || attachmentUploading.value) return;
+  if (!failedAttachmentFiles.value.length || attachmentUploading.value || attachmentCompressing.value) return;
   const retryBatch = [...failedAttachmentFiles.value];
+  const targetClaimId = detail.value?.id;
   failedAttachmentFiles.value = [];
-  void uploadAttachments(retryBatch);
+  void uploadAttachments(retryBatch, targetClaimId);
 }
 function clearFailedAttachments() {
   failedAttachmentFiles.value = [];
@@ -2180,13 +2405,19 @@ function returnToDetail() {
   void router.push(detailPagePath.value);
 }
 
-function confirmLeaveActionPage() {
+async function confirmLeaveActionPage() {
   const target = pendingActionLeaveTarget.value ?? detailPagePath.value;
   leaveActionConfirmVisible.value = false;
   pendingActionLeaveTarget.value = null;
   bypassActionLeaveGuard = true;
   initialActionDigest = "";
-  void router.push(target);
+  initializedActionContextKey = "";
+  resetInlineApprovalPanel();
+  try {
+    await router.push(target);
+  } finally {
+    bypassActionLeaveGuard = false;
+  }
 }
 
 function cancelLeaveActionPage() {
@@ -2194,7 +2425,24 @@ function cancelLeaveActionPage() {
   pendingActionLeaveTarget.value = null;
 }
 
-onBeforeRouteLeave((to) => {
+const ACTION_LEAVE_AUTH_BYPASS_PATHS = new Set(["/login", "/change-password"]);
+
+function shouldBypassActionLeaveGuardForAuth(to?: { path?: string } | null): boolean {
+  if (to?.path && ACTION_LEAVE_AUTH_BYPASS_PATHS.has(to.path)) return true;
+  const authState = auth as { isAuthenticated?: boolean; user?: unknown };
+  if (typeof authState.isAuthenticated === "boolean") {
+    return !authState.isAuthenticated;
+  }
+  return !authState.user;
+}
+
+function guardActionPageNavigation(to: { path?: string; fullPath?: string }) {
+  if (shouldBypassActionLeaveGuardForAuth(to)) {
+    bypassActionLeaveGuard = false;
+    leaveActionConfirmVisible.value = false;
+    pendingActionLeaveTarget.value = null;
+    return true;
+  }
   if (bypassActionLeaveGuard) {
     bypassActionLeaveGuard = false;
     return true;
@@ -2202,10 +2450,19 @@ onBeforeRouteLeave((to) => {
   if (!props.actionPage || props.workbenchAction) return true;
   if (actionPageBusy.value) return false;
   if (!hasUnsavedActionChanges.value) return true;
-  pendingActionLeaveTarget.value = to.fullPath;
+  pendingActionLeaveTarget.value = to.fullPath ?? detailPagePath.value;
   leaveActionConfirmVisible.value = true;
   return false;
-});
+}
+
+onBeforeRouteLeave(guardActionPageNavigation);
+if (getCurrentInstance() && typeof onBeforeRouteUpdate === "function") {
+  try {
+    onBeforeRouteUpdate(guardActionPageNavigation);
+  } catch {
+    // 脱离活跃 router 上下文（如单测直接调用 setup）时安全忽略
+  }
+}
 
 function handleActionBeforeUnload(event: BeforeUnloadEvent) {
   if (!props.actionPage || props.workbenchAction) return;
@@ -2228,9 +2485,11 @@ onMounted(() => {
     discard: () => {
       bypassActionLeaveGuard = true;
       initialActionDigest = "";
+      initializedActionContextKey = "";
       leaveActionConfirmVisible.value = false;
       pendingActionLeaveTarget.value = null;
       reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+      resetInlineApprovalPanel();
     },
     releaseBypass: () => {
       bypassActionLeaveGuard = false;
@@ -2241,6 +2500,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  loadRequestSeq += 1;
+  attachmentUploadSeq += 1;
   unregisterContinuousDraftHandler?.();
   unregisterContinuousDraftHandler = null;
   window.removeEventListener("beforeunload", handleActionBeforeUnload);
@@ -2249,7 +2510,13 @@ onBeforeUnmount(() => {
 watch([() => route.params.claimId, () => props.actionPage, () => auth.user?.id], ([claimId, actionPage], [prevClaimId, prevActionPage]) => {
   if (claimId !== prevClaimId || actionPage !== prevActionPage) {
     initialActionDigest = "";
+    initializedActionContextKey = "";
     bypassActionLeaveGuard = false;
+    if (claimId !== prevClaimId) {
+      loadRequestSeq += 1;
+      detail.value = null;
+      loadError.value = "";
+    }
     if (claimId !== prevClaimId || !actionPage) {
       actionError.value = "";
       draftWriteError.value = "";
@@ -2262,7 +2529,6 @@ watch(
   [
     () => props.actionPage,
     () => detail.value?.id,
-    () => detail.value?.updatedAt,
     () => detail.value?.approval?.canReview,
     () => detail.value?.approval?.approvalInstanceId,
     () => detail.value?.approval?.actionableDuties?.length,
@@ -2276,17 +2542,26 @@ watch(
       paymentSubjectVisible.value = false;
       paymentVisible.value = false;
       initialActionDigest = "";
+      initializedActionContextKey = "";
       syncInlineReviewState();
       return;
     }
     if (!detail.value || detail.value.id !== route.params.claimId) return;
+    const contextKey = `${String(route.params.claimId ?? "")}:${action}:${auth.user?.id ?? ""}`;
+    if (action === "review") {
+      const ready = syncInlineReviewState();
+      if (ready && initializedActionContextKey !== contextKey) {
+        initializedActionContextKey = contextKey;
+        initialActionDigest = currentActionDigest();
+      }
+      return;
+    }
+    if (initializedActionContextKey === contextKey) return;
     let ready = false;
     if (action === "edit-draft") {
       reviewVisible.value = false;
       reviewTarget.value = null;
       ready = initReturnedDraftEditor();
-    } else if (action === "review") {
-      ready = syncInlineReviewState();
     } else if (action === "adjust-payment-subject") {
       reviewVisible.value = false;
       reviewTarget.value = null;
@@ -2296,7 +2571,10 @@ watch(
       reviewTarget.value = null;
       ready = canOpenPayment.value ? initPayment() : false;
     }
-    initialActionDigest = ready ? currentActionDigest() : "";
+    if (ready) {
+      initializedActionContextKey = contextKey;
+      initialActionDigest = currentActionDigest();
+    }
   },
   { immediate: true, flush: "post" }
 );
@@ -2693,6 +2971,7 @@ watch(
 
           <ExpenseClaimReviewView
             v-if="actionPage === 'review'"
+            ref="reviewViewRef"
             :selected-approval-duty-index="selectedApprovalDutyIndex"
             :review-form="reviewForm"
             :detail="detail"
@@ -2705,12 +2984,16 @@ watch(
             :approval-duties="approvalDuties"
             :reviewing="reviewing"
             :action-error="reviewError"
+            :error-code="reviewErrorCode"
             :can-submit-review="canSubmitReview"
             :review-submit-disabled-reason="reviewSubmitDisabledReason"
             :extra-validation-error="inlineReviewExtraValidationError"
+            :self-review-message="inlineSelfReviewMessage"
+            :self-review-quick-reasons="inlineSelfReviewQuickReasons"
             :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
-            @update:selected-approval-duty-index="(value) => { selectedApprovalDutyIndex = value; reviewError = ''; }"
-            @update:review-form="(value) => { reviewForm = value; reviewError = ''; }"
+            @update:selected-approval-duty-index="(value) => { selectedApprovalDutyIndex = value; clearInlineReviewError(); }"
+            @update:review-form="(value) => { reviewForm = value; clearInlineReviewError(); }"
+            @clear-error="clearInlineReviewError"
             @approve="(payload) => handleInlineReview('approve', payload)"
             @reject="(payload) => handleInlineReview('reject', payload)"
           />
@@ -3321,15 +3604,40 @@ watch(
             :bordered="true"
           >
             <div class="expense-claim-detail__attachments">
+              <t-space
+                v-if="shouldCollapseAppendUploader"
+                size="small"
+                align="center"
+                break-line
+              >
+                <t-button
+                  size="small"
+                  variant="outline"
+                  data-testid="toggle-append-uploader"
+                  :aria-expanded="showAttachmentUploader"
+                  :disabled="showAttachmentUploader && (attachmentUploading || attachmentCompressing || failedAttachmentFiles.length > 0)"
+                  @click="appendUploaderExpanded = !appendUploaderExpanded"
+                >
+                  {{ showAttachmentUploader ? "收起追加资料" : "补充追加资料" }}
+                </t-button>
+                <span
+                  v-if="!showAttachmentUploader"
+                  class="expense-claim-detail__field-note"
+                >
+                  审批中如需补充佐证材料，可展开上传
+                </span>
+              </t-space>
               <ExpenseClaimAttachmentUploader
-                v-if="canManageAttachments"
+                v-if="showAttachmentUploader"
                 v-model:category="attachmentCategory"
                 v-model:expense-category="attachmentExpenseCategory"
+                :claim-id="detail.id"
                 :uploading="attachmentUploading"
                 :upload-progress="attachmentUploadProgress"
                 :failed-files="failedAttachmentFiles"
                 :is-draft="detail.status === 'draft'"
-                @select-files="(files) => uploadAttachments(files)"
+                @update:compressing="attachmentCompressing = $event"
+                @select-files="(files) => uploadAttachments(files, detail?.id)"
                 @retry-failed="retryFailedAttachments"
                 @clear-failed="clearFailedAttachments"
               />
@@ -3337,7 +3645,7 @@ watch(
                 :attachments="detail.attachments"
                 :can-remove-draft="detail.status === 'draft'"
                 :busy="attachmentUploading"
-                :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
+                :empty-message="canManageAttachments ? (shouldCollapseAppendUploader && !showAttachmentUploader ? '暂未上传附件，点击上方「补充追加资料」按钮可上传照片或 PDF。' : '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。') : '当前费用申请未上传附件凭证。'"
                 @remove="removeAttachment"
               />
             </div>
@@ -3351,8 +3659,9 @@ watch(
             class="expense-claim-detail__inline-approval"
           >
             <JgInlineApprovalPanel
+              ref="inlineApprovalPanelRef"
               :key="String(route.params.claimId ?? detail.id)"
-              :reset-key="String(route.params.claimId ?? detail.id)"
+              :reset-key="inlineApprovalResetKey"
               title="审批办理"
               :node-label="inlineApprovalNodeLabel"
               :next-step-hint="inlineApprovalNextStepHint"
@@ -3360,8 +3669,11 @@ watch(
               :self-review-reason="reviewForm.selfReviewReason"
               :confirmation-password="reviewForm.confirmationPassword"
               :requires-self-review="detail.approval?.requiresSelfReviewConfirmation === true"
+              :self-review-message="inlineSelfReviewMessage"
+              :self-review-quick-reasons="inlineSelfReviewQuickReasons"
               :busy="reviewing"
               :error="reviewError"
+              :error-code="reviewErrorCode"
               :extra-validation-error="inlineReviewExtraValidationError"
               :show-approve="true"
               approve-label="同意通过"
@@ -3378,9 +3690,10 @@ watch(
               reject-confirm-btn="确认驳回"
               :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
               comment-placeholder="请填写审批意见（驳回时必填）"
-              @update:comment="(value: string) => { reviewForm.comment = value; reviewError = ''; }"
-              @update:self-review-reason="(value: string) => { reviewForm.selfReviewReason = value; reviewError = ''; }"
-              @update:confirmation-password="(value: string) => { reviewForm.confirmationPassword = value; reviewError = ''; }"
+              @update:comment="(value: string) => { reviewForm.comment = value; clearInlineReviewError(); }"
+              @update:self-review-reason="(value: string) => { reviewForm.selfReviewReason = value; clearInlineReviewError(); }"
+              @update:confirmation-password="(value: string) => { reviewForm.confirmationPassword = value; clearInlineReviewError(); }"
+              @clear-error="clearInlineReviewError"
               @approve="(payload) => handleInlineReview('approve', payload)"
               @reject="(payload) => handleInlineReview('reject', payload)"
             >
@@ -3406,7 +3719,7 @@ watch(
                     placeholder="请选择本次办理的职责"
                     :options="(approvalDuties ?? []).map(duty => ({ value: duty.index, label: duty.name }))"
                     :disabled="reviewing || !detail.approval?.canReview || detail.approval.approvalInstanceId !== reviewTarget.approvalInstanceId"
-                    @update:model-value="(value: unknown) => { selectedApprovalDutyIndex = typeof value === 'number' ? value : undefined; reviewError = ''; }"
+                    @update:model-value="(value: unknown) => { selectedApprovalDutyIndex = typeof value === 'number' ? value : undefined; clearInlineReviewError(); }"
                   />
                 </div>
               </template>
@@ -3448,11 +3761,12 @@ watch(
       business-type="expense_claim"
       :business-id="detail?.id"
       :refresh-key="`${detail?.id ?? ''}:${detail?.updatedAt ?? ''}:${detail?.status ?? ''}:${detail?.approval?.approvalInstanceId ?? ''}:${detail?.approval?.currentNodeName ?? ''}:${approvalProgressRefreshCount}`"
-      @loaded="latestApprovalFlow = $event"
+      @loaded="handleApprovalProgressLoaded"
     />
     <t-dialog
       attach="body"
       v-model:visible="leaveActionConfirmVisible"
+      :z-index="2560"
       header="离开当前办理页面"
       body="当前表单有尚未提交的填写内容，离开后将丢失本次输入。确定离开吗？"
       :confirm-btn="{ content: '确认离开', theme: 'primary' }"
@@ -3521,6 +3835,7 @@ watch(
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(detail?.approval?.canReview && !workbenchAction && !actionPage)"
+        :hidden-by-target="inlineApprovalInView"
         summary-label="费用与报销审批办理"
         primary-label="办理审批"
         :show-secondary="false"
@@ -3531,7 +3846,8 @@ watch(
 </template>
 
 <style scoped>
-.expense-payment-workbench {
+.expense-payment-workbench,
+.expense-claim-detail__attachments {
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
@@ -3722,12 +4038,6 @@ watch(
   white-space: pre-wrap;
 }
 
-.expense-claim-detail__attachments {
-  display: grid;
-  gap: var(--jg-space-md);
-  min-width: 0;
-}
-
 .expense-claim-detail__overview-stack {
   display: grid;
   gap: var(--jg-space-lg);
@@ -3737,6 +4047,7 @@ watch(
 .expense-claim-detail__inline-approval {
   min-width: 0;
   outline: none;
+  scroll-margin-top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) + var(--jg-layout-continuous-bar-height) + var(--jg-space-lg));
 }
 
 .expense-claim-detail__duty-field {
@@ -3888,6 +4199,10 @@ watch(
   .expense-action-context,
   .expense-action-form {
     padding: var(--jg-space-lg);
+  }
+
+  .expense-claim-detail__inline-approval {
+    scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg));
   }
 
   .expense-claim-detail__tabs {

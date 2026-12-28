@@ -246,6 +246,7 @@ vi.mock("../composables/useCompactViewport", () => ({
 
 import SensitiveActionDialog from "../components/SensitiveActionDialog.vue";
 import JgInlineApprovalPanel from "../components/JgInlineApprovalPanel.vue";
+import JgSelfReviewConfirmDialog from "../components/JgSelfReviewConfirmDialog.vue";
 import JgActionButton from "../components/JgActionButton.vue";
 import ApprovalSelfReviewFields from "../components/ApprovalSelfReviewFields.vue";
 import JgPageHeader from "../components/JgPageHeader.vue";
@@ -275,6 +276,7 @@ import HistoryExpensePage from "./projects/HistoryExpensePage.vue";
 for (const [comp, rel] of [
   [SensitiveActionDialog, "../components/SensitiveActionDialog.vue"],
   [JgInlineApprovalPanel, "../components/JgInlineApprovalPanel.vue"],
+  [JgSelfReviewConfirmDialog, "../components/JgSelfReviewConfirmDialog.vue"],
   [JgActionButton, "../components/JgActionButton.vue"],
   [ApprovalSelfReviewFields, "../components/ApprovalSelfReviewFields.vue"],
   [JgPageHeader, "../components/JgPageHeader.vue"],
@@ -1045,7 +1047,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
       (n) => n.tag === "t-button-stub" && nodeText(n).includes("驳回终止")
     )!;
     expect(rejectBtn).toBeDefined();
-    (rejectBtn.props.onClick as () => void)();
+    (rejectPopconfirm.props.onVisibleChange as (v: boolean) => void)(true);
     await flush();
     expect(mocks.reviewExternalContractApplication).not.toHaveBeenCalled();
     expect(

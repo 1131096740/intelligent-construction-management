@@ -123,7 +123,7 @@ const historyFiles = computed<HistoryFile[]>(() => {
   const frozen = documents?.frozenDocument;
   const original = documents?.counterpartySignedOriginal;
   return [
-    ...(frozen ? [{ ...frozen, label: "冻结结算单" }] : []),
+    ...(frozen ? [{ ...frozen, label: "归档结算单" }] : []),
     ...(original ? [{ ...original, label: "乙方签章原件" }] : []),
     ...attachments.value.filter(file => file.status === "active").map(file => ({
       ...file,

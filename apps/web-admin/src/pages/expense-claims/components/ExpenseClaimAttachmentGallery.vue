@@ -138,7 +138,7 @@ function categoryLabel(category: AttachmentItem["category"]) {
 
 function stageLabel(item: AttachmentItem) {
   if (item.removedAt) return "已从草稿移除";
-  if (item.stage === "approval_frozen") return "审批稿已冻结";
+  if (item.stage === "approval_frozen") return "提交时已存档（不可改）";
   if (item.stage === "post_submit_append") return "后续追加资料";
   return "草稿附件";
 }

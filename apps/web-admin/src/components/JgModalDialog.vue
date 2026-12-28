@@ -114,17 +114,34 @@ function requestClose() {
   finishClose();
 }
 
+let closeEventHandledInTick = false;
+
+function markCloseEventHandledInTick() {
+  closeEventHandledInTick = true;
+  queueMicrotask(() => {
+    closeEventHandledInTick = false;
+  });
+}
+
+function handleCloseBtnClick() {
+  markCloseEventHandledInTick();
+  requestClose();
+}
+
 function handleOverlayClick() {
-  if (!props.closeOnOverlayClick) return;
+  if (!props.closeOnOverlayClick || props.busy) return;
+  markCloseEventHandledInTick();
   requestClose();
 }
 
 function handleEscKeydown() {
-  if (!props.closeOnEsc) return;
+  if (!props.closeOnEsc || props.busy) return;
+  markCloseEventHandledInTick();
   requestClose();
 }
 
 function handleDialogClose(context?: { trigger?: string }) {
+  if (closeEventHandledInTick) return;
   if (context?.trigger === "close-btn") return;
   if (context?.trigger === "overlay" && !props.closeOnOverlayClick) return;
   if (context?.trigger === "esc" && !props.closeOnEsc) return;
@@ -176,13 +193,13 @@ function handleDiscardDialogClose() {
     :class="['jg-modal-dialog-ctx', dialogClass]"
     dialog-class-name="jg-modal-dialog"
     :close-btn="!busy"
-    :close-on-overlay-click="false"
+    :close-on-overlay-click="closeOnOverlayClick && !busy"
     :close-on-esc-keydown="false"
     :footer="Boolean($slots.footer)"
     :destroy-on-close="destroyOnClose"
     :aria-label="ariaLabel || title"
     attach="body"
-    @close-btn-click="requestClose"
+    @close-btn-click="handleCloseBtnClick"
     @overlay-click="handleOverlayClick"
     @esc-keydown="handleEscKeydown"
     @close="handleDialogClose"

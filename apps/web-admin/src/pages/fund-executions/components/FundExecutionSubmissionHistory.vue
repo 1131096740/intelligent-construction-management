@@ -37,7 +37,7 @@ function lines(snapshot: FundExecutionEntrySnapshot) {
   >
     <t-alert
       theme="info"
-      message="以下内容来自每次提交时冻结的办理资料，不使用当前规则覆盖历史。"
+      message="以下内容来自每次提交时留存的资料快照（不可改），不使用当前规则覆盖历史。"
     />
     <p v-if="!snapshots.length">
       暂无提交记录；保存修改稿不等于提交审批。

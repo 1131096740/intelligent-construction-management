@@ -1030,7 +1030,7 @@ usePageTitle(
 const settlementEffectivenessStepsView = computed(() =>
   (settlementDetail.value?.effectivenessSteps ?? []).map((step) =>
     isGovernedSignatureFlow.value && step.label === "签字盖章归档上传"
-      ? { ...step, label: "最终内部签名合成件", status: step.status === "已上传" ? "已冻结" : step.status }
+      ? { ...step, label: "最终内部签名合成件", status: step.status === "已上传" ? "已归档留存" : step.status }
       : step
   )
 );

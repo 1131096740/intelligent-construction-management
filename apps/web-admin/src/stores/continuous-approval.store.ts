@@ -1,3 +1,4 @@
+import { isPasswordFieldErrorCode } from "@jiangkong/shared-domain";
 import { defineReactiveStore, getActiveStoreRegistry } from "./reactive-store";
 import {
   isNavigationFailure,
@@ -6,7 +7,7 @@ import {
   type RouteLocationRaw,
   type Router
 } from "vue-router";
-import { formatUnknownApiError } from "../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../api/error-message";
 import { fetchWorkItems } from "../api/core-flow-read.api";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-read.types";
 import { broadcastWorkItemsMutated } from "../app/work-item-sync";
@@ -31,6 +32,9 @@ import { useWorkItemsStore } from "./work-items.store";
 
 export const CONTINUOUS_APPROVAL_COUNTDOWN_MS = 2500;
 const STOLEN_CHECK_HTTP_STATUSES = new Set([400, 403, 409]);
+const DRAWER_PAUSE_REASON = "已打开队列清单，自动跳转已暂停";
+const DEFAULT_MODAL_HOLD_REASON = "正在确认操作，自动跳转已暂停";
+const MANUAL_PAUSE_FALLBACK_REASON = "自动跳转已暂停，可手动继续或前往下一条";
 
 export type ContinuousApprovalPhase =
   | "idle"
@@ -61,6 +65,9 @@ export type ContinuousApprovalRouterLike = Pick<Router, "push" | "replace">;
 interface StoreRuntime {
   router: ContinuousApprovalRouterLike | null;
   generation: number;
+  navigating: boolean;
+  internalNavigationCount: number;
+  modalCountdownHolds: Map<symbol, string>;
   countdownTimer: ReturnType<typeof setTimeout> | null;
   countdownStartedAt: number;
   lastErrorRetryKind: "completion" | "deferred_review" | null;
@@ -133,6 +140,9 @@ function getRuntime(store: object): StoreRuntime {
     runtime = {
       router: null,
       generation: 0,
+      navigating: false,
+      internalNavigationCount: 0,
+      modalCountdownHolds: new Map(),
       countdownTimer: null,
       countdownStartedAt: 0,
       lastErrorRetryKind: null,
@@ -143,6 +153,15 @@ function getRuntime(store: object): StoreRuntime {
     runtimeByStore.set(store, runtime);
   }
   return runtime;
+}
+
+function getActiveModalHoldReason(runtime: StoreRuntime): string | null {
+  if (runtime.modalCountdownHolds.size === 0) return null;
+  let lastReason = DEFAULT_MODAL_HOLD_REASON;
+  for (const reason of runtime.modalCountdownHolds.values()) {
+    lastReason = reason;
+  }
+  return lastReason;
 }
 
 function clearCountdownTimer(runtime: StoreRuntime): void {
@@ -279,6 +298,8 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
     resetSession(options: { clearStorage?: boolean } = {}) {
       const runtime = getRuntime(this);
       runtime.generation += 1;
+      runtime.navigating = false;
+      runtime.modalCountdownHolds.clear();
       clearCountdownTimer(runtime);
       runtime.lastErrorRetryKind = null;
       runtime.lastCompletionContext = null;
@@ -356,6 +377,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         releaseBypass = prepared.releaseBypass;
       }
 
+      runtime.internalNavigationCount += 1;
       try {
         const failure = await router.push(target);
         if (isBlockingNavigationFailure(failure)) {
@@ -366,6 +388,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       } catch {
         return false;
       } finally {
+        runtime.internalNavigationCount = Math.max(0, runtime.internalNavigationCount - 1);
         releaseBypass();
       }
     },
@@ -387,6 +410,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       const router = params.router ?? runtime.router;
 
       runtime.generation += 1;
+      runtime.navigating = false;
       clearCountdownTimer(runtime);
       runtime.lastErrorRetryKind = null;
       runtime.lastCompletionContext = null;
@@ -478,6 +502,11 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         return;
       }
 
+      if (runtime.internalNavigationCount > 0) {
+        // 由本 store 发起的 router.push 回声：状态转移由调用方在导航落定后原子提交，不抢先递增代数或覆写游标
+        return;
+      }
+
       const routeKey = normalizeQueuePath(params.fullPath);
       const current = this.currentEntry;
       const matched =
@@ -494,7 +523,8 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       }
 
       if (matched.status === "completed" || matched.status === "skipped_external") {
-        // 浏览器后退回到已处理单据：禁止自动跳走，顶部展示复查状态
+        // 浏览器后退回到已处理单据：递增代数拦截旧单异步回写，禁止自动跳走，顶部展示复查状态
+        runtime.generation += 1;
         clearCountdownTimer(runtime);
         this.countdownTarget = null;
         this.countdownRemainingMs = 0;
@@ -507,6 +537,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
 
       this.viewingEntryId = null;
       if (matched.id !== this.currentId) {
+        runtime.generation += 1;
         clearCountdownTimer(runtime);
         this.countdownTarget = null;
         this.countdownRemainingMs = 0;
@@ -574,7 +605,12 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         return;
       }
       if (this.drawerVisible) {
-        this.pauseCountdown("已打开队列清单，自动跳转已暂停");
+        this.pauseCountdown(DRAWER_PAUSE_REASON);
+        return;
+      }
+      const activeModalReason = getActiveModalHoldReason(runtime);
+      if (activeModalReason) {
+        this.pauseCountdown(activeModalReason);
         return;
       }
 
@@ -599,6 +635,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       const runtime = getRuntime(this);
       const target = this.countdownTarget;
       if (
+        runtime.navigating ||
         expectedGeneration !== runtime.generation ||
         !this.active ||
         this.phase !== "countdown" ||
@@ -607,15 +644,28 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       ) {
         return false;
       }
+      const activeModalReason = getActiveModalHoldReason(runtime);
+      if (activeModalReason) {
+        this.pauseCountdown(activeModalReason);
+        return false;
+      }
       if (typeof document !== "undefined" && document.hidden) {
         this.pauseCountdown("页面已切至后台，自动跳转已暂停");
         return false;
       }
 
-      const moved = await this.navigateToTarget(appendApprovalQueueQuery(target.targetPath), {
-        checkUnsaved: false
-      });
-      if (expectedGeneration !== runtime.generation || !this.active) {
+      clearCountdownTimer(runtime);
+      const jumpGeneration = ++runtime.generation;
+      runtime.navigating = true;
+      let moved = false;
+      try {
+        moved = await this.navigateToTarget(appendApprovalQueueQuery(target.targetPath), {
+          checkUnsaved: false
+        });
+      } finally {
+        runtime.navigating = false;
+      }
+      if (jumpGeneration !== runtime.generation || !this.active) {
         return false;
       }
       if (!moved) {
@@ -637,6 +687,31 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       return true;
     },
 
+    acquireModalCountdownHold(reason = DEFAULT_MODAL_HOLD_REASON): () => void {
+      const runtime = getRuntime(this);
+      const token = Symbol("modal-countdown-hold");
+      const normalizedReason = reason.trim() || DEFAULT_MODAL_HOLD_REASON;
+      runtime.modalCountdownHolds.set(token, normalizedReason);
+      if (this.phase === "countdown" && !this.countdownPaused) {
+        this.pauseCountdown(normalizedReason);
+      }
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        runtime.modalCountdownHolds.delete(token);
+        if (
+          this.phase === "countdown" &&
+          this.countdownPaused &&
+          this.countdownPauseReason === normalizedReason
+        ) {
+          this.countdownPauseReason =
+            getActiveModalHoldReason(runtime) ??
+            (this.drawerVisible ? DRAWER_PAUSE_REASON : MANUAL_PAUSE_FALLBACK_REASON);
+        }
+      };
+    },
+
     pauseCountdown(reason: string) {
       const runtime = getRuntime(this);
       if (this.phase !== "countdown") return;
@@ -651,6 +726,12 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
 
     resumeCountdown() {
       if (this.phase !== "countdown" || !this.countdownPaused || !this.countdownTarget) return;
+      const runtime = getRuntime(this);
+      const activeModalReason = getActiveModalHoldReason(runtime);
+      if (activeModalReason) {
+        this.countdownPauseReason = activeModalReason;
+        return;
+      }
       this.startCountdown(
         this.countdownTarget,
         Math.max(200, this.countdownRemainingMs || CONTINUOUS_APPROVAL_COUNTDOWN_MS)
@@ -659,6 +740,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
 
     cancelCountdown(reason = "已留在本页") {
       const runtime = getRuntime(this);
+      runtime.generation += 1;
       clearCountdownTimer(runtime);
       this.countdownTarget = null;
       this.countdownRemainingMs = 0;
@@ -673,7 +755,12 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
     async goToCountdownTargetNow(): Promise<boolean> {
       const runtime = getRuntime(this);
       const target = this.countdownTarget;
-      if (!this.active || !target) return false;
+      if (runtime.navigating || !this.active || !target) return false;
+      const activeModalReason = getActiveModalHoldReason(runtime);
+      if (activeModalReason) {
+        this.pauseCountdown(activeModalReason);
+        return false;
+      }
       clearCountdownTimer(runtime);
       const myGeneration = runtime.generation;
       this.countdownPaused = false;
@@ -685,13 +772,22 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
     openDrawer() {
       if (!this.active) return;
       if (this.phase === "countdown" && !this.countdownPaused) {
-        this.pauseCountdown("已打开队列清单，自动跳转已暂停");
+        this.pauseCountdown(DRAWER_PAUSE_REASON);
       }
       this.drawerVisible = true;
     },
 
     closeDrawer() {
       this.drawerVisible = false;
+      if (
+        this.phase === "countdown" &&
+        this.countdownPaused &&
+        this.countdownPauseReason === DRAWER_PAUSE_REASON
+      ) {
+        const runtime = getRuntime(this);
+        this.countdownPauseReason =
+          getActiveModalHoldReason(runtime) ?? MANUAL_PAUSE_FALLBACK_REASON;
+      }
     },
 
     handleVisibilityChange(hidden: boolean) {
@@ -931,6 +1027,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       if (!entry) return false;
 
       const runtime = getRuntime(this);
+      const myGeneration = ++runtime.generation;
       clearCountdownTimer(runtime);
       this.countdownTarget = null;
       this.countdownRemainingMs = 0;
@@ -958,7 +1055,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
           checkUnsaved: true,
           confirmLeave: options.confirmLeave
         });
-        if (!moved) {
+        if (!moved || myGeneration !== runtime.generation || !this.active) {
           return false;
         }
         // 仅在导航无失败后推进队列并移至队尾
@@ -977,10 +1074,13 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       const prepared = await confirmAndPrepareContinuousApprovalNavigation({
         confirmLeave: options.confirmLeave
       });
-      if (!prepared.allowed) {
-        this.entries = previousEntries;
-        this.currentId = previousCurrentId;
-        this.phase = previousPhase;
+      if (!prepared.allowed || myGeneration !== runtime.generation || !this.active) {
+        if (myGeneration === runtime.generation && this.active) {
+          this.entries = previousEntries;
+          this.currentId = previousCurrentId;
+          this.phase = previousPhase;
+        }
+        prepared.releaseBypass();
         return false;
       }
       prepared.releaseBypass();
@@ -1080,6 +1180,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       if (!target) return false;
 
       const runtime = getRuntime(this);
+      const myGeneration = ++runtime.generation;
       clearCountdownTimer(runtime);
       this.countdownTarget = null;
       this.countdownRemainingMs = 0;
@@ -1091,7 +1192,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         checkUnsaved: true,
         confirmLeave: options.confirmLeave
       });
-      if (!moved) {
+      if (!moved || myGeneration !== runtime.generation || !this.active) {
         return false;
       }
 
@@ -1137,6 +1238,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       confirmLeave?: () => boolean | Promise<boolean>;
     } = {}): Promise<boolean> {
       const runtime = getRuntime(this);
+      runtime.generation += 1;
       clearCountdownTimer(runtime);
       this.countdownTarget = null;
       this.countdownRemainingMs = 0;
@@ -1168,6 +1270,9 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       context: ContinuousApprovalCompletionContext = {}
     ): Promise<HandleActionErrorResult> {
       const fallbackMessage = formatUnknownApiError(error, "操作失败");
+      if (isPasswordFieldErrorCode(extractApiErrorCode(error))) {
+        return { handledAsStolen: false, errorMessage: fallbackMessage };
+      }
       const status = extractHttpStatus(error);
       if (!this.active || status === null || !STOLEN_CHECK_HTTP_STATUSES.has(status)) {
         return { handledAsStolen: false, errorMessage: fallbackMessage };

@@ -6,7 +6,7 @@
     <header class="signature-evidence-panel__header">
       <div>
         <h2>签章与审批证据</h2>
-        <p>乙方原件与我方审批签名合成件分别冻结，全程保留审批时间线。</p>
+        <p>乙方原件与我方审批签名合成件分别归档留存，全程保留审批时间线。</p>
       </div>
       <t-tag
         size="small"
@@ -131,7 +131,7 @@ const generationView = computed(() => ({
   waiting: { label: "待审批完成", theme: "default" as const },
   generating: { label: "系统生成中", theme: "primary" as const },
   failed: { label: "生成失败", theme: "danger" as const },
-  completed: { label: "最终件已冻结", theme: "success" as const }
+  completed: { label: "最终件已归档留存", theme: "success" as const }
 }[props.generationState]));
 </script>
 

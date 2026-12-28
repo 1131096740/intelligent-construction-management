@@ -39,8 +39,8 @@ function isUnauthorizedHttpFailure(error: unknown): boolean {
 
 /**
  * 接入 Pinia 登录态与路由回调的默认鉴权 fetch。
- * 当已有登录用户且不在 `/login` 时，登录态过期（refresh 失败）转入原位解锁态，
- * 保留页面 DOM 与未保存表单；否则清理会话并跳登录页。
+ * 当已有登录用户且不在 `/login` 时，登录态过期（refresh 失败）转入原位锁屏解锁态，
+ * 保护隐藏业务视图并在重新验证解锁后重新加载当前页；否则清理会话并跳登录页。
  */
 export const apiFetch = createReadCacheFetch(
   createOperatingReadFetch(createApiFetch({

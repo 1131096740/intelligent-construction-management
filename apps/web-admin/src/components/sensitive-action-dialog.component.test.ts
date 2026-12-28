@@ -113,15 +113,17 @@ function mountDialog(options: {
   const errorField = ref<"password" | "reason" | null>(options.errorField ?? null);
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
+  const onClearError = vi.fn();
+  const onUpdateModelValue = vi.fn((value: boolean) => {
+    visible.value = value;
+  });
 
   const Host = defineComponent({
     setup() {
       return () =>
         h(SensitiveActionDialog, {
           modelValue: visible.value,
-          "onUpdate:modelValue": (value: boolean) => {
-            visible.value = value;
-          },
+          "onUpdate:modelValue": onUpdateModelValue,
           title: options.title ?? "确认敏感操作",
           description: options.description ?? "该操作将产生不可逆影响。",
           facts: options.facts,
@@ -134,7 +136,8 @@ function mountDialog(options: {
           errorCode: errorCode.value,
           errorField: errorField.value,
           onConfirm,
-          onCancel
+          onCancel,
+          onClearError
         });
     }
   });
@@ -167,7 +170,18 @@ function mountDialog(options: {
   }
   app.mount(root);
   cleanup.push(() => app.unmount());
-  return { root, visible, loading, error, errorCode, errorField, onConfirm, onCancel };
+  return {
+    root,
+    visible,
+    loading,
+    error,
+    errorCode,
+    errorField,
+    onConfirm,
+    onCancel,
+    onClearError,
+    onUpdateModelValue
+  };
 }
 
 afterEach(() => {
@@ -317,5 +331,87 @@ describe("SensitiveActionDialog component upgrades (PR-P0-2)", () => {
     await nextTick();
     expect(passwordInput.props.status).toBe("error");
     expect(textarea.props.status).toBe("default");
+  });
+
+  it("enables destroy-on-close, clears password/reason on close, isolates stale parent errors, guards IME Enter, and emits close once", async () => {
+    const {
+      root,
+      visible,
+      loading,
+      error,
+      errorCode,
+      onConfirm,
+      onCancel,
+      onClearError,
+      onUpdateModelValue
+    } = mountDialog({
+      requireReason: true,
+      requirePassword: true
+    });
+
+    const dialog = allNodes(root).find((node) => node.tag === "t-dialog-stub")!;
+    expect(dialog.props.destroyOnClose ?? dialog.props["destroy-on-close"]).toBe(true);
+    expect(dialog.props["onUpdate:visible"]).toBeUndefined();
+
+    const textarea = allNodes(root).find((node) => node.tag === "t-textarea-stub")!;
+    const passwordInput = allNodes(root).find((node) => node.tag === "t-input-stub")!;
+    (textarea.props["onUpdate:modelValue"] as (v: string) => void)("作废重复单据");
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("PlainSecret@1");
+    await nextTick();
+
+    // IME Enter events (isComposing / keyCode=229 / which=229 / post-compositionend) MUST NOT submit
+    (passwordInput.props.onEnter as (v: string, ctx: { e: Partial<KeyboardEvent> }) => void)(
+      "PlainSecret@1",
+      { e: { key: "Enter", isComposing: true, keyCode: 13 } }
+    );
+    (passwordInput.props.onEnter as (v: string, ctx: { e: Partial<KeyboardEvent> }) => void)(
+      "PlainSecret@1",
+      { e: { key: "Enter", isComposing: false, keyCode: 229 } }
+    );
+    (passwordInput.props.onCompositionstart as () => void)();
+    (passwordInput.props.onCompositionend as () => void)();
+    (passwordInput.props.onEnter as (v: string, ctx: { e: Partial<KeyboardEvent> }) => void)(
+      "PlainSecret@1",
+      { e: { key: "Enter", isComposing: false, keyCode: 13 } }
+    );
+    await nextTick();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Parent reports password error -> editing password clears stale parent error and emits clear-error
+    error.value = "当前登录密码不正确";
+    errorCode.value = SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD;
+    await nextTick();
+    expect(nodeText(root)).toContain("当前登录密码不正确");
+    expect(passwordInput.props.status).toBe("error");
+
+    (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("PlainSecret@2");
+    await nextTick();
+    expect(onClearError).toHaveBeenCalledTimes(1);
+    expect(nodeText(root)).not.toContain("当前登录密码不正确");
+    expect(passwordInput.props.status).toBe("default");
+
+    // Same error returned after retry loading cycle becomes visible again
+    loading.value = true;
+    await nextTick();
+    loading.value = false;
+    await nextTick();
+    expect(nodeText(root)).toContain("当前登录密码不正确");
+
+    // Closing dialog emits update:modelValue(false) and cancel strictly ONCE
+    (dialog.props.onClose as () => void)();
+    await nextTick();
+    expect(onUpdateModelValue).toHaveBeenCalledTimes(1);
+    expect(onUpdateModelValue).toHaveBeenCalledWith(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    // Reopening with parent's unchanged stale error hides stale error and starts with empty password & reason
+    visible.value = true;
+    await nextTick();
+    const reopenedTextarea = allNodes(root).find((node) => node.tag === "t-textarea-stub")!;
+    const reopenedPassword = allNodes(root).find((node) => node.tag === "t-input-stub")!;
+    expect(reopenedTextarea.props.modelValue).toBe("");
+    expect(reopenedPassword.props.modelValue).toBe("");
+    expect(nodeText(root)).not.toContain("当前登录密码不正确");
+    expect(reopenedPassword.props.status).toBe("default");
   });
 });

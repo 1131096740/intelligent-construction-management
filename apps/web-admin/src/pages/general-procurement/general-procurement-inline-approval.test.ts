@@ -7,6 +7,7 @@ import type { ProcurementDetail } from "../../api/general-procurement.api";
 const runtime = vi.hoisted(() => ({
   fetchProcurementDetail: vi.fn(),
   reviewProcurement: vi.fn(),
+  withdrawProcurement: vi.fn(),
   notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
   handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
     handledAsStolen: false,
@@ -47,7 +48,8 @@ vi.mock("../../api/general-procurement.api", async (importOriginal) => {
   return {
     ...original,
     fetchProcurementDetail: runtime.fetchProcurementDetail,
-    reviewProcurement: runtime.reviewProcurement
+    reviewProcurement: runtime.reviewProcurement,
+    withdrawProcurement: runtime.withdrawProcurement
   };
 });
 
@@ -180,6 +182,7 @@ describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", ()
     setActiveStoreRegistry(createStoreRegistry());
     runtime.fetchProcurementDetail.mockReset();
     runtime.reviewProcurement.mockReset();
+    runtime.withdrawProcurement.mockReset();
     runtime.routerPush.mockReset();
     runtime.routerReplace.mockReset();
     runtime.notifyActionCompleted.mockReset();
@@ -394,6 +397,142 @@ describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", ()
     expect(setupResult.dialogError.value).toBe("");
     expect(setupResult.archiveVisible.value).toBe(false);
     expect(setupResult.withdrawVisible.value).toBe(false);
+    scope.stop();
+  });
+
+  it("P0 回归：scrollToInlineApproval 仅平滑滚至容器(block:'start')并聚焦容器，绝不 focus textarea 强弹键盘", async () => {
+    const pageComponent = GeneralProcurementDetailPage as Component & {
+      setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      inlineApprovalSectionRef: { value: HTMLElement | null };
+      scrollToInlineApproval: () => Promise<void>;
+    };
+
+    const scrollIntoView = vi.fn();
+    const containerFocus = vi.fn();
+    const textareaFocus = vi.fn();
+    const querySelector = vi.fn(() => ({ focus: textareaFocus }));
+    setupResult.detail.value = makeV2ReviewableDetail();
+    setupResult.inlineApprovalSectionRef.value = {
+      scrollIntoView,
+      focus: containerFocus,
+      querySelector
+    } as unknown as HTMLElement;
+
+    await setupResult.scrollToInlineApproval();
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(containerFocus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(querySelector).not.toHaveBeenCalled();
+    expect(textareaFocus).not.toHaveBeenCalled();
+    scope.stop();
+  });
+
+  it("Bug 3 & Bug 4 & Wave A：静默刷新共享 loadRequestId、审批成功/抢审调 completeDecision、刷新失败不报假错、进度终结去重刷新、撤回清表单", async () => {
+    let resolveSilent!: (val: ProcurementDetail) => void;
+    let resolveLoad!: (val: ProcurementDetail) => void;
+    runtime.fetchProcurementDetail
+      .mockImplementationOnce(() => new Promise<ProcurementDetail>((resolve) => { resolveSilent = resolve; }))
+      .mockImplementationOnce(() => new Promise<ProcurementDetail>((resolve) => { resolveLoad = resolve; }));
+
+    const completeDecision = vi.fn();
+    const reset = vi.fn();
+    const pageComponent = GeneralProcurementDetailPage as Component & {
+      setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      review: { value: { comment: string; selfReviewReason: string; confirmationPassword: string } };
+      reviewError: { value: string };
+      inlineApprovalPanelRef: { value: { completeDecision: typeof completeDecision; reset: typeof reset } | null };
+      refreshDetailSilently: () => Promise<void>;
+      load: () => Promise<void>;
+      decide: (
+        decision: "approve" | "return",
+        payload?: { comment: string; selfReviewReason: string; confirmationPassword: string }
+      ) => Promise<void>;
+      withdraw: () => Promise<void>;
+      handleApprovalProgressLoaded: (flow: {
+        id: string;
+        status: string;
+        currentNodeIndex: number;
+        canHandle: boolean;
+        updatedAt?: string;
+      } | null) => void;
+    };
+
+    setupResult.inlineApprovalPanelRef.value = { completeDecision, reset };
+
+    // 1. refreshDetailSilently 共享 loadRequestId，滞后返回不得覆盖后续 load()
+    const silentReq = setupResult.refreshDetailSilently();
+    const loadReq = setupResult.load();
+    resolveLoad(makeV2ReviewableDetail({ revision: 9 }));
+    await loadReq;
+    resolveSilent(makeV2ReviewableDetail({ revision: 3 }));
+    await silentReq;
+    expect(setupResult.detail.value?.revision).toBe(9);
+
+    // 2. 审批 POST 成功但后续 load() 失败：已调 completeDecision("succeeded") 且 reviewError 不报假错
+    runtime.fetchProcurementDetail
+      .mockResolvedValueOnce(makeV2ReviewableDetail({ revision: 9 }))
+      .mockRejectedValueOnce(new Error("刷新超时"));
+    runtime.reviewProcurement.mockResolvedValueOnce({});
+    await setupResult.decide("approve", {
+      comment: "同意",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    expect(completeDecision).toHaveBeenCalledWith("succeeded");
+    expect(setupResult.reviewError.value).toBe("");
+
+    // 3. 抢审 handledAsStolen：调 completeDecision("stolen") 并清空表单与密码
+    setupResult.review.value = { comment: "残留", selfReviewReason: "残留原因", confirmationPassword: "pwd" };
+    runtime.fetchProcurementDetail.mockResolvedValueOnce(makeV2ReviewableDetail({ revision: 9 }));
+    runtime.reviewProcurement.mockRejectedValueOnce(new Error("409"));
+    runtime.handleActionErrorAndCheckStolen.mockResolvedValueOnce({
+      handledAsStolen: true,
+      errorMessage: ""
+    });
+    await setupResult.decide("approve", {
+      comment: "残留",
+      selfReviewReason: "残留原因",
+      confirmationPassword: "pwd"
+    });
+    expect(completeDecision).toHaveBeenCalledWith("stolen");
+    expect(setupResult.review.value).toEqual({ comment: "", selfReviewReason: "", confirmationPassword: "" });
+
+    // 4. ApprovalProgressPanel @loaded 终结/不可办理时去重刷新一次
+    runtime.fetchProcurementDetail.mockClear();
+    runtime.fetchProcurementDetail.mockResolvedValue(makeV2ReviewableDetail({ revision: 10, canReview: false }));
+    const endedFlow = { id: "inst-gp-1", status: "approved", currentNodeIndex: 1, canHandle: false };
+    setupResult.handleApprovalProgressLoaded(endedFlow);
+    setupResult.handleApprovalProgressLoaded(endedFlow);
+    await nextTick();
+    expect(runtime.fetchProcurementDetail).toHaveBeenCalledTimes(1);
+
+    // 5. 撤回成功后清空 review 表单并 reset 面板
+    setupResult.detail.value = makeV2ReviewableDetail({ canWithdraw: true });
+    setupResult.review.value = { comment: "草稿意见", selfReviewReason: "原因", confirmationPassword: "pwd" };
+    runtime.fetchProcurementDetail
+      .mockResolvedValueOnce(makeV2ReviewableDetail({ canWithdraw: true }))
+      .mockResolvedValueOnce(makeV2ReviewableDetail({ status: "draft", canReview: false }));
+    runtime.withdrawProcurement.mockResolvedValueOnce({});
+    await setupResult.withdraw();
+    expect(setupResult.review.value).toEqual({ comment: "", selfReviewReason: "", confirmationPassword: "" });
+    expect(reset).toHaveBeenCalled();
     scope.stop();
   });
 });

@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { effectScope, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectExpenseApprovalDetailPage from "./ProjectExpenseApprovalDetailPage.vue";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 
 const reviewRuntime = vi.hoisted(() => ({
   beforeUnmountCallbacks: [] as Array<() => void>,
@@ -8,11 +11,13 @@ const reviewRuntime = vi.hoisted(() => ({
   prepareReview: vi.fn(),
   fetchDetail: vi.fn(),
   postReview: vi.fn(),
+  toastWarning: vi.fn(),
   route: {
     params: {
       projectId: "project-a",
       expenseRequestId: "expense-a"
-    }
+    },
+    fullPath: "/项目经营/project-a/支出审批/expense-a"
   }
 }));
 
@@ -35,6 +40,12 @@ vi.mock("vue-router", async (importOriginal) => {
     useRoute: () => reviewRuntime.route
   };
 });
+
+vi.mock("../../lib/feedback-toast", () => ({
+  toastWarning: reviewRuntime.toastWarning,
+  toastSuccess: vi.fn(),
+  toastError: vi.fn()
+}));
 
 vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
   const original = await importOriginal<
@@ -92,6 +103,7 @@ type ExecuteInput = {
 };
 type PageBindings = {
   actionMessage: MutableValue<string>;
+  cancelProjectExpenseReview: () => void;
   confirmProjectExpenseReviewApprove: (values: {
     reason: string;
     password: string;
@@ -110,7 +122,12 @@ type PageBindings = {
   projectExpenseWithdrawalCapability: MutableValue<
     ReturnType<typeof expenseDetail> | null
   >;
-  requestProjectExpenseReview: (decision: ReviewDecision) => void;
+  requestProjectExpenseReview: (
+    decision: ReviewDecision,
+    options?: { fromStickyBar?: boolean }
+  ) => void;
+  reviewCommentError: MutableValue<string>;
+  reviewSelfReasonError: MutableValue<string>;
   reviewConfirmation: {
     visible: boolean;
     kind: "approve" | "reject" | null;
@@ -126,6 +143,7 @@ type PageBindings = {
 
 describe("project expense approve/reject page ownership", () => {
   beforeEach(() => {
+    setActiveStoreRegistry(createStoreRegistry());
     reviewRuntime.route.params.projectId = "project-a";
     reviewRuntime.route.params.expenseRequestId = "expense-a";
     reviewRuntime.beforeUnmountCallbacks.splice(0);
@@ -133,6 +151,7 @@ describe("project expense approve/reject page ownership", () => {
     reviewRuntime.prepareReview.mockReset();
     reviewRuntime.fetchDetail.mockReset();
     reviewRuntime.postReview.mockReset();
+    reviewRuntime.toastWarning.mockReset();
     reviewRuntime.fetchDetail.mockResolvedValue(expenseDetail());
     reviewRuntime.postReview.mockResolvedValue({ id: "expense-a" });
     reviewRuntime.prepareReview.mockImplementation((input: PrepareInput) => {
@@ -386,6 +405,85 @@ describe("project expense approve/reject page ownership", () => {
       })
     );
     scope.stop();
+  });
+
+  it("triggers toastWarning and field error when sticky bar reject or self-review approve lacks required fields, prevents re-entry overwrite, and clears actionMessage on cancel (#22 Bug 6)", () => {
+    const { bindings, scope } = setupReviewPage({ requiresSelfReviewConfirmation: true });
+    try {
+      // Missing comment on sticky bar reject -> toastWarning + field error, no dialog opened
+      bindings.requestProjectExpenseReview("reject", { fromStickyBar: true });
+      expect(bindings.reviewConfirmation.visible).toBe(false);
+      expect(bindings.reviewCommentError.value).toContain("审批意见");
+      expect(reviewRuntime.toastWarning).toHaveBeenCalledWith(expect.stringContaining("审批意见"));
+
+      // Missing selfReviewReason on sticky bar approve -> toastWarning + field error, no dialog opened
+      reviewRuntime.toastWarning.mockClear();
+      bindings.requestProjectExpenseReview("approve", { fromStickyBar: true });
+      expect(bindings.reviewConfirmation.visible).toBe(false);
+      expect(bindings.reviewSelfReasonError.value).toContain("自审原因");
+      expect(reviewRuntime.toastWarning).toHaveBeenCalledWith(expect.stringContaining("自审原因"));
+
+      // Once approve dialog is open, clicking reject must NOT overwrite reviewConfirmation.kind
+      bindings.form.selfReviewReason = "已独立复核";
+      bindings.form.comment = "核对意见";
+      bindings.requestProjectExpenseReview("approve", { fromStickyBar: true });
+      expect(bindings.reviewConfirmation.visible).toBe(true);
+      expect(bindings.reviewConfirmation.kind).toBe("approve");
+
+      bindings.requestProjectExpenseReview("reject", { fromStickyBar: true });
+      expect(bindings.reviewConfirmation.kind).toBe("approve");
+
+      // Cancelling dialog clears actionMessage and resets kind
+      bindings.actionMessage.value = "上一次失败提示";
+      bindings.cancelProjectExpenseReview();
+      expect(bindings.reviewConfirmation.visible).toBe(false);
+      expect(bindings.reviewConfirmation.kind).toBeNull();
+      expect(bindings.actionMessage.value).toBe("");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("invalidates review dialog and reloads detail when failProjectExpenseReview hits handledAsStolen", async () => {
+    const { bindings, scope } = setupReviewPage();
+    const store = useContinuousApprovalStore();
+    vi.spyOn(store, "handleActionErrorAndCheckStolen").mockResolvedValueOnce({
+      handledAsStolen: true,
+      errorMessage: "该待办已被他人办理"
+    });
+    reviewRuntime.postReview.mockRejectedValueOnce(
+      Object.assign(new Error("已被办理"), { status: 409 })
+    );
+
+    try {
+      bindings.requestProjectExpenseReview("approve");
+      expect(bindings.reviewConfirmation.visible).toBe(true);
+      await bindings.confirmProjectExpenseReviewApprove({ reason: "", password: "" });
+
+      expect(bindings.reviewConfirmation.visible).toBe(false);
+      expect(bindings.reviewConfirmation.kind).toBeNull();
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("gates review card, dialogs, and mobile sticky bar strictly by projectExpenseReviewEnabled and mounts actionMessage at top with viewport-aware sticky bar", () => {
+    const source = readFileSync(
+      new URL("./ProjectExpenseApprovalDetailPage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).not.toContain('v-if="projectExpenseReviewEnabled || actionMessage"');
+    expect(source).not.toContain("v-if=\"projectExpenseReviewActionEnabled('review_approval') &&");
+    expect(source).not.toContain(':visible="Boolean(detail && projectExpenseReviewActionEnabled(\'review_approval\'))"');
+    expect(source).toContain('data-testid="project-expense-action-message"');
+    expect(source.indexOf('data-testid="project-expense-action-message"')).toBeLessThan(
+      source.indexOf('id="project-expense-review"')
+    );
+    expect(source).toContain("useElementInViewport");
+    expect(source).toContain(':hidden-by-target="reviewSectionInView"');
+    expect(source).toContain(':primary-disabled="reviewSubmitting || reviewConfirmation.visible"');
+    expect(source).toContain(':secondary-disabled="reviewSubmitting || reviewConfirmation.visible"');
   });
 });
 

@@ -1,4 +1,5 @@
-import { effectScope, reactive } from "vue";
+import { readFileSync } from "node:fs";
+import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import { fetchMultiDutySms, retryMultiDutySms, type MultiDutySmsNotice } from "../../api/multi-duty-sms.api";
@@ -10,6 +11,10 @@ const reviewRuntime = vi.hoisted(() => ({
   prepareReview: vi.fn(),
   fetchDetail: vi.fn(),
   postReview: vi.fn(),
+  transferContractApproval: vi.fn(),
+  delegateContractApproval: vi.fn(),
+  handleActionErrorAndCheckStolen: vi.fn(),
+  notifyActionCompleted: vi.fn(),
   route: { params: { contractId: "contract-a" }, query: {} }
 }));
 
@@ -38,6 +43,13 @@ vi.mock("../../auth/auth.store", () => ({
   useAuthStore: () => ({ user: { roleKeys: [] } })
 }));
 
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => ({
+    handleActionErrorAndCheckStolen: reviewRuntime.handleActionErrorAndCheckStolen,
+    notifyActionCompleted: reviewRuntime.notifyActionCompleted
+  })
+}));
+
 vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
   const original = await importOriginal<
     typeof import("../../api/core-flow-read.api")
@@ -46,7 +58,9 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     ...original,
     executeContractApprovalReviewAction: reviewRuntime.executeReview,
     prepareContractApprovalReviewAction: reviewRuntime.prepareReview,
-    fetchContractDetail: reviewRuntime.fetchDetail
+    fetchContractDetail: reviewRuntime.fetchDetail,
+    transferContractApproval: reviewRuntime.transferContractApproval,
+    delegateContractApproval: reviewRuntime.delegateContractApproval
   };
 });
 
@@ -97,15 +111,21 @@ type InlineApprovalPayload = {
   confirmationPassword: string;
 };
 type ContractPageBindings = {
+  activeTab: MutableValue<string>;
   archiveActionBusy: MutableValue<string>;
   contractDetailVersionStatus: MutableValue<string | undefined>;
   isEffectiveContract: MutableValue<boolean>;
   requestContractApprovalFormDownload: () => void;
   archiveActionMessage: MutableValue<string>;
   clearContractActionTransientState: () => void;
+  clearContractReviewInlineError: () => void;
   confirmContractReviewApprove: (payload: InlineApprovalPayload) => Promise<boolean>;
   confirmContractReviewReject: (payload: InlineApprovalPayload) => Promise<boolean>;
+  confirmContractTransfer: () => Promise<boolean>;
+  confirmContractDelegate: () => Promise<boolean>;
+  contractApprovalPanelResetKey: MutableValue<string>;
   contractArchiveForm: {
+    assignmentUserId: string;
     approvalComment: string;
     selfReviewReason: string;
     selfReviewPassword: string;
@@ -114,8 +134,25 @@ type ContractPageBindings = {
   contractDetail: MutableValue<unknown>;
   contractLifecycleAvailableActionKeys: MutableValue<string[] | null>;
   contractReviewCapability: MutableValue<unknown>;
+  contractReviewExtraValidationError: MutableValue<string>;
   contractReviewInlineError: MutableValue<string>;
+  contractReviewInlineErrorCode: MutableValue<string | null>;
+  handleContractApprovalFlowLoaded: (flow: {
+    id: string;
+    businessId: string;
+    status: string;
+    currentNodeIndex: number;
+    updatedAt?: string;
+    canHandle: boolean;
+    history: unknown[];
+  } | null) => void;
+  inlineApprovalPanelRef: MutableValue<{
+    reset: () => void;
+    completeDecision: (outcome?: "succeeded" | "stolen") => void;
+  } | null>;
+  inlineApprovalSectionRef: MutableValue<HTMLElement | null>;
   reloadContractDetail: () => Promise<boolean>;
+  scrollToContractApprovalPanel: () => Promise<void>;
   sensitiveAction: { visible: boolean; kind: string | null; error: string };
 };
 
@@ -127,6 +164,15 @@ describe("contract approval review page ownership", () => {
     reviewRuntime.prepareReview.mockReset();
     reviewRuntime.fetchDetail.mockReset();
     reviewRuntime.postReview.mockReset();
+    reviewRuntime.transferContractApproval.mockReset();
+    reviewRuntime.delegateContractApproval.mockReset();
+    reviewRuntime.handleActionErrorAndCheckStolen.mockReset();
+    reviewRuntime.notifyActionCompleted.mockReset();
+    reviewRuntime.notifyActionCompleted.mockResolvedValue(undefined);
+    reviewRuntime.handleActionErrorAndCheckStolen.mockImplementation(async (err: unknown) => ({
+      handledAsStolen: false,
+      errorMessage: err instanceof Error ? err.message : "审批操作失败"
+    }));
     reviewRuntime.fetchDetail.mockResolvedValue(contractDetail({ actionEnabled: false }));
     reviewRuntime.prepareReview.mockImplementation((input: PrepareInput) => {
       const context = reviewContext(input);
@@ -353,6 +399,172 @@ describe("contract approval review page ownership", () => {
 
       expect(reviewRuntime.postReview).not.toHaveBeenCalled();
     } finally {
+      scope.stop();
+    }
+  });
+
+  it("pre-validates ownerContractRiskConfirmed via extraValidationError and exposes node-level resetKey + errorCode clearing", async () => {
+    const { bindings, scope } = setupPage();
+    const initial = contractDetail({ ownerContractRisk: contractOwnerRisk() });
+    bindings.contractDetail.value = structuredClone(initial);
+    bindings.contractLifecycleAvailableActionKeys.value = initial.availableActionKeys;
+    bindings.contractReviewCapability.value = initial;
+
+    try {
+      expect(bindings.contractReviewExtraValidationError.value).toContain("业主主合同");
+      bindings.contractArchiveForm.ownerContractRiskConfirmed = true;
+      expect(bindings.contractReviewExtraValidationError.value).toBe("");
+
+      const keyNode1 = bindings.contractApprovalPanelResetKey.value;
+      expect(keyNode1).toContain("version-a");
+      expect(keyNode1).toContain("approval-a");
+      expect(keyNode1).toContain(":1:");
+
+      const nextNodeDetail = contractDetail({ ownerContractRisk: contractOwnerRisk() });
+      nextNodeDetail.reviewApprovalContext!.expectedNodeIndex = 2;
+      bindings.contractReviewCapability.value = nextNodeDetail;
+      expect(bindings.contractApprovalPanelResetKey.value).not.toBe(keyNode1);
+
+      const passwordError = Object.assign(new Error("当前登录密码不正确"), {
+        code: "INVALID_CONFIRMATION_PASSWORD"
+      });
+      reviewRuntime.postReview.mockRejectedValueOnce(passwordError);
+      bindings.contractDetail.value = structuredClone(nextNodeDetail);
+      bindings.contractArchiveForm.ownerContractRiskConfirmed = true;
+      await bindings.confirmContractReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.contractReviewInlineErrorCode.value).toBe("INVALID_CONFIRMATION_PASSWORD");
+      bindings.clearContractReviewInlineError();
+      expect(bindings.contractReviewInlineError.value).toBe("");
+      expect(bindings.contractReviewInlineErrorCode.value).toBeNull();
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("clears plaintext password, invokes completeDecision, and reloads detail on stolen approval, transfer, and delegate", async () => {
+    const { bindings, scope } = setupReviewPage();
+    const panelApi = { reset: vi.fn(), completeDecision: vi.fn() };
+    bindings.inlineApprovalPanelRef.value = panelApi;
+
+    try {
+      // 1. Stolen approval error clears password, calls completeDecision('stolen'), and reloads detail
+      bindings.contractArchiveForm.approvalComment = "待提交意见";
+      bindings.contractArchiveForm.selfReviewReason = "本人复核";
+      bindings.contractArchiveForm.selfReviewPassword = "secret-password";
+      reviewRuntime.postReview.mockRejectedValueOnce(new Error("409 conflict"));
+      reviewRuntime.handleActionErrorAndCheckStolen.mockResolvedValueOnce({
+        handledAsStolen: true,
+        errorMessage: "该节点已被其他人处理"
+      });
+
+      await bindings.confirmContractReviewApprove({
+        comment: "待提交意见",
+        selfReviewReason: "本人复核",
+        confirmationPassword: "secret-password"
+      });
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("stolen");
+      expect(bindings.contractArchiveForm.selfReviewPassword).toBe("");
+      expect(bindings.contractArchiveForm.selfReviewReason).toBe("");
+      expect(bindings.contractArchiveForm.approvalComment).toBe("");
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+
+      // 2. Delegate success clears residual plaintext password & closes panel via completeDecision('succeeded')
+      panelApi.completeDecision.mockClear();
+      reviewRuntime.fetchDetail.mockClear();
+      const delegatable = {
+        ...contractDetail(),
+        availableActionKeys: ["review_approval", "delegate_approval", "transfer_approval"]
+      };
+      bindings.contractDetail.value = structuredClone(delegatable);
+      bindings.contractLifecycleAvailableActionKeys.value = delegatable.availableActionKeys;
+      bindings.contractReviewCapability.value = delegatable;
+      bindings.contractArchiveForm.assignmentUserId = "user-2";
+      bindings.contractArchiveForm.selfReviewPassword = "residual-delegate-pwd";
+      bindings.contractArchiveForm.selfReviewReason = "委托前草稿";
+      reviewRuntime.fetchDetail.mockResolvedValue(delegatable);
+      reviewRuntime.delegateContractApproval.mockResolvedValueOnce({ ok: true });
+
+      await expect(bindings.confirmContractDelegate()).resolves.toBe(true);
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("succeeded");
+      expect(bindings.contractArchiveForm.selfReviewPassword).toBe("");
+      expect(bindings.contractArchiveForm.selfReviewReason).toBe("");
+
+      // 3. Transfer 409 stolen clears password, calls completeDecision('stolen'), and reloads detail
+      panelApi.completeDecision.mockClear();
+      reviewRuntime.fetchDetail.mockClear();
+      reviewRuntime.fetchDetail.mockResolvedValue(delegatable);
+      bindings.contractArchiveForm.assignmentUserId = "user-3";
+      bindings.contractArchiveForm.selfReviewPassword = "residual-transfer-pwd";
+      reviewRuntime.transferContractApproval.mockRejectedValueOnce(new Error("409 stolen"));
+      reviewRuntime.handleActionErrorAndCheckStolen.mockResolvedValueOnce({
+        handledAsStolen: true,
+        errorMessage: "审批已流转"
+      });
+
+      await expect(bindings.confirmContractTransfer()).resolves.toBe(true);
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("stolen");
+      expect(bindings.contractArchiveForm.selfReviewPassword).toBe("");
+      // 1 call in transferContractApprovalWithCapability + 1 reloadContractDetail() after stolen
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(2);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("scrolls sticky bar to start without focusing textarea, wires hiddenByTarget, and deduplicates @loaded anti-zombie reloads", async () => {
+    const { bindings, scope } = setupReviewPage();
+    const scrollIntoView = vi.fn();
+    const containerFocus = vi.fn();
+    const textareaFocus = vi.fn();
+    const fakePanel = {
+      scrollIntoView,
+      focus: containerFocus,
+      querySelector: vi.fn(() => ({ focus: textareaFocus }))
+    } as unknown as HTMLElement;
+    const prevDoc = globalThis.document;
+    vi.stubGlobal("document", {
+      getElementById: vi.fn((id: string) => (id === "contract-inline-approval-panel" ? fakePanel : null))
+    });
+
+    try {
+      bindings.activeTab.value = "overview";
+      bindings.inlineApprovalSectionRef.value = fakePanel;
+      await bindings.scrollToContractApprovalPanel();
+      await nextTick();
+      expect(bindings.activeTab.value).toBe("process");
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(containerFocus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(textareaFocus).not.toHaveBeenCalled();
+
+      // @loaded dedup anti-zombie reload
+      reviewRuntime.fetchDetail.mockClear();
+      const withdrawnFlow = {
+        id: "approval-a",
+        businessId: "version-a",
+        status: "withdrawn",
+        currentNodeIndex: 1,
+        updatedAt: "2026-08-02T01:00:00.000Z",
+        canHandle: false,
+        history: []
+      };
+      bindings.handleContractApprovalFlowLoaded(withdrawnFlow);
+      bindings.handleContractApprovalFlowLoaded(withdrawnFlow);
+      await nextTick();
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+
+      // Verify template bindings for hiddenByTarget, extraValidationError, resetKey, clear-error, scroll-margin-top
+      const source = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+      expect(source).toContain(':hidden-by-target="inlineApprovalInView"');
+      expect(source).toContain(':extra-validation-error="contractReviewExtraValidationError"');
+      expect(source).toContain(':reset-key="contractApprovalPanelResetKey"');
+      expect(source).toContain('@clear-error="clearContractReviewInlineError"');
+      expect(source).toContain("scroll-margin-top: calc(var(--jg-layout-header-height)");
+    } finally {
+      vi.stubGlobal("document", prevDoc);
       scope.stop();
     }
   });

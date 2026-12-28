@@ -1,3 +1,4 @@
+import { SENSITIVE_ACTION_ERROR_CODES } from "@jiangkong/shared-domain";
 import { createStoreRegistry, setActiveStoreRegistry } from "./reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NavigationFailureType } from "vue-router";
@@ -687,5 +688,207 @@ describe("useContinuousApprovalStore", () => {
     // Must advance to nextApprovalItem rather than pulling out-of-filter review item
     expect(store.phase).toBe("countdown");
     expect(store.countdownTarget?.id).toBe("approval:ap-c2");
+  });
+
+  it("drops stale async completion results after jumpToEntry, skipCurrentToDeferred, syncWithRoute switch, cancelCountdown, and exitBatch", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const items = [
+      makeItem({ id: "wi-1", title: "单据1", targetPath: "/付款管理/pr-1" }),
+      makeItem({ id: "wi-2", title: "单据2", targetPath: "/付款管理/pr-2" }),
+      makeItem({ id: "wi-3", title: "单据3", targetPath: "/付款管理/pr-3" })
+    ];
+    await store.startBatch({ items, userId: "user-1", router });
+
+    // 1. Slow notifyActionCompleted on wi-1 is invalidated by jumpToEntry(wi-3)
+    let resolveSlowFetch!: (val: WorkItemsReadModel) => void;
+    mockFetchWorkItems.mockImplementationOnce(
+      () => new Promise<WorkItemsReadModel>((resolve) => { resolveSlowFetch = resolve; })
+    );
+    const completionPromise = store.notifyActionCompleted({ workItemId: "wi-1" });
+    expect(store.phase).toBe("checking");
+
+    const jumped = await store.jumpToEntry("wi-3", { router });
+    expect(jumped).toBe(true);
+    expect(store.currentId).toBe("wi-3");
+    expect(store.phase).toBe("reviewing");
+
+    resolveSlowFetch(workItemsResponse([items[1]!, items[2]!]));
+    await completionPromise;
+    // Stale completion MUST NOT override wi-3 or start countdown
+    expect(store.currentId).toBe("wi-3");
+    expect(store.phase).toBe("reviewing");
+    expect(store.countdownTarget).toBeNull();
+
+    // 2. Slow notifyActionCompleted on wi-3 is invalidated by external syncWithRoute switch to wi-2
+    mockFetchWorkItems.mockImplementationOnce(
+      () => new Promise<WorkItemsReadModel>((resolve) => { resolveSlowFetch = resolve; })
+    );
+    const completion2 = store.notifyActionCompleted({ workItemId: "wi-3" });
+    await store.syncWithRoute({
+      path: "/付款管理/pr-2",
+      fullPath: "/付款管理/pr-2?approvalQueue=1",
+      query: { approvalQueue: "1" },
+      userId: "user-1",
+      router
+    });
+    expect(store.currentId).toBe("wi-2");
+    expect(store.phase).toBe("reviewing");
+
+    resolveSlowFetch(workItemsResponse([items[1]!]));
+    await completion2;
+    expect(store.currentId).toBe("wi-2");
+    expect(store.phase).toBe("reviewing");
+    expect(store.countdownTarget).toBeNull();
+
+    // 3. Slow notifyActionCompleted on wi-2 is invalidated by skipCurrentToDeferred
+    mockFetchWorkItems.mockImplementationOnce(
+      () => new Promise<WorkItemsReadModel>((resolve) => { resolveSlowFetch = resolve; })
+    );
+    const completion3 = store.notifyActionCompleted({ workItemId: "wi-2" });
+    // Restore phase to reviewing so skipCurrentToDeferred can run (or check canSkipCurrent during checking is false; test stolen check instead)
+    resolveSlowFetch(workItemsResponse([items[0]!, items[1]!, items[2]!]));
+    await completion3;
+
+    // Reset to clean batch for skipCurrentToDeferred invalidating handleActionErrorAndCheckStolen
+    await store.startBatch({ items, userId: "user-1", router });
+    mockFetchWorkItems.mockImplementationOnce(
+      () => new Promise<WorkItemsReadModel>((resolve) => { resolveSlowFetch = resolve; })
+    );
+    const stolenCheck = store.handleActionErrorAndCheckStolen(
+      new CoreFlowApiError("已被审批", 409, "CONFLICT")
+    );
+    const skipped = await store.skipCurrentToDeferred({ router });
+    expect(skipped).toBe(true);
+    expect(store.currentId).toBe("wi-2");
+
+    resolveSlowFetch(workItemsResponse([items[1]!, items[2]!]));
+    const stolenRes = await stolenCheck;
+    expect(stolenRes.handledAsStolen).toBe(false);
+    expect(store.currentId).toBe("wi-2");
+    expect(store.phase).toBe("reviewing");
+
+    // 4. Slow handleActionErrorAndCheckStolen is invalidated by exitBatch
+    mockFetchWorkItems.mockImplementationOnce(
+      () => new Promise<WorkItemsReadModel>((resolve) => { resolveSlowFetch = resolve; })
+    );
+    const stolenCheck2 = store.handleActionErrorAndCheckStolen(
+      new CoreFlowApiError("已被审批", 409, "CONFLICT")
+    );
+    await store.exitBatch({ router });
+    expect(store.active).toBe(false);
+    resolveSlowFetch(workItemsResponse([items[2]!]));
+    const stolenRes2 = await stolenCheck2;
+    expect(stolenRes2.handledAsStolen).toBe(false);
+    expect(store.active).toBe(false);
+  });
+
+  it("guards goToCountdownTargetNow with navigating mutex and lets cancelCountdown abort an in-flight jump", async () => {
+    const store = useContinuousApprovalStore();
+    let resolvePush!: () => void;
+    const router = {
+      push: vi.fn(() => new Promise<undefined>((resolve) => { resolvePush = () => resolve(undefined); })),
+      replace: vi.fn().mockResolvedValue(undefined)
+    };
+    store.bindRouter(router, scrollResetSpy);
+
+    const items = [
+      makeItem({ id: "wi-1", targetPath: "/付款管理/pr-1" }),
+      makeItem({ id: "wi-2", targetPath: "/付款管理/pr-2" })
+    ];
+    const startP = store.startBatch({ items, userId: "user-1", router });
+    resolvePush();
+    await startP;
+    router.push.mockClear();
+
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!]));
+    await store.notifyActionCompleted({ workItemId: "wi-1" });
+    expect(store.phase).toBe("countdown");
+
+    // Double-click goToCountdownTargetNow -> only 1 router.push executes
+    const p1 = store.goToCountdownTargetNow();
+    const p2 = store.goToCountdownTargetNow();
+    expect(router.push).toHaveBeenCalledTimes(1);
+    await expect(p2).resolves.toBe(false);
+
+    // Clicking "留在本页" (cancelCountdown) while router.push is still pending aborts post-push state transition
+    store.cancelCountdown("已留在本页");
+    expect(store.phase).toBe("reviewing");
+    expect(store.countdownTarget).toBeNull();
+
+    resolvePush();
+    await expect(p1).resolves.toBe(false);
+    expect(store.currentId).toBe("wi-1");
+    expect(store.phase).toBe("reviewing");
+  });
+
+  it("holds countdown while modal is open via acquireModalCountdownHold, short-circuits password errors without fresh fetch, and refreshes stale pause copy on closeDrawer", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const items = [
+      makeItem({ id: "wi-1", targetPath: "/付款管理/pr-1" }),
+      makeItem({ id: "wi-2", targetPath: "/付款管理/pr-2" })
+    ];
+    await store.startBatch({ items, userId: "user-1", router });
+    router.push.mockClear();
+
+    // 1. Password field error codes short-circuit immediately without calling fetchWorkItems
+    for (const code of [
+      SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD,
+      SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_TOO_LONG,
+      SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_RATE_LIMITED
+    ]) {
+      mockFetchWorkItems.mockClear();
+      const err = new CoreFlowApiError("当前登录密码不正确", 400, code);
+      const res = await store.handleActionErrorAndCheckStolen(err);
+      expect(res.handledAsStolen).toBe(false);
+      expect(mockFetchWorkItems).not.toHaveBeenCalled();
+    }
+
+    // 2. Modal countdown hold pauses active countdown and blocks jump until released
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!]));
+    await store.notifyActionCompleted({ workItemId: "wi-1" });
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownPaused).toBe(false);
+
+    const releaseModal1 = store.acquireModalCountdownHold("正在填写自审确认密码");
+    expect(store.countdownPaused).toBe(true);
+    expect(store.countdownPauseReason).toBe("正在填写自审确认密码");
+
+    // Trying to resume or jump while modal hold is active is blocked
+    store.resumeCountdown();
+    expect(store.countdownPaused).toBe(true);
+    await expect(store.goToCountdownTargetNow()).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(router.push).not.toHaveBeenCalled();
+
+    // Nested modal hold + idempotent release
+    const releaseModal2 = store.acquireModalCountdownHold("正在二次确认");
+    releaseModal1();
+    releaseModal1(); // Idempotent
+    expect(store.countdownPauseReason).toBe("正在二次确认");
+    await expect(store.goToCountdownTargetNow()).resolves.toBe(false);
+
+    releaseModal2();
+    expect(store.countdownPauseReason).not.toContain("正在二次确认");
+
+    // Once all holds are released, goToCountdownTargetNow works cleanly
+    await expect(store.goToCountdownTargetNow()).resolves.toBe(true);
+    expect(store.currentId).toBe("wi-2");
+
+    // 3. closeDrawer clears stale "已打开队列清单" pause copy without auto-jumping
+    store.startCountdown(store.entries[0]!);
+    store.openDrawer();
+    expect(store.countdownPauseReason).toContain("已打开队列清单");
+    store.closeDrawer();
+    expect(store.countdownPaused).toBe(true);
+    expect(store.countdownPauseReason).not.toContain("已打开队列清单");
+    router.push.mockClear();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

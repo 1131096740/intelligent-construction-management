@@ -1,18 +1,21 @@
 import { createSSRApp, defineComponent, effectScope, h, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
+import { DialogPlugin } from "tdesign-vue-next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
+import { useAuthStore } from "../auth/auth.store";
 
 const routeHooks = vi.hoisted(() => ({
-  leave: null as null | (() => Promise<boolean>),
-  update: null as null | ((to: unknown, from: unknown) => Promise<boolean>)
+  leave: null as null | ((to?: unknown, from?: unknown) => boolean | Promise<boolean>),
+  update: null as null | ((to?: unknown, from?: unknown) => boolean | Promise<boolean>)
 }));
 
 vi.mock("vue-router", () => ({
-  onBeforeRouteLeave: (hook: () => Promise<boolean>) => {
+  onBeforeRouteLeave: (hook: (to?: unknown, from?: unknown) => boolean | Promise<boolean>) => {
     routeHooks.leave = hook;
   },
   onBeforeRouteUpdate: (
-    hook: (to: unknown, from: unknown) => Promise<boolean>
+    hook: (to?: unknown, from?: unknown) => boolean | Promise<boolean>
   ) => {
     routeHooks.update = hook;
   }
@@ -20,8 +23,10 @@ vi.mock("vue-router", () => ({
 
 import {
   confirmAndPrepareContinuousApprovalNavigation,
+  confirmLeaveWithDialog,
   createUnsavedChangesGuard,
   registerApprovalDraftHandler,
+  UNSAVED_CHANGES_CONFIRM_Z_INDEX,
   useUnsavedChangesGuard
 } from "./use-unsaved-changes-guard";
 
@@ -29,9 +34,12 @@ describe("unsaved changes guard", () => {
   beforeEach(() => {
     routeHooks.leave = null;
     routeHooks.update = null;
+    setActiveStoreRegistry(undefined);
   });
 
   afterEach(() => {
+    setActiveStoreRegistry(undefined);
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -238,5 +246,92 @@ describe("unsaved changes guard", () => {
     expect(bypassFlag).toBe(false);
 
     unregister();
+  });
+
+  it("unconditionally allows route leave to /login, /change-password, or when unauthenticated to prevent white-screen deadlocks", async () => {
+    const registry = createStoreRegistry();
+    setActiveStoreRegistry(registry);
+    const auth = useAuthStore();
+    auth.$patch({
+      accessToken: "token-1",
+      refreshToken: "refresh-1",
+      user: {
+        id: "u-1",
+        name: "张总",
+        phone: "13800000001",
+        mustChangePassword: false,
+        roleKeys: ["general_manager"],
+        globalRoleKeys: ["general_manager"]
+      }
+    });
+
+    const confirmLeave = vi.fn(async () => false);
+    const app = createSSRApp(
+      defineComponent({
+        setup() {
+          useUnsavedChangesGuard({
+            isDirty: () => true,
+            confirmLeave
+          });
+          return () => h("div");
+        }
+      })
+    );
+    await renderToString(app);
+
+    // Normal business navigation while authenticated still triggers prompt
+    await expect(routeHooks.leave?.({ path: "/审批中心" }, { path: "/合同管理/c-1" })).resolves.toBe(
+      false
+    );
+    expect(confirmLeave).toHaveBeenCalledTimes(1);
+
+    // Auth escape routes bypass unconditionally without prompting
+    expect(routeHooks.leave?.({ path: "/login" }, { path: "/合同管理/c-1" })).toBe(true);
+    expect(routeHooks.leave?.({ path: "/change-password" }, { path: "/合同管理/c-1" })).toBe(true);
+    expect(confirmLeave).toHaveBeenCalledTimes(1);
+
+    // Cross-tab logout / clearSession makes isAuthenticated=false -> bypasses unconditionally
+    auth.clearSession();
+    expect(auth.isAuthenticated).toBe(false);
+    expect(routeHooks.leave?.({ path: "/审批中心" }, { path: "/合同管理/c-1" })).toBe(true);
+    expect(confirmLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets zIndex=2560 on DialogPlugin.confirm and hides/destroys active dialog on guard.dispose() to prevent zombie overlays", async () => {
+    vi.stubGlobal("window", {});
+    const hide = vi.fn();
+    const destroy = vi.fn();
+    const confirmSpy = vi
+      .spyOn(DialogPlugin, "confirm")
+      .mockReturnValue({ hide, destroy } as unknown as ReturnType<typeof DialogPlugin.confirm>);
+
+    expect(UNSAVED_CHANGES_CONFIRM_Z_INDEX).toBe(2560);
+    expect(UNSAVED_CHANGES_CONFIRM_Z_INDEX).toBeLessThanOrEqual(2600);
+    expect(UNSAVED_CHANGES_CONFIRM_Z_INDEX).toBeGreaterThan(2555);
+
+    // Direct confirmLeaveWithDialog passes zIndex=2560 and cleans up on abort
+    const controller = new AbortController();
+    const directPromise = confirmLeaveWithDialog({ signal: controller.signal });
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        zIndex: 2560,
+        closeOnOverlayClick: false
+      })
+    );
+    controller.abort();
+    await expect(directPromise).resolves.toBe(false);
+    expect(hide).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
+
+    // Guard dispose aborts & destroys any open default confirm dialog immediately
+    hide.mockClear();
+    destroy.mockClear();
+    const guard = createUnsavedChangesGuard({ isDirty: () => true });
+    const leavePromise = guard.requestLeave();
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    guard.dispose();
+    await expect(leavePromise).resolves.toBe(false);
+    expect(hide).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
   });
 });

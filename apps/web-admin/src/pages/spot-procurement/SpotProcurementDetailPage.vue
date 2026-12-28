@@ -10,6 +10,7 @@ import ApprovalDocumentDownload from "../../components/approval/ApprovalDocument
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import {buildApprovalSelfReviewPayload} from "../../components/approval-self-review.config";
@@ -27,6 +28,8 @@ import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useElementInViewport } from "../../composables/useElementInViewport";
+import { toastWarning } from "../../lib/feedback-toast";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
@@ -1808,8 +1811,69 @@ function reviewContextIsCurrent(
 
 const reviewComment = ref("");
 const reviewError = ref("");
+const reviewErrorCode = ref<string | null>(null);
 const reviewSelfReviewReason = ref("");
 const reviewConfirmationPassword = ref("");
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+let lastProgressSyncKey = "";
+
+function clearReviewError() {
+  reviewError.value = "";
+  reviewErrorCode.value = null;
+}
+
+const inlineApprovalViewportEnabled = computed(() =>
+  Boolean(detail.value && reviewApprovalActionEnabled("review_approval"))
+);
+const inlineApprovalViewportResetKey = computed(
+  () => `${procurementId.value}:${activeTab.value}:${detail.value?.currentVersion?.id ?? ""}`
+);
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: inlineApprovalViewportEnabled,
+  resetKey: inlineApprovalViewportResetKey
+});
+
+const inlineApprovalResetKey = computed(() => {
+  const coords = spotProcurementCapability.value?.reviewApprovalContext ?? detail.value?.reviewApprovalContext;
+  return [
+    procurementId.value,
+    detail.value?.currentVersion?.id ?? "",
+    coords?.expectedApprovalInstanceId ?? "",
+    coords?.expectedNodeIndex ?? "",
+    detail.value?.approval?.currentNodeName ?? ""
+  ].join(":");
+});
+
+function isApprovalFlowActive(flow: ApprovalProgress): boolean {
+  return flow.status === "in_progress" || flow.status === "approval_pending";
+}
+
+function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (
+    !flow ||
+    !detail.value ||
+    !reviewApprovalActionEnabled("review_approval") ||
+    loading.value ||
+    actionBusy.value
+  ) {
+    return;
+  }
+  const expectedApprovalInstanceId =
+    spotProcurementCapability.value?.reviewApprovalContext?.expectedApprovalInstanceId ?? "";
+  if (expectedApprovalInstanceId && flow.id && flow.id !== expectedApprovalInstanceId) return;
+  const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
+  if (!flowStaleForReview) return;
+  const syncKey = `${detail.value.procurement.id}:${detail.value.currentVersion?.id ?? ""}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;
+  if (lastProgressSyncKey === syncKey) return;
+  lastProgressSyncKey = syncKey;
+  void loadDetail();
+}
+
 const reviewRequiresSelfConfirmation = computed(() =>
   Boolean(
     detail.value?.availableActions.find(
@@ -1820,9 +1884,11 @@ const reviewRequiresSelfConfirmation = computed(() =>
 
 async function scrollToInlineApproval() {
   await nextTick();
-  document
-    .getElementById("spot-procurement-inline-approval")
-    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const target =
+    inlineApprovalSectionRef.value ??
+    document.getElementById("spot-procurement-inline-approval");
+  target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  target?.focus?.({ preventScroll: true });
 }
 
 function captureReviewContext(
@@ -1897,7 +1963,7 @@ function captureReviewContext(
   });
   reviewBusyOwnerId = context.operationId;
   actionBusy.value = true;
-  reviewError.value = "";
+  clearReviewError();
   return context;
 }
 
@@ -1937,7 +2003,9 @@ async function completeReview(context: SpotProcurementReviewActionContext) {
   reviewComment.value = "";
   reviewSelfReviewReason.value = "";
   reviewConfirmationPassword.value = "";
-  reviewError.value = "";
+  clearReviewError();
+  inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
+  finishReview(context);
   showSuccess(
     context.decision === "approve"
       ? "采购审批已通过。"
@@ -1945,12 +2013,34 @@ async function completeReview(context: SpotProcurementReviewActionContext) {
         ? "采购申请已驳回。"
         : "采购申请已退回，并已生成新的修改草稿。"
   );
-  await loadDetail();
-  await notifySpotProcurementContinuousApprovalCompleted({
-    action: context.decision,
-    businessType: "spot_procurement_version",
-    businessId: context.procurementId || procurementId.value
-  });
+  try {
+    await loadDetail();
+  } catch (refreshError) {
+    toastWarning(formatUnknownApiError(refreshError, "审批已提交成功，但页面刷新失败，请手动刷新核对"));
+  }
+  try {
+    await notifySpotProcurementContinuousApprovalCompleted({
+      action: context.decision,
+      businessType: "spot_procurement_version",
+      businessId: context.procurementId || procurementId.value
+    });
+  } catch {
+    // 审批已成功提交，连续审批队列通知失败不回显假失败报错
+  }
+}
+
+function staleReview(context: SpotProcurementReviewActionContext) {
+  if (
+    !reviewComponentActive ||
+    context.ownerScope !== reviewOwnerScope ||
+    context.routeGeneration !== detailRouteGeneration ||
+    context.procurementId !== procurementId.value ||
+    reviewBusyOwnerId !== context.operationId
+  ) {
+    return;
+  }
+  reviewError.value = "审批状态已变化，请刷新页面核对后重试";
+  reviewErrorCode.value = null;
 }
 
 async function failReview(
@@ -1969,10 +2059,15 @@ async function failReview(
   );
   if (!reviewContextIsCurrent(context)) return;
   if (stolenCheck.handledAsStolen) {
-    reviewError.value = "";
+    reviewComment.value = "";
+    reviewSelfReviewReason.value = "";
+    reviewConfirmationPassword.value = "";
+    clearReviewError();
+    inlineApprovalPanelRef.value?.completeDecision?.("stolen");
     return;
   }
   reviewError.value = stolenCheck.errorMessage;
+  reviewErrorCode.value = readStructuredErrorCode(error);
 }
 
 function finishReview(context: SpotProcurementReviewActionContext) {
@@ -1993,6 +2088,7 @@ function confirmReviewApprove(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedReviewIsCurrent,
     complete: completeReview,
+    stale: staleReview,
     fail: failReview,
     finish: finishReview
   });
@@ -2010,6 +2106,7 @@ function confirmReviewReject(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedReviewIsCurrent,
     complete: completeReview,
+    stale: staleReview,
     fail: failReview,
     finish: finishReview
   });
@@ -2027,6 +2124,7 @@ function confirmReviewReturn(payload: JgInlineApprovalActionPayload) {
       }),
     current: preparedReviewIsCurrent,
     complete: completeReview,
+    stale: staleReview,
     fail: failReview,
     finish: finishReview
   });
@@ -2171,6 +2269,11 @@ function completeWithdrawal(
   confirmation.visible = false;
   confirmation.error = "";
   confirmation.errorCode = null;
+  reviewComment.value = "";
+  reviewSelfReviewReason.value = "";
+  reviewConfirmationPassword.value = "";
+  clearReviewError();
+  inlineApprovalPanelRef.value?.reset?.();
   showSuccess(
     "采购审批已撤回，并已生成新的可修改采购草稿。"
   );
@@ -2755,8 +2858,15 @@ function clearDetailRouteContext() {
   detailLoadRequestId += 1;
   submitOperationId += 1;
   detailEpoch += 1;
+  lastProgressSyncKey = "";
+  latestApprovalFlow.value = null;
   invalidateReviewDialog(true);
   invalidateWithdrawalDialog(true);
+  reviewComment.value = "";
+  reviewSelfReviewReason.value = "";
+  reviewConfirmationPassword.value = "";
+  clearReviewError();
+  inlineApprovalPanelRef.value?.reset?.();
   reviewBusyOwnerId = 0;
   withdrawalBusyOwnerId = 0;
   spotProcurementCapability.value = null;
@@ -3556,36 +3666,45 @@ onBeforeUnmount(() => {
         </section>
       </section>
 
-      <JgInlineApprovalPanel
+      <div
         v-if="reviewApprovalActionEnabled('review_approval')"
         id="spot-procurement-inline-approval"
-        :key="procurementId"
-        :reset-key="procurementId"
-        v-model:comment="reviewComment"
-        v-model:self-review-reason="reviewSelfReviewReason"
-        v-model:confirmation-password="reviewConfirmationPassword"
-        title="采购审批办理"
-        :node-label="detail.approval.currentNodeName"
-        next-step-hint="同意后保留本职责的手写签名，全部必需职责完成后审批才通过；退回将生成新的可修改草稿；驳回将中止当前审批。"
-        :busy="actionBusy"
-        :error="reviewError"
-        approve-label="同意通过"
-        approve-confirm-text="同意后保留本职责的手写签名，全部必需职责完成后审批才通过。确认通过？"
-        approve-confirm-btn="确认通过"
-        :show-return="true"
-        return-label="退回申请人"
-        :show-reject="true"
-        reject-label="驳回"
-        :reject-require-confirm="true"
-        reject-confirm-text="驳回将中止当前审批，确认驳回该零星采购申请？"
-        reject-confirm-btn="确认驳回"
-        :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
-        :requires-self-review="reviewRequiresSelfConfirmation"
-        test-id="spot-procurement-inline-approval"
-        @approve="confirmReviewApprove"
-        @return="confirmReviewReturn"
-        @reject="confirmReviewReject"
-      />
+        ref="inlineApprovalSectionRef"
+        tabindex="-1"
+        class="spot-procurement-inline-approval"
+      >
+        <JgInlineApprovalPanel
+          ref="inlineApprovalPanelRef"
+          :key="procurementId"
+          :reset-key="inlineApprovalResetKey"
+          v-model:comment="reviewComment"
+          v-model:self-review-reason="reviewSelfReviewReason"
+          v-model:confirmation-password="reviewConfirmationPassword"
+          title="采购审批办理"
+          :node-label="detail.approval.currentNodeName"
+          next-step-hint="同意后保留本职责的手写签名，全部必需职责完成后审批才通过；退回将生成新的可修改草稿；驳回将中止当前审批。"
+          :busy="actionBusy"
+          :error="reviewError"
+          :error-code="reviewErrorCode"
+          approve-label="同意通过"
+          approve-confirm-text="同意后保留本职责的手写签名，全部必需职责完成后审批才通过。确认通过？"
+          approve-confirm-btn="确认通过"
+          :show-return="true"
+          return-label="退回申请人"
+          :show-reject="true"
+          reject-label="驳回"
+          :reject-require-confirm="true"
+          reject-confirm-text="驳回将中止当前审批，确认驳回该零星采购申请？"
+          reject-confirm-btn="确认驳回"
+          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
+          :requires-self-review="reviewRequiresSelfConfirmation"
+          test-id="spot-procurement-inline-approval"
+          @clear-error="clearReviewError"
+          @approve="confirmReviewApprove"
+          @return="confirmReviewReturn"
+          @reject="confirmReviewReject"
+        />
+      </div>
 
       <DirectSpotPaymentDialog
         v-model:visible="directPaymentVisible"
@@ -3891,11 +4010,12 @@ onBeforeUnmount(() => {
       business-type="spot_procurement_version"
       :business-id="detail?.currentVersion.id"
       :refresh-key="`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}`"
-      @loaded="latestApprovalFlow = $event"
+      @loaded="handleApprovalProgressLoaded"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(detail && reviewApprovalActionEnabled('review_approval'))"
+        :hidden-by-target="inlineApprovalInView"
         summary-label="零星采购审批办理"
         primary-label="前往审批办理"
         :show-secondary="false"
@@ -3932,9 +4052,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: var(--jg-space-sm);
 }
-.spot-detail-materials__head h3 {
-  margin: 0;
-}
+.spot-detail-materials__head h3 { margin: 0; }
 .spot-detail-materials__total {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);
@@ -4137,6 +4255,8 @@ onBeforeUnmount(() => {
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-muted);
 }
+
+.spot-procurement-inline-approval { min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 
 @media (max-width: 767px) {
   .material-cards,

@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
+import * as sharedDomain from "@jiangkong/shared-domain";
 import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import * as imeModule from "../lib/ime";
 import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import {
   DEFAULT_APPROVAL_QUICK_COMMENTS,
@@ -13,6 +15,10 @@ import {
   isValidExplicitCents,
   resolveDecisionSheetHeaderNode
 } from "./JgApprovalDecisionSheet.vue";
+import {
+  DEFAULT_SELF_REVIEW_MESSAGE,
+  DEFAULT_SELF_REVIEW_QUICK_REASONS
+} from "./ApprovalSelfReviewFields.vue";
 import * as jgAmountConfig from "./jg-amount.config";
 import * as jgStatusTagConfig from "./jg-status-tag.config";
 
@@ -102,7 +108,10 @@ function compileSfc(
   return exports.default;
 }
 
-const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
+const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue", (name: string) => {
+  if (name === "../lib/ime") return imeModule;
+  throw new Error(`Unexpected dependency in ApprovalSelfReviewFields: ${name}`);
+});
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
 const JgStatusTagClient = compileSfc("./JgStatusTag.vue", (name: string) => {
   if (name === "./jg-status-tag.config") return jgStatusTagConfig;
@@ -120,9 +129,15 @@ const JgAmountClient = compileSfc("./JgAmount.vue", (name: string) => {
   throw new Error(`Unexpected dependency in JgAmount: ${name}`);
 });
 const JgApprovalDecisionSheetClient = compileSfc("./JgApprovalDecisionSheet.vue", (name: string) => {
+  if (name === "@jiangkong/shared-domain") return sharedDomain;
   if (name === "../lib/rmb-uppercase") return rmbUppercaseModule;
   if (name === "./ApprovalSelfReviewFields.vue") {
-    return { __esModule: true, default: ApprovalSelfReviewFieldsClient };
+    return {
+      __esModule: true,
+      default: ApprovalSelfReviewFieldsClient,
+      DEFAULT_SELF_REVIEW_QUICK_REASONS,
+      DEFAULT_SELF_REVIEW_MESSAGE
+    };
   }
   if (name === "./JgActionButton.vue") {
     return { __esModule: true, default: JgActionButtonClient };
@@ -143,10 +158,14 @@ const TDialogStub = defineComponent({
     visible: { type: Boolean, default: false },
     attach: { type: String, default: "" },
     footer: { type: [Boolean, Object], default: false },
-    zIndex: { type: Number, default: 2500 }
+    zIndex: { type: Number, default: 2500 },
+    destroyOnClose: { type: Boolean, default: false },
+    closeBtn: { type: [Boolean, Object], default: true },
+    closeOnOverlayClick: { type: Boolean, default: true },
+    closeOnEscKeydown: { type: Boolean, default: true }
   },
   emits: ["update:visible", "close"],
-  setup(props, { attrs, slots }) {
+  setup(props, { attrs, slots, emit }) {
     return () =>
       props.visible
         ? h(
@@ -156,9 +175,18 @@ const TDialogStub = defineComponent({
               visible: props.visible,
               attach: props.attach,
               footer: props.footer,
-              zIndex: props.zIndex
+              zIndex: props.zIndex,
+              destroyOnClose: props.destroyOnClose,
+              closeBtn: props.closeBtn,
+              closeOnOverlayClick: props.closeOnOverlayClick,
+              closeOnEscKeydown: props.closeOnEscKeydown,
+              onTriggerVisibleChange: (next: boolean) => emit("update:visible", next),
+              onTriggerTDesignClose: () => {
+                emit("close");
+                emit("update:visible", false);
+              }
             },
-            [slots.header?.(), slots.default?.()]
+            [slots.header?.(), slots.default?.(), slots.footer?.()]
           )
         : null;
   }
@@ -221,7 +249,8 @@ const TTextareaStub = defineComponent({
   props: {
     modelValue: { type: String, default: "" },
     placeholder: { type: String, default: "" },
-    disabled: { type: Boolean, default: false }
+    disabled: { type: Boolean, default: false },
+    status: { type: String, default: "default" }
   },
   emits: ["update:modelValue"],
   setup(props, { attrs, emit, expose }) {
@@ -232,28 +261,40 @@ const TTextareaStub = defineComponent({
         modelValue: props.modelValue,
         placeholder: props.placeholder,
         disabled: props.disabled,
+        status: props.status,
         onInputValue: (val: string) => emit("update:modelValue", val)
       });
   }
 });
 
+const inputFocusSpy = vi.fn();
 const TInputStub = defineComponent({
   name: "TInput",
   inheritAttrs: false,
   props: {
     modelValue: { type: String, default: "" },
     type: { type: String, default: "text" },
-    placeholder: { type: String, default: "" }
+    size: { type: String, default: "medium" },
+    clearable: { type: Boolean, default: false },
+    placeholder: { type: String, default: "" },
+    disabled: { type: Boolean, default: false },
+    status: { type: String, default: "default" }
   },
-  emits: ["update:modelValue"],
-  setup(props, { attrs, emit }) {
+  emits: ["update:modelValue", "enter"],
+  setup(props, { attrs, emit, expose }) {
+    expose({ focus: inputFocusSpy });
     return () =>
       h("t-input", {
         ...attrs,
         modelValue: props.modelValue,
         type: props.type,
+        size: props.size,
+        clearable: props.clearable,
         placeholder: props.placeholder,
-        onInputValue: (val: string) => emit("update:modelValue", val)
+        disabled: props.disabled,
+        status: props.status,
+        onInputValue: (val: string) => emit("update:modelValue", val),
+        onTriggerEnter: (val: string, ctx?: { e?: KeyboardEvent }) => emit("enter", val, ctx)
       });
   }
 });
@@ -327,7 +368,7 @@ describe("JgApprovalDecisionSheet", () => {
     expect(extractBankAccountTail4("")).toBe("");
   });
 
-  it("renders full payer name above payee name, bank tail 4, exact JgAmount, and >=14px RMB uppercase", () => {
+  it("renders full payer name above payee name, bank tail 4, exact JgAmount, >=14px RMB uppercase, and standard #footer", () => {
     const { root, app } = mountSheet(() =>
       h(JgApprovalDecisionSheetClient, {
         visible: true,
@@ -347,7 +388,9 @@ describe("JgApprovalDecisionSheet", () => {
 
     const dialog = walk(root).find((node) => node.tag === "t-dialog");
     expect(dialog?.props.attach).toBe("body");
-    expect(dialog?.props.footer).toBe(false);
+    expect(dialog?.props.footer).toBe(true);
+    expect(dialog?.props.destroyOnClose).toBe(true);
+    expect(Number(dialog?.props.zIndex)).toBeLessThanOrEqual(2600);
 
     const summarySection = walk(root).find((node) => node.props["data-testid"] === "decision-sheet-summary");
     const summaryText = textOf(summarySection!);
@@ -471,13 +514,24 @@ describe("JgApprovalDecisionSheet", () => {
     app.unmount();
   });
 
-  it("shows plain-Chinese internal control self-review explanation before ApprovalSelfReviewFields", () => {
+  it("renders a single compact warm-yellow self-review notice (no duplicate yellow boxes), quick self-review chips that replace cleanly, and large non-clearable password input", async () => {
+    inputFocusSpy.mockClear();
+    const selfReviewReason = ref("");
+    const confirmationPassword = ref("");
     const { root, app } = mountSheet(() =>
       h(JgApprovalDecisionSheetClient, {
         visible: true,
         payeeName: "昆明钢材公司",
         amountText: "¥8,800.00",
-        requiresSelfReview: true
+        requiresSelfReview: true,
+        selfReviewReason: selfReviewReason.value,
+        confirmationPassword: confirmationPassword.value,
+        "onUpdate:selfReviewReason": (val: string) => {
+          selfReviewReason.value = val;
+        },
+        "onUpdate:confirmationPassword": (val: string) => {
+          confirmationPassword.value = val;
+        }
       })
     );
 
@@ -485,11 +539,80 @@ describe("JgApprovalDecisionSheet", () => {
       (node) => node.props["data-testid"] === "decision-sheet-self-review"
     );
     expect(selfReviewBlock).toBeDefined();
-    const blockText = textOf(selfReviewBlock!);
-    const noticeIdx = blockText.indexOf("公司内控规定：经办人本人审批本单需输入登录密码核验身份");
-    const fieldsIdx = blockText.indexOf("本人单据审批确认");
-    expect(noticeIdx).toBeGreaterThanOrEqual(0);
-    expect(fieldsIdx).toBeGreaterThan(noticeIdx);
+
+    // No duplicate hardcoded yellow notice box and no tall t-alert inside compact self-review
+    expect(
+      walk(selfReviewBlock!).find((node) => node.props["data-testid"] === "decision-sheet-self-review-notice")
+    ).toBeUndefined();
+    expect(
+      walk(selfReviewBlock!).find((node) => node.props["data-testid"] === "self-review-alert")
+    ).toBeUndefined();
+    const compactNotice = walk(selfReviewBlock!).find(
+      (node) => node.props["data-testid"] === "self-review-compact-notice"
+    );
+    expect(compactNotice).toBeDefined();
+    expect(textOf(compactNotice!).trim()).toBe(DEFAULT_SELF_REVIEW_MESSAGE);
+
+    // Quick self-review reason chips replace (never concatenate) and auto-focus password on desktop
+    const chip1 = walk(selfReviewBlock!).find(
+      (node) => node.tag === "t-button" && node.props["data-quick-reason"] === DEFAULT_SELF_REVIEW_QUICK_REASONS[0]
+    )!;
+    const chip2 = walk(selfReviewBlock!).find(
+      (node) => node.tag === "t-button" && node.props["data-quick-reason"] === DEFAULT_SELF_REVIEW_QUICK_REASONS[1]
+    )!;
+    expect(chip1).toBeDefined();
+    expect(chip2).toBeDefined();
+
+    (chip1.props.onClick as () => void)();
+    await nextTick();
+    expect(selfReviewReason.value).toBe(DEFAULT_SELF_REVIEW_QUICK_REASONS[0]);
+    expect(inputFocusSpy).toHaveBeenCalledTimes(1);
+
+    (chip2.props.onClick as () => void)();
+    await nextTick();
+    expect(selfReviewReason.value).toBe(DEFAULT_SELF_REVIEW_QUICK_REASONS[1]);
+
+    // Large password input with clearable=false and gentle 12px hint
+    const pwdInput = walk(selfReviewBlock!).find(
+      (node) => node.tag === "t-input" && node.props["data-testid"] === "self-review-password"
+    )!;
+    expect(pwdInput.props.size).toBe("large");
+    expect(pwdInput.props.clearable).toBe(false);
+    expect(
+      textOf(walk(selfReviewBlock!).find((node) => node.props["data-testid"] === "self-review-password-hint")!).trim()
+    ).toBe("使用您登录建工智管的账号密码（忘记请联系管理员）");
+
+    app.unmount();
+  });
+
+  it("emits close exactly once on TDesign close and immediately clears plaintext password", async () => {
+    const visible = ref(true);
+    const password = ref("Sensitive#2026");
+    const onClose = vi.fn();
+
+    const { root, app } = mountSheet(() =>
+      h(JgApprovalDecisionSheetClient, {
+        visible: visible.value,
+        requiresSelfReview: true,
+        confirmationPassword: password.value,
+        "onUpdate:visible": (val: boolean) => {
+          visible.value = val;
+        },
+        "onUpdate:confirmationPassword": (val: string) => {
+          password.value = val;
+        },
+        onClose
+      })
+    );
+
+    const dialog = walk(root).find((node) => node.tag === "t-dialog")!;
+    // Simulate TDesign emitting both `close` and `update:visible(false)` on ESC/X/overlay
+    (dialog.props.onTriggerTDesignClose as () => void)();
+    await nextTick();
+
+    expect(visible.value).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(password.value).toBe("");
 
     app.unmount();
   });
@@ -527,7 +650,7 @@ describe("JgApprovalDecisionSheet", () => {
     app.unmount();
   });
 
-  it("prioritizes real approval node name in header, appends quick comments safely, and auto-focuses textarea on return intent", async () => {
+  it("prioritizes real approval node name in header, appends quick comments safely, auto-focuses on desktop return intent, and suppresses auto-focus on mobile viewport", async () => {
     expect(appendApprovalQuickComment("", "同意")).toBe("同意");
     expect(appendApprovalQuickComment("手工意见", "请补发票")).toBe("手工意见；请补发票");
     expect(appendApprovalQuickComment("手工意见，", "请补发票")).toBe("手工意见， 请补发票");
@@ -543,6 +666,7 @@ describe("JgApprovalDecisionSheet", () => {
       resolveDecisionSheetHeaderNode({ nodeName: "", nodeLabel: "财务主管复核", panelTitle: "付款审批" })
     ).toEqual({ nodeBadge: "财务主管复核", handlerHint: "" });
 
+    // 1. Desktop viewport auto-focuses comment on return intent
     textareaFocusSpy.mockClear();
     const visible = ref(false);
     const { root, app } = mountSheet(() =>
@@ -566,24 +690,113 @@ describe("JgApprovalDecisionSheet", () => {
     expect(textOf(nodeBadge!)).toContain("付款审批");
     const handlerHint = walk(root).find((n) => n.props["data-testid"] === "decision-sheet-handler-hint");
     expect(textOf(handlerHint!)).toContain("待办人：张总");
-
     app.unmount();
+
+    // 2. Mobile viewport (<= 767px) does NOT force-focus textarea on open (prevents keyboard covering summary)
+    textareaFocusSpy.mockClear();
+    vi.stubGlobal("window", {
+      matchMedia: (query: string) => ({ matches: query.includes("max-width: 767px") })
+    });
+    try {
+      const mobileVisible = ref(false);
+      const mobile = mountSheet(() =>
+        h(JgApprovalDecisionSheetClient, {
+          visible: mobileVisible.value,
+          title: "钢材付款申请",
+          initialIntent: "return",
+          showApprove: true,
+          showReturn: true
+        })
+      );
+      mobileVisible.value = true;
+      await nextTick();
+      await nextTick();
+      expect(textareaFocusSpy).not.toHaveBeenCalled();
+      mobile.app.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it("enforces zero <t-drawer>, zero theme=warning, >=14px RMB uppercase, >=16px button separation, sticky bottom primary bar, and mobile bottom-sheet rules", () => {
+  it("passes selfReviewMessage, field-level errors, and highlights password input on server password errorCode", async () => {
+    const customMsg = "本单由经办人代您提交，但报销人为您本人且已进入您的审批节点。";
+    const { root, app } = mountSheet(() =>
+      h(JgApprovalDecisionSheetClient, {
+        visible: true,
+        requiresSelfReview: true,
+        selfReviewMessage: customMsg,
+        commentError: "请填写驳回原因",
+        selfReviewReasonError: "请填写自审原因",
+        confirmationPasswordError: "请输入当前密码"
+      })
+    );
+
+    expect(textOf(root)).toContain(customMsg);
+    const commentBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "decision-sheet-comment"
+    );
+    expect(commentBox?.props.status).toBe("error");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "decision-sheet-comment-error")!).trim()
+    ).toBe("请填写驳回原因");
+
+    const reasonBox = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "self-review-reason"
+    );
+    const pwdBox = walk(root).find(
+      (node) => node.tag === "t-input" && node.props["data-testid"] === "self-review-password"
+    );
+    expect(reasonBox?.props.status).toBe("error");
+    expect(pwdBox?.props.status).toBe("error");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "self-review-reason-error")!).trim()
+    ).toBe("请填写自审原因");
+    expect(
+      textOf(walk(root).find((node) => node.props["data-testid"] === "self-review-password-error")!).trim()
+    ).toBe("请输入当前密码");
+
+    app.unmount();
+
+    // Server password error via errorCode marks password input error and auto-focuses
+    inputFocusSpy.mockClear();
+    const serverErr = ref("");
+    const serverCode = ref<string | null>(null);
+    const errMount = mountSheet(() =>
+      h(JgApprovalDecisionSheetClient, {
+        visible: true,
+        requiresSelfReview: true,
+        error: serverErr.value,
+        errorCode: serverCode.value
+      })
+    );
+    serverErr.value = "当前登录密码不正确";
+    serverCode.value = "INVALID_CONFIRMATION_PASSWORD";
+    await nextTick();
+    await nextTick();
+    const errPwdBox = walk(errMount.root).find(
+      (node) => node.tag === "t-input" && node.props["data-testid"] === "self-review-password"
+    );
+    expect(errPwdBox?.props.status).toBe("error");
+    expect(inputFocusSpy).toHaveBeenCalledTimes(1);
+    errMount.app.unmount();
+  });
+
+  it("enforces zero <t-drawer>, zero theme=warning, >=14px RMB uppercase, >=16px button separation, standard #footer (no sticky body actions), single self-review notice, and mobile bottom-sheet rules", () => {
     const source = readFileSync(new URL("./JgApprovalDecisionSheet.vue", import.meta.url), "utf8");
     expect(source).not.toMatch(/<t-drawer\b/i);
     expect(source).not.toMatch(/theme\s*=\s*["']warning["']/i);
     expect(source).not.toMatch(/<t-tag\b/i);
+    expect(source).not.toContain("jg-decision-sheet__self-review-notice");
+    expect(source).not.toContain("position: sticky;");
     expect(source).toContain('attach="body"');
-    expect(source).toContain(':footer="false"');
+    expect(source).toContain(":destroy-on-close=\"true\"");
+    expect(source).toContain("#footer");
     expect(source).toContain("var(--jg-radius-overlay)");
     expect(source).toContain("env(safe-area-inset-bottom)");
     expect(source).toContain("min-height: 44px;");
     expect(source).toContain("gap: var(--jg-space-lg);");
-    expect(source).toContain("position: sticky;");
-    expect(source).toContain("bottom: 0;");
     expect(source).toContain("jg-decision-sheet__danger-zone");
+    expect(source).toContain('html[data-keyboard="open"]');
 
     const rmbStyleBlock = source.match(/\.jg-decision-sheet__rmb-uppercase\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(rmbStyleBlock).toContain("font-size: var(--jg-font-size-body);");

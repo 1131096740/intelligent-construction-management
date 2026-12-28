@@ -23,7 +23,7 @@ const groups = computed(() => {
   >
     <t-alert
       theme="info"
-      :title="`以下内容来自${snapshotStageLabel}时冻结的业务快照`"
+      :title="`以下内容来自${snapshotStageLabel}时留存的业务快照（不可改）`"
       :close="false"
     />
     <t-card
