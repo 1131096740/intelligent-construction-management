@@ -1256,6 +1256,16 @@ export class TemporaryContractAdvanceService {
         canAbandon:
           (row.status === "draft" || row.status === "returned_for_revision") &&
           row.applicantUserId === actorUserId,
+        canVoidApproved:
+          row.status === "approved_pending_payment" &&
+          row.paidAmountCents === 0n &&
+          row.executions.length === 0 &&
+          row.convertedAmountCents === 0n &&
+          row.refundedAmountCents === 0n &&
+          row.expenseConvertedAmountCents === 0n &&
+          !(actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0) &&
+          (row.applicantUserId === actorUserId ||
+            canPerform("temporary_contract_advance.void_approved", actorRoles)),
         canExecute,
         executionMode: canExecute ? companyExecutionCapability.executionMode : null,
         requiresDirectorProxyReason: canExecute
@@ -1853,12 +1863,189 @@ export class TemporaryContractAdvanceService {
 
   async abandon(id: string, actorUserId: string, input: AbandonTemporaryContractAdvanceDto) {
     const expectedUpdatedAt = parseExpectedDate(input.expectedUpdatedAt, "单据更新时间");
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new BadRequestException("请填写放弃或作废原因");
+    }
+
+    const hasPreCheckAdvance =
+      typeof (this.prisma as unknown as { temporaryContractAdvance?: { findUnique?: unknown } })
+        ?.temporaryContractAdvance?.findUnique === "function";
+    let verifyPasswordInTx:
+      | ((tx: Prisma.TransactionClient) => Promise<void>)
+      | null = null;
+    if (hasPreCheckAdvance) {
+      const current = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
+      if (!current) {
+        throw new NotFoundException("未找到对应的待补合同暂付款单据");
+      }
+      if (current.status === "approved_pending_payment") {
+        if (typeof this.prisma.user?.findUnique === "function") {
+          const actor = await this.prisma.user.findUnique({
+            where: { id: actorUserId },
+            select: { isActive: true }
+          });
+          if (!actor?.isActive) {
+            throw new ForbiddenException("当前账号不存在或已停用");
+          }
+        }
+        const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+          this.prisma,
+          actorUserId,
+          current.projectId
+        );
+        const actorRoles = resolveEffectiveRoleKeys(
+          actorScopes.globalRoleKeys,
+          actorScopes.projectRoleKeys
+        );
+        const isPureSuperAdmin =
+          actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0;
+        const isApplicant = current.applicantUserId === actorUserId;
+        if (
+          isPureSuperAdmin ||
+          (!isApplicant && !canPerform("temporary_contract_advance.void_approved", actorRoles))
+        ) {
+          throw new ForbiddenException(
+            "只有财务主管、出纳、综合部主管或原申请人可以作废已批未付的待补合同暂付款"
+          );
+        }
+        if (
+          current.paidAmountCents !== 0n ||
+          current.convertedAmountCents !== 0n ||
+          current.refundedAmountCents !== 0n ||
+          current.expenseConvertedAmountCents !== 0n
+        ) {
+          throw new ConflictException("该待补合同暂付款已发生实际付款或核销，不能直接作废");
+        }
+        if (typeof this.prisma.temporaryContractAdvanceExecution?.count === "function") {
+          const executionCount = await this.prisma.temporaryContractAdvanceExecution.count({
+            where: { temporaryAdvanceId: current.id }
+          });
+          if (executionCount > 0) {
+            throw new ConflictException("该待补合同暂付款已存在实际付款记录，不能直接作废");
+          }
+        }
+        if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+          throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+        }
+        const rawConfirmationPassword = input.confirmationPassword;
+        if (!rawConfirmationPassword?.trim()) {
+          throw new BadRequestException("作废已审批待实付的急付单必须输入本人当前登录密码二次确认");
+        }
+        if (this.auth) {
+          verifyPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+            this.auth,
+            actorUserId,
+            rawConfirmationPassword,
+            { passTxToLegacyMock: true }
+          );
+        }
+      }
+    }
+
     return withSerializableRetry(
       this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
+        if (current.status === "abandoned") {
+          throw new ConflictException("该待补合同暂付款已放弃或作废，请勿重复操作");
+        }
+        if (
+          current.status === "partially_paid" ||
+          current.status === "paid_open" ||
+          current.status === "closed"
+        ) {
+          throw new ConflictException(
+            "该待补合同暂付款已发生实际付款，不能直接作废，请通过补签合同转挂、对方退款或转无合同费用核销"
+          );
+        }
+        if (current.status === "approved_pending_payment") {
+          if (typeof tx.user?.findUnique === "function") {
+            const actor = await tx.user.findUnique({
+              where: { id: actorUserId },
+              select: { isActive: true }
+            });
+            if (!actor?.isActive) {
+              throw new ForbiddenException("当前账号不存在或已停用");
+            }
+          }
+          const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+            tx,
+            actorUserId,
+            current.projectId
+          );
+          const actorRoles = resolveEffectiveRoleKeys(
+            actorScopes.globalRoleKeys,
+            actorScopes.projectRoleKeys
+          );
+          const isPureSuperAdmin =
+            actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0;
+          const isApplicant = current.applicantUserId === actorUserId;
+          if (
+            isPureSuperAdmin ||
+            (!isApplicant && !canPerform("temporary_contract_advance.void_approved", actorRoles))
+          ) {
+            throw new ForbiddenException(
+              "只有财务主管、出纳、综合部主管或原申请人可以作废已批未付的待补合同暂付款"
+            );
+          }
+          if (
+            current.paidAmountCents !== 0n ||
+            current.convertedAmountCents !== 0n ||
+            current.refundedAmountCents !== 0n ||
+            current.expenseConvertedAmountCents !== 0n
+          ) {
+            throw new ConflictException("该待补合同暂付款已发生实际付款或核销，不能直接作废");
+          }
+          if (typeof tx.temporaryContractAdvanceExecution?.count === "function") {
+            const executionCount = await tx.temporaryContractAdvanceExecution.count({
+              where: { temporaryAdvanceId: current.id }
+            });
+            if (executionCount > 0) {
+              throw new ConflictException("该待补合同暂付款已存在实际付款记录，不能直接作废");
+            }
+          }
+          if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+            throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+          }
+          const rawConfirmationPassword = input.confirmationPassword;
+          if (!rawConfirmationPassword?.trim()) {
+            throw new BadRequestException(
+              "作废已审批待实付的急付单必须输入本人当前登录密码二次确认"
+            );
+          }
+          if (!this.auth) {
+            throw new BadRequestException("密码确认服务暂不可用");
+          }
+          if (verifyPasswordInTx) {
+            await verifyPasswordInTx(tx);
+          } else {
+            await this.auth.confirmPassword(actorUserId, rawConfirmationPassword, tx);
+          }
+          const updated = await tx.temporaryContractAdvance.update({
+            where: { id: current.id },
+            data: { status: "abandoned" }
+          });
+          await this.audit.record(tx, {
+            actorUserId,
+            action: "temporary_contract_advance.void_approved",
+            businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+            businessId: current.id,
+            metadata: {
+              code: current.code,
+              fromStatus: current.status,
+              approvedAmountCents: moneyCentsToApi(
+                current.approvedAmountCents ?? current.requestedAmountCents
+              ),
+              reason,
+              actorRoles,
+              actedAsApplicant: isApplicant
+            }
+          });
+          return { id: updated.id, code: updated.code, status: updated.status };
+        }
         if (current.status !== "draft" && current.status !== "returned_for_revision") {
-          throw new ConflictException("只有草稿或退回待修订状态的单据可以放弃");
+          throw new ConflictException("只有草稿、退回待修订或已批准未实付状态的单据可以放弃或作废");
         }
         if (current.applicantUserId !== actorUserId) {
           throw new ForbiddenException("只有原经办申请人可以放弃该申请");
@@ -1875,7 +2062,7 @@ export class TemporaryContractAdvanceService {
           action: "temporary_contract_advance.abandon",
           businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
           businessId: current.id,
-          metadata: { code: current.code, reason: input.reason.trim() }
+          metadata: { code: current.code, reason }
         });
         return { id: updated.id, code: updated.code, status: updated.status };
       },
@@ -2500,7 +2687,9 @@ export class TemporaryContractAdvanceService {
           await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
         }
 
-        await this.projectFunding.lockFundingContext(tx, current.projectId);
+        if (!fundAccount) {
+          await this.projectFunding.lockFundingContext(tx, current.projectId);
+        }
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
         const executionId = randomUUID();
@@ -2678,16 +2867,18 @@ export class TemporaryContractAdvanceService {
           }
         });
 
-        await this.projectFunding.allocateExecution(tx, {
-          projectId: current.projectId,
-          executionType: "temporary_contract_advance_execution",
-          executionId: execution.id,
-          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
-          businessId: current.id,
-          amountCents,
-          occurredAt: paidAt,
-          actorUserId
-        });
+        if (!fundAccount) {
+          await this.projectFunding.allocateExecution(tx, {
+            projectId: current.projectId,
+            executionType: "temporary_contract_advance_execution",
+            executionId: execution.id,
+            businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+            businessId: current.id,
+            amountCents,
+            occurredAt: paidAt,
+            actorUserId
+          });
+        }
 
         const nextPaidCents = current.paidAmountCents + amountCents;
         const nextStatus = deriveStatusAfterPaymentOrClosure({
@@ -3130,7 +3321,25 @@ export class TemporaryContractAdvanceService {
           throw new BadRequestException("该笔原实付累计退款金额不能超过原实付金额");
         }
 
-        await this.projectFunding.lockFundingContext(tx, current.projectId);
+        const hasLegacyFundingAllocation = execution.accountId
+          ? typeof tx.projectFundingAllocation?.findFirst === "function"
+            ? Boolean(
+                await tx.projectFundingAllocation.findFirst({
+                  where: {
+                    projectId: current.projectId,
+                    executionType: "temporary_contract_advance_execution",
+                    executionId: execution.id,
+                    direction: "debit",
+                    reversalKey: "original"
+                  },
+                  select: { id: true }
+                })
+              )
+            : false
+          : true;
+        if (hasLegacyFundingAllocation) {
+          await this.projectFunding.lockFundingContext(tx, current.projectId);
+        }
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
         const refundId = randomUUID();
@@ -3294,16 +3503,18 @@ export class TemporaryContractAdvanceService {
           }
         });
 
-        await this.projectFunding.reverseExecution(tx, {
-          projectId: current.projectId,
-          executionType: "temporary_contract_advance_execution",
-          executionId: execution.id,
-          amountCents,
-          occurredAt: receivedDateOnly,
-          reversalKey: `refund:${refund.id}`,
-          reason: input.reason.trim(),
-          actorUserId
-        });
+        if (hasLegacyFundingAllocation) {
+          await this.projectFunding.reverseExecution(tx, {
+            projectId: current.projectId,
+            executionType: "temporary_contract_advance_execution",
+            executionId: execution.id,
+            amountCents,
+            occurredAt: receivedDateOnly,
+            reversalKey: `refund:${refund.id}`,
+            reason: input.reason.trim(),
+            actorUserId
+          });
+        }
 
         const nextRefundedCents = current.refundedAmountCents + amountCents;
         const nextStatus = deriveStatusAfterPaymentOrClosure({

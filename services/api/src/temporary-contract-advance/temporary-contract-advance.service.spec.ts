@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
 
@@ -460,6 +460,7 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       },
       temporaryContractAdvanceExecution: {
         findUnique: jest.fn().mockResolvedValue(null),
+        count: jest.fn().mockResolvedValue(0),
         findFirst: jest.fn().mockResolvedValue(
           options?.existingExecution ?? {
             id: "exec-1",
@@ -473,6 +474,9 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
           createdExecutions.push(data);
           return data;
         })
+      },
+      projectFundingAllocation: {
+        findFirst: jest.fn().mockResolvedValue(null)
       },
       temporaryContractAdvanceRefund: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -559,7 +563,7 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined)
     };
     const auth = {
-      preparePasswordConfirmation: jest.fn().mockResolvedValue({ ok: true }),
+      preparePasswordConfirmation: jest.fn().mockResolvedValue({ passwordHash: "hashed-pw" }),
       assertConfirmedPasswordInTransaction: jest.fn().mockResolvedValue(undefined),
       confirmPassword: jest.fn().mockResolvedValue(undefined)
     };
@@ -580,6 +584,12 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       service,
       now,
       tx,
+      prisma,
+      projectFunding,
+      operatingSources,
+      projectVisibility,
+      auth,
+      audit,
       createdRegistrations,
       createdSourceBatches,
       createdExecutions,
@@ -626,6 +636,9 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       fundRegistrationId: fixture.createdRegistrations[0].id,
       openingTreatment: "not_included"
     });
+    expect(fixture.projectFunding.lockFundingContext).not.toHaveBeenCalled();
+    expect(fixture.projectFunding.allocateExecution).not.toHaveBeenCalled();
+    expect(fixture.operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(1);
   });
 
   it("三态日期防错：晚于核对日拦截 included_in_opening，早于核对日拦截 not_included 且 included_in_opening 不扣实时余额", async () => {
@@ -671,6 +684,8 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       openingTreatment: "included_in_opening"
     });
     expect(beforeAllowed.createdExecutions[0].fundRegistrationId ?? null).toBeNull();
+    expect(beforeAllowed.projectFunding.lockFundingContext).not.toHaveBeenCalled();
+    expect(beforeAllowed.projectFunding.allocateExecution).not.toHaveBeenCalled();
   });
 
   it("公共现金暂付款：允许当前公共现金保管人办理并扣减公共现金账户，拦截财务人员操作公共现金", async () => {
@@ -768,6 +783,137 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       accountId: "acc-comp-1",
       fundRegistrationId: allowed.createdRegistrations[0].id
     });
+    expect(allowed.projectFunding.lockFundingContext).not.toHaveBeenCalled();
+    expect(allowed.projectFunding.reverseExecution).not.toHaveBeenCalled();
+  });
+
+  it("旧项目无 RegisteredFundAccount 时仍走旧版 projectFunding.lockFundingContext / allocateExecution 与 reverseExecution", async () => {
+    const legacyExecFixture = createFundLinkageFixture({
+      asOfDate: "2026-12-10",
+      balanceYuan: "1000.0000"
+    });
+    legacyExecFixture.tx.registeredFundAccount.findUnique.mockResolvedValue(null);
+
+    await legacyExecFixture.service.recordExecution("adv-1", "actor-1", {
+      idempotencyKey: "12121212-1212-4121-8121-121212121212",
+      amountCents: "50000",
+      paidAt: "2026-12-11",
+      voucherFileId: "file-voucher-1",
+      expectedUpdatedAt: legacyExecFixture.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+
+    expect(legacyExecFixture.createdRegistrations).toHaveLength(0);
+    expect(legacyExecFixture.createdExecutions[0].accountId).toBeUndefined();
+    expect(legacyExecFixture.projectFunding.lockFundingContext).toHaveBeenCalledWith(
+      legacyExecFixture.tx,
+      "proj-1"
+    );
+    expect(legacyExecFixture.projectFunding.allocateExecution).toHaveBeenCalledTimes(1);
+    expect(legacyExecFixture.projectFunding.allocateExecution).toHaveBeenCalledWith(
+      legacyExecFixture.tx,
+      expect.objectContaining({
+        projectId: "proj-1",
+        executionType: "temporary_contract_advance_execution",
+        businessId: "adv-1",
+        amountCents: 50000n
+      })
+    );
+
+    const legacyRefundFixture = createFundLinkageFixture({
+      advanceStatus: "paid_open",
+      paidAmountCents: 50000n,
+      existingExecution: {
+        id: "exec-legacy-1",
+        temporaryAdvanceId: "adv-1",
+        amountCents: 50000n,
+        paidAt: new Date("2026-12-11T00:00:00.000Z"),
+        accountId: null
+      }
+    });
+    legacyRefundFixture.tx.registeredFundAccount.findUnique.mockResolvedValue(null);
+
+    await legacyRefundFixture.service.recordRefund("adv-1", "actor-1", {
+      idempotencyKey: "13131313-1313-4131-8131-131313131313",
+      executionId: "exec-legacy-1",
+      amountCents: "20000",
+      receivedAt: "2026-12-12",
+      voucherFileId: "file-voucher-1",
+      reason: "旧项目无登记账户退款",
+      expectedUpdatedAt: legacyRefundFixture.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+
+    expect(legacyRefundFixture.createdRegistrations).toHaveLength(0);
+    expect(legacyRefundFixture.projectFunding.lockFundingContext).toHaveBeenCalledWith(
+      legacyRefundFixture.tx,
+      "proj-1"
+    );
+    expect(legacyRefundFixture.projectFunding.reverseExecution).toHaveBeenCalledTimes(1);
+    expect(legacyRefundFixture.projectFunding.reverseExecution).toHaveBeenCalledWith(
+      legacyRefundFixture.tx,
+      expect.objectContaining({
+        projectId: "proj-1",
+        executionType: "temporary_contract_advance_execution",
+        executionId: "exec-legacy-1",
+        amountCents: 20000n
+      })
+    );
+  });
+
+  it("历史双记实付（既有 accountId 又有旧 ProjectFundingAllocation debit）退款时同时回补登记账户与回冲 reverseExecution", async () => {
+    const dualFixture = createFundLinkageFixture({
+      asOfDate: "2026-12-10",
+      balanceYuan: "200.0000",
+      advanceStatus: "paid_open",
+      paidAmountCents: 80000n,
+      existingExecution: {
+        id: "exec-dual-1",
+        temporaryAdvanceId: "adv-1",
+        amountCents: 80000n,
+        paidAt: new Date("2026-12-11T00:00:00.000Z"),
+        accountId: "acc-comp-1"
+      }
+    });
+    dualFixture.tx.projectFundingAllocation.findFirst.mockResolvedValue({ id: "pfa-orig-1" });
+
+    await dualFixture.service.recordRefund("adv-1", "actor-1", {
+      idempotencyKey: "14141414-1414-4141-8141-141414141414",
+      executionId: "exec-dual-1",
+      amountCents: "30000",
+      receivedAt: "2026-12-12",
+      voucherFileId: "file-voucher-1",
+      reason: "历史双记实付退款回冲",
+      expectedUpdatedAt: dualFixture.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+
+    expect(dualFixture.tx.projectFundingAllocation.findFirst).toHaveBeenCalledWith({
+      where: {
+        projectId: "proj-1",
+        executionType: "temporary_contract_advance_execution",
+        executionId: "exec-dual-1",
+        direction: "debit",
+        reversalKey: "original"
+      },
+      select: { id: true }
+    });
+    expect(dualFixture.createdRegistrations).toHaveLength(1);
+    expect(dualFixture.createdRegistrations[0].balanceYuan.toFixed(4)).toBe("500.0000");
+    expect(dualFixture.projectFunding.lockFundingContext).toHaveBeenCalledWith(
+      dualFixture.tx,
+      "proj-1"
+    );
+    expect(dualFixture.projectFunding.reverseExecution).toHaveBeenCalledTimes(1);
+    expect(dualFixture.projectFunding.reverseExecution).toHaveBeenCalledWith(
+      dualFixture.tx,
+      expect.objectContaining({
+        projectId: "proj-1",
+        executionType: "temporary_contract_advance_execution",
+        executionId: "exec-dual-1",
+        amountCents: 30000n
+      })
+    );
   });
 
   it("supports open_unsettled view alias, rejects cross-counterparty contract binding, and records actual paying company snapshot", async () => {
@@ -1287,5 +1433,430 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
         status: true
       })
     });
+  });
+});
+
+describe("TemporaryContractAdvanceService void approved unpaid & abandon compatibility", () => {
+  function createAbandonFixture(options?: {
+    status?: string;
+    applicantUserId?: string;
+    paidAmountCents?: bigint;
+    convertedAmountCents?: bigint;
+    refundedAmountCents?: bigint;
+    expenseConvertedAmountCents?: bigint;
+    executionCount?: number;
+    globalRoleKeys?: string[];
+    projectRoleKeys?: string[];
+    actorActive?: boolean;
+  }) {
+    const now = new Date("2026-12-20T08:00:00.000Z");
+    const advanceRow = {
+      id: "adv-void-1",
+      code: "ZFK-20261220-001",
+      projectId: "proj-1",
+      applicantUserId: options?.applicantUserId ?? "applicant-1",
+      status: options?.status ?? "approved_pending_payment",
+      requestedAmountCents: 500_000n,
+      approvedAmountCents: 450_000n,
+      paidAmountCents: options?.paidAmountCents ?? 0n,
+      convertedAmountCents: options?.convertedAmountCents ?? 0n,
+      refundedAmountCents: options?.refundedAmountCents ?? 0n,
+      expenseConvertedAmountCents: options?.expenseConvertedAmountCents ?? 0n,
+      updatedAt: now
+    };
+    const updatedCalls: Array<Record<string, unknown>> = [];
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: advanceRow.id }]),
+      user: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue(
+            options?.actorActive === false ? { isActive: false } : { isActive: true }
+          )
+      },
+      temporaryContractAdvance: {
+        findUnique: jest.fn().mockResolvedValue(advanceRow),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(advanceRow),
+        update: jest.fn().mockImplementation(async ({ data }) => {
+          updatedCalls.push(data);
+          return { ...advanceRow, ...data };
+        })
+      },
+      temporaryContractAdvanceExecution: {
+        count: jest.fn().mockResolvedValue(options?.executionCount ?? 0)
+      }
+    };
+    const prisma = {
+      ...tx,
+      $transaction: jest
+        .fn()
+        .mockImplementation(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const projectVisibility = {
+      effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+        globalRoleKeys: options?.globalRoleKeys ?? [],
+        projectRoleKeys: options?.projectRoleKeys ?? []
+      })
+    };
+    const auth = {
+      preparePasswordConfirmation: jest.fn().mockResolvedValue({ passwordHash: "hashed-pw" }),
+      assertConfirmedPasswordInTransaction: jest.fn().mockResolvedValue(undefined),
+      confirmPassword: jest.fn().mockResolvedValue(undefined)
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+
+    const service = new TemporaryContractAdvanceService(
+      prisma as never,
+      audit as never,
+      {} as never,
+      {} as never,
+      projectVisibility as never,
+      {} as never,
+      {} as never,
+      auth as never
+    );
+
+    return { service, now, tx, prisma, auth, audit, updatedCalls, advanceRow };
+  }
+
+  it.each([
+    {
+      label: "财务主管（finance_director）",
+      actorUserId: "u-fin-dir",
+      globalRoleKeys: ["finance_director"],
+      projectRoleKeys: [],
+      actedAsApplicant: false
+    },
+    {
+      label: "出纳（finance_staff 全局）",
+      actorUserId: "u-cashier",
+      globalRoleKeys: ["finance_staff"],
+      projectRoleKeys: [],
+      actedAsApplicant: false
+    },
+    {
+      label: "出纳（finance_staff 本项目）",
+      actorUserId: "u-proj-cashier",
+      globalRoleKeys: [],
+      projectRoleKeys: ["finance_staff"],
+      actedAsApplicant: false
+    },
+    {
+      label: "综合部主管（comprehensive_director）",
+      actorUserId: "u-comp-dir",
+      globalRoleKeys: ["comprehensive_director"],
+      projectRoleKeys: [],
+      actedAsApplicant: false
+    },
+    {
+      label: "原申请人（applicantUserId，即使岗位仅为项目经理/合同员）",
+      actorUserId: "applicant-1",
+      globalRoleKeys: [],
+      projectRoleKeys: ["project_manager"],
+      actedAsApplicant: true
+    }
+  ])(
+    "允许 $label 作废已审批未实付急付单，校验原始登录密码并写入 temporary_contract_advance.void_approved 审计",
+    async ({ actorUserId, globalRoleKeys, projectRoleKeys, actedAsApplicant }) => {
+      const fixture = createAbandonFixture({
+        globalRoleKeys,
+        projectRoleKeys
+      });
+      const rawPasswordWithSpace = "  KeepExactPass123! ";
+
+      const result = await fixture.service.abandon("adv-void-1", actorUserId, {
+        expectedUpdatedAt: fixture.now.toISOString(),
+        reason: "  重复提交且未打款，作废处理  ",
+        confirmationPassword: rawPasswordWithSpace
+      });
+
+      expect(result).toEqual({
+        id: "adv-void-1",
+        code: "ZFK-20261220-001",
+        status: "abandoned"
+      });
+      expect(fixture.updatedCalls).toEqual([{ status: "abandoned" }]);
+      expect(fixture.auth.preparePasswordConfirmation).toHaveBeenCalledWith(
+        actorUserId,
+        rawPasswordWithSpace
+      );
+      expect(fixture.auth.assertConfirmedPasswordInTransaction).toHaveBeenCalledWith(
+        fixture.tx,
+        actorUserId,
+        "hashed-pw"
+      );
+      expect(fixture.audit.record).toHaveBeenCalledWith(fixture.tx, {
+        actorUserId,
+        action: "temporary_contract_advance.void_approved",
+        businessType: "temporary_contract_advance",
+        businessId: "adv-void-1",
+        metadata: expect.objectContaining({
+          code: "ZFK-20261220-001",
+          fromStatus: "approved_pending_payment",
+          approvedAmountCents: "450000",
+          reason: "重复提交且未打款，作废处理",
+          actedAsApplicant
+        })
+      });
+    }
+  );
+
+  it.each([
+    { label: "super_admin（非申请人）", actorUserId: "u-sa", globalRoleKeys: ["super_admin"], projectRoleKeys: [] },
+    { label: "pure super_admin（即便误标为申请人）", actorUserId: "applicant-1", globalRoleKeys: ["super_admin"], projectRoleKeys: [] },
+    { label: "项目经理（非申请人）", actorUserId: "u-pm", globalRoleKeys: [], projectRoleKeys: ["project_manager"] },
+    { label: "合同部主管（非申请人）", actorUserId: "u-cd", globalRoleKeys: ["contract_director"], projectRoleKeys: [] },
+    { label: "董事长（非申请人）", actorUserId: "u-chair", globalRoleKeys: ["chairman"], projectRoleKeys: [] },
+    { label: "总经理（非申请人）", actorUserId: "u-gm", globalRoleKeys: ["general_manager"], projectRoleKeys: [] },
+    { label: "会计（finance_accountant）", actorUserId: "u-acc", globalRoleKeys: ["finance_accountant"], projectRoleKeys: [] },
+    { label: "跨项目出纳（当前项目无有效角色）", actorUserId: "u-other-cashier", globalRoleKeys: [], projectRoleKeys: [] },
+    { label: "已停用账号", actorUserId: "u-disabled", globalRoleKeys: ["finance_director"], projectRoleKeys: [], actorActive: false }
+  ])(
+    "拦截 $label 越权作废已批未付急付单（403）且不触发 bcrypt 与事务",
+    async ({ actorUserId, globalRoleKeys, projectRoleKeys, actorActive }) => {
+      const fixture = createAbandonFixture({
+        globalRoleKeys,
+        projectRoleKeys,
+        actorActive
+      });
+
+      await expect(
+        fixture.service.abandon("adv-void-1", actorUserId, {
+          expectedUpdatedAt: fixture.now.toISOString(),
+          reason: "尝试越权作废",
+          confirmationPassword: "Password123!"
+        })
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(fixture.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+      expect(fixture.auth.confirmPassword).not.toHaveBeenCalled();
+      expect(fixture.prisma.$transaction).not.toHaveBeenCalled();
+      expect(fixture.updatedCalls).toHaveLength(0);
+    }
+  );
+
+  it("已批未付作废缺少或空白密码时返回 400 且不触发 bcrypt 与事务", async () => {
+    const fixture = createAbandonFixture({ globalRoleKeys: ["finance_director"] });
+
+    for (const confirmationPassword of [undefined, "", "   "]) {
+      await expect(
+        fixture.service.abandon("adv-void-1", "u-fin-dir", {
+          expectedUpdatedAt: fixture.now.toISOString(),
+          reason: "取消付款",
+          confirmationPassword
+        })
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+
+    expect(fixture.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+    expect(fixture.auth.confirmPassword).not.toHaveBeenCalled();
+    expect(fixture.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("已实付、部分实付、已闭环、已放弃、存在实付明细、存在核销额或版本过时均返回 409 且不触发 bcrypt", async () => {
+    for (const status of ["partially_paid", "paid_open", "closed", "abandoned", "approval_pending", "rejected"]) {
+      const f = createAbandonFixture({ status, globalRoleKeys: ["finance_director"] });
+      await expect(
+        f.service.abandon("adv-void-1", "u-fin-dir", {
+          expectedUpdatedAt: f.now.toISOString(),
+          reason: "尝试作废不可作废单据",
+          confirmationPassword: "Password123!"
+        })
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(f.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+      expect(f.auth.confirmPassword).not.toHaveBeenCalled();
+    }
+
+    // approved_pending_payment 但 paidAmountCents > 0 或三出口金额 > 0 或 executionCount > 0 或版本过时
+    const dirtyPaid = createAbandonFixture({
+      globalRoleKeys: ["finance_director"],
+      paidAmountCents: 100n
+    });
+    await expect(
+      dirtyPaid.service.abandon("adv-void-1", "u-fin-dir", {
+        expectedUpdatedAt: dirtyPaid.now.toISOString(),
+        reason: "尝试作废脏数据",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(dirtyPaid.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+
+    const dirtyExit = createAbandonFixture({
+      globalRoleKeys: ["finance_director"],
+      refundedAmountCents: 100n
+    });
+    await expect(
+      dirtyExit.service.abandon("adv-void-1", "u-fin-dir", {
+        expectedUpdatedAt: dirtyExit.now.toISOString(),
+        reason: "尝试作废存在退款额单据",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(dirtyExit.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+
+    const dirtyExec = createAbandonFixture({
+      globalRoleKeys: ["finance_director"],
+      executionCount: 1
+    });
+    await expect(
+      dirtyExec.service.abandon("adv-void-1", "u-fin-dir", {
+        expectedUpdatedAt: dirtyExec.now.toISOString(),
+        reason: "尝试作废存在实付记录单据",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(dirtyExec.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+
+    const staleVersion = createAbandonFixture({ globalRoleKeys: ["finance_director"] });
+    await expect(
+      staleVersion.service.abandon("adv-void-1", "u-fin-dir", {
+        expectedUpdatedAt: new Date("2026-12-19T00:00:00.000Z").toISOString(),
+        reason: "过期版本尝试作废",
+        confirmationPassword: "Password123!"
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(staleVersion.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+  });
+
+  it("草稿与退回待修订放弃保持 100% 向后兼容：无需密码、仅原申请人、审计仍为 temporary_contract_advance.abandon", async () => {
+    for (const status of ["draft", "returned_for_revision"]) {
+      const f = createAbandonFixture({ status, applicantUserId: "applicant-1" });
+      const res = await f.service.abandon("adv-void-1", "applicant-1", {
+        expectedUpdatedAt: f.now.toISOString(),
+        reason: "草稿不再需要"
+      });
+      expect(res.status).toBe("abandoned");
+      expect(f.auth.preparePasswordConfirmation).not.toHaveBeenCalled();
+      expect(f.auth.confirmPassword).not.toHaveBeenCalled();
+      expect(f.audit.record).toHaveBeenCalledWith(f.tx, {
+        actorUserId: "applicant-1",
+        action: "temporary_contract_advance.abandon",
+        businessType: "temporary_contract_advance",
+        businessId: "adv-void-1",
+        metadata: { code: "ZFK-20261220-001", reason: "草稿不再需要" }
+      });
+
+      // 非原申请人（即使是财务主管）不能放弃草稿/退回单
+      const other = createAbandonFixture({
+        status,
+        applicantUserId: "applicant-1",
+        globalRoleKeys: ["finance_director"]
+      });
+      await expect(
+        other.service.abandon("adv-void-1", "u-fin-dir", {
+          expectedUpdatedAt: other.now.toISOString(),
+          reason: "财务尝试放弃他人草稿"
+        })
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
+  it("detail() 准确返回 capabilities.canVoidApproved（四类允许身份为 true，非授权/已实付/非待付为 false）", async () => {
+    const buildDetailFixture = (options: {
+      status?: string;
+      paidAmountCents?: bigint;
+      executions?: Array<Record<string, unknown>>;
+      applicantUserId?: string;
+      globalRoleKeys?: string[];
+      projectRoleKeys?: string[];
+    }) => {
+      const now = new Date("2026-12-20T08:00:00.000Z");
+      const row = {
+        id: "adv-d1",
+        code: "ZFK-20261220-009",
+        projectId: "proj-1",
+        status: options.status ?? "approved_pending_payment",
+        payerCompanyEntityId: "comp-1",
+        payerCompanyNameSnapshot: "甲建工公司",
+        payeeBusinessPartyId: null,
+        payeeNameSnapshot: "宏达建材",
+        payeeNormalizedName: "宏达建材",
+        payeeCreditCodeSnapshot: null,
+        payeeBankName: null,
+        payeeBankAccount: null,
+        expectedContractSummary: "拟签钢材合同",
+        urgencyReason: "抢工急付",
+        expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+        requestedAmountCents: 100_000n,
+        approvedAmountCents: 100_000n,
+        paidAmountCents: options.paidAmountCents ?? 0n,
+        convertedAmountCents: 0n,
+        refundedAmountCents: 0n,
+        expenseConvertedAmountCents: 0n,
+        applicantUserId: options.applicantUserId ?? "applicant-1",
+        createdAt: now,
+        updatedAt: now,
+        closedAt: null,
+        attachments: [],
+        executions: options.executions ?? [],
+        contractConversions: [],
+        refunds: [],
+        expenseConversions: []
+      };
+      const prisma = {
+        temporaryContractAdvance: {
+          findFirst: jest.fn().mockResolvedValue(row),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", code: "P1", name: "项目一" }) },
+        approvalInstance: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findMany: jest.fn().mockResolvedValue([{ id: "applicant-1", name: "申请人" }]) }
+      };
+      const projectVisibility = {
+        visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+        effectiveRoleScopes: jest.fn().mockResolvedValue({
+          globalRoleKeys: options.globalRoleKeys ?? [],
+          projectRoleKeys: options.projectRoleKeys ?? []
+        })
+      };
+      return new TemporaryContractAdvanceService(
+        prisma as never,
+        { record: jest.fn() } as never,
+        {} as never,
+        {} as never,
+        projectVisibility as never,
+        {} as never,
+        {} as never
+      );
+    };
+
+    const finDirDetail = await buildDetailFixture({ globalRoleKeys: ["finance_director"] }).detail("adv-d1", "u-fd");
+    expect(finDirDetail.capabilities.canVoidApproved).toBe(true);
+    expect(finDirDetail.capabilities.canAbandon).toBe(false);
+
+    const cashierDetail = await buildDetailFixture({ projectRoleKeys: ["finance_staff"] }).detail("adv-d1", "u-cashier");
+    expect(cashierDetail.capabilities.canVoidApproved).toBe(true);
+
+    const compDirDetail = await buildDetailFixture({ globalRoleKeys: ["comprehensive_director"] }).detail("adv-d1", "u-comp");
+    expect(compDirDetail.capabilities.canVoidApproved).toBe(true);
+
+    const applicantDetail = await buildDetailFixture({ projectRoleKeys: ["contract_staff"] }).detail("adv-d1", "applicant-1");
+    expect(applicantDetail.capabilities.canVoidApproved).toBe(true);
+
+    const contractDirDetail = await buildDetailFixture({ globalRoleKeys: ["contract_director"] }).detail("adv-d1", "u-cd");
+    expect(contractDirDetail.capabilities.canVoidApproved).toBe(false);
+
+    const accountantDetail = await buildDetailFixture({ globalRoleKeys: ["finance_accountant"] }).detail("adv-d1", "u-acc");
+    expect(accountantDetail.capabilities.canVoidApproved).toBe(false);
+
+    const chairmanDetail = await buildDetailFixture({ globalRoleKeys: ["chairman"] }).detail("adv-d1", "u-chair");
+    expect(chairmanDetail.capabilities.canVoidApproved).toBe(false);
+
+    const paidDetail = await buildDetailFixture({
+      globalRoleKeys: ["finance_director"],
+      status: "partially_paid",
+      paidAmountCents: 10_000n
+    }).detail("adv-d1", "u-fd");
+    expect(paidDetail.capabilities.canVoidApproved).toBe(false);
+
+    const draftDetail = await buildDetailFixture({
+      projectRoleKeys: ["contract_staff"],
+      status: "draft"
+    }).detail("adv-d1", "applicant-1");
+    expect(draftDetail.capabilities.canVoidApproved).toBe(false);
+    expect(draftDetail.capabilities.canAbandon).toBe(true);
   });
 });

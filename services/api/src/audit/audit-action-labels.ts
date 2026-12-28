@@ -419,6 +419,7 @@ export const EXTRA_AUDIT_ACTION_LABELS: Record<string, string> = {
   "temporary_contract_advance.withdraw": "撤回待补合同暂付款",
   "temporary_contract_advance.withdraw_approval": "撤回暂付款审批",
   "temporary_contract_advance.abandon": "放弃待补合同暂付款",
+  "temporary_contract_advance.void_approved": "作废已批未付待补合同暂付款",
   "temporary_contract_advance.approval.approve": "批准待补合同暂付款",
   "temporary_contract_advance.approval.reject": "驳回待补合同暂付款",
   "temporary_contract_advance.approval.return": "退回待补合同暂付款",

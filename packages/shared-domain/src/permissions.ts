@@ -156,7 +156,8 @@ export const BUSINESS_ACTIONS = [
   "temporary_contract_advance.execute",
   "temporary_contract_advance.bind_contract",
   "temporary_contract_advance.refund",
-  "temporary_contract_advance.convert_expense"
+  "temporary_contract_advance.convert_expense",
+  "temporary_contract_advance.void_approved"
 ] as const;
 
 export type BusinessAction = (typeof BUSINESS_ACTIONS)[number];
@@ -693,6 +694,11 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "finance_director",
     "comprehensive_director",
     "project_manager"
+  ],
+  "temporary_contract_advance.void_approved": [
+    "finance_director",
+    "finance_staff",
+    "comprehensive_director"
   ]
 };
 

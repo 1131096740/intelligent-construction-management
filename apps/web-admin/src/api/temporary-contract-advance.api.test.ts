@@ -162,6 +162,57 @@ describe("temporary contract advance API (#560)", () => {
     expect(secondBody.expectedNodeIndex).toBeUndefined();
   });
 
+  it("forwards optional confirmationPassword on abandonTemporaryContractAdvance and preserves error code", async () => {
+    mockApiFetch
+      .mockResolvedValueOnce(okJson({ id: "adv-1", code: "ZFK-1", status: "abandoned" }))
+      .mockResolvedValueOnce(okJson({ id: "adv-2", code: "ZFK-2", status: "abandoned" }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message: "当前登录密码不正确",
+            code: "INVALID_CONFIRMATION_PASSWORD"
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    await abandonTemporaryContractAdvance("adv-1", {
+      expectedUpdatedAt: "2026-12-28T00:00:00.000Z",
+      reason: "草稿取消"
+    });
+    await abandonTemporaryContractAdvance("adv-2", {
+      expectedUpdatedAt: "2026-12-28T00:00:00.000Z",
+      reason: "重复发起，不再打款",
+      confirmationPassword: "MyPassword@2026"
+    });
+
+    const draftBody = JSON.parse(String(mockApiFetch.mock.calls[0]?.[1]?.body ?? "{}"));
+    expect(draftBody).toEqual({
+      expectedUpdatedAt: "2026-12-28T00:00:00.000Z",
+      reason: "草稿取消"
+    });
+    expect(draftBody.confirmationPassword).toBeUndefined();
+
+    const voidBody = JSON.parse(String(mockApiFetch.mock.calls[1]?.[1]?.body ?? "{}"));
+    expect(voidBody).toEqual({
+      expectedUpdatedAt: "2026-12-28T00:00:00.000Z",
+      reason: "重复发起，不再打款",
+      confirmationPassword: "MyPassword@2026"
+    });
+
+    await expect(
+      abandonTemporaryContractAdvance("adv-2", {
+        expectedUpdatedAt: "2026-12-28T00:00:00.000Z",
+        reason: "重复发起，不再打款",
+        confirmationPassword: "wrong"
+      })
+    ).rejects.toMatchObject({
+      message: "当前登录密码不正确",
+      status: 400,
+      code: "INVALID_CONFIRMATION_PASSWORD"
+    });
+  });
+
   it("forwards optional sort query parameter when listing temporary contract advances", async () => {
     mockApiFetch.mockImplementation(async () => okJson({ summary: {}, items: [] }));
 
