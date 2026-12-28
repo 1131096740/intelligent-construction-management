@@ -36,6 +36,9 @@ export interface ProcurementListItem {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 export interface ProcurementLedgerColumn { key: string; header: string; required: boolean }
 export interface GeneralProcurementSettlementSummary {

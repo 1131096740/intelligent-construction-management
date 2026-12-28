@@ -143,6 +143,9 @@ export type SettlementLifecycleLedgerRow = SettlementLedgerListReadModel["rows"]
   abandonedAt?: string | null;
   abandonReason?: string | null;
   copyAvailable?: boolean;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 };
 
 export type SettlementWorkbenchLedgerRow = SettlementLifecycleLedgerRow & {

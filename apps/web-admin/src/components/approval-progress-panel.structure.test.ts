@@ -1126,5 +1126,143 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(collectText(coreLogItems[0])).toContain("王经理");
     expect(collectText(coreLogItems[0])).not.toContain("张经办");
     remindFilteredMount.app.unmount();
+
+    // 13. 即将到我（myQueueStage === "upcoming_me"）：顶部展示排队提醒横幅，并在未来节点卡加虚线品牌框与「将由你审批」徽章
+    expect(source).toContain("border-style: dashed;");
+    expect(source).toContain("approval-progress__node--upcoming-me");
+    expect(source).toContain("approval-progress__upcoming-badge");
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-upcoming-me",
+      currentNodeIndex: 0,
+      currentNodeName: "项目经理审批",
+      totalNodeCount: 3,
+      myQueueStage: "upcoming_me",
+      myUpcomingNodeIndex: 2,
+      myUpcomingNodeName: "董事长/总经理审批",
+      nodesAheadCount: 2,
+      canRemind: true,
+      remindChannel: "in_app",
+      pendingRecipients: [{ id: "u-pm", name: "王项目经理" }],
+      remindableRecipients: [{ id: "u-pm", name: "王项目经理" }],
+      nodes: [
+        {
+          name: "项目经理审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-pm", name: "王项目经理" }],
+          pending: [{ id: "u-pm", name: "王项目经理" }],
+          legacyRoster: false
+        },
+        {
+          name: "财务主管审批",
+          mode: "或签",
+          status: "未审批",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [],
+          legacyRoster: false
+        },
+        {
+          name: "董事长/总经理审批",
+          mode: "或签",
+          status: "未审批",
+          participants: [{ id: "u-init", name: "王董" }],
+          pending: [],
+          legacyRoster: false
+        }
+      ]
+    });
+    const upcomingMount = await mountWithProps({ instanceId: "inst-upcoming-me" });
+    const upcomingBanner = findNodes(
+      upcomingMount.root,
+      (item) => item.props["data-testid"] === "approval-progress-upcoming-banner"
+    );
+    expect(upcomingBanner).toHaveLength(1);
+    const upcomingBannerText = collectText(upcomingBanner[0]!);
+    expect(upcomingBannerText).toContain("第 1/3 棒");
+    expect(upcomingBannerText).toContain("王项目经理");
+    expect(upcomingBannerText).toContain("前方还差 2 棒轮到你审批（董事长/总经理审批）");
+    expect(upcomingBannerText).toContain("轮到前暂不可审批");
+    expect(upcomingBannerText).toContain("催办");
+
+    const highlightedNodes = findNodes(
+      upcomingMount.root,
+      (item) => item.tag === "li" && item.props["data-upcoming-me"] === "true"
+    );
+    expect(highlightedNodes).toHaveLength(1);
+    expect(String(highlightedNodes[0]!.props.class ?? "")).toContain("approval-progress__node--upcoming-me");
+    expect(collectText(highlightedNodes[0]!)).toContain("董事长/总经理审批");
+    expect(collectText(highlightedNodes[0]!)).toContain("将由你审批");
+    upcomingMount.app.unmount();
+
+    // 14. viewerOnly + canRemind=true（如高管查看在途单）：展示催办按钮，确认催办前以 view="viewable" 刷新能力
+    fetchApprovalProgress.mockClear();
+    remindApprovalBySms.mockClear();
+    const viewerRemindableFlow = {
+      ...baseFlow,
+      id: "inst-exec-viewer",
+      viewerOnly: true,
+      canRemind: true,
+      remindChannel: "in_app" as const,
+      pendingRecipients: [{ id: "u-fin", name: "桂主管" }],
+      remindableRecipients: [{ id: "u-fin", name: "桂主管" }],
+      nodes: [
+        {
+          name: "财务主管审核",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [{ id: "u-fin", name: "桂主管" }],
+          legacyRoster: false
+        }
+      ]
+    };
+    fetchApprovalProgress.mockResolvedValue(viewerRemindableFlow);
+    remindApprovalBySms.mockResolvedValueOnce({
+      ...viewerRemindableFlow,
+      canRemind: false,
+      reminderUnavailableReason: "张总刚刚已催办，请稍后再试"
+    });
+    const execViewerRoot = makeNode("root");
+    const execViewerApp = testRenderer.createApp(Panel, { instanceId: "inst-exec-viewer", viewer: true });
+    const InteractiveStub = (name: string) => defineComponent({
+      name,
+      props: ["confirmBtn", "value", "options", "disabled", "loading", "theme", "variant", "placement", "message", "visible"],
+      emits: ["confirm", "change", "click", "visible-change"],
+      setup(props, { slots, emit }) {
+        return () => h(name, {
+          ...props,
+          onConfirm: () => emit("confirm"),
+          onChange: (val: unknown) => emit("change", val),
+          onClick: () => emit("click")
+        }, [name === "TAlert" && props.message ? String(props.message) : null, slots.content?.(), slots.default?.()]);
+      }
+    });
+    for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup", "TTag", "TTextarea"]) {
+      execViewerApp.component(name, InteractiveStub(name));
+    }
+    execViewerApp.mount(execViewerRoot);
+    await flush();
+    expect(collectText(execViewerRoot)).toContain("你当前仅有查看与催办权限，无法办理审批。");
+    const execPop = findNodes(execViewerRoot, (item) => item.tag === "TPopconfirm")[0];
+    expect(execPop).toBeDefined();
+    expect((execPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
+    (execPop.props.onConfirm as () => void)();
+    await flush();
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-exec-viewer", "viewable");
+    expect(remindApprovalBySms).toHaveBeenCalledTimes(1);
+    execViewerApp.unmount();
+
+    // 15. viewerOnly + canRemind=false（纯查看者如会计）：绝不展示催办按钮
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...viewerRemindableFlow,
+      id: "inst-pure-viewer",
+      viewerOnly: true,
+      canRemind: false
+    });
+    const pureViewer = await mountWithProps({ instanceId: "inst-pure-viewer", viewer: true });
+    expect(findNodes(pureViewer.root, (item) => item.tag === "TPopconfirm")).toHaveLength(0);
+    expect(collectText(pureViewer.root)).toContain("你当前只有查看权。");
+    pureViewer.app.unmount();
   });
 });

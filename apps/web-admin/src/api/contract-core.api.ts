@@ -598,6 +598,9 @@ export type ContractLifecycleLedgerRow = ContractLedgerListReadModel["rows"][num
   abandonReason?: string | null;
   canCreatePayment?: boolean;
   copyAvailable?: boolean;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 };
 
 export type ContractLifecycleLedgerFilterParams = Pick<

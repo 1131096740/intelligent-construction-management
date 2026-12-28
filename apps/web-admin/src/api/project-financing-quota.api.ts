@@ -41,6 +41,9 @@ export interface ProjectFinancingQuotaApprovalReadModel {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 
 export interface ProjectFinancingQuotaUsageGroupReadModel {
@@ -85,6 +88,9 @@ export interface ProjectFinancingQuotaRowReadModel {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   lifecycleToken: string;
   reviewAction: ProjectFinancingQuotaActionReadModel;
   terminateAction: ProjectFinancingQuotaActionReadModel;

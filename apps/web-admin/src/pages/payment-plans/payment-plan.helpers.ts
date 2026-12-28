@@ -20,13 +20,17 @@ import {
   type PaymentPlanPeriodType,
   type PaymentPlanSourceType,
   type PaymentPlanStatus,
-  type PaymentPlanSubjectType,
-  type PaymentPlanSummary
+  type PaymentPlanSubjectType
 } from "@jiangkong/shared-domain";
+import type { PaymentPlanListItemWithHandlers } from "../../api/payment-plan.api";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { todayBeijingDate } from "../../lib/date-display";
 import { formatCentsDisplay } from "../../lib/money";
-import { formatLedgerRoleLabel, formatLedgerStatusToken } from "../../lib/ledger-plain-text";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  formatLedgerRoleLabel,
+  formatLedgerStatusToken
+} from "../../lib/ledger-plain-text";
 
 export type PaymentPlanTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -144,7 +148,7 @@ export interface PaymentPlanLineCapacityCheck {
   maxPayableCents: string | null;
 }
 
-export const PAYMENT_PLAN_LIST_COLUMNS: readonly JgLedgerColumnDefinition<PaymentPlanSummary>[] = [
+export const PAYMENT_PLAN_LIST_COLUMNS: readonly JgLedgerColumnDefinition<PaymentPlanListItemWithHandlers>[] = [
   {
     key: "code",
     label: "计划编号",
@@ -197,6 +201,13 @@ export const PAYMENT_PLAN_LIST_COLUMNS: readonly JgLedgerColumnDefinition<Paymen
     cellRole: "short",
     defaultWidth: 108,
     minWidth: 88
+  },
+  {
+    key: "currentHandler",
+    label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+    cellRole: "short",
+    defaultWidth: 176,
+    minWidth: 148
   },
   {
     key: "createdByUserName",

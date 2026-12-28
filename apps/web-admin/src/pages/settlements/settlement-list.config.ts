@@ -49,6 +49,9 @@ export interface SettlementLedgerRow {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   nodeTone: SettlementTone;
   ownerDepartment: string;
   pendingOwner: string;

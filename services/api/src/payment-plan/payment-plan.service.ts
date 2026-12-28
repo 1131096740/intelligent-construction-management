@@ -72,6 +72,8 @@ import {
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import { pickPendingHandlerFields } from "../approval/pending-handler-display";
 import { formatMoneyCentsAsYuan, parseMoneyCentsInput } from "../money/decimal-money";
 import {
   assertContractAdvanceTotalCapacity
@@ -368,18 +370,51 @@ export class PaymentPlanService {
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
     const creatorIds = [...new Set(pageRows.map((r) => r.createdByUserId))];
-    const users =
+    const pendingApprovalPlanIds = pageRows
+      .filter((r) => r.status === "in_approval" || r.status === "approval_pending")
+      .map((r) => r.id);
+    const projectIdByPlanId = new Map(pageRows.map((r) => [r.id, r.projectId]));
+    const [users, activeApprovals] = await Promise.all([
       creatorIds.length > 0
-        ? await this.prisma.user.findMany({
+        ? this.prisma.user.findMany({
             where: { id: { in: creatorIds } },
             select: { id: true, name: true }
           })
-        : [];
+        : Promise.resolve([]),
+      pendingApprovalPlanIds.length > 0
+        ? loadActiveApprovalSummaries(this.prisma, "project_fund_plan", pendingApprovalPlanIds, {
+            projectIdByBusinessId: projectIdByPlanId,
+            prioritizeUserId: actorUserId
+          })
+        : Promise.resolve(new Map())
+    ]);
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
 
-    const items: PaymentPlanSummary[] = pageRows.map((row) =>
-      this.toPlanSummary(row, row.project.name, userNameById.get(row.createdByUserId) ?? "")
-    );
+    const items: PaymentPlanSummary[] = pageRows.map((row) => {
+      const creatorName = userNameById.get(row.createdByUserId) ?? "";
+      const summary = this.toPlanSummary(row, row.project.name, creatorName);
+      if (row.status === "in_approval" || row.status === "approval_pending") {
+        const approval = activeApprovals.get(row.id);
+        if (approval) {
+          return { ...summary, ...pickPendingHandlerFields(approval) };
+        }
+      } else if (row.status === "draft") {
+        return {
+          ...summary,
+          currentHandlerNames: creatorName ? [creatorName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "草稿待提交"
+        };
+      } else if (row.status === "returned" || row.status === "rejected") {
+        return {
+          ...summary,
+          currentHandlerNames: creatorName ? [creatorName] : [],
+          currentHandlerMode: "single",
+          currentHandlerSubtitle: "已退回待修改"
+        };
+      }
+      return summary;
+    });
 
     return {
       items,

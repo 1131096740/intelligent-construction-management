@@ -1115,7 +1115,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "审批单留存",
         component: () => import("../pages/approval-center/ApprovalDocumentsPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "审批单留存" }
+        meta: { accessMode: "authenticated_any", title: "审批归档" }
       },
       {
         path: "审批委托",

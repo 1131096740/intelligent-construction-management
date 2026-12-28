@@ -312,7 +312,8 @@ const EXTRA_APPROVAL_FORM_TYPES = new Set([
   "project_fund_dispute",
   "fund_account_balance_registration",
   "registered_principal_return",
-  "actual_purchase_batch_correction"
+  "actual_purchase_batch_correction",
+  "contract_work_completion"
 ]);
 const APPROVAL_FORM_FALLBACK_ROLES: readonly RoleKey[] = [
   "contract_staff",
@@ -6799,13 +6800,11 @@ export class FileService {
     if (participated) return true;
     if (!APPROVAL_FLOW_ACTIVE_STATUSES.has(instance.status)) return false;
     const nodes = Array.isArray(instance.frozenNodes)
-      ? (instance.frozenNodes as FrozenApprovalNode[])
+      ? (instance.frozenNodes as FrozenApprovalNode[]).filter(
+          (node): node is FrozenApprovalNode => Boolean(node && typeof node === "object")
+        )
       : [];
     if (!nodes.length) return false;
-    const activeIndexes = activeApprovalNodeIndexes(nodes, instance.currentNodeIndex ?? 0);
-    const activeNodes = activeIndexes
-      .map((index) => nodes[index])
-      .filter((node): node is FrozenApprovalNode => Boolean(node));
     const now = new Date();
     const delegationClient = (tx as unknown as {
       approvalDelegation?: {
@@ -6833,10 +6832,24 @@ export class FileService {
       : [];
     const delegatedFromIds = new Set(delegations.map((row) => row.fromUserId));
     const candidateCheckIds = new Set([actorUserId, ...delegatedFromIds]);
+    // 扫描全链路全部节点（含未到达的后续串联节点），确保后续审批人可查看办理中审批单与进度。
     if (
-      activeNodes.some((node) =>
-        frozenCandidateUserIds(node).some((id) => candidateCheckIds.has(id))
-      )
+      nodes.some((node) => {
+        if (frozenCandidateUserIds(node).some((id) => candidateCheckIds.has(id))) return true;
+        if (Array.isArray(node.assignments)) {
+          for (const assignment of node.assignments) {
+            if (!assignment || typeof assignment !== "object" || Array.isArray(assignment)) continue;
+            const rec = assignment as { fromUserId?: unknown; toUserId?: unknown };
+            if (
+              (typeof rec.toUserId === "string" && candidateCheckIds.has(rec.toUserId)) ||
+              (typeof rec.fromUserId === "string" && candidateCheckIds.has(rec.fromUserId))
+            ) {
+              return true;
+            }
+          }
+        }
+        return false;
+      })
     ) {
       return true;
     }
@@ -6845,9 +6858,10 @@ export class FileService {
       const roles = projectId
         ? await this.loadActorRoleKeys(tx, userId, projectId)
         : await this.loadActorRoleKeys(tx, userId, "__company_scope__");
+      if (roles.includes("super_admin")) continue;
       if (
-        activeNodes.some((node) =>
-          Array.isArray(node.roleKeys) && node.roleKeys.some((role) => roles.includes(role))
+        nodes.some((node) =>
+          Array.isArray(node.roleKeys) && node.roleKeys.some((role) => role !== "super_admin" && roles.includes(role))
         )
       ) {
         return true;
@@ -6931,6 +6945,19 @@ export class FileService {
     if (businessType === "project_fund_dispute" && typeof db.projectFundDisputeEntry?.findUnique === "function") {
       const row = await db.projectFundDisputeEntry.findUnique({ where: { id: businessId }, select: { preparedByUserId: true, submittedByUserId: true, attestedByUserId: true, confirmedByUserId: true, returnedByUserId: true } });
       return hasActor(row, ["preparedByUserId", "submittedByUserId", "attestedByUserId", "confirmedByUserId", "returnedByUserId"]);
+    }
+    if (businessType === "contract_work_completion" && typeof db.contractWorkCompletion?.findUnique === "function") {
+      const completion = await db.contractWorkCompletion.findUnique({ where: { id: businessId }, select: { createdByUserId: true, contractVersionId: true } });
+      if (hasActor(completion, ["createdByUserId"])) return true;
+      const versionId = typeof completion?.contractVersionId === "string" ? completion.contractVersionId : null;
+      if (versionId && typeof db.contractVersion?.findUnique === "function" && typeof db.contract?.findUnique === "function") {
+        const version = await db.contractVersion.findUnique({ where: { id: versionId }, select: { contractId: true } });
+        const contractId = typeof version?.contractId === "string" ? version.contractId : null;
+        if (contractId) {
+          const contract = await db.contract.findUnique({ where: { id: contractId }, select: { ownerUserId: true } });
+          return hasActor(contract, ["ownerUserId"]);
+        }
+      }
     }
     return false;
   }
@@ -7023,6 +7050,16 @@ export class FileService {
       if (corr?.batchId && typeof tx.actualPurchaseBatch?.findUnique === "function") {
         const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: corr.batchId }, select: { projectId: true } });
         return batch?.projectId ?? null;
+      }
+    }
+    if (businessType === "contract_work_completion" && typeof tx.contractWorkCompletion?.findUnique === "function") {
+      const completion = await tx.contractWorkCompletion.findUnique({ where: { id: businessId }, select: { contractVersionId: true } });
+      if (completion?.contractVersionId && typeof tx.contractVersion?.findUnique === "function") {
+        const version = await tx.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } });
+        if (version?.contractId && typeof tx.contract?.findUnique === "function") {
+          const contract = await tx.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true } });
+          return contract?.projectId ?? null;
+        }
       }
     }
     return null;

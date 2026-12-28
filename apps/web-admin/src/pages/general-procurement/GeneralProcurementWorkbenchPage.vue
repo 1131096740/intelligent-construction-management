@@ -33,6 +33,10 @@ import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -398,10 +402,13 @@ const mobileRows = computed(() =>
       ...(row.returnReason && row.returnReason !== "—"
         ? [{ label: "退回原因", value: row.returnReason }]
         : []),
-      ...(row.currentHandlerNames?.length
+      ...(row.currentHandlerNames?.length || hasUpcomingApprovalTurn(row)
         ? [{
             label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
-            value: row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
+            value: appendUpcomingTurnMobileText(
+              (row.currentHandlerNames ?? []).join(row.currentHandlerMode === "any" ? " / " : "、"),
+              row
+            )
           }]
         : row.pendingApproverNames && row.pendingApproverNames !== "—"
           ? [{ label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: sanitizeLedgerDisplayText(row.pendingApproverNames, "—") }]
@@ -810,6 +817,9 @@ onMounted(() => {
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
                 :fallback="row.pendingApproverNames || row.currentNodeName"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </template>
             <template #currentNodeName="{ row }">

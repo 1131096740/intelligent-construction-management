@@ -10,11 +10,15 @@ import {
 } from "./parallel-approval-protocol";
 
 export type PendingHandlerMode = "single" | "any" | "all";
+export type MyApprovalTurnState = "current" | "upcoming" | "none";
 
 export interface PendingHandlerFields {
   currentHandlerNames?: string[];
   currentHandlerMode?: PendingHandlerMode;
   currentHandlerSubtitle?: string;
+  myApprovalTurnState?: MyApprovalTurnState;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 
 export interface FrozenApprovalNodeLike extends FrozenApprovalNode {
@@ -24,11 +28,13 @@ export interface FrozenApprovalNodeLike extends FrozenApprovalNode {
   approvedRoleKeys?: unknown;
   assignments?: unknown;
   roleScopesByRole?: unknown;
+  candidatePolicy?: unknown;
 }
 
 export interface ApprovalInstanceForPendingHandlers {
   id: string;
   businessId: string;
+  businessType?: string;
   projectId?: string | null;
   status: string;
   currentNodeIndex: number;
@@ -42,6 +48,32 @@ export interface ResolvedApprovalPendingHandlers extends PendingHandlerFields {
   currentHandlerNames: string[];
   currentHandlerMode: PendingHandlerMode;
   currentHandlerSubtitle: string;
+}
+
+export function pickPendingHandlerFields(
+  resolved: PendingHandlerFields | null | undefined
+): PendingHandlerFields {
+  if (!resolved) return {};
+  return {
+    ...(resolved.currentHandlerNames !== undefined
+      ? { currentHandlerNames: resolved.currentHandlerNames }
+      : {}),
+    ...(resolved.currentHandlerMode !== undefined
+      ? { currentHandlerMode: resolved.currentHandlerMode }
+      : {}),
+    ...(resolved.currentHandlerSubtitle !== undefined
+      ? { currentHandlerSubtitle: resolved.currentHandlerSubtitle }
+      : {}),
+    ...(resolved.myApprovalTurnState !== undefined
+      ? { myApprovalTurnState: resolved.myApprovalTurnState }
+      : {}),
+    ...(resolved.nodesAheadCount !== undefined
+      ? { nodesAheadCount: resolved.nodesAheadCount }
+      : {}),
+    ...(resolved.myUpcomingNodeName !== undefined
+      ? { myUpcomingNodeName: resolved.myUpcomingNodeName }
+      : {})
+  };
 }
 
 const GLOBAL_ROLE_SET = new Set<string>(GLOBAL_BUSINESS_ROLE_KEYS);
@@ -329,38 +361,66 @@ export async function resolvePendingHandlersForInstances(
     };
   });
 
-  // 收集缺少冻结候选人 ID、需要按岗位批量反查在任人员的节点
+  const prioritizeUserId = options?.prioritizeUserId?.trim() || undefined;
+
+  // 收集缺少冻结候选人 ID、需要按岗位批量反查在任人员的节点（含串联后续节点用于计算 upcoming 轮次）
   const neededGlobalRoles = new Set<string>();
   const neededProjectRoles = new Set<string>();
   const neededProjectIds = new Set<string>();
 
+  const collectNodeRolesForLookup = (
+    node: FrozenApprovalNodeLike,
+    projectId: string | null | undefined
+  ) => {
+    const scopes = roleScopeMap(node);
+    for (const role of pendingRoleKeysOfNode(node)) {
+      const scope = scopes[role];
+      if (scope === "global") {
+        neededGlobalRoles.add(role);
+      } else if (scope === "project") {
+        if (projectId) {
+          neededProjectRoles.add(role);
+          neededProjectIds.add(projectId);
+        }
+      } else {
+        if (GLOBAL_ROLE_SET.has(role)) {
+          neededGlobalRoles.add(role);
+        }
+        if (projectId) {
+          neededProjectRoles.add(role);
+          neededProjectIds.add(projectId);
+        }
+      }
+    }
+  };
+
   for (const entry of parsed) {
     entry.activeNodes.forEach((node, idx) => {
       if (entry.explicitByNode[idx]!.length > 0) return;
-      const scopes = roleScopeMap(node);
-      for (const role of pendingRoleKeysOfNode(node)) {
-        const scope = scopes[role];
-        if (scope === "global") {
-          neededGlobalRoles.add(role);
-        } else if (scope === "project") {
-          if (entry.instance.projectId) {
-            neededProjectRoles.add(role);
-            neededProjectIds.add(entry.instance.projectId);
-          }
-        } else {
-          if (GLOBAL_ROLE_SET.has(role)) {
-            neededGlobalRoles.add(role);
-          }
-          if (entry.instance.projectId) {
-            neededProjectRoles.add(role);
-            neededProjectIds.add(entry.instance.projectId);
-          }
+      collectNodeRolesForLookup(node, entry.instance.projectId);
+    });
+    if (prioritizeUserId && !entry.parallel) {
+      for (let idx = entry.instance.currentNodeIndex + 1; idx < entry.allNodes.length; idx += 1) {
+        const node = entry.allNodes[idx]!;
+        if (isApprovalDutyComplete(node as Record<string, unknown>)) continue;
+        if (typeof node.selectedUserId === "string") continue;
+        const explicit = explicitCandidateUserIds(node);
+        const allowRoleFallback =
+          explicit.length === 0 ||
+          node.candidatePolicy === "current_role_scope" ||
+          entry.instance.businessType === "contract_version";
+        if (allowRoleFallback) {
+          collectNodeRolesForLookup(node, entry.instance.projectId);
         }
       }
-    });
+    }
   }
 
   const allNeededRoles = [...new Set([...neededGlobalRoles, ...neededProjectRoles])];
+  if (allNeededRoles.length > 0 && prioritizeUserId) {
+    neededGlobalRoles.add("super_admin");
+  }
+  const queryRoles = [...new Set([...neededGlobalRoles, ...neededProjectRoles])];
   const projectIdList = [...neededProjectIds];
 
   const globalUsersByRole = new Map<string, Set<string>>();
@@ -368,13 +428,13 @@ export async function resolvePendingHandlersForInstances(
   let roleLookupPerformed = false;
 
   if (
-    allNeededRoles.length > 0 &&
+    queryRoles.length > 0 &&
     typeof prisma.position?.findMany === "function" &&
     typeof prisma.userPosition?.findMany === "function"
   ) {
     try {
       const rawPositions = await prisma.position.findMany({
-        where: { key: { in: allNeededRoles } },
+        where: { key: { in: queryRoles } },
         select: { id: true, key: true }
       });
       const positions = Array.isArray(rawPositions) ? rawPositions : [];
@@ -419,7 +479,7 @@ export async function resolvePendingHandlersForInstances(
         const roleKey = positionKeyById.get(row.positionId);
         if (!roleKey || !row.userId) continue;
         if (row.projectId === null) {
-          if (GLOBAL_ROLE_SET.has(roleKey)) {
+          if (GLOBAL_ROLE_SET.has(roleKey) || roleKey === "super_admin") {
             addToSetMap(globalUsersByRole, roleKey, row.userId);
           }
         } else {
@@ -442,6 +502,59 @@ export async function resolvePendingHandlersForInstances(
       roleLookupPerformed = false;
     }
   }
+
+  const userMatchesFutureNode = (
+    node: FrozenApprovalNodeLike,
+    projectId: string | null | undefined,
+    businessType: string | undefined,
+    userId: string
+  ): boolean => {
+    if (typeof node.selectedUserId === "string") {
+      if (node.selectedUserId === userId) return true;
+      if (Array.isArray(node.assignments)) {
+        return node.assignments.some(
+          (a) =>
+            Boolean(a && typeof a === "object" && !Array.isArray(a)) &&
+            (a as { toUserId?: unknown }).toUserId === userId
+        );
+      }
+      return false;
+    }
+    const scopes = roleScopeMap(node);
+    const pendingRoles = pendingRoleKeysOfNode(node);
+    if (businessType === "contract_version" && roleLookupPerformed && pendingRoles.length > 0) {
+      const liveIds = new Set<string>();
+      for (const role of pendingRoles) {
+        const scope = scopes[role];
+        if (scope !== "project") {
+          for (const id of globalUsersByRole.get(role) ?? []) liveIds.add(id);
+        }
+        if (scope !== "global" && projectId) {
+          for (const id of projectUsersByKey.get(`${projectId}\u0000${role}`) ?? []) liveIds.add(id);
+        }
+      }
+      if (liveIds.size > 0) {
+        return liveIds.has(userId);
+      }
+    }
+    const explicit = explicitCandidateUserIds(node);
+    if (explicit.includes(userId)) return true;
+    const allowRoleFallback =
+      explicit.length === 0 ||
+      node.candidatePolicy === "current_role_scope" ||
+      businessType === "contract_version";
+    if (!allowRoleFallback) return false;
+    for (const role of pendingRoles) {
+      const scope = scopes[role];
+      if (scope !== "project" && globalUsersByRole.get(role)?.has(userId)) {
+        return true;
+      }
+      if (scope !== "global" && projectId && projectUsersByKey.get(`${projectId}\u0000${role}`)?.has(userId)) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   // 合并每个实例的所有待办候选人 ID，并一次性查询姓名
   const candidateIdsByEntry = parsed.map((entry) => {
@@ -468,7 +581,78 @@ export async function resolvePendingHandlersForInstances(
     return [...orderedIds];
   });
 
-  const allUserIds = [...new Set(candidateIdsByEntry.flat())];
+  const upcomingMatchByEntry = parsed.map((entry, entryIdx) => {
+    if (!prioritizeUserId || entry.parallel) return null;
+    if (candidateIdsByEntry[entryIdx]!.includes(prioritizeUserId)) return null;
+    for (let idx = entry.instance.currentNodeIndex + 1; idx < entry.allNodes.length; idx += 1) {
+      const node = entry.allNodes[idx]!;
+      if (isApprovalDutyComplete(node as Record<string, unknown>)) continue;
+      if (userMatchesFutureNode(node, entry.instance.projectId, entry.instance.businessType, prioritizeUserId)) {
+        return {
+          index: idx,
+          nodesAheadCount: idx - entry.instance.currentNodeIndex,
+          nodeName: formatApprovalNodeName(node)
+        };
+      }
+    }
+    return null;
+  });
+
+  const prioritizedMatchedAny = Boolean(
+    prioritizeUserId &&
+      (candidateIdsByEntry.some((ids) => ids.includes(prioritizeUserId)) ||
+        upcomingMatchByEntry.some(Boolean))
+  );
+  if (
+    prioritizeUserId &&
+    allNeededRoles.length === 0 &&
+    prioritizedMatchedAny &&
+    typeof prisma.position?.findMany === "function" &&
+    typeof prisma.userPosition?.findMany === "function"
+  ) {
+    try {
+      const rawSuperAdminPositions = await prisma.position.findMany({
+        where: { key: { in: ["super_admin"] } },
+        select: { id: true, key: true }
+      });
+      const superAdminPositionIds = (
+        Array.isArray(rawSuperAdminPositions) ? rawSuperAdminPositions : []
+      )
+        .filter((pos) => pos.key === "super_admin")
+        .map((pos) => pos.id);
+      if (superAdminPositionIds.length > 0) {
+        const superAdminPositionIdSet = new Set(superAdminPositionIds);
+        const rawSuperAdminUsers = await prisma.userPosition.findMany({
+          where: {
+            userId: prioritizeUserId,
+            positionId: { in: superAdminPositionIds },
+            projectId: null
+          },
+          select: { userId: true, positionId: true, projectId: true }
+        });
+        for (const row of Array.isArray(rawSuperAdminUsers) ? rawSuperAdminUsers : []) {
+          if (
+            row.userId === prioritizeUserId &&
+            (row.projectId === null || row.projectId === undefined) &&
+            superAdminPositionIdSet.has(row.positionId)
+          ) {
+            addToSetMap(globalUsersByRole, "super_admin", row.userId);
+          }
+        }
+      }
+    } catch (error) {
+      if (prisma instanceof PrismaClient || !(error instanceof TypeError)) {
+        throw error;
+      }
+    }
+  }
+
+  const allUserIds = [
+    ...new Set([
+      ...candidateIdsByEntry.flat(),
+      ...(prioritizeUserId && upcomingMatchByEntry.some(Boolean) ? [prioritizeUserId] : [])
+    ])
+  ];
   const rawUsers =
     allUserIds.length && typeof prisma.user?.findMany === "function"
       ? await prisma.user.findMany({
@@ -478,16 +662,25 @@ export async function resolvePendingHandlersForInstances(
       : [];
   const users = Array.isArray(rawUsers) ? rawUsers : [];
   const activeUserNameById = new Map<string, string>();
+  const inactiveUserIds = new Set<string>();
   for (const user of users) {
     const isActive = (user as { isActive?: boolean }).isActive;
-    if (isActive === false) continue;
+    if (isActive === false) {
+      inactiveUserIds.add(user.id);
+      continue;
+    }
     const cleanName = typeof user.name === "string" ? user.name.trim() : "";
     if (cleanName) {
       activeUserNameById.set(user.id, cleanName);
     }
   }
 
-  const prioritizeUserId = options?.prioritizeUserId;
+  const isPrioritizedSuperAdmin = Boolean(
+    prioritizeUserId && globalUsersByRole.get("super_admin")?.has(prioritizeUserId)
+  );
+  const isPrioritizedInactive = Boolean(
+    prioritizeUserId && inactiveUserIds.has(prioritizeUserId)
+  );
 
   parsed.forEach((entry, entryIdx) => {
     const candidateIds = candidateIdsByEntry[entryIdx]!;
@@ -549,13 +742,49 @@ export async function resolvePendingHandlersForInstances(
     const pendingList = currentHandlerNames.length ? currentHandlerNames : fallbackRoles;
     const pendingApproverNames = pendingList.length ? pendingList.join("、") : "待指定审批人";
 
+    let turnMetadata: Pick<
+      ResolvedApprovalPendingHandlers,
+      "myApprovalTurnState" | "nodesAheadCount" | "myUpcomingNodeName"
+    > = {};
+    if (prioritizeUserId) {
+      if (isPrioritizedSuperAdmin || isPrioritizedInactive) {
+        turnMetadata = {
+          myApprovalTurnState: "none",
+          nodesAheadCount: null,
+          myUpcomingNodeName: null
+        };
+      } else if (candidateIds.includes(prioritizeUserId)) {
+        turnMetadata = {
+          myApprovalTurnState: "current",
+          nodesAheadCount: null,
+          myUpcomingNodeName: null
+        };
+      } else {
+        const upcoming = upcomingMatchByEntry[entryIdx];
+        if (upcoming) {
+          turnMetadata = {
+            myApprovalTurnState: "upcoming",
+            nodesAheadCount: upcoming.nodesAheadCount,
+            myUpcomingNodeName: upcoming.nodeName
+          };
+        } else {
+          turnMetadata = {
+            myApprovalTurnState: "none",
+            nodesAheadCount: null,
+            myUpcomingNodeName: null
+          };
+        }
+      }
+    }
+
     result.set(entry.instance.id, {
       approvalInstanceId: entry.instance.id,
       currentNodeName,
       pendingApproverNames,
       currentHandlerNames,
       currentHandlerMode,
-      currentHandlerSubtitle
+      currentHandlerSubtitle,
+      ...turnMetadata
     });
   });
 

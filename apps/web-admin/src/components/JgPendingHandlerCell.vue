@@ -5,8 +5,15 @@ import {
   sanitizeLedgerDisplayText,
   sanitizeLedgerNameList
 } from "../lib/ledger-plain-text";
+import {
+  formatUpcomingTurnBadgeText,
+  formatUpcomingTurnTooltipText,
+  hasUpcomingApprovalTurn,
+  type ApprovalTurnState
+} from "./jg-pending-handler.helpers";
 
 export type PendingHandlerMode = "single" | "any" | "all";
+export type { ApprovalTurnState };
 
 export interface JgPendingHandlerCellProps {
   names?: readonly string[] | null;
@@ -15,6 +22,9 @@ export interface JgPendingHandlerCellProps {
   fallback?: string | null;
   maxVisible?: number;
   currentUserName?: string | null;
+  myApprovalTurnState?: ApprovalTurnState | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 
 defineOptions({
@@ -27,7 +37,10 @@ const props = withDefaults(defineProps<JgPendingHandlerCellProps>(), {
   subtitle: undefined,
   fallback: undefined,
   maxVisible: 3,
-  currentUserName: undefined
+  currentUserName: undefined,
+  myApprovalTurnState: undefined,
+  nodesAheadCount: undefined,
+  myUpcomingNodeName: undefined
 });
 
 const injectedDensity = inject(JG_LEDGER_TABLE_DENSITY_KEY, null);
@@ -115,6 +128,20 @@ const secondaryText = computed(() => {
   if (cleanSubtitle === primaryText.value || cleanSubtitle === fullNamesText.value) return "";
   return cleanSubtitle;
 });
+
+const isUpcomingTurn = computed(() => hasUpcomingApprovalTurn(props));
+
+const normalizedUpcomingNodeName = computed(() =>
+  sanitizeLedgerDisplayText(props.myUpcomingNodeName, "")
+);
+
+const upcomingBadgeText = computed(() =>
+  formatUpcomingTurnBadgeText(props.nodesAheadCount)
+);
+
+const upcomingTooltipText = computed(() =>
+  formatUpcomingTurnTooltipText(props.nodesAheadCount, props.myUpcomingNodeName)
+);
 </script>
 
 <template>
@@ -168,6 +195,22 @@ const secondaryText = computed(() => {
     >
       {{ secondaryText }}
     </span>
+    <span
+      v-if="isUpcomingTurn"
+      class="jg-pending-handler-cell__upcoming-wrap"
+      data-turn-state="upcoming"
+      :title="upcomingTooltipText"
+    >
+      <span class="jg-pending-handler-cell__upcoming-badge">
+        {{ upcomingBadgeText }}
+      </span>
+      <span
+        v-if="normalizedUpcomingNodeName"
+        class="jg-pending-handler-cell__upcoming-node"
+      >
+        轮到你：{{ normalizedUpcomingNodeName }}
+      </span>
+    </span>
   </div>
 </template>
 
@@ -212,6 +255,38 @@ const secondaryText = computed(() => {
 
 .jg-pending-handler-cell__subtitle {
   color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-tight);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.jg-pending-handler-cell__upcoming-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--jg-border-width-accent);
+  min-width: 0;
+  max-width: 100%;
+  cursor: help;
+}
+
+.jg-pending-handler-cell__upcoming-badge {
+  display: inline-block;
+  max-width: 100%;
+  padding-inline: var(--jg-space-xs);
+  border-radius: var(--jg-radius-tag);
+  background: var(--jg-color-bg-brand-soft);
+  color: var(--jg-color-brand-hover);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.jg-pending-handler-cell__upcoming-node {
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-tight);
   white-space: normal;

@@ -962,7 +962,7 @@ describe("web admin routes", () => {
       { label: "首页", path: "/首页" },
       { label: "审批中心", path: "/审批中心" },
       { label: "全局搜索", path: "/全局搜索" },
-      { label: "审批单留存", path: "/审批单留存" },
+      { label: "审批归档", path: "/审批单留存" },
       { label: "审批委托", path: "/委托台账" },
       { label: "合同工作台", path: "/合同工作台" },
       { label: "结算工作台", path: "/结算工作台" },

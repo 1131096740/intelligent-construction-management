@@ -389,6 +389,9 @@
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
                 :fallback="row.pendingOwner && row.pendingOwner !== '-' ? row.pendingOwner : undefined"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </div>
           </template>
@@ -398,6 +401,9 @@
               :mode="row.currentHandlerMode"
               :subtitle="row.currentHandlerSubtitle"
               :fallback="row.pendingOwner"
+              :my-approval-turn-state="row.myApprovalTurnState"
+              :nodes-ahead-count="row.nodesAheadCount"
+              :my-upcoming-node-name="row.myUpcomingNodeName"
             />
           </template>
           <template #createdAt="{ row }">
@@ -499,6 +505,9 @@
                       :mode="row.currentHandlerMode"
                       :subtitle="row.currentHandlerSubtitle"
                       :fallback="row.pendingOwner && row.pendingOwner !== '-' ? row.pendingOwner : undefined"
+                      :my-approval-turn-state="row.myApprovalTurnState"
+                      :nodes-ahead-count="row.nodesAheadCount"
+                      :my-upcoming-node-name="row.myUpcomingNodeName"
                     />
                   </div>
                 </template>
@@ -618,6 +627,7 @@ import JgMobileRecordCard, {
   type JgMobileRecordParties
 } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.helpers";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -1097,6 +1107,7 @@ const isLedgerView = computed(() => activeTab.value === "formal_ledger" || activ
 const displayedRows = computed(() => contractLedgerRows.value);
 
 function hasPendingHandlerInfo(row: ContractLedgerRow & ContractLifecycleLedgerRow): boolean {
+  if (hasUpcomingApprovalTurn(row)) return true;
   if (Array.isArray(row.currentHandlerNames) && row.currentHandlerNames.length > 0) return true;
   const owner = (row.pendingOwner ?? "").trim();
   return Boolean(owner && owner !== "-" && owner !== "—" && owner !== "无");

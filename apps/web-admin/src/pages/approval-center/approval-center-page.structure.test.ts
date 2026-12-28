@@ -137,4 +137,23 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     const nonEmptyStyleLines = style.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
     expect(nonEmptyStyleLines).toBeLessThanOrEqual(238);
   });
+
+  it("implements Plan A 4 active-only tabs, upcoming queue badges + remind action without approve/reject, allActive quick chips, and header 审批归档 link", () => {
+    expect(source).toContain('label="审批归档 →"');
+    expect(source).toContain('to="/审批单留存"');
+    expect(source).toContain("normalizeApprovalCenterTabKey");
+    expect(source).toContain("upcomingQueueBadgeText(row)");
+    expect(source).toContain("upcomingTurnSubtitle(row)");
+    expect(source).toContain('data-testid="approval-row-remind-btn"');
+    expect(source).toContain("openProgressDialog(row, true)");
+    expect(source).toContain(':auto-open-remind="progressDialogFocusRemind"');
+    expect(source).toContain(':viewer="Boolean(progressDialogRow.viewerOnly)"');
+    expect(source).toContain('view: "all_active"');
+    expect(source).toContain("我已批·等下游");
+    expect(source).toContain("仅查看");
+    expect(source).toContain('activeView.value === "pendingApproval" && actionablePendingRows.value.length > 0');
+    expect(source).not.toContain('label="同意"');
+    expect(source).not.toContain('label="驳回"');
+    expect(source).not.toContain("审批通过</t-button>");
+  });
 });

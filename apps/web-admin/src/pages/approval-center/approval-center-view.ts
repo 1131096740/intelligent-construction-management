@@ -1,4 +1,8 @@
-import type { ApprovalProgress } from "../../api/approval-progress.api";
+import { isApprovalOverdue } from "@jiangkong/shared-domain";
+import type {
+  ApprovalProgress,
+  ApprovalProgressQueueStage
+} from "../../api/approval-progress.api";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../../api/core-flow-read.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
@@ -33,8 +37,15 @@ export {
   type ApprovalPeopleSummaryInput
 };
 
-export type ApprovalCenterTabKey = "pendingApproval" | "startedByMe" | "participated" | "viewable";
+export type ApprovalCenterTabKey =
+  | "pendingApproval"
+  | "upcomingApproval"
+  | "startedByMe"
+  | "allActive";
+export type ApprovalCenterLegacyTabKey = "participated" | "viewable";
+export type ApprovalCenterAnyTabKey = ApprovalCenterTabKey | ApprovalCenterLegacyTabKey;
 export type ApprovalActionGroupFilter = "all" | "approval" | "review";
+export type ApprovalAllActiveStageFilter = "all" | "approved_by_me" | "viewer";
 export type ApprovalStatusTheme = "default" | "primary" | "warning" | "danger" | "success";
 
 export interface ApprovalCenterTab {
@@ -43,12 +54,12 @@ export interface ApprovalCenterTab {
   emptyText: string;
 }
 
-/** 四视图：委托并入待审批，逾期只作为筛选条件；我参与的/我可查看由审批进度接口提供。 */
+/** 方案 A 四大在途视图：待我审批 / 即将到我 / 我发起的 / 全部在途（已办结单据统一归口至审批归档）。 */
 export const approvalCenterTabs: ApprovalCenterTab[] = [
   { key: "pendingApproval", label: "待我审批", emptyText: "当前没有需要你处理的审批。" },
+  { key: "upcomingApproval", label: "即将到我", emptyText: "当前没有排队即将流转到你的在途审批。" },
   { key: "startedByMe", label: "我发起的", emptyText: "当前没有由你发起且仍在办理中的审批。" },
-  { key: "participated", label: "我参与的", emptyText: "暂无与你相关的审批流程。" },
-  { key: "viewable", label: "我可查看", emptyText: "当前没有你有查看权但未参与的审批流程。" }
+  { key: "allActive", label: "全部在途", emptyText: "当前没有进行中的在途审批流程。" }
 ];
 
 export const approvalActionGroupFilterOptions: ReadonlyArray<{
@@ -58,6 +69,15 @@ export const approvalActionGroupFilterOptions: ReadonlyArray<{
   { value: "all", label: "全部" },
   { value: "approval", label: "待审批" },
   { value: "review", label: "待复核确认" }
+];
+
+export const approvalAllActiveStageFilterOptions: ReadonlyArray<{
+  value: ApprovalAllActiveStageFilter;
+  label: string;
+}> = [
+  { value: "all", label: "全部" },
+  { value: "approved_by_me", label: "我已批·等下游" },
+  { value: "viewer", label: "仅查看" }
 ];
 
 export const APPROVAL_CENTER_DEFAULT_PAGE_SIZE = 20;
@@ -72,6 +92,7 @@ export interface ApprovalCenterFilters {
   status: string;
   overdueOnly: boolean;
   actionGroup: ApprovalActionGroupFilter;
+  allActiveStage?: ApprovalAllActiveStageFilter;
 }
 
 export const emptyApprovalCenterFilters: ApprovalCenterFilters = {
@@ -82,14 +103,25 @@ export const emptyApprovalCenterFilters: ApprovalCenterFilters = {
   applicantName: "",
   status: "",
   overdueOnly: false,
-  actionGroup: "all"
+  actionGroup: "all",
+  allActiveStage: "all"
 };
 
 function queryValue(value: unknown): string {
   return typeof value === "string" ? value : Array.isArray(value) && typeof value[0] === "string" ? value[0] : "";
 }
 
-/** 分组深链（G8）把视图与筛选带进审批中心；未知视图回落到待我审批。 */
+/** 兼容旧链接 `?view=participated` / `?view=viewable`，统一路由至 `allActive`；未知视图回落到 `pendingApproval`。 */
+export function normalizeApprovalCenterTabKey(rawView: string): ApprovalCenterTabKey {
+  if (rawView === "participated" || rawView === "viewable") {
+    return "allActive";
+  }
+  return approvalCenterTabs.some(tab => tab.key === rawView)
+    ? (rawView as ApprovalCenterTabKey)
+    : "pendingApproval";
+}
+
+/** 分组深链（G8）把视图与筛选带进审批中心；旧参与/查看视图兼容映射至全部在途，未知视图回落到待我审批。 */
 export function readApprovalCenterQuery(query: Record<string, unknown>): {
   view: ApprovalCenterTabKey;
   filters: ApprovalCenterFilters;
@@ -98,10 +130,15 @@ export function readApprovalCenterQuery(query: Record<string, unknown>): {
   const rawActionGroup = queryValue(query.actionGroup);
   const actionGroup: ApprovalActionGroupFilter =
     rawActionGroup === "approval" || rawActionGroup === "review" ? rawActionGroup : "all";
+  const rawStage = queryValue(query.stage);
+  const allActiveStage: ApprovalAllActiveStageFilter =
+    rawStage === "approved_by_me"
+      ? "approved_by_me"
+      : rawStage === "viewer" || rawStage === "viewer_only"
+        ? "viewer"
+        : "all";
   return {
-    view: approvalCenterTabs.some(tab => tab.key === view)
-      ? (view as ApprovalCenterTabKey)
-      : "pendingApproval",
+    view: normalizeApprovalCenterTabKey(view),
     filters: {
       keyword: queryValue(query.keyword),
       projectId: queryValue(query.projectId),
@@ -110,7 +147,8 @@ export function readApprovalCenterQuery(query: Record<string, unknown>): {
       applicantName: queryValue(query.applicant),
       status: queryValue(query.status),
       overdueOnly: queryValue(query.overdue) === "1",
-      actionGroup
+      actionGroup,
+      allActiveStage
     }
   };
 }
@@ -291,15 +329,45 @@ export function countApprovalActionGroups(
 
 export function approvalCenterTabCount(
   workItems: WorkItemsReadModel | null | undefined,
-  tabKey: ApprovalCenterTabKey
+  tabKey: ApprovalCenterAnyTabKey
 ): number | undefined {
   if (tabKey === "pendingApproval") {
     return workItems?.approvalCenterMeta?.pendingApprovalTotal ?? workItems?.approvalCenter?.pendingApproval?.length ?? 0;
+  }
+  if (tabKey === "upcomingApproval") {
+    return workItems?.approvalCenterMeta?.upcomingApprovalTotal ?? workItems?.approvalCenter?.upcomingApproval?.length ?? 0;
   }
   if (tabKey === "startedByMe") {
     return workItems?.approvalCenterMeta?.startedByMeTotal ?? workItems?.approvalCenter?.startedByMe?.length ?? 0;
   }
   return undefined;
+}
+
+export function upcomingQueueBadgeText(
+  row: Pick<ApprovalCenterRow, "nodesAheadCount">
+): string {
+  if (typeof row.nodesAheadCount === "number" && row.nodesAheadCount > 0) {
+    return `排队待到你 · 前方还差 ${row.nodesAheadCount} 棒`;
+  }
+  return "排队待到你";
+}
+
+export function upcomingTurnSubtitle(
+  row: Pick<ApprovalCenterRow, "myUpcomingNodeName">
+): string {
+  const name = cleanText(row.myUpcomingNodeName);
+  return name ? `轮到你：${name}` : "";
+}
+
+export function allActiveStageLabel(
+  row: Pick<ApprovalCenterRow, "myQueueStage" | "viewerOnly">
+): string {
+  if (row.myQueueStage === "approved_by_me") return "我已批·等下游";
+  if (row.myQueueStage === "upcoming_me") return "即将到我";
+  if (row.myQueueStage === "pending_me") return "待我审批";
+  if (row.myQueueStage === "initiated_by_me") return "我发起的";
+  if (row.myQueueStage === "viewer" || row.viewerOnly) return "仅查看";
+  return "";
 }
 
 export function overdueBadgeText(item: Pick<WorkItemReadModel, "overdue" | "stayedText">): string {
@@ -502,6 +570,14 @@ function parseTimestampMs(value?: string | null): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function formatActiveProgressStayedText(updatedAtMs: number, nowMs = Date.now()): string {
+  const diffMs = Math.max(0, nowMs - updatedAtMs);
+  const hours = Math.floor(diffMs / 3_600_000);
+  if (hours < 1) return "";
+  if (hours < 24) return `已停留 ${hours} 小时`;
+  return `已停留 ${Math.floor(hours / 24)} 天`;
+}
+
 function resolveProgressTargetPath(item: ApprovalProgress): string | null {
   const explicit = cleanText(item.targetPath);
   if (explicit) return explicit;
@@ -564,6 +640,13 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   updatedAtText: string;
   updatedAtMs: number | null;
   currentNode: string;
+  currentNodeIndex?: number;
+  totalNodeCount?: number;
+  myQueueStage?: ApprovalProgressQueueStage;
+  myUpcomingNodeIndex?: number | null;
+  myUpcomingNodeName?: string | null;
+  nodesAheadCount?: number | null;
+  canRemind?: boolean;
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
@@ -628,12 +711,11 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     ? formatBeijingDateTime(submittedAt)
     : (stayedText || "—");
   const targetPath = resolveApprovalWorkItemTargetPath(item) || null;
-  const progressInstanceId = item.id.startsWith("approval:")
-    ? item.id.slice("approval:".length)
-    : undefined;
-  const rawProgressBusinessType = cleanText(
-    (item as WorkItemReadModel & { progressBusinessType?: string | null }).progressBusinessType
-  );
+  const progressInstanceId =
+    cleanText(item.progressInstanceId) ||
+    cleanText(item.approvalInstanceId) ||
+    (item.id.startsWith("approval:") ? item.id.slice("approval:".length) : undefined);
+  const rawProgressBusinessType = cleanText(item.progressBusinessType);
   const resolvedProgressBusinessType = resolveWorkItemProgressBusinessType({
     id: item.id,
     businessType: cleanText(item.businessType),
@@ -641,13 +723,16 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     currentNode: cleanText(item.currentNode)
   });
 
-  const rawProgressBusinessId = cleanText(
-    (item as WorkItemReadModel & { progressBusinessId?: string | null }).progressBusinessId
-  );
+  const rawProgressBusinessId = cleanText(item.progressBusinessId);
   const businessType = cleanText(item.businessType);
   const partyLabels = resolveApprovalPartyLabels(
     businessType || (item.type === "archive" || item.type === "contract_takeover" ? item.type : "")
   );
+  const hasUpcomingMeta =
+    typeof item.myUpcomingNodeIndex === "number" && item.canHandle !== true;
+  const myQueueStage: ApprovalProgressQueueStage | undefined = hasUpcomingMeta
+    ? "upcoming_me"
+    : undefined;
 
   return {
     id: item.id,
@@ -689,6 +774,13 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     updatedAtText: "—",
     updatedAtMs: null,
     currentNode: resolveApprovalCurrentNode(item.currentNode, statusLabel),
+    currentNodeIndex: typeof item.currentNodeIndex === "number" ? item.currentNodeIndex : undefined,
+    totalNodeCount: typeof item.totalNodeCount === "number" ? item.totalNodeCount : undefined,
+    myQueueStage,
+    myUpcomingNodeIndex: typeof item.myUpcomingNodeIndex === "number" ? item.myUpcomingNodeIndex : null,
+    myUpcomingNodeName: cleanText(item.myUpcomingNodeName) || null,
+    nodesAheadCount: typeof item.nodesAheadCount === "number" ? item.nodesAheadCount : null,
+    canRemind: typeof item.canRemind === "boolean" ? item.canRemind : undefined,
     currentHandlerNames: item.currentHandlerNames,
     currentHandlerMode: item.currentHandlerMode,
     currentHandlerSubtitle: item.currentHandlerSubtitle ?? null,
@@ -696,7 +788,7 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     nextAction: cleanText(item.nextAction),
     overdue: item.overdue === true,
     overdueText: overdueBadgeText(item),
-    canHandle: Boolean(item.canHandle),
+    canHandle: hasUpcomingMeta ? false : Boolean(item.canHandle),
     viewerOnly: false,
     actionGroup: resolveApprovalActionGroup(item),
     parallelCompletion: item.parallelCompletion,
@@ -798,6 +890,20 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
   const businessType = cleanText(item.businessType);
   const partyLabels = resolveApprovalPartyLabels(businessType);
 
+  const isActiveProgress = !isCompletedOrMuted;
+  const activeActivityMs = updatedAtMs ?? submittedAtMs;
+  const progressStayedText =
+    isActiveProgress && activeActivityMs !== null
+      ? formatActiveProgressStayedText(activeActivityMs)
+      : "";
+  const progressOverdue =
+    isActiveProgress && activeActivityMs !== null
+      ? isApprovalOverdue(new Date(activeActivityMs), new Date())
+      : false;
+  const progressOverdueText = progressOverdue
+    ? (progressStayedText ? `已逾期 · ${progressStayedText}` : "已逾期")
+    : "";
+
   return {
     id: item.id,
     source: "progress",
@@ -836,14 +942,26 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     updatedAtText: updatedAt ? formatBeijingDateTime(updatedAt) : "—",
     updatedAtMs,
     currentNode,
+    currentNodeIndex: typeof item.currentNodeIndex === "number" ? item.currentNodeIndex : undefined,
+    totalNodeCount:
+      typeof item.totalNodeCount === "number"
+        ? item.totalNodeCount
+        : item.nodes?.length,
+    myQueueStage: item.myQueueStage,
+    myUpcomingNodeIndex:
+      typeof item.myUpcomingNodeIndex === "number" ? item.myUpcomingNodeIndex : null,
+    myUpcomingNodeName: cleanText(item.myUpcomingNodeName) || null,
+    nodesAheadCount:
+      typeof item.nodesAheadCount === "number" ? item.nodesAheadCount : null,
+    canRemind: Boolean(item.canRemind),
     currentHandlerNames: progressHandlerNames.length > 0 ? progressHandlerNames : undefined,
     currentHandlerMode: progressHandlerMode,
     currentHandlerSubtitle: progressHandlerSubtitle,
-    stayedText: "",
+    stayedText: progressStayedText,
     nextAction: "",
-    overdue: false,
-    overdueText: "",
-    canHandle: Boolean(item.canHandle) && !item.viewerOnly,
+    overdue: progressOverdue,
+    overdueText: progressOverdueText,
+    canHandle: Boolean(item.canHandle) && !item.viewerOnly && item.myQueueStage !== "upcoming_me",
     canWithdraw: item.canWithdraw === true,
     withdrawHint: cleanText(item.withdrawHint) || null,
     viewerOnly: Boolean(item.viewerOnly),
@@ -958,17 +1076,18 @@ export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<Approval
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 228, minWidth: 216, cellRole: "actions", align: "right", resizable: false }
 ];
 
-export function defaultApprovalCenterSort(tab: ApprovalCenterTabKey): PersonalTableSort {
+export function defaultApprovalCenterSort(tab: ApprovalCenterAnyTabKey): PersonalTableSort {
+  const normalizedTab = normalizeApprovalCenterTabKey(tab);
   return {
     key: "submittedAt",
-    direction: tab === "pendingApproval" ? "asc" : "desc"
+    direction: normalizedTab === "pendingApproval" || normalizedTab === "upcomingApproval" ? "asc" : "desc"
   };
 }
 
 /**
  * 将 TDesign 表头 sort-change 转换为审批中心当前 Tab 的排序覆盖值（null 表示回到该 Tab 默认排序）。
  * TDesign 表头排序循环为 asc -> desc -> none (undefined)；
- * 对于默认按 submittedAt 倒序的视图（我发起的/我参与的/我可查看），处于 desc 时点击表头会触发 none，
+ * 对于默认按 submittedAt 倒序的视图（我发起的/全部在途），处于 desc 时点击表头会触发 none，
  * 此时直接顺滑切到 submittedAt 升序，避免回落默认 desc 导致无法通过表头切到正序。
  */
 export function resolveNextApprovalCenterTabSort(
@@ -978,7 +1097,7 @@ export function resolveNextApprovalCenterTabSort(
     | PersonalTableSort
     | null
     | undefined,
-  tab: ApprovalCenterTabKey,
+  tab: ApprovalCenterAnyTabKey,
   previousSort?: PersonalTableSort | null
 ): PersonalTableSort | null {
   const defaultSort = defaultApprovalCenterSort(tab);
@@ -1034,11 +1153,12 @@ function compareNullableNumbers(
 export function sortApprovalCenterRows(
   rows: readonly ApprovalCenterRow[],
   sort: PersonalTableSort | null,
-  tab: ApprovalCenterTabKey
+  tab: ApprovalCenterAnyTabKey
 ): ApprovalCenterRow[] {
-  const activeSort = sort ?? defaultApprovalCenterSort(tab);
+  const normalizedTab = normalizeApprovalCenterTabKey(tab);
+  const activeSort = sort ?? defaultApprovalCenterSort(normalizedTab);
   const prioritizeOverdue =
-    tab === "pendingApproval" &&
+    (normalizedTab === "pendingApproval" || normalizedTab === "upcomingApproval") &&
     (sort === null || (activeSort.key === "submittedAt" && activeSort.direction === "asc"));
   return rows
     .map((row, index) => ({ row, index }))
@@ -1063,12 +1183,25 @@ export function filterAndSortApprovalCenterRows(
   rows: readonly ApprovalCenterRow[],
   filters: ApprovalCenterFilters,
   sort: PersonalTableSort | null,
-  tab: ApprovalCenterTabKey
+  tab: ApprovalCenterAnyTabKey
 ): ApprovalCenterRow[] {
+  const normalizedTab = normalizeApprovalCenterTabKey(tab);
   const keyword = filters.keyword.trim().toLowerCase();
   const filtered = rows.filter((row) => {
-    if (tab === "pendingApproval" && filters.actionGroup && filters.actionGroup !== "all") {
+    if (normalizedTab === "pendingApproval" && filters.actionGroup && filters.actionGroup !== "all") {
       if (row.actionGroup !== filters.actionGroup) return false;
+    }
+    if (normalizedTab === "allActive" && filters.allActiveStage && filters.allActiveStage !== "all") {
+      if (filters.allActiveStage === "approved_by_me" && row.myQueueStage !== "approved_by_me") {
+        return false;
+      }
+      if (
+        filters.allActiveStage === "viewer" &&
+        row.myQueueStage !== "viewer" &&
+        !(row.myQueueStage === undefined && row.viewerOnly)
+      ) {
+        return false;
+      }
     }
     if (filters.overdueOnly && !row.overdue) return false;
     if (filters.projectId && row.projectId !== filters.projectId) return false;
@@ -1112,12 +1245,13 @@ export function filterAndSortApprovalCenterRows(
       row.amountText,
       row.statusLabel,
       row.currentNode,
+      row.myUpcomingNodeName ?? "",
       ...(row.currentHandlerNames ?? []),
       row.currentHandlerSubtitle ?? ""
     ].some((value) => (value ?? "").toLowerCase().includes(keyword));
   });
 
-  return sortApprovalCenterRows(filtered, sort, tab);
+  return sortApprovalCenterRows(filtered, sort, normalizedTab);
 }
 
 export function approvalCenterRowFilterOptions(rows: readonly ApprovalCenterRow[]) {

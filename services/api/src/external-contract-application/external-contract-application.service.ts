@@ -43,6 +43,12 @@ import {
   assertCanWithdrawApprovalInstanceBeforeFirstApproval,
   canWithdrawBeforeFirstApprovalFromLoaded
 } from "../approval/approval-withdrawal-guard";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import {
+  pickPendingHandlerFields,
+  resolveRoleHolderNamesBatch,
+  type RoleHolderLookupRequest
+} from "../approval/pending-handler-display";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -276,7 +282,24 @@ export class ExternalContractApplicationService {
         )
       )
     ];
-    const [projects, users] = await Promise.all([
+    const pendingApprovalIds = visibleEntries
+      .filter(({ row, summaryOnly }) => !summaryOnly && row.status === "in_approval")
+      .map(({ row }) => row.id);
+    const projectIdByAppId = new Map(visibleEntries.map(({ row }) => [row.id, row.projectId]));
+    const postApprovalRoleRequests = visibleEntries.flatMap<RoleHolderLookupRequest>(({ row, summaryOnly }) => {
+      if (summaryOnly) return [];
+      if (row.status === "approved_pending_seal") {
+        return [{ key: row.id, roleKeys: ["comprehensive_director"], projectId: row.projectId, scope: "global" }];
+      }
+      if (row.status === "pending_archive_confirm") {
+        return [{ key: row.id, roleKeys: ["contract_director"], projectId: row.projectId, scope: "any" }];
+      }
+      if (row.status === "seal_approved_pending_archive" || row.status === "approved_pending_archive") {
+        return [{ key: row.id, roleKeys: ["contract_staff", "contract_director"], projectId: row.projectId, scope: "any" }];
+      }
+      return [];
+    });
+    const [projects, users, activeApprovals, postApprovalHolders] = await Promise.all([
       visibleProjectIdsForMeta.length
         ? this.prisma.project.findMany({
             where: { id: { in: visibleProjectIdsForMeta } },
@@ -288,42 +311,102 @@ export class ExternalContractApplicationService {
             where: { id: { in: userIds } },
             select: { id: true, name: true }
           })
-        : []
+        : [],
+      pendingApprovalIds.length
+        ? loadActiveApprovalSummaries(
+            this.prisma,
+            "external_contract_application",
+            pendingApprovalIds,
+            {
+              projectIdByBusinessId: projectIdByAppId,
+              prioritizeUserId: actorUserId
+            }
+          )
+        : Promise.resolve(new Map()),
+      postApprovalRoleRequests.length
+        ? resolveRoleHolderNamesBatch(this.prisma, postApprovalRoleRequests)
+        : Promise.resolve(new Map<string, string[]>())
     ]);
     const projectById = new Map(projects.map((p) => [p.id, p]));
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
 
     return {
-      items: visibleEntries.map(({ row, summaryOnly }) => ({
-        id: row.id,
-        applicationCode: row.applicationCode,
-        paperContractNumber: row.paperContractNumber,
-        applicationType: row.applicationType as ExternalContractApplicationType,
-        projectId: row.projectId,
-        projectName: projectById.get(row.projectId)?.name ?? "",
-        contractTypeKey: row.contractTypeKey,
-        contractName: row.contractName,
-        partyAName: row.affiliateNameSnapshot,
-        partyBName: row.counterpartyName,
-        amountNature: row.amountNature,
-        amountCents: summaryOnly || row.amountCents === null ? null : moneyCentsToApi(row.amountCents),
-        taxRateBps: summaryOnly ? null : row.taxRateBps,
-        status: row.status,
-        applicantUserId: row.applicantUserId,
-        applicantName: userNameById.get(row.applicantUserId) ?? "未记录",
-        approvalInstanceId: summaryOnly ? null : row.approvalInstanceId,
-        submittedAt: row.submittedAt?.toISOString() ?? null,
-        approvedAt: row.approvedAt?.toISOString() ?? null,
-        sealConfirmedAt: row.sealConfirmedAt?.toISOString() ?? null,
-        signedAt: row.signedAt?.toISOString() ?? null,
-        archiveConfirmedAt: row.archiveConfirmedAt?.toISOString() ?? null,
-        materializedAffiliateFactId: summaryOnly ? null : row.materializedAffiliateFactId,
-        materializedAffiliateCompanyContractId: summaryOnly ? null : row.materializedAffiliateCompanyContractId,
-        draftFileCount: summaryOnly ? 0 : row.files.filter((f) => f.fileRole === "draft_document").length,
-        signedFileCount: summaryOnly ? 0 : row.files.filter((f) => f.fileRole === "signed_archive").length,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString()
-      }))
+      items: visibleEntries.map(({ row, summaryOnly }) => {
+        const applicantName = userNameById.get(row.applicantUserId) ?? "未记录";
+        let handlerFields = {};
+        if (!summaryOnly) {
+          if (row.status === "in_approval") {
+            const activeApproval = activeApprovals.get(row.id);
+            if (activeApproval) {
+              handlerFields = pickPendingHandlerFields(activeApproval);
+            }
+          } else if (row.status === "approved_pending_seal") {
+            const holders = postApprovalHolders.get(row.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? ("any" as const) : ("single" as const),
+              currentHandlerSubtitle: "待综合部主管确认用章"
+            };
+          } else if (row.status === "pending_archive_confirm") {
+            const holders = postApprovalHolders.get(row.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? ("any" as const) : ("single" as const),
+              currentHandlerSubtitle: "待合同部主管确认归档"
+            };
+          } else if (row.status === "seal_approved_pending_archive" || row.status === "approved_pending_archive") {
+            const holders = postApprovalHolders.get(row.id) ?? [];
+            handlerFields = {
+              currentHandlerNames: holders,
+              currentHandlerMode: holders.length > 1 ? ("any" as const) : ("single" as const),
+              currentHandlerSubtitle: "待上传已签扫描件"
+            };
+          } else if (row.status === "draft") {
+            handlerFields = {
+              currentHandlerNames: applicantName !== "未记录" ? [applicantName] : [],
+              currentHandlerMode: "single" as const,
+              currentHandlerSubtitle: "草稿待提交"
+            };
+          } else if (row.status === "returned_for_revision" || row.status === "rejected") {
+            handlerFields = {
+              currentHandlerNames: applicantName !== "未记录" ? [applicantName] : [],
+              currentHandlerMode: "single" as const,
+              currentHandlerSubtitle: "已退回待修改"
+            };
+          }
+        }
+        return {
+          id: row.id,
+          applicationCode: row.applicationCode,
+          paperContractNumber: row.paperContractNumber,
+          applicationType: row.applicationType as ExternalContractApplicationType,
+          projectId: row.projectId,
+          projectName: projectById.get(row.projectId)?.name ?? "",
+          contractTypeKey: row.contractTypeKey,
+          contractName: row.contractName,
+          partyAName: row.affiliateNameSnapshot,
+          partyBName: row.counterpartyName,
+          amountNature: row.amountNature,
+          amountCents: summaryOnly || row.amountCents === null ? null : moneyCentsToApi(row.amountCents),
+          taxRateBps: summaryOnly ? null : row.taxRateBps,
+          status: row.status,
+          applicantUserId: row.applicantUserId,
+          applicantName,
+          approvalInstanceId: summaryOnly ? null : row.approvalInstanceId,
+          submittedAt: row.submittedAt?.toISOString() ?? null,
+          approvedAt: row.approvedAt?.toISOString() ?? null,
+          sealConfirmedAt: row.sealConfirmedAt?.toISOString() ?? null,
+          signedAt: row.signedAt?.toISOString() ?? null,
+          archiveConfirmedAt: row.archiveConfirmedAt?.toISOString() ?? null,
+          materializedAffiliateFactId: summaryOnly ? null : row.materializedAffiliateFactId,
+          materializedAffiliateCompanyContractId: summaryOnly ? null : row.materializedAffiliateCompanyContractId,
+          draftFileCount: summaryOnly ? 0 : row.files.filter((f) => f.fileRole === "draft_document").length,
+          signedFileCount: summaryOnly ? 0 : row.files.filter((f) => f.fileRole === "signed_archive").length,
+          ...handlerFields,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString()
+        };
+      })
     };
   }
 

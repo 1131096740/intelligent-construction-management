@@ -54,6 +54,10 @@ import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -1180,6 +1184,15 @@ const mobileCases = computed(() => filteredCases.value.map((row) => ({
   facts: [
     { label: "流水方向", value: row.directionLabel },
     { label: "业务摘要", value: executionSummaryText(row) },
+    ...(row.currentHandlerNames?.length || hasUpcomingApprovalTurn(row)
+      ? [{
+          label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+          value: appendUpcomingTurnMobileText(
+            (row.currentHandlerNames ?? []).join(row.currentHandlerMode === "any" ? " / " : "、"),
+            row
+          )
+        }]
+      : []),
     { label: "经办人", value: row.handlerName?.trim() || "—" },
     { label: "发生时间", value: dateTime(row.occurredAt) },
     { label: "提交时间", value: dateTime(submittedAtValue(row)) },
@@ -1390,6 +1403,9 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
                 :fallback="row.approvalStatusLabel"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </template>
             <template #createdAt="{ row }">

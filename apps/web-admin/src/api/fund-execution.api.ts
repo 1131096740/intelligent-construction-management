@@ -88,6 +88,9 @@ export interface FundExecutionCaseListItem {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   revision: number;
   createdAt?: string;
   updatedAt: string;

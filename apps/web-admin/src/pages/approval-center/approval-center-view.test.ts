@@ -5,8 +5,10 @@ import type { ApprovalProgress } from "../../api/approval-progress.api";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../../api/core-flow-read.api";
 import {
   APPROVAL_CENTER_COLUMNS,
+  allActiveStageLabel,
   approvalActionGroupFilterOptions,
   approvalActionGroupTag,
+  approvalAllActiveStageFilterOptions,
   approvalBusinessTypeLabel,
   approvalCenterRowFilterOptions,
   approvalCenterTabCount,
@@ -25,6 +27,7 @@ import {
   isRejectedWorkItem,
   isSummaryRiskTag,
   normalizeApprovalAmount,
+  normalizeApprovalCenterTabKey,
   overdueBadgeText,
   paginateApprovalItems,
   parallelCompletionText,
@@ -40,6 +43,8 @@ import {
   resolveNextApprovalCenterTabSort,
   resolveVisibleSummaryTags,
   shouldShowParallelCompletionText,
+  upcomingQueueBadgeText,
+  upcomingTurnSubtitle,
   workItemToApprovalCenterRow
 } from "./approval-center-view";
 
@@ -111,10 +116,26 @@ function progressItem(overrides: Partial<ApprovalProgress> = {}): ApprovalProgre
 }
 
 describe("审批中心四视图与筛选", () => {
-  it("固定四个视图，委托并入待审批且逾期不是独立视图", () => {
-    expect(approvalCenterTabs.map(tab => tab.key)).toEqual(["pendingApproval", "startedByMe", "participated", "viewable"]);
+  it("固定四个在途视图（待我审批/即将到我/我发起的/全部在途），委托并入待审批且逾期不是独立视图", () => {
+    expect(approvalCenterTabs.map(tab => tab.key)).toEqual([
+      "pendingApproval",
+      "upcomingApproval",
+      "startedByMe",
+      "allActive"
+    ]);
+    expect(approvalCenterTabs.map(tab => tab.label)).toEqual([
+      "待我审批",
+      "即将到我",
+      "我发起的",
+      "全部在途"
+    ]);
     expect(approvalCenterTabs.some(tab => tab.key === ("delegatedToMe" as never))).toBe(false);
     expect(approvalCenterTabs.some(tab => tab.key === ("overdueReminder" as never))).toBe(false);
+    expect(approvalAllActiveStageFilterOptions.map(o => o.value)).toEqual([
+      "all",
+      "approved_by_me",
+      "viewer"
+    ]);
   });
 
   it("统一列结构包含 12 个默认列（含复合交易双方列）与 4 个默认隐藏可选列（含采购人），无 ellipsis 截断且操作列固定右侧", () => {
@@ -236,7 +257,7 @@ describe("审批中心四视图与筛选", () => {
     expect(parallelCompletionText(item({ parallelCompletion: undefined }))).toBe("");
   });
 
-  it("从 query 恢复视图与筛选，未知视图与类型回落到默认值", () => {
+  it("从 query 恢复视图与筛选，旧 view=participated/viewable 优雅映射至 allActive，未知视图回落到默认值", () => {
     expect(
       readApprovalCenterQuery({
         view: "startedByMe",
@@ -258,9 +279,23 @@ describe("审批中心四视图与筛选", () => {
         applicantName: "张三",
         status: "in_progress",
         overdueOnly: true,
-        actionGroup: "review"
+        actionGroup: "review",
+        allActiveStage: "all"
       }
     });
+    expect(readApprovalCenterQuery({ view: "upcomingApproval" }).view).toBe("upcomingApproval");
+    expect(readApprovalCenterQuery({ view: "participated" }).view).toBe("allActive");
+    expect(readApprovalCenterQuery({ view: "viewable" }).view).toBe("allActive");
+    expect(readApprovalCenterQuery({ view: "allActive", stage: "approved_by_me" })).toMatchObject({
+      view: "allActive",
+      filters: { allActiveStage: "approved_by_me" }
+    });
+    expect(readApprovalCenterQuery({ view: "allActive", stage: "viewer_only" })).toMatchObject({
+      view: "allActive",
+      filters: { allActiveStage: "viewer" }
+    });
+    expect(normalizeApprovalCenterTabKey("participated")).toBe("allActive");
+    expect(normalizeApprovalCenterTabKey("viewable")).toBe("allActive");
     expect(readApprovalCenterQuery({ view: "unknown", actionGroup: "other" })).toEqual({
       view: "pendingApproval",
       filters: emptyApprovalCenterFilters
@@ -298,30 +333,33 @@ describe("审批中心四视图与筛选", () => {
     expect(clamped.items).toHaveLength(5);
   });
 
-  it("标签页数量优先使用未截断的 approvalCenterMeta 并回退到数组全长", () => {
+  it("标签页数量优先使用未截断的 approvalCenterMeta 并回退到数组全长，upcomingApproval 计数独立不污染 pendingApproval", () => {
     const model: WorkItemsReadModel = {
       generatedAt: "2026-12-14T00:00:00.000Z",
       visibleProjectCount: 2,
       queues: { pending: [], blocked: [], started: [], drafts: [] },
       approvalCenter: {
         pendingApproval: [item({ id: "a-1" })],
+        upcomingApproval: [item({ id: "u-1", canHandle: false }), item({ id: "u-2", canHandle: false }), item({ id: "u-3", canHandle: false })],
         startedByMe: [item({ id: "s-1" }), item({ id: "s-2" })],
         handledByMe: []
       },
       approvalCenterMeta: {
         pendingApprovalTotal: 47,
+        upcomingApprovalTotal: 12,
         startedByMeTotal: 35,
         handledByMeTotal: 10
       }
     };
 
     expect(approvalCenterTabCount(model, "pendingApproval")).toBe(47);
+    expect(approvalCenterTabCount(model, "upcomingApproval")).toBe(12);
     expect(approvalCenterTabCount(model, "startedByMe")).toBe(35);
-    expect(approvalCenterTabCount(model, "participated")).toBeUndefined();
-    expect(approvalCenterTabCount(model, "viewable")).toBeUndefined();
+    expect(approvalCenterTabCount(model, "allActive")).toBeUndefined();
 
     const withoutMeta = { ...model, approvalCenterMeta: undefined };
     expect(approvalCenterTabCount(withoutMeta, "pendingApproval")).toBe(1);
+    expect(approvalCenterTabCount(withoutMeta, "upcomingApproval")).toBe(3);
     expect(approvalCenterTabCount(withoutMeta, "startedByMe")).toBe(2);
   });
 
@@ -476,9 +514,11 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     });
   });
 
-  it("待我审批默认按提交时间正序（先来先办），其余三视图默认按提交时间倒序，无提交时间排末尾", () => {
+  it("待我审批与即将到我默认按提交时间正序，我发起的与全部在途默认按提交时间倒序，无提交时间排末尾", () => {
     expect(defaultApprovalCenterSort("pendingApproval")).toEqual({ key: "submittedAt", direction: "asc" });
+    expect(defaultApprovalCenterSort("upcomingApproval")).toEqual({ key: "submittedAt", direction: "asc" });
     expect(defaultApprovalCenterSort("startedByMe")).toEqual({ key: "submittedAt", direction: "desc" });
+    expect(defaultApprovalCenterSort("allActive")).toEqual({ key: "submittedAt", direction: "desc" });
     expect(defaultApprovalCenterSort("participated")).toEqual({ key: "submittedAt", direction: "desc" });
     expect(defaultApprovalCenterSort("viewable")).toEqual({ key: "submittedAt", direction: "desc" });
 
@@ -629,8 +669,8 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     ).toBe(false);
   });
 
-  it("默认倒序视图（我发起的/我参与的/我可查看）点击提交时间表头触发 none 时顺滑切到升序，再点回到倒序", () => {
-    for (const tab of ["startedByMe", "participated", "viewable"] as const) {
+  it("默认倒序视图（我发起的/全部在途及旧别名）点击提交时间表头触发 none 时顺滑切到升序，再点回到倒序", () => {
+    for (const tab of ["startedByMe", "allActive", "participated", "viewable"] as const) {
       // 初始默认 submittedAt desc，点击表头 TDesign 触发 undefined -> 切到 submittedAt asc
       const afterFirstClick = resolveNextApprovalCenterTabSort(
         undefined,
@@ -1273,5 +1313,133 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
       businessType: "company_transfer_original_debt_correction",
       businessId: "corr-42"
     });
+  });
+
+  it("maps upcomingApproval work items with canHandle=false, upcoming queue badges, progressInstanceId, and filters allActive by stage & overdue", () => {
+    const upcomingFormal = workItemToApprovalCenterRow(
+      item({
+        id: "upcoming:inst-88",
+        approvalInstanceId: "inst-88",
+        progressInstanceId: "inst-88",
+        canHandle: false,
+        canRemind: true,
+        currentNode: "财务主管审批",
+        currentNodeIndex: 1,
+        totalNodeCount: 4,
+        myUpcomingNodeIndex: 3,
+        myUpcomingNodeName: "董事长/总经理审批",
+        nodesAheadCount: 2,
+        overdue: true,
+        stayedText: "已停留 3 天"
+      })
+    );
+    expect(upcomingFormal.canHandle).toBe(false);
+    expect(upcomingFormal.myQueueStage).toBe("upcoming_me");
+    expect(upcomingFormal.progressInstanceId).toBe("inst-88");
+    expect(upcomingFormal.currentNodeIndex).toBe(1);
+    expect(upcomingFormal.totalNodeCount).toBe(4);
+    expect(upcomingFormal.myUpcomingNodeIndex).toBe(3);
+    expect(upcomingFormal.myUpcomingNodeName).toBe("董事长/总经理审批");
+    expect(upcomingFormal.nodesAheadCount).toBe(2);
+    expect(upcomingFormal.canRemind).toBe(true);
+    expect(upcomingQueueBadgeText(upcomingFormal)).toBe("排队待到你 · 前方还差 2 棒");
+    expect(upcomingTurnSubtitle(upcomingFormal)).toBe("轮到你：董事长/总经理审批");
+    expect(resolveApprovalProgressDrawerTarget(upcomingFormal)).toEqual({
+      hasTarget: true,
+      instanceId: "inst-88"
+    });
+
+    const upcomingIndependent = workItemToApprovalCenterRow(
+      item({
+        id: "upcoming:independent:takeover_review:tk-9",
+        progressInstanceId: "independent:takeover_review:tk-9",
+        businessType: "contract_takeover",
+        businessId: "tk-9",
+        canHandle: false,
+        canRemind: true,
+        myUpcomingNodeIndex: 1,
+        myUpcomingNodeName: "合同主管确认",
+        nodesAheadCount: 1
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(upcomingIndependent)).toEqual({
+      hasTarget: true,
+      instanceId: "independent:takeover_review:tk-9"
+    });
+
+    const staleIso = new Date(Date.now() - 72 * 3_600_000).toISOString();
+    const freshIso = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    const approvedByMeRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "act-1",
+        status: "in_progress",
+        resultLabel: null,
+        myQueueStage: "approved_by_me",
+        updatedAt: staleIso,
+        canRemind: true,
+        viewerOnly: false
+      })
+    );
+    const viewerRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "act-2",
+        status: "in_progress",
+        resultLabel: null,
+        myQueueStage: "viewer",
+        updatedAt: freshIso,
+        canRemind: false,
+        viewerOnly: true
+      })
+    );
+    const upcomingProgressRow = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "act-3",
+        status: "in_progress",
+        resultLabel: null,
+        myQueueStage: "upcoming_me",
+        currentNodeIndex: 0,
+        totalNodeCount: 3,
+        myUpcomingNodeIndex: 2,
+        myUpcomingNodeName: "财务主管",
+        nodesAheadCount: 2,
+        updatedAt: freshIso,
+        canHandle: true,
+        canRemind: true,
+        viewerOnly: false
+      })
+    );
+
+    expect(approvedByMeRow.overdue).toBe(true);
+    expect(viewerRow.overdue).toBe(false);
+    expect(upcomingProgressRow.canHandle).toBe(false);
+    expect(allActiveStageLabel(approvedByMeRow)).toBe("我已批·等下游");
+    expect(allActiveStageLabel(viewerRow)).toBe("仅查看");
+    expect(allActiveStageLabel(upcomingProgressRow)).toBe("即将到我");
+
+    const allRows = [approvedByMeRow, viewerRow, upcomingProgressRow];
+    expect(
+      filterAndSortApprovalCenterRows(
+        allRows,
+        { ...emptyApprovalCenterFilters, allActiveStage: "approved_by_me" },
+        null,
+        "allActive"
+      ).map((r) => r.id)
+    ).toEqual(["act-1"]);
+    expect(
+      filterAndSortApprovalCenterRows(
+        allRows,
+        { ...emptyApprovalCenterFilters, allActiveStage: "viewer" },
+        null,
+        "allActive"
+      ).map((r) => r.id)
+    ).toEqual(["act-2"]);
+    expect(
+      filterAndSortApprovalCenterRows(
+        allRows,
+        { ...emptyApprovalCenterFilters, overdueOnly: true },
+        null,
+        "allActive"
+      ).map((r) => r.id)
+    ).toEqual(["act-1"]);
   });
 });

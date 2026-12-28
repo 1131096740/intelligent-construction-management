@@ -14,6 +14,7 @@ import {
 } from "../approval/parallel-approval-protocol";
 import {
   formatApprovalNodeName,
+  pickPendingHandlerFields,
   resolvePendingHandlersForInstances,
   resolveRoleHolderNamesBatch,
   type PendingHandlerFields
@@ -2886,11 +2887,7 @@ export class SpotProcurementReadService {
       const handlerName = userById.get(row.handlerUserId)?.name?.trim() || "";
       let procHandlerFields: PendingHandlerFields = {};
       if (row.status === "approval_pending" && procResolvedHandlers) {
-        procHandlerFields = {
-          currentHandlerNames: procResolvedHandlers.currentHandlerNames,
-          currentHandlerMode: procResolvedHandlers.currentHandlerMode,
-          currentHandlerSubtitle: procResolvedHandlers.currentHandlerSubtitle
-        };
+        procHandlerFields = pickPendingHandlerFields(procResolvedHandlers);
       } else if (row.status === "draft") {
         procHandlerFields = {
           currentHandlerNames: handlerName ? [handlerName] : [],
@@ -3451,11 +3448,7 @@ export class SpotProcurementReadService {
             if (row.status === "approval_pending" && approval) {
               const resolved = paymentPendingHandlersByApprovalId.get(approval.id);
               if (resolved) {
-                return {
-                  currentHandlerNames: resolved.currentHandlerNames,
-                  currentHandlerMode: resolved.currentHandlerMode,
-                  currentHandlerSubtitle: resolved.currentHandlerSubtitle
-                };
+                return pickPendingHandlerFields(resolved);
               }
             }
             if (row.status === "approved_pending_payment" || row.status === "partially_paid") {

@@ -18,7 +18,10 @@ import { randomUUID } from "node:crypto";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
-import { resolvePendingHandlersForInstances } from "../approval/pending-handler-display";
+import {
+  pickPendingHandlerFields,
+  resolvePendingHandlersForInstances
+} from "../approval/pending-handler-display";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import {
   assertCanWithdrawApprovalInstanceBeforeFirstApproval,
@@ -767,11 +770,7 @@ export class FundExecutionService {
                     : "草稿",
             approvalStatusLabel: approvalStatusLabel(row.approvalStatus),
             ...(row.status === "submitted" && casePendingHandlersByCaseId.get(row.caseId)
-              ? {
-                  currentHandlerNames: casePendingHandlersByCaseId.get(row.caseId)!.currentHandlerNames,
-                  currentHandlerMode: casePendingHandlersByCaseId.get(row.caseId)!.currentHandlerMode,
-                  currentHandlerSubtitle: casePendingHandlersByCaseId.get(row.caseId)!.currentHandlerSubtitle
-                }
+              ? pickPendingHandlerFields(casePendingHandlersByCaseId.get(row.caseId))
               : row.status === "draft"
                 ? {
                     currentHandlerNames: handlerName ? [handlerName] : [],

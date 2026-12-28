@@ -21,6 +21,7 @@ import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../../components/BusinessMobileCards.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgPendingHandlerCell from "../../../components/JgPendingHandlerCell.vue";
+import { appendUpcomingTurnMobileText } from "../../../components/jg-pending-handler.helpers";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
@@ -418,9 +419,16 @@ const mobileRows = computed(() =>
         { label: "发票资料", value: receiptInvoice(row) },
         {
           label: "当前待办人",
-          value: row.currentHandlerNames?.length
-            ? row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
-            : sanitizeLedgerDisplayText(row.currentTask.label, "—")
+          value: appendUpcomingTurnMobileText(
+            row.currentHandlerNames?.length
+              ? row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
+              : sanitizeLedgerDisplayText(row.currentTask.label, "—"),
+            {
+              myApprovalTurnState: row.myApprovalTurnState ?? row.approval?.myApprovalTurnState,
+              nodesAheadCount: row.nodesAheadCount ?? row.approval?.nodesAheadCount,
+              myUpcomingNodeName: row.myUpcomingNodeName ?? row.approval?.myUpcomingNodeName
+            }
+          )
         }
       ],
       nextAction: taskPresentation(row).actionLabel,
@@ -667,6 +675,9 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
                 :fallback="row.currentTask.label"
+                :my-approval-turn-state="row.myApprovalTurnState ?? row.approval?.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount ?? row.approval?.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName ?? row.approval?.myUpcomingNodeName"
               />
             </div>
           </template>

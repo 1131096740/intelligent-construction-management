@@ -210,6 +210,9 @@
               :mode="row.currentHandlerMode"
               :subtitle="row.currentHandlerSubtitle"
               :fallback="row.pendingOwner"
+              :my-approval-turn-state="row.myApprovalTurnState"
+              :nodes-ahead-count="row.nodesAheadCount"
+              :my-upcoming-node-name="row.myUpcomingNodeName"
             />
           </template>
           <template #initiatorName="{ row }">
@@ -286,6 +289,9 @@
                     :mode="row.currentHandlerMode"
                     :subtitle="row.currentHandlerSubtitle"
                     :fallback="row.pendingOwner"
+                    :my-approval-turn-state="row.myApprovalTurnState"
+                    :nodes-ahead-count="row.nodesAheadCount"
+                    :my-upcoming-node-name="row.myUpcomingNodeName"
                   />
                 </div>
               </template>
@@ -353,6 +359,7 @@ import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.helpers";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
@@ -523,6 +530,7 @@ const settlementPageFootData = computed(() => {
 });
 
 function hasSettlementPendingHandler(row: SettlementLedgerRow & SettlementLifecycleLedgerRow): boolean {
+  if (hasUpcomingApprovalTurn(row)) return true;
   if (Array.isArray(row.currentHandlerNames) && row.currentHandlerNames.length > 0) return true;
   const owner = (row.pendingOwner ?? "").trim();
   return Boolean(owner && owner !== "-" && owner !== "—" && owner !== "无");

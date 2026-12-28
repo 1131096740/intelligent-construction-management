@@ -295,6 +295,9 @@ export interface OutboundLoanRecord {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
   canAttachEvidence?: boolean;
@@ -649,6 +652,9 @@ export interface OutboundLoanRepaymentRecord {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
   canWithdraw?: boolean;
@@ -840,6 +846,9 @@ export interface OutboundLoanWriteOffRecord {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
   canAttachEvidence?: boolean;
@@ -1183,6 +1192,9 @@ export interface LoanLedgerOutboundLoanItem {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   counterpartyKey: string;
   borrowerKind: OutboundLoanBorrowerKind;
   borrowerName: string;
@@ -1367,6 +1379,9 @@ export interface LoanLedgerCompanyTransferItem {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   sourceCompanyId: string;
   sourceCompanyName: string;
   destinationCompanyId: string;

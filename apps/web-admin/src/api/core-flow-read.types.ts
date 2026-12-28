@@ -2376,7 +2376,7 @@ export interface WorkbenchSummaryReadModel {
 }
 
 export type WorkItemQueueKey = "pending" | "blocked" | "started" | "drafts";
-export type ApprovalCenterViewKey = "pendingApproval" | "startedByMe" | "handledByMe";
+export type ApprovalCenterViewKey = "pendingApproval" | "upcomingApproval" | "startedByMe" | "handledByMe";
 
 export interface WorkItemReadModel {
   reminderId?: string;
@@ -2397,8 +2397,18 @@ export interface WorkItemReadModel {
   businessType?: string;
   businessTypeLabel?: string | null;
   businessId?: string;
+  approvalInstanceId?: string;
+  progressInstanceId?: string;
+  progressBusinessType?: string | null;
+  progressBusinessId?: string | null;
   amountText: string;
   currentNode: string;
+  currentNodeIndex?: number;
+  totalNodeCount?: number;
+  myUpcomingNodeIndex?: number | null;
+  myUpcomingNodeName?: string | null;
+  nodesAheadCount?: number | null;
+  canRemind?: boolean;
   dutyStepKey?: string;
   nodeIndex?: number;
   currentHandlerNames?: string[];
@@ -2444,6 +2454,7 @@ export interface WorkItemActionGroupReadModel {
 
 export interface WorkItemsApprovalCenterMeta {
   pendingApprovalTotal: number;
+  upcomingApprovalTotal?: number;
   startedByMeTotal: number;
   handledByMeTotal: number;
 }
@@ -2460,7 +2471,9 @@ export interface WorkItemsReadModel {
     returned: number;
     truncated: boolean;
   }>;
-  approvalCenter: Record<ApprovalCenterViewKey, WorkItemReadModel[]>;
+  approvalCenter: Record<Exclude<ApprovalCenterViewKey, "upcomingApproval">, WorkItemReadModel[]> & {
+    upcomingApproval?: WorkItemReadModel[];
+  };
   approvalCenterMeta?: WorkItemsApprovalCenterMeta;
   /** 左侧导航栏红点计数（键为 route-records.ts 中的菜单路径，值为正整数）。 */
   navBadgeCounts?: Record<string, number>;

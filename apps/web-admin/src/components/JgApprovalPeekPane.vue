@@ -1,4 +1,24 @@
-<script setup lang="ts" generic="T extends ApprovalPeekRow = ApprovalPeekRow">
+<script lang="ts">
+import type {
+  ApprovalPeekRow,
+  ApprovalPeekTabKey
+} from "../lib/document-summary-display";
+import type { ApprovalProgressQueueStage } from "../api/approval-progress.api";
+
+export type JgApprovalPeekTabKey = ApprovalPeekTabKey | "upcomingApproval" | "allActive";
+
+export interface JgApprovalPeekRow extends ApprovalPeekRow {
+  myQueueStage?: ApprovalProgressQueueStage;
+  currentNodeIndex?: number;
+  totalNodeCount?: number;
+  myUpcomingNodeIndex?: number | null;
+  myUpcomingNodeName?: string | null;
+  nodesAheadCount?: number | null;
+  canRemind?: boolean;
+}
+</script>
+
+<script setup lang="ts" generic="T extends JgApprovalPeekRow = JgApprovalPeekRow">
 import { computed } from "vue";
 import { isSingleSideApprovalBusinessType } from "../lib/approval-party-labels";
 import { formatBeijingDateTime } from "../lib/date-display";
@@ -6,9 +26,7 @@ import {
   isApprovalPeekReviewItem,
   isSummaryRiskTag,
   normalizeApprovalAmount,
-  resolveVisibleSummaryTags,
-  type ApprovalPeekRow,
-  type ApprovalPeekTabKey
+  resolveVisibleSummaryTags
 } from "../lib/document-summary-display";
 import JgAmount from "./JgAmount.vue";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
@@ -24,7 +42,7 @@ defineOptions({
 const props = withDefaults(
   defineProps<{
     row: T;
-    activeView: ApprovalPeekTabKey;
+    activeView: JgApprovalPeekTabKey;
     currentUserName?: string | null;
     canWithdraw?: boolean;
     resolveTarget?: (row: T) => string;
@@ -94,6 +112,38 @@ const showHeroParallelCompletion = computed(() => {
   if (!completion) return false;
   return !(props.row.currentHandlerSubtitle ?? "").includes(completion);
 });
+
+const isUpcomingPeek = computed(
+  () => props.activeView === "upcomingApproval" || props.row.myQueueStage === "upcoming_me"
+);
+
+const upcomingBannerText = computed(() => {
+  if (!isUpcomingPeek.value) return "";
+  const stepIndex =
+    typeof props.row.currentNodeIndex === "number" && props.row.currentNodeIndex >= 0
+      ? props.row.currentNodeIndex + 1
+      : null;
+  const total =
+    typeof props.row.totalNodeCount === "number" && props.row.totalNodeCount > 0
+      ? props.row.totalNodeCount
+      : null;
+  const stepPart = stepIndex && total ? `第 ${stepIndex}/${total} 棒` : "当前审批节点";
+  const handlerNames = (props.row.currentHandlerNames ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const waitTarget = handlerNames.length > 0 ? handlerNames.join("、") : props.row.currentNode;
+  const waitPart = waitTarget && waitTarget !== "—" ? `（等待 ${waitTarget}）` : "";
+  const ahead = props.row.nodesAheadCount;
+  const aheadPart =
+    typeof ahead === "number" && ahead > 0
+      ? `，前方还差 ${ahead} 棒轮到你审批`
+      : "，后续将轮到你审批";
+  return `当前在${stepPart}${waitPart}${aheadPart}；暂不可审批，可查看原单或点击催办`;
+});
+
+const progressActionLabel = computed(() =>
+  isUpcomingPeek.value ? "催办 / 查看进度" : "查看进度"
+);
 
 const reminderText = computed(() => {
   if (props.activeView !== "pendingApproval" || !props.row.latestInAppReminder) {
@@ -203,6 +253,16 @@ const reminderText = computed(() => {
       </section>
 
       <div
+        v-if="isUpcomingPeek"
+        class="jg-approval-peek-pane__notice jg-approval-peek-pane__notice--upcoming"
+        data-testid="peek-upcoming-banner"
+        role="note"
+      >
+        <span class="jg-approval-peek-pane__notice-title">排队待到你</span>
+        <span class="jg-approval-peek-pane__notice-body">{{ upcomingBannerText }}</span>
+      </div>
+
+      <div
         v-if="row.isRejected && row.nextAction"
         class="jg-approval-peek-pane__notice jg-approval-peek-pane__notice--danger"
         role="alert"
@@ -289,6 +349,14 @@ const reminderText = computed(() => {
             />
           </dd>
         </div>
+        <div
+          v-if="isUpcomingPeek && row.myUpcomingNodeName"
+          class="jg-approval-peek-pane__fact"
+          data-testid="peek-fact-upcoming-node"
+        >
+          <dt>轮到你的节点</dt>
+          <dd>{{ row.myUpcomingNodeName }}</dd>
+        </div>
       </dl>
     </div>
 
@@ -308,7 +376,7 @@ const reminderText = computed(() => {
           size="medium"
           @click="emit('open-progress', row)"
         >
-          查看进度
+          {{ progressActionLabel }}
         </t-button>
         <t-button
           v-if="canWithdraw"
@@ -474,6 +542,12 @@ const reminderText = computed(() => {
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-body);
   overflow-wrap: anywhere;
+}
+
+.jg-approval-peek-pane__notice--upcoming {
+  background: var(--jg-color-bg-brand-soft);
+  color: var(--jg-color-text-primary);
+  border: var(--jg-border-width-base) dashed var(--jg-color-brand);
 }
 
 .jg-approval-peek-pane__notice--danger {

@@ -85,7 +85,30 @@ import {
   resolveApprovalWithdrawHint
 } from "./approval-withdrawal-dispatcher.service";
 
+export type ApprovalQueueStage =
+  | "pending_me"
+  | "upcoming_me"
+  | "approved_by_me"
+  | "initiated_by_me"
+  | "viewer";
+export type ApprovalProgressListView = "participant" | "viewable" | "all_active" | "ended";
+export type ApprovalProgressStageFilter = ApprovalQueueStage | "viewer_only";
+export type ApprovalProgressEndedOutcome = "approved" | "rejected_or_withdrawn" | "all";
+export interface ApprovalProgressListOptions {
+  stage?: ApprovalProgressStageFilter;
+  outcome?: ApprovalProgressEndedOutcome;
+}
+
 const ACTIVE = new Set(["in_progress", "approval_pending"]);
+const ENDED_REJECTED_OR_WITHDRAWN_STATUSES = [
+  "rejected",
+  "returned",
+  "returned_to_applicant",
+  "withdrawn",
+  "cancelled",
+  "terminated",
+  "voided"
+] as const;
 const COOLDOWN_MS = 300_000;
 const IN_APP_COOLDOWN_MS = 600_000;
 const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>([
@@ -93,7 +116,8 @@ const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>([
   "general_manager",
   "comprehensive_director"
 ]);
-const REMIND_FORBIDDEN_MESSAGE = "仅申请人、业务经办人或公司管理层（董事长/总经理/综合部主管）可发起催办";
+const REMIND_FORBIDDEN_MESSAGE =
+  "仅申请人、业务经办人、本流程后续节点审批人或公司管理层（董事长/总经理/综合部主管）可发起催办";
 const LABELS: Record<string, string> = {
   contract_version: "合同审批", settlement: "结算审批", payment_request: "付款审批",
   project_fund_plan: "项目资金计划审批",
@@ -396,11 +420,30 @@ export class ApprovalProgressService {
     return { businessType, businessId };
   }
 
-  async list(actorId: string, cursor?: string, businessType?: string, businessId?: string, view: "participant" | "viewable" = "participant") {
+  async list(
+    actorId: string,
+    cursor?: string,
+    businessType?: string,
+    businessId?: string,
+    view: ApprovalProgressListView = "participant",
+    options?: ApprovalProgressListOptions
+  ) {
     const resolved = await this.resolveLookupTarget(businessType, businessId);
     businessType = resolved.businessType;
     businessId = resolved.businessId;
     const viewable = view === "viewable";
+    const statusScope = view === "all_active" ? "active" : view === "ended" ? "ended" : undefined;
+    const outcome = view === "ended" ? (options?.outcome ?? "all") : undefined;
+    const stage = view === "all_active" ? options?.stage : undefined;
+    const independentMergeExtra =
+      view === "all_active" || view === "ended"
+        ? {
+            allowViewer: true,
+            statusScope,
+            ...(outcome ? { outcome } : {}),
+            ...(stage ? { stage } : {})
+          }
+        : {};
     if (this.independent && cursor?.startsWith("independent-cursor:")) {
       return this.independent.list(actorId, cursor, businessType, businessId, 30, viewable);
     }
@@ -415,7 +458,8 @@ export class ApprovalProgressService {
           kind: businessType,
           businessId,
           limit: PAGE_SIZE,
-          viewableOnly: viewable
+          viewableOnly: viewable,
+          ...independentMergeExtra
         });
         const pageItems = ind.items.slice(0, PAGE_SIZE);
         const hasMore = ind.items.length > PAGE_SIZE || ind.hasMore;
@@ -429,7 +473,7 @@ export class ApprovalProgressService {
     }
 
     if (businessType || !this.independent) {
-      const page = await this.listInstances(actorId, parsedCursor, legacyInstanceCursor, businessType, businessId, viewable, PAGE_SIZE + 1);
+      const page = await this.listInstances(actorId, parsedCursor, legacyInstanceCursor, businessType, businessId, view, options, PAGE_SIZE + 1);
       const pageItems = page.items.slice(0, PAGE_SIZE);
       const hasMore = page.items.length > PAGE_SIZE || page.hasMore;
       const last = pageItems.at(-1);
@@ -444,17 +488,35 @@ export class ApprovalProgressService {
     // Merge-sort ApprovalInstance and IndependentApprovalProgressService by updatedAt DESC, id DESC
     // so independent reviews are never starved behind >30 ApprovalInstance rows.
     const [inst, ind] = await Promise.all([
-      this.listInstances(actorId, parsedCursor, legacyInstanceCursor, undefined, businessId, viewable, PAGE_SIZE + 1),
+      this.listInstances(actorId, parsedCursor, legacyInstanceCursor, undefined, businessId, view, options, PAGE_SIZE + 1),
       typeof this.independent.listForMerge === "function"
         ? this.independent.listForMerge(actorId, {
             after: parsedCursor,
             businessId,
             limit: PAGE_SIZE,
-            viewableOnly: viewable
+            viewableOnly: viewable,
+            ...independentMergeExtra
           })
         : this.independent.list(actorId, undefined, undefined, businessId, PAGE_SIZE, viewable).then(res => ({
             items: res.items
-              .filter(item => (!viewable || item.viewerOnly) && (!parsedCursor || isStrictlyAfterKeyset(item, parsedCursor))),
+              .filter(item => {
+                if (viewable && !item.viewerOnly) return false;
+                if (statusScope === "active") {
+                  if (item.status !== "in_progress") return false;
+                  if (stage) {
+                    if (stage === "viewer_only") {
+                      if (!item.viewerOnly && item.myQueueStage !== "viewer") return false;
+                    } else if (item.myQueueStage !== stage) {
+                      return false;
+                    }
+                  }
+                } else if (statusScope === "ended") {
+                  if (item.status === "in_progress") return false;
+                  if (outcome === "approved" && item.status !== "approved") return false;
+                  if (outcome === "rejected_or_withdrawn" && !["rejected", "cancelled"].includes(item.status)) return false;
+                }
+                return !parsedCursor || isStrictlyAfterKeyset(item, parsedCursor);
+              }),
             hasMore: Boolean(res.nextCursor)
           }))
     ]);
@@ -491,19 +553,35 @@ export class ApprovalProgressService {
     legacyCursor?: string,
     businessType?: string,
     businessId?: string,
-    viewableOnly = false,
+    view: ApprovalProgressListView = "participant",
+    options?: ApprovalProgressListOptions,
     targetCount = 31
   ) {
+    const viewableOnly = view === "viewable";
+    const allowViewer = view === "viewable" || view === "all_active" || view === "ended";
+    const outcome = view === "ended" ? (options?.outcome ?? "all") : undefined;
+    const stage = view === "all_active" ? options?.stage : undefined;
     const items: Awaited<ReturnType<ApprovalProgressService["detail"]>>[] = [];
     let batchAfter = after;
     let batchLegacyCursor = legacyCursor;
     let scanned = 0;
     let directory: ApprovalDirectorySnapshot | undefined;
     const seenIds = new Set<string>();
+    const statusWhere =
+      view === "all_active"
+        ? { status: { in: [...ACTIVE] } }
+        : view === "ended"
+          ? outcome === "approved"
+            ? { status: "approved" }
+            : outcome === "rejected_or_withdrawn"
+              ? { status: { in: [...ENDED_REJECTED_OR_WITHDRAWN_STATUSES] } }
+              : { status: { notIn: [...ACTIVE, "draft"] } }
+          : {};
     const baseWhere = {
       flowType: { not: "formal_approval_evidence" },
       ...(businessType ? { businessType } : {}),
-      ...(businessId ? { businessId } : {})
+      ...(businessId ? { businessId } : {}),
+      ...statusWhere
     };
     // Page in newest-first order before authorization; continue scanning so unrelated rows never hide later matches.
     for (;;) {
@@ -535,8 +613,28 @@ export class ApprovalProgressService {
         batchAfter = key;
         batchLegacyCursor = undefined;
         try {
-          const item = await this.detail(instance.id, actorId, viewableOnly, instance, directory);
-          if ((!viewableOnly || item.viewerOnly) && (!after || isStrictlyAfterKeyset(item, after))) {
+          const item = await this.detail(instance.id, actorId, allowViewer, instance, directory);
+          if (viewableOnly && !item.viewerOnly) continue;
+          if (view === "all_active") {
+            if (!ACTIVE.has(item.status)) continue;
+            if (stage) {
+              if (stage === "viewer_only") {
+                if (!item.viewerOnly && item.myQueueStage !== "viewer") continue;
+              } else if (item.myQueueStage !== stage) {
+                continue;
+              }
+            }
+          } else if (view === "ended") {
+            if (ACTIVE.has(item.status) || item.status === "draft") continue;
+            if (outcome === "approved" && item.status !== "approved") continue;
+            if (
+              outcome === "rejected_or_withdrawn" &&
+              !(ENDED_REJECTED_OR_WITHDRAWN_STATUSES as readonly string[]).includes(item.status)
+            ) {
+              continue;
+            }
+          }
+          if (!after || isStrictlyAfterKeyset(item, after)) {
             items.push(item);
           }
         }
@@ -1938,16 +2036,17 @@ export class ApprovalProgressService {
       instance.status === "in_progress" && "numericProtocolVersion" in business && business.numericProtocolVersion === 2;
     const contractSnapshot = contractRound ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
     const contractDutyIndexes = contractSnapshot ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex) : [];
+    const allFrozenNodeIndexes = Array.isArray(instance.frozenNodes) ? instance.frozenNodes.map((_, index) => index) : [];
     const delegationQuery = { where: { enabled: true, startsAt: { lte: new Date() }, endsAt: { gt: new Date() }, OR: [
       { actionKey: null, resourceType: null, resourceId: null },
-      ...(instance.businessType === "spot_procurement_version" && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
-      ...(parallelGeneral ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
-      ...contractDutyIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })),
+      ...(instance.businessType === "spot_procurement_version" && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) ? allFrozenNodeIndexes.map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
+      ...(parallelGeneral ? allFrozenNodeIndexes.map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
+      ...(contractSnapshot ? allFrozenNodeIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })) : []),
       ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : []),
       ...(instance.businessType === "fund_account_balance_registration" ? [{ actionKey: "fund_account.balance.review", resourceType: "fund_account_balance_review_duty", resourceId: `${instance.id}:0` }] : []),
-      ...(instance.businessType === "registered_principal_return" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "fund_account.principal_return.review", resourceType: "registered_principal_return", resourceId: `${instance.id}:${index}` })) : []),
-      ...(instance.businessType === "outbound_loan" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "outbound_loan.review", resourceType: "outbound_loan", resourceId: `${instance.id}:${index}` })) : []),
-      ...(instance.businessType === "outbound_loan_write_off" ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "outbound_loan_write_off.review", resourceType: "outbound_loan_write_off", resourceId: `${instance.id}:${index}` })) : [])
+      ...(instance.businessType === "registered_principal_return" ? allFrozenNodeIndexes.map(index => ({ actionKey: "fund_account.principal_return.review", resourceType: "registered_principal_return", resourceId: `${instance.id}:${index}` })) : []),
+      ...(instance.businessType === "outbound_loan" ? allFrozenNodeIndexes.map(index => ({ actionKey: "outbound_loan.review", resourceType: "outbound_loan", resourceId: `${instance.id}:${index}` })) : []),
+      ...(instance.businessType === "outbound_loan_write_off" ? allFrozenNodeIndexes.map(index => ({ actionKey: "outbound_loan_write_off.review", resourceType: "outbound_loan_write_off", resourceId: `${instance.id}:${index}` })) : [])
     ] } };
     let users: ApprovalDirectoryUser[];
     let byId: Map<string, ApprovalDirectoryUser>;
@@ -2075,6 +2174,7 @@ export class ApprovalProgressService {
     const generalNodeIds: string[][] = [];
     if (parallelGeneral && "scope" in business && "requestProtocolVersion" in business) {
       const visibility = new ProjectVisibilityService(this.prisma);
+      const activeGeneralSet = new Set(activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex));
       for (const [index, node] of rawNodes.entries()) {
         const ids: string[] = [];
         if (isApprovalDutyComplete(node as unknown as Record<string, unknown>)) {
@@ -2082,25 +2182,42 @@ export class ApprovalProgressService {
         } else {
           const nodeRoleKeys = strings(node.roleKeys);
           const dutyResourceId = generalRequestDutyId(instance.id, index);
-          const delegateUserIds = new Set(
-            delegations
-              .filter(d => d.actionKey === "general_procurement.approve" &&
-                d.resourceType === GENERAL_REQUEST_DUTY_RESOURCE &&
-                d.resourceId === dutyResourceId)
-              .map(d => d.toUserId)
+          const dutyDelegations = delegations.filter(
+            d => d.actionKey === "general_procurement.approve" &&
+              d.resourceType === GENERAL_REQUEST_DUTY_RESOURCE &&
+              d.resourceId === dutyResourceId
           );
+          const delegateUserIds = new Set(dutyDelegations.map(d => d.toUserId));
+          const hasDirectGeneralRole = (userId: string) => {
+            const scope = roles.get(userId);
+            if (!scope) return false;
+            if (scope.globalRoleKeys.includes("super_admin") || scope.projectRoleKeys.includes("super_admin")) return false;
+            return (
+              (nodeRoleKeys.includes("comprehensive_director") &&
+                (scope.globalRoleKeys.includes("comprehensive_director") ||
+                  Boolean(projectId && scope.projectRoleKeys.includes("comprehensive_director")))) ||
+              (nodeRoleKeys.includes("project_manager") &&
+                Boolean(projectId && scope.projectRoleKeys.includes("project_manager")))
+            );
+          };
           for (const user of users) {
             if (!user.isActive) continue;
-            const scope = roles.get(user.id);
-            const hasDirectRole =
-              (nodeRoleKeys.includes("comprehensive_director") &&
-                (scope?.globalRoleKeys.includes("comprehensive_director") ||
-                  Boolean(projectId && scope?.projectRoleKeys.includes("comprehensive_director")))) ||
-              (nodeRoleKeys.includes("project_manager") &&
-                Boolean(projectId && scope?.projectRoleKeys.includes("project_manager")));
+            const userScope = roles.get(user.id);
+            if (userScope?.globalRoleKeys.includes("super_admin") || userScope?.projectRoleKeys.includes("super_admin")) continue;
+            const hasDirectRole = hasDirectGeneralRole(user.id);
             if (!hasDirectRole && !delegateUserIds.has(user.id)) continue;
-            if (await generalRequestDutyIdentity(db as Prisma.TransactionClient, visibility,
-              { projectId, scope: String(business.scope) }, instance, index, user.id)) {
+            if (activeGeneralSet.has(index)) {
+              if (await generalRequestDutyIdentity(db as Prisma.TransactionClient, visibility,
+                { projectId, scope: String(business.scope) }, instance, index, user.id)) {
+                ids.push(user.id);
+              }
+            } else if (
+              hasDirectRole ||
+              dutyDelegations.some(
+                d => d.toUserId === user.id && byId.get(d.fromUserId)?.isActive && hasDirectGeneralRole(d.fromUserId)
+              )
+            ) {
+              // 后续串联节点（index > currentNodeIndex）或未到达节点：解析在任岗位人员及有效受托人，不再因非活跃节点返回 []。
               ids.push(user.id);
             }
           }
@@ -2184,6 +2301,43 @@ export class ApprovalProgressService {
       if (contractPendingByDuty) {
         const activeIds = contractPendingByDuty[nodeIndex].map(user => user.id);
         if (activeIds.length > 0) return activeIds;
+        if (!isApprovalDutyComplete(node as unknown as Record<string, unknown>)) {
+          const roleKeys = strings(node.roleKeys) as RoleKey[];
+          const scopesByRole = object(node.roleScopesByRole);
+          const liveDirectIds = users
+            .filter(u => {
+              if (!u.isActive) return false;
+              const userScopes = roles.get(u.id);
+              if (
+                !userScopes ||
+                userScopes.globalRoleKeys.includes("super_admin") ||
+                userScopes.projectRoleKeys.includes("super_admin")
+              ) {
+                return false;
+              }
+              return roleKeys.some(role => {
+                const scope = scopesByRole[role];
+                if (scope === "global") return userScopes.globalRoleKeys.includes(role);
+                if (scope === "project") return Boolean(projectId && userScopes.projectRoleKeys.includes(role));
+                return userScopes.globalRoleKeys.includes(role) || Boolean(projectId && userScopes.projectRoleKeys.includes(role));
+              });
+            })
+            .map(u => u.id);
+          const liveDirectSet = new Set(liveDirectIds);
+          const resourceId = contractParallelDutyId(instance.id, nodeIndex);
+          const scopedDelegateIds = delegations
+            .filter(
+              d =>
+                d.actionKey === "contract.approve" &&
+                d.resourceType === CONTRACT_PARALLEL_DUTY_RESOURCE &&
+                d.resourceId === resourceId &&
+                liveDirectSet.has(d.fromUserId) &&
+                byId.get(d.toUserId)?.isActive
+            )
+            .map(d => d.toUserId);
+          const liveResolved = [...new Set([...liveDirectIds, ...scopedDelegateIds])];
+          if (liveResolved.length > 0) return liveResolved;
+        }
         return fallbackResolved.length > 0 ? fallbackResolved : legacyCandidates(node);
       }
       return fallbackResolved;
@@ -2205,16 +2359,33 @@ export class ApprovalProgressService {
     }
     if ("applicantUserId" in business && typeof business.applicantUserId === "string") participants.add(business.applicantUserId);
     if ("handledByUserId" in business && typeof business.handledByUserId === "string") participants.add(business.handledByUserId);
-    if (actorId !== null && parallelGeneral && "applicantUserId" in business && typeof business.applicantUserId === "string") {
-      const actor = await generalRequestActor(db as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), actorId, projectId);
-      const businessStatus = "status" in business && typeof business.status === "string" ? business.status : undefined;
-      if (generalRequestCanRead({ applicantUserId: business.applicantUserId, status: businessStatus }, actor)) participants.add(actorId);
-    }
+    const isActorSuperAdmin =
+      actorId !== null &&
+      ((roles.get(actorId)?.globalRoleKeys ?? []).includes("super_admin") ||
+        (roles.get(actorId)?.projectRoleKeys ?? []).includes("super_admin"));
     const isGlobalRemindLeader =
       actorId !== null &&
+      !isActorSuperAdmin &&
       (roles.get(actorId)?.globalRoleKeys ?? []).some(role => REMIND_GLOBAL_LEADER_ROLES.has(role));
     const participant = actorId !== null && participants.has(actorId);
-    const canViewNewBusinessType = actorId !== null && (() => {
+    const canViewGeneralProcurement =
+      actorId !== null &&
+      !participant &&
+      allowViewer &&
+      !isActorSuperAdmin &&
+      parallelGeneral &&
+      "applicantUserId" in business &&
+      typeof business.applicantUserId === "string"
+        ? await (async () => {
+            const actor = await generalRequestActor(db as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), actorId, projectId);
+            const businessStatus = "status" in business && typeof business.status === "string" ? business.status : undefined;
+            return generalRequestCanRead({ applicantUserId: business.applicantUserId, status: businessStatus }, actor);
+          })()
+        : false;
+    const isDraftBusinessRecord =
+      ("status" in business && business.status === "draft") ||
+      ("contractVersionStatus" in business && business.contractVersionStatus === "draft");
+    const canViewNewBusinessType = actorId !== null && !isActorSuperAdmin && !isDraftBusinessRecord && (() => {
       const actorScopes = roles.get(actorId);
       if (!actorScopes) return false;
       if (instance.businessType === "fund_account_balance_registration" || instance.businessType === "registered_principal_return" || instance.businessType === "outbound_loan" || instance.businessType === "outbound_loan_write_off") {
@@ -2228,9 +2399,10 @@ export class ApprovalProgressService {
       return false;
     })();
     if (actorId !== null && !participant) {
-      // 可见范围与可办理分离：管理查看人只读进度，不进入任何职责候选；公司级催办管理层在 allowViewer=true（如催办入口）时放行至后续权限判定。
-      const viewerAllowed = allowViewer && (
+      // 可见范围与可办理分离：管理查看人只读进度，不进入任何职责候选；草稿绝不向非参与人泄露。
+      const viewerAllowed = allowViewer && !isDraftBusinessRecord && (
         isGlobalRemindLeader ||
+        canViewGeneralProcurement ||
         canViewNewBusinessType ||
         (this.files ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId) : false)
       );
@@ -2261,20 +2433,6 @@ export class ApprovalProgressService {
           ...(contractSnapshot && typeof contractSnapshot.applicantUserId === "string" ? [contractSnapshot.applicantUserId] : [])
         ]
       : [];
-    const canRemindActor = actorId !== null && (
-      actorId === instance.applicantUserId ||
-      ("applicantUserId" in business && business.applicantUserId === actorId) ||
-      ("handledByUserId" in business && business.handledByUserId === actorId) ||
-      ("handlerUserId" in business && business.handlerUserId === actorId) ||
-      ("versionHandlerUserId" in business && business.versionHandlerUserId === actorId) ||
-      ("ownerUserId" in business && business.ownerUserId === actorId) ||
-      ("createdByUserId" in business && business.createdByUserId === actorId) ||
-      ("submittedByUserId" in business && business.submittedByUserId === actorId) ||
-      ("requestedByUserId" in business && business.requestedByUserId === actorId) ||
-      ("preparedByUserId" in business && business.preparedByUserId === actorId) ||
-      contractOriginators.includes(actorId) ||
-      isGlobalRemindLeader
-    );
     const retiredExpenseApproval =
       instance.businessType === "project_expense_request" && "expenseType" in business &&
         "expenseSubtype" in business && isRetiredProjectEmployeeLoan(business);
@@ -2343,6 +2501,84 @@ export class ApprovalProgressService {
       });
       return eligibleDuties.length > 0;
     }) : [];
+    const activeRound = ACTIVE.has(instance.status);
+    const parallelRound = isParallelApprovalRound(instance.frozenNodes);
+    const actorPendingNow = actorId !== null && activeRound && pending.some(user => user.id === actorId);
+    let myUpcomingNodeIndex: number | null = null;
+    if (
+      actorId !== null &&
+      activeRound &&
+      !parallelRound &&
+      !businessUnavailable &&
+      !retiredReminderReason &&
+      !isActorSuperAdmin &&
+      !actorPendingNow &&
+      byId.get(actorId)?.isActive
+    ) {
+      for (let idx = instance.currentNodeIndex + 1; idx < rawNodes.length; idx += 1) {
+        const node = rawNodes[idx];
+        if (!node || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) continue;
+        if (!nodeIds[idx]?.includes(actorId)) continue;
+        if (instance.businessType === "company_transfer" && instance.applicantUserId === actorId) continue;
+        const selfReview = instance.applicantUserId === actorId || legacyOriginators?.includes(actorId);
+        if (
+          selfReview &&
+          !["fund_execution_case", "expense_claim", "general_procurement", "project_settlement_exception_quota"].includes(instance.businessType) &&
+          !parallelSpot
+        ) {
+          const actorRoleKeys = allRoles(actorId);
+          const identity = resolveApprovalReviewIdentity({
+            node: { ...node, approvedRoleKeys: [] },
+            actorUserId: actorId,
+            actorRoleKeys,
+            actorRoleScopes: roles.get(actorId),
+            activeDelegators: activeDelegatorsFor(actorId, idx),
+            legacyContractRoute: instance.businessType === "contract_version"
+          });
+          if (identity) {
+            if (
+              instance.businessType === "project_financing_quota" &&
+              !("requestedByRoleKey" in business && business.requestedByRoleKey === "finance_director" && idx === 0 && identity.approvedRoleKey === "finance_director")
+            ) {
+              continue;
+            }
+            try {
+              assertOrdinaryApplicantCannotReview({
+                applicantUserId: actorId,
+                actorUserId: actorId,
+                actorRoleKeys,
+                approvedRoleKey: identity.approvedRoleKey,
+                representedUserId: identity.representedUserId,
+                viaAssignment: identity.viaAssignment,
+                allowContractDirectorSelfReview:
+                  instance.businessType === "contract_version" ||
+                  instance.businessType === "external_contract_application"
+              });
+            } catch (error) {
+              if (error instanceof ForbiddenException) continue;
+              throw error;
+            }
+          }
+        }
+        myUpcomingNodeIndex = idx;
+        break;
+      }
+    }
+    const canRemindActor = actorId !== null && !isActorSuperAdmin && (
+      actorId === instance.applicantUserId ||
+      ("applicantUserId" in business && business.applicantUserId === actorId) ||
+      ("handledByUserId" in business && business.handledByUserId === actorId) ||
+      ("handlerUserId" in business && business.handlerUserId === actorId) ||
+      ("versionHandlerUserId" in business && business.versionHandlerUserId === actorId) ||
+      ("ownerUserId" in business && business.ownerUserId === actorId) ||
+      ("createdByUserId" in business && business.createdByUserId === actorId) ||
+      ("submittedByUserId" in business && business.submittedByUserId === actorId) ||
+      ("requestedByUserId" in business && business.requestedByUserId === actorId) ||
+      ("preparedByUserId" in business && business.preparedByUserId === actorId) ||
+      contractOriginators.includes(actorId) ||
+      isGlobalRemindLeader ||
+      myUpcomingNodeIndex !== null
+    );
     const fallbackDisplayNodeIds = !ACTIVE.has(instance.status)
       ? rawNodes.map((node) => {
         const frozen = typeof node.selectedUserId === "string" ? [node.selectedUserId] : frozenCandidateUserIds(node);
@@ -2368,7 +2604,7 @@ export class ApprovalProgressService {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }]
         })
       : [];
-    return { instance, business, project, targetPath, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, delegationAuditLogs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, canRemindActor, expensePendingByDuty, currentPendingByDuty };
+    return { instance, business, project, targetPath, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, delegationAuditLogs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, canRemindActor, myUpcomingNodeIndex, expensePendingByDuty, currentPendingByDuty };
   }
 
   private project(context: Awaited<ReturnType<ApprovalProgressService["context"]>>, actorId: string) {
@@ -2459,6 +2695,7 @@ export class ApprovalProgressService {
         ? pending.filter(user => ids.includes(user.id)) : []);
     const now = Date.now();
     const cooldowns = new Map<number, number>();
+    const cooldownLastActorByDuty = new Map<number, { createdAtMs: number; actorUserId: string }>();
     for (const request of requests) {
       const metadata = object(request.metadata);
       const cooldownMs = metadata.kind === "in_app_request" ? IN_APP_COOLDOWN_MS : COOLDOWN_MS;
@@ -2466,11 +2703,32 @@ export class ApprovalProgressService {
       if (expiry <= now) continue;
       const duties = Array.isArray(metadata.dutyIndexes) ? metadata.dutyIndexes : [metadata.currentNodeIndex];
       for (const index of duties) {
-        if (typeof index === "number" && pendingByDuty[index]?.length) cooldowns.set(index, Math.max(expiry, cooldowns.get(index) ?? 0));
+        if (typeof index === "number" && pendingByDuty[index]?.length) {
+          cooldowns.set(index, Math.max(expiry, cooldowns.get(index) ?? 0));
+          const ts = request.createdAt.getTime();
+          const prev = cooldownLastActorByDuty.get(index);
+          if (!prev || ts >= prev.createdAtMs) {
+            cooldownLastActorByDuty.set(index, { createdAtMs: ts, actorUserId: request.actorUserId });
+          }
+        }
       }
     }
-    const remindableRecipients = !context.canRemindActor || context.retiredReminderReason ? [] : pending.filter(user => !pendingByDuty.some((people, index) =>
+    const latestCooldownEntry = [...cooldownLastActorByDuty.values()]
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];
+    const lastCooldownActorName = latestCooldownEntry
+      ? cleanProgressText(byId.get(latestCooldownEntry.actorUserId)?.name)
+      : null;
+    const cooldownMessage = lastCooldownActorName
+      ? `${lastCooldownActorName}刚刚已催办，请稍后再试`
+      : "刚刚已催办，请稍后再试";
+    const nonSelfPending = pending.filter(user => user.id !== actorId);
+    const remindableRecipients = !context.canRemindActor || context.retiredReminderReason ? [] : nonSelfPending.filter(user => !pendingByDuty.some((people, index) =>
       cooldowns.has(index) && people.some(person => person.id === user.id))).map(user => person(user.id));
+    const allPendingInCooldown =
+      pending.length > 0 &&
+      pending.every(user =>
+        pendingByDuty.some((people, index) => cooldowns.has(index) && people.some(p => p.id === user.id))
+      );
     const nextRemindAt = cooldowns.size ? new Date(Math.min(...cooldowns.values())).toISOString() : null;
     const rejectionSummary = roundRejectionLog ? {
       nodeName: rejectionNodeIndex >= 0 && typeof rawNodes[rejectionNodeIndex]?.name === "string"
@@ -2563,6 +2821,39 @@ export class ApprovalProgressService {
     }
     const summaryTags = meta?.summaryTags?.length ? buildSummaryTags(meta.summaryTags) : undefined;
     const purchaserName = cleanSummaryText(meta?.purchaserName);
+    const canHandle = active && pending.some(user => user.id === actorId);
+    const myUpcomingNodeIndex = context.myUpcomingNodeIndex;
+    const myUpcomingNodeName =
+      myUpcomingNodeIndex !== null && rawNodes[myUpcomingNodeIndex]
+        ? formatApprovalNodeName(rawNodes[myUpcomingNodeIndex])
+        : null;
+    const nodesAheadCount =
+      myUpcomingNodeIndex !== null
+        ? Math.max(1, myUpcomingNodeIndex - instance.currentNodeIndex)
+        : null;
+    const totalNodeCount = rawNodes.length;
+    const hasApprovedByMe = roundApprovals.some(
+      log => log.actorUserId === actorId || log.representedUserId === actorId
+    );
+    const isInitiator =
+      actorId === instance.applicantUserId ||
+      ("applicantUserId" in business && business.applicantUserId === actorId) ||
+      ("createdByUserId" in business && business.createdByUserId === actorId) ||
+      ("submittedByUserId" in business && business.submittedByUserId === actorId) ||
+      ("requestedByUserId" in business && business.requestedByUserId === actorId) ||
+      ("preparedByUserId" in business && business.preparedByUserId === actorId) ||
+      ("handledByUserId" in business && business.handledByUserId === actorId);
+    const myQueueStage: ApprovalQueueStage = !context.participant
+      ? "viewer"
+      : canHandle
+        ? "pending_me"
+        : myUpcomingNodeIndex !== null
+          ? "upcoming_me"
+          : hasApprovedByMe
+            ? "approved_by_me"
+            : isInitiator
+              ? "initiated_by_me"
+              : "viewer";
     return {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
       title: LABELS[instance.businessType],
@@ -2586,6 +2877,11 @@ export class ApprovalProgressService {
       canReturnToPrevious: canReturnToPreviousApprovalNode(instance.frozenNodes, instance.currentNodeIndex, instance.status),
       createdAt: instance.createdAt.toISOString(), updatedAt: instance.updatedAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
       currentNodeName: active ? (parallel ? "多人审批" : formatApprovalNodeName(rawNodes[instance.currentNodeIndex])) : "流程已结束",
+      myQueueStage,
+      myUpcomingNodeIndex,
+      myUpcomingNodeName,
+      nodesAheadCount,
+      totalNodeCount,
       ...(active || rejectionSummary
         ? {
             currentHandlerNames: progressHandlerNames,
@@ -2654,7 +2950,7 @@ export class ApprovalProgressService {
         ? { completed: rawNodes.filter(node => isApprovalDutyComplete(node as unknown as Record<string, unknown>)).length, total: rawNodes.length }
         : undefined,
       viewerOnly: !context.participant,
-      canHandle: active && pending.some(user => user.id === actorId),
+      canHandle,
       ...(() => {
         const canWithdraw =
           active &&
@@ -2690,7 +2986,9 @@ export class ApprovalProgressService {
               : !pending.length
                 ? "当前没有有效待审批人"
                 : !remindableRecipients.length
-                  ? "刚刚已催办，请稍后再试"
+                  ? (allPendingInCooldown || nonSelfPending.length > 0
+                    ? cooldownMessage
+                    : "当前待审批人仅为您本人，无需催办")
                   : null);
         const canInAppRemind = active && context.canRemindActor && !context.retiredReminderReason && !context.businessUnavailable && pending.length > 0 && remindableRecipients.length > 0;
         const canRemind = canInAppRemind;

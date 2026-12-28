@@ -28,6 +28,10 @@ import JgMobileRecordCard, {
   type JgMobileRecordSecondaryAmount
 } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -42,7 +46,10 @@ import {
   fetchCounterpartyBankInfo
 } from "../../lib/counterparty-bank-autofill";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import {
+  LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+  sanitizeLedgerDisplayText
+} from "../../lib/ledger-plain-text";
 import {
   DEFAULT_TEMPORARY_CONTRACT_ADVANCE_SORT,
   resolveNextTemporaryContractAdvanceSort,
@@ -175,8 +182,16 @@ function mobileAdvanceSecondaryAmounts(
 function mobileAdvanceFacts(
   row: TemporaryContractAdvanceListItemWithHandlers
 ): JgMobileRecordFact[] {
+  const handlerNames = (row.currentHandlerNames ?? []).map((name) => name.trim()).filter(Boolean);
+  const handlerValue = appendUpcomingTurnMobileText(
+    handlerNames.join(row.currentHandlerMode === "any" ? " / " : "、"),
+    row
+  );
   return [
     { key: "urgency", label: "急付原因", value: row.urgencyReason || "—", fullWidth: true },
+    ...(handlerNames.length > 0 || hasUpcomingApprovalTurn(row)
+      ? [{ key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: handlerValue, fullWidth: true }]
+      : []),
     { key: "signDate", label: "预计补签日", value: row.expectedSignDate || "—", mono: true },
     { key: "applicant", label: "经办人", value: row.applicantName || "—" },
     { key: "createdAt", label: "提交时间", value: formatBeijingDateTime(row.createdAt), mono: true, fullWidth: true }
@@ -987,6 +1002,9 @@ onMounted(async () => {
             :names="row.currentHandlerNames"
             :mode="row.currentHandlerMode"
             :subtitle="row.currentHandlerSubtitle"
+            :my-approval-turn-state="row.myApprovalTurnState"
+            :nodes-ahead-count="row.nodesAheadCount"
+            :my-upcoming-node-name="row.myUpcomingNodeName"
           />
         </template>
 

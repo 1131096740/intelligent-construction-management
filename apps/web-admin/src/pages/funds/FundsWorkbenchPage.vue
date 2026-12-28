@@ -39,6 +39,7 @@ import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.helpers";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -302,7 +303,8 @@ function shouldShowFundsScopeInMeta(row: FundsWorkbenchItem): boolean {
 
 function hasFundsPendingHandler(row: FundsWorkbenchItem): boolean {
   return Boolean(
-    (row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim())) ||
+    hasUpcomingApprovalTurn(row) ||
+      (row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim())) ||
       row.currentHandlerSubtitle?.trim()
   );
 }
@@ -981,6 +983,9 @@ onMounted(() => {
                   :names="row.currentHandlerNames"
                   :mode="row.currentHandlerMode"
                   :subtitle="row.currentHandlerSubtitle"
+                  :my-approval-turn-state="row.myApprovalTurnState"
+                  :nodes-ahead-count="row.nodesAheadCount"
+                  :my-upcoming-node-name="row.myUpcomingNodeName"
                 />
               </div>
             </template>
@@ -1027,6 +1032,9 @@ onMounted(() => {
                 :names="row.currentHandlerNames"
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </template>
             <template #createdAt="{ row }">
@@ -1113,6 +1121,9 @@ onMounted(() => {
                   :names="row.currentHandlerNames"
                   :mode="row.currentHandlerMode"
                   :subtitle="row.currentHandlerSubtitle"
+                  :my-approval-turn-state="row.myApprovalTurnState"
+                  :nodes-ahead-count="row.nodesAheadCount"
+                  :my-upcoming-node-name="row.myUpcomingNodeName"
                 />
               </div>
               <div

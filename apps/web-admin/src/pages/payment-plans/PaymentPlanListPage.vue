@@ -8,14 +8,14 @@ import {
   isPaymentPlanEditableStatus,
   type PaymentPlanCreateCapabilityResponse,
   type PaymentPlanPeriodType,
-  type PaymentPlanStatus,
-  type PaymentPlanSummary
+  type PaymentPlanStatus
 } from "@jiangkong/shared-domain";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchPaymentPlanCreateCapability,
-  fetchPaymentPlans
+  fetchPaymentPlans,
+  type PaymentPlanListItemWithHandlers
 } from "../../api/payment-plan.api";
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
@@ -25,11 +25,17 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
 import {
   PAYMENT_PLAN_LIST_COLUMNS,
   formatPlanMoney,
@@ -45,7 +51,7 @@ const isCompact = useCompactViewport();
 const loading = ref(false);
 const loadingMore = ref(false);
 const loadError = ref("");
-const items = ref<PaymentPlanSummary[]>([]);
+const items = ref<PaymentPlanListItemWithHandlers[]>([]);
 const totalCount = ref(0);
 const nextCursor = ref<string | null>(null);
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -84,11 +90,12 @@ const projectOptions = computed(() => [
   }))
 ]);
 
-const tablePrefs = useTablePreferences<PaymentPlanSummary>({
+const tablePrefs = useTablePreferences<PaymentPlanListItemWithHandlers>({
   pageId: "project-fund-plan-ledger",
   schemaVersion: 1,
   userId: () => auth.user?.id,
   columns: PAYMENT_PLAN_LIST_COLUMNS,
+  newlyAddedDefaultKeys: ["currentHandler"],
   defaultSort: { key: "updatedAt", direction: "desc" }
 });
 
@@ -140,6 +147,15 @@ const mobileCards = computed<BusinessMobileCard[]>(() =>
     tone: paymentPlanStatusTone(row.status),
     amount: `表内 ${formatPlanMoney(row.ourCompanyTotalCents, "¥0.00")}`,
     facts: [
+      ...(row.currentHandlerNames?.length || hasUpcomingApprovalTurn(row)
+        ? [{
+            label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+            value: appendUpcomingTurnMobileText(
+              (row.currentHandlerNames ?? []).join(row.currentHandlerMode === "any" ? " / " : "、"),
+              row
+            )
+          }]
+        : []),
       { label: "表外拟付小计", value: formatPlanMoney(row.affiliateTotalCents, "¥0.00") },
       { label: "明细笔数", value: `${row.itemCount} 笔` },
       { label: "编制人", value: row.createdByUserName || "—" },
@@ -378,6 +394,16 @@ onMounted(() => {
               <JgStatusTag
                 :label="paymentPlanStatusLabel(row.status)"
                 :tone="paymentPlanStatusTone(row.status)"
+              />
+            </template>
+            <template #currentHandler="{ row }">
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </template>
             <template #createdByUserName="{ row }">

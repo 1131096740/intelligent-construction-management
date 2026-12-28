@@ -313,6 +313,9 @@ export type PaymentLifecycleDetailReadModel = PaymentDetailReadModel & {
   paymentPlanTitle?: string | null;
   plannedFundAccountLabel?: string | null;
   plannedPayerAccountNameSnapshot?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 };
 
 export interface AffiliateContractPaymentApplicationReadModel {
@@ -410,6 +413,9 @@ export type PaymentLifecycleLedgerRow = PaymentLedgerListReadModel["rows"][numbe
   paymentPlanTitle?: string | null;
   plannedFundAccountLabel?: string | null;
   plannedPayerAccountNameSnapshot?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 };
 
 export interface PaymentLifecycleLedgerPage {

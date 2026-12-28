@@ -6,6 +6,10 @@ import type { TableSort } from "tdesign-vue-next";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import {
+  appendUpcomingTurnMobileText,
+  hasUpcomingApprovalTurn
+} from "../../components/jg-pending-handler.helpers";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import {
@@ -255,6 +259,9 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
         currentHandlerNames: item.currentHandlerNames,
         currentHandlerMode: item.currentHandlerMode,
         currentHandlerSubtitle: item.currentHandlerSubtitle,
+        myApprovalTurnState: item.myApprovalTurnState,
+        nodesAheadCount: item.nodesAheadCount,
+        myUpcomingNodeName: item.myUpcomingNodeName,
         returnReason: item.status === "returned" ? "财务主管已退回，请查看详情并修改重提" : ""
       };
     });
@@ -585,10 +592,13 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
     ...(row.latestRejection
       ? [{ label: "驳回意见", value: `${row.latestRejection.actorName}：${row.latestRejection.comment || "已驳回，请核对修改"}` }]
       : []),
-    ...(row.currentHandlerNames?.length
+    ...(row.currentHandlerNames?.length || hasUpcomingApprovalTurn(row)
       ? [{
           label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
-          value: row.currentHandlerNames.join(row.currentHandlerMode === "any" ? " / " : "、")
+          value: appendUpcomingTurnMobileText(
+            (row.currentHandlerNames ?? []).join(row.currentHandlerMode === "any" ? " / " : "、"),
+            row
+          )
         }]
       : row.pendingApproverNames && row.pendingApproverNames !== "—"
         ? [{ label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, value: sanitizeLedgerDisplayText(row.pendingApproverNames, "—") }]
@@ -1170,6 +1180,9 @@ onMounted(async () => {
                 :mode="row.currentHandlerMode"
                 :subtitle="row.currentHandlerSubtitle"
                 :fallback="row.pendingApproverNames || row.currentNodeName"
+                :my-approval-turn-state="row.myApprovalTurnState"
+                :nodes-ahead-count="row.nodesAheadCount"
+                :my-upcoming-node-name="row.myUpcomingNodeName"
               />
             </template>
             <template #currentNodeName="{ row }">

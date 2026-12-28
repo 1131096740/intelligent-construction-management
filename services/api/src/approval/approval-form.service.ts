@@ -177,7 +177,8 @@ const EXTRA_APPROVAL_TITLES: Record<string, string> = {
   project_fund_dispute: "项目资金争议审批单",
   fund_account_balance_registration: "资金账户余额复核单",
   registered_principal_return: "垫资本金归还审批单",
-  actual_purchase_batch_correction: "实际采购批次更正审批单"
+  actual_purchase_batch_correction: "实际采购批次更正审批单",
+  contract_work_completion: "履约确认审批单"
 };
 
 function normalizeApprovalFrozenNodes(businessType: string, frozenNodes: unknown): unknown {
@@ -2663,6 +2664,73 @@ export class ApprovalFormService implements OnModuleDestroy {
           { label: "更正差额", value: money(corrected - orig) },
           { label: "更正原因", value: String(row.reason ?? "—") },
           { label: "当前状态", value: String(row.status ?? "—") }
+        ]
+      };
+    }
+    if (businessType === "contract_work_completion") {
+      if (typeof db.contractWorkCompletion?.findUnique !== "function") return null;
+      const completion = await db.contractWorkCompletion.findUnique({ where: { id: businessId } });
+      if (!completion) throw new BadRequestException("合同履约确认记录不存在");
+      const version =
+        typeof completion.contractVersionId === "string" &&
+        typeof db.contractVersion?.findUnique === "function"
+          ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId } })
+          : null;
+      const contract =
+        typeof version?.contractId === "string" &&
+        typeof db.contract?.findUnique === "function"
+          ? await db.contract.findUnique({ where: { id: version.contractId } })
+          : null;
+      const projectId = typeof contract?.projectId === "string" ? contract.projectId : null;
+      const project = projectId
+        ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } })
+        : null;
+      const applicantId =
+        typeof completion.createdByUserId === "string"
+          ? completion.createdByUserId
+          : typeof contract?.ownerUserId === "string"
+            ? contract.ownerUserId
+            : null;
+      const applicant = applicantId
+        ? await prisma.user.findUnique({ where: { id: applicantId }, select: { name: true } })
+        : null;
+      const signingSubjectType = typeof version?.signingSubjectType === "string" ? version.signingSubjectType : "";
+      const companyName =
+        signingSubjectType === "affiliate" || signingSubjectType === "upward"
+          ? String(version?.affiliateNameSnapshot ?? contract?.companyEntityName ?? version?.companyEntityNameSnapshot ?? "")
+          : String(contract?.companyEntityName ?? version?.companyEntityNameSnapshot ?? "");
+      const statusTextMap: Record<string, string> = {
+        draft: "草稿",
+        in_approval: "审批中",
+        approved: "已通过",
+        effective: "已生效",
+        rejected: "已驳回",
+        returned: "已退回",
+        withdrawn: "已撤回"
+      };
+      const rawStatus = typeof completion.status === "string" ? completion.status : "";
+      const amountValue = completion.amountYuan != null ? `${String(completion.amountYuan)} 元` : "—";
+      const code =
+        (typeof contract?.code === "string" && contract.code.trim()) ||
+        (typeof contract?.temporaryCode === "string" && contract.temporaryCode.trim()) ||
+        `CWC-${businessId.slice(0, 8)}`;
+      return {
+        title,
+        code,
+        projectId,
+        companyName,
+        applicantName: applicant?.name,
+        summary: [
+          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
+          ...(typeof contract?.name === "string" && contract.name.trim()
+            ? [{ label: "合同名称", value: contract.name.trim() }]
+            : []),
+          ...(typeof contract?.counterparty === "string" && contract.counterparty.trim()
+            ? [{ label: "对方单位", value: contract.counterparty.trim() }]
+            : []),
+          { label: "确认事由", value: String(completion.work ?? "—") },
+          { label: "申请金额", value: amountValue },
+          { label: "当前状态", value: statusTextMap[rawStatus] ?? (rawStatus || "—") }
         ]
       };
     }

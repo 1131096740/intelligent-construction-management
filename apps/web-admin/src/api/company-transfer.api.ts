@@ -154,6 +154,9 @@ export interface TransferRow {
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
   canEditDraft?: boolean;

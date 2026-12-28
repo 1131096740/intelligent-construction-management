@@ -902,7 +902,8 @@ export class ExpenseClaimService {
       }),
       loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds),
       loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds, {
-        projectIdByBusinessId: projectIdByClaimId
+        projectIdByBusinessId: projectIdByClaimId,
+        prioritizeUserId: actorUserId
       }),
       resolveRoleHolderNamesBatch(
         this.prisma,
@@ -7843,6 +7844,9 @@ function expensePendingHandlerFields(
     currentHandlerNames: string[];
     currentHandlerMode: "single" | "any" | "all";
     currentHandlerSubtitle: string;
+    myApprovalTurnState?: "current" | "upcoming" | "none";
+    nodesAheadCount?: number | null;
+    myUpcomingNodeName?: string | null;
   } | null,
   latestRejection: { nodeName: string } | null,
   nonApprovalHolders?: string[]
@@ -7851,7 +7855,14 @@ function expensePendingHandlerFields(
     return {
       currentHandlerNames: activeApproval.currentHandlerNames,
       currentHandlerMode: activeApproval.currentHandlerMode,
-      currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+      currentHandlerSubtitle: activeApproval.currentHandlerSubtitle,
+      ...(activeApproval.myApprovalTurnState !== undefined
+        ? {
+            myApprovalTurnState: activeApproval.myApprovalTurnState,
+            nodesAheadCount: activeApproval.nodesAheadCount ?? null,
+            myUpcomingNodeName: activeApproval.myUpcomingNodeName ?? null
+          }
+        : {})
     };
   }
   const ownerName =

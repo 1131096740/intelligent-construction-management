@@ -412,6 +412,12 @@ export interface PaymentPlanSummary {
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string;
+  myApprovalTurnState?: "current" | "upcoming" | "none";
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 
 export interface PaymentPlanListQuery {

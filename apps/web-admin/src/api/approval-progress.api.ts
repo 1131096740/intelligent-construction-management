@@ -27,6 +27,28 @@ export interface ApprovalRoundRejection {
   actedAt: string;
   canResubmit: boolean;
 }
+export type ApprovalProgressQueueStage =
+  | "pending_me"
+  | "upcoming_me"
+  | "approved_by_me"
+  | "initiated_by_me"
+  | "viewer";
+
+export type ApprovalProgressListView =
+  | "participant"
+  | "viewable"
+  | "all_active"
+  | "ended";
+
+export type ApprovalProgressEndedOutcome =
+  | "approved"
+  | "rejected_or_withdrawn"
+  | "all";
+
+export type ApprovalProgressStageFilter =
+  | ApprovalProgressQueueStage
+  | "viewer_only";
+
 export interface ApprovalProgress {
   id: string;
   businessType: string;
@@ -41,6 +63,11 @@ export interface ApprovalProgress {
   updatedAt?: string;
   currentNodeIndex: number;
   currentNodeName: string;
+  myQueueStage?: ApprovalProgressQueueStage;
+  myUpcomingNodeIndex?: number | null;
+  myUpcomingNodeName?: string | null;
+  nodesAheadCount?: number | null;
+  totalNodeCount?: number;
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
@@ -94,15 +121,28 @@ async function read<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function fetchRelatedApprovals(input: { cursor?: string; businessType?: string; businessId?: string; view?: "participant" | "viewable" } = {}, signal?: AbortSignal) {
-  // 默认参与范围不携带 view，保持既有链接与审计语义；只有我可查看显式请求 viewable。
+export async function fetchRelatedApprovals(
+  input: {
+    cursor?: string;
+    businessType?: string;
+    businessId?: string;
+    view?: ApprovalProgressListView;
+    stage?: ApprovalProgressStageFilter;
+    outcome?: ApprovalProgressEndedOutcome;
+  } = {},
+  signal?: AbortSignal
+) {
+  // 默认参与范围不携带 view，保持既有链接与审计语义；viewable / all_active / ended 显式携带。
   const entries = Object.entries(input).filter((entry): entry is [string, string] =>
     Boolean(entry[1]) && !(entry[0] === "view" && entry[1] === "participant"));
   return read<{ items: ApprovalProgress[]; nextCursor: string | null }>(await apiFetch(`/approval-progress?${new URLSearchParams(entries)}`, { signal }));
 }
 
-export async function fetchApprovalProgress(instanceId: string, view: "participant" | "viewable" = "participant") {
-  const query = view === "viewable" ? "?view=viewable" : "";
+export async function fetchApprovalProgress(
+  instanceId: string,
+  view: ApprovalProgressListView = "participant"
+) {
+  const query = view !== "participant" ? `?view=${encodeURIComponent(view)}` : "";
   return read<ApprovalProgress>(await apiFetch(`/approval-progress/${encodeURIComponent(instanceId)}${query}`));
 }
 

@@ -589,7 +589,14 @@ export class GeneralProcurementService {
           ? {
               currentHandlerNames: activeApproval.currentHandlerNames,
               currentHandlerMode: activeApproval.currentHandlerMode,
-              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle,
+              ...(activeApproval.myApprovalTurnState !== undefined
+                ? {
+                    myApprovalTurnState: activeApproval.myApprovalTurnState,
+                    nodesAheadCount: activeApproval.nodesAheadCount ?? null,
+                    myUpcomingNodeName: activeApproval.myUpcomingNodeName ?? null
+                  }
+                : {})
             }
           : row.status === "returned" || row.status === "rejected"
             ? {

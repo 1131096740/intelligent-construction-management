@@ -1365,6 +1365,11 @@ export class SettlementReadService {
           row.currentHandlerNames = approval.currentHandlerNames;
           row.currentHandlerMode = approval.currentHandlerMode;
           row.currentHandlerSubtitle = approval.currentHandlerSubtitle;
+          if (approval.myApprovalTurnState !== undefined) {
+            row.myApprovalTurnState = approval.myApprovalTurnState;
+            row.nodesAheadCount = approval.nodesAheadCount ?? null;
+            row.myUpcomingNodeName = approval.myUpcomingNodeName ?? null;
+          }
         }
       } else if (status === "draft") {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
