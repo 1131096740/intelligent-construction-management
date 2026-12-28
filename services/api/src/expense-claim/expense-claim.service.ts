@@ -156,6 +156,7 @@ const EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS = [
   "expense_claim_final_payment_a5",
   "expense_claim_loan_final_disbursement_a5"
 ] as const;
+const SUPERSEDED_ARCHIVE_SUFFIX = "__superseded";
 const INCIDENTAL_EXPENSE_CATEGORIES = [
   "temporary_service",
   "temporary_machinery_shift",
@@ -4946,45 +4947,60 @@ export class ExpenseClaimService {
           }
         });
 
-        // 冲销实付后自动失效旧的付讫/放款归档 PDF 与档案索引（保留 FileObject 物理文件与 approval_form 审批单）
-        const staleFinalPdfs = await tx.pdfDocument.findMany({
-          where: {
-            businessType: "expense_claim",
-            businessId: claim.id,
-            templateKey: { in: [...EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS] }
-          },
-          select: { id: true, fileId: true, templateKey: true }
-        });
+        // 冲销实付后以纯 UPDATE 标记旧付讫/放款归档 PDF 与档案索引失效（零 DELETE 兼容 jiangkong_runtime 最小权限，保留 FileObject 与 approval_form 审批单）
+        const staleFinalPdfs =
+          typeof tx.pdfDocument?.findMany === "function"
+            ? await tx.pdfDocument.findMany({
+                where: {
+                  businessType: "expense_claim",
+                  businessId: claim.id,
+                  templateKey: { in: [...EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS] }
+                },
+                select: { id: true, fileId: true, templateKey: true }
+              })
+            : [];
         const stalePdfDocumentIds = staleFinalPdfs.map((row) => row.id);
         const staleFileIds = [...new Set(staleFinalPdfs.map((row) => row.fileId))];
-        const staleArchiveRecords = staleFileIds.length
-          ? await tx.archiveRecord.findMany({
-              where: {
-                businessType: "expense_claim",
-                businessId: claim.id,
-                fileId: { in: staleFileIds }
-              },
-              select: { id: true, fileId: true }
-            })
-          : [];
+        const staleTemplateKeys = [...new Set(staleFinalPdfs.map((row) => row.templateKey))];
+        const staleArchiveRecords =
+          staleFileIds.length > 0 && typeof tx.archiveRecord?.findMany === "function"
+            ? await tx.archiveRecord.findMany({
+                where: {
+                  businessType: "expense_claim",
+                  businessId: claim.id,
+                  fileId: { in: staleFileIds }
+                },
+                select: { id: true, fileId: true }
+              })
+            : [];
         const staleArchiveRecordIds = staleArchiveRecords.map((row) => row.id);
-        if (stalePdfDocumentIds.length > 0) {
-          await tx.pdfDocument.deleteMany({
+        const supersededTemplateKeys: string[] = [];
+        for (const templateKey of EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS) {
+          const matchingIds = staleFinalPdfs
+            .filter((row) => row.templateKey === templateKey)
+            .map((row) => row.id);
+          if (matchingIds.length === 0) continue;
+          const supersededKey = `${templateKey}${SUPERSEDED_ARCHIVE_SUFFIX}`;
+          supersededTemplateKeys.push(supersededKey);
+          await tx.pdfDocument.updateMany({
             where: {
-              id: { in: stalePdfDocumentIds },
+              id: { in: matchingIds },
               businessType: "expense_claim",
               businessId: claim.id,
-              templateKey: { in: [...EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS] }
-            }
+              templateKey
+            },
+            data: { templateKey: supersededKey }
           });
         }
+        const supersededArchiveBusinessType = `expense_claim${SUPERSEDED_ARCHIVE_SUFFIX}`;
         if (staleArchiveRecordIds.length > 0) {
-          await tx.archiveRecord.deleteMany({
+          await tx.archiveRecord.updateMany({
             where: {
               id: { in: staleArchiveRecordIds },
               businessType: "expense_claim",
               businessId: claim.id
-            }
+            },
+            data: { businessType: supersededArchiveBusinessType }
           });
         }
         if (stalePdfDocumentIds.length > 0 || staleArchiveRecordIds.length > 0) {
@@ -4999,7 +5015,9 @@ export class ExpenseClaimService {
               pdfDocumentIds: stalePdfDocumentIds,
               archiveRecordIds: staleArchiveRecordIds,
               fileIds: staleFileIds,
-              templateKeys: [...new Set(staleFinalPdfs.map((row) => row.templateKey))]
+              templateKeys: staleTemplateKeys,
+              supersededTemplateKeys,
+              supersededBusinessType: staleArchiveRecordIds.length > 0 ? supersededArchiveBusinessType : null
             }
           });
         }
@@ -5243,7 +5261,14 @@ export class ExpenseClaimService {
     });
     const file = await this.files.uploadPrivateFile({ originalName: `${claim.code}-expense-claim-final-payment-a5.pdf`, mimeType: "application/pdf", sizeBytes: buffer.length, uploadedByUserId: actorUserId, buffer });
     return this.prisma.$transaction(async (tx) => {
-      const latestClaim = await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { status: true } });
+      const latestClaim =
+        typeof tx.$queryRaw === "function"
+          ? (
+              await tx.$queryRaw<Array<{ status: string }>>(
+                Prisma.sql`SELECT "status" FROM "ExpenseClaim" WHERE "id" = ${claim.id} FOR SHARE`
+              )
+            )[0] ?? null
+          : await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { status: true } });
       if (!latestClaim || latestClaim.status !== "paid") {
         throw new BadRequestException("公司补付全部完成后才能生成付讫凭证 PDF");
       }
@@ -5758,10 +5783,17 @@ export class ExpenseClaimService {
       buffer
     });
     return this.prisma.$transaction(async (tx) => {
-      const latestClaim = await tx.expenseClaim.findUnique({
-        where: { id: claim.id },
-        select: { status: true }
-      });
+      const latestClaim =
+        typeof tx.$queryRaw === "function"
+          ? (
+              await tx.$queryRaw<Array<{ status: string }>>(
+                Prisma.sql`SELECT "status" FROM "ExpenseClaim" WHERE "id" = ${claim.id} FOR SHARE`
+              )
+            )[0] ?? null
+          : await tx.expenseClaim.findUnique({
+              where: { id: claim.id },
+              select: { status: true }
+            });
       if (!latestClaim || latestClaim.status !== "disbursed") {
         throw new BadRequestException("暂支放款全部完成后才能生成放款凭证 PDF");
       }

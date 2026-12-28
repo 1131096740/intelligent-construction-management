@@ -124,7 +124,7 @@ function buildExpenseReversalFixture(options?: {
   };
 
   const tx = {
-    $queryRaw: jest.fn().mockResolvedValue([claim]),
+    $queryRaw: jest.fn().mockImplementation(async () => [{ ...claim }]),
     $executeRaw: jest.fn().mockResolvedValue(1),
     user: {
       findUnique: jest.fn().mockResolvedValue({ isActive: true })
@@ -220,22 +220,36 @@ function buildExpenseReversalFixture(options?: {
         pdfDocuments.push(created);
         return created;
       }),
-      deleteMany: jest.fn().mockImplementation(async ({ where }: { where?: { id?: { in?: string[] }; businessType?: string; businessId?: string; templateKey?: { in?: string[] } } }) => {
-        let count = 0;
-        for (let i = pdfDocuments.length - 1; i >= 0; i -= 1) {
-          const row = pdfDocuments[i]!;
-          const matches =
-            (!where?.id?.in || where.id.in.includes(row.id)) &&
-            (!where?.businessType || row.businessType === where.businessType) &&
-            (!where?.businessId || row.businessId === where.businessId) &&
-            (!where?.templateKey?.in || where.templateKey.in.includes(row.templateKey));
-          if (matches) {
-            pdfDocuments.splice(i, 1);
-            count += 1;
+      updateMany: jest.fn().mockImplementation(
+        async ({
+          where,
+          data
+        }: {
+          where?: { id?: { in?: string[] }; businessType?: string; businessId?: string; templateKey?: string | { in?: string[] } };
+          data: { templateKey?: string };
+        }) => {
+          let count = 0;
+          for (const row of pdfDocuments) {
+            const templateMatches =
+              !where?.templateKey ||
+              (typeof where.templateKey === "string"
+                ? row.templateKey === where.templateKey
+                : !where.templateKey.in || where.templateKey.in.includes(row.templateKey));
+            const matches =
+              (!where?.id?.in || where.id.in.includes(row.id)) &&
+              (!where?.businessType || row.businessType === where.businessType) &&
+              (!where?.businessId || row.businessId === where.businessId) &&
+              templateMatches;
+            if (matches) {
+              if (data.templateKey !== undefined) row.templateKey = data.templateKey;
+              count += 1;
+            }
           }
+          return { count };
         }
-        return { count };
-      })
+      ),
+      delete: jest.fn(),
+      deleteMany: jest.fn()
     },
     archiveRecord: {
       findMany: jest.fn().mockImplementation(async ({ where }: { where?: { businessType?: string; businessId?: string; fileId?: { in?: string[] } } }) =>
@@ -251,21 +265,30 @@ function buildExpenseReversalFixture(options?: {
         archiveRecords.push(created);
         return created;
       }),
-      deleteMany: jest.fn().mockImplementation(async ({ where }: { where?: { id?: { in?: string[] }; businessType?: string; businessId?: string } }) => {
-        let count = 0;
-        for (let i = archiveRecords.length - 1; i >= 0; i -= 1) {
-          const row = archiveRecords[i]!;
-          const matches =
-            (!where?.id?.in || where.id.in.includes(row.id)) &&
-            (!where?.businessType || row.businessType === where.businessType) &&
-            (!where?.businessId || row.businessId === where.businessId);
-          if (matches) {
-            archiveRecords.splice(i, 1);
-            count += 1;
+      updateMany: jest.fn().mockImplementation(
+        async ({
+          where,
+          data
+        }: {
+          where?: { id?: { in?: string[] }; businessType?: string; businessId?: string };
+          data: { businessType?: string };
+        }) => {
+          let count = 0;
+          for (const row of archiveRecords) {
+            const matches =
+              (!where?.id?.in || where.id.in.includes(row.id)) &&
+              (!where?.businessType || row.businessType === where.businessType) &&
+              (!where?.businessId || row.businessId === where.businessId);
+            if (matches) {
+              if (data.businessType !== undefined) row.businessType = data.businessType;
+              count += 1;
+            }
           }
+          return { count };
         }
-        return { count };
-      })
+      ),
+      delete: jest.fn(),
+      deleteMany: jest.fn()
     },
     fileObject: {
       delete: jest.fn(),
@@ -462,7 +485,11 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
         businessId: "claim-1"
       })
     );
+    expect(fixture.tx.pdfDocument.updateMany).not.toHaveBeenCalled();
+    expect(fixture.tx.archiveRecord.updateMany).not.toHaveBeenCalled();
+    expect(fixture.tx.pdfDocument.delete).not.toHaveBeenCalled();
     expect(fixture.tx.pdfDocument.deleteMany).not.toHaveBeenCalled();
+    expect(fixture.tx.archiveRecord.delete).not.toHaveBeenCalled();
     expect(fixture.tx.archiveRecord.deleteMany).not.toHaveBeenCalled();
     expect(fixture.audit.record).not.toHaveBeenCalledWith(
       fixture.tx,
@@ -660,7 +687,7 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
     });
   });
 
-  it("invalidates stale final payment PdfDocument & linked ArchiveRecord with AuditLog on reversal while preserving approval_form and FileObject", async () => {
+  it("marks stale final payment PdfDocument & linked ArchiveRecord as __superseded via UPDATE (zero DELETE) with AuditLog on reversal while preserving approval_form and FileObject", async () => {
     const fixture = buildExpenseReversalFixture({
       actorRoles: ["finance_director"],
       accountKind: "company",
@@ -672,6 +699,13 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
           businessId: "claim-1",
           fileId: "file-final-old",
           templateKey: "expense_claim_final_payment_a5"
+        },
+        {
+          id: "pdf-loan-old",
+          businessType: "expense_claim",
+          businessId: "claim-1",
+          fileId: "file-loan-old",
+          templateKey: LOAN_FINAL_DISBURSEMENT_TEMPLATE
         },
         {
           id: "pdf-approval-keep",
@@ -705,8 +739,53 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
       idempotencyKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     });
 
-    // Stale final-payment PdfDocument and linked ArchiveRecord are removed
+    // ZERO DELETE on any table (compatible with jiangkong_runtime least-privilege grants)
+    expect(fixture.tx.pdfDocument.delete).not.toHaveBeenCalled();
+    expect(fixture.tx.pdfDocument.deleteMany).not.toHaveBeenCalled();
+    expect(fixture.tx.archiveRecord.delete).not.toHaveBeenCalled();
+    expect(fixture.tx.archiveRecord.deleteMany).not.toHaveBeenCalled();
+    expect(fixture.tx.fileObject.delete).not.toHaveBeenCalled();
+    expect(fixture.tx.fileObject.deleteMany).not.toHaveBeenCalled();
+
+    // Pure UPDATE rewrites each templateKey to `${templateKey}__superseded` and ArchiveRecord to `expense_claim__superseded`
+    expect(fixture.tx.pdfDocument.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["pdf-final-old"] },
+        businessType: "expense_claim",
+        businessId: "claim-1",
+        templateKey: "expense_claim_final_payment_a5"
+      },
+      data: { templateKey: "expense_claim_final_payment_a5__superseded" }
+    });
+    expect(fixture.tx.pdfDocument.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["pdf-loan-old"] },
+        businessType: "expense_claim",
+        businessId: "claim-1",
+        templateKey: LOAN_FINAL_DISBURSEMENT_TEMPLATE
+      },
+      data: { templateKey: LOAN_FINAL_DISBURSEMENT_SUPERSEDED_TEMPLATE }
+    });
+    expect(fixture.tx.archiveRecord.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["arch-final-old"] },
+        businessType: "expense_claim",
+        businessId: "claim-1"
+      },
+      data: { businessType: "expense_claim__superseded" }
+    });
+
     expect(fixture.pdfDocuments).toEqual([
+      expect.objectContaining({
+        id: "pdf-final-old",
+        templateKey: "expense_claim_final_payment_a5__superseded",
+        fileId: "file-final-old"
+      }),
+      expect.objectContaining({
+        id: "pdf-loan-old",
+        templateKey: LOAN_FINAL_DISBURSEMENT_SUPERSEDED_TEMPLATE,
+        fileId: "file-loan-old"
+      }),
       expect.objectContaining({
         id: "pdf-approval-keep",
         templateKey: "approval_form",
@@ -715,19 +794,23 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
     ]);
     expect(fixture.archiveRecords).toEqual([
       expect.objectContaining({
+        id: "arch-final-old",
+        businessType: "expense_claim__superseded",
+        fileId: "file-final-old"
+      }),
+      expect.objectContaining({
         id: "arch-other-claim-keep",
+        businessType: "expense_claim",
         businessId: "claim-other"
       })
     ]);
     // FileObject retention is untouched
-    expect(fixture.tx.fileObject.delete).not.toHaveBeenCalled();
-    expect(fixture.tx.fileObject.deleteMany).not.toHaveBeenCalled();
     expect(fixture.fileObjects.get("file-final-old")).toEqual({
       id: "file-final-old",
       storageStatus: "active"
     });
 
-    // Structured AuditLog records invalidated pointers and reversal reason
+    // Structured AuditLog records invalidated pointers, superseded markers, and reversal reason
     expect(fixture.audit.record).toHaveBeenCalledWith(
       fixture.tx,
       expect.objectContaining({
@@ -738,10 +821,15 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
         metadata: expect.objectContaining({
           executionId: "exec-1",
           reason: "收款户名录错需冲销重付",
-          pdfDocumentIds: ["pdf-final-old"],
+          pdfDocumentIds: ["pdf-final-old", "pdf-loan-old"],
           archiveRecordIds: ["arch-final-old"],
-          fileIds: ["file-final-old"],
-          templateKeys: ["expense_claim_final_payment_a5"]
+          fileIds: ["file-final-old", "file-loan-old"],
+          templateKeys: ["expense_claim_final_payment_a5", "expense_claim_loan_final_disbursement_a5"],
+          supersededTemplateKeys: [
+            "expense_claim_final_payment_a5__superseded",
+            "expense_claim_loan_final_disbursement_a5__superseded"
+          ],
+          supersededBusinessType: "expense_claim__superseded"
         })
       })
     );
@@ -846,8 +934,13 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
       idempotencyKey: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
     });
     expect(flow.claim.status).toBe("approved_pending_payment");
-    expect(flow.pdfDocuments.map((d) => d.id)).toEqual(["pdf-approval-v1"]);
-    expect(flow.archiveRecords).toHaveLength(0);
+    expect(flow.pdfDocuments).toEqual([
+      expect.objectContaining({ id: "pdf-v1", templateKey: "expense_claim_final_payment_a5__superseded" }),
+      expect.objectContaining({ id: "pdf-approval-v1", templateKey: "approval_form" })
+    ]);
+    expect(flow.archiveRecords).toEqual([
+      expect.objectContaining({ id: "arch-v1", businessType: "expense_claim__superseded", fileId: "file-v1" })
+    ]);
 
     // While unpaid after reversal, final PDF generation is rejected
     await expect(
@@ -874,6 +967,7 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
       companyPayableAmountCents: 15000n,
       fundedAmountCents: 15000n
     };
+    Object.assign(flow.claim, { status: "paid", fundedAmountCents: 15000n });
     flow.tx.expenseClaim.findUnique.mockResolvedValue(repaidClaim);
     flow.tx.expenseClaimPaymentExecution.findMany.mockResolvedValue([
       {
@@ -893,6 +987,7 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
     expect(flow.files.uploadPrivateFile).toHaveBeenCalledTimes(1);
     expect(flow.pdfDocuments).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({ id: "pdf-v1", templateKey: "expense_claim_final_payment_a5__superseded" }),
         expect.objectContaining({ id: "pdf-approval-v1", templateKey: "approval_form" }),
         expect.objectContaining({
           id: regenerated.pdfDocumentId,
@@ -901,24 +996,26 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
         })
       ])
     );
-    expect(flow.archiveRecords).toEqual([
-      expect.objectContaining({
-        businessType: "expense_claim",
-        businessId: "claim-1",
-        fileId: regenerated.fileId,
-        departmentScope: "finance"
-      })
-    ]);
+    expect(flow.archiveRecords).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "arch-v1", businessType: "expense_claim__superseded", fileId: "file-v1" }),
+        expect.objectContaining({
+          businessType: "expense_claim",
+          businessId: "claim-1",
+          fileId: regenerated.fileId,
+          departmentScope: "finance"
+        })
+      ])
+    );
 
-    // 4. Race guard: if claim leaves "paid" state mid-render before transaction commits, PDF/ArchiveRecord MUST NOT be created
+    // 4. Race guard (FOR SHARE): if claim leaves "paid" state mid-render before transaction commits, PDF/ArchiveRecord MUST NOT be created
     const raceFixture = buildExpenseReversalFixture({
       claimStatus: "paid",
       companyPayableAmountCents: 15000n,
       fundedAmountCents: 15000n
     });
-    raceFixture.tx.expenseClaim.findUnique
-      .mockResolvedValueOnce(repaidClaim)
-      .mockResolvedValueOnce({ status: "approved_pending_payment" });
+    raceFixture.tx.expenseClaim.findUnique.mockResolvedValue(repaidClaim);
+    raceFixture.tx.$queryRaw.mockResolvedValueOnce([{ status: "approved_pending_payment" }]);
     raceFixture.tx.expenseClaimPaymentExecution.findMany.mockResolvedValue([
       {
         id: "exec-race-1",
