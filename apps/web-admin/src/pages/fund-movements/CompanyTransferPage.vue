@@ -702,9 +702,14 @@ const hasTransferLink = computed(() => isTransferDetail.value);
 const hasOriginalLink = computed(() => !hasTransferLink.value && linkedSources.value.length > 0);
 const approvalDuty = ref<TransferApprovalDuty | null>(null);
 const canReturnToPreviousById = ref<Record<string, boolean>>({});
+let lastProgressRefreshKeyById: Record<string, string> = {};
 const RETURN_TO_PREVIOUS_LOOKUP_CONCURRENCY = 4;
 let returnToPreviousGeneration = 0;
 let returnToPreviousController: AbortController | null = null;
+
+function transferProgressRefreshKey(row: TransferRow): string {
+  return `${auth.user?.id ?? ""}:${row.id}:${row.status}:${row.approvalActions?.length ?? 0}`;
+}
 
 function resolveProgressCanReturnToPrevious(
   progress: ApprovalProgress | null | undefined
@@ -753,7 +758,21 @@ async function refreshCollapsedReturnToPrevious(
   returnToPreviousController = controller;
 
   if (options.reset) {
-    canReturnToPreviousById.value = {};
+    const nextMap: Record<string, boolean> = {};
+    const nextRefreshKeys: Record<string, string> = {};
+    for (const row of rows) {
+      const currentKey = transferProgressRefreshKey(row);
+      if (
+        isRowProgressPanelMounted(row.id) &&
+        Object.prototype.hasOwnProperty.call(canReturnToPreviousById.value, row.id) &&
+        lastProgressRefreshKeyById[row.id] === currentKey
+      ) {
+        nextMap[row.id] = canReturnToPreviousById.value[row.id];
+        nextRefreshKeys[row.id] = currentKey;
+      }
+    }
+    canReturnToPreviousById.value = nextMap;
+    lastProgressRefreshKeyById = nextRefreshKeys;
   }
 
   const candidates = rows.filter((row) => {
@@ -791,12 +810,14 @@ async function refreshCollapsedReturnToPrevious(
           ...canReturnToPreviousById.value,
           [row.id]: resolveProgressCanReturnToPrevious(activeFlow)
         };
+        lastProgressRefreshKeyById[row.id] = transferProgressRefreshKey(row);
       } catch {
         if (!isCurrent()) return;
         canReturnToPreviousById.value = {
           ...canReturnToPreviousById.value,
           [row.id]: false
         };
+        lastProgressRefreshKeyById[row.id] = transferProgressRefreshKey(row);
       }
     }
   });
@@ -809,6 +830,10 @@ function onApprovalProgressLoaded(transferId: string, progress: ApprovalProgress
     ...canReturnToPreviousById.value,
     [transferId]: resolveProgressCanReturnToPrevious(progress)
   };
+  const matchedRow = visibleRows.value.find((row) => row.id === transferId);
+  if (matchedRow) {
+    lastProgressRefreshKeyById[transferId] = transferProgressRefreshKey(matchedRow);
+  }
 }
 function dutyName(duty: TransferApprovalDuty) {
   return duty.roleKeys.flatMap(k => k in roleLabels ? [roleLabels[k as keyof typeof roleLabels]] : []).join("、") || "本次审批职责";
@@ -1481,6 +1506,7 @@ watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], 
   expandedFilePreviews.value = {};
   abortReturnToPreviousLookups();
   canReturnToPreviousById.value = {};
+  lastProgressRefreshKeyById = {};
   abortAllFilePreviews();
   page.value = 1;
   void load();

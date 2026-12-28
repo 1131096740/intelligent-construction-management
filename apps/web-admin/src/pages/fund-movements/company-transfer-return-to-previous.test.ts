@@ -199,6 +199,8 @@ function setupPage() {
     autoShowMobileApprovalProgress: Ref<boolean>;
     canReturnToPreviousById: Ref<Record<string, boolean>>;
     canReturnToPreviousForDuty: (row: TransferRow, duty: TransferApprovalDuty) => boolean;
+    onApprovalProgressLoaded: (transferId: string, progress: ApprovalProgress | null) => void;
+    toggleApprovalProgress: (rowId: string) => void;
     load: () => Promise<void>;
   };
   return { scope, vm };
@@ -370,6 +372,130 @@ describe("CompanyTransferPage collapsed canReturnToPrevious resolution", () => {
     await flushAll();
 
     expect(vm.canReturnToPreviousById.value["batch-5"]).toBeUndefined();
+    scope.stop();
+  });
+
+  it("preserves canReturnToPrevious for unchanged mounted rows (<=5 desktop list) after sibling reload, while pruning changed/removed rows", async () => {
+    const row1 = makeTransferRow("mounted-1");
+    const row2 = makeTransferRow("mounted-2");
+    const row3 = makeTransferRow("mounted-3");
+    runtime.fetchCompanyTransfers.mockResolvedValueOnce(makeTransferData([row1, row2, row3]));
+
+    const { scope, vm } = setupPage();
+    await flushAll();
+
+    // <=5 rows => ApprovalProgressPanel is mounted for all rows
+    expect(vm.autoShowApprovalProgress.value).toBe(true);
+    expect(runtime.fetchRelatedApprovals).not.toHaveBeenCalled();
+
+    // Panels emit @loaded once on initial mount
+    vm.onApprovalProgressLoaded("mounted-1", makeProgress("mounted-1", { canReturnToPrevious: true }));
+    vm.onApprovalProgressLoaded("mounted-2", makeProgress("mounted-2", { canReturnToPrevious: true }));
+    vm.onApprovalProgressLoaded("mounted-3", makeProgress("mounted-3", { canReturnToPrevious: true }));
+
+    expect(vm.canReturnToPreviousById.value["mounted-1"]).toBe(true);
+    expect(vm.canReturnToPreviousById.value["mounted-2"]).toBe(true);
+    expect(vm.canReturnToPreviousById.value["mounted-3"]).toBe(true);
+
+    // Reload after approving mounted-1 (changed status + approvalActions) and removing mounted-3;
+    // mounted-2 is completely unchanged so its ApprovalProgressPanel :refresh-key does NOT change and @loaded will NOT re-fire.
+    const row1Approved = makeTransferRow("mounted-1", {
+      status: "approved",
+      canApprove: false,
+      approvalDuties: [],
+      approvalActions: [
+        {
+          action: "approve",
+          actorName: "董事长",
+          roleKey: "chairman",
+          at: "2026-12-28T02:00:00.000Z",
+          comment: "同意",
+          signed: true
+        }
+      ]
+    });
+    const row2Unchanged = makeTransferRow("mounted-2");
+    runtime.fetchCompanyTransfers.mockResolvedValueOnce(makeTransferData([row1Approved, row2Unchanged]));
+
+    await vm.load();
+    await flushAll();
+
+    // Unchanged mounted-2 MUST retain canReturnToPrevious === true
+    expect(vm.canReturnToPreviousById.value["mounted-2"]).toBe(true);
+    expect(vm.canReturnToPreviousForDuty(row2Unchanged, row2Unchanged.approvalDuties![0])).toBe(true);
+    // Changed mounted-1 and removed mounted-3 MUST be pruned
+    expect(vm.canReturnToPreviousById.value["mounted-1"]).toBeUndefined();
+    expect(vm.canReturnToPreviousById.value["mounted-3"]).toBeUndefined();
+
+    // Next reload where mounted-2's approvalActions length changes (panel refresh-key changes -> will re-emit @loaded)
+    const row2Changed = makeTransferRow("mounted-2", {
+      approvalActions: [
+        {
+          action: "return_to_previous",
+          actorName: "董事长",
+          roleKey: "chairman",
+          at: "2026-12-28T03:00:00.000Z",
+          comment: "退回重审",
+          signed: false
+        }
+      ]
+    });
+    runtime.fetchCompanyTransfers.mockResolvedValueOnce(makeTransferData([row1Approved, row2Changed]));
+
+    await vm.load();
+    await flushAll();
+
+    expect(vm.canReturnToPreviousById.value["mounted-2"]).toBeUndefined();
+    scope.stop();
+  });
+
+  it("preserves canReturnToPrevious on a manually expanded row (>5 desktop list) after sibling reload while refreshing collapsed rows", async () => {
+    const r1 = makeTransferRow("exp-1");
+    const r2 = makeTransferRow("exp-2");
+    const r3 = makeTransferRow("exp-3");
+    const done1 = makeTransferRow("done-1", { status: "approved", canApprove: false, approvalDuties: [] });
+    const done2 = makeTransferRow("done-2", { status: "approved", canApprove: false, approvalDuties: [] });
+    const done3 = makeTransferRow("done-3", { status: "approved", canApprove: false, approvalDuties: [] });
+
+    runtime.fetchCompanyTransfers.mockResolvedValueOnce(makeTransferData([r1, r2, r3, done1, done2, done3]));
+    runtime.fetchRelatedApprovals.mockImplementation(
+      async (input: { businessId?: string }) => ({
+        items: [makeProgress(input.businessId!, { canReturnToPrevious: true })],
+        nextCursor: null
+      })
+    );
+
+    const { scope, vm } = setupPage();
+    await flushAll();
+
+    expect(vm.autoShowApprovalProgress.value).toBe(false);
+    expect(vm.canReturnToPreviousById.value["exp-2"]).toBe(true);
+    expect(vm.canReturnToPreviousById.value["exp-3"]).toBe(true);
+
+    // User manually expands exp-2's ApprovalProgressPanel (panel mounts and emits @loaded)
+    vm.toggleApprovalProgress("exp-2");
+    vm.onApprovalProgressLoaded("exp-2", makeProgress("exp-2", { canReturnToPrevious: true }));
+
+    runtime.fetchRelatedApprovals.mockClear();
+
+    // User approves exp-1 and reloads list; exp-2 remains manually expanded & unchanged, exp-3 remains collapsed
+    const r1Approved = makeTransferRow("exp-1", { status: "approved", canApprove: false, approvalDuties: [] });
+    runtime.fetchCompanyTransfers.mockResolvedValueOnce(
+      makeTransferData([r1Approved, makeTransferRow("exp-2"), makeTransferRow("exp-3"), done1, done2, done3])
+    );
+
+    await vm.load();
+    await flushAll();
+
+    // Manually expanded unchanged exp-2 retains true without being wiped or redundantly fetched
+    expect(vm.canReturnToPreviousById.value["exp-2"]).toBe(true);
+    expect(vm.canReturnToPreviousForDuty(r2, r2.approvalDuties![0])).toBe(true);
+    // Collapsed exp-3 is cleanly re-fetched
+    const queriedIds = runtime.fetchRelatedApprovals.mock.calls.map(
+      (call) => (call[0] as { businessId?: string }).businessId
+    );
+    expect(queriedIds).toEqual(["exp-3"]);
+    expect(vm.canReturnToPreviousById.value["exp-3"]).toBe(true);
     scope.stop();
   });
 });
