@@ -124,6 +124,7 @@ function replayPendingDuties(
         openedAt.set(log.id, effective.length);
         break;
       case "reject_previous":
+      case "return_to_previous":
         if (!effective.pop()) throw invalid();
         openedAt.set(log.id, effective.length);
         break;

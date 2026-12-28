@@ -1096,5 +1096,35 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     } finally {
       vi.useRealTimers();
     }
+
+    // 12. 短信催办日志（action === "催办"）不泄漏到精简审批记录区
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-filter-remind-action",
+      history: [
+        {
+          id: "h-approve-1",
+          action: "同意",
+          actor: { id: "u-pm", name: "王经理" },
+          comment: "同意推进",
+          createdAt: "2026-12-26T00:05:00.000Z"
+        },
+        {
+          id: "h-remind-1",
+          action: "催办",
+          actor: { id: "u-applicant", name: "张经办" },
+          comment: "请尽快审批",
+          createdAt: "2026-12-26T00:10:00.000Z"
+        }
+      ]
+    });
+    const remindFilteredMount = await mountWithProps({ instanceId: "inst-filter-remind-action" });
+    const coreLogItems = findNodes(remindFilteredMount.root, (item) =>
+      String(item.props.class ?? "").includes("approval-progress__record-item")
+    );
+    expect(coreLogItems).toHaveLength(1);
+    expect(collectText(coreLogItems[0])).toContain("王经理");
+    expect(collectText(coreLogItems[0])).not.toContain("张经办");
+    remindFilteredMount.app.unmount();
   });
 });

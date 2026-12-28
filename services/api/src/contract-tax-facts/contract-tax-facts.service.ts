@@ -1,4 +1,7 @@
-import { recordIndependentApproval } from "../approval/independent-approval-evidence";
+import {
+  invalidateIndependentApproval,
+  recordIndependentApproval
+} from "../approval/independent-approval-evidence";
 import {
   BadRequestException,
   ConflictException,
@@ -252,6 +255,15 @@ export class ContractTaxFactsService {
       });
       if (updated.count !== 1) {
         throw new ConflictException("税务修订已被其他操作处理，请刷新后重试");
+      }
+      if (revision.status === "pending_contract_confirmation") {
+        await invalidateIndependentApproval(tx, {
+          businessType: "contract_tax_fact_revision",
+          businessId: revision.id,
+          actorUserId,
+          reason,
+          invalidatedAt: now
+        });
       }
       await this.audit.record(tx, {
         actorUserId,
@@ -640,6 +652,13 @@ export class ContractTaxFactsService {
         if (rejectedCount.count !== 1) {
           throw new ConflictException("税务事实修订状态已被其他操作处理，请刷新后重试");
         }
+        await invalidateIndependentApproval(tx, {
+          businessType: "contract_tax_fact_revision",
+          businessId: revision.id,
+          actorUserId,
+          reason: comment,
+          invalidatedAt: rejectedAt
+        });
         if (revision.kind !== "correction") {
           const versionUpdated = await tx.contractVersion.updateMany({
             where: {

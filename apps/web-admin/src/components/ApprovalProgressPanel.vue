@@ -185,9 +185,15 @@ const formatRecordActionTheme = (
   return "primary";
 };
 const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolean => {
-  const lower = entry.action.trim().toLowerCase();
+  const trimmed = entry.action.trim();
+  const lower = trimmed.toLowerCase();
   if (!lower) return false;
-  return lower !== "remind" && !entry.action.includes("短信催办") && !entry.action.includes("站内催办");
+  return (
+    lower !== "remind" &&
+    trimmed !== "催办" &&
+    !trimmed.includes("短信催办") &&
+    !trimmed.includes("站内催办")
+  );
 };
 const coreApprovalRecords = (flow: ApprovalProgress) =>
   (flow.history as ApprovalHistoryEntryWithDelegation[]).filter(isCoreApprovalRecord);

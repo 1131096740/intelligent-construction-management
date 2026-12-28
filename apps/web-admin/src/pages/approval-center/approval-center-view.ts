@@ -529,6 +529,7 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   source: "work_item" | "progress";
   progressInstanceId?: string;
   progressBusinessType?: string;
+  progressBusinessId?: string;
   businessType: string;
   businessId?: string;
   businessTypeLabel: string;
@@ -640,6 +641,9 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     currentNode: cleanText(item.currentNode)
   });
 
+  const rawProgressBusinessId = cleanText(
+    (item as WorkItemReadModel & { progressBusinessId?: string | null }).progressBusinessId
+  );
   const businessType = cleanText(item.businessType);
   const partyLabels = resolveApprovalPartyLabels(
     businessType || (item.type === "archive" || item.type === "contract_takeover" ? item.type : "")
@@ -650,6 +654,7 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     source: "work_item",
     progressInstanceId,
     progressBusinessType: resolvedProgressBusinessType || undefined,
+    progressBusinessId: rawProgressBusinessId || undefined,
     businessType,
     businessId: cleanText(item.businessId) || undefined,
     businessTypeLabel,
@@ -1136,6 +1141,27 @@ export function approvalCenterRowFilterOptions(rows: readonly ApprovalCenterRow[
   };
 }
 
+const WORK_ITEM_PROGRESS_BUSINESS_TYPE_ALIASES: Record<string, string> = {
+  contract_takeover: "takeover_review",
+  operating_cost_attribution_confirmation: "operating_cost_attribution",
+  project_upstream_fund_fact: "upstream_fund",
+  project_affiliate_contract_fact: "affiliate_contract",
+  project_affiliate_settlement_fact: "affiliate_settlement",
+  project_affiliate_payment_fact: "affiliate_payment",
+  project_affiliate_company_contract: "affiliate_company_contract",
+  project_upstream_settlement: "upstream_settlement",
+  project_owner_contract: "owner_contract",
+  project_owner_contract_supplement: "owner_contract_supplement",
+  project_close_decision_submission: "project_close_profit",
+  contract_tax_fact_revision: "tax_fact_review",
+  contract_takeover_batch: "takeover_batch_review",
+  contract_takeover_contract_facts: "takeover_contract_confirmation",
+  contract_takeover_finance_facts: "takeover_finance_confirmation",
+  contract_takeover_correction: "takeover_correction",
+  spot_procurement_abnormal_termination: "abnormal_termination",
+  contract_layout_template: "layout_template"
+};
+
 export function resolveWorkItemProgressBusinessType(input: {
   id?: string | null;
   businessType?: string | null;
@@ -1166,11 +1192,17 @@ export function resolveWorkItemProgressBusinessType(input: {
   ) {
     return "external_contract_archive";
   }
-  const businessType = cleanText(input.businessType);
-  if (businessType === "contract_takeover") {
-    return "takeover_review";
+  if (rawId.startsWith("project-construction-payment-correction:upstream:")) {
+    return "upstream_fund";
   }
-  return businessType;
+  if (rawId.startsWith("project-construction-payment-correction:affiliate:")) {
+    return "affiliate_payment";
+  }
+  if (rawId.startsWith("company_transfer_correction:")) {
+    return "company_transfer_original_debt_correction";
+  }
+  const businessType = cleanText(input.businessType);
+  return WORK_ITEM_PROGRESS_BUSINESS_TYPE_ALIASES[businessType] ?? businessType;
 }
 
 export function resolveApprovalProgressDrawerTarget(row: ApprovalCenterRow | null): {
@@ -1192,8 +1224,15 @@ export function resolveApprovalProgressDrawerTarget(row: ApprovalCenterRow | nul
         ?.progressBusinessType,
     currentNode: row.currentNode
   });
-  if (resolvedBusinessType && row.businessId) {
-    return { hasTarget: true, businessType: resolvedBusinessType, businessId: row.businessId };
+  const resolvedBusinessId =
+    cleanText(row.progressBusinessId) ||
+    cleanText(
+      (row.workItem as (WorkItemReadModel & { progressBusinessId?: string | null }) | undefined)
+        ?.progressBusinessId
+    ) ||
+    cleanText(row.businessId);
+  if (resolvedBusinessType && resolvedBusinessId) {
+    return { hasTarget: true, businessType: resolvedBusinessType, businessId: resolvedBusinessId };
   }
   return { hasTarget: false };
 }

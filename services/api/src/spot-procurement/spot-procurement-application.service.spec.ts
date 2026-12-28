@@ -2304,6 +2304,36 @@ describe("SpotProcurementApplicationService real-form application", () => {
       message: "只有本项目财务主管可以确认异常终止"
     });
   });
+
+  it("blocks abnormal termination while any child spot payment is approval_pending or approved_pending_payment", async () => {
+    const reqCtx = context("material_staff");
+    reqCtx.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    reqCtx.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-paid", status: "paid" },
+      { id: "payment-pending", status: "approval_pending" }
+    ]);
+    await expect(
+      reqCtx.service.requestAbnormalTermination("procurement-1", "material-1", {
+        reason: "商户失联"
+      })
+    ).rejects.toEqual(
+      new ConflictException("当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止")
+    );
+
+    const confirmCtx = context("finance_director");
+    confirmCtx.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    confirmCtx.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-paid", status: "paid" },
+      { id: "payment-wait-pay", status: "approved_pending_payment" }
+    ]);
+    await expect(
+      confirmCtx.service.confirmAbnormalTermination("procurement-1", "finance-director-1", {
+        confirmTermination: true
+      })
+    ).rejects.toEqual(
+      new ConflictException("当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止")
+    );
+  });
 });
 
 

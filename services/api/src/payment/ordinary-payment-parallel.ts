@@ -187,7 +187,7 @@ export function paymentParallelRoundEvidence<T extends ApprovalEvidenceAction>(
           assignment.fromUserId !== log.representedUserId) throw badHistory();
     } else if (["reject", "return_to_applicant", "withdraw"].includes(log.action)) {
       effective.push(log); // The shared verifier refuses signed forms for ended rounds.
-    } else if (log.action !== "remind" && (!isLegacy || !["reject_previous", "transfer", "delegate"].includes(log.action))) {
+    } else if (log.action !== "remind" && (!isLegacy || !["reject_previous", "return_to_previous", "transfer", "delegate"].includes(log.action))) {
       throw badHistory();
     }
   }

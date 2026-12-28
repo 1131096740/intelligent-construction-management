@@ -443,6 +443,12 @@ describe("contract ledger page configuration", () => {
     ).toEqual(["contract-1"]);
   });
 
+  it("maps 4-step historical takeover cashier and finance review operation labels accurately", () => {
+    expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_cashier" })).toBe("出纳填报");
+    expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_finance_review" })).toBe("财务复核");
+    expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_review" })).toBe("主管复核");
+  });
+
   it("wires mobile-drawer, 3-second mobile cards, and 2x2 semantic button subtotal chips across ContractListPage & ClassificationHub", () => {
     const listSource = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(listSource).toContain("mobile-drawer");
