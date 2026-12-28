@@ -67,8 +67,7 @@ vi.mock("../../api/expense-claim.api", async (importOriginal) => {
     fetchExpenseClaimActionCapability: (...args: unknown[]) => runtime.fetchCapability(...args),
     fetchExpenseClaimCreateOptions: (...args: unknown[]) => runtime.fetchCreateOptions(...args),
     fetchExpenseClaimExpenseCategories: (...args: unknown[]) => runtime.fetchExpenseCategories(...args),
-    fetchExpenseClaimSelectableProcurements: (...args: unknown[]) => runtime.fetchSelectableProcurements(...args),
-    fetchExpenseClaimSelectablePurchaseBatches: (...args: unknown[]) => runtime.fetchSelectableBatches(...args)
+    fetchExpenseClaimSelectableProcurements: (...args: unknown[]) => runtime.fetchSelectableProcurements(...args)
   };
 });
 

@@ -99,7 +99,6 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   costBearingCompanyEntityId?: string | null;
   costBearingCompanyName?: string | null;
   bearingCompanyOptions?: ExpenseBearingCompanyOption[];
-  actualPurchaseBatchId?: string | null;
   generalProcurementId?: string | null;
   spotProcurementId?: string | null;
   linkedProcurementKind?: "general" | "spot_material" | null;
@@ -287,20 +286,6 @@ export interface ExpenseCategoryOption {
   usageCount: number;
 }
 
-export interface SelectablePurchaseBatch {
-  batchId: string;
-  kind: "spot_material" | "general";
-  supplierName: string;
-  status: string;
-  totalAmountCents: string;
-  effectiveTotalAmountCents: string;
-  availableAmountCents: string;
-  costConfirmed: boolean;
-  procurementId: string;
-  procurementCode: string | null;
-  categoryLabel: string | null;
-}
-
 export interface ExpenseClaimEntrySnapshotReadModel {
   id: string;
   frozenAt: string;
@@ -396,7 +381,6 @@ export interface UploadedExpenseClaimPreCreateAttachment {
 }
 
 export type CreateExpenseClaimPayload = {
-  actualPurchaseBatchId?: string;
   generalProcurementId?: string;
   spotProcurementId?: string;
   generalProcurementIds?: string[];
@@ -610,21 +594,6 @@ export async function fetchExpenseClaimExpenseCategories(companyEntityId?: strin
   const response = await apiFetch(`/expense-claims/expense-categories${suffix}`);
   await ensureOk(response);
   return response.json() as Promise<{ categories: ExpenseCategoryOption[] }>;
-}
-
-export async function fetchExpenseClaimSelectablePurchaseBatches(input: {
-  companyEntityId?: string | null;
-  projectId?: string;
-}) {
-  const query = new URLSearchParams();
-  if (input.companyEntityId) query.set("companyEntityId", input.companyEntityId);
-  if (input.projectId) query.set("projectId", input.projectId);
-  const suffix = query.size ? `?${query.toString()}` : "";
-  const response = await apiFetch(
-    `/expense-claims/selectable-purchase-batches${suffix}`
-  );
-  await ensureOk(response);
-  return response.json() as Promise<{ batches: SelectablePurchaseBatch[] }>;
 }
 
 export async function fetchExpenseClaimCreateOptions() {

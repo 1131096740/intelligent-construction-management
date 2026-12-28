@@ -128,7 +128,7 @@ defineExpose({ commitActiveEdit });
           />
         </t-form-item>
         <t-form-item
-          v-if="detail.claimType === 'reimbursement' && !detail.actualPurchaseBatchId"
+          v-if="detail.claimType === 'reimbursement'"
           label="关联原采购申请（同项目同类型内增删）"
         >
           <LinkedProcurementMultiSelect
@@ -209,7 +209,7 @@ defineExpose({ commitActiveEdit });
             </t-radio-group>
           </t-form-item>
           <t-form-item
-            v-if="detail.claimType === 'incidental_expense' && !detail.generalProcurement && !detail.actualPurchaseBatchId"
+            v-if="detail.claimType === 'incidental_expense' && !detail.generalProcurement"
             label="费用分类"
             required-mark
           >

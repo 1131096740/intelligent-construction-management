@@ -180,9 +180,6 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "registered_principal_return") {
     return `/垫资本金归还/${encodeURIComponent(businessId)}`;
   }
-  if (businessType === "actual_purchase_batch_correction") {
-    return "/零星采购工作台";
-  }
   if (businessType === "project_expense_request") {
     const projectId = text(facts?.projectId)
       ?? text((await db.projectExpenseRequest?.findUnique?.({ where: { id: businessId }, select: { projectId: true } }))?.projectId);

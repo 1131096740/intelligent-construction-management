@@ -189,6 +189,5 @@ describe("counterparty-bank-autofill (#675 M3)", () => {
       expenseCreateSource,
       "pages/expense-claims/ExpenseClaimCreatePage.vue must not auto-fill supplier bank info on employee reimbursement"
     ).not.toContain("applyCounterpartyBankAutoFill");
-    expect(expenseCreateSource).toContain("不会自动带入供应商收款账户");
   });
 });

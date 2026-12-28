@@ -35,7 +35,6 @@ export const fundFlowRoleKeys = navigationEntryRoleKeys("fund_flow") ?? [];
 export const fundAccountRoleKeys = navigationEntryRoleKeys("fund_account") ?? [];
 export const loanLedgerRoleKeys = navigationEntryRoleKeys("loan_ledger") ?? [];
 export const fundsWorkbenchRoleKeys = navigationEntryRoleKeys("fund_handling_workbench") ?? [];
-export const otherProjectPaymentRoleKeys = navigationEntryRoleKeys("other_project_payment") ?? [];
 export const fundExecutionRoleKeys = navigationEntryRoleKeys("fund_execution_cases") ?? [];
 export const projectOperationsRoleKeys = navigationEntryRoleKeys("project_workbench") ?? [];
 export const ownerSettlementPaymentsRoleKeys =
@@ -1021,10 +1020,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
           title: "线下已付补录详情",
           activeNavigationPath: "/费用与报销工作台"
         }
-      },
-      {
-        path: "其他项目付款",
-        redirect: "/费用与报销工作台?type=incidental_expense"
       },
       {
         path: "零星采购收货/:procurementId",

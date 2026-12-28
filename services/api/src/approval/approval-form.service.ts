@@ -181,32 +181,8 @@ const EXTRA_APPROVAL_TITLES: Record<string, string> = {
   project_fund_dispute: "项目资金争议审批单",
   fund_account_balance_registration: "资金账户余额复核单",
   registered_principal_return: "垫资本金归还审批单",
-  actual_purchase_batch_correction: "实际采购批次更正审批单",
   contract_work_completion: "履约确认审批单"
 };
-
-function normalizeApprovalFrozenNodes(businessType: string, frozenNodes: unknown): unknown {
-  if (
-    businessType === "actual_purchase_batch_correction" &&
-    Array.isArray(frozenNodes) &&
-    frozenNodes.length > 0 &&
-    frozenNodes.every(
-      (node) =>
-        node &&
-        typeof node === "object" &&
-        !Array.isArray(node) &&
-        (node as Record<string, unknown>).protocolVersion === 1 &&
-        !("executionMode" in node)
-    )
-  ) {
-    return frozenNodes.map((node) => {
-      const rest = { ...(node as Record<string, unknown>) };
-      delete rest.protocolVersion;
-      return rest;
-    });
-  }
-  return frozenNodes;
-}
 
 export function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
   frozenNodes: unknown,
@@ -341,7 +317,7 @@ export function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
 function approvalFormEvidence<T extends ApprovalEvidenceAction>(
   instance: { id: string; businessId: string; businessType: string; flowType?: string; frozenNodes: unknown }, status: string, logs: readonly T[]
 ) {
-  const normalizedNodes = normalizeApprovalFrozenNodes(instance.businessType, instance.frozenNodes);
+  const normalizedNodes = instance.frozenNodes;
   if (
     status === "approval_pending" &&
     !isParallelApprovalRound(normalizedNodes) &&
@@ -3013,37 +2989,6 @@ export class ApprovalFormService implements OnModuleDestroy {
           { label: "申请归还金额", value: row.requestedYuan != null ? `${String(row.requestedYuan)} 元` : "—" },
           { label: "批准金额", value: row.approvedYuan != null ? `${String(row.approvedYuan)} 元` : "待批准" },
           { label: "申请原因", value: String(row.reason ?? "—") },
-          { label: "当前状态", value: String(row.status ?? "—") }
-        ]
-      };
-    }
-    if (businessType === "actual_purchase_batch_correction") {
-      if (typeof db.actualPurchaseBatchCorrection?.findUnique !== "function") return null;
-      const row = await db.actualPurchaseBatchCorrection.findUnique({ where: { id: businessId } });
-      if (!row) throw new BadRequestException("实际采购批次更正记录不存在");
-      const batch = row.batchId && typeof db.actualPurchaseBatch?.findUnique === "function"
-        ? await db.actualPurchaseBatch.findUnique({ where: { id: row.batchId } })
-        : null;
-      const projectId = typeof batch?.projectId === "string" ? batch.projectId : null;
-      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
-      const applicant = typeof row.requestedByUserId === "string"
-        ? await prisma.user.findUnique({ where: { id: row.requestedByUserId }, select: { name: true } })
-        : null;
-      const orig = typeof row.originalTotalAmountCents === "bigint" ? row.originalTotalAmountCents : BigInt(String(row.originalTotalAmountCents ?? 0));
-      const corrected = typeof row.correctedTotalAmountCents === "bigint" ? row.correctedTotalAmountCents : BigInt(String(row.correctedTotalAmountCents ?? 0));
-      return {
-        title,
-        code: `APBC-${businessId.slice(0, 8)}`,
-        projectId,
-        companyName: String(batch?.supplierName ?? "实际采购更正"),
-        applicantName: applicant?.name,
-        summary: [
-          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
-          ...(batch?.supplierName ? [{ label: "供应商", value: String(batch.supplierName) }] : []),
-          { label: "原批次总额", value: money(orig) },
-          { label: "更正后总额", value: money(corrected) },
-          { label: "更正差额", value: money(corrected - orig) },
-          { label: "更正原因", value: String(row.reason ?? "—") },
           { label: "当前状态", value: String(row.status ?? "—") }
         ]
       };

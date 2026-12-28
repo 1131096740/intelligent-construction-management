@@ -29,7 +29,6 @@ const SUPPORTED_BUSINESS_TYPES = [
   "project_settlement_exception_quota",
   "registered_principal_return",
   "fund_account_balance_registration",
-  "actual_purchase_batch_correction",
   "outbound_loan",
   "outbound_loan_write_off"
 ] as const;
@@ -353,7 +352,6 @@ async function resolveUnresolvedBusinesses(
   const settlementQuotaIds = byType.get("project_settlement_exception_quota") ?? [];
   const principalReturnIds = byType.get("registered_principal_return") ?? [];
   const fundBalanceRegIds = byType.get("fund_account_balance_registration") ?? [];
-  const batchCorrectionIds = byType.get("actual_purchase_batch_correction") ?? [];
   const outboundLoanIds = byType.get("outbound_loan") ?? [];
   const outboundLoanWriteOffIds = byType.get("outbound_loan_write_off") ?? [];
 
@@ -376,7 +374,6 @@ async function resolveUnresolvedBusinesses(
     settlementQuotas,
     principalReturns,
     fundBalanceRegs,
-    batchCorrections,
     outboundLoans,
     outboundLoanWriteOffs
   ] = await Promise.all([
@@ -684,24 +681,6 @@ async function resolveUnresolvedBusinesses(
             balanceYuan: true,
             reason: true,
             status: true
-          }
-        })
-      : Promise.resolve([]),
-    batchCorrectionIds.length && typeof prisma.actualPurchaseBatchCorrection?.findMany === "function"
-      ? prisma.actualPurchaseBatchCorrection.findMany({
-          where: {
-            id: { in: batchCorrectionIds },
-            status: { in: ["draft", "rejected", "returned"] }
-          },
-          select: {
-            id: true,
-            batchId: true,
-            correctedTotalAmountCents: true,
-            reason: true,
-            status: true,
-            batch: {
-              select: { id: true, projectId: true, supplierName: true }
-            }
           }
         })
       : Promise.resolve([]),
@@ -1128,21 +1107,6 @@ async function resolveUnresolvedBusinesses(
       amountText: reg.balanceYuan == null ? "余额待核对" : `¥${reg.balanceYuan.toFixed(4)}`,
       targetPath: `/资金余额复核/${encodeURIComponent(reg.id)}`,
       canResubmit: reg.status !== "rejected"
-    });
-  }
-
-  for (const correction of batchCorrections) {
-    if (!["draft", "rejected", "returned"].includes(correction.status)) continue;
-    result.set(`actual_purchase_batch_correction:${correction.id}`, {
-      businessId: correction.id,
-      businessCode: "实际采购更正",
-      title: `实际采购更正：${correction.batch?.supplierName || correction.reason}`,
-      payeeName: correction.batch?.supplierName?.trim() || null,
-      projectId: correction.batch?.projectId ?? null,
-      projectName: "公司日常",
-      amountText: formatAmount(correction.correctedTotalAmountCents),
-      targetPath: "/零星采购工作台",
-      canResubmit: correction.status !== "rejected"
     });
   }
 

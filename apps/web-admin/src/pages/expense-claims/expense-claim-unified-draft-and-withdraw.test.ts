@@ -105,8 +105,6 @@ vi.mock("../../api/expense-claim.api", async (importOriginal) => {
       runtime.fetchSelectableProcurements(...args),
     fetchExpenseClaimExpenseCategories: (...args: unknown[]) =>
       runtime.fetchExpenseCategories(...args),
-    fetchExpenseClaimSelectablePurchaseBatches: (...args: unknown[]) =>
-      runtime.fetchSelectableBatches(...args),
     editReturnedExpenseClaimDraft: (...args: unknown[]) => runtime.editReturnedDraft(...args),
     submitExpenseClaim: (...args: unknown[]) => runtime.submitExpenseClaim(...args),
     withdrawExpenseClaim: (...args: unknown[]) => runtime.withdrawExpenseClaim(...args),
@@ -854,7 +852,7 @@ describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次
     scopeB.stop();
   });
 
-  it("handles Wave 1 verifier regressions: generalProcurementId direct-pay edit, cost-bearing semantics, actualPurchaseBatchId lock, and 4-decimal loan hydration", async () => {
+  it("handles Wave 1 verifier regressions: generalProcurementId direct-pay edit, cost-bearing semantics, and 4-decimal loan hydration", async () => {
     runtime.fetchCapability.mockResolvedValue({
       claimId: "claim-edit-1",
       availableActions: ["edit_returned_expense_claim", "submit_expense_claim"],
@@ -978,27 +976,5 @@ describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次
       expect.arrayContaining([{ label: "已停用老公司", value: "comp-deactivated" }])
     );
     scopeDeact.stop();
-
-    // (3) actualPurchaseBatchId draft locks source and hides LinkedProcurementMultiSelect
-    const batchDetail = makeDetail({
-      actualPurchaseBatchId: "batch-locked-1",
-      linkedProcurements: []
-    });
-    runtime.fetchDetail.mockResolvedValueOnce(batchDetail);
-    const scopeBatch = effectScope();
-    const vmBatch = scopeBatch.run(() =>
-      ExpenseClaimCreatePage.setup!(
-        { mode: "edit-draft" },
-        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
-      )
-    ) as unknown as {
-      loadOptions: () => Promise<void>;
-      isSpecialSourceLocked: { value: boolean };
-      editDetail: { value: ExpenseClaimDetailReadModel | null };
-    };
-    await vmBatch.loadOptions();
-    expect(vmBatch.isSpecialSourceLocked.value).toBe(true);
-    expect(vmBatch.editDetail.value?.actualPurchaseBatchId).toBe("batch-locked-1");
-    scopeBatch.stop();
   });
 });

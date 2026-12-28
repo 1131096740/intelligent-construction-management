@@ -1,6 +1,5 @@
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { ApprovalInstance } from "@prisma/client";
-import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { CompanyTransferService } from "../company-transfer/company-transfer.service";
 import { ContractService } from "../contract/contract.service";
 import { ContractWorkCompletionApprovalService } from "../contract/contract-work-completion-approval.service";
@@ -333,39 +332,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       "handler-1"
     );
     expect(seqDetail.canWithdraw).toBe(true);
-
-    // 5) actual_purchase_batch_correction
-    const apbcPrisma = {
-      ...createDetailPrisma({
-        instance: makeInstance({
-          businessType: "actual_purchase_batch_correction",
-          flowType: "actual_purchase_batch_correction.confirm",
-          applicantUserId: "handler-1"
-        })
-      }),
-      actualPurchaseBatchCorrection: {
-        findUnique: jest.fn().mockResolvedValue({
-          batchId: "batch-1",
-          status: "pending_confirm",
-          requestedByUserId: "handler-1",
-          reason: "更正金额",
-          correctedTotalAmountCents: 88000n,
-          createdAt: UPDATED_AT
-        })
-      },
-      actualPurchaseBatch: {
-        findUnique: jest.fn().mockResolvedValue({
-          projectId: "proj-1",
-          supplierName: "供应商甲",
-          status: "active"
-        })
-      }
-    };
-    const apbcDetail = await new ApprovalProgressService(apbcPrisma as never, sms as never).detail(
-      "inst-1",
-      "handler-1"
-    );
-    expect(apbcDetail.canWithdraw).toBe(true);
   });
 
   it("blocks non-initiator with 403 and post-first-approval with 409 without calling domain service", async () => {
@@ -448,14 +414,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
             .fn()
             .mockResolvedValue({ ok: "project_settlement_exception_quota" })
         }
-      ],
-      [
-        ActualPurchaseBatchService,
-        {
-          withdrawCorrectionById: jest
-            .fn()
-            .mockResolvedValue({ ok: "actual_purchase_batch_correction" })
-        }
       ]
     ]);
 
@@ -508,12 +466,11 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
         "project_settlement_exception_quota",
         ProjectService,
         "withdrawSettlementExceptionQuotaById"
-      ],
-      ["actual_purchase_batch_correction", ActualPurchaseBatchService, "withdrawCorrectionById"]
+      ]
     ];
 
-    expect(cases).toHaveLength(21);
-    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(21);
+    expect(cases).toHaveLength(20);
+    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(20);
 
     for (const [businessType, token, method] of cases) {
       expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(businessType)).toBe(true);
@@ -543,13 +500,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
     expect(
       mocks.get(FundAccountService)!.withdrawCorrection.mock.calls[0]?.[2]?.confirmationPassword
     ).toBeUndefined();
-
-    // Verify parameter order for actual_purchase_batch_correction (actorId first)
-    expect(mocks.get(ActualPurchaseBatchService)!.withdrawCorrectionById).toHaveBeenCalledWith(
-      "handler-1",
-      "biz-1",
-      { reason: "修改后重提" }
-    );
 
     // Unsupported legacy business type fails cleanly with 409
     await expect(

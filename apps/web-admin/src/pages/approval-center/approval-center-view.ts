@@ -255,7 +255,6 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
   outbound_loan_backfill: "补录已出借",
   outbound_loan_repayment: "收回出借本金",
   loan_bilateral_offset: "双向显式互抵",
-  actual_purchase_batch_correction: "采购成本更正",
   contract_takeover: "合同接管复核",
   archive: "归档复核"
 };

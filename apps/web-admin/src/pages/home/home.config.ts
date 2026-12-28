@@ -777,7 +777,6 @@ export function workItemBusinessTypeLabel(
     spot_procurement_payment: "零星付款审批",
     spot_procurement_receipt: "零星采购收货",
     spot_procurement_abnormal_termination: "零星采购异常终止",
-    actual_purchase_batch_correction: "采购成本更正审批",
     project_expense_request: "项目支出审批",
     project_financing_quota: "项目融资额度审批",
     project_settlement_exception_quota: "结算例外额度审批",

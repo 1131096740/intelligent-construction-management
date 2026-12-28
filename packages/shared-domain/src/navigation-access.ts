@@ -371,14 +371,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
   receipt_confirmation_workbench: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
   general_procurement_request: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
   expense_claim_workbench: { kind: "positions", roles: BUSINESS_SIDEBAR_ROLE_KEYS },
-  other_project_payment: {
-    kind: "actions",
-    actions: [
-      "project_expense.execution",
-      "project_expense.finance_record",
-      "project.owner_settlement.record"
-    ]
-  },
 
   fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS, globalOnly: true },
   loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS, globalOnly: true },

@@ -33,95 +33,14 @@ function makeBasePrisma(overrides: Record<string, unknown> = {}) {
   return prisma;
 }
 
-describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledApprovalWorkItems & startedByMe", () => {
+describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () => {
   const now = new Date("2026-12-28T08:00:00Z");
 
-  it("exposes actual_purchase_batch_correction todos (project & company-level) to finance_director and excludes super_admin", async () => {
-    const instances = [
-      {
-        id: "inst-apbc-proj",
-        businessType: "actual_purchase_batch_correction",
-        businessId: "apbc-proj",
-        flowType: "actual_purchase_batch_correction.confirm",
-        status: "in_progress",
-        currentNodeIndex: 0,
-        applicantUserId: "u-staff",
-        createdAt: now,
-        updatedAt: now,
-        frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }]
-      },
-      {
-        id: "inst-apbc-company",
-        businessType: "actual_purchase_batch_correction",
-        businessId: "apbc-company",
-        flowType: "actual_purchase_batch_correction.confirm",
-        status: "in_progress",
-        currentNodeIndex: 0,
-        applicantUserId: "u-staff",
-        createdAt: now,
-        updatedAt: now,
-        frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }]
-      }
-    ];
-    const makeTxForRole = (roleKey: string) =>
-      makeBasePrisma({
-        userPosition: {
-          findMany: jest.fn().mockImplementation(({ where }: { where: { projectId?: unknown } }) =>
-            where.projectId === null ? [{ positionId: `pos-${roleKey}`, projectId: null }] : []
-          )
-        },
-        position: { findMany: jest.fn().mockResolvedValue([{ id: `pos-${roleKey}`, key: roleKey }]) },
-        project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "一号项目", isActive: true }]) },
-        approvalInstance: {
-          findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) =>
-            where?.applicantUserId ? [] : instances
-          )
-        },
-        actualPurchaseBatchCorrection: {
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: "apbc-proj",
-              batchId: "b-1",
-              correctedTotalAmountCents: 150_00n,
-              reason: "项目材料单价更正",
-              createdAt: now,
-              batch: { id: "b-1", projectId: "p-1", supplierName: "甲建材", status: "recorded" }
-            },
-            {
-              id: "apbc-company",
-              batchId: "b-2",
-              correctedTotalAmountCents: 88_00n,
-              reason: "公司日常办公采购更正",
-              createdAt: now,
-              batch: { id: "b-2", projectId: null, supplierName: "乙商贸", status: "recorded" }
-            }
-          ])
-        }
-      });
-
-    const fdService = new MeService(makeTxForRole("finance_director") as never, {} as never);
-    const fdItems = await fdService.getWorkItems("u-fd", { fresh: true });
-    expect(fdItems.approvalCenter.pendingApproval.map((item) => item.id).sort()).toEqual([
-      "approval:inst-apbc-company",
-      "approval:inst-apbc-proj"
-    ]);
-    const fdSummary = await fdService.getWorkbenchSummary("u-fd");
-    const approvalCard = fdSummary.cards.find((card) => card.id === "approval_todo");
-    expect(approvalCard?.count).toBe(2);
-    expect(approvalCard?.description).toContain("实际采购更正 2");
-
-    // super_admin MUST NOT receive actual_purchase_batch_correction approval todos
-    const saService = new MeService(makeTxForRole("super_admin") as never, {} as never);
-    const saItems = await saService.getWorkItems("u-sa", { fresh: true });
-    expect(saItems.approvalCenter.pendingApproval).toEqual([]);
-  });
-
-  it("includes the 4 previously omitted approval types and company-level projectId=null records in handledApprovalWorkItems", async () => {
+  it("includes the 3 previously omitted approval types and company-level projectId=null records in handledApprovalWorkItems", async () => {
     const handledLogs = [
       { id: "log-ct", approvalInstanceId: "inst-ct", action: "approve", createdAt: new Date("2026-12-28T07:00:00Z") },
       { id: "log-fbr", approvalInstanceId: "inst-fbr", action: "approve", createdAt: new Date("2026-12-28T06:50:00Z") },
       { id: "log-rpr", approvalInstanceId: "inst-rpr", action: "approve", createdAt: new Date("2026-12-28T06:40:00Z") },
-      { id: "log-apbc", approvalInstanceId: "inst-apbc", action: "approve", createdAt: new Date("2026-12-28T06:30:00Z") },
       { id: "log-gp", approvalInstanceId: "inst-gp", action: "approve", createdAt: new Date("2026-12-28T06:20:00Z") },
       { id: "log-ol", approvalInstanceId: "inst-ol", action: "approve", createdAt: new Date("2026-12-28T06:10:00Z") },
       { id: "log-olwo", approvalInstanceId: "inst-olwo", action: "approve", createdAt: new Date("2026-12-28T06:00:00Z") },
@@ -131,7 +50,6 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
       { id: "inst-ct", businessType: "company_transfer", businessId: "ct-1", flowType: "company_transfer.approve", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
       { id: "inst-fbr", businessType: "fund_account_balance_registration", businessId: "fbr-1", flowType: "fund_account.balance.review", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
       { id: "inst-rpr", businessType: "registered_principal_return", businessId: "rpr-1", flowType: "registered_principal_return.approve", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
-      { id: "inst-apbc", businessType: "actual_purchase_batch_correction", businessId: "apbc-1", flowType: "actual_purchase_batch_correction.confirm", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
       { id: "inst-gp", businessType: "general_procurement", businessId: "gp-1", flowType: "general_procurement.approve", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
       { id: "inst-ol", businessType: "outbound_loan", businessId: "ol-1", flowType: "outbound_loan.approve", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
       { id: "inst-olwo", businessType: "outbound_loan_write_off", businessId: "olwo-1", flowType: "outbound_loan_write_off.approve", status: "approved", currentNodeIndex: 1, frozenNodes: [], applicantUserId: "u-init", createdAt: now, updatedAt: now },
@@ -153,11 +71,6 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
       registeredPrincipalReturnApplication: {
         findMany: jest.fn().mockResolvedValue([
           { id: "rpr-1", projectId: null, contributorName: "张三", requestedYuan: "2000.0000", reason: "归还垫资", createdAt: now }
-        ])
-      },
-      actualPurchaseBatchCorrection: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "apbc-1", batchId: "b-1", correctedTotalAmountCents: 300_00n, reason: "金额更正", createdAt: now, batch: { id: "b-1", projectId: null, supplierName: "丙供应", status: "recorded" } }
         ])
       },
       generalProcurement: {
@@ -186,7 +99,6 @@ describe("PR 3 Phase 3b: MeService actual_purchase_batch_correction, handledAppr
       "company_transfer:ct-1",
       "fund_account_balance_registration:fbr-1",
       "registered_principal_return:rpr-1",
-      "actual_purchase_batch_correction:apbc-1",
       "general_procurement:gp-1",
       "outbound_loan:ol-1",
       "outbound_loan_write_off:olwo-1"

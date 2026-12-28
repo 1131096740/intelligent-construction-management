@@ -23,7 +23,6 @@ import {
   fetchExpenseClaimDetail,
   fetchExpenseClaimExpenseCategories,
   fetchExpenseClaimSelectableProcurements,
-  fetchExpenseClaimSelectablePurchaseBatches,
   removeExpenseClaimAttachment,
   submitExpenseClaim,
   uploadExpenseClaimDraftAttachmentFile,
@@ -35,8 +34,7 @@ import {
   type ExpenseClaimDetailReadModel,
   type ExpenseCategoryOption,
   type ExpensePaymentSubjectKind,
-  type SelectableAdvanceProcurement,
-  type SelectablePurchaseBatch
+  type SelectableAdvanceProcurement
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDate } from "../../lib/date-display";
@@ -149,17 +147,14 @@ const canEditCurrentDraft = computed(() =>
 const isSpecialSourceLocked = computed(() => Boolean(
   isEditMode.value &&
   editDetail.value &&
-  (editDetail.value.actualPurchaseBatchId ||
-    editDetail.value.generalProcurementId ||
+  (editDetail.value.generalProcurementId ||
     (editDetail.value.claimType === "incidental_expense" && editDetail.value.generalProcurement))
 ));
 const isLinkedIncidentalCategoryLocked = computed(() => Boolean(
   isEditMode.value &&
   editDetail.value &&
   form.claimType === "incidental_expense" &&
-  (editDetail.value.generalProcurementId ||
-    editDetail.value.generalProcurement ||
-    editDetail.value.actualPurchaseBatchId)
+  (editDetail.value.generalProcurementId || editDetail.value.generalProcurement)
 ));
 const editStatusLabel = computed(() => {
   const row = editDetail.value;
@@ -307,7 +302,6 @@ const form = reactive({
   claimType: "reimbursement" as ClaimType,
   loanFundingChannel: "company" as "public_cash" | "company",
   loanExpectedClearanceOn: "",
-  actualPurchaseBatchId: "",
   linkedProcurementKeys: [] as string[],
   incidentalExpenseCategory: "" as IncidentalExpenseCategory | "",
   paymentSubjectChoice: "",
@@ -580,7 +574,6 @@ let hydratingOptions = false;
 function resolveExpenseCreateRecoveryScene(params: {
   generalIds: string[];
   spotIds: string[];
-  batchId: string;
 }): string {
   if (params.generalIds.length > 0) {
     const normalized = [...new Set(params.generalIds)].sort().join(",");
@@ -589,9 +582,6 @@ function resolveExpenseCreateRecoveryScene(params: {
   if (params.spotIds.length > 0) {
     const normalized = [...new Set(params.spotIds)].sort().join(",");
     return `expense-create:sp:${normalized}`;
-  }
-  if (params.batchId) {
-    return `expense-create:batch:${params.batchId}`;
   }
   return "expense-create";
 }
@@ -716,7 +706,6 @@ const showEditCostBearingField = computed(() => Boolean(
   isEditMode.value &&
   form.claimType !== "loan" &&
   Boolean(form.projectId) &&
-  !editDetail.value?.actualPurchaseBatchId &&
   (form.claimType === "reimbursement"
     ? form.linkedProcurementKeys.length === 0
     : !editDetail.value?.generalProcurement && !editDetail.value?.spotProcurement) &&
@@ -781,7 +770,6 @@ const incidentalExpenseCategoryOptions = computed(() => {
 
 const expenseCategoryOptions = ref<ExpenseCategoryOption[]>(options.value?.expenseCategories ?? []);
 const categoryLoadGeneration = ref(0);
-const selectableBatches = ref<SelectablePurchaseBatch[]>([]);
 const selectableBatchLoading = ref(false);
 const selectableBatchMessage = ref("");
 const selectableProcurements = ref<SelectableAdvanceProcurement[]>([]);
@@ -789,7 +777,6 @@ const excludedQueryProcurementIds = ref<string[]>([]);
 const clearProcurementConfirmVisible = ref(false);
 const pendingScopeChange = ref<{ kind: "claimType"; value: ClaimType } | { kind: "projectId"; value: string } | null>(null);
 const lastAutoProcurementReason = ref("");
-const batchBankAutoFillHint = ref("");
 let batchLoadGeneration = 0;
 
 function procurementOptionKey(item: Pick<SelectableAdvanceProcurement, "kind" | "id">) {
@@ -805,13 +792,12 @@ const selectedProcurements = computed(() => {
 const selectedProcurementKind = computed<"general" | "spot_material" | null>(
   () => selectedProcurements.value[0]?.kind ?? null
 );
-const selectedPurchaseBatch = computed(() => selectableBatches.value.find((batch) => batch.batchId === form.actualPurchaseBatchId) ?? null);
 const canProxyProcurement = computed(() => Boolean(options.value?.canProxyProcurementReimbursement));
 const lockedToSelfApplicant = computed(() =>
   Boolean(
     form.claimType === "reimbursement" &&
-      (form.actualPurchaseBatchId ||
-        (form.linkedProcurementKeys.length > 0 && !canProxyProcurement.value))
+      form.linkedProcurementKeys.length > 0 &&
+      !canProxyProcurement.value
   )
 );
 
@@ -993,11 +979,9 @@ function resetForm(initialType: ClaimType = "reimbursement") {
   lineLiveEdit.value = null;
   excludedQueryProcurementIds.value = [];
   lastAutoProcurementReason.value = "";
-  batchBankAutoFillHint.value = "";
   form.claimType = initialType;
   form.loanFundingChannel = "company";
   form.loanExpectedClearanceOn = "";
-  form.actualPurchaseBatchId = "";
   form.linkedProcurementKeys = [];
   form.incidentalExpenseCategory = "";
   const firstCompanyId = options.value?.companyEntities[0]?.id ?? "";
@@ -1078,7 +1062,6 @@ function hydrateFormFromEditDetail(
   form.claimType = detail.claimType;
   form.loanFundingChannel = detail.loanFundingChannel === "public_cash" ? "public_cash" : "company";
   form.loanExpectedClearanceOn = formatBeijingDate(detail.loanExpectedClearanceAt, "");
-  form.actualPurchaseBatchId = detail.actualPurchaseBatchId ?? "";
   form.incidentalExpenseCategory = (detail.incidentalExpenseCategory ?? "") as IncidentalExpenseCategory | "";
   form.projectId = detail.projectId ?? "";
   form.paymentSubjectChoice = paymentSubjectChoiceFromDetail(detail, loaded);
@@ -1171,9 +1154,6 @@ async function loadOptions() {
       await nextTick();
       hydratingOptions = false;
       await loadSelectableProcurements(!form.projectId ? "company_daily" : undefined);
-      if (loadedDetail.actualPurchaseBatchId) {
-        await loadSelectableBatches();
-      }
       await nextTick();
       initialFormDigest = formDigest();
       return;
@@ -1182,7 +1162,6 @@ async function loadOptions() {
     resetForm(queryClaimType ?? "reimbursement");
     const queryProjectId = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
     const queryScope = typeof route.query.scope === "string" ? route.query.scope.trim() : "";
-    const queryBatchId = typeof route.query.batchId === "string" ? route.query.batchId.trim() : "";
     const queryGeneralIds = parseProcurementIdsQuery(
       route.query.generalProcurementId,
       route.query.generalProcurementIds
@@ -1192,7 +1171,7 @@ async function loadOptions() {
       route.query.spotProcurementIds
     );
     const launchedFromContext = Boolean(
-      queryGeneralIds.length || querySpotIds.length || queryBatchId || queryClaimType
+      queryGeneralIds.length || querySpotIds.length || queryClaimType
     );
     if (queryProjectId && loaded.projects.some((project) => project.id === queryProjectId)) {
       form.projectId = queryProjectId;
@@ -1203,8 +1182,7 @@ async function loadOptions() {
     submissionUncertain.value = false;
     const recoveryScene = resolveExpenseCreateRecoveryScene({
       generalIds: queryGeneralIds,
-      spotIds: querySpotIds,
-      batchId: queryBatchId
+      spotIds: querySpotIds
     });
     if (owner && !launchedFromContext) {
       recovery = localBusinessForm(localStorage, owner, recoveryScene);
@@ -1316,11 +1294,6 @@ async function loadOptions() {
         form.linkedProcurementKeys = matchedKeys;
       }
       excludedQueryProcurementIds.value = missingIds;
-    } else if (queryBatchId) {
-      await loadSelectableBatches();
-      if (selectableBatches.value.some((batch) => batch.batchId === queryBatchId)) {
-        form.actualPurchaseBatchId = queryBatchId;
-      }
     }
     await nextTick();
     initialFormDigest = formDigest();
@@ -1349,7 +1322,6 @@ function hasExclusiveDataForClaimTypeChange(currentType: ClaimType): boolean {
   if (currentType === "reimbursement") {
     if (
       form.linkedProcurementKeys.length > 0 ||
-      Boolean(form.actualPurchaseBatchId) ||
       form.allowGeneralLoanOffset ||
       form.closeProcurementOnApprove ||
       form.lines.length > 1
@@ -1397,7 +1369,6 @@ function applyClaimTypeChange(nextType: ClaimType) {
   const prevType = form.claimType;
   if (prevType === "reimbursement" && nextType !== "reimbursement") {
     form.linkedProcurementKeys = [];
-    form.actualPurchaseBatchId = "";
     form.allowGeneralLoanOffset = false;
     form.closeProcurementOnApprove = false;
     form.lines = [emptyLine()];
@@ -1429,7 +1400,6 @@ function applyClaimTypeChange(nextType: ClaimType) {
 
 function applyProjectChange(nextProjectId: string) {
   form.linkedProcurementKeys = [];
-  form.actualPurchaseBatchId = "";
   form.closeProcurementOnApprove = false;
   form.costBearingCompany = "pending";
   if (form.reason.trim() && form.reason.trim() === lastAutoProcurementReason.value) {
@@ -1470,8 +1440,7 @@ function handleProjectSelect(nextValue: unknown) {
     return itemProj !== nextProjectId;
   });
   if (
-    form.actualPurchaseBatchId ||
-    (form.linkedProcurementKeys.length > 0 && (mismatch || selectedProcurements.value.length > 0 || form.linkedProcurementKeys.length > 0))
+    form.linkedProcurementKeys.length > 0 && (mismatch || selectedProcurements.value.length > 0 || form.linkedProcurementKeys.length > 0)
   ) {
     pendingScopeChange.value = { kind: "projectId", value: nextProjectId };
     clearProcurementConfirmVisible.value = true;
@@ -1501,7 +1470,6 @@ watch(() => [auth.user?.id, editClaimId.value, props.mode], () => { void loadOpt
 watch(() => form.claimType, (claimType) => {
   if (hydratingOptions) return;
   if (claimType !== "reimbursement") {
-    form.actualPurchaseBatchId = "";
     form.linkedProcurementKeys = [];
     form.allowGeneralLoanOffset = false;
     form.closeProcurementOnApprove = false;
@@ -1528,7 +1496,6 @@ watch(() => form.companyEntityId, () => {
 });
 watch(() => form.projectId, () => {
   if (hydratingOptions) return;
-  form.actualPurchaseBatchId = "";
   form.costBearingCompany = "pending";
   if (form.projectId) {
     form.factWitnessUserId = "";
@@ -1554,7 +1521,6 @@ watch(
     if (!items.length) return;
     const first = items[0]!;
     form.claimType = "reimbursement";
-    form.actualPurchaseBatchId = "";
     if (!canProxyProcurement.value) {
       form.applicantMode = "self";
       form.applicantUserId = options.value?.selfApplicantUserId ?? "";
@@ -1583,21 +1549,6 @@ watch(
   },
   { deep: true }
 );
-watch(() => form.actualPurchaseBatchId, (batchId) => {
-  if (hydratingOptions) return;
-  const batch = selectableBatches.value.find((item) => item.batchId === batchId);
-  batchBankAutoFillHint.value = "";
-  if (!batch) return;
-  form.claimType = "reimbursement";
-  form.linkedProcurementKeys = [];
-  form.applicantMode = "self";
-  form.applicantUserId = options.value?.selfApplicantUserId ?? "";
-  const category = batch.categoryLabel;
-  if (category) form.lines = form.lines.map((line) => ({ ...line, expenseCategory: category }));
-  error.value = "";
-  batchBankAutoFillHint.value =
-    "关联采购批次的员工垫付报销不会自动带入供应商收款账户，请核对并填写实际收款人的收款账户信息。";
-});
 
 async function loadSelectableProcurements(explicitScope?: "project" | "company_daily") {
   const generation = ++batchLoadGeneration;
@@ -1669,32 +1620,6 @@ async function loadExpenseCategories() {
     if (generation === categoryLoadGeneration.value) expenseCategoryOptions.value = loaded.categories;
   } catch {
     if (generation === categoryLoadGeneration.value) expenseCategoryOptions.value = options.value?.expenseCategories ?? [];
-  }
-}
-
-async function loadSelectableBatches() {
-  const generation = ++batchLoadGeneration;
-  selectableBatchMessage.value = "";
-  if ((!form.companyEntityId && !form.projectId) || form.claimType !== "reimbursement") {
-    selectableBatches.value = [];
-    return;
-  }
-  selectableBatchLoading.value = true;
-  try {
-    const loaded = await fetchExpenseClaimSelectablePurchaseBatches({
-      ...(form.companyEntityId ? { companyEntityId: form.companyEntityId } : {}),
-      ...(form.projectId ? { projectId: form.projectId } : {})
-    });
-    if (generation !== batchLoadGeneration) return;
-    selectableBatches.value = loaded.batches;
-    if (!loaded.batches.length) selectableBatchMessage.value = "当前范围下没有仍可占用的实际采购批次，可直接按无采购报销填写。";
-  } catch {
-    if (generation === batchLoadGeneration) {
-      selectableBatches.value = [];
-      selectableBatchMessage.value = "暂无法读取可垫付报销的实际采购批次，可稍后重试或直接按无采购报销填写。";
-    }
-  } finally {
-    if (generation === batchLoadGeneration) selectableBatchLoading.value = false;
   }
 }
 
@@ -1957,8 +1882,7 @@ function resolveSubmittedPartySummary(): {
 
 function buildSubmittedApprovalRoute(): string[] {
   const includeDeputyGm =
-    form.claimType === "reimbursement" &&
-    (selectedProcurementKind.value === "general" || selectedPurchaseBatch.value?.kind === "general");
+    form.claimType === "reimbursement" && selectedProcurementKind.value === "general";
   return [
     ...(form.projectId ? ["项目经理"] : []),
     "综合部主管",
@@ -2093,7 +2017,6 @@ function payload(): CreateExpenseClaimPayload {
     ...(form.claimType === "loan" && form.loanExpectedClearanceOn.trim()
       ? { loanExpectedClearanceOn: normalizeDateOnlyInput(form.loanExpectedClearanceOn) ?? form.loanExpectedClearanceOn.trim() }
       : {}),
-    actualPurchaseBatchId: form.claimType === "reimbursement" && form.actualPurchaseBatchId ? form.actualPurchaseBatchId : undefined,
     generalProcurementIds:
       form.claimType === "reimbursement" && selectedProcurementKind.value === "general"
         ? selectedProcurements.value.map((item) => item.id)
@@ -2210,7 +2133,7 @@ function buildEditDraftPayload(): EditReturnedExpenseClaimDraftInput {
     draftPayload.companyEntityId = subject.kind === "company" ? subject.companyEntityId : null;
     if (!form.projectId) {
       draftPayload.costBearingCompanyEntityId = null;
-    } else if (!row.actualPurchaseBatchId) {
+    } else {
       if (form.claimType === "reimbursement" && form.linkedProcurementKeys.length > 0) {
         draftPayload.costBearingCompanyEntityId = null;
       } else if (form.costBearingCompany !== "organization") {
@@ -2226,20 +2149,18 @@ function buildEditDraftPayload(): EditReturnedExpenseClaimDraftInput {
     draftPayload.closeProcurementOnApprove = Boolean(
       form.linkedProcurementKeys.length > 0 && form.closeProcurementOnApprove
     );
-    if (!row.actualPurchaseBatchId) {
-      const keys = form.linkedProcurementKeys;
-      if (keys.length > 0) {
-        const firstKind = keys[0]!.startsWith("spot_material:") ? "spot_material" : "general";
-        const ids = keys.map((key) => key.slice(key.indexOf(":") + 1)).filter(Boolean);
-        if (firstKind === "general") {
-          draftPayload.generalProcurementIds = ids;
-        } else {
-          draftPayload.spotProcurementIds = ids;
-        }
+    const keys = form.linkedProcurementKeys;
+    if (keys.length > 0) {
+      const firstKind = keys[0]!.startsWith("spot_material:") ? "spot_material" : "general";
+      const ids = keys.map((key) => key.slice(key.indexOf(":") + 1)).filter(Boolean);
+      if (firstKind === "general") {
+        draftPayload.generalProcurementIds = ids;
       } else {
-        draftPayload.generalProcurementIds = [];
-        draftPayload.spotProcurementIds = [];
+        draftPayload.spotProcurementIds = ids;
       }
+    } else {
+      draftPayload.generalProcurementIds = [];
+      draftPayload.spotProcurementIds = [];
     }
     const totalYuan = lineTotalYuan.value ?? form.requestedAmountYuan;
     draftPayload.requestedAmountYuan = parseExpenseAmountYuan(totalYuan, "申请金额");
@@ -2779,49 +2700,32 @@ onBeforeUnmount(() => {
 
               <t-form-item
                 v-if="form.claimType === 'reimbursement'"
-                :label="isEditMode && Boolean(editDetail?.actualPurchaseBatchId) ? '关联原采购批次（不可变更）' : '关联原采购申请（选填）'"
+                label="关联原采购申请（选填）"
               >
-                <template v-if="isEditMode && Boolean(editDetail?.actualPurchaseBatchId)">
-                  <t-alert
-                    theme="info"
-                    :message="
-                      selectedPurchaseBatch
-                        ? `当前草稿已绑定实际采购批次（原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}，剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元），批次绑定关系不可变更。`
-                        : '当前草稿已绑定实际采购批次，批次绑定关系与所属项目/业务类型锁定不可变更。'
-                    "
-                  />
-                </template>
-                <template v-else>
-                  <LinkedProcurementMultiSelect
-                    v-model="form.linkedProcurementKeys"
-                    :options="selectableProcurements"
-                    :loading="selectableBatchLoading"
-                  />
-                  <p class="expense-claim-create__hint">
-                    {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未完成采购单（最多 20 张）。" }}
-                  </p>
-                  <t-alert
-                    v-if="excludedQueryProcurementIds.length > 0"
-                    theme="warning"
-                    :message="`有 ${excludedQueryProcurementIds.length} 张传入的采购单当前已被占用或不可合并，已自动剔除，请回到原采购单核对`"
-                    close
-                    @close="excludedQueryProcurementIds = []"
-                  />
-                  <t-alert
-                    v-if="selectedProcurements.length > 0"
-                    theme="info"
-                    :message="
-                      selectedProcurements.length === 1
-                        ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
-                        : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
-                    "
-                  />
-                  <t-alert
-                    v-else-if="selectedPurchaseBatch"
-                    theme="info"
-                    :message="`原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}；剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元`"
-                  />
-                </template>
+                <LinkedProcurementMultiSelect
+                  v-model="form.linkedProcurementKeys"
+                  :options="selectableProcurements"
+                  :loading="selectableBatchLoading"
+                />
+                <p class="expense-claim-create__hint">
+                  {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未完成采购单（最多 20 张）。" }}
+                </p>
+                <t-alert
+                  v-if="excludedQueryProcurementIds.length > 0"
+                  theme="warning"
+                  :message="`有 ${excludedQueryProcurementIds.length} 张传入的采购单当前已被占用或不可合并，已自动剔除，请回到原采购单核对`"
+                  close
+                  @close="excludedQueryProcurementIds = []"
+                />
+                <t-alert
+                  v-if="selectedProcurements.length > 0"
+                  theme="info"
+                  :message="
+                    selectedProcurements.length === 1
+                      ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
+                      : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
+                  "
+                />
               </t-form-item>
 
               <t-form-item
@@ -3123,12 +3027,6 @@ onBeforeUnmount(() => {
                 </t-button>
               </div>
 
-              <t-alert
-                v-if="selectedPurchaseBatch"
-                theme="info"
-                :message="`关联原采购报销沿用原类别「${selectedPurchaseBatch.categoryLabel ?? '待核对'}」；数量可留空，有值时最多 4 位小数。`"
-              />
-
               <section
                 v-if="selectedProcurements.length > 0"
                 class="expense-claim-create__ref-card"
@@ -3223,13 +3121,6 @@ onBeforeUnmount(() => {
                 :is-incidental="form.claimType === 'incidental_expense'"
                 :payee-name-error="payeeNameError"
               />
-              <p
-                v-if="batchBankAutoFillHint"
-                class="expense-claim-create__bank-hint"
-                role="status"
-              >
-                {{ batchBankAutoFillHint }}
-              </p>
             </t-form>
           </section>
 

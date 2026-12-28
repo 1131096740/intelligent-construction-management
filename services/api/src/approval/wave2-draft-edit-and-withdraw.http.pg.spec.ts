@@ -1318,7 +1318,7 @@ acceptance(
         },
         users.comprehensive_director.token
       );
-      expect(apCorrCreate.status).toBe(410);
+      expect(apCorrCreate.status).toBe(404);
 
       // =========================================================================
       // 7. OutboundLoan & OutboundLoanWriteOff: withdraw -> draft -> edit ->

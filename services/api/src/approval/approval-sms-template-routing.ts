@@ -141,8 +141,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   receipt_review: "procurement",
   spot_procurement_receipt: "procurement",
   abnormal_termination: "procurement",
-  actual_purchase_batch: "procurement",
-  actual_purchase_batch_correction: "procurement",
   general_request_duty_notification_v2: "procurement",
   spot_parallel_notification_v1: "procurement",
   spot_procurement_receipt_review_duty_notification: "procurement",

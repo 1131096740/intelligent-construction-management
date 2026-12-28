@@ -264,9 +264,7 @@ jobs:
           - issue414_construction_deduction
           - issue400_financial_correction_refund
           - issue400_funded_correction
-          - issue403_actual_purchase_batch
           - issue404_reimbursement
-          - issue405_other_project_payment
           - issue411_third_company_repayment
           - issue416_his_gap
           - issue416_takeover_handover

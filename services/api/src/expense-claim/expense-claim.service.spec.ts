@@ -65,7 +65,7 @@ function createHarness(options?: { roles?: string[]; claim?: Record<string, unkn
       channelsNotified: []
     })
   };
-  const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.projectFunding as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never, undefined, undefined, downloadAnomalyMonitor as never);
+  const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.projectFunding as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never, undefined, downloadAnomalyMonitor as never);
   return { service, tx, prisma, numbering, audit, visibility, downloadAnomalyMonitor };
 }
 
@@ -1117,98 +1117,6 @@ describe("ExpenseClaimService", () => {
         proxyReason: "由经办人代办"
       })
     });
-  });
-
-  it("keeps purchase-batch advance reimbursements self-only and moves non-project batch advances to parallel approval without witness", async () => {
-    const { service, tx, numbering } = createHarness();
-    numbering.allocateDaily.mockResolvedValue("BX-20260723-005");
-    tx.user.findUnique.mockResolvedValue(actor);
-    tx.companyEntity.findFirst.mockResolvedValue({ id: "company-1", name: "建工公司" });
-    (tx as Record<string, unknown>).actualPurchaseBatch = {
-      findUnique: jest.fn().mockResolvedValue({
-        id: "batch-1",
-        kind: "general",
-        procurementId: "proc-1",
-        projectId: null,
-        companyEntityId: "company-1",
-        status: "recorded",
-        supplierName: "后勤供应商"
-      })
-    };
-    (tx as Record<string, unknown>).generalProcurement = {
-      findUnique: jest.fn().mockResolvedValue({ category: "logistics" })
-    };
-    tx.expenseClaim.create.mockResolvedValue({ id: "claim-batch", status: "draft" });
-
-    // No-account hand-typed applicant must still be rejected for purchase-batch advance
-    await expect(
-      service.create("user-a", {
-        claimType: "reimbursement",
-        actualPurchaseBatchId: "batch-1",
-        companyEntityId: "company-1",
-        applicantName: "外部人员",
-        reason: "无账号垫付应被拒绝",
-        requestedAmountCents: "500",
-        lines: [{ expenseCategory: "后勤费用", occurredOn: "2026-07-23", purpose: "后勤", receiptCount: 1, amountCents: "500", evidenceType: "invoice" }]
-      })
-    ).rejects.toThrow("原采购批次垫付报销只能由垫付人本人发起");
-
-    // Self advance reimbursement on non-project batch succeeds without factWitnessUserId
-    await service.create("user-a", {
-      claimType: "reimbursement",
-      actualPurchaseBatchId: "batch-1",
-      companyEntityId: "company-1",
-      applicantUserId: "user-a",
-      reason: "本人垫付非项目采购",
-      requestedAmountCents: "500",
-      lines: [{ expenseCategory: "后勤费用", occurredOn: "2026-07-23", purpose: "后勤", receiptCount: 1, amountCents: "500", evidenceType: "invoice" }]
-    });
-
-    expect(tx.expenseClaim.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        actualPurchaseBatchId: "batch-1",
-        applicantUserId: "user-a",
-        handledByUserId: "user-a",
-        factWitnessUserId: null,
-        factWitnessNameSnapshot: null
-      })
-    });
-
-    // Submitting a non-project batch advance reimbursement freezes parallel duties without a witness node
-    const batchClaim = {
-      id: "claim-batch",
-      claimType: "reimbursement",
-      status: "draft",
-      projectId: null,
-      actualPurchaseBatchId: "batch-1",
-      applicantUserId: "user-a",
-      companyEntityId: "company-1",
-      requestedAmountCents: 500n,
-      handledByUserId: "user-a",
-      factWitnessUserId: null
-    };
-    const submitHarness = createHarness({
-      claim: batchClaim,
-      approvalAssignments: [
-        { userId: "comp-1", positionId: "position-comp", role: "comprehensive_director" },
-        { userId: "finance-1", positionId: "position-finance", role: "finance_director" },
-        { userId: "deputy-1", positionId: "position-deputy", role: "deputy_general_manager" },
-        { userId: "leader-1", positionId: "position-leader", role: "general_manager" }
-      ]
-    });
-    submitHarness.tx.approvalInstance.create.mockResolvedValue({ id: "approval-batch" });
-    submitHarness.tx.expenseClaim.update.mockResolvedValue({ id: "claim-batch", status: "approval_pending" });
-    submitHarness.tx.expenseClaim.findUnique
-      .mockResolvedValueOnce({ generalProcurementId: null, costBearingCompanySpecified: false, costBearingCompanyEntityId: null })
-      .mockResolvedValueOnce({ ...batchClaim, generalProcurementId: null, status: "approval_pending", approvalInstanceId: "approval-batch", loanOffsetAmountCents: 0n, companyPayableAmountCents: 500n });
-
-    await submitHarness.service.submit("claim-batch", "user-a");
-    const createdNodes = submitHarness.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
-    expect(createdNodes.map((n: { name: string; executionMode?: string }) => [n.name, n.executionMode])).toEqual([
-      ["综合部主管", "serial"],
-      ["财务主管", "serial"],
-      ["董事长/总经理", "serial"]
-    ]);
   });
 
   it("retains deputy_general_manager on general procurement payment claims while omitting it from ordinary reimbursements", async () => {
@@ -2872,15 +2780,13 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
     expect(submitLocks).toEqual(["GeneralProcurement", "ExpenseClaim"]);
   });
 
-  it("restricts company_daily selectable procurements & batches by global role, blocks super_admin, and checks excludeClaimId ownership (P1-9)", async () => {
+  it("restricts company_daily selectable procurements by global role, blocks super_admin, and checks excludeClaimId ownership (P1-9)", async () => {
     // 1) Ordinary employee querying company_daily procurements sees only own applicantUserId
     const empHarness = createHarness({ roles: ["employee"] });
     const empGpFindMany = jest.fn().mockResolvedValue([]);
-    const empBatchFindMany = jest.fn().mockResolvedValue([]);
     Object.assign(empHarness.prisma, {
       generalProcurement: { findMany: empGpFindMany },
-      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
-      actualPurchaseBatch: { findMany: empBatchFindMany }
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) }
     });
     empHarness.prisma.companyEntity.findFirst.mockResolvedValue({ id: "comp-1" });
 
@@ -2893,17 +2799,7 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
       })
     }));
 
-    // 2) Ordinary employee querying company_daily purchase batches cannot pull other users' batches
-    await empHarness.service.selectableAdvanceBatches("emp-1", { companyEntityId: "comp-1" });
-    expect(empBatchFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: {
-        AND: expect.arrayContaining([
-          { OR: [{ createdByUserId: "emp-1" }] }
-        ])
-      }
-    }));
-
-    // 3) excludeClaimId belonging to another user is rejected (prevents differential association oracle)
+    // 2) excludeClaimId belonging to another user is rejected (prevents differential association oracle)
     empHarness.prisma.expenseClaim.findUnique.mockResolvedValue({
       id: "victim-claim",
       projectId: "project-1",
@@ -2950,13 +2846,10 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
       })
     }));
 
-    // 7) Pure super_admin is blocked from both selectable endpoints
+    // 6) Pure super_admin is blocked from selectable procurements endpoint
     const saHarness = createHarness({ roles: ["super_admin"] });
     await expect(
       saHarness.service.selectableAdvanceProcurements("sa-1", {})
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      saHarness.service.selectableAdvanceBatches("sa-1", { companyEntityId: "comp-1" })
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 

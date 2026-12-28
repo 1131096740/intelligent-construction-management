@@ -36,8 +36,7 @@
     ],
     "apiControllersUsingPrismaDirectly": [
       "services/api/src/company-transfer/company-transfer.controller.ts",
-      "services/api/src/contract-ledger/contract-relationship-ledger.controller.ts",
-      "services/api/src/expense-claim/other-project-payment.controller.ts"
+      "services/api/src/contract-ledger/contract-relationship-ledger.controller.ts"
     ],
     "apiCrossModuleControllerImports": [
       "services/api/src/database/task16-shared-payment-application.ts -> services/api/src/me/me.controller.ts",

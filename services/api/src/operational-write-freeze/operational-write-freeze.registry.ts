@@ -13,7 +13,6 @@ export type OperationalWriteModule = (typeof OPERATIONAL_WRITE_MODULES)[number];
 export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   Record<string, OperationalWriteModule>
 > = Object.freeze({
-  ActualPurchaseBatchController: "procurement",
   ApprovalDelegationController: "approval",
   ApprovalFormController: "approval",
   ArchiveController: "files",
@@ -81,7 +80,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   OperatingCostAttributionController: "finance",
   OperatingProjectionController: "finance",
   OperatingTakeoverController: "project",
-  OtherProjectPaymentController: "expense",
   PaymentController: "payment",
   PaymentFinancialController: "payment",
   PaymentPlanController: "payment",

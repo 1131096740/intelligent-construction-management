@@ -27,7 +27,6 @@ import { Prisma, type ApprovalInstance } from "@prisma/client";
 import { loadAllPositionsCached, loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { getRequestAuthContext } from "../auth/request-auth-context";
 import {
-  GLOBAL_BUSINESS_ROLE_KEYS,
   RETURN_TO_PREVIOUS_APPROVAL_ACTION_DB_VALUES,
   isReturnToPreviousAction,
   resolveEffectiveRoleKeys,
@@ -132,8 +131,7 @@ const LABELS: Record<string, string> = {
   fund_account_balance_registration: "资金余额核对更正复核",
   registered_principal_return: "垫资本金归还审批",
   outbound_loan: "对外出借审批",
-  outbound_loan_write_off: "坏账核销审批",
-  actual_purchase_batch_correction: "实际采购批次成本更正确认"
+  outbound_loan_write_off: "坏账核销审批"
 };
 const PROGRESS_CURSOR_PREFIX = "progress-cursor:";
 const NEW_APPROVAL_FINANCE_VIEW_ROLES = new Set<RoleKey>([
@@ -151,7 +149,6 @@ const D11_CONFIDENTIAL_BUSINESS_TYPES = new Set<string>([
   "outbound_loan",
   "outbound_loan_write_off"
 ]);
-const GLOBAL_VIEW_ROLES = new Set<RoleKey>(GLOBAL_BUSINESS_ROLE_KEYS);
 interface ProgressKeyset {
   updatedAt: string;
   id: string;
@@ -1864,34 +1861,6 @@ export class ApprovalProgressService {
           } satisfies ApprovalProgressBusinessMeta
         } : null;
       }
-      case "actual_purchase_batch_correction": {
-        if (typeof db.actualPurchaseBatchCorrection?.findUnique !== "function") return null;
-        const row = await db.actualPurchaseBatchCorrection.findUnique({
-          where: { id },
-          select: { batchId: true, status: true, requestedByUserId: true, reason: true, correctedTotalAmountCents: true, createdAt: true }
-        });
-        if (!row) return null;
-        const batch = typeof db.actualPurchaseBatch?.findUnique === "function"
-          ? await db.actualPurchaseBatch.findUnique({
-              where: { id: row.batchId },
-              select: { projectId: true, supplierName: true, status: true }
-            })
-          : null;
-        return {
-          ...row,
-          projectId: batch?.projectId ?? null,
-          batchStatus: batch?.status ?? null,
-          code: batch?.supplierName ? `实际采购更正 · ${batch.supplierName}` : "实际采购批次成本更正",
-          _meta: {
-            summary: cleanProgressText(row.reason) ?? cleanProgressText(batch?.supplierName) ?? "实际采购批次成本更正",
-            amountCents: toOptionalBigInt(row.correctedTotalAmountCents),
-            payeeName: cleanProgressText(batch?.supplierName),
-            handlerUserId: cleanProgressText(row.requestedByUserId),
-            submittedAt: toProgressIso(row.createdAt),
-            targetPath: "/零星采购工作台"
-          } satisfies ApprovalProgressBusinessMeta
-        };
-      }
       default: return null;
     }
   }
@@ -2461,10 +2430,6 @@ export class ApprovalProgressService {
         }
         return false;
       }
-      if (instance.businessType === "actual_purchase_batch_correction") {
-        if (actorScopes.globalRoleKeys.some(role => GLOBAL_VIEW_ROLES.has(role))) return true;
-        return Boolean(projectId && actorScopes.projectRoleKeys.some(role => role !== "super_admin" && role !== "employee"));
-      }
       return false;
     })();
     if (actorId !== null && !participant) {
@@ -2526,9 +2491,7 @@ export class ApprovalProgressService {
       (instance.businessType === "outbound_loan" &&
         (!("status" in business) || business.status !== "approval_pending" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
       (instance.businessType === "outbound_loan_write_off" &&
-        (!("status" in business) || business.status !== "approval_pending" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
-      (instance.businessType === "actual_purchase_batch_correction" &&
-        (!("status" in business) || business.status !== "pending_confirm" || ("batchStatus" in business && business.batchStatus === "voided")));
+        (!("status" in business) || business.status !== "approval_pending" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id));
     const currentPendingByDuty = contractPendingByDuty ?? expensePendingByDuty;
     const currentPendingIds = currentPendingByDuty && new Set(currentPendingByDuty.flat().map(user => user.id));
     const pending = currentPendingIds ? users.filter(user => currentPendingIds.has(user.id))

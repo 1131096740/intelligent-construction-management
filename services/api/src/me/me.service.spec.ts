@@ -3792,11 +3792,6 @@ describe("MeService takeover handover continuation", () => {
           { id: "pseq-1", projectId: "p-1", amountCents: 250000n, reason: "超结算例外付款" }
         ])
       },
-      actualPurchaseBatchCorrection: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "apbc-1", batchId: "b-1", correctedTotalAmountCents: 42000n, reason: "实际采购差额更正", batch: { id: "b-1", projectId: "p-1", supplierName: "建材商" } }
-        ])
-      },
       approvalInstance: {
         findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) => {
           if (where?.applicantUserId) return [];
@@ -3859,18 +3854,6 @@ describe("MeService takeover handover continuation", () => {
               createdAt: now,
               updatedAt: now,
               frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
-            },
-            {
-              id: "ap-apbc",
-              businessType: "actual_purchase_batch_correction",
-              businessId: "apbc-1",
-              flowType: "actual_purchase_batch_correction.confirm",
-              status: "in_progress",
-              currentNodeIndex: 0,
-              applicantUserId: "u-staff",
-              createdAt: now,
-              updatedAt: now,
-              frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }]
             }
           ];
         })
@@ -3889,7 +3872,6 @@ describe("MeService takeover handover continuation", () => {
       "approval:ap-fec",
       "approval:ap-pfq",
       "approval:ap-pseq",
-      "approval:ap-apbc",
       "contract-archive:cv-v1"
     ]) {
       expect(pendingIds).toContain(expectedId);
@@ -3917,10 +3899,9 @@ describe("MeService takeover handover continuation", () => {
 
     const summary = await service.getWorkbenchSummary("u-exec");
     const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
-    expect(approvalCard?.count).toBe(5);
+    expect(approvalCard?.count).toBe(4);
     expect(approvalCard?.description).toContain("资金执行 1");
     expect(approvalCard?.description).toContain("额度审批 2");
-    expect(approvalCard?.description).toContain("实际采购更正 1");
   });
 
   it("returns untruncated >30 pending/approval items with accurate approvalCenterMeta and navBadgeCounts, and includes review items while excluding payment_execution from pendingApproval", async () => {

@@ -8,7 +8,6 @@ import {
 import { ModulesContainer } from "@nestjs/core";
 import type { ApprovalInstance } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import type { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import type { CompanyTransferService } from "../company-transfer/company-transfer.service";
 import type { ContractService } from "../contract/contract.service";
 import type { ContractWorkCompletionApprovalService } from "../contract/contract-work-completion-approval.service";
@@ -49,11 +48,10 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "contract_work_completion",
   "temporary_contract_advance_expense_conversion",
   "project_financing_quota",
-  "project_settlement_exception_quota",
-  "actual_purchase_batch_correction"
+  "project_settlement_exception_quota"
 ]);
 
-/** 全部 21 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
+/** 全部 20 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
 export const RESERVED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set();
 
 export function resolveApprovalWithdrawHint(
@@ -134,8 +132,7 @@ export function isEligibleWithdrawalActor(
   if (
     instance.businessType === "temporary_contract_advance_expense_conversion" ||
     instance.businessType === "project_financing_quota" ||
-    instance.businessType === "project_settlement_exception_quota" ||
-    instance.businessType === "actual_purchase_batch_correction"
+    instance.businessType === "project_settlement_exception_quota"
   ) {
     const requestedByUserId =
       typeof business?.requestedByUserId === "string"
@@ -234,14 +231,6 @@ export function isBusinessStatusWithdrawable(
     case "project_financing_quota":
     case "project_settlement_exception_quota":
       return status === undefined || status === "approval_pending";
-    case "actual_purchase_batch_correction": {
-      const batchStatus =
-        typeof business.batchStatus === "string" ? business.batchStatus : undefined;
-      return (
-        (status === undefined || status === "pending_confirm") &&
-        batchStatus !== "voided"
-      );
-    }
     default:
       return false;
   }
@@ -488,15 +477,6 @@ export class ApprovalWithdrawalDispatcherService {
       case "project_settlement_exception_quota": {
         const service = this.resolveService<ProjectService>("ProjectService", "结算例外额度");
         return service.withdrawSettlementExceptionQuotaById(instance.businessId, actorId, {
-          ...(trimmedReason ? { reason: trimmedReason } : {})
-        });
-      }
-      case "actual_purchase_batch_correction": {
-        const service = this.resolveService<ActualPurchaseBatchService>(
-          "ActualPurchaseBatchService",
-          "实际采购批次成本更正"
-        );
-        return service.withdrawCorrectionById(actorId, instance.businessId, {
           ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }

@@ -1358,7 +1358,7 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
     ]);
   });
 
-  it('支持 fund_account_balance_registration、registered_principal_return 与 actual_purchase_batch_correction 三类审批进度', async () => {
+  it('支持 fund_account_balance_registration 与 registered_principal_return 两类审批进度', async () => {
     const { service, db, instance } = fixture();
     db.position.findMany.mockResolvedValue([
       { id: 'p1', key: 'finance_director' },
@@ -1406,27 +1406,6 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
     expect(principalReturn).toMatchObject({
       title: '垫资本金归还审批',
       businessCode: '垫资本金归还 · 张三',
-      pendingRecipients: [{ id: 'first', name: '综合主管' }]
-    });
-
-    // 3. actual_purchase_batch_correction
-    (db as unknown as Record<string, unknown>).actualPurchaseBatchCorrection = {
-      findUnique: jest.fn().mockResolvedValue({
-        batchId: 'batch-1', status: 'pending_confirm', requestedByUserId: 'owner'
-      })
-    };
-    (db as unknown as Record<string, unknown>).actualPurchaseBatch = {
-      findUnique: jest.fn().mockResolvedValue({
-        projectId: 'project', supplierName: '华建建材', status: 'recorded'
-      })
-    };
-    instance.businessType = 'actual_purchase_batch_correction';
-    instance.businessId = 'corr-1';
-    const batchCorr = await service.detail('flow', 'owner');
-    expect(batchCorr).toMatchObject({
-      title: '实际采购批次成本更正确认',
-      businessCode: '实际采购更正 · 华建建材',
-      projectName: '测试项目',
       pendingRecipients: [{ id: 'first', name: '综合主管' }]
     });
   });

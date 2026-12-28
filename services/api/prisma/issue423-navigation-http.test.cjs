@@ -255,7 +255,7 @@ test("each position sees the fixed entries derived from backend capabilities", (
       absent: ["audit_logs", "employee_management", "wage_assumption", "payable_settlement_workbench"]
     },
     comprehensive: {
-      present: ["fund_account", "fund_handling_workbench", "company_transfer_ledger", "other_project_payment", "employee_management"],
+      present: ["fund_account", "fund_handling_workbench", "company_transfer_ledger", "employee_management"],
       absent: ["audit_logs", "contract_template_library", "fund_execution_cases"]
     },
     chairman: {

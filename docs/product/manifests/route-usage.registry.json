@@ -3,24 +3,24 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1152,
-    "classificationOverrideCount": 229,
-    "derivedProductionPageCount": 923,
-    "classificationOverrideSha256": "4d86b8d033ed2711438c49c1828f95ccef2b280613b894c3d3245e537b45c6e3",
-    "consumerSurfaceOverrideSha256": "6b1ec536f2ac514d8d6484e5ffbc1a1b568f0c3e260d17b808a88b0c5982aee8",
+    "routeCount": 1130,
+    "classificationOverrideCount": 208,
+    "derivedProductionPageCount": 922,
+    "classificationOverrideSha256": "636e96d2a6dad3f542b9029082b766364e55f4f407b71dc04ba3b4d299f83bd6",
+    "consumerSurfaceOverrideSha256": "0f9c9ad3fd7ad42c747bea06d399134075389ce9b73a358e908827aca501c6e5",
     "usageCounts": {
-      "page": 942,
+      "page": 941,
       "external_takeover": 70,
       "exit_candidate": 14,
-      "internal_task": 126,
+      "internal_task": 105,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 953,
+      "web_api_wrapper": 952,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 124,
+      "operator_endpoint": 103,
       "none": 63
     }
   },
@@ -789,72 +789,6 @@
     },
     {
       "method": "GET",
-      "path": "/actual-purchase-batches/:batchId",
-      "usage": "internal_task",
-      "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "PATCH",
-      "path": "/actual-purchase-batches/:batchId",
-      "usage": "internal_task",
-      "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "GET",
-      "path": "/other-project-payments",
-      "usage": "internal_task",
-      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/other-project-payments/entry",
-      "usage": "internal_task",
-      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/other-project-payments/:claimId",
-      "usage": "internal_task",
-      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments",
-      "usage": "internal_task",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/submission",
-      "usage": "internal_task",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/approval",
-      "usage": "internal_task",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/payments",
-      "usage": "internal_task",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/payments/:executionId/refunds",
-      "usage": "internal_task",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/corrections",
-      "usage": "internal_task",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "GET",
       "path": "/expense-claims",
       "usage": "internal_task",
       "reason": "expense_claim_list_has_no_page_consumer_web_uses_ledger_and_create_endpoints_retire_pending_425"
@@ -1142,42 +1076,6 @@
       "reason": "historical_contract_takeover_external_workbench"
     },
     {
-      "method": "GET",
-      "path": "/actual-purchase-batches",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/confirmation",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/refunds",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/spot-payments",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
       "method": "POST",
       "path": "/spot-procurements/:procurementId/discrepancy",
       "usage": "internal_task",
@@ -1248,30 +1146,6 @@
       "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/abandonment",
       "usage": "internal_task",
       "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/draft",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/withdrawal",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/resubmission",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/abandonment",
-      "usage": "internal_task",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
     },
     {
       "method": "GET",
@@ -1593,72 +1467,6 @@
     },
     {
       "method": "GET",
-      "path": "/actual-purchase-batches/:batchId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "PATCH",
-      "path": "/actual-purchase-batches/:batchId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "GET",
-      "path": "/other-project-payments",
-      "consumerSurface": "operator_endpoint",
-      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/other-project-payments/entry",
-      "consumerSurface": "operator_endpoint",
-      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/other-project-payments/:claimId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/submission",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/approval",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/payments",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/payments/:executionId/refunds",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "POST",
-      "path": "/other-project-payments/:claimId/corrections",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_405_other_project_payment_write_api_not_yet_consumed_by_web_page"
-    },
-    {
-      "method": "GET",
       "path": "/expense-claims",
       "consumerSurface": "operator_endpoint",
       "reason": "internal_list_without_page_consumer_served_via_operator_tooling_until_425"
@@ -1928,42 +1736,6 @@
       "reason": "issue_453_jxc_signed_sso_ticket_handoff"
     },
     {
-      "method": "GET",
-      "path": "/actual-purchase-batches",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/confirmation",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/refunds",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/spot-payments",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
       "method": "POST",
       "path": "/spot-procurements/:procurementId/discrepancy",
       "consumerSurface": "operator_endpoint",
@@ -2034,30 +1806,6 @@
       "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/abandonment",
       "consumerSurface": "operator_endpoint",
       "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/draft",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/withdrawal",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/resubmission",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
-    },
-    {
-      "method": "POST",
-      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/abandonment",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
     },
     {
       "method": "GET",

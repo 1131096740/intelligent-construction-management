@@ -84,10 +84,7 @@ function formatPendingAmountDelta(value: string | null | undefined): string {
 
 function isBrokenCorrectionTargetPath(path: string | null | undefined): boolean {
   if (typeof path !== "string") return true;
-  const trimmed = path.trim();
-  if (!trimmed) return true;
-  // /实际采购批次/:id 在前端路由表中不存在，禁止渲染死链
-  return trimmed.startsWith("/实际采购批次/");
+  return !path.trim();
 }
 
 function isPrimaryCorrectionAction(index: number): boolean {
@@ -329,7 +326,7 @@ async function search() {
                 {{ action.label }}
               </t-button>
               <span v-if="isBrokenCorrectionTargetPath(action.path)">
-                原独立批次详情页已下线，请前往对应采购工作台查看处理
+                暂无可用目标页面，请前往对应业务工作台查看处理
               </span>
               <span v-else-if="action.reason">{{ action.reason }}</span>
             </li>

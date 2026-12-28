@@ -1381,7 +1381,6 @@ const showDraftCostBearingField = computed(() => Boolean(
   detail.value &&
   detail.value.claimType !== "loan" &&
   detail.value.projectId &&
-  !detail.value.actualPurchaseBatchId &&
   (detail.value.claimType === "reimbursement"
     ? draftForm.value.linkedProcurementKeys.length === 0
     : !detail.value.generalProcurement && !detail.value.spotProcurement)
@@ -1478,7 +1477,7 @@ function initReturnedDraftEditor() {
   };
   draftWriteError.value = "";
   draftEditorVisible.value = true;
-  if (row.claimType === "reimbursement" && !row.actualPurchaseBatchId) {
+  if (row.claimType === "reimbursement") {
     void loadDraftSelectableProcurements(row);
   }
   return true;
@@ -1537,7 +1536,6 @@ async function saveReturnedDraft(resubmitAfterSave = false) {
     if (
       row.claimType === "incidental_expense" &&
       !row.generalProcurement &&
-      !row.actualPurchaseBatchId &&
       incidentalExpenseCategory &&
       incidentalExpenseCategory !== row.incidentalExpenseCategory
     ) {
@@ -1550,7 +1548,7 @@ async function saveReturnedDraft(resubmitAfterSave = false) {
         payload.companyEntityId = parsedSubject.companyEntityId;
       }
     }
-    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId) {
+    if (row.claimType !== "loan" && row.projectId) {
       if (row.claimType === "reimbursement") {
         if (draftForm.value.linkedProcurementKeys.length > 0) {
           payload.costBearingCompanyEntityId = null;
@@ -1561,7 +1559,7 @@ async function saveReturnedDraft(resubmitAfterSave = false) {
         payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
       }
     }
-    if (row.claimType === "reimbursement" && !row.actualPurchaseBatchId && draftProcurementLinksChanged.value) {
+    if (row.claimType === "reimbursement" && draftProcurementLinksChanged.value) {
       const keys = draftForm.value.linkedProcurementKeys;
       if (keys.length > 0) {
         const firstKind = keys[0]!.startsWith("spot_material:") ? "spot_material" : "general";
@@ -3427,38 +3425,6 @@ watch(
               <div>
                 <dt>提交时间</dt>
                 <dd>{{ date(detail.submittedAt) }}</dd>
-              </div>
-              <div
-                v-if="detail.sourcePurchase"
-                class="expense-claim-detail__wide-field"
-              >
-                <dt>原采购来源</dt>
-                <dd class="expense-claim-detail__source-purchase">
-                  <JgBusinessRecordLink
-                    v-if="detail.sourcePurchase.procurementCode"
-                    :business-type="detail.sourcePurchase.kind === 'general' ? 'general_procurement' : 'spot_procurement'"
-                    :record-id="detail.sourcePurchase.procurementId"
-                    :label="detail.sourcePurchase.procurementCode"
-                    mono
-                    :new-tab="true"
-                  />
-                  <span v-else>原采购编号待核对</span>
-                  <span>供应商：{{ detail.sourcePurchase.supplierName }}</span>
-                  <span>原采购类别：{{ detail.sourcePurchase.categoryLabel ?? '待核对' }}</span>
-                  <span class="jg-money">批次金额：{{ amount(detail.sourcePurchase.effectiveTotalAmountCents) }}</span>
-                  <span>批次成本：{{ detail.sourcePurchase.costConfirmed ? '已确认（只计一次）' : '尚未确认' }}</span>
-                  <span v-if="detail.sourcePurchase.attachments.length">
-                    原采购附件：
-                    <template
-                      v-for="attachment in detail.sourcePurchase.attachments"
-                      :key="attachment.fileId"
-                    >
-                      {{ attachment.fileName }}（{{ attachment.fileStatus === 'active' ? '可查阅' : '文件待核对' }}）
-                    </template>
-                  </span>
-                  <span v-else>原采购附件：未上传</span>
-                  <small>垫付报销只清偿员工垫付部分，不重复计采购成本。</small>
-                </dd>
               </div>
               <div>
                 <dt>收款方式</dt>

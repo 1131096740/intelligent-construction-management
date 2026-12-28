@@ -662,7 +662,6 @@ test("opens the current general procurement request from its responsive ledger",
     json: { canCreate: true, projects: [project], companies: [] }
   }));
   await page.route("**/api/general-procurements/general-1", (route) => route.fulfill({ json: request }));
-  await page.route("**/api/actual-purchase-batches?*", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/approval-forms/general_procurement/general-1/capability", (route) => route.fulfill({ status: 404, json: {} }));
   await page.goto("/login");
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
@@ -2886,8 +2885,6 @@ test("spot procurement request SMS retry uses its own current duty and original 
     businessType: "spot_procurement_version", businessId
   })));
   const path = "/api/spot-procurements/procurement-1";
-  await page.route(url => url.pathname === "/api/actual-purchase-batches" && url.searchParams.get("procurementId") === "procurement-1",
-    route => route.fulfill({ json: { items: [] } }));
   const original = procurementDetail();
   let record = { ...original, currentVersion: { ...original.currentVersion, requestProtocolVersion: 2 },
     purchaseTask: { pending: true, canHandle: true }, availableActions: [] as Array<{ key: string; enabled: boolean; label: string }> };

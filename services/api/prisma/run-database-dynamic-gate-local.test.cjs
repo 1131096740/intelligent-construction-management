@@ -257,7 +257,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
     ["issue421_signed_settlement_ledger", "issue421", 6],
     ["issue421b_four_ledger", "issue421b", 5],
     ["issue422_archives", "issue422", 4], ["issue420_approval_center", "issue420", 3],
-    ["issue400_financial_correction_refund", "issue400", 1], ["issue405_other_project_payment", "issue405", 1],
+    ["issue400_financial_correction_refund", "issue400", 1],
     ["issue411_third_company_repayment", "issue411", 2],
     ["issue413_construction_paid", "issue413", 2],
     ["issue414_construction_deduction", "issue414", 1],
@@ -282,10 +282,10 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
   assert.throws(() => validateManifest(drift), /A28.*固定/u);
 
   manifest.migrationBaseline.expectedDirectoryCount = 334;
-  const options = parseArguments(["--execute", "--group", "issue403_actual_purchase_batch",
+  const options = parseArguments(["--execute", "--group", "issue404_reimbursement",
     "--candidate-sha", sha, "--confirm", "LOCAL_PG16_DYNAMIC_GATE"]);
   await assert.rejects(executeGate({ manifest, options, sourceEnv: { PATH: "", NODE_ENV: "test" } }),
-    /334 PostgreSQL.*issue403_actual_purchase_batch/u);
+    /334 PostgreSQL.*issue404_reimbursement/u);
 });
 
 test("unadmitted forward baselines reject automatic execution before temporary resources", async () => {
@@ -329,7 +329,7 @@ test("349 keeps the original reimbursement runner and two registered A01 cases i
   const candidateSha = "e".repeat(40);
   const { args } = resolveGroupCommand(group, { candidateSha, migrationCount: 349 });
   assert.deepEqual(args.slice(1), [candidateSha, "issue404_matrix_349", "--expense-witness-349"]);
-  assert.deepEqual(group.testFiles.map(file => file.pendingTests), [3, 2]);
+  assert.deepEqual(group.testFiles.map(file => file.pendingTests), [1, 2]);
   assert.throws(() => resolveGroupCommand({ ...group, id: "unknown" }, { candidateSha, migrationCount: 349 }),
     /349 PostgreSQL 动态组未接入/u);
 });
@@ -444,8 +444,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 46, files: 110, tests: 598 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 600);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 44, files: 108, tests: 592 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 594);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -536,9 +536,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 45, files: 109, tests: 590 });
-  assert.equal(receipt.coveredFiles, 109);
-  assert.equal(receipt.coveredTests, 590);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 43, files: 107, tests: 584 });
+  assert.equal(receipt.coveredFiles, 107);
+  assert.equal(receipt.coveredTests, 584);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -769,19 +769,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 112,
+    pendingFiles: 110,
     fullyPendingSuites: 92,
-    partiallyPendingSuites: 20,
-    pendingTests: 600,
-    coveredFiles: 112,
-    coveredTests: 600,
+    partiallyPendingSuites: 18,
+    pendingTests: 594,
+    coveredFiles: 110,
+    coveredTests: 594,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 598);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 592);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -1193,7 +1193,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=600/u
+    /inventory\.coveredTests=26，派生值=594/u
   );
 });
 

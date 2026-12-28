@@ -328,7 +328,6 @@ const EXTRA_APPROVAL_FORM_TYPES = new Set([
   "project_fund_dispute",
   "fund_account_balance_registration",
   "registered_principal_return",
-  "actual_purchase_batch_correction",
   "contract_work_completion"
 ]);
 const APPROVAL_FORM_FALLBACK_ROLES: readonly RoleKey[] = [
@@ -8265,10 +8264,6 @@ export class FileService {
       if (row?.status === "draft") return row.createdByUserId === actorUserId;
       return hasActor(row, ["createdByUserId"]);
     }
-    if (businessType === "actual_purchase_batch_correction" && typeof db.actualPurchaseBatchCorrection?.findUnique === "function") {
-      const row = await db.actualPurchaseBatchCorrection.findUnique({ where: { id: businessId }, select: { requestedByUserId: true, confirmedByUserId: true } });
-      return hasActor(row, ["requestedByUserId", "confirmedByUserId"]);
-    }
     if (businessType === "necessary_expense_reserve" && typeof db.projectNecessaryExpenseReserveEntry?.findUnique === "function") {
       const row = await db.projectNecessaryExpenseReserveEntry.findUnique({ where: { id: businessId }, select: { preparedByUserId: true, submittedByUserId: true, attestedByUserId: true, confirmedByUserId: true, returnedByUserId: true } });
       return hasActor(row, ["preparedByUserId", "submittedByUserId", "attestedByUserId", "confirmedByUserId", "returnedByUserId"]);
@@ -8454,13 +8449,6 @@ export class FileService {
       if (entry?.disputeId && typeof tx.projectFundDispute?.findUnique === "function") {
         const dispute = await tx.projectFundDispute.findUnique({ where: { id: entry.disputeId }, select: { projectId: true } });
         return dispute?.projectId ?? null;
-      }
-    }
-    if (businessType === "actual_purchase_batch_correction" && typeof tx.actualPurchaseBatchCorrection?.findUnique === "function") {
-      const corr = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: businessId }, select: { batchId: true } });
-      if (corr?.batchId && typeof tx.actualPurchaseBatch?.findUnique === "function") {
-        const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: corr.batchId }, select: { projectId: true } });
-        return batch?.projectId ?? null;
       }
     }
     if (businessType === "contract_work_completion" && typeof tx.contractWorkCompletion?.findUnique === "function") {
