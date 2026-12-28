@@ -93,7 +93,6 @@ describe("navigation entry access matrix", () => {
       "fund_account",
       "fund_handling_workbench",
       "fund_execution_cases",
-      "fund_movement_workbench",
       "correction_center",
       "project_workbench",
       "archives",
@@ -114,14 +113,12 @@ describe("navigation entry access matrix", () => {
     const accountant = visible("finance_accountant");
     for (const allowed of [
       "clearing_workbench",
-      "global_invoice_allocation",
       "necessary_expense_reserve",
       "project_fund_dispute",
       "historical_operating_takeover",
       "historical_expense",
       "fund_account",
       "fund_execution_cases",
-      "fund_movement_workbench",
       "fund_flow",
       "company_transfer_ledger",
       "correction_center",
@@ -209,13 +206,11 @@ describe("navigation entry access matrix", () => {
       "clearing_workbench",
       "necessary_expense_reserve",
       "project_fund_dispute",
-      "global_invoice_allocation",
       "contract_template_library",
       "settlement_template_workbench",
       "fund_account",
       "fund_handling_workbench",
       "fund_execution_cases",
-      "fund_movement_workbench",
       "correction_center"
     ] as NavigationEntryKey[]) {
       expect(chairman.has(allowed), `chairman 应可见 ${allowed}`).toBe(true);
@@ -301,7 +296,6 @@ describe("navigation entry access matrix", () => {
       "fund_account",
       "loan_ledger",
       "fund_handling_workbench",
-      "fund_movement_workbench",
       "audit_logs",
       "employee_management"
     ] as NavigationEntryKey[]) {
@@ -446,7 +440,6 @@ describe("navigation entry access matrix", () => {
   it("所有全局级菜单均声明 globalOnly，项目级兼岗（globalRoleKeys 为空）不会看到会被踢回首页的全局入口", () => {
     const globalOnlyEntries: readonly NavigationEntryKey[] = [
       "clearing_workbench",
-      "global_invoice_allocation",
       "employee_management",
       "organization_governance",
       "settlement_template_workbench",
@@ -454,7 +447,6 @@ describe("navigation entry access matrix", () => {
       "loan_ledger",
       "contract_legacy_debt_offset",
       "fund_execution_cases",
-      "fund_movement_workbench",
       "audit_logs",
       "company_entity"
     ];

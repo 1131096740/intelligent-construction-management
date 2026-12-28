@@ -18,7 +18,6 @@ import { OfflinePaidBackfillService } from "../fund-account/offline-paid-backfil
 import { BankFeeService } from "../fund-account/bank-fee.service";
 import { FundAccountAdvanceService } from "../fund-account/fund-account-advance.service";
 import { FundAccountTransferService } from "../fund-account/fund-account-transfer.service";
-import { FundMovementService } from "../fund-movement/fund-movement.service";
 import { FundExecutionService } from "../fund-execution/fund-execution.service";
 import { NecessaryExpenseReserveService } from "../necessary-expense-reserve/necessary-expense-reserve.service";
 import { ProjectFundDisputeService } from "../project-fund-dispute/project-fund-dispute.service";
@@ -699,69 +698,6 @@ describe("Site-wide draft visibility isolation regressions", () => {
       const tr = new FundAccountTransferService(prisma as never, {} as never);
       const trList = await tr.list("u-other");
       expect("transfers" in trList ? trList.transfers : []).toEqual([]);
-    });
-
-    it("isolates FundMovementService drafts from non-writers/super_admin while allowing finance writers SoD submission", async () => {
-      const draftRow = {
-        id: "fm-1",
-        kind: "same_project_company_transfer",
-        status: "draft",
-        revision: 1,
-        paymentExecutionId: null,
-        sourceProjectId: "p1",
-        beneficiaryProjectId: "p1",
-        sourceCompanyEntityId: "c1",
-        beneficiaryCompanyEntityId: "c2",
-        paymentAmountCents: 100n,
-        projectFundUsedCents: 100n,
-        companyAdvanceCents: 0n,
-        createdByUserId: "u-owner",
-        submittedByUserId: null,
-        confirmedByUserId: null,
-        lastWithdrawnByUserId: null,
-        abandonedByUserId: null,
-        createdAt: new Date("2026-12-01T00:00:00Z"),
-        submittedAt: null,
-        confirmedAt: null,
-        lastWithdrawnAt: null,
-        withdrawReason: null,
-        abandonedAt: null,
-        abandonReason: null,
-        relationshipEntries: [],
-        legs: []
-      };
-      const prisma = {
-        fundMovement: {
-          findMany: jest.fn().mockResolvedValue([draftRow]),
-          findUnique: jest.fn().mockResolvedValue(draftRow)
-        },
-        project: { findMany: jest.fn().mockResolvedValue([]) },
-        companyEntity: { findMany: jest.fn().mockResolvedValue([]) },
-        user: { findMany: jest.fn().mockResolvedValue([]) }
-      };
-      const roles = {
-        resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_accountant"])
-      };
-      const service = new FundMovementService(prisma as never, roles as never, {} as never, {} as never);
-      expect(await service.list("u-accountant")).toEqual([]);
-      await expect(service.get("u-accountant", "fm-1")).rejects.toBeInstanceOf(ForbiddenException);
-
-      roles.resolveActiveRoleScopes.mockResolvedValue(["chairman"]);
-      expect(await service.list("u-chairman")).toEqual([]);
-      await expect(service.get("u-chairman", "fm-1")).rejects.toBeInstanceOf(ForbiddenException);
-
-      // Finance writers (finance_staff / finance_director) see drafts for DB-enforced POL-13C 3-person SoD submission
-      roles.resolveActiveRoleScopes.mockResolvedValue(["finance_staff"]);
-      const writerList = await service.list("u-other-writer");
-      expect(writerList).toHaveLength(1);
-      expect(writerList[0]?.canResubmit).toBe(true);
-      const writerDetail = await service.get("u-other-writer", "fm-1");
-      expect(writerDetail.canResubmit).toBe(true);
-
-      // Creator cannot resubmit own draft under POL-13C 3-person SoD
-      const ownList = await service.list("u-owner");
-      expect(ownList).toHaveLength(1);
-      expect(ownList[0]?.canResubmit).toBe(false);
     });
 
     it("blocks non-creator from FundExecutionService.getCase on draft case", async () => {

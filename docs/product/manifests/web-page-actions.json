@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 727,
+    "registeredActionCount": 725,
     "pageActionCount": 106,
-    "backgroundActionCount": 621,
-    "reachableVueFileCount": 330,
-    "routeRootCount": 123,
-    "totalVueFileCount": 332,
-    "parsedVueFileCount": 332,
-    "reachableProductionModuleCount": 609,
-    "templateEventDirectiveCount": 3308,
+    "backgroundActionCount": 619,
+    "reachableVueFileCount": 328,
+    "routeRootCount": 121,
+    "totalVueFileCount": 330,
+    "parsedVueFileCount": 330,
+    "reachableProductionModuleCount": 605,
+    "templateEventDirectiveCount": 3286,
     "propCallbackDirectiveCount": 1,
-    "coveredProductionMutationConsumerCount": 720,
-    "candidateProductionMutationConsumerCount": 720,
-    "acceptedProductionMutationConsumerCount": 720,
-    "productionMutationConsumerPairCount": 720,
+    "coveredProductionMutationConsumerCount": 718,
+    "candidateProductionMutationConsumerCount": 718,
+    "acceptedProductionMutationConsumerCount": 718,
+    "productionMutationConsumerPairCount": 718,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 613,
-    "reachableProductionModuleCount": 609,
-    "totalVueFileCount": 332,
-    "parsedVueFileCount": 332
+    "totalProductionModuleCount": 609,
+    "reachableProductionModuleCount": 605,
+    "totalVueFileCount": 330,
+    "parsedVueFileCount": 330
   },
   "actions": [
     {
@@ -22231,140 +22231,6 @@
             "localCallChain": [
               "updateFundExecutionReversalReasonWithCapability",
               "updateFundExecutionReversalReason"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "fund-movement.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/资金移动工作台"
-      ],
-      "ownerRoutePaths": [
-        "/资金移动工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonFundMovementWithCapability",
-        "kind": "background_call",
-        "sourceLine": 373,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "target.canAbandon",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-          "wrapper": "abandonFundMovement",
-          "method": "POST",
-          "path": "/fund-movements/:param/abandon",
-          "normalizedKey": "POST /fund-movements/:param/abandon",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/fund-movements/:movementId/abandon",
-            "normalizedKey": "POST /fund-movements/:param/abandon",
-            "controller": "FundMovementController",
-            "handler": "abandon",
-            "sourceFile": "services/api/src/fund-movement/fund-movement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonFundMovementWithCapability",
-              "abandonFundMovement"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "fund-movement.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/资金移动工作台"
-      ],
-      "ownerRoutePaths": [
-        "/资金移动工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawFundMovementWithCapability",
-        "kind": "background_call",
-        "sourceLine": 362,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "target.canWithdraw",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-          "wrapper": "withdrawFundMovement",
-          "method": "POST",
-          "path": "/fund-movements/:param/withdraw",
-          "normalizedKey": "POST /fund-movements/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/fund-movements/:movementId/withdraw",
-            "normalizedKey": "POST /fund-movements/:param/withdraw",
-            "controller": "FundMovementController",
-            "handler": "withdraw",
-            "sourceFile": "services/api/src/fund-movement/fund-movement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawFundMovementWithCapability",
-              "withdrawFundMovement"
             ]
           },
           "ticketFollowups": []

@@ -36,7 +36,6 @@ export const fundAccountRoleKeys = navigationEntryRoleKeys("fund_account") ?? []
 export const loanLedgerRoleKeys = navigationEntryRoleKeys("loan_ledger") ?? [];
 export const fundsWorkbenchRoleKeys = navigationEntryRoleKeys("fund_handling_workbench") ?? [];
 export const otherProjectPaymentRoleKeys = navigationEntryRoleKeys("other_project_payment") ?? [];
-export const fundMovementRoleKeys = navigationEntryRoleKeys("fund_movement_workbench") ?? [];
 export const fundExecutionRoleKeys = navigationEntryRoleKeys("fund_execution_cases") ?? [];
 export const projectOperationsRoleKeys = navigationEntryRoleKeys("project_workbench") ?? [];
 export const ownerSettlementPaymentsRoleKeys =
@@ -275,14 +274,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { accessMode: "role_scoped",
           requiredRoleKeys: projectFundDisputeRoleKeys,
           title: "争议冻结资金"
-        }
-      },
-      {
-        path: "全局发票与清分分配",
-        component: () => import("../pages/clearing/GlobalInvoiceWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped",
-          requiredGlobalRoleKeys: clearingRoleKeys,
-          title: "历史全局发票记录"
         }
       },
       {
@@ -828,11 +819,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "公司互转台账",
         component: () => import("../pages/fund-movements/CompanyTransferPage.vue"),
         meta: { accessMode: "role_scoped", requiredRoleKeys: ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "contract_staff", "contract_director", "comprehensive_director"], title: "公司互转台账" }
-      },
-      {
-        path: "资金移动工作台",
-        component: () => import("../pages/fund-movements/FundMovementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundMovementRoleKeys, title: "历史资金移动（只读）" }
       },
       {
         path: "资金执行案件",

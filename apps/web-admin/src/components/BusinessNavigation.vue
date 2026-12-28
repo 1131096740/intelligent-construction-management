@@ -155,7 +155,7 @@ function iconForPath(path: string): JgNavIconName {
     path === "/一般争议资金"
   ) return "fund";
   if (path === "/财务报表中心" || path === "/资金流水" || path === "/清分工作台") return "flow";
-  if (path === "/公司互转台账" || path === "/资金移动工作台" || path === "/资金执行案件") return "transfer";
+  if (path === "/公司互转台账" || path === "/资金执行案件") return "transfer";
   if (path === "/更正中心") return "correction";
   if (path === "/合同台账" || path === "/结算台账" || path === "/付款管理") return "ledger";
   if (path === "/审计日志") return "audit";

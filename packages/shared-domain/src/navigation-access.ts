@@ -306,7 +306,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
   clearing_workbench: { kind: "actions", actions: ["clearing.read"], globalOnly: true },
   necessary_expense_reserve: { kind: "actions", actions: ["necessary_expense_reserve.read"] },
   project_fund_dispute: { kind: "actions", actions: ["project_fund_dispute.read"] },
-  global_invoice_allocation: { kind: "actions", actions: ["clearing.read"], globalOnly: true },
   employee_management: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS, globalOnly: true },
   organization_governance: {
     kind: "positions",
@@ -414,7 +413,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
     actions: ["fund_flow.read", "contract.create"]
   },
   fund_flow: { kind: "actions", actions: ["fund_flow.read"] },
-  fund_movement_workbench: { kind: "positions", roles: FUND_MOVEMENT_READ_ROLE_KEYS, globalOnly: true },
 
   ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   ledger_settlement: { kind: "positions", roles: SENSITIVE_LEDGER_READ_ROLE_KEYS },

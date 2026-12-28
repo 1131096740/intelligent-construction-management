@@ -260,7 +260,6 @@ describe("web admin routes", () => {
 
   it("aligns meta.title with sidebar labels for unified naming routes", () => {
     expect(childRoute("更正中心")?.meta?.title).toBe("统一财务更正");
-    expect(childRoute("资金移动工作台")?.meta?.title).toBe("历史资金移动（只读）");
   });
 
   it("normalizes an encoded Chinese route during initial navigation", () => {
@@ -984,8 +983,6 @@ describe("web admin routes", () => {
       { label: "统一财务更正", path: "/更正中心" },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
-      { label: "历史全局发票记录", path: "/全局发票与清分分配" },
-      { label: "历史资金移动（只读）", path: "/资金移动工作台" },
       { label: "项目经营", path: "/项目经营" },
       { label: "业主结算与收款", path: "/业主结算与收款" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
@@ -1042,9 +1039,7 @@ describe("web admin routes", () => {
       "争议冻结资金",
       "统一财务更正",
       "老项目旧欠抵扣台账",
-      "历史费用核实入账",
-      "历史全局发票记录",
-      "历史资金移动（只读）"
+      "历史费用核实入账"
     ]);
 
     expect(
@@ -1210,8 +1205,7 @@ describe("web admin routes", () => {
       "银行流水认领",
       "统一财务更正",
       "老项目旧欠抵扣台账",
-      "历史费用核实入账",
-      "历史资金移动（只读）"
+      "历史费用核实入账"
     ]);
     expect(
       visibleAdminNavigationGroups(["finance_accountant"], ["finance_accountant"])
@@ -1234,9 +1228,7 @@ describe("web admin routes", () => {
       "争议冻结资金",
       "统一财务更正",
       "老项目旧欠抵扣台账",
-      "历史费用核实入账",
-      "历史全局发票记录",
-      "历史资金移动（只读）"
+      "历史费用核实入账"
     ]);
     const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
     expect(shellChildren.some((route) => route.path === "工资承担工作台")).toBe(false);
@@ -1322,7 +1314,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(123);
+    expect(componentRouteCount).toBe(121);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });
@@ -1585,7 +1577,6 @@ describe("web admin routes", () => {
     for (const path of new Set([...finance, ...contract])) expect(dual).toContain(path);
     expect(dual).toContain("/资金账户");
     expect(dual).toContain("/合同工作台");
-    expect(dual).toContain("/资金移动工作台");
     expect(dual).not.toContain("/审计日志");
   });
 
@@ -1593,7 +1584,6 @@ describe("web admin routes", () => {
     const signedContractRoute = childRoute("合同工作台/已签补录");
     const signedSettlementRoute = childRoute("结算工作台/已签登记");
     const batchPaymentRoute = childRoute("费用与报销/合并登记实付");
-    const fundMovementRoute = childRoute("资金移动工作台");
 
     for (const role of [
       "chairman",
@@ -1650,19 +1640,6 @@ describe("web admin routes", () => {
       resolveRouteAccess(
         { meta: batchPaymentRoute?.meta ?? {}, fullPath: "/费用与报销/合并登记实付" },
         { isAuthenticated: true, roleKeys: ["finance_accountant"], globalRoleKeys: ["finance_accountant"] }
-      )
-    ).toEqual({ path: "/首页" });
-
-    expect(
-      resolveRouteAccess(
-        { meta: fundMovementRoute?.meta ?? {}, fullPath: "/资金移动工作台?recordId=mv-1" },
-        { isAuthenticated: true, roleKeys: ["finance_staff"], globalRoleKeys: ["finance_staff"] }
-      )
-    ).toBe(true);
-    expect(
-      resolveRouteAccess(
-        { meta: fundMovementRoute?.meta ?? {}, fullPath: "/资金移动工作台?recordId=mv-1" },
-        { isAuthenticated: true, roleKeys: ["finance_staff"], globalRoleKeys: [] }
       )
     ).toEqual({ path: "/首页" });
   });

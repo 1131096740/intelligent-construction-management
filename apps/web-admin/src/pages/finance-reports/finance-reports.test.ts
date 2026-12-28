@@ -511,10 +511,6 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     const businessPartyPage = readLocal("../business-parties/BusinessPartyListPage.vue");
     expect(businessPartyPage).toContain("useUrlQuerySync");
     expect(businessPartyPage).toContain('q: { type: "string", state: query }');
-
-    const globalInvoicePage = readLocal("../clearing/GlobalInvoiceWorkbenchPage.vue");
-    expect(globalInvoicePage).toContain("useUrlQuerySync");
-    expect(globalInvoicePage).toContain('q: { type: "string", state: keyword }');
   });
 
   it("integrates Wave 2 invoice receipt guidance and contract detail drawer invoiced/uninvoiced/retention columns", () => {

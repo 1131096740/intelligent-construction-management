@@ -105,7 +105,6 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   payment_execution_correction: "review",
   public_cash_handover: "review",
   operating_cost_attribution_confirmation: "review",
-  fund_movement: "review",
   project_upstream_fund_fact: "review",
   project_affiliate_contract_fact: "review",
   project_affiliate_settlement_fact: "review",

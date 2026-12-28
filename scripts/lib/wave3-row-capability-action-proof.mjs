@@ -2,7 +2,6 @@
 // endpoints whose GET payload exposes per-row capability booleans rather than a
 // top-level page boolean:
 //   - ProjectPublicCashCostAttributionPanel.vue (`GET /projects/:param/cost-attributions`)
-//   - FundMovementPage.vue (`GET /fund-movements`)
 //   - PaymentExecutionCorrectionRefundPanel.vue (`GET /payment-financial/payments/:param/corrections`)
 
 import { readFileSync } from "node:fs";
@@ -17,11 +16,6 @@ const COST_ATTR_API = `${WEB}/api/cost-attribution.api.ts`;
 const COST_ATTR_CONTROLLER =
   "services/api/src/operating-ledger/operating-cost-attribution.controller.ts";
 
-const FUND_MOVEMENT_PAGE = `${WEB}/pages/fund-movements/FundMovementPage.vue`;
-const FUND_MOVEMENT_API = `${WEB}/api/fund-movement.api.ts`;
-const FUND_MOVEMENT_CONTROLLER =
-  "services/api/src/fund-movement/fund-movement.controller.ts";
-
 const PAYMENT_CORRECTION_PANEL = `${WEB}/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue`;
 const PAYMENT_FINANCIAL_API = `${WEB}/api/payment-financial.api.ts`;
 const PAYMENT_FINANCIAL_CONTROLLER =
@@ -31,12 +25,6 @@ const COST_ATTR_READ = {
   apiFile: COST_ATTR_API,
   name: "fetchCostAttributions",
   routeKey: "GET /projects/:param/cost-attributions"
-};
-
-const FUND_MOVEMENT_READ = {
-  apiFile: FUND_MOVEMENT_API,
-  name: "fetchFundMovements",
-  routeKey: "GET /fund-movements"
 };
 
 const PAYMENT_CORRECTIONS_READ = {
@@ -85,26 +73,6 @@ const ACTIONS = {
     read: COST_ATTR_READ,
     wrappers: [{ apiFile: COST_ATTR_API, name: "abandonCostAttribution" }],
     serverPins: [[COST_ATTR_CONTROLLER, '@Post(":id/abandon")']]
-  },
-  "fund-movement.withdraw": {
-    page: FUND_MOVEMENT_PAGE,
-    route: "/资金移动工作台",
-    handler: "withdrawFundMovementWithCapability",
-    capability: { kind: "server_boolean", source: "target.canWithdraw" },
-    guardPin: "const operationAllowed = Boolean(target?.canWithdraw);",
-    read: FUND_MOVEMENT_READ,
-    wrappers: [{ apiFile: FUND_MOVEMENT_API, name: "withdrawFundMovement" }],
-    serverPins: [[FUND_MOVEMENT_CONTROLLER, '@Post(":movementId/withdraw")']]
-  },
-  "fund-movement.abandon": {
-    page: FUND_MOVEMENT_PAGE,
-    route: "/资金移动工作台",
-    handler: "abandonFundMovementWithCapability",
-    capability: { kind: "server_boolean", source: "target.canAbandon" },
-    guardPin: "const operationAllowed = Boolean(target?.canAbandon);",
-    read: FUND_MOVEMENT_READ,
-    wrappers: [{ apiFile: FUND_MOVEMENT_API, name: "abandonFundMovement" }],
-    serverPins: [[FUND_MOVEMENT_CONTROLLER, '@Post(":movementId/abandon")']]
   },
   "payment-financial.correction.withdraw": {
     page: PAYMENT_CORRECTION_PANEL,

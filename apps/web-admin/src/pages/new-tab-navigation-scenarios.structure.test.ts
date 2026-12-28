@@ -47,7 +47,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/funds/FundsWorkbenchPage.vue",
       "pages/funds/components/FundAccountLedgerPanel.vue",
       "pages/fund-flow/FundFlowPage.vue",
-      "pages/fund-movements/FundMovementPage.vue",
       "pages/corrections/FinancialCorrectionEntryPage.vue",
       "pages/business-parties/BusinessPartyListPage.vue",
       "pages/delegations/DelegationListPage.vue",

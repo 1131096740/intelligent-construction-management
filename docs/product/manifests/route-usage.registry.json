@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1163,
-    "classificationOverrideCount": 234,
-    "derivedProductionPageCount": 929,
-    "classificationOverrideSha256": "80cb4c836d4f04c6e2eeb4f33b30bf3f159e91abb83247e1aff514f13a473c87",
-    "consumerSurfaceOverrideSha256": "3c9dbae0ed21df8b0c3aabbd974cf6cfe9328c8247a17e97cc7ebed5848b0643",
+    "routeCount": 1152,
+    "classificationOverrideCount": 229,
+    "derivedProductionPageCount": 923,
+    "classificationOverrideSha256": "4d86b8d033ed2711438c49c1828f95ccef2b280613b894c3d3245e537b45c6e3",
+    "consumerSurfaceOverrideSha256": "6b1ec536f2ac514d8d6484e5ffbc1a1b568f0c3e260d17b808a88b0c5982aee8",
     "usageCounts": {
-      "page": 948,
+      "page": 942,
       "external_takeover": 70,
-      "exit_candidate": 15,
-      "internal_task": 130,
+      "exit_candidate": 14,
+      "internal_task": 126,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 959,
+      "web_api_wrapper": 953,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 128,
-      "none": 64
+      "operator_endpoint": 124,
+      "none": 63
     }
   },
   "overrides": [
@@ -222,12 +222,6 @@
       "path": "/standard-clauses/history",
       "usage": "exit_candidate",
       "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "GET",
-      "path": "/vat-rate-options",
-      "usage": "exit_candidate",
-      "reason": "legacy_spot_procurement_vat_rate_dictionary_candidate_only_no_deletion_authorization"
     },
     {
       "method": "PATCH",
@@ -648,30 +642,6 @@
       "path": "/projects/:projectId/operating-takeovers/:batchId/attachments",
       "usage": "external_takeover",
       "reason": "historical_operating_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/fund-movements/:movementId",
-      "usage": "internal_task",
-      "reason": "pol_13c_controlled_fund_movement_operator_read_model"
-    },
-    {
-      "method": "POST",
-      "path": "/fund-movements",
-      "usage": "internal_task",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
-    },
-    {
-      "method": "POST",
-      "path": "/fund-movements/:movementId/confirm",
-      "usage": "internal_task",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
-    },
-    {
-      "method": "POST",
-      "path": "/fund-movements/:movementId/submit",
-      "usage": "internal_task",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
     },
     {
       "method": "POST",
@@ -1486,30 +1456,6 @@
       "path": "/draft-retention/controlled-entry",
       "consumerSurface": "operator_endpoint",
       "reason": "super_admin_controlled_preview_entry_execute_forbidden"
-    },
-    {
-      "method": "GET",
-      "path": "/fund-movements/:movementId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_13c_controlled_fund_movement_operator_read_model"
-    },
-    {
-      "method": "POST",
-      "path": "/fund-movements",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
-    },
-    {
-      "method": "POST",
-      "path": "/fund-movements/:movementId/confirm",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
-    },
-    {
-      "method": "POST",
-      "path": "/fund-movements/:movementId/submit",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_13c_controlled_fund_movement_operator_command"
     },
     {
       "method": "POST",

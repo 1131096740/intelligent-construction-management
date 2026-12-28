@@ -8,7 +8,6 @@ import { AuthModule } from "../auth/auth.module";
 import { DatabaseModule } from "../database/database.module";
 import { FileModule } from "../file/file.module";
 import { FundAccountModule } from "../fund-account/fund-account.module";
-import { InvoiceLedgerModule } from "../invoice-ledger/invoice-ledger.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
 import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { BusinessEntryTransactionModule } from "../business-entry-definition/business-entry-transaction.module";
@@ -38,7 +37,6 @@ import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment
     AuthModule,
     FileModule,
     FundAccountModule,
-    InvoiceLedgerModule,
     OperatingLedgerModule,
     ProjectFundingModule,
     BusinessEntryTransactionModule,

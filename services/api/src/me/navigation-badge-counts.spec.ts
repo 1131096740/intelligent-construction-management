@@ -43,7 +43,6 @@ describe("navigation-badge-counts & pending priority sorting", () => {
       makeItem({ id: "14", actionGroup: "review", businessType: "necessary_expense_reserve", targetPath: "/必要费用准备?projectId=p1" }),
       makeItem({ id: "15", actionGroup: "review", businessType: "project_fund_dispute", targetPath: "/一般争议资金?projectId=p1" }),
       makeItem({ id: "16", actionGroup: "approval", businessType: "fund_execution_case", targetPath: "/资金执行案件" }),
-      makeItem({ id: "17", actionGroup: "review", businessType: "fund_movement", targetPath: "/资金移动工作台" }),
       makeItem({ id: "18", actionGroup: "payment", type: "payment_execution", businessType: "company_transfer", targetPath: "/公司互转台账?transferId=ct-1" }),
       makeItem({ id: "19", actionGroup: "approval", businessType: "project_financing_quota", targetPath: "/项目经营?projectId=p1" }),
       makeItem({ id: "20", actionGroup: "review", businessType: "spot_procurement_receipt", targetPath: "/零星采购/sp-1" })
@@ -55,7 +54,7 @@ describe("navigation-badge-counts & pending priority sorting", () => {
     const counts = computeNavBadgeCounts(pending, pendingApproval);
     expect(counts).toEqual({
       "/首页": 2,
-      "/审批中心": 18
+      "/审批中心": 17
     });
     expect(computeNavBadgeCounts([], [])).toEqual({});
     expect(

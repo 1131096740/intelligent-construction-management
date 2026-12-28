@@ -64,7 +64,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   PrincipalRepaymentBackfillController: "finance",
   PublicCashHandoverController: "finance",
   FundExecutionController: "finance",
-  FundMovementController: "finance",
   CompanyTransferController: "finance",
   HistoryExpenseController: "expense",
   CompanyHistoryExpenseController: "expense",

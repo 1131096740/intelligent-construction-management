@@ -91,7 +91,6 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
   it("财务域非巨页表格金额列全面右对齐并启用 tabular-nums", () => {
     const alignedFiles = [
       "pages/clearing/ClearingWorkbenchPage.vue",
-      "pages/clearing/GlobalInvoiceWorkbenchPage.vue",
       "pages/projects/ProjectOperatingTakeoverPage.vue",
       "pages/projects/components/AffiliateBusinessLedgerPanel.vue",
       "pages/projects/components/AffiliateCompanyContractPanel.vue",
@@ -123,14 +122,5 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
       expect(source, `${file} must not contain native file input`).not.toMatch(/type="file"/i);
       expect(source, `${file} must use DurableFilePicker`).toContain("<DurableFilePicker");
     }
-  });
-
-  it("GlobalInvoiceWorkbenchPage 映射中文触发原因并使用 JgResultState 消除伪空态加载", () => {
-    const source = readSrc("pages/clearing/GlobalInvoiceWorkbenchPage.vue");
-    expect(source).toContain("<JgResultState");
-    expect(source).not.toContain("<t-empty");
-    expect(source).toContain("impactReasonLabel");
-    expect(source).toContain("原发票作废");
-    expect(source).not.toContain('{ colKey: "reasonCode"');
   });
 });

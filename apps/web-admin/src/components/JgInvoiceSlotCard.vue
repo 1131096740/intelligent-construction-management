@@ -236,9 +236,7 @@ import { parseYuanToTenThousandthsBigInt } from "../lib/rmb-uppercase";
 </script>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { apiFetch } from "../api/api-fetch";
-import { formatUnknownApiError } from "../api/error-message";
+import { computed, reactive, ref, watch } from "vue";
 import { formatMoneyInputRmbHint } from "../lib/rmb-uppercase";
 
 const props = withDefaults(
@@ -269,10 +267,7 @@ const emit = defineEmits<{
 }>();
 
 const expanded = ref(props.defaultExpanded);
-const rateOptions = ref<VatRateOptionView[]>([...DEFAULT_VAT_RATE_OPTIONS]);
-const ratesLoading = ref(false);
-const ratesLoaded = ref(false);
-const ratesLoadNotice = ref("");
+const rateOptions: VatRateOptionView[] = [...DEFAULT_VAT_RATE_OPTIONS];
 
 const localDraft = reactive<InvoiceSlotDraft>(
   props.modelValue ? { ...props.modelValue } : createEmptyInvoiceSlotDraft()
@@ -333,44 +328,9 @@ function syncReferenceAmount() {
   emitDraft();
 }
 
-async function loadVatRateOptions() {
-  if (ratesLoaded.value || ratesLoading.value) return;
-  ratesLoading.value = true;
-  ratesLoadNotice.value = "";
-  try {
-    const response = await apiFetch("/vat-rate-options");
-    if (!response.ok) {
-      ratesLoadNotice.value = "暂未读取到自定义税率字典，已启用常用法定税率。";
-      rateOptions.value = [...DEFAULT_VAT_RATE_OPTIONS];
-      return;
-    }
-    const payload = (await response.json()) as unknown;
-    if (Array.isArray(payload) && payload.length > 0) {
-      rateOptions.value = mergeVatRateOptions(payload);
-    } else {
-      rateOptions.value = [...DEFAULT_VAT_RATE_OPTIONS];
-    }
-    ratesLoaded.value = true;
-  } catch (failure) {
-    ratesLoadNotice.value = formatUnknownApiError(failure, "已启用常用法定税率");
-    rateOptions.value = [...DEFAULT_VAT_RATE_OPTIONS];
-  } finally {
-    ratesLoading.value = false;
-  }
-}
-
 function toggleExpanded() {
   expanded.value = !expanded.value;
-  if (expanded.value) {
-    void loadVatRateOptions();
-  }
 }
-
-onMounted(() => {
-  if (expanded.value) {
-    void loadVatRateOptions();
-  }
-});
 </script>
 
 <template>
@@ -450,7 +410,6 @@ onMounted(() => {
           <t-select
             v-model="localDraft.taxRatePercent"
             clearable
-            :loading="ratesLoading"
             :disabled="disabled || readonly || localDraft.invoiceType === 'none'"
             :options="rateOptions"
             placeholder="请选择税率"
@@ -481,23 +440,6 @@ onMounted(() => {
           />
         </div>
       </div>
-
-      <p
-        v-if="ratesLoadNotice"
-        class="jg-invoice-slot__meta"
-      >
-        {{ ratesLoadNotice }}
-        <t-button
-          v-if="!ratesLoaded"
-          size="small"
-          variant="text"
-          theme="primary"
-          :disabled="ratesLoading"
-          @click="loadVatRateOptions"
-        >
-          重试
-        </t-button>
-      </p>
 
       <div
         v-if="vatBreakdown"
