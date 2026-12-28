@@ -155,4 +155,230 @@ describe("loadActiveApprovalSummaries", () => {
     const result = await loadActiveApprovalSummaries({} as never, "expense_claim", ["claim-1"]);
     expect(result.size).toBe(0);
   });
+
+  it("computes myApprovalTurnState / nodesAheadCount / myUpcomingNodeName for current, upcoming, stale contract V2, and non-chain users", async () => {
+    const serialNodes = [
+      {
+        protocolVersion: 1,
+        executionMode: "serial",
+        name: "项目经理审批",
+        mode: "any",
+        roleKeys: ["project_manager"],
+        roleScopesByRole: { project_manager: "project" },
+        candidateUserIdsByRole: { project_manager: ["u-pm"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "serial",
+        name: "合同部主管审批",
+        mode: "any",
+        roleKeys: ["contract_director"],
+        roleScopesByRole: { contract_director: "global" },
+        candidateUserIdsByRole: { contract_director: ["u-stale-cd"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "serial",
+        name: "财务主管审批",
+        mode: "any",
+        roleKeys: ["finance_director"],
+        roleScopesByRole: { finance_director: "global" },
+        candidateUserIdsByRole: { finance_director: ["u-fin"] },
+        approvedRoleKeys: []
+      }
+    ];
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-cv-1",
+            businessId: "cv-1",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: serialNodes
+          }
+        ])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-cd", key: "contract_director" },
+          { id: "pos-fin", key: "finance_director" },
+          { id: "pos-sa", key: "super_admin" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([
+          { userId: "u-new-cd", positionId: "pos-cd", projectId: null },
+          { userId: "u-fin", positionId: "pos-fin", projectId: null },
+          { userId: "u-sa", positionId: "pos-sa", projectId: null }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-pm", name: "张项目经理", isActive: true },
+          { id: "u-new-cd", name: "新合同主管", isActive: true },
+          { id: "u-fin", name: "李财务主管", isActive: true },
+          { id: "u-sa", name: "超管", isActive: true }
+        ])
+      }
+    };
+
+    const pmSummary = (
+      await loadActiveApprovalSummaries(prisma as never, "contract_version", ["cv-1"], {
+        projectIdByBusinessId: new Map([["cv-1", "proj-1"]]),
+        prioritizeUserId: "u-pm"
+      })
+    ).get("cv-1");
+    expect(pmSummary).toMatchObject({
+      myApprovalTurnState: "current",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+
+    const newCdSummary = (
+      await loadActiveApprovalSummaries(prisma as never, "contract_version", ["cv-1"], {
+        projectIdByBusinessId: new Map([["cv-1", "proj-1"]]),
+        prioritizeUserId: "u-new-cd"
+      })
+    ).get("cv-1");
+    expect(newCdSummary).toMatchObject({
+      myApprovalTurnState: "upcoming",
+      nodesAheadCount: 1,
+      myUpcomingNodeName: "合同部主管审批"
+    });
+
+    const finSummary = (
+      await loadActiveApprovalSummaries(prisma as never, "contract_version", ["cv-1"], {
+        projectIdByBusinessId: new Map([["cv-1", "proj-1"]]),
+        prioritizeUserId: "u-fin"
+      })
+    ).get("cv-1");
+    expect(finSummary).toMatchObject({
+      myApprovalTurnState: "upcoming",
+      nodesAheadCount: 2,
+      myUpcomingNodeName: "财务主管审批"
+    });
+
+    const saSummary = (
+      await loadActiveApprovalSummaries(prisma as never, "contract_version", ["cv-1"], {
+        projectIdByBusinessId: new Map([["cv-1", "proj-1"]]),
+        prioritizeUserId: "u-sa"
+      })
+    ).get("cv-1");
+    expect(saSummary).toMatchObject({
+      myApprovalTurnState: "none",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+  });
+
+  it("enforces super_admin exclusion even on fully-frozen serial payment_request where no live role lookup was needed", async () => {
+    const frozenPaymentNodes = [
+      {
+        protocolVersion: 1,
+        executionMode: "serial",
+        name: "项目经理审批",
+        mode: "any",
+        roleKeys: ["project_manager"],
+        roleScopesByRole: { project_manager: "project" },
+        candidateUserIdsByRole: { project_manager: ["u-sa-current", "u-pm"] },
+        approvedRoleKeys: []
+      },
+      {
+        protocolVersion: 1,
+        executionMode: "serial",
+        name: "财务主管审批",
+        mode: "any",
+        roleKeys: ["finance_director"],
+        roleScopesByRole: { finance_director: "global" },
+        candidateUserIdsByRole: { finance_director: ["u-fin"] },
+        assignments: [{ toUserId: "u-sa-upcoming" }],
+        approvedRoleKeys: []
+      }
+    ];
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-pay-frozen-1",
+            businessId: "pay-1",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: frozenPaymentNodes
+          }
+        ])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockImplementation(async (args?: { where?: { userId?: string } }) => {
+          const uid = args?.where?.userId;
+          if (uid === "u-sa-current" || uid === "u-sa-upcoming") {
+            return [{ userId: uid, positionId: "pos-sa", projectId: null }];
+          }
+          return [];
+        })
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-sa-current", name: "超管当前", isActive: true },
+          { id: "u-pm", name: "张项目经理", isActive: true },
+          { id: "u-fin", name: "李财务主管", isActive: true },
+          { id: "u-sa-upcoming", name: "超管后续", isActive: true }
+        ])
+      }
+    };
+
+    const saCurrent = (
+      await loadActiveApprovalSummaries(prisma as never, "payment_request", ["pay-1"], {
+        projectIdByBusinessId: new Map([["pay-1", "proj-1"]]),
+        prioritizeUserId: "u-sa-current"
+      })
+    ).get("pay-1");
+    expect(saCurrent).toMatchObject({
+      myApprovalTurnState: "none",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+
+    const saUpcoming = (
+      await loadActiveApprovalSummaries(prisma as never, "payment_request", ["pay-1"], {
+        projectIdByBusinessId: new Map([["pay-1", "proj-1"]]),
+        prioritizeUserId: "u-sa-upcoming"
+      })
+    ).get("pay-1");
+    expect(saUpcoming).toMatchObject({
+      myApprovalTurnState: "none",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+
+    const normalPm = (
+      await loadActiveApprovalSummaries(prisma as never, "payment_request", ["pay-1"], {
+        projectIdByBusinessId: new Map([["pay-1", "proj-1"]]),
+        prioritizeUserId: "u-pm"
+      })
+    ).get("pay-1");
+    expect(normalPm).toMatchObject({
+      myApprovalTurnState: "current",
+      nodesAheadCount: null,
+      myUpcomingNodeName: null
+    });
+
+    const normalFin = (
+      await loadActiveApprovalSummaries(prisma as never, "payment_request", ["pay-1"], {
+        projectIdByBusinessId: new Map([["pay-1", "proj-1"]]),
+        prioritizeUserId: "u-fin"
+      })
+    ).get("pay-1");
+    expect(normalFin).toMatchObject({
+      myApprovalTurnState: "upcoming",
+      nodesAheadCount: 1,
+      myUpcomingNodeName: "财务主管审批"
+    });
+  });
 });

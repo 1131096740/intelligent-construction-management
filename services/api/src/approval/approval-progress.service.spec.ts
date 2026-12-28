@@ -133,19 +133,42 @@ it('标记旧合同待办按创建来源校验自审，来源无法核实时关�
 });
 
 describe('统一审批进度', () => {
-  it('尚未轮到的普通审批人能读取全部节点与当前待办人但不能催办，申请人具备催办能力', async () => {
-    const { service } = fixture();
-    // 催办权限收紧后：ordinary project_manager (`later`) 非申请人/经办人/全局管理层，canRemind 为 false。
+  it('尚未轮到的后续串联节点审批人可查看全流程并催办当前节点，纯查看人与无关人不可催办', async () => {
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    const { service, sms } = fixture(files);
+    // Plan A: 活跃串联流程中的后续节点审批人 (`later`, 节点1) 可见 upcoming_me 并可催办当前节点 0 (`first`)
     const laterView = await service.detail('flow', 'later');
     expect(laterView.nodes.map(n => n.name)).toEqual(['综合部主管', '项目经理']);
     expect(laterView.pendingRecipients.map(u => u.name)).toEqual(['综合主管']);
-    expect(laterView.canRemind).toBe(false);
-    expect(laterView.reminderUnavailableReason).toContain('仅申请人、业务经办人或公司管理层');
-    await expect(service.remind('flow', 'later', requestId, laterView.reminderToken)).rejects.toThrow(ForbiddenException);
+    expect(laterView.myQueueStage).toBe('upcoming_me');
+    expect(laterView.myUpcomingNodeIndex).toBe(1);
+    expect(laterView.myUpcomingNodeName).toBe('项目经理');
+    expect(laterView.nodesAheadCount).toBe(1);
+    expect(laterView.totalNodeCount).toBe(2);
+    expect(laterView.canHandle).toBe(false);
+    expect(laterView.canRemind).toBe(true);
+    expect(laterView.remindableRecipients.map(u => u.id)).toEqual(['first']);
     expect(JSON.stringify(laterView)).not.toContain('13800000002');
 
+    // 纯查看人 (allowViewer=true) 仍禁止催办
+    const viewerView = await service.detail('flow', 'stranger', true);
+    expect(viewerView.viewerOnly).toBe(true);
+    expect(viewerView.myQueueStage).toBe('viewer');
+    expect(viewerView.canRemind).toBe(false);
+    expect(viewerView.reminderUnavailableReason).toContain('仅申请人、业务经办人、本流程后续节点审批人或公司管理层');
+    await expect(service.remind('flow', 'stranger', requestId, viewerView.reminderToken)).rejects.toThrow(ForbiddenException);
+
+    // 后续节点审批人 later 发起催办只通知当前节点 first，并触发共享冷却（含催办人姓名）
+    const reminded = await service.remind('flow', 'later', requestId, laterView.reminderToken);
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    expect(sms.send).toHaveBeenCalledWith('13800000002', '费用审批', '综合部主管', 'BX-001');
+    expect(reminded.canRemind).toBe(false);
+    expect(reminded.reminderUnavailableReason).toBe('项目经理刚刚已催办，请稍后再试');
+
     const ownerView = await service.detail('flow', 'owner');
-    expect(ownerView.canRemind).toBe(true);
+    expect(ownerView.myQueueStage).toBe('initiated_by_me');
+    expect(ownerView.canRemind).toBe(false);
+    expect(ownerView.reminderUnavailableReason).toBe('项目经理刚刚已催办，请稍后再试');
     expect(JSON.stringify(ownerView)).not.toContain('13800000002');
   });
 });
@@ -690,8 +713,11 @@ it.each(['contract_version', 'settlement', 'payment_request', 'project_expense_r
   });
   const result = await service.detail('flow', 'later');
   expect(result.nodes).toHaveLength(2);
-  // later 为普通项目经理节点参与人，仅可查看进度、不可催办；申请人 owner 可催办。
-  expect(result.canRemind).toBe(false);
+  // Plan A: 串联后续节点审批人 later（节点1）在当前为节点0时具备催办当前节点能力且 myQueueStage = upcoming_me
+  expect(result.myQueueStage).toBe('upcoming_me');
+  expect(result.myUpcomingNodeIndex).toBe(1);
+  expect(result.nodesAheadCount).toBe(1);
+  expect(result.canRemind).toBe(true);
   expect((await service.detail('flow', 'owner')).canRemind).toBe(true);
   await expect(service.detail('flow', 'stranger')).rejects.toThrow('无权查看');
 });
@@ -2487,5 +2513,345 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
     expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
       summaryTags: ['待补合同暂付']
     });
+  });
+});
+
+describe('PR2 Plan A: 下游即将到我、后续节点催办、V2 节点解析与 all_active/ended 视图', () => {
+  it('阻止本人催办自己（含公司级管理层），且拒绝纯财务会计查看人与 super_admin 催办', async () => {
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    const { service, db } = fixture(files);
+    db.user.findMany.mockResolvedValue([
+      { id: 'owner', name: '申请人', isActive: true, phone: '13800000001' },
+      { id: 'first', name: '综合主管', isActive: true, phone: '13800000002' },
+      { id: 'later', name: '项目经理', isActive: true, phone: '13800000003' },
+      { id: 'acct', name: '会计小赵', isActive: true, phone: '13800000004' },
+      { id: 'admin', name: '系统超管', isActive: true, phone: '13800000005' }
+    ]);
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'project_manager' },
+      { id: 'p3', key: 'finance_accountant' },
+      { id: 'p4', key: 'super_admin' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: null },
+      { userId: 'later', positionId: 'p2', projectId: 'project' },
+      { userId: 'acct', positionId: 'p3', projectId: null },
+      { userId: 'admin', positionId: 'p4', projectId: null }
+    ]);
+
+    // 1. 当前节点唯一待审人 first（即使持有全局 comprehensive_director 领导岗）也不能催办自己
+    const selfView = await service.detail('flow', 'first');
+    expect(selfView.myQueueStage).toBe('pending_me');
+    expect(selfView.myUpcomingNodeIndex).toBeNull();
+    expect(selfView.remindableRecipients).toEqual([]);
+    expect(selfView.canRemind).toBe(false);
+    expect(selfView.reminderUnavailableReason).toBe('当前待审批人仅为您本人，无需催办');
+    await expect(service.remind('flow', 'first', requestId, selfView.reminderToken, ['first'])).rejects.toThrow('当前待审批人仅为您本人');
+
+    // 2. 纯会计查看人（不在审批链）可只读查看，但不可催办
+    const acctView = await service.detail('flow', 'acct', true);
+    expect(acctView.viewerOnly).toBe(true);
+    expect(acctView.myQueueStage).toBe('viewer');
+    expect(acctView.canRemind).toBe(false);
+    await expect(service.remind('flow', 'acct', requestId, acctView.reminderToken)).rejects.toThrow(ForbiddenException);
+
+    // 3. super_admin 即使传入 allowViewer=true 也绝无催办权
+    const adminView = await service.detail('flow', 'admin', true);
+    expect(adminView.canRemind).toBe(false);
+    await expect(service.remind('flow', 'admin', requestId, adminView.reminderToken)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('general_procurement V2 正确解析未来串联节点候选人，且不将纯查看人（会计）写入 participants', async () => {
+    const { service, db, instance } = fixture();
+    instance.businessType = 'general_procurement';
+    instance.businessId = 'gp-v2-1';
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      { protocolVersion: 1, executionMode: 'serial', name: '项目经理审批', mode: 'any', roleKeys: ['project_manager'], approvedRoleKeys: [] },
+      { protocolVersion: 1, executionMode: 'serial', name: '综合部主管审批', mode: 'any', roleKeys: ['comprehensive_director'], approvedRoleKeys: [] }
+    ] as unknown as FrozenApprovalNode[];
+    const allUsers = [
+      { id: 'owner', name: '申请人', isActive: true, phone: '13800000001' },
+      { id: 'pm-1', name: '张项目经理', isActive: true, phone: '13800000002' },
+      { id: 'comp-1', name: '周综合主管', isActive: true, phone: '13800000003' },
+      { id: 'acct-1', name: '钱会计', isActive: true, phone: '13800000004' }
+    ];
+    db.user.findMany.mockResolvedValue(allUsers);
+    (db.user as Record<string, unknown>).findUnique = jest.fn(async ({ where }: { where: { id: string } }) =>
+      allUsers.find(u => u.id === where.id) ?? null
+    );
+    db.position.findMany.mockResolvedValue([
+      { id: 'p-pm', key: 'project_manager' },
+      { id: 'p-comp', key: 'comprehensive_director' },
+      { id: 'p-acct', key: 'finance_accountant' }
+    ]);
+    const assignments = [
+      { userId: 'pm-1', positionId: 'p-pm', projectId: 'project' },
+      { userId: 'comp-1', positionId: 'p-comp', projectId: null },
+      { userId: 'acct-1', positionId: 'p-acct', projectId: null }
+    ];
+    db.userPosition.findMany.mockImplementation(async (args?: { where?: { userId?: string; projectId?: string | null } }) => {
+      let rows = assignments;
+      if (args?.where?.userId) rows = rows.filter(r => r.userId === args.where!.userId);
+      if (args?.where && 'projectId' in args.where && args.where.projectId === null) {
+        rows = rows.filter(r => r.projectId === null);
+      }
+      return rows;
+    });
+    Object.assign(db, {
+      generalProcurement: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'ZHCG-V2-001',
+          status: 'approval_pending',
+          approvalInstanceId: 'flow',
+          requestProtocolVersion: 2,
+          scope: 'project',
+          companyNameSnapshot: '甲公司',
+          category: 'office',
+          applicantUserId: 'owner',
+          applicantNameSnapshot: '申请人',
+          reason: '办公电脑采购',
+          requestedAmountCents: 500000n,
+          estimatedAmount: null,
+          lines: [],
+          createdAt: new Date('2026-12-20T00:00:00Z')
+        }))
+      }
+    });
+
+    // 节点 1（综合部主管）可直接在参与范围读取，nodes[1].participants 非空，且标记为 upcoming_me
+    const compView = await service.detail('flow', 'comp-1', false);
+    expect(compView.viewerOnly).toBe(false);
+    expect(compView.nodes[1].participants.map(p => p.id)).toEqual(['comp-1']);
+    expect(compView.myQueueStage).toBe('upcoming_me');
+    expect(compView.myUpcomingNodeIndex).toBe(1);
+    expect(compView.myUpcomingNodeName).toBe('综合部主管审批');
+    expect(compView.nodesAheadCount).toBe(1);
+    expect(compView.totalNodeCount).toBe(2);
+    expect(compView.canRemind).toBe(true);
+
+    // 会计（纯查看人）不再被混入 participants：allowViewer=false 拒绝，allowViewer=true 仅只读且不能催办
+    await expect(service.detail('flow', 'acct-1', false)).rejects.toThrow('无权查看');
+    const acctView = await service.detail('flow', 'acct-1', true);
+    expect(acctView.viewerOnly).toBe(true);
+    expect(acctView.myQueueStage).toBe('viewer');
+    expect(acctView.canRemind).toBe(false);
+  });
+
+  it('contract_version V2 冻结候选人陈旧或为空时，后续节点按当前在任岗位解析新任主管', async () => {
+    const { service, db, instance } = fixture();
+    const fp = 'a'.repeat(64);
+    instance.businessType = 'contract_version';
+    instance.businessId = 'cv-v2-1';
+    instance.flowType = 'contract.approve';
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      {
+        protocolVersion: 1,
+        executionMode: 'serial',
+        name: '项目经理审批',
+        mode: 'any',
+        roleKeys: ['project_manager'],
+        roleScopesByRole: { project_manager: 'project' },
+        candidateUserIdsByRole: { project_manager: ['pm-1'] },
+        originatorUserIds: ['owner'],
+        approvedRoleKeys: [],
+        submissionSnapshot: {
+          submissionProtocolVersion: 2,
+          contractVersionId: 'cv-v2-1',
+          applicantUserId: 'owner',
+          documentContentRevision: 1,
+          documentContentFingerprint: fp
+        }
+      },
+      {
+        protocolVersion: 1,
+        executionMode: 'serial',
+        name: '合同部主管审批',
+        mode: 'any',
+        roleKeys: ['contract_director'],
+        roleScopesByRole: { contract_director: 'global' },
+        candidateUserIdsByRole: { contract_director: ['stale-director'] },
+        originatorUserIds: ['owner'],
+        approvedRoleKeys: []
+      }
+    ] as unknown as FrozenApprovalNode[];
+
+    db.user.findMany.mockResolvedValue([
+      { id: 'owner', name: '经办人', isActive: true, phone: '13800000001' },
+      { id: 'pm-1', name: '项目经理', isActive: true, phone: '13800000002' },
+      { id: 'stale-director', name: '离任合同主管', isActive: false, phone: '13800000003' },
+      { id: 'new-director', name: '新任合同主管', isActive: true, phone: '13800000004' }
+    ]);
+    db.position.findMany.mockResolvedValue([
+      { id: 'p-pm', key: 'project_manager' },
+      { id: 'p-cd', key: 'contract_director' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'pm-1', positionId: 'p-pm', projectId: 'project' },
+      { userId: 'new-director', positionId: 'p-cd', projectId: null }
+    ]);
+    db.approvalInstance.findMany.mockResolvedValue([{ id: 'flow' }] as never);
+    (db.$queryRaw as jest.Mock).mockImplementation(async (sql: { strings?: string[] }) => {
+      const text = (sql?.strings ?? []).join(' ');
+      if (text.includes('FROM "User"')) return [{ id: 'pm-1', isActive: true }];
+      if (text.includes('FROM "ProjectMember"')) return [{ userId: 'pm-1', roleKey: 'project_manager' }];
+      if (text.includes('FROM "UserPosition"')) return [{ userId: 'pm-1', roleKey: 'project_manager' }];
+      return [];
+    });
+    Object.assign(db, {
+      contractVersion: {
+        findUnique: jest.fn(async () => ({
+          contractId: 'c-1',
+          status: 'in_approval',
+          amountCents: 100000n,
+          numericProtocolVersion: 2,
+          documentContentRevision: 1,
+          documentContentFingerprint: fp,
+          signingSubjectType: 'our_company',
+          companyEntityNameSnapshot: '甲公司',
+          affiliateNameSnapshot: null,
+          changeType: null,
+          changeDirection: null,
+          changeReason: null,
+          invoiceType: null,
+          defaultTaxRatePercent: null,
+          settlementMode: null
+        }))
+      },
+      contract: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'project',
+          code: 'HT-V2-001',
+          temporaryCode: null,
+          name: '钢材采购合同',
+          counterparty: '乙公司',
+          companyEntityName: '甲公司',
+          contractTypeKey: 'material_purchase',
+          voidedAt: null,
+          ownerUserId: 'owner'
+        }))
+      }
+    });
+
+    const newDirectorView = await service.detail('flow', 'new-director', false);
+    expect(newDirectorView.viewerOnly).toBe(false);
+    expect(newDirectorView.nodes[1].participants.map(p => p.id)).toEqual(['new-director']);
+    expect(newDirectorView.myQueueStage).toBe('upcoming_me');
+    expect(newDirectorView.myUpcomingNodeIndex).toBe(1);
+    expect(newDirectorView.myUpcomingNodeName).toBe('合同部主管审批');
+    expect(newDirectorView.nodesAheadCount).toBe(1);
+    expect(newDirectorView.canRemind).toBe(true);
+  });
+
+  it('view=all_active 合并参与与可查看在途并支持 stage 筛选；view=ended 按 outcome 过滤已通过与已驳回/已撤回', async () => {
+    const files = { canViewApprovalFlow: jest.fn(async () => true) };
+    const { db, sms } = fixture(files);
+    const baseTime = new Date('2026-12-25T10:00:00.000Z');
+    const instances = [
+      {
+        id: 'active-upcoming',
+        businessType: 'expense_claim',
+        businessId: 'claim-1',
+        flowType: 'expense_claim',
+        status: 'in_progress',
+        currentNodeIndex: 0,
+        applicantUserId: 'owner',
+        frozenNodes: [
+          { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], candidateUserIdsByRole: { comprehensive_director: ['first'] } },
+          { name: '项目经理', mode: 'any', roleKeys: ['project_manager'], candidateUserIdsByRole: { project_manager: ['later'] } }
+        ],
+        createdAt: baseTime,
+        updatedAt: new Date(baseTime.getTime() + 4000)
+      },
+      {
+        id: 'active-viewer-only',
+        businessType: 'expense_claim',
+        businessId: 'claim-2',
+        flowType: 'expense_claim',
+        status: 'in_progress',
+        currentNodeIndex: 0,
+        applicantUserId: 'owner',
+        frozenNodes: [
+          { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], candidateUserIdsByRole: { comprehensive_director: ['first'] } }
+        ],
+        createdAt: baseTime,
+        updatedAt: new Date(baseTime.getTime() + 3000)
+      },
+      {
+        id: 'ended-approved',
+        businessType: 'expense_claim',
+        businessId: 'claim-3',
+        flowType: 'expense_claim',
+        status: 'approved',
+        currentNodeIndex: 1,
+        applicantUserId: 'owner',
+        frozenNodes: [
+          { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], candidateUserIdsByRole: { comprehensive_director: ['first'] } }
+        ],
+        createdAt: baseTime,
+        updatedAt: new Date(baseTime.getTime() + 2000)
+      },
+      {
+        id: 'ended-rejected',
+        businessType: 'expense_claim',
+        businessId: 'claim-4',
+        flowType: 'expense_claim',
+        status: 'rejected',
+        currentNodeIndex: 0,
+        applicantUserId: 'owner',
+        frozenNodes: [
+          { name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], candidateUserIdsByRole: { comprehensive_director: ['first'] } }
+        ],
+        createdAt: baseTime,
+        updatedAt: new Date(baseTime.getTime() + 1000)
+      }
+    ];
+    db.approvalInstance.findMany.mockImplementation(async (args?: { where?: { status?: unknown } }) => {
+      const statusFilter = args?.where?.status;
+      if (typeof statusFilter === 'string') {
+        return instances.filter(i => i.status === statusFilter) as never;
+      }
+      if (statusFilter && typeof statusFilter === 'object') {
+        const rec = statusFilter as { in?: string[]; notIn?: string[] };
+        if (rec.in) return instances.filter(i => rec.in!.includes(i.status)) as never;
+        if (rec.notIn) return instances.filter(i => !rec.notIn!.includes(i.status)) as never;
+      }
+      return instances as never;
+    });
+    (db.approvalInstance.findUnique as jest.Mock).mockImplementation(async ({ where }: { where: { id: string } }) =>
+      (instances.find(i => i.id === where.id) ?? null) as never
+    );
+
+    const svc = new ApprovalProgressService(db as never, sms as never, undefined, undefined, files as never);
+
+    // 1. view=all_active 返回参与在途 + 可查看在途（无 !participant 排除），不含已办结
+    const allActive = await svc.list('later', undefined, undefined, undefined, 'all_active');
+    expect(allActive.items.map(i => i.id)).toEqual(['active-upcoming', 'active-viewer-only']);
+    expect(allActive.items[0].myQueueStage).toBe('upcoming_me');
+    expect(allActive.items[1].myQueueStage).toBe('viewer');
+
+    // 2. view=all_active + stage 筛选
+    const onlyUpcoming = await svc.list('later', undefined, undefined, undefined, 'all_active', { stage: 'upcoming_me' });
+    expect(onlyUpcoming.items.map(i => i.id)).toEqual(['active-upcoming']);
+    const onlyViewer = await svc.list('later', undefined, undefined, undefined, 'all_active', { stage: 'viewer_only' });
+    expect(onlyViewer.items.map(i => i.id)).toEqual(['active-viewer-only']);
+
+    // 3. view=ended 按 outcome 区分
+    const endedAll = await svc.list('later', undefined, undefined, undefined, 'ended', { outcome: 'all' });
+    expect(endedAll.items.map(i => i.id)).toEqual(['ended-approved', 'ended-rejected']);
+    const endedApproved = await svc.list('later', undefined, undefined, undefined, 'ended', { outcome: 'approved' });
+    expect(endedApproved.items.map(i => i.id)).toEqual(['ended-approved']);
+    const endedRejected = await svc.list('later', undefined, undefined, undefined, 'ended', { outcome: 'rejected_or_withdrawn' });
+    expect(endedRejected.items.map(i => i.id)).toEqual(['ended-rejected']);
+
+    // 4. 原 view=viewable 100% 保持只返回 viewerOnly=true
+    const legacyViewable = await svc.list('later', undefined, undefined, undefined, 'viewable');
+    expect(legacyViewable.items.every(i => i.viewerOnly)).toBe(true);
+    expect(legacyViewable.items.map(i => i.id)).not.toContain('active-upcoming');
   });
 });

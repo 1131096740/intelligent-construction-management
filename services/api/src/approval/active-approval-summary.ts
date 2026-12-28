@@ -1,6 +1,7 @@
 import type { PrismaService } from "../database/prisma.service";
 import {
   resolvePendingHandlersForInstances,
+  type MyApprovalTurnState,
   type PendingHandlerMode
 } from "./pending-handler-display";
 
@@ -11,6 +12,9 @@ export interface ActiveApprovalSummary {
   currentHandlerNames: string[];
   currentHandlerMode: PendingHandlerMode;
   currentHandlerSubtitle: string;
+  myApprovalTurnState?: MyApprovalTurnState;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 
 const ACTIVE_INSTANCE_STATUSES = ["in_progress", "pending", "approval_pending"] as const;
@@ -69,6 +73,7 @@ export async function loadActiveApprovalSummaries(
     activeInstances.map((instance) => ({
       id: instance.id,
       businessId: instance.businessId,
+      businessType,
       projectId: options?.projectIdByBusinessId?.get(instance.businessId) ?? null,
       status: instance.status,
       currentNodeIndex: instance.currentNodeIndex,

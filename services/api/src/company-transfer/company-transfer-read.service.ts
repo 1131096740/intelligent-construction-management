@@ -1,6 +1,9 @@
 import { isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { canWithdrawBeforeFirstApprovalFromLoaded } from "../approval/approval-withdrawal-guard";
-import { resolvePendingHandlersForInstances } from "../approval/pending-handler-display";
+import {
+  pickPendingHandlerFields,
+  resolvePendingHandlersForInstances
+} from "../approval/pending-handler-display";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { approvalEvidenceMetadata } from "../approval/approval-evidence";
 import { appendLegacyProxyBalances } from "./company-transfer-legacy-balances";
@@ -291,11 +294,7 @@ return this.prisma.$transaction(async tx => {
                 : r.status === "rejected" ? "已退回" : "已撤回";
           return {
           ...(r.status === "submitted" && approval && transferPendingHandlersByApprovalId.get(approval.id)
-            ? {
-                currentHandlerNames: transferPendingHandlersByApprovalId.get(approval.id)!.currentHandlerNames,
-                currentHandlerMode: transferPendingHandlersByApprovalId.get(approval.id)!.currentHandlerMode,
-                currentHandlerSubtitle: transferPendingHandlersByApprovalId.get(approval.id)!.currentHandlerSubtitle
-              }
+            ? pickPendingHandlerFields(transferPendingHandlersByApprovalId.get(approval.id))
             : {}),
           protocolVersion,
           accountRemark: canReadEvidence ? (r.accountRemark ?? null) : null,

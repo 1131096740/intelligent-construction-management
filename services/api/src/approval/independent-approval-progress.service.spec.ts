@@ -147,16 +147,27 @@ it("银行核验催办引用授权的单条审批中心详情，失去职责后�
 });
 
 describe('独立审核进度权限', () => {
-  it('发起人及后续项目审批人可看全流程，普通审批人不可催办', async () => {
+  it('发起人及后续项目审批人可看全流程，后续串联节点审批人可催办当前节点，纯查看人不可催办', async () => {
     const { service } = fixture();
-    // later 为普通项目经理审批人，可查看进度但无催办权；owner（申请人）具备催办权。
+    // Plan A: later 为节点 1 后续项目经理审批人，可见 upcoming_me 并具备催办当前节点能力
     const detail = await service.detail(id, 'later');
     expect(detail.nodes.map(node => node.name)).toEqual(['综合部主管', '项目经理']);
     expect(detail.pendingRecipients.map(person => person.id)).toEqual(['first']);
-    expect(detail.canRemind).toBe(false);
-    expect(detail.reminderUnavailableReason).toContain('仅申请人、业务经办人或公司管理层');
-    await expect(service.remind(id, 'later', requestId, detail.reminderToken)).rejects.toThrow(ForbiddenException);
+    expect(detail.myQueueStage).toBe('upcoming_me');
+    expect(detail.myUpcomingNodeIndex).toBe(1);
+    expect(detail.myUpcomingNodeName).toBe('项目经理');
+    expect(detail.nodesAheadCount).toBe(1);
+    expect(detail.totalNodeCount).toBe(2);
+    expect(detail.canHandle).toBe(false);
+    expect(detail.canRemind).toBe(true);
+    expect(detail.remindableRecipients.map(person => person.id)).toEqual(['first']);
     expect((await service.detail(id, 'owner')).canRemind).toBe(true);
+    // 当前唯一待审人 first 不可催办自己
+    const selfDetail = await service.detail(id, 'first');
+    expect(selfDetail.canHandle).toBe(true);
+    expect(selfDetail.myQueueStage).toBe('pending_me');
+    expect(selfDetail.remindableRecipients).toEqual([]);
+    expect(selfDetail.canRemind).toBe(false);
     expect(JSON.stringify(detail)).not.toContain('1380000000');
     expect(detail.businessId).toBe('business-1');
   });
@@ -235,14 +246,13 @@ describe('独立审核短信事务与幂等', () => {
       dispatch = { insideTransaction: insideTransaction(), reserved: logs.some(log => log.id === requestId) };
       return { status: 'accepted', message: '短信已提交发送' };
     });
-    // 收紧催办权后由全球综合主管 first 或申请人 owner 发起催办；ordinary approver (`later`) 被拒绝。
-    await expect(send(service, 'later')).rejects.toThrow(ForbiddenException);
-    const first = await send(service, 'first');
+    // Plan A: 后续节点审批人 later 允许发起催办，先持久化再发短信，并与其他人共享 5 分钟冷却（提示含催办人姓名）
+    const sent = await send(service, 'later');
     expect(dispatch).toEqual({ insideTransaction: false, reserved: true });
-    expect(first.reminders[0].results[0].status).toBe('accepted');
-    expect(Date.parse(first.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(300_000);
-    await service.remind(id, 'first', requestId, '0'.repeat(64));
-    await expect(send(service, 'owner', secondId)).rejects.toThrow('刚刚已催办');
+    expect(sent.reminders[0].results[0].status).toBe('accepted');
+    expect(Date.parse(sent.nextRemindAt!) - logs[0].createdAt.getTime()).toBe(300_000);
+    await service.remind(id, 'later', requestId, '0'.repeat(64));
+    await expect(send(service, 'owner', secondId)).rejects.toThrow('人员2刚刚已催办，请稍后再试');
     expect(sms.send).toHaveBeenCalledTimes(1);
     expect(sms.send).toHaveBeenCalledWith('13800000001', '用章审批', '综合部主管', 'HT-LOCAL');
   });
@@ -272,7 +282,7 @@ describe('独立审核短信事务与幂等', () => {
     // 业务经办人 handlerUserIds 允许查看并催办（受 5 分钟冷却限制提示刚刚已催办而非 ForbiddenException）
     subject.participantIds = ['foreign'];
     const handlerDetail = await service.detail(id, 'foreign');
-    expect(handlerDetail.reminderUnavailableReason).toBe('刚刚已催办，请稍后再试');
+    expect(handlerDetail.reminderUnavailableReason).toBe('人员6刚刚已催办，请稍后再试');
     await expect(service.remind(id, 'foreign', secondId, handlerDetail.reminderToken)).rejects.toThrow('刚刚已催办');
   });
   it('未知催办只提示被选的当前办理人，撤岗、办结和轮次变化立即清除', async () => {
@@ -443,7 +453,8 @@ describe('依赖活跃项目的审核资格', () => {
   });
   it('未声明活跃项目约束的既有来源保持原审核规则', async () => {
     const { service, project } = fixture(); project.isActive = false;
-    expect((await service.detail(id, 'first')).canRemind).toBe(true);
+    expect((await service.detail(id, 'owner')).canRemind).toBe(true);
+    expect((await service.detail(id, 'later')).canRemind).toBe(true);
   });
 });
 
@@ -451,7 +462,7 @@ describe('依赖活跃项目的审核资格', () => {
 it('公司自有资金没有项目，不因活跃项目约束误阻断公司级审核', async () => {
   const { service, subject } = fixture(); subject.projectId = null;
   Object.assign(subject, { requiresActiveProject: true });
-  expect((await service.detail(id, 'first')).canRemind).toBe(true);
+  expect((await service.detail(id, 'owner')).canRemind).toBe(true);
 });
 
 it('未开通账号的入职申请使用业务名称展示，不伪造用户授权', async () => {
@@ -631,5 +642,58 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
       payerName: '转出公司甲',
       payeeName: '转入公司乙'
     });
+  });
+
+  it('listForMerge 支持 statusScope=active (all_active) 与 statusScope=ended (approved/rejected_or_withdrawn)', async () => {
+    const { service, subject, db } = fixture();
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'project_manager' },
+      { id: 'p3', key: 'super_admin' },
+      { id: 'p4', key: 'finance_director' }
+    ]);
+    db.userPosition.findMany.mockResolvedValue([
+      { userId: 'first', positionId: 'p1', projectId: null },
+      { userId: 'later', positionId: 'p2', projectId: 'project-1' },
+      { userId: 'global-manager', positionId: 'p4', projectId: null }
+    ]);
+    const activeSubject = { ...subject, id: 'b-active', status: 'in_progress' as const, updatedAt: new Date('2026-12-26T10:00:00Z') };
+    const approvedSubject = { ...subject, id: 'b-approved', status: 'approved' as const, currentNodeIndex: 2, updatedAt: new Date('2026-12-25T10:00:00Z') };
+    const rejectedSubject = { ...subject, id: 'b-rejected', status: 'rejected' as const, updatedAt: new Date('2026-12-24T10:00:00Z') };
+    const byId = new Map<string, typeof subject>([
+      ['b-active', activeSubject],
+      ['b-approved', approvedSubject],
+      ['b-rejected', rejectedSubject]
+    ]);
+    source.listIds.mockResolvedValue(['b-active', 'b-approved', 'b-rejected']);
+    source.load.mockImplementation(async (_db: unknown, rawId: string) => byId.get(rawId) ?? null);
+
+    const activeRes = await service.listForMerge('global-manager', {
+      allowViewer: true,
+      statusScope: 'active'
+    });
+    expect(activeRes.items.map(i => i.businessId)).toEqual(['b-active']);
+    expect(activeRes.items[0].myQueueStage).toBe('viewer');
+
+    const endedApproved = await service.listForMerge('global-manager', {
+      allowViewer: true,
+      statusScope: 'ended',
+      outcome: 'approved'
+    });
+    expect(endedApproved.items.map(i => i.businessId)).toEqual(['b-approved']);
+
+    const endedRejected = await service.listForMerge('global-manager', {
+      allowViewer: true,
+      statusScope: 'ended',
+      outcome: 'rejected_or_withdrawn'
+    });
+    expect(endedRejected.items.map(i => i.businessId)).toEqual(['b-rejected']);
+
+    const endedAll = await service.listForMerge('global-manager', {
+      allowViewer: true,
+      statusScope: 'ended',
+      outcome: 'all'
+    });
+    expect(endedAll.items.map(i => i.businessId)).toEqual(['b-approved', 'b-rejected']);
   });
 });

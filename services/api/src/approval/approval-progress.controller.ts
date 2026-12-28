@@ -5,7 +5,12 @@ import { ArrayNotEmpty, ArrayUnique, IsArray, IsOptional, IsString, IsUUID, Matc
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { ApprovalProgressService } from "./approval-progress.service";
+import {
+  ApprovalProgressService,
+  type ApprovalProgressEndedOutcome,
+  type ApprovalProgressListView,
+  type ApprovalProgressStageFilter
+} from "./approval-progress.service";
 
 class RemindApprovalDto {
   @IsUUID("4", { message: "催办请求无效，请刷新后重试" })
@@ -43,15 +48,46 @@ export class ApprovalProgressController {
   ) {}
 
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Query("cursor") cursor?: string, @Query("businessType") businessType?: string,
-    @Query("businessId") businessId?: string, @Query("view") view?: string) {
-    // view=viewable 只返回有查看权但非本人参与的流程；默认仍是本人参与范围。
-    return this.progress.list(user.id, cursor, businessType, businessId, view === "viewable" ? "viewable" : "participant");
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("cursor") cursor?: string,
+    @Query("businessType") businessType?: string,
+    @Query("businessId") businessId?: string,
+    @Query("view") view?: string,
+    @Query("stage") stage?: string,
+    @Query("outcome") outcome?: string
+  ) {
+    // 保留既有 view=participant（默认）与 view=viewable 完全兼容；新增 view=all_active 与 view=ended。
+    const normalizedView: ApprovalProgressListView =
+      view === "viewable" || view === "all_active" || view === "ended"
+        ? view
+        : "participant";
+    const normalizedStage: ApprovalProgressStageFilter | undefined =
+      stage === "pending_me" ||
+      stage === "upcoming_me" ||
+      stage === "approved_by_me" ||
+      stage === "initiated_by_me" ||
+      stage === "viewer" ||
+      stage === "viewer_only"
+        ? stage
+        : undefined;
+    const normalizedOutcome: ApprovalProgressEndedOutcome | undefined =
+      outcome === "approved" || outcome === "rejected_or_withdrawn" || outcome === "all"
+        ? outcome
+        : undefined;
+    if (normalizedStage !== undefined || normalizedOutcome !== undefined) {
+      return this.progress.list(user.id, cursor, businessType, businessId, normalizedView, {
+        ...(normalizedStage ? { stage: normalizedStage } : {}),
+        ...(normalizedOutcome ? { outcome: normalizedOutcome } : {})
+      });
+    }
+    return this.progress.list(user.id, cursor, businessType, businessId, normalizedView);
   }
 
   @Get(":instanceId")
   detail(@Param("instanceId") id: string, @CurrentUser() user: AuthenticatedUser, @Query("view") view?: string) {
-    return this.progress.detail(id, user.id, view === "viewable");
+    const allowViewer = view === "viewable" || view === "all_active" || view === "ended";
+    return this.progress.detail(id, user.id, allowViewer);
   }
 
   @Get(":instanceId/duty-sms")

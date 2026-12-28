@@ -27,6 +27,7 @@ import {
 import { canReadDraftRecord, filterVisibleDraftRecords } from "../common/draft-visibility";
 import type { Prisma } from "@prisma/client";
 import {
+  pickPendingHandlerFields,
   resolvePendingHandlersForInstances,
   resolveRoleHolderNamesBatch,
   type PendingHandlerFields
@@ -1184,11 +1185,7 @@ export class PaymentReadService {
       if (payment.status === "approval_pending" && latestApproval) {
         const resolved = pendingHandlersByApprovalId.get(latestApproval.id);
         if (resolved) {
-          handlerFields = {
-            currentHandlerNames: resolved.currentHandlerNames,
-            currentHandlerMode: resolved.currentHandlerMode,
-            currentHandlerSubtitle: resolved.currentHandlerSubtitle
-          };
+          handlerFields = pickPendingHandlerFields(resolved);
         }
       } else if (
         !remainderWithdrawn &&

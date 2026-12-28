@@ -30,7 +30,7 @@ const ACTION = {
 const COOLDOWN_MS = 300_000;
 const IN_APP_COOLDOWN_MS = 600_000;
 const REMIND_GLOBAL_LEADER_ROLES = new Set<RoleKey>(['chairman', 'general_manager', 'comprehensive_director']);
-const REMIND_FORBIDDEN_MESSAGE = '仅申请人、业务经办人或公司管理层（董事长/总经理/综合部主管）可发起催办';
+const REMIND_FORBIDDEN_MESSAGE = '仅申请人、业务经办人、本流程后续节点审批人或公司管理层（董事长/总经理/综合部主管）可发起催办';
 const SCAN_LIMIT = 200;
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
@@ -101,7 +101,7 @@ export class IndependentApprovalProgressService {
 
   /**
    * 面向统一审批进度合并列表的独立审核采集：
-   * 按 `updatedAt DESC, id DESC` 排序返回严格晚于 `after` 的记录，支持 `viewableOnly` 视图，
+   * 按 `updatedAt DESC, id DESC` 排序返回严格晚于 `after` 的记录，支持 `viewableOnly`、`all_active` 与 `ended` 视图，
    * 保证独立审核不会被大量 `ApprovalInstance` 饥饿截断。
    */
   async listForMerge(
@@ -112,11 +112,19 @@ export class IndependentApprovalProgressService {
       businessId?: string;
       limit?: number;
       viewableOnly?: boolean;
+      allowViewer?: boolean;
+      statusScope?: 'active' | 'ended';
+      outcome?: 'approved' | 'rejected_or_withdrawn' | 'all';
+      stage?: 'pending_me' | 'upcoming_me' | 'approved_by_me' | 'initiated_by_me' | 'viewer' | 'viewer_only';
     } = {}
   ) {
     const directory = await this.directory(this.prisma);
     if (!directory.byId.get(actorId)?.isActive) return { items: [] as Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[], hasMore: false };
     const viewableOnly = options.viewableOnly === true;
+    const allowViewer = viewableOnly || options.allowViewer === true;
+    const statusScope = options.statusScope;
+    const outcome = options.outcome ?? 'all';
+    const stage = options.stage;
     const pageSize = Math.max(1, Math.min(60, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 30));
     const need = pageSize + 1;
     const after = options.after;
@@ -125,11 +133,31 @@ export class IndependentApprovalProgressService {
     const collected = new Map<string, Awaited<ReturnType<IndependentApprovalProgressService['detail']>>>();
     let anySourceTruncated = false;
 
+    const matchesViewFilter = (projected: Awaited<ReturnType<IndependentApprovalProgressService['detail']>>) => {
+      if (viewableOnly && !projected.viewerOnly) return false;
+      if (statusScope === 'active') {
+        if (projected.status !== 'in_progress') return false;
+        if (stage) {
+          if (stage === 'viewer_only') {
+            if (!projected.viewerOnly && projected.myQueueStage !== 'viewer') return false;
+          } else if (projected.myQueueStage !== stage) {
+            return false;
+          }
+        }
+      } else if (statusScope === 'ended') {
+        if (projected.status === 'in_progress') return false;
+        if (outcome === 'approved' && projected.status !== 'approved') return false;
+        if (outcome === 'rejected_or_withdrawn' && !['rejected', 'cancelled'].includes(projected.status)) return false;
+      }
+      if (after && !isStrictlyAfter(projected, after)) return false;
+      return true;
+    };
+
     if (options.businessId) {
       for (const source of sources) {
         try {
-          const projected = this.project(await this.context(this.prisma, `${ID_PREFIX}${source.kind}:${options.businessId}`, actorId, directory, undefined, false, viewableOnly));
-          if ((!viewableOnly || projected.viewerOnly) && (!after || isStrictlyAfter(projected, after))) {
+          const projected = this.project(await this.context(this.prisma, `${ID_PREFIX}${source.kind}:${options.businessId}`, actorId, directory, undefined, false, allowViewer));
+          if (matchesViewFilter(projected)) {
             collected.set(projected.id, projected);
           }
         } catch (error) {
@@ -145,6 +173,42 @@ export class IndependentApprovalProgressService {
       const matched: Awaited<ReturnType<IndependentApprovalProgressService['detail']>>[] = [];
       let scanned = 0;
       const prefix = `${ID_PREFIX}${source.kind}:`;
+      if (statusScope === 'active' && typeof source.listActiveIds === 'function') {
+        let activeCursor: string | undefined;
+        const seenActiveIds = new Set<string>();
+        let activeExhausted = false;
+        while (scanned < SCAN_LIMIT) {
+          const take = Math.min(100, SCAN_LIMIT - scanned);
+          const ids = await source.listActiveIds(this.prisma, activeCursor, take);
+          if (!ids.length || ids.every(id => seenActiveIds.has(id))) {
+            activeExhausted = true;
+            break;
+          }
+          for (const rawId of ids) {
+            if (seenActiveIds.has(rawId)) continue;
+            seenActiveIds.add(rawId);
+            activeCursor = rawId;
+            scanned++;
+            const subject = await source.load(this.prisma, rawId);
+            if (!subject || subject.status !== 'in_progress') continue;
+            try {
+              const projected = this.project(await this.context(this.prisma, `${prefix}${rawId}`, actorId, directory, subject, false, allowViewer));
+              if (matchesViewFilter(projected)) {
+                matched.push(projected);
+              }
+            } catch (error) {
+              if (!(error instanceof NotFoundException)) throw error;
+            }
+          }
+          if (ids.length < take) {
+            activeExhausted = true;
+            break;
+          }
+        }
+        if (!activeExhausted && matched.length < need) anySourceTruncated = true;
+        return matched;
+      }
+
       let before: { updatedAt: Date; id?: string } | undefined =
         after && source.supportsUpdatedAtPushdown
           ? { updatedAt: new Date(after.updatedAt), ...(after.id.startsWith(prefix) ? { id: after.id.slice(prefix.length) } : {}) }
@@ -172,9 +236,11 @@ export class IndependentApprovalProgressService {
           const subject = await source.load(this.prisma, rawId);
           if (!subject) continue;
           lastLoadedSubject = subject;
+          if (statusScope === 'active' && subject.status !== 'in_progress') continue;
+          if (statusScope === 'ended' && subject.status === 'in_progress') continue;
           try {
-            const projected = this.project(await this.context(this.prisma, `${prefix}${rawId}`, actorId, directory, subject, false, viewableOnly));
-            if ((!viewableOnly || projected.viewerOnly) && (!after || isStrictlyAfter(projected, after))) {
+            const projected = this.project(await this.context(this.prisma, `${prefix}${rawId}`, actorId, directory, subject, false, allowViewer));
+            if (matchesViewFilter(projected)) {
               matched.push(projected);
               if (strictlyOrderedByUpdatedAt && matched.length >= need) break;
             }
@@ -355,8 +421,9 @@ export class IndependentApprovalProgressService {
       const progress = this.project(context);
       if (expectedToken !== progress.reminderToken) throw new ConflictException('审核进度或待审核人已变化，请刷新后重新确认催办对象');
       if (!progress.canRemind) throw new ConflictException(progress.reminderUnavailableReason ?? '当前不能催办');
-      const recipientIds = selectedRecipientIds ?? context.pendingIds;
-      if (!recipientIds.length || recipientIds.some(userId => !context.pendingIds.includes(userId))) {
+      const remindableIds = progress.remindableRecipients.map(user => user.id);
+      const recipientIds = selectedRecipientIds ?? remindableIds;
+      if (!recipientIds.length || recipientIds.some(userId => !remindableIds.includes(userId))) {
         throw new ConflictException('待审核人已变化，请刷新后重新选择');
       }
       if (!this.sms.available()) {
@@ -536,18 +603,43 @@ export class IndependentApprovalProgressService {
     const pilotBlocked = ['receipt_review', 'no_invoice', 'invoice_exception', 'abnormal_termination'].includes(subject.kind) && !this.pilot?.isEnabled(subject.projectId);
     const pendingByNode = subject.nodes.map((node, index) => !projectBlocked && !pilotBlocked && subject.status === 'in_progress' && index === subject.currentNodeIndex && node.status === '处理中'
       ? nodeIds[index].filter(userId => directory.byId.get(userId)?.isActive && !node.excludeUserIds?.includes(userId) && (node.roleKeys.length ? roleMatches(node, userId) : node.selectedUserIds !== undefined)) : []);
-    const isGlobalRemindLeader = [...(directory.rolesByUser.get(actorId)?.global ?? [])]
+    const pendingIds = unique(pendingByNode.flat());
+    const isActorSuperAdmin = Boolean(directory.rolesByUser.get(actorId)?.global.has('super_admin'));
+    const isGlobalRemindLeader = !isActorSuperAdmin && [...(directory.rolesByUser.get(actorId)?.global ?? [])]
       .some(role => REMIND_GLOBAL_LEADER_ROLES.has(role as RoleKey));
     const participants = new Set([subject.applicantUserId, ...subject.participantIds, ...subject.history.map(event => event.actorUserId), ...nodeIds.flat()]);
     const isParticipant = participants.has(actorId);
-    const canView = !isParticipant && allowViewer && this.canViewSubject(subject, directory, actorId);
+    const canView = !isParticipant && allowViewer && !isActorSuperAdmin && this.canViewSubject(subject, directory, actorId);
     if (!isParticipant && !(allowGlobalRemindLeader && !projectBlocked && isGlobalRemindLeader) && !canView) {
       throw new NotFoundException('审核流程不存在或无权查看');
     }
-    const canRemindActor = Boolean(
+    let myUpcomingNodeIndex: number | null = null;
+    if (
+      !projectBlocked &&
+      !pilotBlocked &&
+      subject.status === 'in_progress' &&
+      !isActorSuperAdmin &&
+      !pendingIds.includes(actorId) &&
+      subject.kind !== 'employee_registration'
+    ) {
+      for (let idx = subject.currentNodeIndex + 1; idx < subject.nodes.length; idx += 1) {
+        const node = subject.nodes[idx];
+        if (!node || node.status !== '未开始') continue;
+        const eligible =
+          nodeIds[idx].includes(actorId) &&
+          !node.excludeUserIds?.includes(actorId) &&
+          (node.roleKeys.length ? roleMatches(node, actorId) : node.selectedUserIds !== undefined);
+        if (eligible) {
+          myUpcomingNodeIndex = idx;
+          break;
+        }
+      }
+    }
+    const canRemindActor = !isActorSuperAdmin && Boolean(
       (subject.applicantUserId && actorId === subject.applicantUserId) ||
       subject.handlerUserIds?.includes(actorId) ||
-      isGlobalRemindLeader
+      isGlobalRemindLeader ||
+      myUpcomingNodeIndex !== null
     );
     const logs = await db.auditLog.findMany({ where: { businessType: REMINDER_BUSINESS, businessId: id, action: { in: Object.values(ACTION) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const targetPath =
@@ -558,7 +650,7 @@ export class IndependentApprovalProgressService {
         subject.id,
         subject.projectId ? ({ projectId: subject.projectId } as never) : null
       ));
-    return { id, actorId, isParticipant, subject, targetPath, directory, nodeIds, pendingByNode, pendingIds: unique(pendingByNode.flat()), logs, project, pilotBlocked, projectBlocked, canRemindActor };
+    return { id, actorId, isParticipant, subject, targetPath, directory, nodeIds, pendingByNode, pendingIds, logs, project, pilotBlocked, projectBlocked, canRemindActor, myUpcomingNodeIndex };
   }
 
   private async lockedContext(db: Db, id: string, actorId: string, allowGlobalRemindLeader = false) {
@@ -592,7 +684,15 @@ export class IndependentApprovalProgressService {
     const now = Date.now();
     const requestCooldownExpiry = (request: (typeof requests)[number]) =>
       request.createdAt.getTime() + (request.action === ACTION.inAppRequest ? IN_APP_COOLDOWN_MS : COOLDOWN_MS);
-    const activeCooldownExpiries = relevantRequests.map(requestCooldownExpiry).filter(expiry => expiry > now);
+    const activeCooldownRequests = relevantRequests.filter(request => requestCooldownExpiry(request) > now);
+    const activeCooldownExpiries = activeCooldownRequests.map(requestCooldownExpiry);
+    const lastActiveCooldownRequest = activeCooldownRequests.at(-1);
+    const lastCooldownActorName = lastActiveCooldownRequest
+      ? directory.byId.get(lastActiveCooldownRequest.actorUserId ?? '')?.name?.trim() || null
+      : null;
+    const cooldownMessage = lastCooldownActorName
+      ? `${lastCooldownActorName}刚刚已催办，请稍后再试`
+      : '刚刚已催办，请稍后再试';
     const last = relevantRequests.at(-1);
     const nextRemindAt = activeCooldownExpiries.length
       ? new Date(Math.max(...activeCooldownExpiries)).toISOString()
@@ -601,7 +701,23 @@ export class IndependentApprovalProgressService {
         : null;
     const active = subject.status === 'in_progress';
     const smsAvailable = this.sms.available();
-    const baseUnavailableReason = !active ? '流程已结束' : projectBlocked ? '项目已停用，暂不能催办' : pilotBlocked ? '该项目尚未启用零采办理，暂不能催办' : !context.canRemindActor ? REMIND_FORBIDDEN_MESSAGE : !pendingIds.length ? '当前没有有效待审核人' : nextRemindAt && Date.parse(nextRemindAt) > now ? '刚刚已催办，请稍后再试' : null;
+    const nonSelfPendingIds = pendingIds.filter(uid => uid !== context.actorId);
+    const inCooldown = Boolean(nextRemindAt && Date.parse(nextRemindAt) > now);
+    const baseUnavailableReason = !active
+      ? '流程已结束'
+      : projectBlocked
+        ? '项目已停用，暂不能催办'
+        : pilotBlocked
+          ? '该项目尚未启用零采办理，暂不能催办'
+          : !context.canRemindActor
+            ? REMIND_FORBIDDEN_MESSAGE
+            : !pendingIds.length
+              ? '当前没有有效待审核人'
+              : inCooldown
+                ? cooldownMessage
+                : !nonSelfPendingIds.length
+                  ? '当前待审核人仅为您本人，无需催办'
+                  : null;
     const canInAppRemind = baseUnavailableReason === null;
     const canRemind = canInAppRemind;
     const remindChannel: 'sms' | 'in_app' | null = !canInAppRemind ? null : (smsAvailable ? 'sms' : 'in_app');
@@ -674,6 +790,34 @@ export class IndependentApprovalProgressService {
         signedAt: event.createdAt.toISOString()
       }));
     };
+    const canHandle = active && !projectBlocked && !pilotBlocked && pendingIds.includes(context.actorId);
+    const myUpcomingNodeIndex = context.myUpcomingNodeIndex;
+    const myUpcomingNodeName =
+      myUpcomingNodeIndex !== null && subject.nodes[myUpcomingNodeIndex]
+        ? subject.nodes[myUpcomingNodeIndex].name
+        : null;
+    const nodesAheadCount =
+      myUpcomingNodeIndex !== null
+        ? Math.max(1, myUpcomingNodeIndex - subject.currentNodeIndex)
+        : null;
+    const totalNodeCount = subject.nodes.length;
+    const hasApprovedByMe = approvalEvents.some(event => event.actorUserId === context.actorId);
+    const isInitiator = Boolean(
+      (subject.applicantUserId && subject.applicantUserId === context.actorId) ||
+      subject.handlerUserIds?.includes(context.actorId)
+    );
+    const myQueueStage: 'pending_me' | 'upcoming_me' | 'approved_by_me' | 'initiated_by_me' | 'viewer' =
+      !context.isParticipant
+        ? 'viewer'
+        : canHandle
+          ? 'pending_me'
+          : myUpcomingNodeIndex !== null
+            ? 'upcoming_me'
+            : hasApprovedByMe
+              ? 'approved_by_me'
+              : isInitiator
+                ? 'initiated_by_me'
+                : 'viewer';
     return {
       id, businessType: subject.kind, businessId: subject.id, title: subject.title,
       businessTypeLabel: subject.title,
@@ -693,6 +837,11 @@ export class IndependentApprovalProgressService {
       canReturnToPrevious: false,
       createdAt: subject.createdAt.toISOString(), updatedAt: subject.updatedAt.toISOString(), currentNodeIndex: subject.currentNodeIndex,
       currentNodeName: active ? subject.nodes[subject.currentNodeIndex]?.name ?? '待核对审核节点' : '流程已结束',
+      myQueueStage,
+      myUpcomingNodeIndex,
+      myUpcomingNodeName,
+      nodesAheadCount,
+      totalNodeCount,
       ...(active || rejection
         ? {
             currentHandlerNames,
@@ -709,7 +858,7 @@ export class IndependentApprovalProgressService {
           ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }
           : null
       })),
-      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle: active && pendingIds.includes(context.actorId), canWithdraw: false, withdrawHint: null, remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind, canInAppRemind, remindChannel, reminderUnavailableReason, smsReminderUnavailableReason, inAppReminderUnavailableReason, nextRemindAt,
+      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle, canWithdraw: false, withdrawHint: null, remindableRecipients: reminderUnavailableReason ? [] : nonSelfPendingIds.map(person), canRemind, canInAppRemind, remindChannel, reminderUnavailableReason, smsReminderUnavailableReason, inAppReminderUnavailableReason, nextRemindAt,
       reminderToken: createHash('sha256').update(JSON.stringify([id, subject.status, subject.currentNodeIndex, subject.updatedAt.toISOString(), subject.nodes.map(node => [node.name, node.status]), [...pendingIds].sort()])).digest('hex'),
       history: [
         ...subject.history.map((event, index) => ({ id: `${id}:history:${index}`, actor: person(event.actorUserId), action: event.action, comment: event.comment, createdAt: event.createdAt.toISOString() })),

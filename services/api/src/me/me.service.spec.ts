@@ -3102,7 +3102,7 @@ describe("MeService", () => {
 
     const result = await service.getWorkItems("user-1");
 
-    expect(Object.keys(result.approvalCenter).sort()).toEqual(["handledByMe", "pendingApproval", "startedByMe"]);
+    expect(Object.keys(result.approvalCenter).sort()).toEqual(["handledByMe", "pendingApproval", "startedByMe", "upcomingApproval"]);
     expect(result.approvalCenter).not.toHaveProperty("delegatedToMe");
     expect(result.approvalCenter).not.toHaveProperty("overdueReminder");
     expect(result.approvalCenter.pendingApproval[0]).toMatchObject({
@@ -4035,6 +4035,7 @@ describe("MeService takeover handover continuation", () => {
     expect(result.approvalCenter.pendingApproval.some((i) => i.type === "payment_execution")).toBe(false);
     expect(result.approvalCenterMeta).toEqual({
       pendingApprovalTotal: 36,
+      upcomingApprovalTotal: 0,
       startedByMeTotal: 0,
       handledByMeTotal: 0
     });

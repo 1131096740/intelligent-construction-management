@@ -32,6 +32,12 @@ import {
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { approvalDateTime } from "../approval/approval-date";
+import {
+  resolveRoleHolderNamesBatch,
+  type MyApprovalTurnState,
+  type PendingHandlerFields,
+  type RoleHolderLookupRequest
+} from "../approval/pending-handler-display";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuditService } from "../audit/audit.service";
@@ -613,7 +619,19 @@ export class ContractSimpleTakeoverService {
         ])
       )
     );
-    const [projects, contracts, versions, users, pendingCorrections] = await Promise.all([
+    const takeoverRoleRequests = takeovers.flatMap<RoleHolderLookupRequest>((item) => {
+      if (item.takeoverStatus === "pending_cashier" || item.takeoverStatus === "pending_finance") {
+        return [{ key: item.id, roleKeys: ["finance_staff"], projectId: item.projectId, scope: "global" }];
+      }
+      if (item.takeoverStatus === "pending_finance_review") {
+        return [{ key: item.id, roleKeys: ["finance_director"], projectId: item.projectId, scope: "global" }];
+      }
+      if (item.takeoverStatus === "pending_review") {
+        return [{ key: item.id, roleKeys: ["contract_director"], projectId: item.projectId, scope: "any" }];
+      }
+      return [];
+    });
+    const [projects, contracts, versions, users, pendingCorrections, takeoverRoleHolders] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: Array.from(new Set(takeovers.map(item => item.projectId))) } },
         select: { id: true, name: true }
@@ -638,7 +656,10 @@ export class ContractSimpleTakeoverService {
             },
             select: { takeoverId: true }
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      takeoverRoleRequests.length
+        ? resolveRoleHolderNamesBatch(this.prisma, takeoverRoleRequests)
+        : Promise.resolve(new Map<string, string[]>())
     ]);
 
     const projectNameById = new Map(projects.map(item => [item.id, item.name]));
@@ -723,6 +744,84 @@ export class ContractSimpleTakeoverService {
         version.amountLimitType === "unlimited" ||
         version.amountLimitType === "uncapped" ||
         form.amountNature === "uncapped";
+      const createdByName = userNameById.get(takeover.createdByUserId) ?? "";
+      const handlerFields: PendingHandlerFields = (() => {
+        const dbStatus = takeover.takeoverStatus;
+        const canFinanceNext = !isSuperAdmin && canPerform("contract.takeover.finance_facts.confirm", roles as never);
+        const canContractNext = !isSuperAdmin && canPerform("contract.archive.confirm", roles as never);
+        if (dbStatus === "pending_cashier" || dbStatus === "pending_finance") {
+          const holders = takeoverRoleHolders.get(takeover.id) ?? [];
+          let myApprovalTurnState: MyApprovalTurnState = "none";
+          let nodesAheadCount: number | null = null;
+          let myUpcomingNodeName: string | null = null;
+          if (canCashierFill) {
+            myApprovalTurnState = "current";
+          } else if (canFinanceNext) {
+            myApprovalTurnState = "upcoming";
+            nodesAheadCount = 1;
+            myUpcomingNodeName = "财务主管复核";
+          } else if (canContractNext) {
+            myApprovalTurnState = "upcoming";
+            nodesAheadCount = 2;
+            myUpcomingNodeName = "合同部主管复核并归档";
+          }
+          return {
+            currentHandlerNames: holders,
+            currentHandlerMode: holders.length > 1 ? "any" : "single",
+            currentHandlerSubtitle: "待出纳填期初已付",
+            myApprovalTurnState,
+            nodesAheadCount,
+            myUpcomingNodeName
+          };
+        }
+        if (dbStatus === "pending_finance_review") {
+          const holders = takeoverRoleHolders.get(takeover.id) ?? [];
+          let myApprovalTurnState: MyApprovalTurnState = "none";
+          let nodesAheadCount: number | null = null;
+          let myUpcomingNodeName: string | null = null;
+          if (canFinanceReview) {
+            myApprovalTurnState = "current";
+          } else if (canContractNext) {
+            myApprovalTurnState = "upcoming";
+            nodesAheadCount = 1;
+            myUpcomingNodeName = "合同部主管复核并归档";
+          }
+          return {
+            currentHandlerNames: holders,
+            currentHandlerMode: holders.length > 1 ? "any" : "single",
+            currentHandlerSubtitle: "待财务主管复核",
+            myApprovalTurnState,
+            nodesAheadCount,
+            myUpcomingNodeName
+          };
+        }
+        if (dbStatus === "pending_review") {
+          const holders = takeoverRoleHolders.get(takeover.id) ?? [];
+          return {
+            currentHandlerNames: holders,
+            currentHandlerMode: holders.length > 1 ? "any" : "single",
+            currentHandlerSubtitle: "待合同部主管复核并归档",
+            myApprovalTurnState: canContractReview ? "current" : "none",
+            nodesAheadCount: null,
+            myUpcomingNodeName: null
+          };
+        }
+        if (dbStatus === "draft") {
+          return {
+            currentHandlerNames: createdByName ? [createdByName] : [],
+            currentHandlerMode: "single",
+            currentHandlerSubtitle: "草稿待提交"
+          };
+        }
+        if (dbStatus === "needs_supplement" || dbStatus === "returned") {
+          return {
+            currentHandlerNames: createdByName ? [createdByName] : [],
+            currentHandlerMode: "single",
+            currentHandlerSubtitle: "已退回待补充"
+          };
+        }
+        return {};
+      })();
       results.push({
         takeoverId: takeover.id,
         contractId: contract.id,
@@ -753,7 +852,8 @@ export class ContractSimpleTakeoverService {
         reviewComment: takeover.reviewComment,
         abandonReason: takeover.abandonReason ?? null,
         abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
-        createdByName: userNameById.get(takeover.createdByUserId) ?? "",
+        createdByName,
+        ...handlerFields,
         cashierFilledByName: takeover.cashierFilledByUserId ? (userNameById.get(takeover.cashierFilledByUserId) ?? null) : null,
         cashierFilledAt: takeover.cashierFilledAt?.toISOString() ?? null,
         cashierNote: takeover.cashierNote ?? null,

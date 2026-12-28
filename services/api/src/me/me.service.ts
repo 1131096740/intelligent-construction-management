@@ -22,6 +22,11 @@ import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employe
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
+import {
+  attachUpcomingCanRemindFlags,
+  independentUpcomingApprovalWorkItems,
+  sortUpcomingWorkItems
+} from "./upcoming-approval-work-items";
 import { computeNavBadgeCounts, sortPendingWorkItems } from "./navigation-badge-counts";
 import {
   groupWorkItems,
@@ -234,9 +239,10 @@ function isNonInsideContractSubject(signingSubjectType: string) {
   return signingSubjectType === "affiliate" || signingSubjectType === "upward";
 }
 
-/** 审批中心四视图：委托并入待审批、逾期为筛选；我参与的与我可查看由审批进度接口提供。 */
+/** 审批中心视图（Plan A）：待我审批、即将到我、我发起的、已处理；全部在途与归档由审批进度接口提供。 */
 export type ApprovalCenterViewKey =
   | "pendingApproval"
+  | "upcomingApproval"
   | "startedByMe"
   | "handledByMe";
 export type WorkItemKind =
@@ -361,6 +367,22 @@ export interface WorkItem {
   dutyStepKey?: string;
   /** 审批流当前待办节点序号（存在节点序号时填充）。 */
   nodeIndex?: number;
+  /** 审批实例 ID 或独立复核进度 ID（"independent:<kind>:<id>"），供前端直连进度/催办弹窗。 */
+  approvalInstanceId?: string;
+  /** 与 approvalInstanceId 一致的审批进度主键，便于直接调用 GET /approval-progress/:id 或催办。 */
+  progressInstanceId?: string;
+  /** 当前活跃审批节点序号（0-based）。 */
+  currentNodeIndex?: number;
+  /** 审批流程总节点数。 */
+  totalNodeCount?: number;
+  /** 当前用户在后续串联链路中最早将轮到的节点序号；非后续节点审批人或当前已轮到时为 null。 */
+  myUpcomingNodeIndex?: number | null;
+  /** 当前用户即将审批的节点中文名称。 */
+  myUpcomingNodeName?: string | null;
+  /** 当前活跃节点到本人审批节点之间相隔的棒数（>= 1）。 */
+  nodesAheadCount?: number | null;
+  /** 当前用户此刻是否可直接发起催办（已综合校验权限、存在非本人待审人与节点冷却期）。 */
+  canRemind?: boolean;
 }
 
 export interface WorkItemActionGroupView {
@@ -461,6 +483,7 @@ export interface WorkItemsReadModel {
   approvalCenter: Record<ApprovalCenterViewKey, WorkItem[]>;
   approvalCenterMeta?: {
     pendingApprovalTotal: number;
+    upcomingApprovalTotal: number;
     startedByMeTotal: number;
     handledByMeTotal: number;
   };
@@ -1308,9 +1331,17 @@ export class MeService {
       "contract.create",
       "contract.submit"
     ]);
+    const activeInstancesPromise: Promise<ApprovalInstanceForWorkItem[]> =
+      typeof this.prisma.approvalInstance?.findMany === "function"
+        ? (this.prisma.approvalInstance.findMany({
+            where: this.activeApprovalWhere(),
+            orderBy: { updatedAt: "desc" }
+          }) as Promise<ApprovalInstanceForWorkItem[]>)
+        : Promise.resolve([]);
     const contractLifecycleItems = await this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
     const [
       pending,
+      upcomingRaw,
       draftResult,
       blockedTakeovers,
       startedApprovals,
@@ -1326,7 +1357,16 @@ export class MeService {
             scopes,
             projectNameById,
             evaluatedAt,
-            contractLifecycleItems.pending
+            contractLifecycleItems.pending,
+            activeInstancesPromise
+          ),
+        () =>
+          this.upcomingApprovalWorkItems(
+            scopes,
+            userId,
+            projectNameById,
+            evaluatedAt,
+            activeInstancesPromise
           ),
         () =>
           this.myDraftWorkItems(
@@ -1365,6 +1405,7 @@ export class MeService {
       4
     ) as [
       WorkItem[],
+      WorkItem[],
       Awaited<ReturnType<MeService["myDraftWorkItems"]>>,
       WorkItem[],
       WorkItem[],
@@ -1386,15 +1427,57 @@ export class MeService {
       ...startedIndependent
     ];
 
-    await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
+    // 红点与队列互斥：已在 pending（当前待我处理）中的同一审批实例/单据绝不重复出现在即将到我中。
+    const pendingInstanceIds = new Set<string>();
+    const pendingBusinessKeys = new Set<string>();
+    for (const item of pending) {
+      if (item[workItemApprovalInstanceId]) pendingInstanceIds.add(item[workItemApprovalInstanceId]);
+      if (item.approvalInstanceId) pendingInstanceIds.add(item.approvalInstanceId);
+      if (item.id.startsWith("approval:")) pendingInstanceIds.add(item.id.slice("approval:".length));
+      const generalMatch = /^general-request-duty:([^:]+):/.exec(item.id);
+      if (generalMatch) pendingInstanceIds.add(generalMatch[1]);
+      const principalMatch = /^principal-return-review:([^:]+):/.exec(item.id);
+      if (principalMatch) pendingInstanceIds.add(principalMatch[1]);
+      if (item.businessType && item.businessId) {
+        pendingBusinessKeys.add(`${item.businessType}:${item.businessId}`);
+      }
+      if (item.progressBusinessType && (item.progressBusinessId ?? item.businessId)) {
+        pendingBusinessKeys.add(`${item.progressBusinessType}:${item.progressBusinessId ?? item.businessId}`);
+      }
+      const independentKind = resolveWorkItemIndependentProgressKind(item);
+      if (independentKind && (item.progressBusinessId ?? item.businessId)) {
+        pendingBusinessKeys.add(`${independentKind}:${item.progressBusinessId ?? item.businessId}`);
+      }
+    }
+    const dedupedUpcoming = upcomingRaw.filter((item) => {
+      if (item.approvalInstanceId && pendingInstanceIds.has(item.approvalInstanceId)) return false;
+      if (item.progressInstanceId && pendingInstanceIds.has(item.progressInstanceId)) return false;
+      if (item.businessType && item.businessId && pendingBusinessKeys.has(`${item.businessType}:${item.businessId}`)) {
+        return false;
+      }
+      if (
+        item.progressBusinessType &&
+        (item.progressBusinessId ?? item.businessId) &&
+        pendingBusinessKeys.has(`${item.progressBusinessType}:${item.progressBusinessId ?? item.businessId}`)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    await addContractRelationshipSummaries(this.prisma,[...pending,...dedupedUpcoming,...blocked,...started,...draftResult.items,...handledByMe]);
     await Promise.all([
       this.attachIndependentApprovalReminders(userId, pending, evaluatedAt),
-      this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
+      this.attachActiveApprovalReminders(userId, pending, evaluatedAt),
+      attachUpcomingCanRemindFlags(this.prisma, dedupedUpcoming, evaluatedAt)
     ]);
     const currentUserName = await this.loadCurrentUserName(userId);
     finalizeWorkItemMetadata(pending, currentUserName);
-    finalizeWorkItemMetadata([...blocked, ...started, ...handledByMe], null);
+    finalizeWorkItemMetadata([...dedupedUpcoming, ...blocked, ...started, ...handledByMe], null);
     finalizeWorkItemMetadata(draftResult.items, currentUserName);
+    const upcomingApproval = sortUpcomingWorkItems(
+      dedupedUpcoming.map((item) => ({ ...item, canHandle: false }))
+    );
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
@@ -1423,12 +1506,15 @@ export class MeService {
       approvalCenter: {
         // 委托待办已在 pending 中按当前职责产生，不再单列视图；逾期由 overdue 筛选。
         // 把关类（待审批 + 待复核确认）全部进入审批中心「待我审批」，纯执行/草稿/补资料不进入。
+        // 「即将到我」独立陈列，严禁混入 pending / pendingApproval / navBadgeCounts 红点！
         pendingApproval,
+        upcomingApproval,
         startedByMe: started,
         handledByMe
       },
       approvalCenterMeta: {
         pendingApprovalTotal: pendingApproval.length,
+        upcomingApprovalTotal: upcomingApproval.length,
         startedByMeTotal: started.length,
         handledByMeTotal: handledByMe.length
       },
@@ -1479,11 +1565,13 @@ export class MeService {
       },
       approvalCenter: {
         pendingApproval,
+        upcomingApproval: [],
         startedByMe: [],
         handledByMe: []
       },
       approvalCenterMeta: {
         pendingApprovalTotal: pendingApproval.length,
+        upcomingApprovalTotal: 0,
         startedByMeTotal: 0,
         handledByMeTotal: 0
       },
@@ -1559,7 +1647,8 @@ export class MeService {
   }
 
   private async collectCurrentPending(userId: string, scopes: ProjectRoleScope[], projectNameById: Map<string, string>,
-    evaluatedAt: Date, contractLifecyclePending: Promise<WorkItem[]> | WorkItem[]): Promise<WorkItem[]> {
+    evaluatedAt: Date, contractLifecyclePending: Promise<WorkItem[]> | WorkItem[],
+    preloadedActiveInstances?: Promise<ApprovalInstanceForWorkItem[]>): Promise<WorkItem[]> {
     const projectIds = scopes.map(scope => scope.projectId);
     const contractDraftProjectIds = this.projectIdsFor(scopes, ["contract.create", "contract.submit"]);
     const visibility = new ProjectVisibilityService(this.prisma);
@@ -1705,7 +1794,7 @@ export class MeService {
           true
         ),
         () => rejectedApprovalCorrectionWorkItems(this.prisma, userId, projectNameById, evaluatedAt),
-        () => this.approvalWorkItems(scopes, userId, "pending", evaluatedAt),
+        () => this.approvalWorkItems(scopes, userId, "pending", evaluatedAt, undefined, preloadedActiveInstances),
         () => independentPendingWorkItems({
           prisma: this.prisma,
           userId,
@@ -4735,15 +4824,19 @@ export class MeService {
     userId: string,
     mode: "pending" | "started" | "delegated",
     evaluatedAt: Date,
-    scope?: "contract"
+    scope?: "contract",
+    preloadedActiveInstances?: Promise<ApprovalInstanceForWorkItem[]>
   ): Promise<WorkItem[]> {
-    const instances = (await this.prisma.approvalInstance.findMany({
-      where: {
-        ...(scope === "contract" ? { businessType: { in: ["contract_version", "contract_work_completion", "external_contract_application"] }, status: "in_progress" } : this.activeApprovalWhere()),
-        ...(mode === "started" ? { applicantUserId: userId } : {})
-      },
-      orderBy: { updatedAt: "desc" },
-    })) as ApprovalInstanceForWorkItem[];
+    const instances =
+      mode === "pending" && scope !== "contract" && preloadedActiveInstances
+        ? await preloadedActiveInstances
+        : ((await this.prisma.approvalInstance.findMany({
+            where: {
+              ...(scope === "contract" ? { businessType: { in: ["contract_version", "contract_work_completion", "external_contract_application"] }, status: "in_progress" } : this.activeApprovalWhere()),
+              ...(mode === "started" ? { applicantUserId: userId } : {})
+            },
+            orderBy: { updatedAt: "desc" }
+          })) as ApprovalInstanceForWorkItem[]);
     const globalRoleKeys = this.globalRoleKeysFromScopes(scopes);
     const effectiveGlobalRoleKeys = resolveEffectiveRoleKeys(globalRoleKeys, []);
     const roleKeysByProject = new Map(scopes.map((scope) => [scope.projectId, scope.roleKeys]));
@@ -4996,6 +5089,412 @@ export class MeService {
       items.push(...generalItems, ...fundReviewItems, ...principalReturnItems);
     }
     return items;
+  }
+
+  /**
+   * 采集当前用户在全站串联正式审批（含综合采购 V2、公司互转、垫资本金归还）及多步独立复核中的「即将到我」清单。
+   * 复用已拉取的活跃 ApprovalInstance[]，严禁写入 pending / pendingApproval / navBadgeCounts。
+   */
+  private async upcomingApprovalWorkItems(
+    scopes: ProjectRoleScope[],
+    userId: string,
+    projectNameById: ReadonlyMap<string, string>,
+    evaluatedAt: Date,
+    preloadedActiveInstances: Promise<ApprovalInstanceForWorkItem[]>
+  ): Promise<WorkItem[]> {
+    const globalRoleKeys = this.globalRoleKeysFromScopes(scopes);
+    if (globalRoleKeys.includes("super_admin")) return [];
+
+    const effectiveGlobalRoleKeys = resolveEffectiveRoleKeys(globalRoleKeys, []);
+    const roleKeysByProject = new Map(scopes.map((scope) => [scope.projectId, scope.roleKeys]));
+    const visibleProjectIds = new Set(scopes.map((scope) => scope.projectId));
+
+    const [baseInstances, extraInstances, independentItems] = await Promise.all([
+      preloadedActiveInstances,
+      typeof this.prisma.approvalInstance?.findMany === "function"
+        ? (this.prisma.approvalInstance.findMany({
+            where: {
+              status: { in: ["in_progress", "approval_pending"] },
+              businessType: { in: ["company_transfer", "registered_principal_return"] }
+            },
+            orderBy: { updatedAt: "desc" }
+          }) as Promise<ApprovalInstanceForWorkItem[]>)
+        : Promise.resolve([] as ApprovalInstanceForWorkItem[]),
+      independentUpcomingApprovalWorkItems({
+        prisma: this.prisma,
+        userId,
+        scopes,
+        globalRoleKeys,
+        projectNameById,
+        evaluatedAt
+      })
+    ]);
+
+    const seenInstanceIds = new Set<string>();
+    const serialCandidates: ApprovalInstanceForWorkItem[] = [];
+    for (const instance of [...baseInstances, ...extraInstances]) {
+      if (seenInstanceIds.has(instance.id)) continue;
+      seenInstanceIds.add(instance.id);
+      if (isParallelApprovalRound(instance.frozenNodes)) continue;
+      if (!Array.isArray(instance.frozenNodes)) continue;
+      if (instance.currentNodeIndex < 0 || instance.currentNodeIndex + 1 >= instance.frozenNodes.length) {
+        continue;
+      }
+      if (isLegacySettlementApproval(instance)) continue;
+      serialCandidates.push(instance);
+    }
+
+    if (!serialCandidates.length) {
+      return independentItems;
+    }
+
+    // 轻量预筛：仅当用户可能在任一后续节点上命中（冻结候选人、转交/委托、或本人全局/任一项目岗位匹配 roleKeys）时才加载业务详情，杜绝多余查询。
+    const allUserRoleKeys = new Set<RoleKey>([
+      ...effectiveGlobalRoleKeys,
+      ...scopes.flatMap((scope) => scope.roleKeys)
+    ]);
+    const mayMatchFutureNode = (instance: ApprovalInstanceForWorkItem) => {
+      const nodes = instance.frozenNodes as ApprovalNode[];
+      for (let idx = instance.currentNodeIndex + 1; idx < nodes.length; idx += 1) {
+        const node = nodes[idx];
+        if (!node || typeof node !== "object" || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) continue;
+        if (frozenCandidateUserIds(node).includes(userId)) return true;
+        if (this.hasAssignmentTodo(node, userId)) return true;
+        const roleKeys = this.stringArray(node.roleKeys) as RoleKey[];
+        if (roleKeys.some((role) => allUserRoleKeys.has(role))) return true;
+      }
+      return false;
+    };
+
+    const prefiltered = serialCandidates.filter(mayMatchFutureNode);
+    if (!prefiltered.length) {
+      return independentItems;
+    }
+
+    const standardCandidates = prefiltered.filter(
+      (i) => i.businessType !== "company_transfer" && i.businessType !== "registered_principal_return"
+    );
+    const companyTransferIds = prefiltered
+      .filter((i) => i.businessType === "company_transfer")
+      .map((i) => i.businessId);
+    const principalReturnIds = prefiltered
+      .filter((i) => i.businessType === "registered_principal_return")
+      .map((i) => i.businessId);
+    const generalV2Ids = prefiltered
+      .filter((i) => i.businessType === "general_procurement")
+      .map((i) => i.businessId);
+
+    const [details, transferRows, principalReturnRows, generalStatusRows, applicantNames] = await Promise.all([
+      standardCandidates.length ? this.approvalBusinessDetails(standardCandidates) : Promise.resolve(new Map<string, ApprovalBusinessDetail>()),
+      companyTransferIds.length && typeof this.prisma.companyTransfer?.findMany === "function"
+        ? this.prisma.companyTransfer.findMany({
+            where: { id: { in: companyTransferIds } },
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              approvalInstanceId: true,
+              protocolVersion: true,
+              requiresParallelRepaymentApproval: true,
+              sourceProjectId: true,
+              destinationProjectId: true,
+              amountCents: true,
+              reason: true,
+              frozenParties: true,
+              applicantUserId: true,
+              createdAt: true
+            }
+          })
+        : Promise.resolve([]),
+      principalReturnIds.length && typeof this.prisma.registeredPrincipalReturnApplication?.findMany === "function"
+        ? this.prisma.registeredPrincipalReturnApplication.findMany({
+            where: { id: { in: principalReturnIds } },
+            select: {
+              id: true,
+              projectId: true,
+              contributorName: true,
+              status: true,
+              approvalInstanceId: true,
+              requestedYuan: true,
+              reason: true,
+              createdByUserId: true,
+              createdAt: true
+            }
+          })
+        : Promise.resolve([]),
+      generalV2Ids.length && typeof this.prisma.generalProcurement?.findMany === "function"
+        ? this.prisma.generalProcurement.findMany({
+            where: { id: { in: generalV2Ids } },
+            select: { id: true, status: true, approvalInstanceId: true }
+          })
+        : Promise.resolve([]),
+      this.applicantNamesById(prefiltered.map((i) => i.applicantUserId))
+    ]);
+
+    const generalStatusById = new Map(generalStatusRows.map((row) => [row.id, row]));
+    for (const row of transferRows) {
+      if (row.status !== "submitted") continue;
+      const projId = row.sourceProjectId ?? row.destinationProjectId ?? null;
+      const isRepayment = Boolean(row.requiresParallelRepaymentApproval);
+      const isV2 = (row.protocolVersion ?? 1) === 2;
+      details.set(`company_transfer:${row.id}`, {
+        projectId: projId,
+        projectName: projId ? (projectNameById.get(projId) ?? "项目资金") : "公司自有资金",
+        businessCode: row.code,
+        businessTypeLabel: isRepayment ? "代付归还审批" : "公司互转审批",
+        title: isRepayment ? "公司代付款归还审批" : "公司间互转审批",
+        summary: cleanOptionalText(row.reason) ?? row.code,
+        summaryTags: buildSummaryTags([
+          isRepayment ? "代付归还" : "内部互转",
+          projId ? null : "公司自有资金"
+        ]),
+        payerName: extractTransferPayerName(row.frozenParties),
+        payeeName: extractTransferPayeeName(row.frozenParties),
+        submittedAt: toIsoDate(row.createdAt),
+        amountCents: row.amountCents,
+        targetPath: isV2
+          ? `/公司互转台账?recordId=${encodeURIComponent(row.id)}`
+          : `/公司互转台账?transferId=${encodeURIComponent(row.id)}`,
+        expenseApproval: { status: row.status, approvalInstanceId: row.approvalInstanceId, countKey: "reimbursement" }
+      });
+    }
+    for (const row of principalReturnRows) {
+      if (row.status !== "pending") continue;
+      details.set(`registered_principal_return:${row.id}`, {
+        projectId: row.projectId,
+        projectName: row.projectId ? (projectNameById.get(row.projectId) ?? "关联项目") : "公司日常",
+        businessCode: "垫资本金归还",
+        businessTypeLabel: "垫资本金归还审批",
+        title: `${row.contributorName} · 垫资本金归还`,
+        summary: cleanOptionalText(row.reason) ?? `${row.contributorName} · 垫资本金归还`,
+        payeeName: cleanOptionalText(row.contributorName),
+        submittedAt: toIsoDate(row.createdAt),
+        amountCents: BigInt(
+          new Prisma.Decimal(row.requestedYuan.toString())
+            .mul(100)
+            .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+            .toFixed(0)
+        ),
+        targetPath: `/垫资本金归还/${encodeURIComponent(row.id)}`,
+        expenseApproval: { status: row.status, approvalInstanceId: row.approvalInstanceId, countKey: "reimbursement" }
+      });
+    }
+
+    const matchesNodeForUpcoming = (
+      instance: ApprovalInstanceForWorkItem,
+      detail: ApprovalBusinessDetail,
+      node: ApprovalNode,
+      idx: number,
+      roleKeys: RoleKey[],
+      actorRoleScopes: ApprovalActorRoleScopes
+    ): boolean => {
+      if (!node || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) return false;
+      if (instance.businessType === "company_transfer" && instance.applicantUserId === userId) {
+        return false;
+      }
+      const nodeRoleKeys = this.stringArray(node.roleKeys) as RoleKey[];
+      if (instance.businessType === "general_procurement" && detail.requestProtocolVersion === 2) {
+        return (
+          (nodeRoleKeys.includes("comprehensive_director") &&
+            (actorRoleScopes.globalRoleKeys.includes("comprehensive_director") ||
+              Boolean(detail.projectId && actorRoleScopes.projectRoleKeys.includes("comprehensive_director")))) ||
+          (nodeRoleKeys.includes("project_manager") &&
+            Boolean(detail.projectId && actorRoleScopes.projectRoleKeys.includes("project_manager")))
+        );
+      }
+      if (
+        instance.businessType === "expense_claim" &&
+        (node as { candidatePolicy?: unknown }).candidatePolicy === "current_role_scope"
+      ) {
+        return Boolean(
+          resolveExpenseParallelDutyIdentity({
+            node: { ...node, approvedRoleKeys: [] },
+            actorUserId: userId,
+            actorRoleScopes
+          })
+        );
+      }
+      if (instance.businessType === "contract_version") {
+        const scopesByRole =
+          node.roleScopesByRole && typeof node.roleScopesByRole === "object" && !Array.isArray(node.roleScopesByRole)
+            ? (node.roleScopesByRole as Record<string, unknown>)
+            : {};
+        const matchesLiveRole = nodeRoleKeys.some((role) => {
+          const scope = scopesByRole[role];
+          if (scope === "global") return actorRoleScopes.globalRoleKeys.includes(role);
+          if (scope === "project") return Boolean(detail.projectId && actorRoleScopes.projectRoleKeys.includes(role));
+          return (
+            actorRoleScopes.globalRoleKeys.includes(role) ||
+            Boolean(detail.projectId && actorRoleScopes.projectRoleKeys.includes(role))
+          );
+        });
+        if (!matchesLiveRole && !this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)) {
+          return false;
+        }
+        return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, detail, idx);
+      }
+      const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
+      const roleMatch = supportsIndirect
+        ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
+        : this.hasDirectRoleTodo(node, roleKeys);
+      if (!roleMatch) return false;
+      return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, detail, idx);
+    };
+
+    const formalItems: WorkItem[] = [];
+    const formalEntries: Array<{
+      instance: ApprovalInstanceForWorkItem;
+      projectId: string | null;
+      item: WorkItem;
+    }> = [];
+
+    for (const instance of prefiltered) {
+      const detail = details.get(`${instance.businessType}:${instance.businessId}`);
+      if (!detail || detail.historicalEmployeeLoan) continue;
+      if (detail.projectId && !visibleProjectIds.has(detail.projectId)) continue;
+
+      if (instance.businessType === "general_procurement" && detail.requestProtocolVersion === 2) {
+        const gpRow = generalStatusById.get(instance.businessId);
+        if (!gpRow || gpRow.status !== "approval_pending" || gpRow.approvalInstanceId !== instance.id) {
+          continue;
+        }
+      }
+      if (instance.businessType === "expense_claim" && detail.expenseApproval) {
+        if (!this.isCurrentExpenseRound(instance, detail.expenseApproval)) continue;
+      }
+      if (
+        (instance.businessType === "company_transfer" || instance.businessType === "registered_principal_return") &&
+        detail.expenseApproval?.approvalInstanceId !== instance.id
+      ) {
+        continue;
+      }
+      if (
+        instance.businessType === "contract_version" &&
+        detail.contractApprovalVersion &&
+        detail.contractApprovalVersion.status !== "in_approval"
+      ) {
+        continue;
+      }
+      if (
+        (instance.businessType === "spot_procurement_version" || instance.businessType === "spot_procurement_payment") &&
+        this.spotPilot &&
+        !this.spotPilot.isEnabled(detail.projectId)
+      ) {
+        continue;
+      }
+
+      const nodes = instance.frozenNodes as ApprovalNode[];
+      const roleKeys = detail.projectId
+        ? (roleKeysByProject.get(detail.projectId) ?? [])
+        : effectiveGlobalRoleKeys;
+      const actorRoleScopes: ApprovalActorRoleScopes =
+        this.actorRoleScopesForProject(scopes, detail.projectId) ?? {
+          globalRoleKeys: effectiveGlobalRoleKeys,
+          projectRoleKeys: []
+        };
+
+      // 若当前节点已轮到本人，则不进入「即将到我」
+      const currentNode = nodes[instance.currentNodeIndex];
+      if (
+        currentNode &&
+        matchesNodeForUpcoming(instance, detail, currentNode, instance.currentNodeIndex, roleKeys, actorRoleScopes)
+      ) {
+        continue;
+      }
+
+      let myUpcomingNodeIndex: number | null = null;
+      for (let idx = instance.currentNodeIndex + 1; idx < nodes.length; idx += 1) {
+        if (matchesNodeForUpcoming(instance, detail, nodes[idx]!, idx, roleKeys, actorRoleScopes)) {
+          myUpcomingNodeIndex = idx;
+          break;
+        }
+      }
+      if (myUpcomingNodeIndex === null) continue;
+
+      const upcomingNodeName = formatApprovalNodeName(nodes[myUpcomingNodeIndex]);
+      const currentNodeLabel = formatApprovalNodeName(nodes[instance.currentNodeIndex]);
+      const instanceApplicantName = applicantNames.get(instance.applicantUserId);
+      const resolvedApplicantName = cleanOptionalText(detail.applicantName) ?? instanceApplicantName;
+      const resolvedHandlerName =
+        cleanOptionalText(detail.handlerName) ??
+        instanceApplicantName ??
+        resolvedApplicantName ??
+        null;
+      const detailSummaryTags = detail.summaryTags?.length ? buildSummaryTags(detail.summaryTags) : undefined;
+      const detailPurchaserName = cleanOptionalText(detail.purchaserName);
+      const detailBusinessTypeLabel = cleanOptionalText(detail.businessTypeLabel);
+
+      const workItem: WorkItem = {
+        id: `upcoming-approval:${instance.id}`,
+        approvalInstanceId: instance.id,
+        progressInstanceId: instance.id,
+        [workItemApprovalInstanceId]: instance.id,
+        type: "approval",
+        title: detail.title,
+        summary: cleanOptionalText(detail.summary) ?? deriveSummaryFromTitle(detail.title),
+        ...(detailSummaryTags?.length ? { summaryTags: detailSummaryTags } : {}),
+        ...(detailBusinessTypeLabel ? { businessTypeLabel: detailBusinessTypeLabel } : {}),
+        submittedAt: detail.submittedAt ?? toIsoDate(instance.createdAt ?? instance.updatedAt),
+        payerName: cleanOptionalText(detail.payerName),
+        payeeName: cleanOptionalText(detail.payeeName),
+        ...(detailPurchaserName ? { purchaserName: detailPurchaserName } : {}),
+        projectName: detail.projectName,
+        projectId: detail.projectId ?? undefined,
+        businessCode: detail.businessCode,
+        businessType: instance.businessType,
+        progressBusinessType: instance.businessType,
+        progressBusinessId: instance.businessId,
+        businessId: instance.businessId,
+        amountText: detail.amountCents == null ? "预计金额待明确" : this.amountText(detail.amountCents),
+        currentNode: currentNodeLabel,
+        currentNodeIndex: instance.currentNodeIndex,
+        totalNodeCount: nodes.length,
+        myUpcomingNodeIndex,
+        myUpcomingNodeName: upcomingNodeName,
+        nodesAheadCount: myUpcomingNodeIndex - instance.currentNodeIndex,
+        [workItemNoticeAt]: instance.updatedAt,
+        stayedText: this.stayedText(instance.updatedAt),
+        nextAction: "查看进度或催办",
+        targetPath: detail.targetPath,
+        tone: "primary",
+        applicantName: resolvedApplicantName,
+        handlerName: resolvedHandlerName,
+        businessStatus: instance.status,
+        overdue: isApprovalOverdue(instance.updatedAt, evaluatedAt),
+        canHandle: false
+      };
+      formalItems.push(workItem);
+      formalEntries.push({
+        instance,
+        projectId: detail.projectId ?? null,
+        item: workItem
+      });
+    }
+
+    if (formalEntries.length) {
+      const pendingHandlersByInstance = await resolvePendingHandlersForInstances(
+        this.prisma,
+        formalEntries.map(({ instance, projectId }) => ({
+          id: instance.id,
+          businessId: instance.businessId,
+          businessType: instance.businessType,
+          projectId,
+          status: instance.status,
+          currentNodeIndex: instance.currentNodeIndex,
+          frozenNodes: instance.frozenNodes
+        })),
+        { prioritizeUserId: userId }
+      );
+      for (const { instance, item } of formalEntries) {
+        const resolved = pendingHandlersByInstance.get(instance.id);
+        if (!resolved) continue;
+        item.currentHandlerNames = resolved.currentHandlerNames;
+        item.currentHandlerMode = resolved.currentHandlerMode;
+        item.currentHandlerSubtitle = resolved.currentHandlerSubtitle;
+      }
+    }
+
+    return [...formalItems, ...independentItems];
   }
 
   private async handledApprovalWorkItems(

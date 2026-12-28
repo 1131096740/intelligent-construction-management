@@ -100,6 +100,9 @@ type FundRow = {
   currentHandlerNames?: string[];
   currentHandlerMode?: PendingHandlerMode;
   currentHandlerSubtitle?: string;
+  myApprovalTurnState?: "current" | "upcoming" | "none";
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   summaryTags?: string[];
   purchaserName?: string | null;
   materialSummary?: string | null;
@@ -1875,7 +1878,15 @@ function resolveFundRowPendingHandlers(input: {
   activeApproval: ActiveApprovalSummary | null;
   roleHolders?: ReadonlyMap<string, string[]>;
   channel: "company" | "public_cash" | "either";
-}): Pick<FundRow, "currentHandlerNames" | "currentHandlerMode" | "currentHandlerSubtitle"> {
+}): Pick<
+  FundRow,
+  | "currentHandlerNames"
+  | "currentHandlerMode"
+  | "currentHandlerSubtitle"
+  | "myApprovalTurnState"
+  | "nodesAheadCount"
+  | "myUpcomingNodeName"
+> {
   const { row, activeApproval, roleHolders, channel } = input;
   const projectId = row.project?.id ?? null;
   const financeHolders = roleHolders?.get(fundsFinanceRoleKey(projectId)) ?? [];
@@ -1902,7 +1913,14 @@ function resolveFundRowPendingHandlers(input: {
       return {
         currentHandlerNames: activeApproval.currentHandlerNames,
         currentHandlerMode: activeApproval.currentHandlerMode,
-        currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+        currentHandlerSubtitle: activeApproval.currentHandlerSubtitle,
+        ...(activeApproval.myApprovalTurnState !== undefined
+          ? {
+              myApprovalTurnState: activeApproval.myApprovalTurnState,
+              nodesAheadCount: activeApproval.nodesAheadCount ?? null,
+              myUpcomingNodeName: activeApproval.myUpcomingNodeName ?? null
+            }
+          : {})
       };
     }
     return {

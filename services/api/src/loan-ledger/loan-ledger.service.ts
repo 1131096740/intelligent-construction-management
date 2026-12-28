@@ -255,6 +255,9 @@ export interface CompanyTransferLoanItem {
   currentHandlerNames?: string[];
   currentHandlerMode?: PendingHandlerMode;
   currentHandlerSubtitle?: string;
+  myApprovalTurnState?: "current" | "upcoming" | "none";
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
 }
 
 interface CompanyTransferLoanSnapshot {
@@ -389,7 +392,7 @@ export class LoanLedgerService {
         this.loadOutboundSnapshot(tx, asOfDate),
         this.loadEmployeeLoanSnapshot(tx, asOfDate),
         this.loadInboundSnapshot(tx),
-        this.loadCompanyTransferLoanSnapshot(tx)
+        this.loadCompanyTransferLoanSnapshot(tx, actorId)
       ]);
 
       const bilateralMatches = this.buildBilateralMatches(outbound, inbound);
@@ -643,7 +646,14 @@ export class LoanLedgerService {
             handlerFields = {
               currentHandlerNames: activeApproval.currentHandlerNames,
               currentHandlerMode: activeApproval.currentHandlerMode,
-              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle
+              currentHandlerSubtitle: activeApproval.currentHandlerSubtitle,
+              ...(activeApproval.myApprovalTurnState !== undefined
+                ? {
+                    myApprovalTurnState: activeApproval.myApprovalTurnState,
+                    nodesAheadCount: activeApproval.nodesAheadCount ?? null,
+                    myUpcomingNodeName: activeApproval.myUpcomingNodeName ?? null
+                  }
+                : {})
             };
           } else if (
             loan.status === "approved_pending_disbursement" ||
@@ -1137,7 +1147,7 @@ export class LoanLedgerService {
     return runReadOnlyTransaction(this.prisma, async (tx) => {
       await this.assertLedgerReadAccess(tx, actorId);
       const [snapshot, inbound] = await Promise.all([
-        this.loadCompanyTransferLoanSnapshot(tx),
+        this.loadCompanyTransferLoanSnapshot(tx, actorId),
         this.loadInboundSnapshot(tx)
       ]);
 
@@ -2285,7 +2295,7 @@ export class LoanLedgerService {
     };
   }
 
-  private async loadCompanyTransferLoanSnapshot(tx: Tx): Promise<CompanyTransferLoanSnapshot> {
+  private async loadCompanyTransferLoanSnapshot(tx: Tx, actorId?: string): Promise<CompanyTransferLoanSnapshot> {
     const rows =
       typeof tx.companyTransfer?.findMany === "function"
         ? await tx.companyTransfer.findMany({
@@ -2512,7 +2522,8 @@ export class LoanLedgerService {
       {
         projectIdByBusinessId: new Map(
           rows.map((row) => [row.id, row.sourceProjectId ?? row.destinationProjectId ?? null])
-        )
+        ),
+        prioritizeUserId: actorId
       }
     );
     const items: CompanyTransferLoanItem[] = rows.map((row) => {
@@ -2566,7 +2577,14 @@ export class LoanLedgerService {
           ? {
               currentHandlerNames: activeTransferApprovals.get(row.id)!.currentHandlerNames,
               currentHandlerMode: activeTransferApprovals.get(row.id)!.currentHandlerMode,
-              currentHandlerSubtitle: activeTransferApprovals.get(row.id)!.currentHandlerSubtitle
+              currentHandlerSubtitle: activeTransferApprovals.get(row.id)!.currentHandlerSubtitle,
+              ...(activeTransferApprovals.get(row.id)!.myApprovalTurnState !== undefined
+                ? {
+                    myApprovalTurnState: activeTransferApprovals.get(row.id)!.myApprovalTurnState,
+                    nodesAheadCount: activeTransferApprovals.get(row.id)!.nodesAheadCount ?? null,
+                    myUpcomingNodeName: activeTransferApprovals.get(row.id)!.myUpcomingNodeName ?? null
+                  }
+                : {})
             }
           : {}),
         sourceCompanyId: row.sourceCompanyId,
