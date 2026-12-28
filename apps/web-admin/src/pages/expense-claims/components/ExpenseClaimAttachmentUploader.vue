@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import JgImageCompressToggle from "../../../components/JgImageCompressToggle.vue";
@@ -11,6 +11,7 @@ import {
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 
 const props = defineProps<{
+  claimId?: string;
   category: "invoice" | "receipt_or_other" | "other";
   expenseCategory: string;
   uploading: boolean;
@@ -22,23 +23,51 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:category": [value: "invoice" | "receipt_or_other" | "other"];
   "update:expenseCategory": [value: string];
+  "update:compressing": [value: boolean];
   selectFiles: [files: File[]];
   retryFailed: [];
   clearFailed: [];
 }>();
 
 const compressionFeedback = ref("");
+const compressing = ref(false);
 const localUploadingItems = ref<InlineFileGalleryItem[]>([]);
 let batchSeq = 0;
+let unmounted = false;
+
+const isBusy = computed(() => props.uploading || compressing.value);
+
+function setCompressing(next: boolean) {
+  if (compressing.value === next) return;
+  compressing.value = next;
+  emit("update:compressing", next);
+}
+
+watch(
+  () => props.claimId,
+  (nextClaimId, prevClaimId) => {
+    if (nextClaimId === prevClaimId) return;
+    batchSeq += 1;
+    localUploadingItems.value = [];
+    compressionFeedback.value = "";
+    setCompressing(false);
+  }
+);
 
 watch(
   () => props.uploading,
   (isUploading) => {
-    if (!isUploading) {
+    if (!isUploading && !compressing.value) {
       localUploadingItems.value = [];
     }
   }
 );
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  batchSeq += 1;
+  setCompressing(false);
+});
 
 function handleCategoryChange(value: unknown) {
   if (value === "invoice" || value === "receipt_or_other" || value === "other") {
@@ -51,12 +80,14 @@ function handleExpenseCategoryChange(value: unknown) {
 }
 
 async function handleUploadChange(files: UploadFile[]) {
+  if (isBusy.value) return;
   const selectedFiles = files
     .map((item) => item.raw)
     .filter((file): file is File => file instanceof File);
   if (!selectedFiles.length) return;
 
   const seq = ++batchSeq;
+  const snapshotClaimId = props.claimId;
   // 0ms immediate local preview as soon as user chooses files
   localUploadingItems.value = selectedFiles.map((file, index) => ({
     id: `local-upload-${seq}-${index}`,
@@ -65,14 +96,35 @@ async function handleUploadChange(files: UploadFile[]) {
     sizeBytes: file.size,
     localFile: file,
     uploadState: "uploading",
-    uploadProgressText: "上传中…",
+    uploadProgressText: "压缩处理中…",
     canDownload: false
   }));
   compressionFeedback.value = "";
+  setCompressing(true);
 
-  const results = await smartCompressFiles(selectedFiles);
-  compressionFeedback.value = formatCompressionFeedback(results);
-  const rawFiles = results.map((item) => item.file);
+  let rawFiles: File[] = [];
+  let summaryTexts: Array<string | undefined> = [];
+  let feedback = "";
+  try {
+    const results = await smartCompressFiles(selectedFiles);
+    feedback = formatCompressionFeedback(results);
+    rawFiles = results.map((item) => item.file);
+    summaryTexts = results.map((item) => item.summaryText);
+  } finally {
+    if (seq === batchSeq) {
+      setCompressing(false);
+    }
+  }
+
+  if (
+    unmounted ||
+    seq !== batchSeq ||
+    (snapshotClaimId !== undefined && snapshotClaimId !== props.claimId)
+  ) {
+    return;
+  }
+
+  compressionFeedback.value = feedback;
   localUploadingItems.value = rawFiles.map((file, index) => ({
     id: `local-upload-${seq}-${index}`,
     fileName: file.name,
@@ -80,7 +132,7 @@ async function handleUploadChange(files: UploadFile[]) {
     sizeBytes: file.size,
     localFile: file,
     uploadState: "uploading",
-    uploadProgressText: results[index]?.summaryText || "上传中…",
+    uploadProgressText: summaryTexts[index] || "上传中…",
     canDownload: false
   }));
   emit("selectFiles", rawFiles);
@@ -93,7 +145,7 @@ async function handleUploadChange(files: UploadFile[]) {
       <t-select
         :value="props.category"
         label="资料类别"
-        :disabled="props.uploading"
+        :disabled="isBusy"
         :options="[
           { label: '发票', value: 'invoice' },
           { label: '收据或其他凭证', value: 'receipt_or_other' },
@@ -105,7 +157,7 @@ async function handleUploadChange(files: UploadFile[]) {
         :value="props.expenseCategory"
         label="关联费用类别（可选）"
         placeholder="例如：交通费"
-        :disabled="props.uploading"
+        :disabled="isBusy"
         @change="handleExpenseCategoryChange"
       />
       <t-upload
@@ -113,13 +165,13 @@ async function handleUploadChange(files: UploadFile[]) {
         theme="custom"
         :auto-upload="false"
         multiple
-        :disabled="props.uploading"
+        :disabled="isBusy"
         :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
         @change="handleUploadChange"
       >
         <t-button
           theme="primary"
-          :loading="props.uploading"
+          :loading="isBusy"
         >
           {{ props.isDraft ? "选择文件并自动上传附件" : "选择文件并自动追加资料" }}
         </t-button>
@@ -127,7 +179,7 @@ async function handleUploadChange(files: UploadFile[]) {
     </div>
 
     <JgImageCompressToggle
-      :disabled="props.uploading"
+      :disabled="isBusy"
       :feedback="compressionFeedback"
     />
 
@@ -136,7 +188,12 @@ async function handleUploadChange(files: UploadFile[]) {
     </p>
 
     <t-alert
-      v-if="props.uploading && props.uploadProgress"
+      v-if="compressing"
+      theme="info"
+      message="正在压缩处理图片附件，请稍候…"
+    />
+    <t-alert
+      v-else-if="props.uploading && props.uploadProgress"
       theme="info"
       :message="props.uploadProgress"
     />
@@ -144,7 +201,7 @@ async function handleUploadChange(files: UploadFile[]) {
     <JgInlineFileGallery
       v-if="localUploadingItems.length"
       :items="localUploadingItems"
-      :busy="props.uploading"
+      :busy="isBusy"
     />
 
     <div
@@ -159,7 +216,7 @@ async function handleUploadChange(files: UploadFile[]) {
         <t-button
           size="small"
           theme="primary"
-          :loading="props.uploading"
+          :loading="isBusy"
           @click="emit('retryFailed')"
         >
           重试上传失败附件
@@ -167,7 +224,7 @@ async function handleUploadChange(files: UploadFile[]) {
         <t-button
           size="small"
           variant="outline"
-          :disabled="props.uploading"
+          :disabled="isBusy"
           @click="emit('clearFailed')"
         >
           清除失败记录

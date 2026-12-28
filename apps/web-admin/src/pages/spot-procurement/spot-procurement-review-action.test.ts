@@ -100,6 +100,10 @@ type ExecuteReviewInput = {
     context: ReviewOperationContext,
     response: unknown
   ) => void | Promise<void>;
+  stale?: (
+    context: ReviewOperationContext,
+    prepared: PreparedReview
+  ) => void | Promise<void>;
   fail: (
     context: ReviewOperationContext,
     error: unknown
@@ -117,6 +121,21 @@ type ProcurementDetailPageBindings = {
   continuousApprovalSignal: MutableValue<number>;
   reviewError: MutableValue<string>;
   reviewComment: MutableValue<string>;
+  reviewSelfReviewReason: MutableValue<string>;
+  reviewConfirmationPassword: MutableValue<string>;
+  inlineApprovalSectionRef: MutableValue<HTMLElement | null>;
+  inlineApprovalPanelRef: MutableValue<{
+    completeDecision?: (outcome?: "succeeded" | "stolen") => void;
+    reset?: () => void;
+  } | null>;
+  scrollToInlineApproval: () => Promise<void>;
+  handleApprovalProgressLoaded: (flow: {
+    id: string;
+    status: string;
+    currentNodeIndex: number;
+    canHandle: boolean;
+    updatedAt?: string;
+  } | null) => void;
   confirmReviewApprove: (payload: InlineApprovalPayload) => Promise<unknown>;
   confirmReviewReject: (payload: InlineApprovalPayload) => Promise<unknown>;
   confirmReviewReturn: (payload: InlineApprovalPayload) => Promise<unknown>;
@@ -163,6 +182,7 @@ describe("spot procurement approve/reject page ownership", () => {
         try {
           const prepared = await input.preflight(context);
           if (!input.current(context, prepared)) {
+            await input.stale?.(context, prepared);
             return { status: "stale", context };
           }
           const response = await reviewRuntime.reviewDirect(
@@ -691,6 +711,90 @@ describe("spot procurement approve/reject page ownership", () => {
     } finally {
       reviewRuntime.beforeUnmountCallbacks.at(-1)?.();
       newPage.scope.stop();
+    }
+  });
+
+  it("Bug 1/4 & Wave A：同单 preflight stale 回显明确错误防静默关窗，审批成功/抢审调 completeDecision，刷新失败不报假错且进度终结去重刷新", async () => {
+    const completeDecision = vi.fn();
+    const reset = vi.fn();
+    const { bindings, scope } = setupReviewPage();
+    bindings.inlineApprovalPanelRef.value = { completeDecision, reset };
+
+    try {
+      // 1. 同单 preflight stale 回显错误提示（不再静默关窗）
+      reviewRuntime.prepareReview.mockResolvedValueOnce({
+        status: "stale",
+        context: {
+          ownerScope: "other",
+          routeGeneration: 0,
+          detailEpoch: 0,
+          dialogGeneration: 0,
+          operationId: 0,
+          procurementId: "procurement-a",
+          expectedVersionId: "version-a",
+          expectedApprovalInstanceId: "approval-a",
+          expectedNodeIndex: 1,
+          decision: "approve"
+        }
+      });
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(bindings.reviewError.value).toBe("审批状态已变化，请刷新页面核对后重试");
+      expect(completeDecision).not.toHaveBeenCalled();
+
+      // 2. POST 成功但后续 loadDetail() 失败：已调 completeDecision("succeeded") 且 reviewError 为空
+      reviewRuntime.fetchDetail.mockRejectedValueOnce(new Error("网络抖动"));
+      await bindings.confirmReviewApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(completeDecision).toHaveBeenCalledWith("succeeded");
+      expect(bindings.reviewError.value).toBe("");
+
+      // 3. 抢审 handledAsStolen：调 completeDecision("stolen") 并清空表单密码
+      const refreshed = reviewDetail();
+      bindings.detail.value = structuredClone(refreshed);
+      bindings.spotProcurementCapability.value = refreshed;
+      bindings.reviewComment.value = "残留";
+      bindings.reviewSelfReviewReason.value = "残留原因";
+      bindings.reviewConfirmationPassword.value = "secret";
+      reviewRuntime.reviewDirect.mockRejectedValueOnce(new Error("409 conflict"));
+      reviewRuntime.handleActionErrorAndCheckStolen.mockResolvedValueOnce({
+        handledAsStolen: true,
+        errorMessage: ""
+      });
+      await bindings.confirmReviewApprove({
+        comment: "残留",
+        selfReviewReason: "残留原因",
+        confirmationPassword: "secret"
+      });
+      expect(completeDecision).toHaveBeenCalledWith("stolen");
+      expect(bindings.reviewComment.value).toBe("");
+      expect(bindings.reviewSelfReviewReason.value).toBe("");
+      expect(bindings.reviewConfirmationPassword.value).toBe("");
+
+      // 4. scrollToInlineApproval 使用 block: 'start'
+      const scrollIntoView = vi.fn();
+      const focus = vi.fn();
+      bindings.inlineApprovalSectionRef.value = { scrollIntoView, focus } as unknown as HTMLElement;
+      await bindings.scrollToInlineApproval();
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+
+      // 5. ApprovalProgressPanel @loaded 终结/不可办理时去重刷新一次
+      reviewRuntime.fetchDetail.mockClear();
+      reviewRuntime.fetchDetail.mockResolvedValue(reviewDetail());
+      const endedFlow = { id: "approval-a", status: "approved", currentNodeIndex: 1, canHandle: false };
+      bindings.handleApprovalProgressLoaded(endedFlow);
+      bindings.handleApprovalProgressLoaded(endedFlow);
+      await nextTick();
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
     }
   });
 });

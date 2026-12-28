@@ -5,7 +5,7 @@ import ApprovalDocumentDownload from "../../components/approval/ApprovalDocument
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, uploadProcurementCloseFile, withdrawProcurement, type GeneralProcurementSettlementSummary, type ProcurementDetail } from "../../api/general-procurement.api";
@@ -23,8 +23,10 @@ import { useContinuousApprovalStore } from "../../stores/continuous-approval.sto
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgDetailHeader, {
   type JgDetailHeaderKpiItem,
@@ -112,7 +114,59 @@ const busy = ref(false);
 const editing = ref(false);
 const submitVisible = ref(false);
 const reviewError = ref("");
+const reviewErrorCode = ref<string | null>(null);
 const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+let lastProgressSyncKey = "";
+
+function readStructuredErrorCode(cause: unknown): string | null {
+  if (!cause || typeof cause !== "object" || !("code" in cause)) return null;
+  const code = (cause as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0 ? code.trim() : null;
+}
+
+function clearReviewError() {
+  reviewError.value = "";
+  reviewErrorCode.value = null;
+}
+
+const inlineApprovalViewportEnabled = computed(() => Boolean(detail.value?.canReview));
+const inlineApprovalViewportResetKey = computed(
+  () => `${String(route.params.procurementId ?? detail.value?.id ?? "")}:${detail.value?.revision ?? ""}`
+);
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: inlineApprovalViewportEnabled,
+  resetKey: inlineApprovalViewportResetKey
+});
+
+const inlineApprovalResetKey = computed(() => {
+  const row = detail.value;
+  const latestRoundId = row?.approvals?.[row.approvals.length - 1]?.id ?? "";
+  return [
+    String(route.params.procurementId ?? row?.id ?? ""),
+    latestRoundId,
+    row?.currentNodeName ?? "",
+    row?.revision ?? ""
+  ].join(":");
+});
+
+function isApprovalFlowActive(flow: ApprovalProgress): boolean {
+  return flow.status === "in_progress" || flow.status === "approval_pending";
+}
+
+function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (!flow || !detail.value?.canReview || loading.value || busy.value) return;
+  const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
+  if (!flowStaleForReview) return;
+  const syncKey = `${detail.value.id}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;
+  if (lastProgressSyncKey === syncKey) return;
+  lastProgressSyncKey = syncKey;
+  void refreshDetailSilently();
+}
 const withdrawVisible = ref(false);
 const abandonVisible = ref(false);
 const closeVisible = ref(false);
@@ -660,6 +714,8 @@ function resetGeneralProcurementTransientState() {
   error.value = "";
   dialogError.value = "";
   reviewError.value = "";
+  reviewErrorCode.value = null;
+  lastProgressSyncKey = "";
   editing.value = false;
   submitVisible.value = false;
   withdrawVisible.value = false;
@@ -669,6 +725,7 @@ function resetGeneralProcurementTransientState() {
   paymentVisible.value = false;
   cancelVisible.value = false;
   review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+  inlineApprovalPanelRef.value?.reset?.();
   reviewDutyIndex.value = undefined;
   latestApprovalFlow.value = null;
   withdrawReason.value = "";
@@ -709,19 +766,28 @@ async function load() {
 }
 
 async function refreshDetailSilently() {
-  const procurementId = route.params.procurementId;
-  if (!procurementId) return;
+  const targetProcurementId = String(route.params.procurementId ?? "");
+  if (!targetProcurementId) return;
+  const requestId = ++loadRequestId;
   try {
-    const latest = await fetchProcurementDetail(String(procurementId));
-    if (route.params.procurementId === procurementId) {
-      detail.value = latest;
+    const latest = await fetchProcurementDetail(targetProcurementId);
+    if (
+      requestId !== loadRequestId ||
+      String(route.params.procurementId ?? "") !== targetProcurementId
+    ) {
+      return;
     }
+    detail.value = latest;
   } catch (cause) {
-    if (route.params.procurementId === procurementId) {
-      const message = formatUnknownApiError(cause, "最新采购详情刷新失败，请刷新页面核对");
-      error.value = message;
-      toastWarning(message);
+    if (
+      requestId !== loadRequestId ||
+      String(route.params.procurementId ?? "") !== targetProcurementId
+    ) {
+      return;
     }
+    const message = formatUnknownApiError(cause, "最新采购详情刷新失败，请刷新页面核对");
+    error.value = message;
+    toastWarning(message);
   }
 }
 
@@ -843,11 +909,8 @@ async function scrollToInlineApproval() {
   await nextTick();
   const container = inlineApprovalSectionRef.value;
   if (!container) return;
-  container.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  const focusTarget =
-    container.querySelector<HTMLElement>('[data-testid="jg-inline-approval-comment"] textarea, textarea, input') ??
-    container;
-  focusTarget.focus?.({ preventScroll: true });
+  container.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  container.focus?.({ preventScroll: true });
 }
 
 async function decide(
@@ -865,6 +928,7 @@ async function decide(
 
   if (effectiveDecision !== "approve" && !comment) {
     reviewError.value = "请填写退回原因";
+    reviewErrorCode.value = null;
     return;
   }
   if (
@@ -873,14 +937,15 @@ async function decide(
     reviewDutyIndex.value === undefined
   ) {
     reviewError.value = "请选择本次办理职责";
+    reviewErrorCode.value = null;
     return;
   }
 
   busy.value = true;
-  reviewError.value = "";
+  clearReviewError();
   const reviewedProcurementId = detail.value.id;
+  const procurementId = route.params.procurementId;
   try {
-    const procurementId = route.params.procurementId;
     const selfReview = buildApprovalSelfReviewPayload(
       Boolean(detail.value.requiresSelfReviewConfirmation),
       { selfReviewReason, confirmationPassword }
@@ -892,19 +957,6 @@ async function decide(
       ...(comment ? { comment } : {}),
       ...selfReview
     });
-    review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
-    toastSuccess(
-      effectiveDecision === "approve"
-        ? "审批已通过"
-        : effectiveDecision === "return_to_previous"
-          ? "已退回上一审批节点重审"
-          : "已退回修改"
-    );
-    if (route.params.procurementId === procurementId) await load();
-    await notifyGeneralProcurementContinuousApprovalCompleted(
-      effectiveDecision,
-      reviewedProcurementId
-    );
   } catch (cause) {
     const stolenCheck = await checkGeneralProcurementStolenError(
       cause,
@@ -913,12 +965,42 @@ async function decide(
       reviewedProcurementId
     );
     if (stolenCheck.handledAsStolen) {
-      reviewError.value = "";
+      review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+      clearReviewError();
+      inlineApprovalPanelRef.value?.completeDecision?.("stolen");
       return;
     }
     reviewError.value = stolenCheck.errorMessage;
+    reviewErrorCode.value = readStructuredErrorCode(cause);
+    return;
   } finally {
     busy.value = false;
+  }
+
+  review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+  clearReviewError();
+  inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
+  toastSuccess(
+    effectiveDecision === "approve"
+      ? "审批已通过"
+      : effectiveDecision === "return_to_previous"
+        ? "已退回上一审批节点重审"
+        : "已退回修改"
+  );
+  if (route.params.procurementId === procurementId) {
+    try {
+      await load();
+    } catch (refreshError) {
+      toastWarning(formatUnknownApiError(refreshError, "审批已提交成功，但页面刷新失败，请手动刷新核对"));
+    }
+  }
+  try {
+    await notifyGeneralProcurementContinuousApprovalCompleted(
+      effectiveDecision,
+      reviewedProcurementId
+    );
+  } catch {
+    // 审批已成功落库，连续审批队列通知失败不覆盖为假失败报错
   }
 }
 function openWithdraw() {
@@ -933,6 +1015,9 @@ async function withdraw() {
     const trimmedReason = withdrawReason.value.trim();
     await withdrawProcurementWithCapability(detail.value!.id, detail.value!.revision, trimmedReason || undefined);
     withdrawVisible.value = false;
+    review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+    clearReviewError();
+    inlineApprovalPanelRef.value?.reset?.();
     toastSuccess("综合采购申请已撤回，单据已退回草稿状态");
   });
 }
@@ -1173,6 +1258,7 @@ watch(
   () => route.params.procurementId,
   (nextId, prevId) => {
     if (nextId === prevId) return;
+    loadRequestId += 1;
     resetGeneralProcurementTransientState();
     detail.value = undefined;
     void load();
@@ -1180,6 +1266,9 @@ watch(
 );
 
 onMounted(load);
+onBeforeUnmount(() => {
+  loadRequestId += 1;
+});
 </script>
 <template>
   <section class="procurement-detail jg-responsive-detail">
@@ -1429,8 +1518,9 @@ onMounted(load);
           class="procurement-inline-approval"
         >
           <JgInlineApprovalPanel
+            ref="inlineApprovalPanelRef"
             :key="String(route.params.procurementId ?? detail.id)"
-            :reset-key="String(route.params.procurementId ?? detail.id)"
+            :reset-key="inlineApprovalResetKey"
             title="审批办理"
             :node-label="inlineApprovalNodeLabel"
             :next-step-hint="inlineApprovalHint"
@@ -1440,6 +1530,7 @@ onMounted(load);
             :requires-self-review="Boolean(detail.requiresSelfReviewConfirmation)"
             :busy="busy"
             :error="reviewError"
+            :error-code="reviewErrorCode"
             :extra-validation-error="reviewExtraValidationError"
             :show-approve="true"
             approve-label="同意通过"
@@ -1453,9 +1544,10 @@ onMounted(load);
             :return-disabled="!canSubmitReview"
             :return-disabled-reason="reviewSubmitDisabledReason"
             comment-placeholder="审批意见；退回修改时必填"
-            @update:comment="(value: string) => { review.comment = value; reviewError = ''; }"
-            @update:self-review-reason="(value: string) => { review.selfReviewReason = value; reviewError = ''; }"
-            @update:confirmation-password="(value: string) => { review.confirmationPassword = value; reviewError = ''; }"
+            @update:comment="(value: string) => { review.comment = value; clearReviewError(); }"
+            @update:self-review-reason="(value: string) => { review.selfReviewReason = value; clearReviewError(); }"
+            @update:confirmation-password="(value: string) => { review.confirmationPassword = value; clearReviewError(); }"
+            @clear-error="clearReviewError"
             @approve="(payload) => decide('approve', payload)"
             @return="(payload) => decide('return', payload)"
           >
@@ -1477,7 +1569,7 @@ onMounted(load);
                   :disabled="busy"
                   aria-label="本次办理职责"
                   placeholder="请选择本次办理职责"
-                  @update:model-value="(value: unknown) => { reviewDutyIndex = typeof value === 'number' ? value : undefined; reviewError = ''; }"
+                  @update:model-value="(value: unknown) => { reviewDutyIndex = typeof value === 'number' ? value : undefined; clearReviewError(); }"
                 />
               </div>
             </template>
@@ -1601,7 +1693,7 @@ onMounted(load);
           business-type="general_procurement"
           :business-id="detail.id"
           :refresh-key="approvalProgressRefreshKey"
-          @loaded="latestApprovalFlow = $event"
+          @loaded="handleApprovalProgressLoaded"
         />
         <ProcurementDraftDrawer
           v-model:visible="editing"
@@ -1814,6 +1906,7 @@ onMounted(load);
     </t-dialog>
     <JgMobileStickyActionBar
       :visible="Boolean(detail?.canReview)"
+      :hidden-by-target="inlineApprovalInView"
       summary-label="综合采购审批办理"
       primary-label="办理审批"
       :show-secondary="false"
@@ -1888,7 +1981,7 @@ onMounted(load);
 .procurement-round__collapse summary { cursor: pointer; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); color: var(--jg-color-text-secondary); padding-block: var(--jg-space-xs); }
 .procurement-round__collapse[open] summary { margin-bottom: var(--jg-space-xs); }
 .procurement-payment-row { display: flex; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
-.procurement-inline-approval { min-width: 0; outline: none; }
+.procurement-inline-approval { min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 .procurement-inline-approval__duty { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); min-width: 0; }
 .procurement-inline-approval__duty-label { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-body); }
 .detail-risk-collapse {

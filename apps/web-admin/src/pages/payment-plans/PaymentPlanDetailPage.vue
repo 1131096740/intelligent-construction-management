@@ -32,11 +32,13 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { openBlobInNewTab } from "../../lib/new-tab-navigation";
@@ -72,7 +74,43 @@ const detail = ref<PaymentPlanDetailResponse | null>(null);
 const actionBusy = ref<"" | "submit" | "withdraw" | "delete" | "approve" | "reject" | "pdf">("");
 const headerApprovalDocAvailable = ref(false);
 const approvalError = ref("");
+const approvalErrorCode = ref<string | null>(null);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
+  reset?: () => void;
+} | null>(null);
+let loadRequestSeq = 0;
+let lastProgressSyncKey = "";
+
+function readStructuredErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0 ? code.trim() : null;
+}
+
+function clearApprovalError() {
+  approvalError.value = "";
+  approvalErrorCode.value = null;
+}
+
+function isApprovalFlowActive(flow: ApprovalProgress): boolean {
+  return flow.status === "in_progress" || flow.status === "approval_pending";
+}
+
+function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (!flow || !canReviewNow.value || loading.value || Boolean(actionBusy.value)) {
+    return;
+  }
+  const flowStaleForReview = !isApprovalFlowActive(flow) || !flow.canHandle;
+  if (!flowStaleForReview) return;
+  const syncKey = `${plan.value?.id ?? planId.value}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.canHandle}:${flow.updatedAt ?? ""}`;
+  if (lastProgressSyncKey === syncKey) return;
+  lastProgressSyncKey = syncKey;
+  void loadDetail();
+}
 
 function getContinuousApprovalStoreSafe() {
   try {
@@ -163,6 +201,19 @@ const rejectionNotice = computed<ApprovalRejectionNotice | null>(() => {
 
 const canReviewNow = computed(() =>
   Boolean(actions.value?.canApprove || actions.value?.canReject)
+);
+
+const inlineApprovalViewportResetKey = computed(
+  () => `${planId.value}:${plan.value?.currentApprovalInstanceId ?? ""}:${refreshCounter.value}`
+);
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: canReviewNow,
+  resetKey: inlineApprovalViewportResetKey
+});
+
+const inlineApprovalResetKey = computed(
+  () =>
+    `${planId.value}:${plan.value?.currentApprovalInstanceId ?? ""}:${headerCurrentNode.value}:${refreshCounter.value}`
 );
 
 const headerCurrentNode = computed(() => {
@@ -265,16 +316,25 @@ function childPaymentStatusLabel(status: string | null): string {
 }
 
 async function loadDetail() {
-  if (!planId.value) return;
+  const targetPlanId = planId.value;
+  if (!targetPlanId) return;
+  const requestSeq = ++loadRequestSeq;
+  const isCurrentRequest = () =>
+    requestSeq === loadRequestSeq && planId.value === targetPlanId;
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchPaymentPlanDetail(planId.value);
+    const loaded = await fetchPaymentPlanDetail(targetPlanId);
+    if (!isCurrentRequest()) return;
+    detail.value = loaded;
     refreshCounter.value += 1;
   } catch (error) {
+    if (!isCurrentRequest()) return;
     loadError.value = formatUnknownApiError(error, "加载项目资金计划详情失败");
   } finally {
-    loading.value = false;
+    if (isCurrentRequest()) {
+      loading.value = false;
+    }
   }
 }
 
@@ -284,10 +344,18 @@ function goEdit() {
 }
 
 function scrollToApprovalPanel() {
-  const target = document.getElementById("plan-approval-panel");
+  const target =
+    inlineApprovalSectionRef.value ?? document.getElementById("plan-approval-panel");
   if (target) {
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    target.focus?.({ preventScroll: true });
   }
+}
+
+function openDeleteDialog() {
+  if (!plan.value || !actions.value?.canDeleteOrVoid || actionBusy.value) return;
+  deleteDialogError.value = "";
+  deleteDialogVisible.value = true;
 }
 
 async function submitPaymentPlanWithCapability(
@@ -402,6 +470,8 @@ async function handleWithdraw() {
     detail.value = await withdrawPaymentPlanWithCapability(plan.value.id, payload);
     withdrawDialogVisible.value = false;
     withdrawReason.value = "";
+    clearApprovalError();
+    inlineApprovalPanelRef.value?.reset?.();
     refreshCounter.value += 1;
     toastSuccess("已撤回至草稿状态，关联合同占额已释放，可点击「编辑计划」修改重提");
   } catch (error) {
@@ -438,26 +508,38 @@ async function handleApprove(payload: JgInlineApprovalActionPayload) {
   if (!plan.value || !actions.value?.canApprove || actionBusy.value) return;
   const targetPlanId = plan.value.id;
   actionBusy.value = "approve";
-  approvalError.value = "";
+  clearApprovalError();
+  let updated: PaymentPlanDetailResponse;
   try {
-    detail.value = await approvePaymentPlanWithCapability(targetPlanId, {
+    updated = await approvePaymentPlanWithCapability(targetPlanId, {
       comment: payload.comment || undefined,
       selfReviewReason: payload.selfReviewReason || undefined,
       confirmationPassword: payload.confirmationPassword || undefined,
       expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined
     });
-    refreshCounter.value += 1;
-    toastSuccess("审批已通过");
-    await notifyPaymentPlanContinuousApprovalCompleted("approve", targetPlanId);
   } catch (error) {
     const stolenCheck = await checkPaymentPlanStolenError(error, "审批通过失败", "approve");
     if (stolenCheck.handledAsStolen) {
-      approvalError.value = "";
+      clearApprovalError();
+      inlineApprovalPanelRef.value?.completeDecision?.("stolen");
       return;
     }
     approvalError.value = stolenCheck.errorMessage;
+    approvalErrorCode.value = readStructuredErrorCode(error);
+    return;
   } finally {
     actionBusy.value = "";
+  }
+
+  detail.value = updated;
+  refreshCounter.value += 1;
+  clearApprovalError();
+  inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
+  toastSuccess("审批已通过");
+  try {
+    await notifyPaymentPlanContinuousApprovalCompleted("approve", targetPlanId);
+  } catch {
+    // 审批已成功落库，连续审批队列通知失败不回显假失败报错
   }
 }
 
@@ -465,27 +547,39 @@ async function handleReject(payload: JgInlineApprovalActionPayload) {
   if (!plan.value || !actions.value?.canReject || actionBusy.value) return;
   const targetPlanId = plan.value.id;
   actionBusy.value = "reject";
-  approvalError.value = "";
+  clearApprovalError();
   const isPrevious = payload.returnTarget === "previous";
   const action = isPrevious ? "return_to_previous" : "reject";
+  let updated: PaymentPlanDetailResponse;
   try {
-    detail.value = await rejectPaymentPlanWithCapability(targetPlanId, {
+    updated = await rejectPaymentPlanWithCapability(targetPlanId, {
       reason: payload.comment,
       expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined,
       ...(isPrevious ? { decision: "return_to_previous" } : {})
     });
-    refreshCounter.value += 1;
-    toastSuccess(isPrevious ? "已退回上一审批节点重审" : "已驳回并退回原制单人修改");
-    await notifyPaymentPlanContinuousApprovalCompleted(action, targetPlanId);
   } catch (error) {
     const stolenCheck = await checkPaymentPlanStolenError(error, "驳回失败", action);
     if (stolenCheck.handledAsStolen) {
-      approvalError.value = "";
+      clearApprovalError();
+      inlineApprovalPanelRef.value?.completeDecision?.("stolen");
       return;
     }
     approvalError.value = stolenCheck.errorMessage;
+    approvalErrorCode.value = readStructuredErrorCode(error);
+    return;
   } finally {
     actionBusy.value = "";
+  }
+
+  detail.value = updated;
+  refreshCounter.value += 1;
+  clearApprovalError();
+  inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
+  toastSuccess(isPrevious ? "已退回上一审批节点重审" : "已驳回并退回原制单人修改");
+  try {
+    await notifyPaymentPlanContinuousApprovalCompleted(action, targetPlanId);
+  } catch {
+    // 审批已成功落库，连续审批队列通知失败不回显假失败报错
   }
 }
 
@@ -572,7 +666,10 @@ function openPdfPreviewInNewTab() {
 }
 
 watch(planId, () => {
-  approvalError.value = "";
+  loadRequestSeq += 1;
+  lastProgressSyncKey = "";
+  clearApprovalError();
+  inlineApprovalPanelRef.value?.reset?.();
   latestApprovalFlow.value = null;
   deleteDialogVisible.value = false;
   deleteDialogError.value = "";
@@ -589,6 +686,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  loadRequestSeq += 1;
   revokePdfPreview();
 });
 </script>
@@ -695,7 +793,7 @@ onBeforeUnmount(() => {
             theme="danger"
             variant="text"
             data-testid="plan-detail-delete-btn"
-            @click="deleteDialogVisible = true"
+            @click="openDeleteDialog"
           >
             {{ plan.submissionCount === 0 ? "删除草稿" : "作废计划" }}
           </t-button>
@@ -1087,16 +1185,20 @@ onBeforeUnmount(() => {
       <div
         v-if="canReviewNow"
         id="plan-approval-panel"
+        ref="inlineApprovalSectionRef"
+        tabindex="-1"
         class="plan-detail__approval-anchor"
       >
         <JgInlineApprovalPanel
+          ref="inlineApprovalPanelRef"
           :key="planId"
-          :reset-key="`${planId}:${refreshCounter}`"
+          :reset-key="inlineApprovalResetKey"
           title="项目资金计划多人审批"
           node-label="当前待办岗位"
-          next-step-hint="表内与表外明细已核对；同意将冻结您的手写签名，任意岗位驳回将整体退回制单人修改后重提。"
+          next-step-hint="表内与表外明细已核对；同意将留存您当前的手写签名，任意岗位驳回将整体退回制单人修改后重提。"
           :busy="actionBusy === 'approve' || actionBusy === 'reject'"
           :error="approvalError"
+          :error-code="approvalErrorCode"
           :show-approve="Boolean(actions?.canApprove)"
           approve-label="同意通过"
           approve-confirm-text="确认同意通过本份项目资金计划？"
@@ -1107,6 +1209,7 @@ onBeforeUnmount(() => {
           :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
           :requires-self-review="detail.requiresSelfPassword"
           test-id="plan-inline-approval-panel"
+          @clear-error="clearApprovalError"
           @approve="handleApprove"
           @reject="handleReject"
         />
@@ -1118,7 +1221,7 @@ onBeforeUnmount(() => {
         :business-id="plan.id"
         :instance-id="plan.currentApprovalInstanceId ?? undefined"
         :refresh-key="`${plan.status}:${refreshCounter}`"
-        @loaded="latestApprovalFlow = $event"
+        @loaded="handleApprovalProgressLoaded"
       />
     </template>
 
@@ -1129,6 +1232,7 @@ onBeforeUnmount(() => {
     >
       <JgMobileStickyActionBar
         :visible="canReviewNow"
+        :hidden-by-target="inlineApprovalInView"
         :summary-label="mobileStickySummary"
         primary-label="去审批通过"
         secondary-label="去驳回修改"
@@ -1198,6 +1302,7 @@ onBeforeUnmount(() => {
       reason-label="作废原因"
       :loading="actionBusy === 'delete'"
       :error="deleteDialogError"
+      @clear-error="deleteDialogError = ''"
       @confirm="handleConfirmDeleteOrVoid"
     />
 
@@ -1421,9 +1526,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
 }
 
-.plan-detail__approval-anchor {
-  scroll-margin-top: var(--jg-space-xl);
-}
+.plan-detail__approval-anchor { outline: none; scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 
 :global(.t-dialog__ctx.plan-pdf-preview-dialog .t-dialog__wrap),
 :global(.t-dialog__ctx.plan-pdf-preview-dialog .t-dialog__position) {

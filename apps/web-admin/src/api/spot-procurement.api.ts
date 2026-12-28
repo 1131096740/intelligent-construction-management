@@ -1110,6 +1110,10 @@ export interface ExecuteSpotProcurementReviewActionInput {
     context: SpotProcurementReviewActionContext,
     response: SpotProcurementWriteReadModel
   ) => void | Promise<void>;
+  stale?: (
+    context: SpotProcurementReviewActionContext,
+    prepared: PrepareSpotProcurementReviewActionResult
+  ) => void | Promise<void>;
   fail: (
     context: SpotProcurementReviewActionContext,
     error: unknown
@@ -1262,6 +1266,10 @@ export interface ExecuteSpotProcurementPaymentReviewActionInput {
   complete: (
     context: SpotProcurementPaymentReviewActionContext,
     response: SpotProcurementPaymentWriteReadModel
+  ) => void | Promise<void>;
+  stale?: (
+    context: SpotProcurementPaymentReviewActionContext,
+    prepared: PrepareSpotProcurementPaymentReviewActionResult
   ) => void | Promise<void>;
   fail: (
     context: SpotProcurementPaymentReviewActionContext,
@@ -2041,6 +2049,7 @@ export async function executeSpotProcurementReviewAction(
   try {
     const prepared = await input.preflight(context);
     if (!input.current(context, prepared)) {
+      await input.stale?.(context, prepared);
       return { status: "stale", context };
     }
     const response = await reviewSpotProcurement(
@@ -2383,6 +2392,7 @@ export async function executeSpotProcurementPaymentReviewAction(
   try {
     const prepared = await input.preflight(context);
     if (!input.current(context, prepared)) {
+      await input.stale?.(context, prepared);
       return { status: "stale", context };
     }
     const response = await postSpotProcurementPaymentReview(

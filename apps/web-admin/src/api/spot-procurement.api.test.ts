@@ -1717,3 +1717,68 @@ it("过滤英文技术校验项且不拼接双冒号", async () => {
   await expect(rejection).rejects.toThrow("提交内容格式不正确，请检查后重试");
   await expect(rejection).rejects.not.toThrow("：：");
 });
+
+it("零星采购与零星付款审批 preflight 返回 stale 时回调 stale 通知调用页回显错误而非静默放过", async () => {
+  mockApiFetch.mockReset();
+  const procStale = vi.fn();
+  const procFail = vi.fn();
+  const procFinish = vi.fn();
+  const procContext = {
+    ownerScope: "page-a",
+    routeGeneration: 1,
+    detailEpoch: 1,
+    dialogGeneration: 1,
+    operationId: 1,
+    procurementId: "procurement-a",
+    expectedVersionId: "version-a",
+    expectedApprovalInstanceId: "approval-a",
+    expectedNodeIndex: 0,
+    decision: "approve" as const
+  };
+  const procResult = await executeSpotProcurementReviewAction({
+    decision: "approve",
+    capture: () => procContext,
+    preflight: async () => ({ status: "stale", context: procContext }),
+    current: () => false,
+    complete: vi.fn(),
+    stale: procStale,
+    fail: procFail,
+    finish: procFinish
+  });
+  expect(procResult).toEqual({ status: "stale", context: procContext });
+  expect(procStale).toHaveBeenCalledTimes(1);
+  expect(procFail).not.toHaveBeenCalled();
+  expect(procFinish).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).not.toHaveBeenCalled();
+
+  const payStale = vi.fn();
+  const payFail = vi.fn();
+  const payFinish = vi.fn();
+  const payContext = {
+    ownerScope: "payment-page-a",
+    routeGeneration: 1,
+    detailEpoch: 1,
+    dialogGeneration: 1,
+    operationId: 1,
+    paymentId: "payment-a",
+    paymentForm: "real_payment" as const,
+    decision: "approve" as const,
+    requiresSelfReviewConfirmation: false,
+    requiresLegacySupplierBalanceAdjustment: false
+  };
+  const payResult = await executeSpotProcurementPaymentReviewAction({
+    decision: "approve",
+    capture: () => payContext,
+    preflight: async () => ({ status: "stale", context: payContext }),
+    current: () => false,
+    complete: vi.fn(),
+    stale: payStale,
+    fail: payFail,
+    finish: payFinish
+  });
+  expect(payResult).toEqual({ status: "stale", context: payContext });
+  expect(payStale).toHaveBeenCalledTimes(1);
+  expect(payFail).not.toHaveBeenCalled();
+  expect(payFinish).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).not.toHaveBeenCalled();
+});
