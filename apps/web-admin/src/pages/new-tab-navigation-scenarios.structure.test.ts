@@ -37,7 +37,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "components/ContractRelationshipLedger.vue",
       "pages/settlements/SettlementListPage.vue",
       "pages/settlements/SignedSettlementLedgerPage.vue",
-      "pages/settlements/HistoricalSettlementDraftPage.vue",
       "pages/payments/PaymentListPage.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
@@ -159,7 +158,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(readSrc("pages/payments/PaymentListPage.vue")).toContain(":to=\"createWorkbenchLocation\"");
     expect(readSrc("pages/expense-claims/ExpenseClaimWorkbenchPage.vue")).toContain(":to=\"createClaimLocation\"");
     expect(readSrc("pages/business-parties/BusinessPartyListPage.vue")).toContain("新建合作单位");
-    expect(readSrc("pages/settlement-templates/SettlementTemplateListPage.vue")).toContain('to="/结算模板工作台/新建"');
     expect(readSrc("pages/contracts/SignedContractRecordPage.vue")).toContain('to="/合同工作台/新建"');
     expect(readSrc("pages/funds/FundsWorkbenchPage.vue")).toContain("registerConstructionPayment");
   });

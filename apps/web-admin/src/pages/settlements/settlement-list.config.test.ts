@@ -54,10 +54,10 @@ describe("settlement ledger page configuration", () => {
 
   it("uses the settlement root workbench with server filters and no per-project draft fan-out", () => {
     const source = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("历史草稿");
+    expect(source).not.toContain("历史草稿");
     expect(source).toContain("fetchSettlementWorkbenchLedger");
     expect(source).toContain("<t-pagination");
-    expect(source).toContain("draftId: row.id");
+    expect(source).not.toContain("draftId: row.id");
     expect(source).not.toContain("listSettlementDraftRecords");
     expect(source).not.toContain("filterSettlementLedgerRows");
   });

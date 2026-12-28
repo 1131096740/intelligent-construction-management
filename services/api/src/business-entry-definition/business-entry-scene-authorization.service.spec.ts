@@ -13,7 +13,6 @@ describe("BusinessEntrySceneAuthorizationService", () => {
     const businessParties = { assertCanMaintainBusinessEntry: jest.fn() };
     const contractTemplates = { assertCanMaintainBusinessEntry: jest.fn() };
     const layouts = { assertCanMaintainBusinessEntry: jest.fn() };
-    const settlementTemplates = { assertCanMaintainBusinessEntry: jest.fn() };
     const projects = {
       assertCanRenameBusinessEntry: jest.fn(),
       assertCanRecordUpstreamFundBusinessEntry: jest.fn()
@@ -26,7 +25,6 @@ describe("BusinessEntrySceneAuthorizationService", () => {
         businessParties as never,
         contractTemplates as never,
         layouts as never,
-        settlementTemplates as never,
         {
           assertCanMaintainBusinessEntry: jest.fn(),
           assertCanDeactivateBusinessEntry: jest.fn()
@@ -41,13 +39,12 @@ describe("BusinessEntrySceneAuthorizationService", () => {
       businessParties,
       contractTemplates,
       layouts,
-      settlementTemplates,
       projects
     };
   }
 
   it("delegates validate/freeze authorization to the owning domain service", async () => {
-    const { service, businessParties, contractTemplates, settlementTemplates } = createService();
+    const { service, businessParties, contractTemplates } = createService();
     await service.assertAuthorized({
       sceneKey: "business_party",
       actorUserId: "actor-1",
@@ -64,18 +61,9 @@ describe("BusinessEntrySceneAuthorizationService", () => {
       target: { entityType: "contract_business_template", createTarget: "signed-target" },
       values: { code: "HT" }
     });
-    await service.assertAuthorized({
-      sceneKey: "settlement_template_version",
-      actorUserId: "actor-1",
-      operation: "import",
-      scope: "global",
-      target: { entityType: "settlement_template_version", entityId: "version-1" },
-      values: { name: "结算模板" }
-    });
 
     expect(businessParties.assertCanMaintainBusinessEntry).toHaveBeenCalledWith("actor-1");
     expect(contractTemplates.assertCanMaintainBusinessEntry).toHaveBeenCalledWith("actor-1");
-    expect(settlementTemplates.assertCanMaintainBusinessEntry).toHaveBeenCalledWith("actor-1");
   });
 
   it("delegates upstream-fund validation to the existing project permission boundary", async () => {

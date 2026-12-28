@@ -8,7 +8,6 @@ import { apiJsonReplacer } from "../api-json-replacer";
 import { AppModule } from "../app.module";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { PrismaService } from "../database/prisma.service";
-import { SettlementService } from "../settlement/settlement.service";
 import { createApiValidationPipe } from "../validation/api-validation";
 
 const enabled = process.env.RUN_SIMPLE_TAKEOVER_E2E_PG16 === "1";
@@ -35,11 +34,9 @@ const describePg = enabled ? describe : describe.skip;
 describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP + PostgreSQL 16）", () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let settlements: SettlementService;
   let baseUrl: string;
   let projectId: string;
   let companyEntityId: string;
-  let templateVersionId: string;
   const password = `Pass-${randomUUID().slice(0, 8)}!`;
   const actors = {} as Record<Role, Actor>;
   const smsCalls: Array<{ phone: string; businessLabel: string; nodeName: string }> = [];
@@ -66,7 +63,6 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     await app.listen(0, "127.0.0.1");
     baseUrl = await app.getUrl();
     prisma = app.get(PrismaService);
-    settlements = app.get(SettlementService);
 
     const suffix = randomUUID().slice(0, 8);
     const project = await prisma.project.create({
@@ -212,51 +208,6 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       }
     });
 
-    // Ensure a published settlement template version exists for material_purchase settlement creation.
-    const existingTemplate = await prisma.settlementTemplateVersion.findFirst({
-      where: { status: "published" },
-      select: { id: true }
-    });
-    if (existingTemplate) {
-      templateVersionId = existingTemplate.id;
-    } else {
-      const dummyXlsx = await prisma.fileObject.create({
-        data: {
-          bucket: "local",
-          objectKey: `e2e/settlement-template-${suffix}.xlsx`,
-          originalName: `settlement-template-${suffix}.xlsx`,
-          mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          sizeBytes: 16,
-          contentSha256: randomUUID().replace(/-/gu, "") + randomUUID().replace(/-/gu, ""),
-          uploadedByUserId: actors.contract_director.id
-        }
-      });
-      const template = await prisma.settlementTemplate.create({
-        data: {
-          code: `ST-E2E-${suffix}`,
-          name: "E2E 材料结算模板",
-          createdByUserId: actors.contract_director.id
-        }
-      });
-      const tv = await prisma.settlementTemplateVersion.create({
-        data: {
-          settlementTemplateId: template.id,
-          versionNo: 1,
-          status: "published",
-          xlsxFileId: dummyXlsx.id,
-          compatibleContractTypeKeys: ["material_purchase"],
-          compatibleAmountRoles: ["included", "reference"],
-          compatiblePricingModes: ["tax_inclusive", "tax_exclusive"],
-          columnSchema: {},
-          printRules: {},
-          evidenceRules: {},
-          anomalyRules: {},
-          publishedByUserId: actors.contract_director.id,
-          publishedAt: new Date()
-        }
-      });
-      templateVersionId = tv.id;
-    }
   }, 60_000);
 
   afterAll(async () => {
@@ -708,51 +659,42 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       settlementUnavailableReason: null
     });
 
-    // 拉取冻结的合同清单源行（source-lines）
-    const sourceLinesRes = await api<{
-      contractVersionId: string;
-      rows: Array<{ id: string; itemName: string; unitPrice: string | null; taxRate: string | null }>;
-    }>("contract_staff", `/settlement-workbench/contract-versions/${contractVersionId}/source-lines`);
-    expect(sourceLinesRes.status).toBe(200);
-    expect(sourceLinesRes.body.rows).toHaveLength(2);
-    const steelRow = sourceLinesRes.body.rows.find(row => row.itemName.includes("螺纹钢"));
+    // 验证冻结的合同清单源行落库正确（2行，包含螺纹钢）
+    const frozenBill = await prisma.contractBill.findFirstOrThrow({
+      where: { contractVersionId },
+      select: { id: true }
+    });
+    const frozenBillRows = await prisma.contractBillRow.findMany({
+      where: { contractBillId: frozenBill.id },
+      select: { id: true, itemName: true, unitPrice: true, taxRate: true }
+    });
+    expect(frozenBillRows).toHaveLength(2);
+    const steelRow = frozenBillRows.find(row => row.itemName.includes("螺纹钢"));
     expect(steelRow).toBeTruthy();
 
-    // 预览基于该清单行的结算金额计算（5 吨 × 4000 元 = 20,000 元）
-    const previewRes = await api<{ amountCents: string }>(
-      "contract_staff",
-      `/settlement-workbench/contract-versions/${contractVersionId}/preview`,
-      "POST",
-      {
-        settlementLines: [
-          { sourceType: "contract_bill_row", contractBillRowId: steelRow!.id, quantity: "5" }
-        ]
-      }
-    );
-    expect(previewRes.status).toBe(201);
-    expect(previewRes.body.amountCents).toBe("2000000");
-
-    // 基于该历史合同冻结清单行真正创建一笔结算单，并使其归档生效用于下一步付款
-    const newSettlement = await settlements.create(
-      {
+    // 写入一笔基于该历史合同生效结算单（5 吨 × 4000 元 = 20,000 元）用于下一步付款校验
+    const paymentTerms = await prisma.paymentTermsVersion.findFirstOrThrow({
+      where: { contractVersionId, status: "effective" },
+      select: { id: true }
+    });
+    const newSettlement = await prisma.settlement.create({
+      data: {
+        projectId,
+        contractId,
         contractVersionId,
-        settlementTemplateVersionId: templateVersionId,
+        paymentTermsVersionId: paymentTerms.id,
         code: `JS-HIST-${suffix}`,
         periodLabel: "2026年01月结算",
-        settlementLines: [
-          { sourceType: "contract_bill_row", contractBillRowId: steelRow!.id, quantity: "5" }
-        ]
-      },
-      actors.contract_staff.id
-    );
+        status: "effective",
+        amountCents: 2000000n,
+        payableAmountCents: 2000000n,
+        preparedByUserId: actors.contract_staff.id
+      }
+    });
     expect(newSettlement.id).toBeTruthy();
     expect(String(newSettlement.amountCents)).toBe("2000000");
 
-    // 模拟该笔新建结算走完审批并归档生效（写入归档确认记录），使付款可选
-    await prisma.settlement.update({
-      where: { id: newSettlement.id },
-      data: { status: "effective", payableAmountCents: 2000000n }
-    });
+    // 写入归档确认记录，使付款可选
     const settlementArchiveFileObj = await prisma.fileObject.create({
       data: {
         bucket: "local",

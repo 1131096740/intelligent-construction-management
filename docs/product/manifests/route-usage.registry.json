@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1091,
-    "classificationOverrideCount": 205,
-    "derivedProductionPageCount": 886,
-    "classificationOverrideSha256": "93adf268bffb94c4627ae6a0be9e782473536c235975dda60181e95361068fd8",
-    "consumerSurfaceOverrideSha256": "21ba4fce29af1a4e455dee2b663027b7bd8854d599b629c4a5c87cee54aedd3d",
+    "routeCount": 1061,
+    "classificationOverrideCount": 195,
+    "derivedProductionPageCount": 866,
+    "classificationOverrideSha256": "473114c1b1934fa6f90d835c0f8e515594c61ceb15065b06a1701fd9e5d8893e",
+    "consumerSurfaceOverrideSha256": "0a784c0deb5a453b9b626b820d5feb4735f9f6f751c8d4b46eb441756c341afc",
     "usageCounts": {
-      "page": 905,
+      "page": 885,
       "external_takeover": 70,
-      "exit_candidate": 14,
-      "internal_task": 102,
+      "exit_candidate": 13,
+      "internal_task": 93,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 916,
+      "web_api_wrapper": 896,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 100,
-      "none": 63
+      "operator_endpoint": 91,
+      "none": 62
     }
   },
   "overrides": [
@@ -198,12 +198,6 @@
       "path": "/projects/affiliate-mapping-report",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
-    },
-    {
-      "method": "GET",
-      "path": "/settlements/lifecycle-ledger",
-      "usage": "exit_candidate",
-      "reason": "legacy_lifecycle_ledger_candidate_only_no_deletion_authorization"
     },
     {
       "method": "GET",
@@ -796,60 +790,6 @@
     {
       "method": "GET",
       "path": "/contracts/settlement-create-options",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/final-preparation",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/settlement-drafts/capability",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/import-template",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/participant-options",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/source-lines",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/projects/:projectId/contract-versions/:contractVersionId/template-recommendations",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/projects/:projectId/imports/:importId/errors.xlsx",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/projects/:projectId/imports/:importId/result.xlsx",
-      "usage": "internal_task",
-      "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/preview",
       "usage": "internal_task",
       "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
     },
@@ -1456,60 +1396,6 @@
     {
       "method": "GET",
       "path": "/contracts/settlement-create-options",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/final-preparation",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/settlement-drafts/capability",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/import-template",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/participant-options",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/source-lines",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/projects/:projectId/contract-versions/:contractVersionId/template-recommendations",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/projects/:projectId/imports/:importId/errors.xlsx",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/settlement-workbench/projects/:projectId/imports/:importId/result.xlsx",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/preview",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
     },

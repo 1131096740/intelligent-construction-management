@@ -36,7 +36,6 @@ export const BUCKET_2_PAGE_DIRS = [
   "company-entities",
   "organization",
   "contract-templates",
-  "settlement-templates",
   "audit",
   "settings",
   "corrections",
@@ -214,7 +213,6 @@ describe("ledger plain-Chinese and unified scroll guardrails (site-wide)", () =>
       "business-parties/BusinessPartyListPage.vue",
       "company-entities/CompanyEntityListPage.vue",
       "organization/OrganizationManagementPage.vue",
-      "settlement-templates/SettlementTemplateListPage.vue",
       "audit/AuditLogPage.vue"
     ];
 

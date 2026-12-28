@@ -11,7 +11,6 @@ import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { SettlementController } from "./settlement.controller";
-import { SettlementDraftController } from "./settlement-draft.controller";
 
 type RuntimeDto = new () => object;
 
@@ -73,30 +72,17 @@ async function getSettlementValidationResponse(
 }
 
 describe("SettlementController authorization wiring", () => {
-  it("permanently removes the 6 retired settlement write handlers and 10 retired draft write handlers", () => {
+  it("permanently removes the 6 retired settlement write handlers and lifecycleLedger", () => {
     for (const method of [
       "create",
       "reviewApproval",
       "withdrawApproval",
       "remindApproval",
       "transferApproval",
-      "delegateApproval"
+      "delegateApproval",
+      "lifecycleLedger"
     ]) {
       expect(SettlementController.prototype).not.toHaveProperty(method);
-    }
-    for (const method of [
-      "uploadPrivateFile",
-      "create",
-      "copyAbandoned",
-      "attachLineFile",
-      "invalidateLineAttachment",
-      "update",
-      "abandon",
-      "submit",
-      "linkCounterpartySignedDocument",
-      "generateFrozenDocument"
-    ]) {
-      expect(SettlementDraftController.prototype).not.toHaveProperty(method);
     }
   });
 
@@ -372,27 +358,6 @@ describe("SettlementController authorization wiring", () => {
         SettlementController.prototype.capability
       )
     ).toBeUndefined();
-  });
-
-  it.each(["capability", "list", "detail", "finalPreparation", "listLineAttachments"] as const)(
-    "protects retained settlement draft read %s with settlement.create",
-    (method) => {
-      expect(
-        Reflect.getMetadata(
-          REQUIRED_PROJECT_ACTION_KEY,
-          SettlementDraftController.prototype[method]
-        )
-      ).toBe("settlement.create");
-    }
-  );
-
-  it("retains the historical draft capability shape", () => {
-    const controller = new SettlementDraftController({} as never, {} as never);
-
-    expect(controller.capability("project-1")).toEqual({
-      projectId: "project-1",
-      availableActions: []
-    });
   });
 
   it("forwards visible projects, actor and filters to the signed settlement ledger", async () => {

@@ -143,7 +143,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/业主结算与收款") return "settlement";
   if (path === "/合同工作台" || path === "/合同工作台/已签补录" || path === "/历史合同接管" || path === "/合同管理/老项目旧欠抵扣") return "contract";
   if (path === "/结算工作台") return "settlement";
-  if (path === "/合同模板库" || path === "/结算模板工作台") return "template";
+  if (path === "/合同模板库") return "template";
   if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
   if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
   if (path === "/项目资金计划" || path === "/付款工作台" || path === "/待补合同暂付款") return "payment";

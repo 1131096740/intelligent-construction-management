@@ -17,8 +17,11 @@ import {
   summarizeSpotPaymentInvoiceTag,
   summarizeSpotProcurementVersionInvoiceTag
 } from "../common/document-summary-metadata";
-import { isLegacySettlementApproval } from "../settlement/legacy-settlement-approval";
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
+
+function isLegacySettlementApproval(instance: { businessType: string; flowType: string }): boolean {
+  return instance.businessType === "settlement" && instance.flowType === "settlement.approve";
+}
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
 import { startedAdditionalIndependentWorkItems } from "./started-independent-work-items";
@@ -880,9 +883,7 @@ function supportsDraftAggregation(prisma: PrismaService) {
     "contractLayoutTemplate",
     "contractLayoutTemplateVersion",
     "standardClause",
-    "standardClauseVersion",
-    "settlementTemplate",
-    "settlementTemplateVersion"
+    "standardClauseVersion"
   ].every((name) => Boolean(delegates[name]));
 }
 
@@ -2894,7 +2895,7 @@ export class MeService {
     items: Array<WorkItem & { updatedAt: Date }>;
     total: number;
   }> {
-    const [businessRoots, layoutRoots, clauseRoots, settlementRoots] = await Promise.all([
+    const [businessRoots, layoutRoots, clauseRoots] = await Promise.all([
       this.prisma.contractBusinessTemplate.findMany({
         where: { createdByUserId: userId },
         select: { id: true, code: true, name: true }
@@ -2906,17 +2907,12 @@ export class MeService {
       this.prisma.standardClause.findMany({
         where: { createdByUserId: userId },
         select: { id: true, code: true, name: true }
-      }),
-      this.prisma.settlementTemplate.findMany({
-        where: { createdByUserId: userId },
-        select: { id: true, code: true, name: true }
       })
     ]);
     const businessById = new Map(businessRoots.map((row) => [row.id, row]));
     const layoutById = new Map(layoutRoots.map((row) => [row.id, row]));
     const clauseById = new Map(clauseRoots.map((row) => [row.id, row]));
-    const settlementById = new Map(settlementRoots.map((row) => [row.id, row]));
-    const [businessVersions, layoutVersions, clauseVersions, settlementVersions] = await Promise.all([
+    const [businessVersions, layoutVersions, clauseVersions] = await Promise.all([
       businessRoots.length
         ? this.prisma.contractBusinessTemplateVersion.findMany({
             where: { templateId: { in: businessRoots.map((row) => row.id) }, status: "draft" },
@@ -2937,20 +2933,11 @@ export class MeService {
             orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
             select: { id: true, clauseId: true, versionNo: true, updatedAt: true }
           })
-        : Promise.resolve([]),
-      settlementRoots.length
-        ? this.prisma.settlementTemplateVersion.findMany({
-            where: { settlementTemplateId: { in: settlementRoots.map((row) => row.id) }, status: "draft" },
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-            select: { id: true, settlementTemplateId: true, versionNo: true, updatedAt: true }
-          })
         : Promise.resolve([])
     ]);
-    // 上述 4 组模板草稿 findMany 均无 take 截断，数组长度即为精确总数，省略 4 次重复 COUNT(*)。
     const businessTotal = businessVersions.length;
     const layoutTotal = layoutVersions.length;
     const clauseTotal = clauseVersions.length;
-    const settlementTotal = settlementVersions.length;
 
     const item = (
       id: string,
@@ -3008,20 +2995,9 @@ export class MeService {
             "/合同模板库/标准条款",
             version.updatedAt
           )] : [];
-        }),
-        ...settlementVersions.flatMap((version) => {
-          const root = settlementById.get(version.settlementTemplateId);
-          return root ? [item(
-            `settlement-template-draft:${version.id}`,
-            root.name,
-            `${root.code} v${version.versionNo}`,
-            "结算模板草稿",
-            `/结算模板库/${encodeURIComponent(root.id)}`,
-            version.updatedAt
-          )] : [];
         })
       ],
-      total: businessTotal + layoutTotal + clauseTotal + settlementTotal
+      total: businessTotal + layoutTotal + clauseTotal
     };
   }
 

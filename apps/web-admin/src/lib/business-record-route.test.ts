@@ -48,14 +48,6 @@ describe("resolveBusinessRecordRoute", () => {
       "/结算管理/JS-2026-009"
     );
     expect(
-      resolveBusinessRecordRoute("settlement_draft", "draft-1", {
-        projectId: "proj-1"
-      })
-    ).toEqual({
-      path: "/结算工作台/新建",
-      query: { draftId: "draft-1", project: "proj-1" }
-    });
-    expect(
       resolveBusinessRecordRoute("payment", "FK-2026-008", {
         openPayment: true
       })

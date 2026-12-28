@@ -1102,57 +1102,6 @@ describe("SettlementReadService", () => {
     ]);
   });
 
-  it("aggregates formal settlements and owned drafts without project-by-project reads", async () => {
-    const now = new Date("2026-07-20T01:00:00.000Z");
-    const settlement = (id: string, status: string, preparedByUserId = "u1") => ({
-      id, code: `JS-${id}`, contractId: "c1", projectId: "p1", periodLabel: "2026-07",
-      status, amountCents: 100n, paymentTermsVersionId: "terms-1", preparedByUserId, updatedAt: now
-    });
-    const drafts = [
-      { id: "d1", code: "JSC-1", contractId: "c1", projectId: "p1", periodLabel: "2026-07", status: "draft", ownerUserId: "u1", revision: 2, updatedAt: now, abandonedAt: null, abandonReason: null },
-      { id: "d2", code: "JSC-2", contractId: "c1", projectId: "p1", periodLabel: "2026-06", status: "abandoned", ownerUserId: "u1", revision: 3, updatedAt: now, abandonedAt: now, abandonReason: "不再继续" }
-    ];
-    const prisma = {
-      settlement: { findMany: jest.fn().mockResolvedValue([settlement("1", "effective"), settlement("2", "approval_rejected"), settlement("3", "voided", "u2")]) },
-      settlementDraft: { findMany: jest.fn().mockResolvedValue(drafts) },
-      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c1", code: "HT-1", temporaryCode: null }]) },
-      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([{ id: "terms-1", versionNo: 1 }]) },
-      project: { findMany: jest.fn().mockResolvedValue([{ id: "p1", name: "项目一" }]) },
-      settlementSignedDocument: { findMany: jest.fn().mockResolvedValue([
-        { settlementDraftId: "d1", purpose: "counterparty_signed_original", status: "invalidated" },
-        { settlementDraftId: "d2", purpose: "counterparty_signed_original", status: "invalidated" }
-      ]) },
-      contractSettlementProcess: { findMany: jest.fn().mockResolvedValue([]) },
-      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
-      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) }
-    };
-    const service = new SettlementReadService(prisma as never, {effectiveRoleKeys: async () => ["contract_director"]} as never);
-    const result = await service.lifecycleLedger("my_drafts", 1, 20, ["p1"], "u1");
-
-    expect(result.summary).toEqual({ formal_ledger: 1, my_drafts: 1, returned_for_revision: 1, ended: 2 });
-    // 附件不代表已经发起审批；从未审批且无正式事实的草稿允许彻底删除。
-    expect(result.rows[0]).toEqual(expect.objectContaining({ id: "d1", lifecycleKind: "pristine_draft", revision: 2 }));
-    expect(prisma.settlementDraft.findMany).toHaveBeenCalledTimes(1);
-    prisma.approvalInstance.findMany.mockResolvedValue([
-      { id: "draft-approval-1", businessType: "settlement_draft", businessId: "d1" }
-    ]);
-    const reviewedDrafts = await service.lifecycleLedger("my_drafts", 1, 20, ["p1"], "u1");
-    expect(reviewedDrafts.rows[0]).toEqual(expect.objectContaining({ id: "d1", lifecycleKind: "approval_draft", revision: 2 }));
-    prisma.approvalInstance.findMany.mockResolvedValue([]);
-    const ended = await service.lifecycleLedger("ended", 1, 20, ["p1"], "u1");
-    expect(ended.rows).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        id: "d2",
-        projectId: "p1",
-        lifecycleKind: "approval_draft",
-        abandonReason: "不再继续",
-        copyAvailable: false
-      })
-    ]));
-    const formal = await service.lifecycleLedger("formal_ledger", 1, 20, ["p1"], "u1");
-    expect(formal.rows[0]).toEqual(expect.objectContaining({ projectId: "p1" }));
-  });
-
   it("does not expose a marker-drift draft after an exact formal settlement shadows it", async () => {
     const now = new Date("2026-07-20T01:00:00.000Z");
     const prisma = {
@@ -1215,11 +1164,6 @@ describe("SettlementReadService", () => {
       approvalInstance: { findMany: jest.fn().mockResolvedValue([]) }
     };
     const service = new SettlementReadService(prisma as never);
-
-    const result = await service.lifecycleLedger("my_drafts", 1, 20, ["p1"], "u1");
-
-    expect(result.rows).toEqual([]);
-    expect(result.summary.my_drafts).toBe(0);
 
     const workbench = await service.workbenchLedger(
       "my_drafts",
@@ -1567,82 +1511,6 @@ describe("SettlementReadService", () => {
     });
   });
 
-  it("exposes status and attaches pending handlers on formal rows in lifecycleLedger", async () => {
-    const prisma = {
-      settlement: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "settle-pending-1",
-            code: "JS-2026-099",
-            contractId: "contract-1",
-            contractVersionId: "cv-1",
-            paymentTermsVersionId: "ptv-1",
-            projectId: "project-1",
-            periodLabel: "2026-08",
-            status: "approval_pending",
-            amountCents: 1200000n,
-            preparedByUserId: "u-prep",
-            createdAt: new Date("2026-08-01T08:00:00.000Z"),
-            updatedAt: new Date("2026-08-01T09:00:00.000Z")
-          }
-        ])
-      },
-      settlementDraft: { findMany: jest.fn().mockResolvedValue([]) },
-      contract: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "contract-1", code: "HT-2026-099", temporaryCode: null, name: "幕墙合同", counterparty: "幕墙公司", businessMode: "direct", projectId: "project-1" }
-        ])
-      },
-      contractVersion: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "cv-1", signingSubjectType: "company", companyEntityNameSnapshot: "建工", affiliateNameSnapshot: null }
-        ])
-      },
-      paymentTermsVersion: {
-        findMany: jest.fn().mockResolvedValue([{ id: "ptv-1", versionNo: 1 }])
-      },
-      project: {
-        findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "科技园" }])
-      },
-      user: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "u-prep", name: "合同员甲", isActive: true },
-          { id: "u-dir", name: "合同主管乙", isActive: true }
-        ])
-      },
-      approvalInstance: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "ai-settle-1",
-            businessId: "settle-pending-1",
-            status: "in_progress",
-            currentNodeIndex: 0,
-            frozenNodes: [{ name: "合同主管审批", roleKeys: ["contract_director"], mode: "any" }]
-          }
-        ])
-      },
-      position: {
-        findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "contract_director" }])
-      },
-      userPosition: {
-        findMany: jest.fn().mockResolvedValue([{ userId: "u-dir", positionId: "pos-cd", projectId: null }])
-      },
-      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-      auditLog: { findMany: jest.fn().mockResolvedValue([]) }
-    };
-    const service = new SettlementReadService(prisma as never);
-    const result = await service.lifecycleLedger("formal_ledger", 1, 20, ["project-1"], "u-prep");
-
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]).toMatchObject({
-      settlementId: "settle-pending-1",
-      status: "approval_pending",
-      currentHandlerNames: ["合同主管乙"],
-      currentHandlerMode: "single",
-      currentHandlerSubtitle: "待合同主管审批"
-    });
-  });
-
   it("attaches pending handlers and counts summary.inApproval for legacy in_approval settlements", async () => {
     const settlementRow = {
       id: "settle-in-approval-1",
@@ -1697,16 +1565,6 @@ describe("SettlementReadService", () => {
       auditLog: { findMany: jest.fn().mockResolvedValue([]) }
     };
     const service = new SettlementReadService(prisma as never);
-
-    const ledger = await service.lifecycleLedger("formal_ledger", 1, 20, ["project-1"], "u-prep");
-    expect(ledger.rows).toHaveLength(1);
-    expect(ledger.rows[0]).toMatchObject({
-      settlementId: "settle-in-approval-1",
-      status: "in_approval",
-      currentHandlerNames: ["合同主管乙"],
-      currentHandlerMode: "single",
-      currentHandlerSubtitle: "待合同主管审批"
-    });
 
     const listResult = await service.listRecent(undefined, ["project-1"], { actorUserId: "u-prep" });
     expect(listResult.summary.inApproval).toBe(1);

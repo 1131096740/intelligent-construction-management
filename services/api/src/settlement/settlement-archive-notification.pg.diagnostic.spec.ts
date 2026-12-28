@@ -11,7 +11,6 @@ import { SettlementController } from "./settlement.controller";
 import { SettlementReadService } from "./settlement-read.service";
 import { SettlementAttachmentTemplateService } from "./settlement-attachment-template.service";
 import { SettlementService } from "./settlement.service";
-import { SettlementSubmissionService } from "./settlement-submission.service";
 import { PrismaClient } from "@prisma/client";
 import type { ApprovalSmsService, SmsOutcome } from "../approval/approval-sms.service";
 import type { PrismaService } from "../database/prisma.service";
@@ -93,7 +92,7 @@ pgCase("正式结算归档待办与状态同事务，派发前撤权取消，超
     const db = writer as PrismaService;
     const module = await Test.createTestingModule({ controllers: [SettlementController], providers: [
       { provide: SettlementReadService, useValue: {} }, { provide: SettlementAttachmentTemplateService, useValue: {} },
-      { provide: SettlementService, useValue: {} }, { provide: SettlementSubmissionService, useValue: {} },
+      { provide: SettlementService, useValue: {} },
       { provide: ProjectVisibilityService, useValue: new ProjectVisibilityService(db) },
       { provide: SettlementArchiveNotificationService, useValue: notification }
     ] }).compile();

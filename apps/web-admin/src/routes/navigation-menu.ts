@@ -33,7 +33,7 @@ export type RolePersonaId =
 
 /**
  * 建工智管 2.0：收敛为 6 个清晰业务域分组（消灭 14 组平铺与单条目碎片组），
- * 同时将 /结算模板工作台、/历史经营接管、/组织权限 挂入正式导航发现点。
+ * 同时将 /历史经营接管、/组织权限 挂入正式导航发现点。
  * 可见性全部由 shared-domain 的 `access` 决定，不在本文件手写岗位列表。
  */
 export const adminNavigationGroups: AdminNavigationGroup[] = [
@@ -102,7 +102,6 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "模板与资料",
     items: [
       { label: "合同模板库", path: "/合同模板库", access: "contract_template_library" },
-      { label: "结算模板工作台", path: "/结算模板工作台", access: "settlement_template_workbench" },
       { label: "资料库", path: "/资料库", access: "archives" }
     ]
   },

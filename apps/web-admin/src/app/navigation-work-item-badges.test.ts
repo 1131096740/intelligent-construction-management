@@ -152,7 +152,7 @@ describe("navigation work-item badges", () => {
     expect(
       resolveNavigationPathForWorkItem({
         type: "approval",
-        targetPath: "/结算模板库/tpl-1"
+        targetPath: "/合同模板库/tpl-1"
       })
     ).toBe("/合同模板库");
     expect(

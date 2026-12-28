@@ -816,7 +816,6 @@ export function workItemBusinessTypeLabel(
     contract_business_template: "合同业务模板",
     contract_layout_template: "合同版式模板",
     standard_clause: "标准条款发布",
-    settlement_template: "结算模板发布",
     procurement: "综合采购",
     blocker: "阻塞事项",
     contract: "合同",

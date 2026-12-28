@@ -24,9 +24,7 @@ import {
 } from "@nestjs/common";
 import {
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
-  DRAFT_LEDGER_VIEWS,
   SETTLEMENT_WORKBENCH_VIEWS,
-  type DraftLedgerView,
   type SettlementWorkbenchView
 } from "@jiangkong/shared-domain";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -72,27 +70,6 @@ export class SettlementController {
   @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤近期结算列表")
   async list(@CurrentUser() user: AuthenticatedUser, @Query("limit") limit?: string) {
     return this.settlementRead.listRecent(limit, await this.projectVisibility.visibleProjectIds(user.id), {actorUserId: user.id});
-  }
-
-  @Get("lifecycle-ledger")
-  @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
-  @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤结算生命周期台账")
-  async lifecycleLedger(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query("view") rawView?: string,
-    @Query("page") page?: string,
-    @Query("pageSize") pageSize?: string
-  ) {
-    const view = DRAFT_LEDGER_VIEWS.includes(rawView as DraftLedgerView)
-      ? rawView as DraftLedgerView
-      : "formal_ledger";
-    return this.settlementRead.lifecycleLedger(
-      view,
-      page,
-      pageSize,
-      await this.projectVisibility.visibleProjectIds(user.id),
-      user.id
-    );
   }
 
   @Get("workbench")

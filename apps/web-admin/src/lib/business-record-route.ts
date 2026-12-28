@@ -155,19 +155,6 @@ export function resolveBusinessRecordRoute(
         mergeContextQuery({ tab: ctx?.tab }, ctx)
       );
 
-    case "settlement_draft":
-    case "结算草稿":
-      return withOptionalQuery(
-        "/结算工作台/新建",
-        mergeContextQuery(
-          {
-            draftId: recordId,
-            project: ctx?.projectId
-          },
-          ctx
-        )
-      );
-
     case "project_fund_plan":
     case "payment_plan":
     case "项目资金计划":

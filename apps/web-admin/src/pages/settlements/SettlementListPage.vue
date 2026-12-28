@@ -371,8 +371,7 @@ import {
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useUrlTableQuery } from "../../lib/use-url-table-query";
 import {
-  canExportContractSettlementLedger,
-  canManageSettlementRecords
+  canExportContractSettlementLedger
 } from "../business-readonly-access";
 import {
   DEFAULT_SETTLEMENT_LEDGER_SORT,
@@ -402,12 +401,10 @@ const roleKeys = computed(() => auth.user?.roleKeys ?? []);
 const canRegisterSignedSettlement = computed(() =>
   roleKeys.value.some((role) => role === "contract_staff" || role === "contract_director")
 );
-const canManageSettlements = computed(() => canManageSettlementRecords(roleKeys.value));
 const canExportLedger = computed(() => canExportContractSettlementLedger(roleKeys.value));
 
 const lifecycleViewValues = new Set<SettlementWorkbenchView>([
   "pending_action",
-  "my_drafts",
   "in_approval",
   "pending_archive",
   "effective",
@@ -417,17 +414,16 @@ const lifecycleViewValues = new Set<SettlementWorkbenchView>([
 function routeLifecycleView(value: unknown): SettlementWorkbenchView {
   const legacyViews: Record<string, SettlementWorkbenchView> = {
     formal_ledger: "all",
+    my_drafts: "all",
     returned_for_revision: "pending_action",
     ended: "all"
   };
-  const requested =
-    typeof value === "string"
-      ? (legacyViews[value] ??
-        (lifecycleViewValues.has(value as SettlementWorkbenchView)
-          ? (value as SettlementWorkbenchView)
-          : "all"))
-      : "all";
-  return !canManageSettlements.value && requested === "my_drafts" ? "all" : requested;
+  return typeof value === "string"
+    ? (legacyViews[value] ??
+      (lifecycleViewValues.has(value as SettlementWorkbenchView)
+        ? (value as SettlementWorkbenchView)
+        : "all"))
+    : "all";
 }
 
 const activeView = ref<SettlementWorkbenchView>(routeLifecycleView(route.query.view));
@@ -466,21 +462,13 @@ const lifecycleMeta = ref({
   totalPages: 0
 });
 
-const workbenchTabs = computed<JgLedgerCardTab[]>(() => {
-  const tabs: JgLedgerCardTab[] = [
-    { value: "pending_action", label: "待我办理", count: lifecycleSummary.value.pending_action }
-  ];
-  if (canManageSettlements.value) {
-    tabs.push({ value: "my_drafts", label: "历史草稿", count: lifecycleSummary.value.my_drafts });
-  }
-  tabs.push(
-    { value: "in_approval", label: "审批中", count: lifecycleSummary.value.in_approval },
-    { value: "pending_archive", label: "待归档", count: lifecycleSummary.value.pending_archive },
-    { value: "effective", label: "已生效", count: lifecycleSummary.value.effective },
-    { value: "all", label: "全部结算", count: lifecycleSummary.value.all }
-  );
-  return tabs;
-});
+const workbenchTabs = computed<JgLedgerCardTab[]>(() => [
+  { value: "pending_action", label: "待我办理", count: lifecycleSummary.value.pending_action },
+  { value: "in_approval", label: "审批中", count: lifecycleSummary.value.in_approval },
+  { value: "pending_archive", label: "待归档", count: lifecycleSummary.value.pending_archive },
+  { value: "effective", label: "已生效", count: lifecycleSummary.value.effective },
+  { value: "all", label: "全部结算", count: lifecycleSummary.value.all }
+]);
 
 const projectFilterOptions = computed(() => [
   { label: "全部项目", value: "" },
@@ -626,12 +614,6 @@ const settlementUrlSync = useUrlTableQuery({
 });
 
 function lifecycleRowRoute(row: SettlementLedgerRow) {
-  if (row.lifecycleKind !== "formal_record") {
-    return {
-      path: "/结算工作台/新建",
-      query: { draftId: row.id, project: row.projectId }
-    };
-  }
   return `/结算管理/${encodeURIComponent(row.settlementId ?? row.id)}`;
 }
 

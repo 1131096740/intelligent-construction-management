@@ -902,7 +902,6 @@ describe("Self-operated general contractor (PR 1 core)", () => {
         {} as never,
         {} as never,
         {} as never,
-        {} as never,
         projectOperatingProfiles as never,
         {} as never,
         {} as never,

@@ -154,12 +154,6 @@ async function main() {
         RUN_POL115_BROWSER: "1"
       },
       spec: BATCH_FILES.spot[0]
-    }),
-    workbench: () => runDedicatedDatabase({
-      id: "settlement-template-workbench",
-      database: "template_workbench",
-      flags: { RUN_TEMPLATE_WORKBENCH_PG16: "1" },
-      spec: BATCH_FILES.workbench[0]
     })
   };
   for (const name of selected) await batches[name]();

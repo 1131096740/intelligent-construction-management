@@ -13,12 +13,11 @@ const BATCH_FILES = Object.freeze({
     "src/database/draft-deletion-numbering.pg.spec.ts"
   ]),
   pol114: Object.freeze(["src/database/contract-business-entry-http.spec.ts"]),
-  spot: Object.freeze(["src/spot-procurement/spot-procurement-entry.http.pg.spec.ts"]),
-  workbench: Object.freeze(["src/settlement/settlement-template-workbench.http.pg.spec.ts"])
+  spot: Object.freeze(["src/spot-procurement/spot-procurement-entry.http.pg.spec.ts"])
 });
 const SHARDS = Object.freeze({
   pol113_pol114: Object.freeze(["pol113", "pol114"]),
-  pol115_workbench: Object.freeze(["pol115", "spot", "workbench"])
+  pol115_workbench: Object.freeze(["pol115", "spot"])
 });
 
 function pol113Pol115Batches(shard) {

@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 105,
-    "fullyPendingSuites": 87,
+    "pendingFiles": 103,
+    "fullyPendingSuites": 85,
     "partiallyPendingSuites": 18,
-    "pendingTests": 585,
-    "coveredFiles": 105,
-    "coveredTests": 585,
+    "pendingTests": 575,
+    "coveredFiles": 103,
+    "coveredTests": 575,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -107,22 +107,6 @@
       "runner": {
         "kind": "node",
         "path": "services/api/prisma/run-payment-execution-concurrency-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "settlement_draft_lifecycle",
-      "pendingTests": 1,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/settlement-draft-lifecycle-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "node",
-        "path": "services/api/prisma/run-settlement-draft-lifecycle-concurrency-local.cjs"
       },
       "state": "executable_local_runner"
     },
@@ -252,7 +236,7 @@
     },
     {
       "id": "pol113_pol115_business_entries",
-      "pendingTests": 189,
+      "pendingTests": 180,
       "testFiles": [
         {
           "path": "services/api/src/database/base-entry-http-postgres.spec.ts",
@@ -282,11 +266,6 @@
         {
           "path": "services/api/src/spot-procurement/spot-procurement-entry.http.pg.spec.ts",
           "pendingTests": 13,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/settlement/settlement-template-workbench.http.pg.spec.ts",
-          "pendingTests": 9,
           "suiteStatus": "fully_pending"
         },
         {
@@ -1092,9 +1071,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 40,
-      "files": 103,
-      "tests": 583
+      "groups": 39,
+      "files": 101,
+      "tests": 573
     },
     "manualOnly": {
       "groups": 2,

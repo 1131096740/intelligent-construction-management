@@ -355,14 +355,4 @@ describe("settlement detail page configuration", () => {
     expect(source).not.toContain("signatureGenerationState !== undefined");
     expect(source).not.toContain("governanceVersion >= 2");
   });
-
-  it("uses plain-Chinese archive retention wording instead of misleading '冻结' copy on historical settlement draft surface", () => {
-    const historicalSource = readFileSync(
-      new URL("./HistoricalSettlementDraftPage.vue", import.meta.url),
-      "utf8"
-    );
-
-    expect(historicalSource).toContain('label: "归档结算单"');
-    expect(historicalSource).not.toContain('label: "冻结结算单"');
-  });
 });

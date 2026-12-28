@@ -242,7 +242,7 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     expect(html).toContain("已签结算登记");
     expect(html).toContain("查看结算台账");
     expect(html).toContain("待我办理");
-    expect(html).toContain("历史草稿");
+    expect(html).not.toContain("历史草稿");
     expect(html).toContain("审批中");
     expect(html).toContain("待归档");
     expect(html).toContain("已生效");

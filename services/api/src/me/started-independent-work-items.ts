@@ -1261,8 +1261,7 @@ export async function startedAdditionalIndependentWorkItems(
     async () => {
       const templateConfigs = [
         { model: "contractBusinessTemplateVersion", kind: "contract_template", title: "合同模板发布审核", path: "/合同模板库" },
-        { model: "standardClauseVersion", kind: "standard_clause", title: "标准条款发布审核", path: "/合同模板库/标准条款" },
-        { model: "settlementTemplateVersion", kind: "settlement_template", title: "结算模板发布审核", path: "/结算模板工作台" }
+        { model: "standardClauseVersion", kind: "standard_clause", title: "标准条款发布审核", path: "/合同模板库/标准条款" }
       ] as const;
       for (const cfg of templateConfigs) {
         if (!hasFindMany(prisma, cfg.model)) continue;

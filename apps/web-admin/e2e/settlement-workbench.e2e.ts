@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { selectSignedContract, settlementNumberField, signedSettlementFixture, signedSettlementUrl, syntheticPdf } from "./helpers/signed-settlement-fixture";
 
-test("旧入口无草稿坐标时转到现行已签结算", async ({ page }) => {
+test("旧入口无草稿坐标时转到结算工作台", async ({ page }) => {
   const calls = await signedSettlementFixture(page);
   await page.goto("/结算工作台/新建?project=project-1");
-  await expect(page.getByRole("heading", { name: "已签结算登记" })).toBeVisible();
-  await expect.poll(() => decodeURI(new URL(page.url()).pathname)).toBe("/结算工作台/已签登记");
+  await expect.poll(() => decodeURI(new URL(page.url()).pathname)).toBe("/结算工作台");
   expect(calls.legacy).toEqual([]);
 });
 

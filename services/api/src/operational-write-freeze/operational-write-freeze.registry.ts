@@ -86,8 +86,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   ProjectController: "project",
   SettlementController: "settlement",
   SignedContractSettlementController: "settlement",
-  SettlementTemplateWorkbenchController: "settlement",
-  SettlementWorkbenchController: "settlement",
   SpotProcurementController: "procurement",
   SpotProcurementInvoiceController: "procurement",
   SpotProcurementPaymentController: "procurement",

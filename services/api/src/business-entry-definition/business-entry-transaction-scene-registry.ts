@@ -1,7 +1,4 @@
 import type { Prisma } from "@prisma/client";
-import { SETTLEMENT_BASIC_ENTRY_POLICY } from "../settlement/settlement-business-entry-policy";
-import { SETTLEMENT_LINE_ENTRY_POLICY } from "../settlement/settlement-line-business-entry-policy";
-import { SETTLEMENT_LINE_ATTACHMENT_PURPOSE_ENTRY_POLICY } from "../settlement/settlement-line-attachment-business-entry-policy";
 import { PAYMENT_FINANCE_ENTRY_POLICY } from "../payment/payment-business-entry-policy";
 import { PAYMENT_REQUEST_ENTRY_POLICY } from "../payment/payment-request-business-entry-policy";
 import { PAYMENT_APPROVAL_AMOUNT_ENTRY_POLICY } from "../payment/payment-approval-amount-business-entry-policy";
@@ -247,9 +244,6 @@ export const BUSINESS_ENTRY_TRANSACTION_SCENE_POLICIES = Object.freeze(
     PAYMENT_FINANCE_ENTRY_POLICY,
     PAYMENT_REQUEST_ENTRY_POLICY,
     PAYMENT_APPROVAL_AMOUNT_ENTRY_POLICY,
-    SETTLEMENT_BASIC_ENTRY_POLICY,
-    SETTLEMENT_LINE_ENTRY_POLICY,
-    SETTLEMENT_LINE_ATTACHMENT_PURPOSE_ENTRY_POLICY,
     {
       sceneKey: "spot_procurement.application",
       targetKind: "project_owned_entity",

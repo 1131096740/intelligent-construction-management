@@ -1547,8 +1547,7 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   fact("owner_contract", "projectOwnerContract", "业主主合同确认", ["contract_director"], "contractCode"),
   template("contract_template", "contractBusinessTemplateVersion", "合同模板发布审核", "contractBusinessTemplate", "templateId", ["contract_director"], false),
   template("layout_template", "contractLayoutTemplateVersion", "版式模板发布审核", "contractLayoutTemplate", "layoutTemplateId", ["contract_director"], true),
-  template("standard_clause", "standardClauseVersion", "标准条款发布审核", "standardClause", "clauseId", ["contract_director"], false),
-  template("settlement_template", "settlementTemplateVersion", "结算模板发布审核", "settlementTemplate", "settlementTemplateId", ["contract_director"], false)
+  template("standard_clause", "standardClauseVersion", "标准条款发布审核", "standardClause", "clauseId", ["contract_director"], false)
 ];
 // SQL identifiers are trusted constants, never derived from the client-provided kind or ID.
 export const INDEPENDENT_REVIEW_LOCK_TABLES = [
@@ -1559,7 +1558,7 @@ export const INDEPENDENT_REVIEW_LOCK_TABLES = [
   "InvoiceExceptionConfirmation", "ProjectUpstreamFundFact", "ProjectAffiliateContractFact",
   "ProjectAffiliateSettlementFact", "ProjectAffiliatePaymentFact", "ProjectAffiliateCompanyContract",
   "ProjectUpstreamSettlement", "ProjectOwnerContract", "ContractBusinessTemplateVersion",
-  "ContractLayoutTemplateVersion", "StandardClauseVersion", "SettlementTemplateVersion",
+  "ContractLayoutTemplateVersion", "StandardClauseVersion",
   "ProjectCashReturnRegistration", "RegisteredFundAdvanceReceipt", "NonOperatingIncomeRegistration",
   "OfflinePaidBackfillRecord", "PrincipalRepaymentBackfillRecord", "BankFeeRegistration", "OutboundLoan", "OutboundLoanRepayment", "LoanBilateralOffsetRecord", "ContractLegacyDebtOffset", "CompanyPoolReceipt", "RegisteredFundTransfer", "CompanyTransferOriginalDebtCorrection",
   "ExternalContractApplication", "ContractSignedChange", "SignedContractSettlement",

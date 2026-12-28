@@ -236,7 +236,6 @@ jobs:
           - contract_template_scenario
           - contract_settlement_v2
           - payment_execution
-          - settlement_draft_lifecycle
           - fund_execution_v7
           - clearing_reconciliation_pol275
           - necessary_expense_reserve_pol279
@@ -495,7 +494,6 @@ jobs:
             case "$DYNAMIC_GROUP" in
               contract_settlement_v2) lane=settlement ;;
               contract_template_scenario) lane=template ;;
-              settlement_draft_lifecycle) lane=draft ;;
               task398_shared_standard) lane=task398-standard ;;
               task407_public_cash_handover) lane=cash-handover ;;
               task409_principal_return) lane=principal-return ;;
@@ -533,12 +531,6 @@ jobs:
               exec bash .github/task12-install-290/run.sh template
             fi
             exec bash .github/task12-install-289/run.sh template
-          fi
-          if [[ "$TASK12_289_PR" == true && "$DYNAMIC_GROUP" == settlement_draft_lifecycle && -z "$DYNAMIC_SHARD" ]]; then
-            if [[ -f .github/task12-install-290/profile.json ]]; then
-              exec bash .github/task12-install-290/run.sh draft
-            fi
-            exec bash .github/task12-install-289/run.sh draft
           fi
           if [[ "$TASK12_289_PR" == true && -z "$DYNAMIC_SHARD" ]]; then
             if [[ -f .github/task12-install-290/profile.json ]]; then

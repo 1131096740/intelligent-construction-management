@@ -7,12 +7,9 @@ const read = (relativePath: string) =>
 const detailPage = read("./SettlementDetailPage.vue");
 const listPage = read("./SettlementListPage.vue");
 const coreApi = read("../../api/settlement-core.api.ts");
-const draftApi = read("../../api/settlement-drafts.api.ts");
 
 describe("settlement capability gates", () => {
   it("uses protected settlement-scoped capability and retained upload APIs", () => {
-    expect(draftApi).not.toContain("fetchSettlementProjectCapability");
-    expect(draftApi).not.toContain("uploadSettlementDraftPrivateFile");
     expect(coreApi).toContain("uploadSettlementArchivePrivateFile");
     expect(coreApi).not.toContain("uploadSettlementRecoveryPrivateFile");
     expect(coreApi).toContain("fetchSettlementActionCapability");
@@ -43,7 +40,5 @@ describe("settlement capability gates", () => {
   it("removes legacy draft ledger copying and retired draft attachment writes", () => {
     expect(listPage).not.toContain("copySettlementDraftWithCapability");
     expect(listPage).not.toContain('"copy_abandoned_draft"');
-    expect(draftApi).not.toContain("attachSettlementDraftLineFile");
-    expect(draftApi).not.toContain("invalidateSettlementDraftLineAttachment");
   });
 });

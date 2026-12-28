@@ -6,14 +6,12 @@ const SERVICE_FILES = [
   "../contract/contract.service.ts",
   "../contract-takeover/contract-takeover.service.ts",
   "../contract-tax-facts/contract-tax-facts.service.ts",
-  "../settlement/settlement-draft.service.ts",
   "../settlement/settlement.service.ts",
   "../payment/payment-request.service.ts",
   "../spot-procurement/spot-procurement-application.service.ts",
   "../spot-procurement/spot-procurement-payment.service.ts",
   "../contract-template/contract-template.service.ts",
-  "../contract-template/layout-template.service.ts",
-  "../settlement/settlement-template.service.ts"
+  "../contract-template/layout-template.service.ts"
 ];
 
 function lifecycleMethods(filePath: string) {
