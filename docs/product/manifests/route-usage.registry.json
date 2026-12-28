@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1167,
-    "classificationOverrideCount": 217,
-    "derivedProductionPageCount": 950,
-    "classificationOverrideSha256": "0b2230d5a8f7447fce45eb4f00886d30ff51eab1eeea1e41f3ceb2f70b669ef1",
-    "consumerSurfaceOverrideSha256": "c8f9f2bb9832b0803cbbdf83993890aff7831165a4d2fcf17a144840cdfe361c",
+    "routeCount": 1163,
+    "classificationOverrideCount": 234,
+    "derivedProductionPageCount": 929,
+    "classificationOverrideSha256": "80cb4c836d4f04c6e2eeb4f33b30bf3f159e91abb83247e1aff514f13a473c87",
+    "consumerSurfaceOverrideSha256": "3c9dbae0ed21df8b0c3aabbd974cf6cfe9328c8247a17e97cc7ebed5848b0643",
     "usageCounts": {
-      "page": 969,
-      "external_takeover": 74,
+      "page": 948,
+      "external_takeover": 70,
       "exit_candidate": 15,
-      "internal_task": 109,
+      "internal_task": 130,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 980,
+      "web_api_wrapper": 959,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 107,
-      "none": 68
+      "operator_endpoint": 128,
+      "none": 64
     }
   },
   "overrides": [
@@ -618,30 +618,6 @@
       "path": "/business-entry-definitions/:sceneKey",
       "usage": "external_takeover",
       "reason": "controlled_business_entry_definition_backend_surface"
-    },
-    {
-      "method": "POST",
-      "path": "/business-entry-definitions/:sceneKey/create-target",
-      "usage": "external_takeover",
-      "reason": "generic_business_entry_create_adapter_has_no_active_production_consumer_after_issue_210_dedicated_server_owned_path"
-    },
-    {
-      "method": "POST",
-      "path": "/business-entry-definitions/:sceneKey/submission-target",
-      "usage": "external_takeover",
-      "reason": "generic_business_entry_submission_adapter_has_no_active_production_consumer_after_issue_210_dedicated_server_owned_path"
-    },
-    {
-      "method": "GET",
-      "path": "/business-entry-definitions/:sceneKey/excel-template",
-      "usage": "external_takeover",
-      "reason": "pol_18_controlled_business_entry_excel_adapter_pending_pol_19_page_migration"
-    },
-    {
-      "method": "POST",
-      "path": "/business-entry-definitions/:sceneKey/excel-preview",
-      "usage": "external_takeover",
-      "reason": "pol_18_controlled_business_entry_excel_adapter_pending_pol_19_page_migration"
     },
     {
       "method": "POST",
@@ -1326,6 +1302,132 @@
       "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/abandonment",
       "usage": "internal_task",
       "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-business-scenarios",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-template-versions/:versionId/maintenance-capability",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-template-versions/:versionId/preview-generation",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-template-versions/:versionId/source-positions",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates/:templateId",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates/creation-capability",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates/maintenance",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-number-rules",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-templates",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-templates/:templateId",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/standard-clauses",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "PATCH",
+      "path": "/contract-layout-template-versions/:versionId",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "PATCH",
+      "path": "/contract-layout-template-versions/:versionId/source-mapping",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/clone",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/inspection",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/preview-generation",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/publication",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/source-mapping-confirmation",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/stop",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/submission",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-templates",
+      "usage": "internal_task",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2010,6 +2112,132 @@
       "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/abandonment",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-business-scenarios",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-template-versions/:versionId/maintenance-capability",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-template-versions/:versionId/preview-generation",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-template-versions/:versionId/source-positions",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates/:templateId",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates/creation-capability",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates/maintenance",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-number-rules",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-templates",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-templates/:templateId",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/standard-clauses",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "PATCH",
+      "path": "/contract-layout-template-versions/:versionId",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "PATCH",
+      "path": "/contract-layout-template-versions/:versionId/source-mapping",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/clone",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/inspection",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/preview-generation",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/publication",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/source-mapping-confirmation",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/stop",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-template-versions/:versionId/submission",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-layout-templates",
+      "consumerSurface": "operator_endpoint",
+      "reason": "slimming_pr_s2_contract_template_orphan_pages_retired_backend_retained"
     }
   ]
 }

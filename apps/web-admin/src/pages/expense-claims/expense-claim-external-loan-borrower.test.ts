@@ -295,10 +295,9 @@ describe("ExpenseClaimCreatePage 非系统内人员暂支借款与报销自动�
     scope.stop();
   });
 
-  it("结构守卫：新建、详情、审批核对与工作台一致标注非系统内人员且放款面板不门控 applicantUserId", () => {
+  it("结构守卫：新建、详情与工作台一致标注非系统内人员且放款面板不门控 applicantUserId", () => {
     const createPage = readFileSync(new URL("./ExpenseClaimCreatePage.vue", import.meta.url), "utf8");
     const detailPage = readFileSync(new URL("./ExpenseClaimDetailPage.vue", import.meta.url), "utf8");
-    const reviewView = readFileSync(new URL("./components/ExpenseClaimReviewView.vue", import.meta.url), "utf8");
     const workbenchPage = readFileSync(new URL("./ExpenseClaimWorkbenchPage.vue", import.meta.url), "utf8");
     const loanPanel = readFileSync(new URL("./components/ExpenseClaimLoanFundsPanel.vue", import.meta.url), "utf8");
 
@@ -309,8 +308,6 @@ describe("ExpenseClaimCreatePage 非系统内人员暂支借款与报销自动�
 
     expect(detailPage).toContain("detail.applicantUserId === null");
     expect(detailPage).toContain("非系统内人员");
-    expect(reviewView).toContain("detail.applicantUserId === null");
-    expect(reviewView).toContain("非系统内人员");
     expect(workbenchPage).toContain("非系统内人员");
     expect(loanPanel).not.toContain("applicantUserId");
   });

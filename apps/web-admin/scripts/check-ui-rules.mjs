@@ -161,7 +161,6 @@ const p0BusinessLanguagePatterns = [
 // In addition, EVERY src/pages/**/*Page.vue is now governed site-wide by
 // pagesMissingResponsiveSkeleton ratchet (new pages without a skeleton fail immediately).
 const responsiveGovernedFiles = new Map([
-  ["src/pages/contract-templates/LayoutTemplateEditorPage.vue", "workspace"],
   ["src/pages/contracts/ContractTakeoverPage.vue", "workspace"],
   ["src/pages/contracts/ContractWorkbenchPage.vue", "workspace"],
   ["src/pages/approval-center/ApprovalCenterPage.vue", "ledger"],
@@ -790,7 +789,6 @@ const gridOverflowGovernedSelectors = new Map([
     "src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
     [".affiliate-ledger", ".affiliate-ledger__form"]
   ],
-  ["src/pages/contract-templates/LayoutTemplateEditorPage.vue", [".layout-editor"]],
   ["src/pages/contracts/ContractTakeoverPage.vue", [".takeover-page"]]
 ]);
 

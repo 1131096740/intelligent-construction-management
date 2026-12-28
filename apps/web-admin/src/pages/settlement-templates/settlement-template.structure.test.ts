@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { settlementTemplateAdminRoleKeys } from "../../routes/route-records";
 
 const routes = readFileSync(new URL("../../routes/route-records.ts", import.meta.url), "utf8");
 const listPage = readFileSync(new URL("./SettlementTemplateListPage.vue", import.meta.url), "utf8");
@@ -18,8 +19,7 @@ describe("settlement template governance structure", () => {
     expect(routes).toContain('path: "结算模板库/新建"');
     expect(routes).toContain('path: "结算模板库/:templateId"');
     expect(routes).toContain("requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys");
-    expect(routes).toContain('"contract_director"');
-    expect(routes).toContain('"super_admin"');
+    expect(settlementTemplateAdminRoleKeys).toEqual(["contract_director"]);
     expect(editorPage).toContain("const isCreateMode = computed(() => !route.params.templateId)");
   });
 

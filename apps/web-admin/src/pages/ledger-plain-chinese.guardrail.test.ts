@@ -216,9 +216,6 @@ describe("ledger plain-Chinese and unified scroll guardrails (site-wide)", () =>
       "business-parties/BusinessPartyListPage.vue",
       "company-entities/CompanyEntityListPage.vue",
       "organization/OrganizationManagementPage.vue",
-      "contract-templates/ContractNumberRuleReadonlyPage.vue",
-      "contract-templates/ContractScenarioReadonlyPage.vue",
-      "contract-templates/StandardClauseReadonlyPage.vue",
       "settlement-templates/SettlementTemplateListPage.vue",
       "audit/AuditLogPage.vue"
     ];

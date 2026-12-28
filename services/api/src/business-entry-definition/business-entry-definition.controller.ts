@@ -5,11 +5,7 @@ import {
   Get,
   Param,
   Post,
-  Query,
-  Res,
-  StreamableFile,
-  UploadedFile,
-  UseInterceptors
+  Query
 } from "@nestjs/common";
 import {
   BUSINESS_ENTRY_OPERATIONS,
@@ -20,20 +16,8 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import {
-  type DiskOrMemoryUploadedFile,
-  FileInterceptor,
-  readUploadedFileBuffer
-} from "../file/uploaded-file";
-import {
-  BUSINESS_ENTRY_XLSX_MIME,
-  BusinessEntryExcelService
-} from "./business-entry-excel.service";
 import { BusinessEntryDefinitionService } from "./business-entry-definition.service";
 import { BusinessEntryDraftRequestDto } from "./dto/business-entry-draft-request.dto";
-import { BusinessEntryExcelPreviewDto } from "./dto/business-entry-excel-preview.dto";
-import { BusinessEntryCreateTargetDto } from "./dto/business-entry-create-target.dto";
-import { BusinessEntrySubmissionTargetDto } from "./dto/business-entry-submission-target.dto";
 import {
   BusinessPartyCreateIntentDto,
   BusinessPartySubmissionIntentDto
@@ -64,85 +48,8 @@ function normalizeQueryTarget(
 @Controller("business-entry-definitions")
 export class BusinessEntryDefinitionController {
   constructor(
-    private readonly definitions: BusinessEntryDefinitionService,
-    private readonly excel: BusinessEntryExcelService
+    private readonly definitions: BusinessEntryDefinitionService
   ) {}
-
-  @Get(":sceneKey/excel-template")
-  @ServiceScopedAuth("服务层按统一业务入口场景、项目与操作类型严格校验授权后导出模板")
-  async downloadExcelTemplate(
-    @Param("sceneKey") sceneKey: string,
-    @Query("projectId") projectId: string | undefined,
-    @Query("targetEntityType") targetEntityType: string | undefined,
-    @Query("targetEntityId") targetEntityId: string | undefined,
-    @Query("targetCreateTarget") targetCreateTarget: string | undefined,
-    @CurrentUser() user: AuthenticatedUser,
-    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
-  ) {
-    const result = await this.excel.exportTemplate(
-      sceneKey,
-      projectId,
-      user.id,
-      normalizeQueryTarget(targetEntityType, targetEntityId, targetCreateTarget) as BusinessEntrySubmissionTarget
-    );
-    response.set({
-      "Content-Type": BUSINESS_ENTRY_XLSX_MIME,
-      "Content-Length": String(result.buffer.length),
-      "Content-Disposition": [
-        "attachment",
-        `filename="${result.fileName.replace(/[^\x20-\x7E]+/g, "_").replace(/"/g, "'")}"`,
-        `filename*=UTF-8''${encodeURIComponent(result.fileName)}`
-      ].join("; ")
-    });
-    return new StreamableFile(result.buffer);
-  }
-
-  @Post(":sceneKey/excel-preview")
-  @ServiceScopedAuth("服务层按统一业务入口场景、项目与操作类型严格校验授权后预检Excel")
-  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 10 * 1024 * 1024 } }))
-  previewExcel(
-    @Param("sceneKey") sceneKey: string,
-    @Query("projectId") projectId: string | undefined,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: BusinessEntryExcelPreviewDto,
-    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined
-  ) {
-    if (!file) throw new BadRequestException("请选择业务 Excel 文件");
-    const targetInput = {
-      definitionVersion: body.definitionVersion,
-      target: body.targetCreateTarget
-        ? { entityType: body.targetEntityType, createTarget: body.targetCreateTarget }
-        : { entityType: body.targetEntityType, entityId: body.targetEntityId ?? "" }
-    };
-    if (file.buffer) {
-      return this.excel.preview(
-        sceneKey,
-        projectId,
-        user.id,
-        targetInput,
-        {
-          originalname: file.originalname,
-          mimetype: file.mimetype,
-          size: file.size,
-          buffer: file.buffer
-        }
-      );
-    }
-    return readUploadedFileBuffer(file).then((buffer) =>
-      this.excel.preview(
-        sceneKey,
-        projectId,
-        user.id,
-        targetInput,
-        {
-          originalname: file.originalname,
-          mimetype: file.mimetype,
-          size: file.size,
-          buffer
-        }
-      )
-    );
-  }
 
   @Get(":sceneKey")
   @ServiceScopedAuth("服务层按统一业务入口场景、项目与操作类型严格校验授权后返回字段定义")
@@ -224,38 +131,5 @@ export class BusinessEntryDefinitionController {
       ...body,
       target: normalizeTarget(body.target)
     });
-  }
-
-  @Post(":sceneKey/create-target")
-  @ServiceScopedAuth("服务层按统一业务入口场景与项目严格校验建单授权后签发目标凭证")
-  issueCreateTarget(
-    @Param("sceneKey") sceneKey: string,
-    @Query("projectId") projectId: string | undefined,
-    @Body() body: BusinessEntryCreateTargetDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.definitions.issueCreateTarget(
-      sceneKey,
-      projectId,
-      user.id,
-      body.entityType,
-      {
-        idempotencyKey: body.idempotencyKey,
-        fingerprint: body.fingerprint,
-        definitionKey: body.definitionKey,
-        definitionVersion: body.definitionVersion
-      }
-    );
-  }
-
-  @Post(":sceneKey/submission-target")
-  @ServiceScopedAuth("服务层按统一业务入口场景、项目与目标实体严格校验提交授权后签发提交凭证")
-  issueSubmissionTarget(
-    @Param("sceneKey") sceneKey: string,
-    @Query("projectId") projectId: string | undefined,
-    @Body() body: BusinessEntrySubmissionTargetDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.definitions.issueSubmissionTarget(sceneKey, projectId, user.id, body);
   }
 }

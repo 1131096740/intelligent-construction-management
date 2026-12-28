@@ -9,11 +9,6 @@ const read = (relativePath: string) => {
 const routes = read("../routes/route-records.ts");
 const readonlyPages = [
   "./contract-templates/ContractTemplateReadonlyListPage.vue",
-  "./contract-templates/ContractTemplateReadonlyDetailPage.vue",
-  "./contract-templates/LayoutTemplateReadonlyPage.vue",
-  "./contract-templates/StandardClauseReadonlyPage.vue",
-  "./contract-templates/ContractNumberRuleReadonlyPage.vue",
-  "./contract-templates/ContractScenarioReadonlyPage.vue",
   "./settlement-templates/SettlementTemplateReadonlyPage.vue"
 ];
 const readonlySources = readonlyPages.map(read);
@@ -67,8 +62,6 @@ describe("template governance separates public reading and role-bound maintenanc
       /\{\s*path: "([^"]+)",\s*component: \(\) => import\("\.\.\/pages\/(?:contract-templates|settlement-templates)\/(LayoutTemplateManagementPage|LayoutTemplateEditorPage|SettlementTemplateEditorPage)\.vue"\),\s*meta: \{ accessMode: "role_scoped", requiredGlobalRoleKeys: (\["contract_director"\]|settlementTemplateAdminRoleKeys), title: "[^"]+"(?:,\s*activeNavigationPath: "[^"]+")? \}\s*\}/gu
     )];
     expect(authorizedEditors.map(match => match.slice(1, 4))).toEqual([
-      ["合同模板库/主管维护", "LayoutTemplateManagementPage", '["contract_director"]'],
-      ["合同模板库/版式/:layoutTemplateId/维护", "LayoutTemplateEditorPage", '["contract_director"]'],
       ["结算模板工作台/新建", "SettlementTemplateEditorPage", "settlementTemplateAdminRoleKeys"],
       ["结算模板工作台/:templateId", "SettlementTemplateEditorPage", "settlementTemplateAdminRoleKeys"]
     ]);
@@ -91,16 +84,7 @@ describe("template governance separates public reading and role-bound maintenanc
     }
   });
 
-  it("preserves the six standalone governance read models", () => {
-    for (const wrapper of [
-      "getContractTemplate",
-      "getLayoutTemplate",
-      "listPublishedStandardClauses",
-      "listContractNumberRules",
-      "listContractScenarioGovernance",
-      "getSettlementTemplate"
-    ]) {
-      expect(combined).toContain(wrapper);
-    }
+  it("preserves the settlement template governance read model", () => {
+    expect(combined).toContain("getSettlementTemplate");
   });
 });

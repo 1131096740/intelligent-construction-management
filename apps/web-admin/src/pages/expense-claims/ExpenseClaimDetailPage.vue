@@ -96,7 +96,6 @@ import ExpenseClaimAttachmentUploader from "./components/ExpenseClaimAttachmentU
 import ExpenseClaimLoanFundsPanel from "./components/ExpenseClaimLoanFundsPanel.vue";
 import ExpenseClaimPaymentExecutionForm from "./components/ExpenseClaimPaymentExecutionForm.vue";
 import ExpenseClaimDraftEditView, { type ExpenseClaimReturnedDraftForm } from "./components/ExpenseClaimDraftEditView.vue";
-import ExpenseClaimReviewView from "./components/ExpenseClaimReviewView.vue";
 import ExpenseClaimPaymentSubjectView from "./components/ExpenseClaimPaymentSubjectView.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import {
@@ -119,7 +118,7 @@ import {
 
 const props = defineProps<{
   workbenchAction?: "register" | "record";
-  actionPage?: "edit-draft" | "review" | "adjust-payment-subject" | "record-payment";
+  actionPage?: "edit-draft" | "adjust-payment-subject" | "record-payment";
 }>();
 const route = useRoute();
 const auth = useAuthStore();
@@ -310,10 +309,6 @@ const inlineApprovalPanelRef = ref<{
   completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
   reset?: () => void;
 } | null>(null);
-const reviewViewRef = ref<{
-  completeDecision?: (outcome?: InlineApprovalDecisionOutcome) => void;
-  reset?: () => void;
-} | null>(null);
 
 function readStructuredErrorCode(error: unknown): string | null {
   if (!error || typeof error !== "object" || !("code" in error)) return null;
@@ -328,12 +323,10 @@ function clearInlineReviewError() {
 
 function completeInlineApprovalDecision(outcome: InlineApprovalDecisionOutcome) {
   inlineApprovalPanelRef.value?.completeDecision?.(outcome);
-  reviewViewRef.value?.completeDecision?.(outcome);
 }
 
 function resetInlineApprovalPanel() {
   inlineApprovalPanelRef.value?.reset?.();
-  reviewViewRef.value?.reset?.();
 }
 
 const paymentSubjectVisible = ref(false);
@@ -1677,7 +1670,7 @@ function initReview(options?: { preserveDuty?: boolean }) {
   return true;
 }
 function syncInlineReviewState(options?: { preserveDuty?: boolean }) {
-  if (props.workbenchAction || (props.actionPage && props.actionPage !== "review")) {
+  if (props.workbenchAction || props.actionPage) {
     reviewVisible.value = false;
     reviewTarget.value = null;
     selectedApprovalDutyIndex.value = undefined;
@@ -2202,11 +2195,6 @@ async function review() {
       reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
       clearInlineReviewError();
       completeInlineApprovalDecision("stolen");
-      if (props.actionPage === "review") {
-        bypassActionLeaveGuard = true;
-        initialActionDigest = "";
-        initializedActionContextKey = "";
-      }
       return;
     }
     reviewError.value = stolenCheck.errorMessage;
@@ -2222,21 +2210,11 @@ async function review() {
   clearInlineReviewError();
   completeInlineApprovalDecision("succeeded");
   const inContinuousQueue = isContinuousApprovalQuery(route.query as Record<string, unknown>);
-  if (props.actionPage === "review") {
-    bypassActionLeaveGuard = true;
-    initialActionDigest = "";
-    initializedActionContextKey = "";
-  }
   if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
     toastSuccess("已退回给报销人修改");
     try {
       if (inContinuousQueue) {
         await loadDetail();
-        if (props.actionPage === "review") {
-          bypassActionLeaveGuard = true;
-          initialActionDigest = "";
-          initializedActionContextKey = "";
-        }
       } else {
         await router.replace(postReturnPath);
       }
@@ -2253,18 +2231,7 @@ async function review() {
 
   toastSuccess(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
   try {
-    if (inContinuousQueue) {
-      await loadDetail();
-      if (props.actionPage === "review") {
-        bypassActionLeaveGuard = true;
-        initialActionDigest = "";
-        initializedActionContextKey = "";
-      }
-    } else if (props.actionPage === "review") {
-      await router.replace(detailPagePath.value);
-    } else {
-      await loadDetail();
-    }
+    await loadDetail();
   } catch (refreshError) {
     toastWarning(formatUnknownApiError(refreshError, "审批已通过提交，但页面刷新失败，请手动刷新核对"));
   }
@@ -2361,7 +2328,6 @@ async function removeAttachment(attachmentId: string) {
 const actionPageBusy = computed(() => submitting.value || reviewing.value || paymentSubjectAdjusting.value || paymentSubmitting.value);
 const actionPageHeader = computed(() => {
   if (props.actionPage === "edit-draft") return { title: "修改费用草稿", subtitle: "修改退回或撤回的费用草稿并重新核对金额与明细。" };
-  if (props.actionPage === "review") return { title: "办理费用审批", subtitle: "核对报销事由、金额与凭证后完成当前审批职责办理。" };
   if (props.actionPage === "adjust-payment-subject") return { title: "调整实际付款主体", subtitle: "仅在已批待公司付款阶段调整；系统会冻结调整前后主体、原因、岗位与时间。" };
   if (props.actionPage === "record-payment") {
     return {
@@ -2382,7 +2348,6 @@ const actionPageHeader = computed(() => {
 
 function currentActionDigest() {
   if (props.actionPage === "edit-draft") return JSON.stringify(draftForm.value);
-  if (props.actionPage === "review") return JSON.stringify({ ...reviewForm.value, duty: selectedApprovalDutyIndex.value });
   if (props.actionPage === "adjust-payment-subject") return JSON.stringify(paymentSubjectForm.value);
   if (props.actionPage === "record-payment") {
     return JSON.stringify({
@@ -2548,14 +2513,6 @@ watch(
     }
     if (!detail.value || detail.value.id !== route.params.claimId) return;
     const contextKey = `${String(route.params.claimId ?? "")}:${action}:${auth.user?.id ?? ""}`;
-    if (action === "review") {
-      const ready = syncInlineReviewState();
-      if (ready && initializedActionContextKey !== contextKey) {
-        initializedActionContextKey = contextKey;
-        initialActionDigest = currentActionDigest();
-      }
-      return;
-    }
     if (initializedActionContextKey === contextKey) return;
     let ready = false;
     if (action === "edit-draft") {
@@ -2910,15 +2867,9 @@ watch(
           :status-tone="tone(detail.status)"
           back-label="返回费用详情"
           :busy="actionPageBusy"
-          :wide="actionPage === 'edit-draft' || actionPage === 'review'"
+          :wide="actionPage === 'edit-draft'"
           @back="returnToDetail"
         >
-          <JgApprovalRiskSummaryCard
-            v-if="actionPage === 'review'"
-            business-type="expense_claim"
-            :business-id="detail.id"
-            :refresh-key="`${detail.status}:${detail.updatedAt}`"
-          />
           <section
             v-if="actionPage !== 'edit-draft'"
             class="expense-action-context jg-surface-panel"
@@ -2969,37 +2920,8 @@ watch(
             </dl>
           </section>
 
-          <ExpenseClaimReviewView
-            v-if="actionPage === 'review'"
-            ref="reviewViewRef"
-            :selected-approval-duty-index="selectedApprovalDutyIndex"
-            :review-form="reviewForm"
-            :detail="detail"
-            :display-cost-bearing-label="displayCostBearingLabel"
-            :display-payment-subject-name="displayPaymentSubjectName"
-            :loan-channel-label="loanChannelLabel"
-            :incidental-expense-category-label="incidentalExpenseCategoryLabel"
-            :active-attachment-count="activeAttachmentCount"
-            :review-target="reviewTarget"
-            :approval-duties="approvalDuties"
-            :reviewing="reviewing"
-            :action-error="reviewError"
-            :error-code="reviewErrorCode"
-            :can-submit-review="canSubmitReview"
-            :review-submit-disabled-reason="reviewSubmitDisabledReason"
-            :extra-validation-error="inlineReviewExtraValidationError"
-            :self-review-message="inlineSelfReviewMessage"
-            :self-review-quick-reasons="inlineSelfReviewQuickReasons"
-            :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
-            @update:selected-approval-duty-index="(value) => { selectedApprovalDutyIndex = value; clearInlineReviewError(); }"
-            @update:review-form="(value) => { reviewForm = value; clearInlineReviewError(); }"
-            @clear-error="clearInlineReviewError"
-            @approve="(payload) => handleInlineReview('approve', payload)"
-            @reject="(payload) => handleInlineReview('reject', payload)"
-          />
-
           <ExpenseClaimDraftEditView
-            v-else-if="actionPage === 'edit-draft'"
+            v-if="actionPage === 'edit-draft'"
             ref="draftEditViewRef"
             v-model="draftForm"
             :detail="detail"

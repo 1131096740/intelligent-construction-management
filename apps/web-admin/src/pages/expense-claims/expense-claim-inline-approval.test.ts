@@ -109,7 +109,6 @@ vi.mock("../../api/expense-claim.api", async (importOriginal) => {
 import { reactive } from "vue";
 import ExpenseClaimDetailPage from "./ExpenseClaimDetailPage.vue";
 import ExpenseClaimAttachmentUploader from "./components/ExpenseClaimAttachmentUploader.vue";
-import ExpenseClaimReviewView from "./components/ExpenseClaimReviewView.vue";
 
 runtime.routeParams = reactive(runtime.routeParams);
 runtime.authStore = reactive(runtime.authStore);
@@ -310,13 +309,6 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     scope.stop();
   });
 
-  it("兼容直达 actionPage === 'review' 路由并复用 JgInlineApprovalPanel", async () => {
-    const html = await renderDetailPage(makeClaimDetail(), { actionPage: "review" });
-    expect(html).toContain('aria-label="审批核对资料"');
-    expect(html).toContain('data-testid="jg-inline-approval-panel"');
-    expect(html).toContain("同意通过");
-  });
-
   it("页内同意审批通过能力门禁校验、推进连续审批计数并原地刷新详情", async () => {
     const initial = makeClaimDetail();
     const refreshed = makeClaimDetail({
@@ -472,7 +464,7 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     scope.stop();
   });
 
-  it("审批办理区（页内直批与 review 路由）展示收款方、付款方式、开户行、账号与代办说明，页头展示代办归属", async () => {
+  it("审批办理区（页内直批）展示收款方、付款方式、开户行、账号与代办说明，页头展示代办归属", async () => {
     const proxyClaim = makeClaimDetail({
       code: "BX-20261215-006",
       applicantNameSnapshot: "丁文锦",
@@ -492,14 +484,6 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     expect(inlineHtml).toContain("中国建设银行贵阳分行");
     expect(inlineHtml).toContain("6217003810002222");
     expect(inlineHtml).toContain("由 路雪娟 代 丁文锦 办理（外出施工由综合部代录）");
-
-    const reviewHtml = await renderDetailPage(proxyClaim, { actionPage: "review" });
-    expect(reviewHtml).toContain("收款方与代办核对");
-    expect(reviewHtml).toContain("丁文锦");
-    expect(reviewHtml).toContain("银行转账");
-    expect(reviewHtml).toContain("中国建设银行贵阳分行");
-    expect(reviewHtml).toContain("6217003810002222");
-    expect(reviewHtml).toContain("由 路雪娟 代 丁文锦 办理");
   });
 
   it("实付二次确认弹窗与付款工作台横幅使用统一收款方兜底并展示银行转账户名与开户行", async () => {
@@ -747,9 +731,6 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     const inlineHtml = await renderDetailPage(proxySelfReviewClaim);
     expect(inlineHtml).toContain(expectedProxyMessage);
     expect(inlineHtml).toContain("经办人代录，本人复核金额与收款无误");
-
-    const reviewHtml = await renderDetailPage(proxySelfReviewClaim, { actionPage: "review" });
-    expect(reviewHtml).toContain(expectedProxyMessage);
 
     const ownInlineHtml = await renderDetailPage(ownSelfReviewClaim);
     expect(ownInlineHtml).not.toContain(expectedProxyMessage);
@@ -1013,37 +994,46 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     uploaderScope.stop();
   });
 
-  it("Bug 7b & 边界 3：actionPage='review' 注册双守卫、认证跳出放行、updatedAt 不覆写脏基线、确认离开失败复位 bypass", async () => {
+  it("Bug 7b & 边界 3：actionPage='adjust-payment-subject' 注册双守卫、认证跳出放行、updatedAt 不覆写脏基线、确认离开失败复位 bypass", async () => {
     const pageComponent = ExpenseClaimDetailPage as Component & {
       setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
     };
     const scope = effectScope();
     const setupResult = scope.run(() =>
       pageComponent.setup!(
-        { actionPage: "review" } as never,
+        { actionPage: "adjust-payment-subject" } as never,
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
       detail: { value: ExpenseClaimDetailReadModel | null };
-      reviewForm: { value: { decision: string; comment: string; selfReviewReason: string; confirmationPassword: string } };
+      paymentSubjectForm: { value: { choice: string; costBearingToProject: boolean; reason: string } };
       hasUnsavedActionChanges: { value: boolean };
       leaveActionConfirmVisible: { value: boolean };
       confirmLeaveActionPage: () => Promise<void>;
     };
 
-    setupResult.detail.value = makeClaimDetail();
+    setupResult.detail.value = makeClaimDetail({
+      status: "approved_pending_payment",
+      paymentSubjectPermissions: { canAdjust: true },
+      approval: null
+    });
     await nextTick();
     await nextTick();
 
-    setupResult.reviewForm.value = {
-      ...setupResult.reviewForm.value,
-      comment: "正在核对金额"
+    setupResult.paymentSubjectForm.value = {
+      ...setupResult.paymentSubjectForm.value,
+      reason: "正在核对调整原因"
     };
     await nextTick();
     expect(setupResult.hasUnsavedActionChanges.value).toBe(true);
 
     // 单据 updatedAt 刷新不应覆写 initialActionDigest 破坏脏检查
-    setupResult.detail.value = makeClaimDetail({ updatedAt: "2026-12-16T09:00:00.000Z" });
+    setupResult.detail.value = makeClaimDetail({
+      status: "approved_pending_payment",
+      paymentSubjectPermissions: { canAdjust: true },
+      approval: null,
+      updatedAt: "2026-12-16T09:00:00.000Z"
+    });
     await nextTick();
     expect(setupResult.hasUnsavedActionChanges.value).toBe(true);
 
@@ -1051,8 +1041,8 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     expect(runtime.routeLeaveGuards.length).toBeGreaterThan(0);
     const leaveGuard = runtime.routeLeaveGuards.at(-1)!;
 
-    // 切单 /B/办理审批 被路由离开/更新守卫拦截
-    expect(leaveGuard({ path: "/费用与报销/claim-2/办理审批", fullPath: "/费用与报销/claim-2/办理审批" })).toBe(false);
+    // 切单 /B/调整付款主体 被路由离开/更新守卫拦截
+    expect(leaveGuard({ path: "/费用与报销/claim-2/调整付款主体", fullPath: "/费用与报销/claim-2/调整付款主体" })).toBe(false);
     expect(setupResult.leaveActionConfirmVisible.value).toBe(true);
 
     // /login、/change-password、未登录无条件放行
@@ -1068,9 +1058,6 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     // 复位后再尝试离开仍按脏状态校验（注意 confirmLeaveActionPage 清空了基线，若再次输入仍正常守卫）
     expect(runtime.routerPush).toHaveBeenCalledTimes(1);
     scope.stop();
-
-    // ExpenseClaimReviewView 暴露 completeDecision / reset 且带节点级 reset-key
-    expect(ExpenseClaimReviewView).toBeTruthy();
   });
 
   it("Wave A 契约 & Bug 4：审批成功/抢审调 completeDecision、刷新失败不报假错、进度终结去重刷新、撤回清表单", async () => {

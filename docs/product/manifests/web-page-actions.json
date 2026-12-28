@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 738,
+    "registeredActionCount": 727,
     "pageActionCount": 106,
-    "backgroundActionCount": 632,
-    "reachableVueFileCount": 341,
-    "routeRootCount": 131,
-    "totalVueFileCount": 342,
-    "parsedVueFileCount": 342,
-    "reachableProductionModuleCount": 625,
-    "templateEventDirectiveCount": 3345,
+    "backgroundActionCount": 621,
+    "reachableVueFileCount": 330,
+    "routeRootCount": 123,
+    "totalVueFileCount": 332,
+    "parsedVueFileCount": 332,
+    "reachableProductionModuleCount": 609,
+    "templateEventDirectiveCount": 3308,
     "propCallbackDirectiveCount": 1,
-    "coveredProductionMutationConsumerCount": 732,
-    "candidateProductionMutationConsumerCount": 732,
-    "acceptedProductionMutationConsumerCount": 732,
-    "productionMutationConsumerPairCount": 732,
+    "coveredProductionMutationConsumerCount": 720,
+    "candidateProductionMutationConsumerCount": 720,
+    "acceptedProductionMutationConsumerCount": 720,
+    "productionMutationConsumerPairCount": 720,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 628,
-    "reachableProductionModuleCount": 625,
-    "totalVueFileCount": 342,
-    "parsedVueFileCount": 342
+    "totalProductionModuleCount": 613,
+    "reachableProductionModuleCount": 609,
+    "totalVueFileCount": 332,
+    "parsedVueFileCount": 332
   },
   "actions": [
     {
@@ -567,7 +567,6 @@
         "/结算管理/:settlementId",
         "/综合采购申请/:procurementId",
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体",
         "/资金余额复核/:registrationId",
@@ -13540,7 +13539,6 @@
         "/结算管理/:settlementId",
         "/综合采购申请/:procurementId",
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体",
         "/资金余额复核/:registrationId",
@@ -15041,7 +15039,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15051,7 +15048,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1149,
+        "sourceLine": 1142,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15145,7 +15142,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15155,7 +15151,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1061,
+        "sourceLine": 1054,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15213,7 +15209,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15223,7 +15218,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1125,
+        "sourceLine": 1118,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15281,7 +15276,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15291,7 +15285,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1050,
+        "sourceLine": 1043,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15349,7 +15343,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15359,7 +15352,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1117,
+        "sourceLine": 1110,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15418,7 +15411,6 @@
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
         "/费用与报销/:claimId/修改草稿",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体",
         "/费用与报销工作台/新建"
@@ -15539,7 +15531,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15549,7 +15540,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1072,
+        "sourceLine": 1065,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15806,7 +15797,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15816,7 +15806,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1141,
+        "sourceLine": 1134,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15911,7 +15901,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -15921,7 +15910,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 855,
+        "sourceLine": 848,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16044,7 +16033,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16054,7 +16042,7 @@
         "event": "call",
         "handler": "reverseExpenseClaimPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1161,
+        "sourceLine": 1154,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16348,7 +16336,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16358,7 +16345,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 1109,
+        "sourceLine": 1102,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16416,7 +16403,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16484,7 +16470,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16552,7 +16537,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16624,7 +16608,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16695,7 +16678,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16763,7 +16745,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -16831,7 +16812,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17094,7 +17074,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17104,7 +17083,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 1087,
+        "sourceLine": 1080,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17166,7 +17145,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17176,7 +17154,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 1133,
+        "sourceLine": 1126,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17234,7 +17212,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17244,7 +17221,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1098,
+        "sourceLine": 1091,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17302,7 +17279,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17312,7 +17288,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1004,
+        "sourceLine": 997,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17370,7 +17346,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17380,7 +17355,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1028,
+        "sourceLine": 1021,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17438,7 +17413,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17448,7 +17422,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 963,
+        "sourceLine": 956,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17506,7 +17480,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
       ],
@@ -17516,7 +17489,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 980,
+        "sourceLine": 973,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25807,877 +25780,6 @@
             "localCallChain": [
               "deleteHomeUserFormDraftWithCapability",
               "deleteUserFormDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-sample.read-private-pdf",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId",
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/components/files/PrivatePdfActions.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadSampleWithCapability",
-        "kind": "background_call",
-        "sourceLine": 86,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_private_file_download_ticket",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "downloadPrivateFileByTicket",
-          "method": "GET",
-          "path": "/files/:param/download-ticket-capability",
-          "normalizedKey": "GET /files/:param/download-ticket-capability",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/files/:fileId/download-ticket-capability",
-            "normalizedKey": "GET /files/:param/download-ticket-capability",
-            "controller": "FileController",
-            "handler": "downloadTicketCapability",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/files/PrivatePdfActions.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/files/PrivatePdfActions.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "downloadSampleWithCapability",
-              "downloadPrivateFileByTicket"
-            ]
-          },
-          "ticketFollowups": [
-            {
-              "kind": "ticket_followup",
-              "sourceLine": 170,
-              "method": "GET",
-              "ticketField": "downloadUrl",
-              "bodyKind": "none"
-            }
-          ]
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "downloadPrivateFileByTicket",
-          "method": "POST",
-          "path": "/files/:param/download-ticket",
-          "normalizedKey": "POST /files/:param/download-ticket",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files/:fileId/download-ticket",
-            "normalizedKey": "POST /files/:param/download-ticket",
-            "controller": "FileController",
-            "handler": "createDownloadTicket",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/files/PrivatePdfActions.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/files/PrivatePdfActions.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "downloadSampleWithCapability",
-              "downloadPrivateFileByTicket"
-            ]
-          },
-          "ticketFollowups": [
-            {
-              "kind": "ticket_followup",
-              "sourceLine": 170,
-              "method": "GET",
-              "ticketField": "downloadUrl",
-              "bodyKind": "none"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "layout-template.clone",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "cloneCurrentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 527,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "clone_version",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "cloneLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/clone",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/clone",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/clone",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/clone",
-            "controller": "ContractTemplateController",
-            "handler": "cloneLayout",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "cloneCurrentWithCapability",
-              "cloneLayoutTemplateVersion"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.create",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createLayoutWithCapability",
-        "kind": "background_call",
-        "sourceLine": 463,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canCreate",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "createLayoutTemplate",
-          "method": "POST",
-          "path": "/contract-layout-templates",
-          "normalizedKey": "POST /contract-layout-templates",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-templates",
-            "normalizedKey": "POST /contract-layout-templates",
-            "controller": "ContractTemplateController",
-            "handler": "createLayout",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createLayoutWithCapability",
-              "createLayoutTemplate"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "uploadPrivateFile",
-          "method": "POST",
-          "path": "/files",
-          "normalizedKey": "POST /files",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files",
-            "normalizedKey": "POST /files",
-            "controller": "FileController",
-            "handler": "upload",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director",
-              "contract_staff",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createLayoutWithCapability",
-              "uploadPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.inspect",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "inspectWithCapability",
-        "kind": "background_call",
-        "sourceLine": 483,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "inspect_source",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "inspectLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/inspection",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/inspection",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/inspection",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/inspection",
-            "controller": "ContractTemplateController",
-            "handler": "inspectLayout",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "inspectWithCapability",
-              "inspectLayoutTemplateVersion"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.mapping-confirm",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmMappingWithCapability",
-        "kind": "background_call",
-        "sourceLine": 188,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "confirm_source",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-          "wrapper": "confirmLayoutSourceMapping",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/source-mapping-confirmation",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/source-mapping-confirmation",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/source-mapping-confirmation",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/source-mapping-confirmation",
-            "controller": "ContractTemplateController",
-            "handler": "confirmLayoutSourceMapping",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmMappingWithCapability",
-              "confirmLayoutSourceMapping"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.mapping-save",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "saveMappingWithCapability",
-        "kind": "background_call",
-        "sourceLine": 177,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "map_source",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-          "wrapper": "saveLayoutSourceMapping",
-          "method": "PATCH",
-          "path": "/contract-layout-template-versions/:param/source-mapping",
-          "normalizedKey": "PATCH /contract-layout-template-versions/:param/source-mapping",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/contract-layout-template-versions/:versionId/source-mapping",
-            "normalizedKey": "PATCH /contract-layout-template-versions/:param/source-mapping",
-            "controller": "ContractTemplateController",
-            "handler": "saveLayoutSourceMapping",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "saveMappingWithCapability",
-              "saveLayoutSourceMapping"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.preview",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "queuePreviewWithCapability",
-        "kind": "background_call",
-        "sourceLine": 494,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "preview_source",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "queueLayoutTemplatePreview",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/preview-generation",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/preview-generation",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/preview-generation",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/preview-generation",
-            "controller": "ContractTemplateController",
-            "handler": "queueLayoutPreview",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "queuePreviewWithCapability",
-              "queueLayoutTemplatePreview"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.publish",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "publishCurrentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 516,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "publish_version",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "publishLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/publication",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/publication",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/publication",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/publication",
-            "controller": "ContractTemplateController",
-            "handler": "publishLayout",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "publishCurrentWithCapability",
-              "publishLayoutTemplateVersion"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.save",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "saveDraftSourceWithCapability",
-        "kind": "background_call",
-        "sourceLine": 471,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "save_draft",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "updateLayoutTemplateVersion",
-          "method": "PATCH",
-          "path": "/contract-layout-template-versions/:param",
-          "normalizedKey": "PATCH /contract-layout-template-versions/:param",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/contract-layout-template-versions/:versionId",
-            "normalizedKey": "PATCH /contract-layout-template-versions/:param",
-            "controller": "ContractTemplateController",
-            "handler": "updateLayoutDraftVersion",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "saveDraftSourceWithCapability",
-              "updateLayoutTemplateVersion"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "uploadPrivateFile",
-          "method": "POST",
-          "path": "/files",
-          "normalizedKey": "POST /files",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files",
-            "normalizedKey": "POST /files",
-            "controller": "FileController",
-            "handler": "upload",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director",
-              "contract_staff",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "saveDraftSourceWithCapability",
-              "uploadPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.stop",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "stopCurrentVersionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 538,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "risk_stop",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "stopLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/stop",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/stop",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/stop",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/stop",
-            "controller": "ContractTemplateController",
-            "handler": "stopLayout",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "stopCurrentVersionWithCapability",
-              "stopLayoutTemplateVersion"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "layout-template.submit",
-      "usage": "background",
-      "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "ownerRoutePaths": [
-        "/合同模板库/版式/:layoutTemplateId/维护"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitCurrentWithCapability",
-        "kind": "background_call",
-        "sourceLine": 505,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "submit_version",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "submitLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/submission",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/submission",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-layout-template-versions/:versionId/submission",
-            "normalizedKey": "POST /contract-layout-template-versions/:param/submission",
-            "controller": "ContractTemplateController",
-            "handler": "submitLayout",
-            "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitCurrentWithCapability",
-              "submitLayoutTemplateVersion"
             ]
           },
           "ticketFollowups": []

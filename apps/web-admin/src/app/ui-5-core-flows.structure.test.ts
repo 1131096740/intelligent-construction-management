@@ -36,12 +36,9 @@ describe("核心业务链路决策纠偏与 2K/4K 居中限宽守卫 (#477)", ()
     expect(general).toContain(':status-tone="statusTone"');
   });
 
-  it("新建合同 Step1 消除拉伸白洞，Word 版式已发布只读切紧凑键值列表", () => {
+  it("新建合同 Step1 消除拉伸白洞", () => {
     const step1 = readSrc("pages/contracts/workbench/SimpleContractStep1Form.vue");
     expect(step1).toMatch(/\.form-layout\s*\{[^}]*align-items:\s*start/s);
-
-    const mapping = readSrc("pages/contract-templates/LayoutSourceMappingPanel.vue");
-    expect(mapping).toContain('class="mapping-readonly-list"');
   });
 
   it("2K/4K 居中限宽、首页白底边框宫格、资金账户余额特异性与共享组件修复到位", () => {

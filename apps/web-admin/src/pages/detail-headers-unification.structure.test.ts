@@ -5,7 +5,6 @@ const readPage = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
 
 const WAVE_5A_DETAIL_PAGES = [
-  "./contract-templates/ContractTemplateReadonlyDetailPage.vue",
   "./contracts/ContractLegacyDebtOffsetDetailPage.vue",
   "./contracts/ExternalContractDetailPage.vue",
   "./funds/BankFeeDetailPage.vue",

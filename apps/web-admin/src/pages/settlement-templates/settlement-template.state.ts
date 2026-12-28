@@ -3,15 +3,25 @@ import type {
   SettlementTemplateVersionReadModel,
   SettlementTemplateVersionStatus
 } from "../../api/settlement-template.api";
-import {
-  billAmountRoleOptions,
-  contractTypeOptions,
-  pricingModeOptions
-} from "../contract-templates/contract-template.config";
+export const settlementTemplateContractTypeOptions = [
+  { label: "材料采购合同", value: "material_purchase" },
+  { label: "工程机械设备租赁合同", value: "equipment_rental" },
+  { label: "劳务分包合同", value: "labor_subcontract" },
+  { label: "专业分包合同", value: "professional_subcontract" },
+  { label: "其他合同", value: "other" }
+] as const;
 
-export const settlementTemplateContractTypeOptions = contractTypeOptions;
-export const settlementTemplateAmountRoleOptions = billAmountRoleOptions;
-export const settlementTemplatePricingModeOptions = pricingModeOptions;
+export const settlementTemplateAmountRoleOptions = [
+  { label: "计入合同金额", value: "included" },
+  { label: "参考金额", value: "reference" },
+  { label: "不计价", value: "non_priced" },
+  { label: "暂列金额", value: "provisional" }
+] as const;
+
+export const settlementTemplatePricingModeOptions = [
+  { label: "含税单价", value: "tax_inclusive" },
+  { label: "不含税单价", value: "tax_exclusive" }
+] as const;
 
 export const settlementTemplateFixedRules = {
   columnSchema: { sheetName: "本期结算明细" },

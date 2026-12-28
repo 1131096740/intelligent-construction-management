@@ -18977,72 +18977,6 @@ function triggerCandidates(action, templateActions) {
   );
 }
 
-function layoutRiskStopProof({ action, wrapper, candidate, context }) {
-  const page = `${WEB_SOURCE_ROOT}/pages/contract-templates/LayoutTemplateEditorPage.vue`;
-  const read = {
-    apiFile: `${WEB_SOURCE_ROOT}/api/contract-template-mapping.api.ts`,
-    name: "getLayoutVersionMaintenanceCapability"
-  };
-  if (action.sourceFile !== page || candidate?.kind !== "background_call" ||
-      action.trigger.handler !== "stopCurrentVersionWithCapability" ||
-      action.capability.kind !== "detail_action" || action.capability.source !== "capability.availableActions" ||
-      action.capability.key !== "risk_stop" || wrapper.apiFile !== CONTRACT_WORKBENCH_API_PATH ||
-      wrapper.name !== "stopLayoutTemplateVersion") return null;
-
-  const { symbols } = context;
-  const handler = candidate.expression;
-  if (handler?.type !== "FunctionDeclaration" || !handler.async || handler.generator ||
-      handler.params.length !== 1 || handler.params[0]?.type !== "Identifier" || handler.params[0].name !== "context" ||
-      !directRegistrationBlock(handler.body, `
-        const capability = await getLayoutVersionMaintenanceCapability(context.versionId);
-        if (!riskStopResultCanWrite(context)) return;
-        const matchesRequestedVersion = capability.versionId === context.versionId;
-        if (!matchesRequestedVersion) throw new Error("版式版本已变化，请刷新后重试");
-        const operationAllowed = capability.availableActions.some(action => action.key === "risk_stop" && action.enabled);
-        if (!operationAllowed) throw new Error("当前版式不允许风险停用");
-        return stopLayoutTemplateVersion(context.versionId);
-      `)) return null;
-  const [load, stale, , versionGuard, , operationGuard, submit] = handler.body.body;
-  if ([versionGuard, operationGuard].some(guard => {
-    const ctor = resolvedReferenceBinding(guard.consequent.argument.callee, symbols);
-    return (ctor?.identifiers?.length ?? 0) !== 0;
-  })) return null;
-  const readCall = load.declarations[0].init.argument;
-  const readSource = importedReadSource(readCall, context.serverReadImports, symbols);
-  if (readSource !== wrapperIdentity(read.apiFile, read.name) ||
-      !callExpressionMatchesWrapper(submit.argument, wrapper, symbols)) return null;
-  const reads = normalizedMainRequests(context.wrapperIndex.get(readSource));
-  const writes = normalizedMainRequests(wrapper);
-  if (reads.length !== 1 || reads[0].normalizedKey !== "GET /contract-layout-template-versions/:param/maintenance-capability" ||
-      writes.length !== 1 || writes[0].normalizedKey !== "POST /contract-layout-template-versions/:param/stop") return null;
-
-  const guard = call => {
-    const binding = resolvedReferenceBinding(call.callee, symbols);
-    if (!binding || binding.references.some(ref => ref.isWrite() && !ref.init)) return null;
-    const definition = uniqueIndexedNode(symbols.definitionsByBinding, binding);
-    return definition?.type === "FunctionDeclaration" && !definition.async && !definition.generator &&
-      definition.params.length === 1 && definition.params[0]?.type === "Identifier" &&
-      definition.params[0].name === "context" ? definition : null;
-  };
-  const canWrite = guard(stale.test.argument);
-  if (!directRegistrationBlock(canWrite?.body, `
-      return riskStopContextIsCurrent(context) && riskStopOperationIsCurrent(context);
-    `)) return null;
-  const { left, right } = canWrite.body.body[0].argument;
-  if (!directRegistrationBlock(guard(left)?.body, `
-      return Boolean(context.templateId && context.versionId) &&
-        context.templateId === layoutTemplateRouteId.value &&
-        context.versionId === riskStopVersionId.value &&
-        context.versionId === selectedVersionId.value &&
-        context.routeGeneration === layoutRouteGeneration;
-    `) || !directRegistrationBlock(guard(right)?.body, `
-      return context.templateId === layoutTemplateRouteId.value &&
-        context.routeGeneration === layoutRouteGeneration &&
-        context.operationId === riskStopOperationId;
-    `) || !preflightExpressionIsPure(stale.test.argument, symbols)) return null;
-  return { verified: true, capabilityWitness: true, capabilitySources: new Set([readSource]) };
-}
-
 function actionBindings({
   action,
   wrapperIndex,
@@ -19115,13 +19049,7 @@ function actionBindings({
           verified: false,
           localCallChain: [action.trigger.handler]
         };
-    const layoutStop = action.id === "layout-template.stop";
-    const pipelineProof = layoutStop
-      ? layoutRiskStopProof({ action, wrapper, candidate, context: capabilityContext })
-      : proveBusinessActionPipeline({ action, wrapper, context: capabilityContext });
-    if (layoutStop && !pipelineProof) {
-      causalProof = { verified: false, localCallChain: [action.trigger.handler] };
-    }
+    const pipelineProof = proveBusinessActionPipeline({ action, wrapper, context: capabilityContext });
     if (pipelineProof?.verified) {
       causalProof = {
         verified: true,
