@@ -474,7 +474,10 @@ describe("project expense approve/reject page ownership", () => {
       "utf8"
     );
     expect(source).not.toContain('v-if="projectExpenseReviewEnabled || actionMessage"');
-    expect(source).not.toContain("v-if=\"projectExpenseReviewActionEnabled('review_approval') &&");
+    expect(source).not.toContain("v-if=\"projectExpenseReviewActionEnabled('review_approval') && reviewConfirmation.kind ===");
+    expect(source).toContain("v-if=\"projectExpenseReviewActionEnabled('review_approval') && projectExpenseReviewEnabled && reviewConfirmation.kind === 'approve'\"");
+    expect(source).toContain("v-if=\"projectExpenseReviewActionEnabled('review_approval') && projectExpenseReviewEnabled && reviewConfirmation.kind === 'return_to_previous'\"");
+    expect(source).toContain("v-if=\"projectExpenseReviewActionEnabled('review_approval') && projectExpenseReviewEnabled && reviewConfirmation.kind === 'reject'\"");
     expect(source).not.toContain(':visible="Boolean(detail && projectExpenseReviewActionEnabled(\'review_approval\'))"');
     expect(source).toContain('data-testid="project-expense-action-message"');
     expect(source.indexOf('data-testid="project-expense-action-message"')).toBeLessThan(

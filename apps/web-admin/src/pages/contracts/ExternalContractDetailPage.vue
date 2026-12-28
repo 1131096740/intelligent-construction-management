@@ -432,7 +432,7 @@ async function loadDetail() {
   loading.value = true;
   errorMessage.value = "";
   try {
-    const res = await getExternalContractApplicationDetail(targetId);
+    const res = await getExternalContractApplicationDetail(applicationId.value);
     if (requestSeq !== loadRequestSeq || targetId !== applicationId.value.trim()) return;
     const normalized = normalizeExternalContractDetail(res);
     detail.value = normalized;
