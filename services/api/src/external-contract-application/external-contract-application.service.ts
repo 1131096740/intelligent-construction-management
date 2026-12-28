@@ -1768,6 +1768,11 @@ export class ExternalContractApplicationService {
 
       if (!isParallel && nextApprovalStatus === "in_progress" && this.transitionNotices) {
         queuedNotice = await this.transitionNotices.queue(tx, approval.id, actorUserId);
+      } else if (
+        (input.decision === "return_to_applicant" || input.decision === "reject") &&
+        this.transitionNotices
+      ) {
+        queuedNotice = await this.transitionNotices.queue(tx, approval.id, actorUserId, true);
       }
 
       return {

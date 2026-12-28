@@ -1,9 +1,11 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { workItemActionGroup } from "../me/work-item-action-group";
+import { computeNavBadgeCounts } from "../me/navigation-badge-counts";
 import {
   fundHistoricalReceiptWorkItems,
   fundReviewWorkItems,
+  fundTransferWorkItems,
   outboundLoanDisbursementWorkItems
 } from "./fund-account-work-items";
 
@@ -773,5 +775,89 @@ describe("outboundLoanDisbursementWorkItems", () => {
     });
     expect(staff.tx.companyPoolReceipt.findMany).not.toHaveBeenCalled();
     expect(staff.tx.nonOperatingIncomeRegistration.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("fundTransferWorkItems", () => {
+  it("routes rejected_held resolve_rejection to supplement/draft (/首页 badge) and keeps pending_receipt receive in review/approval (/审批中心 badge)", async () => {
+    const now = new Date("2026-12-28T03:00:00.000Z");
+    const tx = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-cashier", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-cashier", name: "梁出纳" },
+          { id: "u-other", name: "陈出纳" }
+        ])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin-staff" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-fin-staff", key: "finance_staff" }])
+      },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue({ id: "acc-cash" })
+      },
+      publicCashCustody: {
+        findUnique: jest.fn().mockResolvedValue({ currentCustodianId: "u-keeper" })
+      },
+      publicCashHandover: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      registeredFundTransfer: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tr-recv",
+            status: "pending_receipt",
+            revision: 1,
+            amountYuan: new Prisma.Decimal("500.0000"),
+            createdAt: now,
+            createdByUserId: "u-other",
+            sourceAccount: { kind: "company", company: { name: "甲公司" } },
+            destinationAccount: { kind: "company", company: { name: "乙公司" } },
+            actions: []
+          },
+          {
+            id: "tr-rej",
+            status: "rejected_held",
+            revision: 2,
+            amountYuan: new Prisma.Decimal("800.0000"),
+            createdAt: now,
+            createdByUserId: "u-cashier",
+            sourceAccount: { kind: "company", company: { name: "甲公司" } },
+            destinationAccount: { kind: "company", company: { name: "乙公司" } },
+            actions: [{ createdAt: now }]
+          }
+        ])
+      }
+    };
+    const prisma = {
+      ...tx,
+      $transaction: async (read: (connection: typeof tx) => Promise<unknown>) => read(tx)
+    } as unknown as PrismaService;
+
+    const items = await fundTransferWorkItems(prisma, "u-cashier");
+    expect(items).toHaveLength(2);
+
+    const receiveItem = items.find((item) => item.businessId === "tr-recv")!;
+    const rejectItem = items.find((item) => item.businessId === "tr-rej")!;
+    expect(receiveItem).toMatchObject({
+      type: "approval",
+      actionGroup: "review",
+      tone: "warning"
+    });
+    expect(rejectItem).toMatchObject({
+      type: "draft",
+      actionGroup: "supplement",
+      tone: "danger"
+    });
+
+    const pendingApproval = items.filter(
+      (item) => item.actionGroup === "approval" || item.actionGroup === "review"
+    );
+    expect(computeNavBadgeCounts(items, pendingApproval)).toEqual({
+      "/首页": 1,
+      "/审批中心": 1
+    });
   });
 });

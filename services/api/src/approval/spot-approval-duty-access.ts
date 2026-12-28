@@ -43,7 +43,7 @@ export async function activeSpotDutyMandates(tx: Prisma.TransactionClient, insta
 export async function scopedSpotDutyNodeIndexes(tx: Prisma.TransactionClient, round: {
   id: string; status: string; frozenNodes: unknown; currentNodeIndex: number;
 }, projectId: string, actorUserId: string): Promise<number[]> {
-  if (round.status !== "approval_pending" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || typeof tx.$queryRaw !== "function") return [];
+  if (!["in_progress", "approval_pending"].includes(round.status) || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes)) || typeof tx.$queryRaw !== "function") return [];
   const nodes = round.frozenNodes as Array<Record<string, unknown>>;
   const result: number[] = [];
   for (const index of activeApprovalNodeIndexes(nodes, round.currentNodeIndex)) {

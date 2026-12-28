@@ -41,7 +41,10 @@ export async function createFundReviewDelegation(prisma: PrismaService, audit: A
   }, { label: "fund_review_delegation.create" });
 }
 export async function fundReviewDutyOptions(tx: Prisma.TransactionClient, actor: string) {
-  const rounds = await tx.approvalInstance.findMany({ where: { businessType: FUND_REVIEW_BUSINESS_TYPE, status: "approval_pending" }, orderBy: { createdAt: "desc" } });
+  const rounds = await tx.approvalInstance.findMany({
+    where: { businessType: FUND_REVIEW_BUSINESS_TYPE, status: { in: ["in_progress", "approval_pending"] } },
+    orderBy: { createdAt: "desc" }
+  });
   const result: Array<{ value: string; label: string; actionKey: typeof FUND_REVIEW_ACTION; resourceType: string }> = [];
   for (const round of rounds) {
     try { const duty = await fundReviewDelegationCapability(tx, actor, fundReviewDutyId(round.id), { readOnly: true }); result.push({ value: fundReviewDutyId(round.id), label: duty.label, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE }); }

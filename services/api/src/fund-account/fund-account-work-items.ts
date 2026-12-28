@@ -86,11 +86,16 @@ export async function fundTransferWorkItems(prisma: PrismaService, userId: strin
       const company = row.sourceAccount.company?.name ?? row.destinationAccount.company?.name;
       const payerName = row.sourceAccount.kind === "public_cash" ? "公共现金" : (row.sourceAccount.company?.name ?? null);
       const payeeName = row.destinationAccount.kind === "public_cash" ? "公共现金" : (row.destinationAccount.company?.name ?? null);
+      const isResolveRejection = duty === "resolve_rejection";
       return [{
-        [workItemNoticeAt]: row.actions[0]?.createdAt ?? row.createdAt, id: `fund-transfer:${row.id}:${row.revision}`, type: "approval", actionGroup: "review",
+        [workItemNoticeAt]: row.actions[0]?.createdAt ?? row.createdAt,
+        id: `fund-transfer:${row.id}:${row.revision}`,
+        type: isResolveRejection ? "draft" : "approval",
+        actionGroup: isResolveRejection ? "supplement" : "review",
         businessType: "registered_fund_transfer", businessId: row.id, businessCode: "资金账户转款",
         title: action, payerName, payeeName, projectName: company ?? "资金账户", amountText: `${row.amountYuan.toFixed(4)} 元`,
-        currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET, tone: "warning",
+        currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET,
+        tone: isResolveRejection ? "danger" : "warning",
         applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: true
       }];
     });

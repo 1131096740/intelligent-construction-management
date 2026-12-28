@@ -1802,6 +1802,49 @@ describe("ExternalContractApplicationService", () => {
       "已有审批人同意，当前不可自行撤回"
     );
   });
+
+  it("queues correction transitionNotices(tx, round.id, actorUserId, true) and calls afterCommit on return_to_applicant and reject", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "upward",
+      contractTypeKey: "generic_contract",
+      contractName: "退回驳回通知测试对上合同",
+      companyEntityId: "comp-entity-1",
+      amountNature: "fixed",
+      amountCents: "3000000",
+      summary: "验证退回与驳回均触发修正通知",
+      draftFileIds: ["draft-notice-1"]
+    });
+
+    const round1 = await h.service.submit(created.id, "staff-1");
+    (h.transitionNotices.queue as jest.Mock).mockClear();
+    (h.transitionNotices.afterCommit as jest.Mock).mockClear();
+
+    const returned = await h.service.reviewApproval(created.id, "director-1", {
+      decision: "return_to_applicant",
+      expectedNodeIndex: 0,
+      comment: "请补全条款"
+    });
+    expect(returned.status).toBe("returned_for_revision");
+    expect(h.approvalInstances.get(round1.approvalInstanceId!)?.status).toBe("returned");
+    expect(h.transitionNotices.queue).toHaveBeenCalledWith(h.tx, round1.approvalInstanceId, "director-1", true);
+    expect(h.transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+
+    const round2 = await h.service.submit(created.id, "staff-1");
+    (h.transitionNotices.queue as jest.Mock).mockClear();
+    (h.transitionNotices.afterCommit as jest.Mock).mockClear();
+
+    const rejected = await h.service.reviewApproval(created.id, "director-1", {
+      decision: "reject",
+      expectedNodeIndex: 0,
+      comment: "项目条件不符"
+    });
+    expect(rejected.status).toBe("rejected");
+    expect(h.approvalInstances.get(round2.approvalInstanceId!)?.status).toBe("rejected");
+    expect(h.transitionNotices.queue).toHaveBeenCalledWith(h.tx, round2.approvalInstanceId, "director-1", true);
+    expect(h.transitionNotices.afterCommit).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("UploadExternalContractSignedArchiveDto via ApiValidationPipe", () => {

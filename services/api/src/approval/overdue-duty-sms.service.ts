@@ -357,7 +357,13 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
 
     if (this.independent) {
       const independentCandidates = await this.independent.listActiveOverdueCandidates(this.prisma, minElapsedMs, now);
-      results.push(...independentCandidates);
+      // SignedContractSettlement is scanned below with exact submittedAt, revision-scoped dutyKey,
+      // and strict project.isActive filtering; exclude independent:signed_contract_settlement:* to avoid double-counting.
+      results.push(
+        ...independentCandidates.filter(
+          candidate => !candidate.dutyKey.startsWith("independent:signed_contract_settlement:")
+        )
+      );
     }
 
     const cutoff = new Date(now.getTime() - minElapsedMs);
@@ -367,13 +373,19 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
       orderBy: { id: "asc" },
       take: 200
     });
+    const projectActiveCache = new Map<string, boolean>();
     for (const settlement of pendingSignedSettlements) {
       if (!settlement.submittedAt) continue;
-      const project = await this.prisma.project.findUnique({
-        where: { id: settlement.projectId },
-        select: { isActive: true }
-      });
-      if (!project?.isActive) continue;
+      let isActive = projectActiveCache.get(settlement.projectId);
+      if (isActive === undefined) {
+        const project = await this.prisma.project.findUnique({
+          where: { id: settlement.projectId },
+          select: { isActive: true }
+        });
+        isActive = project?.isActive === true;
+        projectActiveCache.set(settlement.projectId, isActive);
+      }
+      if (!isActive) continue;
       const directors = await loadEffectiveProjectApprovalAssignments(
         this.prisma,
         settlement.projectId,

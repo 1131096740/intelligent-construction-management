@@ -737,7 +737,7 @@ function fact(kind: string, modelName: string, title: string, roles: RoleKey[], 
     });
   }, kind === "upstream_fund" ? { status: "pending_confirm", factType: { not: "unreconciled_receipt_difference" } } : { status: "pending_confirm" });
 }
-function template(kind: string, modelName: string, title: string, parentModel: string, parentKey: string, roles: RoleKey[]) {
+function template(kind: string, modelName: string, title: string, parentModel: string, parentKey: string, roles: RoleKey[], active = true) {
   return source(kind, title, modelName, { status: { in: ["submitted", "published", "stopped", "revoked"] } }, async (db, row, identity) => {
     if (!["submitted", "published", "stopped", "revoked"].includes(str(row, "status")))
       return null;
@@ -747,7 +747,7 @@ function template(kind: string, modelName: string, title: string, parentModel: s
     return one(row, identity, {
       projectId: null, applicant: str(row, "submittedByUserId"), code: str(parent, "name") || str(parent, "title") || title, roles, scope: "global", pending: str(row, "status") === "submitted", approved: Boolean(date(row, "publishedAt")), cancelled: ["stopped", "revoked"].includes(str(row, "status")), participants: people(str(row, "publishedByUserId")), history: event(row, "publishedByUserId", "publishedAt", "审核发布")
     });
-  }, { status: "submitted" });
+  }, active ? { status: "submitted" } : null);
 }
 // Department confirmations are independently actionable; saving facts creates the durable pending stage.
 function takeoverSide(side: "contract" | "finance") {
@@ -757,6 +757,8 @@ function takeoverSide(side: "contract" | "finance") {
     const facts = side === "contract" ? contractFacts : financeFacts;
     if (!contractFacts || !facts)
       return null;
+    const takeoverState = str(row, "takeoverStatus");
+    const terminated = ["abandoned", "voided"].includes(takeoverState);
     const contract = await get(db, "contract", str(row, "contractId"));
     const contractVersion = contract
       ? await resolveContractPartyVersion(db, str(row, "contractId"), str(row, "contractVersionId"))
@@ -765,7 +767,7 @@ function takeoverSide(side: "contract" | "finance") {
     const history = events.flatMap(e => event(e, "actorUserId", "createdAt", `${str(e, "side") === "contract" ? "合同侧" : "财务侧"}${str(e, "action") === "confirm" ? "确认" : "撤回确认"}`, "reason"));
     const current = side === "contract" || financeFacts!.basedOnFinanceBasisRevision === contractFacts.financeBasisRevision;
     const result = one(row, identity, {
-      projectId: str(row, "projectId"), applicant: str(facts, "updatedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : identity.title, payerName: contractPartyAName(contract, contractVersion), payeeName: contract ? (str(contract, "counterparty") || null) : null, roles: [side === "contract" ? "contract_director" : "finance_director"], pending: !date(row, "activatedAt") && facts.confirmedRevision === null && current, approved: facts.confirmedRevision === facts.revision, cancelled: Boolean(date(row, "activatedAt")) && facts.confirmedRevision !== facts.revision, participants: people(str(row, "createdByUserId"), str(contractFacts, "updatedByUserId"), str(financeFacts ?? {}, "updatedByUserId"), ...history.map(e => e.actorUserId)), history
+      projectId: str(row, "projectId"), applicant: str(facts, "updatedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : identity.title, payerName: contractPartyAName(contract, contractVersion), payeeName: contract ? (str(contract, "counterparty") || null) : null, roles: [side === "contract" ? "contract_director" : "finance_director"], pending: !terminated && !date(row, "activatedAt") && facts.confirmedRevision === null && current, approved: !terminated && facts.confirmedRevision === facts.revision, cancelled: terminated || (Boolean(date(row, "activatedAt")) && facts.confirmedRevision !== facts.revision), participants: people(str(row, "createdByUserId"), str(contractFacts, "updatedByUserId"), str(financeFacts ?? {}, "updatedByUserId"), ...history.map(e => e.actorUserId)), history
     });
     // Every writer locks the takeover root before the facts, so the root lock protects both revisions.
     result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(contractFacts).getTime(), financeFacts ? newest(financeFacts).getTime() : 0));
@@ -773,12 +775,12 @@ function takeoverSide(side: "contract" | "finance") {
     const otherFacts = otherSide === "contract" ? contractFacts : financeFacts;
     const otherCurrent = otherSide === "contract" || (financeFacts !== null && financeFacts.basedOnFinanceBasisRevision === contractFacts.financeBasisRevision);
     result.nodes.push({
-      name: otherSide === "contract" ? "合同侧确认" : "财务侧确认", roleKeys: [otherSide === "contract" ? "contract_director" : "finance_director"], scope: "global_or_project", status: otherFacts && otherFacts.confirmedRevision === otherFacts.revision ? "已通过" : otherFacts && otherCurrent && !date(row, "activatedAt") ? "处理中" : "未开始"
+      name: otherSide === "contract" ? "合同侧确认" : "财务侧确认", roleKeys: [otherSide === "contract" ? "contract_director" : "finance_director"], scope: "global_or_project", status: terminated ? "未执行" : otherFacts && otherFacts.confirmedRevision === otherFacts.revision ? "已通过" : otherFacts && otherCurrent && !date(row, "activatedAt") ? "处理中" : "未开始"
     });
     // This projection represents one independent confirmation, not a sequential dependency.
     result.currentNodeIndex = 0;
     return result;
-  }, { activatedAt: null }, { supportsUpdatedAtPushdown: false });
+  }, { activatedAt: null, takeoverStatus: { notIn: ["abandoned", "voided"] } }, { supportsUpdatedAtPushdown: false });
 }
 async function projectAllowsPending(db: Db, projectId: string | null) {
   if (!projectId) return true;
@@ -912,10 +914,10 @@ function fundHistoricalReceipt(
   );
 }
 const registeredFundTransfer = source("registered_fund_transfer", "资金账户转款确认", "registeredFundTransfer", {
-  status: { in: ["pending_receipt", "rejected_held", "confirmed", "returned", "cancelled"] }
+  status: { in: ["pending_receipt", "rejected_held", "received", "returned", "cancelled"] }
 }, async (db, row, identity) => {
   const state = str(row, "status");
-  if (!["pending_receipt", "rejected_held", "confirmed", "returned", "cancelled"].includes(state)) return null;
+  if (!["pending_receipt", "rejected_held", "received", "returned", "cancelled"].includes(state)) return null;
   const [destAccount, srcAccount, actions] = await Promise.all([
     get(db, "registeredFundAccount", str(row, "destinationAccountId")),
     get(db, "registeredFundAccount", str(row, "sourceAccountId")),
@@ -934,7 +936,7 @@ const registeredFundTransfer = source("registered_fund_transfer", "资金账户�
     scope: "global",
     ...(isRejectedHeld ? { selectedUserIds: people(str(row, "createdByUserId")) } : {}),
     pending: ["pending_receipt", "rejected_held"].includes(state),
-    approved: state === "confirmed",
+    approved: state === "received",
     cancelled: ["cancelled", "returned"].includes(state),
     participants: people(str(row, "createdByUserId"), ...actions.map(a => str(a, "actorUserId"))),
     history: actions.flatMap(a => event(
@@ -1045,7 +1047,7 @@ const signedContractSettlement = source("signed_contract_settlement", "已签合
 }, async (_db, row, identity) => {
   const state = str(row, "state");
   if (!["pending_review", "confirmed", "returned"].includes(state)) return null;
-  return one({ ...row, status: state }, identity, {
+  const result = one({ ...row, status: state }, identity, {
     projectId: str(row, "projectId") || null,
     applicant: str(row, "ownerUserId"),
     code: str(row, "number") || "已签合同结算",
@@ -1056,6 +1058,8 @@ const signedContractSettlement = source("signed_contract_settlement", "已签合
     participants: people(str(row, "reviewedByUserId")),
     history: event(row, "reviewedByUserId", "reviewedAt", state === "returned" ? "结算退回" : "结算复核通过", "reviewReason")
   });
+  result.requiresActiveProject = true;
+  return result;
 }, { state: "pending_review" });
 const publicCashHandover = source("public_cash_handover", "公共现金交接确认", "publicCashHandover", {}, async (db, row, identity) => {
   const state = str(row, "status");
@@ -1250,7 +1254,7 @@ const fundMovement = source("fund_movement", "跨项目资金流动确认", "fun
       ...event(row, "abandonedByUserId", "abandonedAt", "发起人放弃", "abandonReason")
     ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
-}, { status: "submitted" });
+}, null);
 const necessaryExpenseReserve = source("necessary_expense_reserve", "必要费用准备确认", "projectNecessaryExpenseReserveEntry", {
   status: { in: ["submitted", "attested", "confirmed", "returned"] }
 }, async (db, row, identity) => {
@@ -1512,10 +1516,10 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   fact("affiliate_company_contract", "projectAffiliateCompanyContract", "挂靠公司合同确认", ["contract_director"], "contractReference"),
   fact("upstream_settlement", "projectUpstreamSettlement", "上游结算确认", ["contract_director"], "periodLabel"),
   fact("owner_contract", "projectOwnerContract", "业主主合同确认", ["contract_director"], "contractCode"),
-  template("contract_template", "contractBusinessTemplateVersion", "合同模板发布审核", "contractBusinessTemplate", "templateId", ["contract_director"]),
-  template("layout_template", "contractLayoutTemplateVersion", "版式模板发布审核", "contractLayoutTemplate", "layoutTemplateId", ["contract_director"]),
-  template("standard_clause", "standardClauseVersion", "标准条款发布审核", "standardClause", "clauseId", ["contract_director"]),
-  template("settlement_template", "settlementTemplateVersion", "结算模板发布审核", "settlementTemplate", "settlementTemplateId", ["contract_director"])
+  template("contract_template", "contractBusinessTemplateVersion", "合同模板发布审核", "contractBusinessTemplate", "templateId", ["contract_director"], false),
+  template("layout_template", "contractLayoutTemplateVersion", "版式模板发布审核", "contractLayoutTemplate", "layoutTemplateId", ["contract_director"], true),
+  template("standard_clause", "standardClauseVersion", "标准条款发布审核", "standardClause", "clauseId", ["contract_director"], false),
+  template("settlement_template", "settlementTemplateVersion", "结算模板发布审核", "settlementTemplate", "settlementTemplateId", ["contract_director"], false)
 ];
 // SQL identifiers are trusted constants, never derived from the client-provided kind or ID.
 export const INDEPENDENT_REVIEW_LOCK_TABLES = [

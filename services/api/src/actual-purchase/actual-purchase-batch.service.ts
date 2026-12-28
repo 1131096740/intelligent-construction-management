@@ -16,6 +16,7 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
+import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import {
   assertCanWithdrawApprovalInstanceBeforeFirstApproval,
   findApprovalInstanceIdsWithApprovals
@@ -1092,9 +1093,10 @@ export class ActualPurchaseBatchService {
       const duplicate = await tx.actualPurchaseBatchCorrection.findUnique({ where: { confirmationKey } });
       if (duplicate) throw new ConflictException("确认键已用于其他更正，请刷新后核对");
       const selfReview = correction.requestedByUserId === actorUserId;
+      let selfReviewMetadata: Record<string, unknown> | undefined;
       if (selfReview) {
         if (!this.optional(input.selfReviewReason)) throw new BadRequestException("本人发起并确认更正时必须填写自审原因");
-        await confirmApprovalSelfReview({
+        const selfReviewResult = await confirmApprovalSelfReview({
           applicantUserId: correction.requestedByUserId,
           actorUserId,
           actorRoleKeys: roles,
@@ -1106,17 +1108,53 @@ export class ActualPurchaseBatchService {
           confirmationPassword: input.confirmationPassword ?? undefined,
           confirmPassword: (password) => this.auth.confirmPassword(actorUserId, password, tx)
         });
+        selfReviewMetadata = selfReviewResult.metadata;
       } else {
         const password = this.text(input.confirmationPassword, "当前登录密码");
         await this.auth.confirmPassword(actorUserId, password, tx);
       }
+      const signature = await snapshotApprovalSignature(tx, actorUserId, { required: true });
       const confirmedAt = new Date();
       const delta = correction.correctionDeltaCents;
       const factId = await this.appendBatchCorrectionFactInTransaction(tx, batch, correction.id, delta, actorUserId, confirmedAt);
+      const reviewNote = this.optional(input.reviewNote);
       const updated = await tx.actualPurchaseBatchCorrection.update({
         where: { id: correction.id },
-        data: { status: "confirmed", confirmedByUserId: actorUserId, confirmedAt, confirmationKey, selfReviewReason: this.optional(input.selfReviewReason), reviewNote: this.optional(input.reviewNote) }
+        data: { status: "confirmed", confirmedByUserId: actorUserId, confirmedAt, confirmationKey, selfReviewReason: this.optional(input.selfReviewReason), reviewNote }
       });
+      const openRounds = typeof tx.approvalInstance?.findMany === "function"
+        ? await tx.approvalInstance.findMany({
+            where: { businessType: "actual_purchase_batch_correction", businessId: correction.id, status: { in: ["in_progress", "approval_pending"] } },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: { id: true }
+          })
+        : [];
+      if (openRounds.length && typeof tx.approvalActionLog?.create === "function") {
+        for (const round of openRounds) {
+          await tx.approvalActionLog.create({
+            data: await withApprovalIdentity(
+              tx,
+              {
+                approvalInstanceId: round.id,
+                action: "approve",
+                actorUserId,
+                representedUserId: actorUserId,
+                approvedRoleKey: "finance_director",
+                comment: reviewNote ?? undefined,
+                signatureFileIdSnapshot: signature.fileId,
+                signatureSha256Snapshot: signature.sha256,
+                signatureVersionIdSnapshot: signature.versionId,
+                metadata: {
+                  nodeIndex: 0,
+                  nodeName: "财务主管确认实际采购更正",
+                  ...(selfReviewMetadata ?? {})
+                } as Prisma.InputJsonValue
+              },
+              signature
+            )
+          });
+        }
+      }
       await tx.approvalInstance.updateMany({
         where: { businessType: "actual_purchase_batch_correction", businessId: correction.id, status: { in: ["in_progress", "approval_pending"] } },
         data: { status: "approved", currentNodeIndex: 1, frozenNodes: [{ name: "财务主管确认实际采购更正", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial" }] as unknown as Prisma.InputJsonValue }

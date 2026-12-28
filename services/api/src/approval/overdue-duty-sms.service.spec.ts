@@ -297,4 +297,82 @@ describe("OverdueDutySmsService（超期自动催办短信）", () => {
     expect(harness.sentPhones).toHaveLength(0);
     expect(harness.auditLogs).toHaveLength(0);
   });
+
+  it("deduplicates SignedContractSettlement between independent progress and manual scan and strictly respects project.isActive", async () => {
+    const enteredAt = new Date("2026-12-01T00:00:00.000Z");
+    const activeProjectId = "proj-active";
+    const inactiveProjectId = "proj-inactive";
+    const projects: Record<string, { isActive: boolean }> = {
+      [activeProjectId]: { isActive: true },
+      [inactiveProjectId]: { isActive: false }
+    };
+    const prisma: Record<string, unknown> = {
+      $executeRaw: jest.fn(async () => 0),
+      $queryRaw: jest.fn(async () => [
+        { projectId: activeProjectId, userId: "u-1", roleKey: "contract_director", userIsActive: true }
+      ]),
+      $transaction: jest.fn(async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma)),
+      auditLog: {
+        findMany: jest.fn(async () => []),
+        findFirst: jest.fn(async () => null),
+        createMany: jest.fn(async () => ({ count: 1 }))
+      },
+      user: {
+        findUnique: jest.fn(async () => ({ isActive: true, phone: "13800000001" }))
+      },
+      project: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => projects[where.id] ?? null)
+      },
+      signedContractSettlement: {
+        findMany: jest.fn(async () => [
+          { id: "scs-active", projectId: activeProjectId, revision: 2, submittedAt: enteredAt },
+          { id: "scs-inactive", projectId: inactiveProjectId, revision: 1, submittedAt: enteredAt }
+        ])
+      }
+    };
+    const sms = {
+      available: jest.fn(() => true),
+      sendOverdue: jest.fn(async () => ({ status: "accepted" as const, message: "ok" }))
+    } as unknown as ApprovalSmsService;
+    const progress = {
+      listActiveOverdueCandidates: jest.fn(async () => [])
+    } as unknown as ApprovalProgressService;
+    const independent = {
+      listActiveOverdueCandidates: jest.fn(async () => [
+        // Duplicate candidate that independent progress would otherwise emit for the same signed settlement
+        {
+          dutyKey: "independent:signed_contract_settlement:scs-active:node:0",
+          enteredAt,
+          recipientIds: ["u-1"]
+        },
+        {
+          dutyKey: "independent:signed_contract_settlement:scs-inactive:node:0",
+          enteredAt,
+          recipientIds: ["u-1"]
+        },
+        // Non-settlement independent candidate must be preserved
+        {
+          dutyKey: "independent:contract_economic_review:er-1:node:0",
+          enteredAt,
+          recipientIds: ["u-1"]
+        }
+      ])
+    } as unknown as IndependentApprovalProgressService;
+
+    const service = new OverdueDutySmsService(
+      prisma as unknown as PrismaService,
+      sms,
+      progress,
+      independent
+    );
+
+    const byRecipient = await service.collectUnconsumedOverdueByRecipient(
+      new Date("2026-12-03T01:30:00.000Z")
+    );
+    const duties = byRecipient.get("u-1") ?? [];
+    expect(duties.map(d => d.dutyKey).sort()).toEqual([
+      "independent:contract_economic_review:er-1:node:0",
+      "signed_settlement:scs-active:rev:2"
+    ]);
+  });
 });

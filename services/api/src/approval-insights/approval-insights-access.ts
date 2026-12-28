@@ -163,7 +163,7 @@ export async function hasActiveApprovalReviewerAccess(
   const approvalClient = (prisma as unknown as {
     approvalInstance?: {
       findMany?: (args: {
-        where: { businessType: string; businessId: string; status: string };
+        where: { businessType: string; businessId: string; status: { in: string[] } };
         select: { id: true; applicantUserId: true; frozenNodes: true; currentNodeIndex: true };
         take: number;
       }) => Promise<Array<{
@@ -179,7 +179,7 @@ export async function hasActiveApprovalReviewerAccess(
   }
 
   const instances = await approvalClient.findMany({
-    where: { businessType, businessId, status: "in_progress" },
+    where: { businessType, businessId, status: { in: ["in_progress", "approval_pending"] } },
     select: { id: true, applicantUserId: true, frozenNodes: true, currentNodeIndex: true },
     take: 4
   });
@@ -556,12 +556,12 @@ export async function canReadSpotProcurementRecord(
     return true;
   }
   const targetApprovalId = procurement.currentVersionId ?? procurement.id;
-  if (await hasActiveApprovalReviewerAccess(prisma, "spot_procurement_application", targetApprovalId, actorUserId, scopes)) {
+  if (await hasActiveApprovalReviewerAccess(prisma, "spot_procurement_version", targetApprovalId, actorUserId, scopes)) {
     return true;
   }
   const history = await hasApprovalParticipationHistory(
     prisma,
-    "spot_procurement_application",
+    "spot_procurement_version",
     [targetApprovalId],
     actorUserId
   );
