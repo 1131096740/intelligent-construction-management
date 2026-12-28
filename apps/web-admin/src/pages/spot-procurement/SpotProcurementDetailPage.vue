@@ -125,6 +125,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+const progressReloadNonce = ref(0);
 
 function getContinuousApprovalStoreSafe() {
   try {
@@ -1444,8 +1445,11 @@ function submitResultCanWrite(context: SubmitActionContext) {
 
 function completeSubmit(context: SubmitActionContext) {
   if (!submitResultCanWrite(context)) return;
+  latestApprovalFlow.value = null;
   showSuccess("零星材料采购申请已提交审批。");
-  return loadDetail();
+  return loadDetail().finally(() => {
+    progressReloadNonce.value += 1;
+  });
 }
 
 function failSubmit(error: unknown, context: SubmitActionContext) {
@@ -1486,7 +1490,10 @@ async function executeDraftAction(values: { reason: string; password: string }) 
     closeDraftLifecycleDialog();
     showSuccess(action === "delete_pristine_draft" ? "采购草稿已删除，历史审计仍保留。" : "采购申请已放弃，历史事实仍可追溯。");
     if (action === "delete_pristine_draft") await router.replace("/零星采购工作台");
-    else await loadDetail();
+    else {
+      await loadDetail();
+      progressReloadNonce.value += 1;
+    }
   } catch (error) {
     draftLifecycleError.value = formatUnknownApiError(error, "操作未完成，请稍后重试");
     draftLifecycleErrorCode.value = readStructuredErrorCode(error);
@@ -2006,6 +2013,7 @@ async function completeReview(context: SpotProcurementReviewActionContext) {
   clearReviewError();
   inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
   finishReview(context);
+  latestApprovalFlow.value = null;
   showSuccess(
     context.decision === "approve"
       ? "采购审批已通过。"
@@ -2018,6 +2026,7 @@ async function completeReview(context: SpotProcurementReviewActionContext) {
   } catch (refreshError) {
     toastWarning(formatUnknownApiError(refreshError, "审批已提交成功，但页面刷新失败，请手动刷新核对"));
   }
+  progressReloadNonce.value += 1;
   try {
     await notifySpotProcurementContinuousApprovalCompleted({
       action: context.decision,
@@ -2063,6 +2072,8 @@ async function failReview(
     reviewSelfReviewReason.value = "";
     reviewConfirmationPassword.value = "";
     clearReviewError();
+    latestApprovalFlow.value = null;
+    progressReloadNonce.value += 1;
     inlineApprovalPanelRef.value?.completeDecision?.("stolen");
     return;
   }
@@ -2273,11 +2284,14 @@ function completeWithdrawal(
   reviewSelfReviewReason.value = "";
   reviewConfirmationPassword.value = "";
   clearReviewError();
+  latestApprovalFlow.value = null;
   inlineApprovalPanelRef.value?.reset?.();
   showSuccess(
     "采购审批已撤回，并已生成新的可修改采购草稿。"
   );
-  return loadDetail();
+  return loadDetail().finally(() => {
+    progressReloadNonce.value += 1;
+  });
 }
 
 function failWithdrawal(
@@ -2964,7 +2978,7 @@ onBeforeUnmount(() => {
           <ApprovalDocumentDownload
             business-type="spot_procurement_version"
             :business-id="detail.currentVersion.id"
-            :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}:${detail.procurement.updatedAt}`"
+            :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}:${detail.procurement.updatedAt}:${progressReloadNonce}`"
           />
           <t-button
             v-if="detail.procurement.status === 'draft' && submitApprovalAction?.enabled && primaryAction?.key !== 'submit_approval'"
@@ -3097,7 +3111,7 @@ onBeforeUnmount(() => {
         business-type="spot_procurement_version"
         :business-id="detail.currentVersion.id"
         :active="['draft', 'rejected', 'returned'].includes(detail.procurement.status)"
-        :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
+        :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}:${progressReloadNonce}`"
       />
 
       <JgDetailTabs
@@ -4009,7 +4023,7 @@ onBeforeUnmount(() => {
     <ApprovalProgressPanel
       business-type="spot_procurement_version"
       :business-id="detail?.currentVersion.id"
-      :refresh-key="`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}`"
+      :refresh-key="`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}:${progressReloadNonce}`"
       @loaded="handleApprovalProgressLoaded"
     />
     <template #mobile-sticky>

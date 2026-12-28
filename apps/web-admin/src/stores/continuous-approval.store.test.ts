@@ -891,4 +891,121 @@ describe("useContinuousApprovalStore", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(router.push).not.toHaveBeenCalled();
   });
+
+  it("cancels countdown immediately and advances to next pending (or deferred_summary / completed) when cross-tab mutation marks countdownTarget skipped_external", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const items = [
+      makeItem({ id: "wi-1", targetPath: "/付款管理/pr-1" }),
+      makeItem({ id: "wi-2", title: "单据2", targetPath: "/付款管理/pr-2" }),
+      makeItem({ id: "wi-3", title: "单据3", targetPath: "/付款管理/pr-3" })
+    ];
+    await store.startBatch({ items, userId: "user-1", router });
+    router.push.mockClear();
+
+    // Complete wi-1 -> starts countdown targeting wi-2
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!, items[2]!]));
+    await store.notifyActionCompleted({ workItemId: "wi-1" });
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownTarget?.id).toBe("wi-2");
+
+    // Halfway through countdown, another tab handles wi-2 -> cross-tab sync runs
+    await vi.advanceTimersByTimeAsync(1000);
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[2]!]));
+    await store.handleCrossTabWorkItemsMutated();
+
+    expect(store.entries.find((e) => e.id === "wi-2")?.status).toBe("skipped_external");
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownTarget?.id).toBe("wi-3");
+
+    // Advance past old timer -> MUST NOT jump to wi-2; jumps straight to wi-3!
+    await vi.advanceTimersByTimeAsync(CONTINUOUS_APPROVAL_COUNTDOWN_MS);
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith({
+      path: "/付款管理/pr-3",
+      query: { approvalQueue: "1" }
+    });
+    expect(store.currentId).toBe("wi-3");
+
+    // Scenario B: countdown targeting last pending item, while another item is deferred (still live) -> transitions to deferred_summary
+    router.push.mockClear();
+    const itemsB = [
+      makeItem({ id: "b-1", targetPath: "/付款管理/b-1" }),
+      makeItem({ id: "b-2", targetPath: "/付款管理/b-2" }),
+      makeItem({ id: "b-3", targetPath: "/付款管理/b-3" })
+    ];
+    await store.startBatch({ items: itemsB, userId: "user-1", router });
+    router.push.mockClear();
+    // Defer b-1 -> now on b-2
+    await store.skipCurrentToDeferred({ router });
+    router.push.mockClear();
+    // Complete b-2 -> countdown targeting b-3
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([itemsB[0]!, itemsB[2]!]));
+    await store.notifyActionCompleted({ workItemId: "b-2" });
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownTarget?.id).toBe("b-3");
+
+    // Cross-tab handles b-3 while deferred b-1 is still live -> deferred_summary, no jump!
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([itemsB[0]!]));
+    await store.handleCrossTabWorkItemsMutated();
+    expect(store.phase).toBe("deferred_summary");
+    expect(store.countdownTarget).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(router.push).not.toHaveBeenCalled();
+
+    // Cross-tab also handles deferred b-1 -> completed!
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([]));
+    await store.handleCrossTabWorkItemsMutated();
+    expect(store.phase).toBe("completed");
+  });
+
+  it("guards executeCountdownJump against non-pending countdownTarget and prunes stale deferred entries in handleActionErrorAndCheckStolen", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const items = [
+      makeItem({ id: "s-1", targetPath: "/付款管理/s-1" }),
+      makeItem({ id: "s-2", targetPath: "/付款管理/s-2" })
+    ];
+    await store.startBatch({ items, userId: "user-1", router });
+    router.push.mockClear();
+
+    // 1) Guard executeCountdownJump: if countdownTarget status becomes skipped_external, jump refuses to navigate
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!]));
+    await store.notifyActionCompleted({ workItemId: "s-1" });
+    expect(store.phase).toBe("countdown");
+    store.entries.find((e) => e.id === "s-2")!.status = "skipped_external";
+    await expect(store.goToCountdownTargetNow()).resolves.toBe(false);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(store.phase).toBe("completed");
+
+    // 2) handleActionErrorAndCheckStolen prunes stale deferred entries before transitioning to deferred_summary
+    const items2 = [
+      makeItem({ id: "d-1", targetPath: "/付款管理/d-1" }),
+      makeItem({ id: "d-2", targetPath: "/付款管理/d-2" })
+    ];
+    await store.startBatch({ items: items2, userId: "user-1", router });
+    router.push.mockClear();
+    // Defer d-1 -> now reviewing d-2 (last pending)
+    await store.skipCurrentToDeferred({ router });
+    router.push.mockClear();
+    expect(store.currentId).toBe("d-2");
+    expect(store.deferredEntries.map((e) => e.id)).toEqual(["d-1"]);
+
+    // Both d-2 and deferred d-1 were handled externally -> fresh pending is empty
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([]));
+    const stolen = await store.handleActionErrorAndCheckStolen(
+      new CoreFlowApiError("该单据已被他人审批", 409, "CONFLICT"),
+      { workItemId: "d-2" }
+    );
+    expect(stolen.handledAsStolen).toBe(true);
+    expect(store.entries.find((e) => e.id === "d-1")?.status).toBe("skipped_external");
+    expect(store.deferredEntries).toHaveLength(0);
+    // Must go directly to completed, NOT stale deferred_summary!
+    expect(store.phase).toBe("completed");
+    expect(store.autoSkippedCount).toBe(2);
+  });
 });

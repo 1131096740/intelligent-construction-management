@@ -187,6 +187,7 @@ const applicationInitialStep = ref<0 | 1 | 2 | 3>(0);
 const payerVisible = ref(false);
 const executionVisible = ref(false);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+const progressReloadNonce = ref(0);
 
 function getContinuousApprovalStoreSafe() {
   try {
@@ -625,12 +626,14 @@ async function confirmInvalidateInvoice(payload: { reason: string }) {
 }
 
 async function onDirectDraftUpdated(payload: { id: string; code: string; status: string; submitted: boolean }) {
+  latestApprovalFlow.value = null;
   showSuccess(
     payload.submitted
       ? `付款申请 ${payload.code} 已更新并提交审批（项目经理 → 物资部主管 → 综合部主管 → 财务主管 → 董事长/总经理）。`
       : `付款草稿 ${payload.code} 已保存。`
   );
   await loadDetail();
+  progressReloadNonce.value += 1;
 }
 
 async function submitDirectV2DraftDirectly() {
@@ -640,8 +643,10 @@ async function submitDirectV2DraftDirectly() {
   actionMessage.value = "";
   try {
     await submitSpotProcurementPaymentWithCapability(current.payment.id);
+    latestApprovalFlow.value = null;
     showSuccess("零星材料付款已提交审批（项目经理 → 物资部主管 → 综合部主管 → 财务主管 → 董事长/总经理）。");
     await loadDetail();
+    progressReloadNonce.value += 1;
   } catch (error) {
     showError(error, "提交付款审批失败");
   } finally {
@@ -1196,8 +1201,10 @@ async function submitApplication(draftSnapshot: PaymentApplicationDraft) {
     assertCurrentApplicationOperation(operationToken, operationPaymentId);
     applicationVisible.value = false;
     applicationOpenedPaymentId = null;
+    latestApprovalFlow.value = null;
     showSuccess("付款申请已提交审批。首个审批节点通过前必须确定我方付款主体和拟付款方式。");
     await loadDetail();
+    progressReloadNonce.value += 1;
     assertCurrentApplicationOperation(operationToken, operationPaymentId);
     await restoreApplicationTriggerFocus();
   } catch (error) {
@@ -1607,15 +1614,18 @@ async function completePaymentReview(
   clearApprovalError();
   inlineApprovalPanelRef.value?.completeDecision?.("succeeded");
   finishPaymentReview(context);
+  latestApprovalFlow.value = null;
   if (context.decision === "return_to_applicant") {
     const newDraftPaymentId = response.newDraftPaymentId?.trim();
     if (!newDraftPaymentId) {
       actionState.value = "error";
       actionMessage.value = "付款申请已退回，但系统未返回新草稿编号，请刷新页面核对";
       toastWarning("付款申请已退回，但系统未返回新草稿编号，请刷新页面核对");
+      progressReloadNonce.value += 1;
       return;
     }
     showSuccess("付款申请已退回，并生成新的付款草稿。");
+    progressReloadNonce.value += 1;
     try {
       await router.replace({
         path: `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}`,
@@ -1641,6 +1651,7 @@ async function completePaymentReview(
   } catch (refreshError) {
     toastWarning(formatUnknownApiError(refreshError, "付款审批已提交成功，但页面刷新失败，请手动刷新核对"));
   }
+  progressReloadNonce.value += 1;
   try {
     await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
   } catch {
@@ -1680,6 +1691,8 @@ async function failPaymentReview(
     inlineSelfReviewReason.value = "";
     inlineConfirmationPassword.value = "";
     clearApprovalError();
+    latestApprovalFlow.value = null;
+    progressReloadNonce.value += 1;
     inlineApprovalPanelRef.value?.completeDecision?.("stolen");
     return;
   }
@@ -1816,7 +1829,7 @@ async function confirmAction(values: { reason: string; password: string }) {
   let nextPaymentId: string | null = null;
   try {
     if (confirmation.kind === "withdraw") {
-      const result = await withdrawSpotProcurementPaymentWithCapability(current.payment.id); nextPaymentId = result.newDraftPaymentId ?? null; resetApprovalEditorState(); showSuccess("付款审批已撤回。");
+      const result = await withdrawSpotProcurementPaymentWithCapability(current.payment.id); nextPaymentId = result.newDraftPaymentId ?? null; latestApprovalFlow.value = null; resetApprovalEditorState(); showSuccess("付款审批已撤回。");
     } else if (confirmation.kind === "abandon_payment_draft") {
       await abandonSpotProcurementPaymentDraftWithCapability(current.payment.id, {
         expectedUpdatedAt: current.payment.updatedAt,
@@ -1827,18 +1840,22 @@ async function confirmAction(values: { reason: string; password: string }) {
       await router.replace(`/零星采购/${encodeURIComponent(current.payment.procurement.id)}`);
       return;
     } else if (confirmation.kind === "void") {
-      await voidSpotProcurementPaymentWithCapability(current.payment.id, { reason: values.reason }); showSuccess("付款申请已作废。");
+      await voidSpotProcurementPaymentWithCapability(current.payment.id, { reason: values.reason }); latestApprovalFlow.value = null; showSuccess("付款申请已作废。");
     } else if (confirmation.kind === "download") {
       await downloadSpotProcurementPaymentApprovalFormWithCapability(current.payment.id, current.paymentPdf.businessType, current.paymentPdf.businessId, { downloadReason: "零星材料付款审批单下载" }); showSuccess("付款审批单已开始下载。");
     }
     confirmation.visible = false;
     if (nextPaymentId) {
+      progressReloadNonce.value += 1;
       await router.replace(
         `/零星材料付款/${encodeURIComponent(nextPaymentId)}?tab=business`
       );
       return;
     }
     await loadDetail();
+    if (confirmation.kind === "withdraw" || confirmation.kind === "void") {
+      progressReloadNonce.value += 1;
+    }
   } catch (error) { confirmationError.value = formatUnknownApiError(error, "操作失败"); showError(error, "操作失败"); }
   finally { actionBusy.value = false; }
 }
@@ -2808,7 +2825,7 @@ function canInvalidateInvoiceRow(row: {
             <ApprovalDocumentDownload
               business-type="spot_procurement_payment"
               :business-id="payment.id"
-              :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}`"
+              :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}:${progressReloadNonce}`"
             />
             <JgBusinessRecordLink
               :new-tab="true"
@@ -2981,7 +2998,7 @@ function canInvalidateInvoiceRow(row: {
           <ApprovalDocumentDownload
             business-type="spot_procurement_payment"
             :business-id="payment.id"
-            :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}`"
+            :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}:${progressReloadNonce}`"
           />
           <t-button
             v-if="actionEnabled('record_execution')"
@@ -3074,7 +3091,7 @@ function canInvalidateInvoiceRow(row: {
         business-type="spot_procurement_payment"
         :business-id="payment.id"
         :active="['draft', 'rejected', 'returned'].includes(payment.status)"
-        :refresh-key="`${payment.id}:${payment.status}`"
+        :refresh-key="`${payment.id}:${payment.status}:${progressReloadNonce}`"
       />
       <JgDetailTabs
         v-if="!workbenchAction"
@@ -4142,7 +4159,7 @@ function canInvalidateInvoiceRow(row: {
       v-if="!workbenchAction"
       business-type="spot_procurement_payment"
       :business-id="payment?.id"
-      :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}`"
+      :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}:${progressReloadNonce}`"
       @loaded="handleApprovalProgressLoaded"
     />
     <template #mobile-sticky>

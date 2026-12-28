@@ -644,6 +644,32 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       ) {
         return false;
       }
+      const liveTarget = this.entries.find((entry) => entry.id === target.id) ?? target;
+      const liveStatus = liveTarget.status ?? "pending";
+      const targetStillActionable =
+        liveStatus === "pending" || (this.deferredReviewMode && liveStatus === "deferred");
+      if (!targetStillActionable) {
+        runtime.generation += 1;
+        clearCountdownTimer(runtime);
+        this.countdownTarget = null;
+        this.countdownRemainingMs = 0;
+        this.countdownPaused = false;
+        this.countdownPauseReason = "";
+        const nextPending = this.pendingEntries[0] ?? null;
+        if (nextPending) {
+          this.startCountdown(nextPending);
+        } else if (this.deferredEntries.length > 0) {
+          if (this.deferredReviewMode) {
+            this.startCountdown(this.deferredEntries[0]!);
+          } else {
+            this.phase = "deferred_summary";
+          }
+        } else {
+          this.phase = "completed";
+        }
+        this.persistSession();
+        return false;
+      }
       const activeModalReason = getActiveModalHoldReason(runtime);
       if (activeModalReason) {
         this.pauseCountdown(activeModalReason);
@@ -1314,7 +1340,12 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         currentEntry.status = "skipped_external";
       }
       const freshById = new Map(freshPending.map((item) => [item.id, item]));
-      const extraSkipped = this.pruneEntriesAgainstFresh(freshById, this.deferredReviewMode);
+      const hasPendingBeforePrune = this.entries.some((entry) => (entry.status ?? "pending") === "pending");
+      const shouldAlsoPruneDeferred = this.deferredReviewMode || !hasPendingBeforePrune;
+      let extraSkipped = this.pruneEntriesAgainstFresh(freshById, shouldAlsoPruneDeferred);
+      if (!shouldAlsoPruneDeferred && this.pendingEntries.length === 0 && this.deferredEntries.length > 0) {
+        extraSkipped += this.pruneEntriesAgainstFresh(freshById, true);
+      }
       const totalSkipped = 1 + extraSkipped;
       this.autoSkippedCount = totalSkipped;
       const stolenNotice =
@@ -1347,11 +1378,19 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       if (!this.active || !this.userId || this.phase === "checking" || this.phase === "completed") {
         return;
       }
+      const runtime = getRuntime(this);
       const capturedBatchId = this.batchId;
       const capturedUserId = this.userId;
       try {
         const fresh = await this.fetchFreshWorkItems(capturedUserId);
-        if (!this.active || this.batchId !== capturedBatchId || this.userId !== capturedUserId) {
+        const phaseAfterFetch = this.phase as ContinuousApprovalPhase;
+        if (
+          !this.active ||
+          this.batchId !== capturedBatchId ||
+          this.userId !== capturedUserId ||
+          phaseAfterFetch === "checking" ||
+          phaseAfterFetch === "completed"
+        ) {
           return;
         }
         const freshPending = (fresh?.approvalCenter?.pendingApproval ?? []).filter(
@@ -1359,9 +1398,65 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         );
         const freshById = new Map(freshPending.map((item) => [item.id, item]));
         const currentEntry = this.currentEntry;
+        const currentWasActionable = Boolean(
+          currentEntry &&
+            ((currentEntry.status ?? "pending") === "pending" || currentEntry.status === "deferred")
+        );
         const currentStillLive = currentEntry ? freshById.has(currentEntry.id) : true;
         const skipped = this.pruneEntriesAgainstFresh(freshById, true);
-        if (!currentStillLive && currentEntry) {
+
+        if (this.phase === "countdown") {
+          const target = this.countdownTarget;
+          const liveTarget = target
+            ? this.entries.find((entry) => entry.id === target.id) ?? target
+            : null;
+          const liveTargetStatus = liveTarget?.status ?? "pending";
+          const targetStillActionable = Boolean(
+            liveTarget &&
+              (liveTargetStatus === "pending" ||
+                (this.deferredReviewMode && liveTargetStatus === "deferred"))
+          );
+          if (!targetStillActionable) {
+            runtime.generation += 1;
+            clearCountdownTimer(runtime);
+            this.countdownTarget = null;
+            this.countdownRemainingMs = 0;
+            this.countdownPaused = false;
+            this.countdownPauseReason = "";
+            if (skipped > 0) {
+              this.autoSkippedCount = skipped;
+              this.statusMessage = `已自动跳过 ${skipped} 条已被他人办理或撤回的待办`;
+            }
+            const nextPending = this.pendingEntries[0] ?? null;
+            if (nextPending) {
+              this.startCountdown(nextPending);
+            } else if (this.deferredEntries.length > 0) {
+              if (this.deferredReviewMode) {
+                this.startCountdown(this.deferredEntries[0]!);
+              } else {
+                this.phase = "deferred_summary";
+              }
+            } else {
+              this.remainingGlobalItems = freshPending;
+              this.remainingGlobalCount = freshPending.length;
+              this.phase = "completed";
+            }
+            this.persistSession();
+            return;
+          }
+        }
+
+        if (
+          this.phase === "deferred_summary" &&
+          this.pendingEntries.length === 0 &&
+          this.deferredEntries.length === 0
+        ) {
+          this.remainingGlobalItems = freshPending;
+          this.remainingGlobalCount = freshPending.length;
+          this.phase = "completed";
+        }
+
+        if (currentWasActionable && !currentStillLive && currentEntry) {
           this.statusMessage = "当前单据已在其他标签页处理，可前往下一条待办";
         } else if (skipped > 0) {
           this.autoSkippedCount = skipped;

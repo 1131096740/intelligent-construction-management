@@ -51,7 +51,25 @@ vi.mock("./EffectiveContractTaxFacts.vue", () => ({ default: { render: () => nul
 vi.mock("./ContractWorkCompletionSection.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../components/approval/ApprovalDocumentDownload.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../components/ApprovalProgressPanel.vue", () => ({ default: { render: () => null } }));
-vi.mock("../../components/ApprovalRejectionBanner.vue", () => ({ default: { render: () => null } }));
+vi.mock("../../components/ApprovalRejectionBanner.vue", () => ({
+  default: defineComponent({
+    name: "ApprovalRejectionBanner",
+    props: {
+      businessType: { type: String, default: "" },
+      businessId: { type: String, default: "" },
+      active: { type: Boolean, default: false },
+      refreshKey: { type: String, default: "" }
+    },
+    setup(props) {
+      return () => h("div", {
+        "data-rejection-banner": "1",
+        "data-business-type": props.businessType,
+        "data-business-id": props.businessId,
+        "data-active": String(props.active)
+      });
+    }
+  })
+}));
 
 const contractId = "2a888482-565d-4326-a668-d8072cf480ca";
 const versionId = "version-31";
@@ -391,5 +409,15 @@ describe("streamlined contract detail", () => {
     expect(html).toContain("原合同金额");
     expect(html).toContain("¥10,050.0600");
     expect(html).toContain("人民币壹万贰仟伍佰元零伍厘");
+  });
+
+  it("activates ApprovalRejectionBanner when contract version status is approval_rejected", async () => {
+    const { html: rejectedHtml } = await renderDetail(detail("approval_rejected"));
+    expect(rejectedHtml).toContain('data-rejection-banner="1"');
+    expect(rejectedHtml).toContain('data-active="true"');
+
+    const { html: pendingHtml } = await renderDetail(detail("in_approval"));
+    expect(pendingHtml).toContain('data-rejection-banner="1"');
+    expect(pendingHtml).toContain('data-active="false"');
   });
 });

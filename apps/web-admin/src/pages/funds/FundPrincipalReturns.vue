@@ -4,6 +4,7 @@ import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jia
 import { computed, inject, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey, useRouter } from "vue-router";
+import { fetchApprovalProgress } from "../../api/approval-progress.api";
 import {
   fetchPrincipalReturns,
   reversePrincipalReturnPayment,
@@ -42,8 +43,27 @@ import { formatYuanDisplay } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
 
-const props = defineProps<{ accounts?: FundAccount[]; accountLoading?: boolean; applicationId?: string; canReturnToPrevious?: boolean }>();
-const emit = defineEmits<{ refreshAccounts: []; approvalCompleted: [payload: { applicationId: string; action: PrincipalReturnAction }] }>();
+const props = withDefaults(
+  defineProps<{
+    accounts?: FundAccount[];
+    accountLoading?: boolean;
+    applicationId?: string;
+    canReturnToPrevious?: boolean | null;
+    canReturnToPreviousByApplicationId?: Record<string, boolean>;
+  }>(),
+  {
+    accounts: undefined,
+    accountLoading: false,
+    applicationId: undefined,
+    canReturnToPrevious: null,
+    canReturnToPreviousByApplicationId: undefined
+  }
+);
+const emit = defineEmits<{
+  refreshAccounts: [];
+  approvalCompleted: [payload: { applicationId: string; action: PrincipalReturnAction }];
+  mutated: [payload: { applicationId: string; kind: "act" | "pay" | "reverse"; action?: PrincipalReturnAction }];
+}>();
 const router = useRouter();
 const injectedRoute = inject(routeLocationKey, null);
 const auth = useAuthStore();
@@ -58,6 +78,74 @@ const loading = ref(false);
 const detailAccounts = ref<FundAccount[]>([]);
 const accounts = computed(() => props.accounts ?? detailAccounts.value);
 const expandedContributorKeys = reactive<Record<string, boolean>>({});
+const resolvedCanReturnToPreviousByAppId = ref<Record<string, boolean>>({});
+
+function canReturnToPreviousForDuty(
+  application: PrincipalReturnApplication,
+  duty: PrincipalReturnApplication["approvalDuties"][number]
+): boolean {
+  if (duty.nodeIndex < 1) return false;
+  if (typeof props.canReturnToPrevious === "boolean") {
+    return props.canReturnToPrevious;
+  }
+  if (
+    props.canReturnToPreviousByApplicationId &&
+    Object.prototype.hasOwnProperty.call(
+      props.canReturnToPreviousByApplicationId,
+      application.id
+    )
+  ) {
+    return Boolean(props.canReturnToPreviousByApplicationId[application.id]);
+  }
+  return Boolean(resolvedCanReturnToPreviousByAppId.value[application.id]);
+}
+
+async function refreshRowReturnToPrevious(
+  items: PrincipalReturnSource[],
+  isCurrent: () => boolean
+) {
+  if (typeof props.canReturnToPrevious === "boolean") {
+    resolvedCanReturnToPreviousByAppId.value = {};
+    return;
+  }
+  const candidates = new Map<string, string>();
+  for (const source of items) {
+    for (const application of source.applications) {
+      if (
+        application.status === "pending" &&
+        application.approvalInstanceId &&
+        application.approvalDuties.some((duty) => duty.nodeIndex >= 1) &&
+        !(
+          props.canReturnToPreviousByApplicationId &&
+          Object.prototype.hasOwnProperty.call(
+            props.canReturnToPreviousByApplicationId,
+            application.id
+          )
+        )
+      ) {
+        candidates.set(application.id, application.approvalInstanceId);
+      }
+    }
+  }
+  if (!candidates.size) {
+    if (isCurrent()) resolvedCanReturnToPreviousByAppId.value = {};
+    return;
+  }
+  const nextMap: Record<string, boolean> = {};
+  await Promise.all(
+    Array.from(candidates.entries()).map(async ([appId, instanceId]) => {
+      try {
+        const progress = await fetchApprovalProgress(instanceId);
+        nextMap[appId] = Boolean(progress?.canReturnToPrevious);
+      } catch {
+        nextMap[appId] = false;
+      }
+    })
+  );
+  if (isCurrent()) {
+    resolvedCanReturnToPreviousByAppId.value = nextMap;
+  }
+}
 
 const BACKFILL_WRITE_ROLES = new Set(["comprehensive_director", "finance_staff", "finance_director"]);
 const canBackfillRepayment = computed(() => {
@@ -332,6 +420,8 @@ async function load() {
     const result = await fetchPrincipalReturns(isCurrent);
     if (!isCurrent()) return;
     model.value = result;
+    await refreshRowReturnToPrevious(result.items, isCurrent);
+    if (!isCurrent()) return;
     const hasPayableScopes =
       result.payableScopeKeys.length > 0 || (result.directorProxyPayableScopeKeys?.length ?? 0) > 0;
     if (
@@ -356,6 +446,7 @@ watch(
     actorVersion++;
     model.value = undefined;
     detailAccounts.value = [];
+    resolvedCanReturnToPreviousByAppId.value = {};
     loading.value = false;
     busy.value = false;
     error.value = "";
@@ -542,6 +633,11 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
           selected.value = null;
           error.value = "";
           notice.value = stolen.errorMessage;
+          emit("mutated", {
+            applicationId: command.applicationId,
+            kind: "act",
+            action: command.input.action
+          });
           void load();
           return;
         }
@@ -570,6 +666,11 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
           applicationId: command.applicationId,
           action: command.input.action
         });
+        emit("mutated", {
+          applicationId: command.applicationId,
+          kind: "act",
+          action: command.input.action
+        });
         if (getActiveStoreRegistry()) {
           await useContinuousApprovalStore().notifyActionCompleted(
             {
@@ -581,6 +682,13 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
             { userId: auth.user?.id }
           );
         }
+      } else if (command.kind === "act" || command.kind === "pay") {
+        await load();
+        emit("mutated", {
+          applicationId: command.applicationId,
+          kind: command.kind,
+          ...(command.kind === "act" ? { action: command.input.action } : {})
+        });
       } else {
         void load();
       }
@@ -705,6 +813,10 @@ async function submitReversePayment() {
     notice.value = "已冲销该笔本金归还实付，资金账户余额与待归还本金已同步恢复";
     emit("refreshAccounts");
     await load();
+    emit("mutated", {
+      applicationId: application.id,
+      kind: "reverse"
+    });
   } catch (failure) {
     if (isCurrent()) {
       reverseError.value = formatUnknownApiError(failure, "冲销作废本金归还实付失败，请刷新核对");
@@ -991,7 +1103,7 @@ async function submitReversePayment() {
                       同意（{{ dutyName(duty.roleKeys) }}）
                     </t-button>
                     <t-button
-                      v-if="props.canReturnToPrevious"
+                      v-if="canReturnToPreviousForDuty(application, duty)"
                       theme="warning"
                       variant="outline"
                       :disabled="!storageReady || busy || !!pending"
@@ -1229,7 +1341,7 @@ async function submitReversePayment() {
               同意（{{ dutyName(duty.roleKeys) }}）
             </t-button>
             <t-button
-              v-if="props.canReturnToPrevious"
+              v-if="canReturnToPreviousForDuty(application, duty)"
               theme="warning"
               variant="outline"
               :disabled="!storageReady || busy || !!pending"
