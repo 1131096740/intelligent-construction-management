@@ -1,19 +1,44 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import type { ApprovalProgress } from "../../../api/approval-progress.api";
 import type { OutboundLoanApprovalDuty } from "../../../api/outbound-loan.api";
+import { createImeCompositionGuard } from "../../../lib/ime";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
+import { useContinuousApprovalStore } from "../../../stores/continuous-approval.store";
 import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";
-import ApprovalSelfReviewFields from "../../../components/ApprovalSelfReviewFields.vue";
+import {
+  DEFAULT_SELF_REVIEW_QUICK_REASONS,
+  type ApprovalSelfReviewFieldKey
+} from "../../../components/ApprovalSelfReviewFields.vue";
 import JgActionButton from "../../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgSelfReviewConfirmDialog from "../../../components/JgSelfReviewConfirmDialog.vue";
 import { formatOutboundLoanRoleLabel } from "./OutboundLoanFormHelpers";
+
+export type OutboundLoanApprovalDecisionOutcome = "succeeded" | "stolen";
 
 export interface OutboundLoanApprovalSubmitPayload {
   action: "approve" | "reject" | "return_to_previous" | "withdraw";
   nodeIndex?: number;
   reason?: string;
   confirmationPassword?: string;
+}
+
+function truncateSummarySnippet(text: string, maxChars = 36): string {
+  const chars = Array.from(text.trim());
+  if (chars.length <= maxChars) return chars.join("");
+  return `${chars.slice(0, maxChars).join("")}…`;
+}
+
+function composeSelfReviewApproveReason(comment: string, selfReviewReason: string): string {
+  const trimmedComment = comment.trim();
+  const trimmedSelf = selfReviewReason.trim();
+  if (trimmedComment && trimmedSelf) {
+    if (trimmedComment === trimmedSelf) return trimmedSelf;
+    return `${trimmedComment}（自审原因：${trimmedSelf}）`;
+  }
+  return trimmedSelf || trimmedComment;
 }
 
 const props = withDefaults(
@@ -27,6 +52,7 @@ const props = withDefaults(
     approvalDuties: readonly OutboundLoanApprovalDuty[];
     busy?: boolean;
     error?: string;
+    errorCode?: string | null;
     approveLabel?: string;
     rejectLabel?: string;
     withdrawLabel?: string;
@@ -36,6 +62,7 @@ const props = withDefaults(
     refreshKey: "",
     busy: false,
     error: "",
+    errorCode: null,
     approveLabel: "同意通过（使用本人手写签名）",
     rejectLabel: "驳回",
     withdrawLabel: "撤回申请"
@@ -44,15 +71,33 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   submit: [payload: OutboundLoanApprovalSubmitPayload];
+  "clear-error": [];
 }>();
 
 const selectedNodeIndex = ref<number | undefined>(undefined);
 const localError = ref("");
+const dialogError = ref("");
+const selfReviewReasonError = ref("");
+const selfReviewPasswordError = ref("");
+const dismissedServerError = ref(false);
+const approvePopconfirmVisible = ref(false);
+const selfReviewDialogVisible = ref(false);
+const selfReviewPasswordInputKey = ref(0);
+const dialogPasswordInputKey = ref(0);
 const withdrawDialogVisible = ref(false);
 const rejectDialogVisible = ref(false);
 const returnToPreviousDialogVisible = ref(false);
+const dialogReasonDraft = ref("");
+const submittedInModal = ref(false);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const canReturnToPrevious = computed(() => Boolean(latestApprovalFlow.value?.canReturnToPrevious));
+
+const selfReviewDialogRef = ref<{
+  focusField?: (field: ApprovalSelfReviewFieldKey) => void;
+} | null>(null);
+
+const rejectImeGuard = createImeCompositionGuard();
+const returnImeGuard = createImeCompositionGuard();
 
 const form = reactive({
   reason: "",
@@ -60,6 +105,38 @@ const form = reactive({
   confirmationPassword: "",
   withdrawReason: ""
 });
+
+let releaseModalCountdownHold: (() => void) | null = null;
+
+function releaseContinuousCountdownHold() {
+  if (!releaseModalCountdownHold) return;
+  const release = releaseModalCountdownHold;
+  releaseModalCountdownHold = null;
+  release();
+}
+
+function acquireContinuousCountdownHold(reason: string) {
+  releaseContinuousCountdownHold();
+  if (!getActiveStoreRegistry()) return;
+  const store = useContinuousApprovalStore() as {
+    acquireModalCountdownHold?: (pauseReason?: string) => () => void;
+    pauseCountdown?: (pauseReason: string) => void;
+  };
+  if (typeof store.acquireModalCountdownHold === "function") {
+    releaseModalCountdownHold = store.acquireModalCountdownHold(reason);
+    return;
+  }
+  if (typeof store.pauseCountdown === "function") {
+    store.pauseCountdown(reason);
+  }
+}
+
+function dismissServerError() {
+  if ((props.error ?? "").trim() && !dismissedServerError.value) {
+    dismissedServerError.value = true;
+    emit("clear-error");
+  }
+}
 
 function formatDutyRoleLabel(roleKeys: readonly RoleKey[]): string {
   if (!roleKeys.length) return "待审职责";
@@ -83,7 +160,35 @@ const activeDuty = computed<OutboundLoanApprovalDuty | null>(() => {
 });
 
 const requiresSelfPassword = computed(() => Boolean(activeDuty.value?.requiresSelfPassword));
-const combinedError = computed(() => localError.value || props.error);
+
+const resolvedApproveButtonLabel = computed(() => {
+  const baseLabel = props.approveLabel ?? "同意通过（使用本人手写签名）";
+  if (!requiresSelfPassword.value) return baseLabel;
+  const trimmed = baseLabel.trim();
+  if (trimmed.startsWith("自审")) return trimmed;
+  if (!trimmed || trimmed.startsWith("同意通过")) return "自审并同意通过";
+  return `自审并${trimmed}`;
+});
+
+const selfReviewActionSummary = computed(() => {
+  const trimmedComment = form.reason.trim();
+  if (!trimmedComment) return "同意通过（使用本人手写签名）";
+  return `同意通过｜审批意见：${truncateSummarySnippet(trimmedComment)}`;
+});
+
+const anyDialogOpen = computed(
+  () =>
+    selfReviewDialogVisible.value ||
+    rejectDialogVisible.value ||
+    returnToPreviousDialogVisible.value ||
+    withdrawDialogVisible.value
+);
+
+const visibleServerError = computed(() => (dismissedServerError.value ? "" : (props.error ?? "").trim()));
+const combinedError = computed(
+  () => localError.value || (anyDialogOpen.value ? "" : visibleServerError.value)
+);
+const dialogAlertMessage = computed(() => dialogError.value || visibleServerError.value);
 
 watch(
   () => props.approvalDuties,
@@ -101,21 +206,50 @@ watch(
 
 function clearSecrets() {
   form.confirmationPassword = "";
+  selfReviewPasswordError.value = "";
+  selfReviewPasswordInputKey.value += 1;
+  dialogPasswordInputKey.value += 1;
+}
+
+function clearDialogTransientState() {
+  dialogReasonDraft.value = "";
+  dialogError.value = "";
+  localError.value = "";
+  selfReviewReasonError.value = "";
+  selfReviewPasswordError.value = "";
+  submittedInModal.value = false;
+  clearSecrets();
+  dismissServerError();
 }
 
 function resetPanelState(options: { clearFlow?: boolean } = {}) {
   form.reason = "";
   form.selfReviewReason = "";
-  form.confirmationPassword = "";
   form.withdrawReason = "";
+  dialogReasonDraft.value = "";
   localError.value = "";
+  dialogError.value = "";
+  selfReviewReasonError.value = "";
+  selfReviewPasswordError.value = "";
+  dismissedServerError.value = false;
+  submittedInModal.value = false;
+  approvePopconfirmVisible.value = false;
+  selfReviewDialogVisible.value = false;
   withdrawDialogVisible.value = false;
   rejectDialogVisible.value = false;
   returnToPreviousDialogVisible.value = false;
+  clearSecrets();
+  releaseContinuousCountdownHold();
   selectedNodeIndex.value = props.approvalDuties[0]?.nodeIndex;
   if (options.clearFlow) {
     latestApprovalFlow.value = null;
   }
+}
+
+function completeDecision(outcome: OutboundLoanApprovalDecisionOutcome = "succeeded") {
+  void outcome;
+  submittedInModal.value = false;
+  resetPanelState({ clearFlow: false });
 }
 
 watch(
@@ -133,57 +267,261 @@ watch(
   }
 );
 
-defineExpose({
-  reset: () => resetPanelState({ clearFlow: true })
+watch([() => props.error, () => props.errorCode], () => {
+  dismissedServerError.value = false;
 });
 
-function submitApprove() {
+watch(selectedNodeIndex, (nextIndex, prevIndex) => {
+  if (nextIndex === prevIndex || prevIndex === undefined) return;
   localError.value = "";
-  const effectiveReason = requiresSelfPassword.value
-    ? form.selfReviewReason.trim() || form.reason.trim()
-    : form.reason.trim() || "同意";
+  dialogError.value = "";
+  selfReviewReasonError.value = "";
+  selfReviewPasswordError.value = "";
+  approvePopconfirmVisible.value = false;
+  clearSecrets();
+  dismissServerError();
+  if (!props.busy) {
+    selfReviewDialogVisible.value = false;
+    rejectDialogVisible.value = false;
+    returnToPreviousDialogVisible.value = false;
+    dialogReasonDraft.value = "";
+    submittedInModal.value = false;
+  }
+});
 
-  if (requiresSelfPassword.value) {
-    if (!form.selfReviewReason.trim()) {
-      localError.value = "当前审批为您本人单据自审，请填写独立的自审原因";
-      return;
-    }
-    if (!form.confirmationPassword.trim()) {
-      localError.value = "本人单据自审必须输入当前登录密码二次确认";
-      return;
+watch(requiresSelfPassword, (nextRequired, prevRequired) => {
+  if (!nextRequired && prevRequired) {
+    selfReviewReasonError.value = "";
+    selfReviewPasswordError.value = "";
+    clearSecrets();
+    if (!props.busy) {
+      selfReviewDialogVisible.value = false;
     }
   }
+});
 
-  const password = requiresSelfPassword.value ? form.confirmationPassword : undefined;
+watch(
+  () => form.reason,
+  () => {
+    localError.value = "";
+    if (!props.busy) {
+      dismissServerError();
+    }
+  }
+);
+
+watch(
+  () => form.selfReviewReason,
+  () => {
+    selfReviewReasonError.value = "";
+    localError.value = "";
+    if (!props.busy) {
+      dismissServerError();
+    }
+  }
+);
+
+watch(
+  () => form.confirmationPassword,
+  () => {
+    selfReviewPasswordError.value = "";
+    dialogError.value = "";
+    localError.value = "";
+    if (!props.busy) {
+      dismissServerError();
+    }
+  }
+);
+
+watch(dialogReasonDraft, () => {
+  dialogError.value = "";
+  localError.value = "";
+  if (!props.busy) {
+    dismissServerError();
+  }
+});
+
+watch(
+  () => form.withdrawReason,
+  () => {
+    dialogError.value = "";
+    localError.value = "";
+    if (!props.busy) {
+      dismissServerError();
+    }
+  }
+);
+
+watch(
+  () => props.busy,
+  (nextBusy, prevBusy) => {
+    approvePopconfirmVisible.value = false;
+    if (prevBusy && !nextBusy) {
+      const serverErr = (props.error ?? "").trim();
+      if (serverErr) {
+        dismissedServerError.value = false;
+      }
+      const wasModalSubmit = submittedInModal.value;
+      submittedInModal.value = false;
+      if (wasModalSubmit && !serverErr && !dialogError.value && !localError.value) {
+        selfReviewDialogVisible.value = false;
+        rejectDialogVisible.value = false;
+        returnToPreviousDialogVisible.value = false;
+        withdrawDialogVisible.value = false;
+        dialogReasonDraft.value = "";
+        form.withdrawReason = "";
+        clearSecrets();
+      }
+    }
+  }
+);
+
+watch(anyDialogOpen, (open) => {
+  if (!open) {
+    releaseContinuousCountdownHold();
+  }
+});
+
+onBeforeUnmount(() => {
+  releaseContinuousCountdownHold();
   clearSecrets();
+});
+
+defineExpose({
+  reset: () => resetPanelState({ clearFlow: true }),
+  completeDecision
+});
+
+function handleApprovePopconfirmVisibleChange(nextVisible: boolean) {
+  if (!nextVisible || props.busy || requiresSelfPassword.value) {
+    approvePopconfirmVisible.value = false;
+    return;
+  }
+  approvePopconfirmVisible.value = true;
+}
+
+function submitApprove() {
+  approvePopconfirmVisible.value = false;
+  if (props.busy) return;
+  if (requiresSelfPassword.value) {
+    openSelfReviewApproveDialog();
+    return;
+  }
+  localError.value = "";
+  dismissServerError();
+  const effectiveReason = form.reason.trim() || "同意";
+  emit("submit", {
+    action: "approve",
+    nodeIndex: activeDuty.value?.nodeIndex,
+    reason: effectiveReason
+  });
+}
+
+function openSelfReviewApproveDialog() {
+  if (props.busy) return;
+  approvePopconfirmVisible.value = false;
+  localError.value = "";
+  dialogError.value = "";
+  selfReviewReasonError.value = "";
+  selfReviewPasswordError.value = "";
+  submittedInModal.value = false;
+  clearSecrets();
+  dismissServerError();
+  acquireContinuousCountdownHold("正在办理自审确认");
+  selfReviewDialogVisible.value = true;
+}
+
+function handleSelfReviewDialogVisibleChange(nextVisible: boolean) {
+  if (!nextVisible && props.busy) return;
+  selfReviewDialogVisible.value = nextVisible;
+  if (!nextVisible) {
+    selfReviewReasonError.value = "";
+    selfReviewPasswordError.value = "";
+    localError.value = "";
+    submittedInModal.value = false;
+    clearSecrets();
+    dismissServerError();
+  }
+}
+
+function cancelSelfReviewApprove() {
+  if (props.busy) return;
+  handleSelfReviewDialogVisibleChange(false);
+}
+
+function confirmSelfReviewApprove() {
+  if (props.busy) return;
+  localError.value = "";
+  selfReviewReasonError.value = "";
+  selfReviewPasswordError.value = "";
+
+  if (!form.selfReviewReason.trim()) {
+    selfReviewReasonError.value = "当前审批为您本人单据自审，请填写独立的自审原因";
+    selfReviewDialogRef.value?.focusField?.("reason");
+    return;
+  }
+  if (!form.confirmationPassword.trim()) {
+    selfReviewPasswordError.value = "本人单据自审必须输入当前登录密码二次确认";
+    selfReviewDialogRef.value?.focusField?.("password");
+    return;
+  }
+
+  const effectiveReason = composeSelfReviewApproveReason(form.reason, form.selfReviewReason);
+  const password = form.confirmationPassword;
+  clearSecrets();
+  submittedInModal.value = true;
 
   emit("submit", {
     action: "approve",
     nodeIndex: activeDuty.value?.nodeIndex,
     reason: effectiveReason,
-    ...(password ? { confirmationPassword: password } : {})
+    confirmationPassword: password
   });
 }
 
 function openRejectDialog() {
+  if (props.busy) return;
+  approvePopconfirmVisible.value = false;
   localError.value = "";
+  dialogError.value = "";
+  submittedInModal.value = false;
+  clearSecrets();
+  dismissServerError();
+  dialogReasonDraft.value = form.reason;
+  acquireContinuousCountdownHold("正在办理审批确认");
   rejectDialogVisible.value = true;
 }
 
+function handleRejectDialogVisibleChange(nextVisible: boolean) {
+  if (!nextVisible && props.busy) return;
+  rejectDialogVisible.value = nextVisible;
+  if (!nextVisible) {
+    clearDialogTransientState();
+  }
+}
+
+function handleRejectPasswordEnter(_value: string | number, context?: { e?: KeyboardEvent }) {
+  if (props.busy) return;
+  if (rejectImeGuard.shouldIgnoreEnter(context?.e)) return;
+  submitReject();
+}
+
 function submitReject() {
+  if (props.busy) return;
+  dialogError.value = "";
   localError.value = "";
-  const reason = form.reason.trim();
+  const reason = dialogReasonDraft.value.trim();
   if (!reason) {
-    localError.value = "驳回时必须填写驳回原因";
+    dialogError.value = "驳回时必须填写驳回原因";
     return;
   }
   if (requiresSelfPassword.value && !form.confirmationPassword.trim()) {
-    localError.value = "本人单据自审操作必须输入当前登录密码二次确认";
+    dialogError.value = "本人单据自审操作必须输入当前登录密码二次确认";
     return;
   }
   const password = requiresSelfPassword.value ? form.confirmationPassword : undefined;
   clearSecrets();
-  rejectDialogVisible.value = false;
+  submittedInModal.value = true;
 
   emit("submit", {
     action: "reject",
@@ -194,24 +532,48 @@ function submitReject() {
 }
 
 function openReturnToPreviousDialog() {
+  if (props.busy) return;
+  approvePopconfirmVisible.value = false;
   localError.value = "";
+  dialogError.value = "";
+  submittedInModal.value = false;
+  clearSecrets();
+  dismissServerError();
+  dialogReasonDraft.value = form.reason;
+  acquireContinuousCountdownHold("正在办理审批确认");
   returnToPreviousDialogVisible.value = true;
 }
 
+function handleReturnToPreviousDialogVisibleChange(nextVisible: boolean) {
+  if (!nextVisible && props.busy) return;
+  returnToPreviousDialogVisible.value = nextVisible;
+  if (!nextVisible) {
+    clearDialogTransientState();
+  }
+}
+
+function handleReturnPasswordEnter(_value: string | number, context?: { e?: KeyboardEvent }) {
+  if (props.busy) return;
+  if (returnImeGuard.shouldIgnoreEnter(context?.e)) return;
+  submitReturnToPrevious();
+}
+
 function submitReturnToPrevious() {
+  if (props.busy) return;
+  dialogError.value = "";
   localError.value = "";
-  const reason = form.reason.trim();
+  const reason = dialogReasonDraft.value.trim();
   if (!reason) {
-    localError.value = "退回上一审批节点时必须填写原因";
+    dialogError.value = "退回上一审批节点时必须填写原因";
     return;
   }
   if (requiresSelfPassword.value && !form.confirmationPassword.trim()) {
-    localError.value = "本人单据自审操作必须输入当前登录密码二次确认";
+    dialogError.value = "本人单据自审操作必须输入当前登录密码二次确认";
     return;
   }
   const password = requiresSelfPassword.value ? form.confirmationPassword : undefined;
   clearSecrets();
-  returnToPreviousDialogVisible.value = false;
+  submittedInModal.value = true;
 
   emit("submit", {
     action: "return_to_previous",
@@ -222,15 +584,35 @@ function submitReturnToPrevious() {
 }
 
 function openWithdrawDialog() {
+  if (props.busy) return;
+  approvePopconfirmVisible.value = false;
   localError.value = "";
+  dialogError.value = "";
+  submittedInModal.value = false;
+  dismissServerError();
   form.withdrawReason = "";
+  acquireContinuousCountdownHold("正在办理撤回确认");
   withdrawDialogVisible.value = true;
 }
 
+function handleWithdrawDialogVisibleChange(nextVisible: boolean) {
+  if (!nextVisible && props.busy) return;
+  withdrawDialogVisible.value = nextVisible;
+  if (!nextVisible) {
+    form.withdrawReason = "";
+    dialogError.value = "";
+    localError.value = "";
+    submittedInModal.value = false;
+    dismissServerError();
+  }
+}
+
 function submitWithdraw() {
+  if (props.busy) return;
+  dialogError.value = "";
   localError.value = "";
   const reason = form.withdrawReason.trim();
-  withdrawDialogVisible.value = false;
+  submittedInModal.value = true;
   emit("submit", {
     action: "withdraw",
     ...(reason ? { reason } : {})
@@ -283,15 +665,9 @@ function submitWithdraw() {
             />
           </div>
 
-          <ApprovalSelfReviewFields
-            v-model:self-review-reason="form.selfReviewReason"
-            v-model:confirmation-password="form.confirmationPassword"
-            :required="requiresSelfPassword"
-          />
-
           <div class="outbound-loan-approval-panel__field">
             <label class="outbound-loan-approval-panel__label">
-              审批意见（同意时选填，默认“同意”；驳回时必填）
+              审批意见（同意时选填，默认“同意”；驳回或退回时可在确认弹窗中填写）
             </label>
             <t-textarea
               v-model="form.reason"
@@ -301,18 +677,40 @@ function submitWithdraw() {
             />
           </div>
 
+          <p
+            v-if="requiresSelfPassword"
+            class="outbound-loan-approval-panel__self-review-hint"
+            data-testid="outbound-loan-self-review-hint"
+          >
+            本单涉及本人自审，点击下方按钮后将填写自审原因并核验登录密码
+          </p>
+
           <div class="outbound-loan-approval-panel__actions">
+            <JgActionButton
+              v-if="requiresSelfPassword"
+              theme="primary"
+              :loading="busy"
+              :disabled="busy"
+              data-testid="outbound-loan-self-review-approve-btn"
+              @click="openSelfReviewApproveDialog"
+            >
+              {{ resolvedApproveButtonLabel }}
+            </JgActionButton>
             <t-popconfirm
+              v-else
+              :visible="approvePopconfirmVisible"
               content="确认同意通过本审批职责并留存本人手写签名？"
               :confirm-btn="{ content: '确认通过', loading: busy }"
+              @visible-change="handleApprovePopconfirmVisibleChange"
               @confirm="submitApprove"
+              @cancel="approvePopconfirmVisible = false"
             >
               <JgActionButton
                 theme="primary"
                 :loading="busy"
                 :disabled="busy"
               >
-                {{ approveLabel }}
+                {{ resolvedApproveButtonLabel }}
               </JgActionButton>
             </t-popconfirm>
 
@@ -372,93 +770,140 @@ function submitWithdraw() {
       @loaded="latestApprovalFlow = $event"
     />
 
+    <JgSelfReviewConfirmDialog
+      ref="selfReviewDialogRef"
+      :visible="selfReviewDialogVisible"
+      intent="approve"
+      action-label="同意通过"
+      :action-summary="selfReviewActionSummary"
+      :quick-reasons="DEFAULT_SELF_REVIEW_QUICK_REASONS"
+      v-model:self-review-reason="form.selfReviewReason"
+      v-model:confirmation-password="form.confirmationPassword"
+      :password-input-key="selfReviewPasswordInputKey"
+      :busy="busy"
+      :error="visibleServerError"
+      :error-code="errorCode"
+      :reason-error="selfReviewReasonError"
+      :password-error="selfReviewPasswordError"
+      @update:visible="handleSelfReviewDialogVisibleChange"
+      @confirm="confirmSelfReviewApprove"
+      @cancel="cancelSelfReviewApprove"
+    />
+
     <t-dialog
       attach="body"
-      v-model:visible="returnToPreviousDialogVisible"
+      :visible="returnToPreviousDialogVisible"
       header="确认退回上一审批节点重审"
       :confirm-btn="{ content: '确认退回上一节点', theme: 'warning', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      :close-btn="!busy"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
+      @update:visible="handleReturnToPreviousDialogVisibleChange"
       @confirm="submitReturnToPrevious"
-      @closed="() => { if (!returnToPreviousDialogVisible) { form.reason = ''; clearSecrets(); localError = ''; } }"
     >
-      <div class="outbound-loan-approval-panel__dialog">
+      <div
+        class="outbound-loan-approval-panel__dialog"
+        @compositionstart="returnImeGuard.onCompositionStart()"
+        @compositionend="returnImeGuard.onCompositionEnd()"
+      >
         <t-alert
-          v-if="localError"
+          v-if="dialogAlertMessage"
           theme="error"
-          :message="localError"
+          :message="dialogAlertMessage"
         />
         <p>退回后将交由上一审批节点重新核对，不退回草稿，请填写退回原因。</p>
         <t-textarea
-          v-model="form.reason"
+          v-model="dialogReasonDraft"
           :autosize="{ minRows: 2, maxRows: 4 }"
+          :disabled="busy"
           placeholder="请输入退回上一节点原因（必填）"
         />
         <t-input
           v-if="requiresSelfPassword"
+          :key="dialogPasswordInputKey"
           v-model="form.confirmationPassword"
           type="password"
-          autocomplete="off"
+          size="large"
+          autocomplete="current-password"
+          :clearable="false"
+          :disabled="busy"
           placeholder="本人单据自审操作请输入当前登录密码二次确认"
+          @enter="handleReturnPasswordEnter"
         />
       </div>
     </t-dialog>
 
     <t-dialog
       attach="body"
-      v-model:visible="rejectDialogVisible"
+      :visible="rejectDialogVisible"
       header="确认驳回审批"
       :confirm-btn="{ content: '确认驳回', theme: 'danger', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      :close-btn="!busy"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
+      @update:visible="handleRejectDialogVisibleChange"
       @confirm="submitReject"
-      @closed="() => { if (!rejectDialogVisible) { form.reason = ''; clearSecrets(); localError = ''; } }"
     >
-      <div class="outbound-loan-approval-panel__dialog">
+      <div
+        class="outbound-loan-approval-panel__dialog"
+        @compositionstart="rejectImeGuard.onCompositionStart()"
+        @compositionend="rejectImeGuard.onCompositionEnd()"
+      >
         <t-alert
-          v-if="localError"
+          v-if="dialogAlertMessage"
           theme="error"
-          :message="localError"
+          :message="dialogAlertMessage"
         />
         <p>驳回后本轮审批将立即终止，请确认驳回原因准确清晰。</p>
         <t-textarea
-          v-model="form.reason"
+          v-model="dialogReasonDraft"
           :autosize="{ minRows: 2, maxRows: 4 }"
+          :disabled="busy"
           placeholder="请输入驳回原因（必填）"
         />
         <t-input
           v-if="requiresSelfPassword"
+          :key="dialogPasswordInputKey"
           v-model="form.confirmationPassword"
           type="password"
-          autocomplete="off"
+          size="large"
+          autocomplete="current-password"
+          :clearable="false"
+          :disabled="busy"
           placeholder="本人单据自审操作请输入当前登录密码二次确认"
+          @enter="handleRejectPasswordEnter"
         />
       </div>
     </t-dialog>
 
     <t-dialog
       attach="body"
-      v-model:visible="withdrawDialogVisible"
+      :visible="withdrawDialogVisible"
       header="确认撤回审批申请"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      :close-btn="!busy"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
+      @update:visible="handleWithdrawDialogVisibleChange"
       @confirm="submitWithdraw"
-      @closed="() => { if (!withdrawDialogVisible) { form.withdrawReason = ''; localError = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
         <t-alert
-          v-if="localError"
+          v-if="dialogAlertMessage"
           theme="error"
-          :message="localError"
+          :message="dialogAlertMessage"
         />
         <p>撤回后将终止本轮审批，单据自动退回「草稿」状态，您可修改内容后重新发起审批或放弃申请。</p>
         <t-textarea
           v-model="form.withdrawReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
+          :disabled="busy"
           placeholder="撤回原因（选填）"
         />
       </div>
@@ -471,6 +916,7 @@ function submitWithdraw() {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
+  scroll-margin-top: var(--jg-layout-header-height);
 }
 
 .outbound-loan-approval-panel__body {
@@ -489,6 +935,19 @@ function submitWithdraw() {
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
   color: var(--jg-color-text-secondary);
+}
+
+.outbound-loan-approval-panel__self-review-hint {
+  margin: 0;
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  background: var(--jg-color-bg-warning-soft);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-left: var(--jg-border-width-accent) solid var(--jg-color-warning);
+  border-radius: var(--jg-radius-control);
+  color: var(--jg-status-warning-ink);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
 }
 
 .outbound-loan-approval-panel__actions {

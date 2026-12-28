@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
@@ -38,5 +39,9 @@ describe("ExpenseClaimSubmissionHistory", () => {
     expect(html).toContain("0.0050 元");
     expect(html.match(/0\.0100 元/gu)).toHaveLength(1);
     expect(lines).toEqual([{ amountYuan: "0.0100" }, { amountYuan: "0.0050" }]);
+
+    const source = readFileSync(new URL("./ExpenseClaimSubmissionHistory.vue", import.meta.url), "utf8");
+    expect(source).toContain("以下内容来自提交时留存的资料快照（不可改）");
+    expect(source).not.toContain("冻结的资料");
   });
 });

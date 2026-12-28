@@ -95,6 +95,13 @@
     </t-card>
 
     <template v-else>
+      <t-alert
+        v-if="actionMessage"
+        class="project-expense-action-alert"
+        :theme="actionTone"
+        :message="actionMessage"
+        data-testid="project-expense-action-message"
+      />
       <ApprovalRejectionBanner
         business-type="project_expense_request"
         :business-id="String(route.params.expenseRequestId ?? '')"
@@ -463,135 +470,151 @@
         @cancel="cancelProjectExpenseFinance"
       />
 
-      <t-card
-        v-if="projectExpenseReviewEnabled || actionMessage"
-        class="section-card"
+      <div
+        v-if="projectExpenseReviewEnabled"
         id="project-expense-review"
-        :title="detail.isParallel ? '并签岗位审批办理' : '审批办理'"
+        ref="reviewSectionRef"
         tabindex="-1"
-        :bordered="true"
       >
-        <div
-          v-if="projectExpenseReviewEnabled"
-          class="review-form"
+        <t-card
+          class="section-card"
+          :title="detail.isParallel ? '并签岗位审批办理' : '审批办理'"
+          :bordered="true"
         >
-          <div
-            v-if="pendingDuties.length > 1"
-            class="execution-field"
-          >
-            <span>选择本次办理的审批岗位 <b aria-hidden="true">*</b></span>
-            <t-radio-group
-              v-model="selectedDutyNodeIndex"
-              variant="default-filled"
-              :disabled="reviewSubmitting"
+          <div class="review-form">
+            <div
+              v-if="pendingDuties.length > 1"
+              class="execution-field"
             >
-              <t-radio-button
-                v-for="duty in pendingDuties"
-                :key="duty.nodeIndex"
-                :value="duty.nodeIndex"
+              <span>选择本次办理的审批岗位 <b aria-hidden="true">*</b></span>
+              <t-radio-group
+                v-model="selectedDutyNodeIndex"
+                variant="default-filled"
+                :disabled="reviewSubmitting"
               >
-                {{ duty.name }}
-              </t-radio-button>
-            </t-radio-group>
-          </div>
-          <div
-            v-else-if="pendingDuties.length === 1"
-            class="execution-field"
-          >
-            <span>当前审批岗位</span>
-            <t-space
-              align="center"
-              size="small"
+                <t-radio-button
+                  v-for="duty in pendingDuties"
+                  :key="duty.nodeIndex"
+                  :value="duty.nodeIndex"
+                >
+                  {{ duty.name }}
+                </t-radio-button>
+              </t-radio-group>
+            </div>
+            <div
+              v-else-if="pendingDuties.length === 1"
+              class="execution-field"
             >
-              <JgStatusTag
-                :label="pendingDuties[0].name"
-                tone="primary"
+              <span>当前审批岗位</span>
+              <t-space
+                align="center"
                 size="small"
-              />
-              <JgStatusTag
-                v-if="detail.isParallel"
-                label="多人审批"
-                tone="default"
-                size="small"
-              />
-            </t-space>
-          </div>
-          <label class="execution-field">
-            <span>审批意见</span>
-            <t-textarea
-              v-model="form.comment"
-              placeholder="审批意见；驳回或退回上一节点时必填"
-            />
-          </label>
-          <label
-            v-if="selectedDutyCanSetApprovedAmount"
-            class="execution-field"
-          >
-            <span>{{ detail.isParallel ? "董事长/总经理批准金额" : "终审批准金额" }}</span>
-            <JgMoneyInput
-              v-model="form.approvedAmountYuan"
-              unit="yuan"
-              :placeholder="detail.isParallel ? '批准金额（元，不填则按申请金额）' : '终审批准金额（元，不填则按申请金额）'"
-            />
-          </label>
-          <div
-            v-if="requiresProjectExpenseSelfReviewConfirmation"
-            class="approval-self-review-fields"
-          >
-            <t-alert
-              theme="warning"
-              title="本人申请审批二次确认"
-              message="当前单据由您本人发起，请说明独立复核依据；当前密码将在确认对话框中输入。"
-            />
-            <label class="execution-field">
-              <span>独立复核依据</span>
+              >
+                <JgStatusTag
+                  :label="pendingDuties[0].name"
+                  tone="primary"
+                  size="small"
+                />
+                <JgStatusTag
+                  v-if="detail.isParallel"
+                  label="多人审批"
+                  tone="default"
+                  size="small"
+                />
+              </t-space>
+            </div>
+            <div
+              ref="reviewCommentFieldRef"
+              class="execution-field"
+            >
+              <span>审批意见</span>
               <t-textarea
-                v-model="form.selfReviewReason"
-                placeholder="请填写独立的自审原因"
+                v-model="form.comment"
+                :status="reviewCommentError ? 'error' : 'default'"
+                :tips="reviewCommentError || undefined"
+                :disabled="reviewSubmitting"
+                placeholder="审批意见；驳回或退回上一节点时必填"
               />
-            </label>
+            </div>
+            <div
+              v-if="selectedDutyCanSetApprovedAmount"
+              ref="reviewApprovedAmountFieldRef"
+              class="execution-field"
+            >
+              <span>{{ detail.isParallel ? "董事长/总经理批准金额" : "终审批准金额" }}</span>
+              <JgMoneyInput
+                v-model="form.approvedAmountYuan"
+                unit="yuan"
+                :disabled="reviewSubmitting"
+                :placeholder="detail.isParallel ? '批准金额（元，不填则按申请金额）' : '终审批准金额（元，不填则按申请金额）'"
+              />
+              <small
+                v-if="reviewApprovedAmountError"
+                class="tone-danger"
+                role="alert"
+                data-testid="project-expense-approved-amount-error"
+              >
+                {{ reviewApprovedAmountError }}
+              </small>
+            </div>
+            <div
+              v-if="requiresProjectExpenseSelfReviewConfirmation"
+              ref="reviewSelfReasonFieldRef"
+              class="approval-self-review-fields"
+            >
+              <t-alert
+                theme="warning"
+                title="本人申请审批二次确认"
+                message="当前单据由您本人发起，请说明独立复核依据；当前密码将在确认对话框中输入。"
+              />
+              <div class="execution-field">
+                <span>独立复核依据</span>
+                <t-textarea
+                  v-model="form.selfReviewReason"
+                  :status="reviewSelfReasonError ? 'error' : 'default'"
+                  :tips="reviewSelfReasonError || undefined"
+                  :disabled="reviewSubmitting"
+                  placeholder="请填写独立的自审原因"
+                />
+              </div>
+            </div>
+            <div class="review-buttons">
+              <JgActionButton
+                theme="primary"
+                :disabled="reviewSubmitting || reviewConfirmation.visible"
+                :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : reviewConfirmation.visible ? '请先完成当前确认弹窗' : ''"
+                :loading="reviewSubmitting && reviewConfirmation.kind === 'approve'"
+                @click="requestProjectExpenseReview('approve')"
+              >
+                审批通过
+              </JgActionButton>
+              <JgActionButton
+                v-if="canReturnToPrevious && !detail.isParallel"
+                variant="outline"
+                :disabled="reviewSubmitting || reviewConfirmation.visible"
+                :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : reviewConfirmation.visible ? '请先完成当前确认弹窗' : ''"
+                :loading="reviewSubmitting && reviewConfirmation.kind === 'return_to_previous'"
+                @click="requestProjectExpenseReview('return_to_previous')"
+              >
+                退回上一审批节点重审
+              </JgActionButton>
+              <JgActionButton
+                theme="danger"
+                variant="outline"
+                :disabled="reviewSubmitting || reviewConfirmation.visible"
+                :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : reviewConfirmation.visible ? '请先完成当前确认弹窗' : ''"
+                :loading="reviewSubmitting && reviewConfirmation.kind === 'reject'"
+                @click="requestProjectExpenseReview('reject')"
+              >
+                审批驳回
+              </JgActionButton>
+            </div>
           </div>
-          <div class="review-buttons">
-            <JgActionButton
-              theme="primary"
-              :disabled="reviewSubmitting"
-              :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
-              :loading="reviewSubmitting && reviewConfirmation.kind === 'approve'"
-              @click="requestProjectExpenseReview('approve')"
-            >
-              审批通过
-            </JgActionButton>
-            <JgActionButton
-              v-if="canReturnToPrevious && !detail.isParallel"
-              variant="outline"
-              :disabled="reviewSubmitting"
-              :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
-              :loading="reviewSubmitting && reviewConfirmation.kind === 'return_to_previous'"
-              @click="requestProjectExpenseReview('return_to_previous')"
-            >
-              退回上一审批节点重审
-            </JgActionButton>
-            <JgActionButton
-              theme="danger"
-              variant="outline"
-              :disabled="reviewSubmitting"
-              :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
-              :loading="reviewSubmitting && reviewConfirmation.kind === 'reject'"
-              @click="requestProjectExpenseReview('reject')"
-            >
-              审批驳回
-            </JgActionButton>
-          </div>
-        </div>
-        <t-alert
-          v-if="actionMessage"
-          :theme="actionTone"
-          :message="actionMessage"
-        />
-      </t-card>
+        </t-card>
+      </div>
 
       <SensitiveActionDialog
-        v-if="projectExpenseReviewActionEnabled('review_approval') && reviewConfirmation.kind === 'approve'"
+        v-if="projectExpenseReviewEnabled && reviewConfirmation.kind === 'approve'"
         :key="`project-expense-review-approve-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认通过项目支出审批？"
@@ -605,7 +628,7 @@
         @cancel="cancelProjectExpenseReview"
       />
       <SensitiveActionDialog
-        v-if="projectExpenseReviewActionEnabled('review_approval') && reviewConfirmation.kind === 'return_to_previous'"
+        v-if="projectExpenseReviewEnabled && reviewConfirmation.kind === 'return_to_previous'"
         :key="`project-expense-review-return-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认退回上一审批节点重审？"
@@ -619,7 +642,7 @@
         @cancel="cancelProjectExpenseReview"
       />
       <SensitiveActionDialog
-        v-if="projectExpenseReviewActionEnabled('review_approval') && reviewConfirmation.kind === 'reject'"
+        v-if="projectExpenseReviewEnabled && reviewConfirmation.kind === 'reject'"
         :key="`project-expense-review-reject-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
         title="确认驳回项目支出审批？"
@@ -643,14 +666,19 @@
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
-        :visible="Boolean(detail && projectExpenseReviewActionEnabled('review_approval'))"
+        :visible="reviewStickyBarVisible"
+        :hidden-by-target="reviewSectionInView"
         summary-label="项目支出审批"
         primary-label="审批通过"
         secondary-label="审批驳回"
         :primary-loading="reviewSubmitting && reviewConfirmation.kind === 'approve'"
         :secondary-loading="reviewSubmitting && reviewConfirmation.kind === 'reject'"
-        @primary="requestProjectExpenseReview('approve')"
-        @secondary="requestProjectExpenseReview('reject')"
+        :primary-disabled="reviewSubmitting || reviewConfirmation.visible"
+        :secondary-disabled="reviewSubmitting || reviewConfirmation.visible"
+        :primary-disabled-reason="reviewStickyDisabledReason"
+        :secondary-disabled-reason="reviewStickyDisabledReason"
+        @primary="requestProjectExpenseReview('approve', { fromStickyBar: true })"
+        @secondary="requestProjectExpenseReview('reject', { fromStickyBar: true })"
       />
     </template>
   </JgApprovalDetailShell>
@@ -659,7 +687,9 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { toastWarning } from "../../lib/feedback-toast";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -1059,6 +1089,90 @@ const form = reactive({
   selfReviewReason: ""
 });
 const selectedDutyNodeIndex = ref<number | undefined>(undefined);
+const reviewSectionRef = ref<HTMLElement | null>(null);
+const reviewCommentFieldRef = ref<HTMLElement | null>(null);
+const reviewApprovedAmountFieldRef = ref<HTMLElement | null>(null);
+const reviewSelfReasonFieldRef = ref<HTMLElement | null>(null);
+const reviewCommentError = ref("");
+const reviewApprovedAmountError = ref("");
+const reviewSelfReasonError = ref("");
+
+let releaseReviewModalHold: (() => void) | null = null;
+
+function releaseReviewCountdownHold() {
+  if (!releaseReviewModalHold) return;
+  const release = releaseReviewModalHold;
+  releaseReviewModalHold = null;
+  release();
+}
+
+function acquireReviewCountdownHold() {
+  releaseReviewCountdownHold();
+  const store = getContinuousApprovalStoreSafe() as {
+    acquireModalCountdownHold?: (reason?: string) => () => void;
+  } | null;
+  if (typeof store?.acquireModalCountdownHold === "function") {
+    releaseReviewModalHold = store.acquireModalCountdownHold("正在办理项目支出审批确认");
+  }
+}
+
+function clearReviewFieldErrors() {
+  reviewCommentError.value = "";
+  reviewApprovedAmountError.value = "";
+  reviewSelfReasonError.value = "";
+}
+
+function scrollToReviewSection() {
+  if (reviewSectionRef.value && typeof reviewSectionRef.value.scrollIntoView === "function") {
+    reviewSectionRef.value.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function scrollAndFocusReviewField(fieldEl: HTMLElement | null, selector: string) {
+  const scrollTarget = fieldEl ?? reviewSectionRef.value;
+  if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {
+    scrollTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  const host = fieldEl ?? reviewSectionRef.value;
+  if (host && typeof host.querySelector === "function") {
+    const control = host.querySelector<HTMLElement>(selector);
+    if (control && typeof control.focus === "function") {
+      control.focus({ preventScroll: true });
+    }
+  }
+}
+
+watch(
+  () => form.comment,
+  () => {
+    reviewCommentError.value = "";
+  }
+);
+
+watch(
+  () => form.approvedAmountYuan,
+  () => {
+    reviewApprovedAmountError.value = "";
+  }
+);
+
+watch(
+  () => form.selfReviewReason,
+  () => {
+    reviewSelfReasonError.value = "";
+  }
+);
+
+watch(
+  () => reviewConfirmation.visible,
+  (visible) => {
+    if (visible) {
+      acquireReviewCountdownHold();
+    } else {
+      releaseReviewCountdownHold();
+    }
+  }
+);
 
 const selectedExecutionVoucherFile = computed(() => {
   const rawFile = executionVoucherFiles.value[0]?.raw;
@@ -1113,6 +1227,7 @@ const selectedDutyCanSetApprovedAmount = computed(() => {
 });
 
 watch(selectedDutyNodeIndex, () => {
+  clearReviewFieldErrors();
   if (!selectedDutyCanSetApprovedAmount.value) {
     form.approvedAmountYuan = "";
   }
@@ -1165,6 +1280,26 @@ const projectExpenseReviewEnabled = computed(() => {
     enabledActionCount === 1 &&
     projectExpenseReviewActionEnabled("review_approval")
   );
+});
+
+const reviewStickyBarVisible = computed(() =>
+  Boolean(detail.value && projectExpenseReviewEnabled.value)
+);
+
+const reviewStickyDisabledReason = computed(() => {
+  if (reviewSubmitting.value) return "正在提交审批结果，请稍候";
+  if (reviewConfirmation.visible) return "请先完成当前确认弹窗";
+  return "";
+});
+
+const reviewViewportResetKey = computed(() => {
+  const { projectId, expenseRequestId } = routeIds();
+  return `${projectId}:${expenseRequestId}:${detail.value?.lifecycleUpdatedAt ?? ""}:${detail.value?.status ?? ""}`;
+});
+
+const { isInViewport: reviewSectionInView } = useElementInViewport(reviewSectionRef, {
+  enabled: reviewStickyBarVisible,
+  resetKey: reviewViewportResetKey
 });
 
 function projectExpenseWithdrawalActionEnabled(key: "withdraw") {
@@ -1433,6 +1568,8 @@ function clearProjectExpenseRouteContext() {
   actionMessage.value = "";
   executionValidationError.value = "";
   financeValidationError.value = "";
+  clearReviewFieldErrors();
+  releaseReviewCountdownHold();
   form.comment = "";
   form.approvedAmountYuan = "";
   form.selfReviewReason = "";
@@ -1993,12 +2130,26 @@ function toDatetimePickerValue(date: Date) {
   return chinaDateTimeInput(date);
 }
 
+function notifyReviewValidationWarning(message: string) {
+  try {
+    toastWarning(message);
+  } catch {
+    // Non-DOM test environments without mocked feedback-toast ignore TDesign DOM attach errors.
+  }
+}
+
 function requestProjectExpenseReview(
-  decision: ProjectExpenseApprovalReviewActionDecision
+  decision: ProjectExpenseApprovalReviewActionDecision,
+  options?: { fromStickyBar?: boolean }
 ) {
   const capability = projectExpenseWithdrawalCapability.value;
   const coordinates = capability?.reviewApprovalContext;
   const { projectId, expenseRequestId } = routeIds();
+  if (reviewConfirmation.visible && reviewBusyOwnerId === 0 && !reviewSubmitting.value) {
+    return;
+  }
+  clearReviewFieldErrors();
+  let invalidField: "comment" | "approvedAmount" | "selfReviewReason" | null = null;
   try {
     if (
       !projectExpenseReviewEnabled.value ||
@@ -2016,6 +2167,7 @@ function requestProjectExpenseReview(
     }
     const comment = form.comment.trim();
     if ((decision === "reject" || decision === "return_to_previous") && !comment) {
+      invalidField = "comment";
       throw new Error(
         decision === "return_to_previous"
           ? "退回上一审批节点时请填写审批意见"
@@ -2023,23 +2175,48 @@ function requestProjectExpenseReview(
       );
     }
     if (decision !== "return_to_previous") {
-      projectExpenseApprovedAmountCents(
-        selectedDutyCanSetApprovedAmount.value,
-        decision,
-        form.approvedAmountYuan
-      );
+      try {
+        projectExpenseApprovedAmountCents(
+          selectedDutyCanSetApprovedAmount.value,
+          decision,
+          form.approvedAmountYuan
+        );
+      } catch (err) {
+        invalidField = "approvedAmount";
+        throw err;
+      }
     }
     if (requiresProjectExpenseSelfReviewConfirmation.value) {
-      buildApprovalSelfReviewPayload(true, {
-        selfReviewReason: form.selfReviewReason,
-        confirmationPassword: "validation"
-      });
+      try {
+        buildApprovalSelfReviewPayload(true, {
+          selfReviewReason: form.selfReviewReason,
+          confirmationPassword: "validation"
+        });
+      } catch (err) {
+        invalidField = "selfReviewReason";
+        throw err;
+      }
     }
   } catch (error) {
+    const message = formatUnknownApiError(error, "项目支出审批信息不完整");
     actionTone.value = "error";
-    actionMessage.value =
-      formatUnknownApiError(error, "项目支出审批信息不完整");
+    actionMessage.value = message;
+    notifyReviewValidationWarning(message);
+    if (invalidField === "comment") {
+      reviewCommentError.value = message;
+      scrollAndFocusReviewField(reviewCommentFieldRef.value, "textarea");
+    } else if (invalidField === "approvedAmount") {
+      reviewApprovedAmountError.value = message;
+      scrollAndFocusReviewField(reviewApprovedAmountFieldRef.value, "input");
+    } else if (invalidField === "selfReviewReason") {
+      reviewSelfReasonError.value = message;
+      scrollAndFocusReviewField(reviewSelfReasonFieldRef.value, "textarea");
+    }
     return;
+  }
+
+  if (options?.fromStickyBar) {
+    scrollToReviewSection();
   }
 
   reviewDialogGeneration += 1;
@@ -2065,6 +2242,7 @@ function requestProjectExpenseReview(
 function cancelProjectExpenseReview() {
   if (reviewBusyOwnerId !== 0) return;
   invalidateProjectExpenseReviewDialog(true);
+  actionMessage.value = "";
 }
 
 function projectExpenseReviewCapabilityMatches(
@@ -2274,8 +2452,8 @@ async function completeProjectExpenseReview(
   context: ProjectExpenseApprovalReviewActionContext
 ) {
   if (!projectExpenseReviewContextIsCurrent(context)) return;
-  reviewConfirmation.visible = false;
-  reviewConfirmation.error = "";
+  invalidateProjectExpenseReviewDialog(true);
+  clearReviewFieldErrors();
   form.comment = "";
   form.approvedAmountYuan = "";
   form.selfReviewReason = "";
@@ -2305,10 +2483,10 @@ async function failProjectExpenseReview(
   );
   if (!projectExpenseReviewContextIsCurrent(context)) return;
   if (stolenCheck.handledAsStolen) {
-    reviewConfirmation.visible = false;
-    reviewConfirmation.error = "";
+    invalidateProjectExpenseReviewDialog(true);
     actionTone.value = "success";
     actionMessage.value = stolenCheck.errorMessage;
+    await loadDetail();
     return;
   }
   const reason = stolenCheck.errorMessage;

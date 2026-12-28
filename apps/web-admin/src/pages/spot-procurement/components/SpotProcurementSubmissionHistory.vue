@@ -28,11 +28,11 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
       <JgBusinessHelp
         v-if="props.snapshots.length"
         title="历史提交记录说明"
-        text="以下内容来自提交时冻结的填写定义与业务值，不随当前规则变化。"
+        text="以下内容来自提交时留存的资料快照（不可改），不随当前规则变化。"
       />
     </h3>
     <p v-if="!props.snapshots.length">
-      当前尚处于草稿阶段，提交审批后会自动留存冻结记录。
+      当前尚处于草稿阶段，提交审批后会自动留存不可改的提交记录快照。
     </p>
     <article
       v-for="snapshot in snapshots"

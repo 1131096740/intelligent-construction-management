@@ -50,6 +50,7 @@ import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
@@ -202,6 +203,19 @@ const mainTargetNodeIndex = computed(
 const mainTargetNodeName = computed(
   () => selectedMainDuty.value?.name ?? approval.value?.currentNodeName ?? "待审批节点"
 );
+
+const mainApprovalSectionRef = ref<HTMLElement | null>(null);
+const mainApprovalStickyVisible = computed(() =>
+  Boolean(item.value && approval.value?.canApprove)
+);
+const mainApprovalViewportResetKey = computed(
+  () =>
+    `${advanceId.value}:${item.value?.status ?? ""}:${approval.value?.instanceId ?? ""}:${approval.value?.currentNodeIndex ?? ""}:${approval.value?.updatedAt ?? ""}`
+);
+const { isInViewport: mainApprovalSectionInView } = useElementInViewport(mainApprovalSectionRef, {
+  enabled: mainApprovalStickyVisible,
+  resetKey: mainApprovalViewportResetKey
+});
 
 const headerEyebrowItems = computed<string[]>(() => {
   const row = item.value;
@@ -2216,133 +2230,138 @@ onBeforeUnmount(() => {
         </div>
       </t-card>
 
+      <!-- Approval Action Card (placed above ApprovalProgressPanel for mobile-first action ergonomics) -->
+      <div
+        v-if="approval && (approval.canApprove || approval.canWithdraw)"
+        ref="mainApprovalSectionRef"
+        class="main-approval-section"
+      >
+        <t-card
+          :bordered="true"
+          :title="
+            isMainApprovalParallel
+              ? '办理审批（多人特批）'
+              : '办理审批'
+          "
+        >
+          <div class="approval-action-box">
+            <template v-if="approval.canApprove">
+              <div
+                v-if="mainPendingDuties.length > 1"
+                class="field-group"
+              >
+                <span class="field-label">选择本次办理的审批岗位 *</span>
+                <t-radio-group
+                  v-model="selectedMainDutyNodeIndex"
+                  variant="default-filled"
+                >
+                  <t-radio-button
+                    v-for="duty in mainPendingDuties"
+                    :key="duty.nodeIndex"
+                    :value="duty.nodeIndex"
+                  >
+                    {{ duty.name }}
+                  </t-radio-button>
+                </t-radio-group>
+              </div>
+              <div
+                v-else
+                class="section-subtitle"
+              >
+                {{ isMainApprovalParallel ? '当前审批岗位' : '当前待办人' }}：{{ mainTargetNodeName }}
+                <JgStatusTag
+                  v-if="isMainApprovalParallel"
+                  label="多人审批"
+                  tone="primary"
+                  size="small"
+                  class="inline-link"
+                />
+              </div>
+              <div
+                v-if="canAdjustMainApprovedAmount"
+                class="two-col"
+              >
+                <div class="field-group">
+                  <span class="jg-field-label">最终批准金额（可调减，不可高于申请额）</span>
+                  <JgMoneyInput
+                    v-model="approveAmountYuan"
+                    unit="yuan"
+                    aria-label="最终批准金额（可调减，不可高于申请额）"
+                  />
+                </div>
+              </div>
+              <div class="field-group">
+                <span class="field-label">审批意见（同意可选，退回或驳回必填）</span>
+                <t-textarea
+                  v-model="approveComment"
+                  placeholder="填写审批意见或补签管控要求"
+                  :autosize="{ minRows: 2, maxRows: 4 }"
+                />
+              </div>
+              <t-alert
+                v-if="mainRequiresSelfReview"
+                theme="warning"
+                title="自审确认要求"
+                message="您同时是本单发起人与当前审批岗位办理人，点击「同意通过」后将在确认弹窗中填写自审原因并输入登录密码确认。"
+              />
+              <div class="action-row">
+                <t-button
+                  theme="primary"
+                  :loading="approveSubmitting"
+                  @click="openMainApprovalConfirm('approve')"
+                >
+                  同意通过
+                </t-button>
+                <t-button
+                  v-if="approval.canReturn"
+                  variant="outline"
+                  :loading="approveSubmitting"
+                  @click="openMainApprovalConfirm('return_to_applicant')"
+                >
+                  退回修订
+                </t-button>
+                <t-button
+                  v-if="mainCanReturnToPrevious"
+                  variant="outline"
+                  :loading="approveSubmitting"
+                  @click="openMainApprovalConfirm('return_to_previous')"
+                >
+                  退回上一审批节点重审
+                </t-button>
+                <t-button
+                  v-if="approval.canReject"
+                  theme="danger"
+                  variant="outline"
+                  :loading="approveSubmitting"
+                  @click="openMainApprovalConfirm('reject')"
+                >
+                  驳回申请
+                </t-button>
+              </div>
+            </template>
+
+            <div
+              v-if="approval.canWithdraw"
+              class="action-row"
+            >
+              <t-button
+                variant="outline"
+                :loading="withdrawSubmitting"
+                @click="openWithdrawApprovalDialog"
+              >
+                撤回审批
+              </t-button>
+            </div>
+          </div>
+        </t-card>
+      </div>
+
       <ApprovalProgressPanel
         business-type="temporary_contract_advance"
         :business-id="item.id"
         :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
         @loaded="mainCanReturnToPrevious = Boolean($event?.canReturnToPrevious)"
       />
-
-      <!-- Approval Action Card (nodes & logs are rendered by ApprovalProgressPanel above) -->
-      <t-card
-        v-if="approval && (approval.canApprove || approval.canWithdraw)"
-        :bordered="true"
-        :title="
-          isMainApprovalParallel
-            ? '办理审批（多人特批）'
-            : '办理审批'
-        "
-      >
-        <div class="approval-action-box">
-          <template v-if="approval.canApprove">
-            <div
-              v-if="mainPendingDuties.length > 1"
-              class="field-group"
-            >
-              <span class="field-label">选择本次办理的审批岗位 *</span>
-              <t-radio-group
-                v-model="selectedMainDutyNodeIndex"
-                variant="default-filled"
-              >
-                <t-radio-button
-                  v-for="duty in mainPendingDuties"
-                  :key="duty.nodeIndex"
-                  :value="duty.nodeIndex"
-                >
-                  {{ duty.name }}
-                </t-radio-button>
-              </t-radio-group>
-            </div>
-            <div
-              v-else
-              class="section-subtitle"
-            >
-              {{ isMainApprovalParallel ? '当前审批岗位' : '当前待办人' }}：{{ mainTargetNodeName }}
-              <JgStatusTag
-                v-if="isMainApprovalParallel"
-                label="多人审批"
-                tone="primary"
-                size="small"
-                class="inline-link"
-              />
-            </div>
-            <div
-              v-if="canAdjustMainApprovedAmount"
-              class="two-col"
-            >
-              <div class="field-group">
-                <span class="jg-field-label">最终批准金额（可调减，不可高于申请额）</span>
-                <JgMoneyInput
-                  v-model="approveAmountYuan"
-                  unit="yuan"
-                  aria-label="最终批准金额（可调减，不可高于申请额）"
-                />
-              </div>
-            </div>
-            <div class="field-group">
-              <span class="field-label">审批意见（同意可选，退回或驳回必填）</span>
-              <t-textarea
-                v-model="approveComment"
-                placeholder="填写审批意见或补签管控要求"
-                :autosize="{ minRows: 2, maxRows: 4 }"
-              />
-            </div>
-            <t-alert
-              v-if="mainRequiresSelfReview"
-              theme="warning"
-              title="自审确认要求"
-              message="您同时是本单发起人与当前审批岗位办理人，点击「同意通过」后将在确认弹窗中填写自审原因并输入登录密码确认。"
-            />
-            <div class="action-row">
-              <t-button
-                theme="primary"
-                :loading="approveSubmitting"
-                @click="openMainApprovalConfirm('approve')"
-              >
-                同意通过
-              </t-button>
-              <t-button
-                v-if="approval.canReturn"
-                variant="outline"
-                :loading="approveSubmitting"
-                @click="openMainApprovalConfirm('return_to_applicant')"
-              >
-                退回修订
-              </t-button>
-              <t-button
-                v-if="mainCanReturnToPrevious"
-                variant="outline"
-                :loading="approveSubmitting"
-                @click="openMainApprovalConfirm('return_to_previous')"
-              >
-                退回上一审批节点重审
-              </t-button>
-              <t-button
-                v-if="approval.canReject"
-                theme="danger"
-                variant="outline"
-                :loading="approveSubmitting"
-                @click="openMainApprovalConfirm('reject')"
-              >
-                驳回申请
-              </t-button>
-            </div>
-          </template>
-
-          <div
-            v-if="approval.canWithdraw"
-            class="action-row"
-          >
-            <t-button
-              variant="outline"
-              :loading="withdrawSubmitting"
-              @click="openWithdrawApprovalDialog"
-            >
-              撤回审批
-            </t-button>
-          </div>
-        </div>
-      </t-card>
 
       <!-- Finance Payment Execution Card -->
       <t-card
@@ -3229,13 +3248,16 @@ onBeforeUnmount(() => {
       @confirm="confirmRecordRefund"
     />
     <JgMobileStickyActionBar
-      :visible="Boolean(item && approval?.canApprove)"
+      :visible="mainApprovalStickyVisible"
+      :hidden-by-target="mainApprovalSectionInView"
       :summary-label="`暂付款审批 · ${mainTargetNodeName}`"
       primary-label="同意通过"
       :secondary-label="approval?.canReturn ? '退回修订' : '驳回申请'"
       :show-secondary="Boolean(approval?.canReturn || approval?.canReject)"
       :primary-loading="approveSubmitting"
       :secondary-loading="approveSubmitting"
+      :primary-disabled="approveSubmitting || mainApprovalDialogDecision !== null"
+      :secondary-disabled="approveSubmitting || mainApprovalDialogDecision !== null"
       @primary="openMainApprovalConfirm('approve')"
       @secondary="openMainApprovalConfirm(approval?.canReturn ? 'return_to_applicant' : 'reject')"
     />

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
@@ -39,5 +40,15 @@ describe("SpotProcurementSubmissionHistory", () => {
     expect(html).toContain("免烧砖");
     expect(html).not.toContain("spot_procurement.application");
     expect(html).not.toContain("spot_procurement_version");
+
+    const source = readFileSync(new URL("./SpotProcurementSubmissionHistory.vue", import.meta.url), "utf8");
+    expect(source).toContain("以下内容来自提交时留存的资料快照（不可改）");
+    expect(source).not.toContain("冻结的填写定义");
+
+    const draftHtml = await renderToString(createSSRApp({
+      render: () => h(SpotProcurementSubmissionHistory, { snapshots: [], isDraft: true })
+    }));
+    expect(draftHtml).toContain("留存不可改的提交记录快照");
+    expect(draftHtml).not.toContain("冻结记录");
   });
 });

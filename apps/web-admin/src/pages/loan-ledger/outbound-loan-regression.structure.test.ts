@@ -23,10 +23,35 @@ describe("outbound loan detail & approval regressions", () => {
     expect(writeOffDetailSource).toContain("outbound-loan-write-off-detail__logs");
   });
 
-  it("clears confirmationPassword and localError when reject dialog closes", () => {
-    expect(approvalPanelSource).toContain(
-      "@closed=\"() => { if (!rejectDialogVisible) { form.reason = ''; clearSecrets(); localError = ''; } }\""
-    );
+  it("uses JgSelfReviewConfirmDialog for self-review approval and isolates reject/return dialog drafts without closing before submit", () => {
+    expect(approvalPanelSource).toContain("<JgSelfReviewConfirmDialog");
+    expect(approvalPanelSource).not.toContain("<ApprovalSelfReviewFields");
+    expect(approvalPanelSource).toContain("outbound-loan-self-review-hint");
+    expect(approvalPanelSource).toContain("composeSelfReviewApproveReason");
+    expect(approvalPanelSource).toContain("v-model=\"dialogReasonDraft\"");
+    expect(approvalPanelSource).toContain("completeDecision");
+    expect(approvalPanelSource).not.toContain("rejectDialogVisible.value = false;\n\n  emit(\"submit\"");
+    expect(approvalPanelSource).not.toContain("returnToPreviousDialogVisible.value = false;\n\n  emit(\"submit\"");
+    expect(approvalPanelSource).not.toContain("form.reason = ''; clearSecrets()");
+  });
+
+  it("isolates approvalError from actionError, avoids revision/updatedAt refreshKey pollution, and mounts viewport-aware JgMobileStickyActionBar on both loan approval detail pages", () => {
+    for (const [label, source] of [
+      ["OutboundLoanDetailPage", loanDetailSource],
+      ["OutboundLoanWriteOffDetailPage", writeOffDetailSource]
+    ] as const) {
+      expect(source, `${label} should isolate approvalError`).toContain("const approvalError = ref(\"\");");
+      expect(source, `${label} should pass approvalError to panel`).toContain(':error="approvalError"');
+      expect(source, `${label} should wire clear-error`).toContain('@clear-error="clearApprovalError"');
+      expect(source, `${label} should call completeDecision`).toContain('completeDecision("succeeded")');
+      expect(source, `${label} should reload and reset on stolen`).toContain('completeDecision("stolen")');
+      expect(source, `${label} should mount JgMobileStickyActionBar`).toContain("<JgMobileStickyActionBar");
+      expect(source, `${label} should hide sticky bar via useElementInViewport`).toContain("useElementInViewport");
+      expect(source, `${label} should pass hidden-by-target`).toContain(':hidden-by-target="approvalSectionInView"');
+      expect(source, `${label} should scroll smoothly without keyboard focus`).toContain('scrollIntoView({ behavior: "smooth", block: "start" })');
+    }
+    expect(loanDetailSource).not.toContain("detail.value.revision}`");
+    expect(writeOffDetailSource).not.toContain("detail.value.updatedAt}`");
   });
 
   it("clears actionError on close for evidence, voucher, and reverse dialogs", () => {

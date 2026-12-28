@@ -455,4 +455,33 @@ describe("settlement detail page configuration", () => {
     expect(source).not.toContain("signatureGenerationState !== undefined");
     expect(source).not.toContain("governanceVersion >= 2");
   });
+
+  it("uses plain-Chinese archive retention wording instead of misleading '冻结' copy on frontend settlement signature surfaces", () => {
+    const detailSource = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
+    const panelSource = readFileSync(
+      new URL("./components/SettlementSignatureEvidencePanel.vue", import.meta.url),
+      "utf8"
+    );
+    const historicalSource = readFileSync(
+      new URL("./HistoricalSettlementDraftPage.vue", import.meta.url),
+      "utf8"
+    );
+    const slots = buildSettlementSignatureEvidenceSlots([]);
+
+    expect(slots[0]?.description).toContain("归档留存的乙方签字");
+    expect(slots[0]?.description).not.toContain("冻结");
+    expect(slots[1]?.description).toContain("归档留存原件上合成我方审批签名");
+    expect(slots[1]?.description).not.toContain("冻结");
+
+    expect(panelSource).toContain("分别归档留存");
+    expect(panelSource).toContain("最终件已归档留存");
+    expect(panelSource).not.toContain("最终件已冻结");
+    expect(panelSource).not.toContain("分别冻结");
+
+    expect(detailSource).toContain('status: step.status === "已上传" ? "已归档留存" : step.status');
+    expect(detailSource).not.toContain('? "已冻结"');
+
+    expect(historicalSource).toContain('label: "归档结算单"');
+    expect(historicalSource).not.toContain('label: "冻结结算单"');
+  });
 });

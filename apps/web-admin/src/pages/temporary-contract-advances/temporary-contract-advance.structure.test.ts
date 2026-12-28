@@ -55,13 +55,20 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(listPage).toContain("formDraft.saveDraftAndStartNext(");
   });
 
-  it("mounts ApprovalProgressPanel for both the main advance and submitted expense conversions", () => {
+  it("mounts ApprovalProgressPanel for both the main advance and submitted expense conversions, with approval actions above progress and viewport-aware sticky bar", () => {
     expect(detailPage).toContain('import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";');
     expect(detailPage).toContain('business-type="temporary_contract_advance"');
     expect(detailPage).toContain(':business-id="item.id"');
     expect(detailPage).toContain('business-type="temporary_contract_advance_expense_conversion"');
     expect(detailPage).toContain(':business-id="conv.id"');
     expect(detailPage).toContain("conv.status !== 'draft'");
+
+    const approvalCardPos = detailPage.indexOf('ref="mainApprovalSectionRef"');
+    const progressPanelPos = detailPage.indexOf("<ApprovalProgressPanel");
+    expect(approvalCardPos).toBeGreaterThan(-1);
+    expect(progressPanelPos).toBeGreaterThan(approvalCardPos);
+    expect(detailPage).toContain("useElementInViewport");
+    expect(detailPage).toContain(':hidden-by-target="mainApprovalSectionInView"');
   });
 
   it("uses plain-Chinese serial approval sequence for new submissions while preserving legacy parallel duty selection", () => {
