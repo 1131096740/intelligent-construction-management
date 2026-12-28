@@ -349,7 +349,6 @@ export const ARCHIVE_DEFAULT_STATUSES = [
   "已上传",
   "已入库",
   "已复核归档",
-  "审批已完成",
   "有效发票",
   "证据已冻结",
   "无票已确认",

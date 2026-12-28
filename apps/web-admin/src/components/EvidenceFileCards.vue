@@ -42,7 +42,7 @@
               {{ toEvidenceFileCardView(file).downloadText }}
             </t-tag>
           </span>
-          <span>{{ toEvidenceFileCardView(file).auditHint }}</span>
+          <span v-if="toEvidenceFileCardView(file).auditHint">{{ toEvidenceFileCardView(file).auditHint }}</span>
           <span
             v-if="toEvidenceFileCardView(file).disabledReason"
             class="evidence-blocked-reason"

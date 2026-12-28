@@ -359,8 +359,8 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
           {
             recordId: "payment-file-e2e",
             fileId: "file-payment-e2e",
-            fileName: "E2E-付款审批单.pdf",
-            purpose: "付款申请单",
+            fileName: "E2E-付款凭证.pdf",
+            purpose: "付款凭证",
             mimeType: "application/pdf",
             sizeBytes: 4096,
             status: "archived",
@@ -678,8 +678,8 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await expect(page.locator(".business-detail-header").filter({ hasText: "出纳付款登记" })).toBeVisible();
   await expect(page.locator(".detail-navigation").getByText("付款详情与办理", { exact: true })).toBeVisible();
   await expect(page.locator(".detail-navigation").getByText("实付与关联记录", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "付款依据与凭证附件" }).getByText("E2E-付款审批单.pdf", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "付款依据与凭证附件" }).getByText("E2E-付款凭证.pdf", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-付款凭证.pdf", { exact: true })).toBeVisible();
   await page.locator(".detail-navigation").getByText("实付与关联记录", { exact: true }).click();
   await expect(page.getByRole("region", { name: "关联单据与审计" })).toBeVisible();
 });
