@@ -1,6 +1,11 @@
+import { BadRequestException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import type { AuditService } from "../audit/audit.service";
+import type { PrismaService } from "../database/prisma.service";
+import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
 import { resolvePrincipalReturnReviewIdentity } from "../fund-account/fund-principal-return.service";
 import {
+  createPrincipalReturnDelegation,
   loadPrincipalReturnDelegationDuty,
   principalReturnDelegationOptions,
 } from "./principal-return-delegation";
@@ -9,8 +14,13 @@ jest.mock("../fund-account/fund-principal-return.service", () => ({
   ...jest.requireActual("../fund-account/fund-principal-return.service"),
   resolvePrincipalReturnReviewIdentity: jest.fn(),
 }));
+jest.mock("../fund-account/fund-account-duty", () => ({
+  ...jest.requireActual("../fund-account/fund-account-duty"),
+  currentFundCompanyRoles: jest.fn(),
+}));
 
 const resolveReview = jest.mocked(resolvePrincipalReturnReviewIdentity);
+const mockCurrentFundCompanyRoles = jest.mocked(currentFundCompanyRoles);
 const roundId = "round";
 const current = {
   id: roundId, businessId: "application", businessType: "registered_principal_return",
@@ -41,7 +51,10 @@ function database(application = app, round = current) {
 }
 
 describe("principal return delegation scope", () => {
-  beforeEach(() => { resolveReview.mockReset(); });
+  beforeEach(() => {
+    resolveReview.mockReset();
+    mockCurrentFundCompanyRoles.mockReset();
+  });
 
   it("resolves the exact unfinished duty against the original project and current holder", async () => {
     resolveReview.mockResolvedValue({ identity, roles: ["finance_director"] });
@@ -145,5 +158,58 @@ describe("principal return delegation scope", () => {
     const tx = { approvalInstance: { findMany: jest.fn() } } as unknown as Prisma.TransactionClient;
     await expect(principalReturnDelegationOptions(tx, "holder")).resolves.toEqual([]);
     expect(tx.approvalInstance.findMany).not.toHaveBeenCalled();
+  });
+
+  it("P2-2: blocks delegating to an active super_admin via isActiveSuperAdmin even if currentFundCompanyRoles returns []", async () => {
+    resolveReview.mockResolvedValue({ identity, roles: ["finance_director"] });
+    mockCurrentFundCompanyRoles.mockResolvedValue([]);
+
+    const createDelegation = jest.fn();
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: roundId }]),
+      approvalInstance: { findUnique: jest.fn().mockResolvedValue(current) },
+      registeredPrincipalReturnApplication: { findUnique: jest.fn().mockResolvedValue(app) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-sa", projectId: null }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-sa", key: "super_admin" }]) },
+      approvalDelegation: { create: createDelegation },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
+    } as unknown as PrismaService;
+    const audit = { record: jest.fn() } as unknown as AuditService;
+
+    const startsAt = new Date(Date.now() - 60_000).toISOString();
+    const endsAt = new Date(Date.now() + 3_600_000).toISOString();
+
+    await expect(
+      createPrincipalReturnDelegation(prisma, audit, "holder", {
+        toUserId: "u-super-admin",
+        startsAt,
+        endsAt,
+        actionKey: "fund_account.principal_return.review",
+        resourceType: "registered_principal_return",
+        resourceId: "round:0",
+      })
+    ).rejects.toThrow(new BadRequestException("技术管理员不能办理业务审批"));
+    expect(createDelegation).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+
+    // Non-super-admin active business user is still allowed
+    tx.userPosition.findMany.mockResolvedValueOnce([{ positionId: "pos-fin", projectId: null }]);
+    tx.position.findMany.mockResolvedValueOnce([{ id: "pos-fin", key: "finance_accountant" }]);
+    createDelegation.mockResolvedValueOnce({ id: "del-1" });
+    await expect(
+      createPrincipalReturnDelegation(prisma, audit, "holder", {
+        toUserId: "u-accountant",
+        startsAt,
+        endsAt,
+        actionKey: "fund_account.principal_return.review",
+        resourceType: "registered_principal_return",
+        resourceId: "round:0",
+      })
+    ).resolves.toEqual({ id: "del-1" });
+    expect(createDelegation).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledTimes(1);
   });
 });

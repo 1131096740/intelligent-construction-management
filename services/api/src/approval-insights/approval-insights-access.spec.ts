@@ -1,5 +1,9 @@
 import {
+  canReadExpenseClaimRecord,
+  canReadPaymentRequestRecord,
+  canReadSettlementRecord,
   canReadSpotProcurementRecord,
+  filterReadablePaymentRequestIds,
   filterReadableSpotPaymentIds,
   hasActiveApprovalReviewerAccess,
   type ActorRoleScopes
@@ -176,5 +180,239 @@ describe("approval-insights-access", () => {
         }
       })
     );
+  });
+
+  it("P0-3: enforces owner-only privacy for draft & never-submitted abandoned payment_request and settlement records", async () => {
+    const finVisibility = {
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["finance_accountant", "chairman"],
+        projectRoleKeys: ["project_manager"]
+      })
+    };
+    const saVisibility = {
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["super_admin"],
+        projectRoleKeys: []
+      })
+    };
+    const emptyPrisma = {
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+
+    // 1) payment_request draft (returned draft with applicantUserId = u-owner)
+    const returnedDraftPrisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([{ businessId: "pr-draft", applicantUserId: "u-owner" }])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    expect(
+      await canReadPaymentRequestRecord(
+        returnedDraftPrisma as never,
+        finVisibility as never,
+        { id: "pr-draft", projectId: "proj-1", status: "draft" },
+        "u-fin",
+        new Set(["proj-1"])
+      )
+    ).toBe(false);
+    expect(
+      await canReadPaymentRequestRecord(
+        returnedDraftPrisma as never,
+        saVisibility as never,
+        { id: "pr-draft", projectId: "proj-1", status: "draft" },
+        "u-sa",
+        new Set(["proj-1"])
+      )
+    ).toBe(false);
+    expect(
+      await canReadPaymentRequestRecord(
+        returnedDraftPrisma as never,
+        finVisibility as never,
+        { id: "pr-draft", projectId: "proj-1", status: "draft" },
+        "u-owner",
+        new Set(["proj-1"])
+      )
+    ).toBe(true);
+
+    // 2) payment_request never-submitted abandoned (no ApprovalInstance)
+    expect(
+      await canReadPaymentRequestRecord(
+        emptyPrisma as never,
+        finVisibility as never,
+        { id: "pr-aband", projectId: "proj-1", status: "abandoned", abandonedByUserId: "u-owner" },
+        "u-fin",
+        new Set(["proj-1"])
+      )
+    ).toBe(false);
+    expect(
+      await canReadPaymentRequestRecord(
+        emptyPrisma as never,
+        finVisibility as never,
+        { id: "pr-aband", projectId: "proj-1", status: "abandoned", abandonedByUserId: "u-owner" },
+        "u-owner",
+        new Set(["proj-1"])
+      )
+    ).toBe(true);
+
+    // 3) filterReadablePaymentRequestIds filters out others' draft & never-submitted abandoned without batch bypass
+    const batchAllowed = await filterReadablePaymentRequestIds(
+      emptyPrisma as never,
+      finVisibility as never,
+      [
+        { id: "pr-other-draft", projectId: "proj-1", status: "draft" },
+        { id: "pr-other-aband", projectId: "proj-1", status: "abandoned", abandonedByUserId: "u-owner" },
+        { id: "pr-own-aband", projectId: "proj-1", status: "abandoned", abandonedByUserId: "u-fin" },
+        { id: "pr-active", projectId: "proj-1", status: "approval_pending" }
+      ],
+      "u-fin",
+      new Set(["proj-1"])
+    );
+    expect(batchAllowed.has("pr-other-draft")).toBe(false);
+    expect(batchAllowed.has("pr-other-aband")).toBe(false);
+    expect(batchAllowed.has("pr-own-aband")).toBe(true);
+    expect(batchAllowed.has("pr-active")).toBe(true);
+
+    // 4) settlement draft & never-submitted abandoned
+    expect(
+      await canReadSettlementRecord(
+        emptyPrisma as never,
+        finVisibility as never,
+        { id: "st-draft", projectId: "proj-1", status: "draft", preparedByUserId: "u-owner" },
+        "u-fin",
+        new Set(["proj-1"])
+      )
+    ).toBe(false);
+    expect(
+      await canReadSettlementRecord(
+        emptyPrisma as never,
+        finVisibility as never,
+        { id: "st-aband", projectId: "proj-1", status: "abandoned", preparedByUserId: "u-owner" },
+        "u-fin",
+        new Set(["proj-1"])
+      )
+    ).toBe(false);
+    expect(
+      await canReadSettlementRecord(
+        emptyPrisma as never,
+        finVisibility as never,
+        { id: "st-draft", projectId: "proj-1", status: "draft", preparedByUserId: "u-owner" },
+        "u-owner",
+        new Set(["proj-1"])
+      )
+    ).toBe(true);
+  });
+
+  it("P0-3: blocks never-submitted abandoned expense_claim for non-handler (including finance, super_admin, and proxy applicant) and blocks super_admin on spot drafts/abandoned", async () => {
+    const emptyPrisma = {
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const finVisibility = {
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["finance_director"],
+        projectRoleKeys: []
+      })
+    };
+    const saVisibility = {
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["super_admin"],
+        projectRoleKeys: []
+      })
+    };
+
+    const abandonedClaim = {
+      id: "bx-aband-never",
+      projectId: "proj-1",
+      status: "abandoned",
+      submittedAt: null,
+      approvalInstanceId: null,
+      applicantUserId: "u-beneficiary",
+      handledByUserId: "u-handler"
+    };
+    expect(
+      await canReadExpenseClaimRecord(emptyPrisma as never, finVisibility as never, abandonedClaim, "u-fin", new Set(["proj-1"]))
+    ).toBe(false);
+    expect(
+      await canReadExpenseClaimRecord(emptyPrisma as never, saVisibility as never, abandonedClaim, "u-sa", new Set(["proj-1"]))
+    ).toBe(false);
+    // Proxy-filled never-submitted abandoned draft remains strictly handledByUserId-only
+    expect(
+      await canReadExpenseClaimRecord(emptyPrisma as never, finVisibility as never, abandonedClaim, "u-beneficiary", new Set(["proj-1"]))
+    ).toBe(false);
+    expect(
+      await canReadExpenseClaimRecord(emptyPrisma as never, finVisibility as never, abandonedClaim, "u-handler", new Set(["proj-1"]))
+    ).toBe(true);
+
+    // Fallback super_admin MUST NOT bypass status === "draft" or never-submitted "abandoned" on spot procurement/payment
+    for (const privStatus of ["draft", "abandoned"] as const) {
+      expect(
+        await canReadSpotProcurementRecord(
+          emptyPrisma as never,
+          saVisibility as never,
+          {
+            id: `sp-${privStatus}`,
+            projectId: "proj-1",
+            status: privStatus,
+            applicantUserId: "u-owner",
+            handlerUserId: "u-owner",
+            currentVersionId: `spv-${privStatus}`
+          },
+          "u-sa",
+          new Set(["proj-1"])
+        )
+      ).toBe(false);
+
+      const allowedSpotPayments = await filterReadableSpotPaymentIds(
+        emptyPrisma as never,
+        saVisibility as never,
+        [
+          {
+            id: `spp-${privStatus}`,
+            projectId: "proj-1",
+            status: privStatus,
+            handlerUserId: "u-owner",
+            submittedAt: null
+          }
+        ],
+        "u-sa",
+        new Set(["proj-1"])
+      );
+      expect(allowedSpotPayments.has(`spp-${privStatus}`)).toBe(false);
+
+      // Owner can still read own draft / never-submitted abandoned spot record
+      expect(
+        await canReadSpotProcurementRecord(
+          emptyPrisma as never,
+          saVisibility as never,
+          {
+            id: `sp-${privStatus}`,
+            projectId: "proj-1",
+            status: privStatus,
+            applicantUserId: "u-owner",
+            handlerUserId: "u-owner",
+            currentVersionId: `spv-${privStatus}`
+          },
+          "u-owner",
+          new Set(["proj-1"])
+        )
+      ).toBe(true);
+      const ownerAllowedPayments = await filterReadableSpotPaymentIds(
+        emptyPrisma as never,
+        saVisibility as never,
+        [
+          {
+            id: `spp-${privStatus}`,
+            projectId: "proj-1",
+            status: privStatus,
+            handlerUserId: "u-owner",
+            submittedAt: null
+          }
+        ],
+        "u-owner",
+        new Set(["proj-1"])
+      );
+      expect(ownerAllowedPayments.has(`spp-${privStatus}`)).toBe(true);
+    }
   });
 });

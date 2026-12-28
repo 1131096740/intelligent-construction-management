@@ -27,6 +27,7 @@ import {
   canReadSpotProcurementRecord,
   filterReadableSpotPaymentIds,
   hasActiveApprovalReviewerAccess,
+  hasAnyApprovalInstance,
   loadActorRoleScopes
 } from "./approval-insights-access";
 import type {
@@ -180,6 +181,12 @@ const FINANCE_GLOBAL_LEDGER_READ_ROLES = new Set<RoleKey>([
   "finance_staff",
   "finance_accountant",
   "comprehensive_director"
+]);
+
+const COMPANY_TRANSFER_PROJECT_FINANCE_ROLES = new Set<RoleKey>([
+  "finance_staff",
+  "finance_accountant",
+  "finance_director"
 ]);
 
 const COMPANY_TRANSFER_KIND_LABELS: Record<string, string> = {
@@ -584,6 +591,8 @@ export class ApprovalRiskSummaryService {
       code: true,
       status: true,
       sourceType: true,
+      abandonedByUserId: true,
+      paymentPlanId: true,
       requestedAmountCents: true,
       approvedAmountCents: true,
       paidAmountCents: true,
@@ -1319,7 +1328,7 @@ export class ApprovalRiskSummaryService {
     if (businessType === "spot_procurement_payment") {
       const sp = await this.prisma.spotProcurementPayment.findUnique({
         where: { id },
-        select: { id: true, procurementId: true, projectId: true, status: true, handlerUserId: true }
+        select: { id: true, procurementId: true, projectId: true, status: true, handlerUserId: true, submittedAt: true }
       });
       if (!sp) throw new NotFoundException("未找到该零采付款单");
       const allowedSpotPaymentIds = await filterReadableSpotPaymentIds(
@@ -1397,6 +1406,7 @@ export class ApprovalRiskSummaryService {
           status: true,
           invalidatedAt: true,
           handlerUserId: true,
+          submittedAt: true,
           settlementAmountCents: true,
           companyPaymentAmountCents: true,
           paidAmountCents: true,
@@ -1729,6 +1739,8 @@ export class ApprovalRiskSummaryService {
         code: true,
         claimType: true,
         status: true,
+        submittedAt: true,
+        approvalInstanceId: true,
         projectId: true,
         generalProcurementId: true,
         linkedProcurementKind: true,
@@ -1866,6 +1878,9 @@ export class ApprovalRiskSummaryService {
         periodStartDate: true,
         periodEndDate: true,
         status: true,
+        submissionCount: true,
+        submittedAt: true,
+        currentApprovalInstanceId: true,
         ourCompanyTotalCents: true,
         affiliateTotalCents: true,
         itemCount: true,
@@ -1892,19 +1907,34 @@ export class ApprovalRiskSummaryService {
     if (!plan) throw new NotFoundException("未找到该项目资金计划");
 
     const scopes = await loadActorRoleScopes(this.visibility, actorUserId, plan.projectId);
-    const isApplicant = plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId;
-    const isReviewer = await hasActiveApprovalReviewerAccess(
-      this.prisma,
-      "project_fund_plan",
-      plan.id,
-      actorUserId,
-      scopes
-    );
-    const hasScopedReaderRole =
-      visibleProjectSet.has(plan.projectId) &&
-      scopes.effectiveRoleKeys.some((role) => PROJECT_FUND_PLAN_READ_ROLES.has(role));
-    if (scopes.isGlobalSuperAdmin || (!isApplicant && !isReviewer && !hasScopedReaderRole)) {
+    if (scopes.isGlobalSuperAdmin) {
       throw new ForbiddenException("当前账号无权查看该项目资金计划的风控摘要");
+    }
+    const isApplicant = plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId;
+    const isNeverSubmittedAbandoned =
+      plan.status === "abandoned" &&
+      (plan.submissionCount ?? 0) === 0 &&
+      !plan.submittedAt &&
+      !plan.currentApprovalInstanceId &&
+      !(await hasAnyApprovalInstance(this.prisma, "project_fund_plan", plan.id));
+    if (plan.status === "draft" || isNeverSubmittedAbandoned) {
+      if (!isApplicant) {
+        throw new ForbiddenException("当前账号无权查看该项目资金计划的风控摘要");
+      }
+    } else {
+      const isReviewer = await hasActiveApprovalReviewerAccess(
+        this.prisma,
+        "project_fund_plan",
+        plan.id,
+        actorUserId,
+        scopes
+      );
+      const hasScopedReaderRole =
+        visibleProjectSet.has(plan.projectId) &&
+        scopes.effectiveRoleKeys.some((role) => PROJECT_FUND_PLAN_READ_ROLES.has(role));
+      if (!isApplicant && !isReviewer && !hasScopedReaderRole) {
+        throw new ForbiddenException("当前账号无权查看该项目资金计划的风控摘要");
+      }
     }
 
     const totalCents = plan.ourCompanyTotalCents + plan.affiliateTotalCents;
@@ -1998,6 +2028,7 @@ export class ApprovalRiskSummaryService {
       select: {
         id: true,
         code: true,
+        entryMode: true,
         status: true,
         borrowerKind: true,
         borrowerNameSnapshot: true,
@@ -2009,26 +2040,51 @@ export class ApprovalRiskSummaryService {
         preferredFundingChannel: true,
         reason: true,
         evidenceFileId: true,
+        approvalInstanceId: true,
+        registrationId: true,
+        confirmedAt: true,
+        approvedAt: true,
+        rejectedAt: true,
+        withdrawnAt: true,
         createdByUserId: true
       }
     });
     if (!loan) throw new NotFoundException("未找到该对外出借单");
 
     const scopes = await loadActorRoleScopes(this.visibility, actorUserId, loan.projectId);
-    const isApplicant = loan.createdByUserId === actorUserId;
-    const isReviewer = await hasActiveApprovalReviewerAccess(
-      this.prisma,
-      "outbound_loan",
-      loan.id,
-      actorUserId,
-      scopes
-    );
-    const hasGlobalRead = scopes.globalRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
-    const isScopedProjectManager =
-      Boolean(loan.projectId && visibleProjectSet.has(loan.projectId)) &&
-      scopes.projectRoleKeys.includes("project_manager");
-    if (scopes.isGlobalSuperAdmin || (!isApplicant && !isReviewer && !hasGlobalRead && !isScopedProjectManager)) {
+    if (scopes.isGlobalSuperAdmin) {
       throw new ForbiddenException("当前账号无权查看该对外出借单的风控摘要");
+    }
+    const isApplicant = loan.createdByUserId === actorUserId;
+    const isNeverSubmittedAbandoned =
+      loan.status === "abandoned" &&
+      !loan.approvalInstanceId &&
+      !loan.registrationId &&
+      !loan.confirmedAt &&
+      !loan.approvedAt &&
+      !loan.rejectedAt &&
+      !loan.withdrawnAt &&
+      !(await hasAnyApprovalInstance(this.prisma, "outbound_loan", loan.id));
+    if (loan.status === "draft" || isNeverSubmittedAbandoned) {
+      if (!isApplicant) {
+        throw new ForbiddenException("当前账号无权查看该对外出借单的风控摘要");
+      }
+    } else {
+      const isReviewer = await hasActiveApprovalReviewerAccess(
+        this.prisma,
+        "outbound_loan",
+        loan.id,
+        actorUserId,
+        scopes
+      );
+      const hasGlobalRead = scopes.globalRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
+      const isScopedProjectManager =
+        loan.entryMode === "approval" &&
+        Boolean(loan.projectId && visibleProjectSet.has(loan.projectId)) &&
+        scopes.projectRoleKeys.includes("project_manager");
+      if (!isApplicant && !isReviewer && !hasGlobalRead && !isScopedProjectManager) {
+        throw new ForbiddenException("当前账号无权查看该对外出借单的风控摘要");
+      }
     }
 
     const amountCents = decimalYuanToCentsBigInt(loan.amountYuan);
@@ -2116,6 +2172,9 @@ export class ApprovalRiskSummaryService {
         code: true,
         kind: true,
         protocolVersion: true,
+        status: true,
+        approvalInstanceId: true,
+        approvedAt: true,
         sourceCompanyId: true,
         destinationCompanyId: true,
         sourceProjectId: true,
@@ -2132,23 +2191,50 @@ export class ApprovalRiskSummaryService {
     });
     if (!transfer) throw new NotFoundException("未找到该公司互转单");
 
+    const scopeCache = new Map<string, Awaited<ReturnType<typeof loadActorRoleScopes>>>();
     const contextProjectId = transfer.sourceProjectId ?? transfer.destinationProjectId ?? null;
-    const scopes = await loadActorRoleScopes(this.visibility, actorUserId, contextProjectId);
-    const isApplicant = transfer.applicantUserId === actorUserId;
-    const isReviewer = await hasActiveApprovalReviewerAccess(
-      this.prisma,
-      "company_transfer",
-      transfer.id,
-      actorUserId,
-      scopes
-    );
-    const hasGlobalRead = scopes.globalRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
-    const hasProjectManagementRead =
-      ((transfer.sourceProjectId && visibleProjectSet.has(transfer.sourceProjectId)) ||
-        (transfer.destinationProjectId && visibleProjectSet.has(transfer.destinationProjectId))) &&
-      scopes.effectiveRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
-    if (scopes.isGlobalSuperAdmin || (!isApplicant && !isReviewer && !hasGlobalRead && !hasProjectManagementRead)) {
+    const scopes = await loadActorRoleScopes(this.visibility, actorUserId, contextProjectId, scopeCache);
+    if (scopes.isGlobalSuperAdmin) {
       throw new ForbiddenException("当前账号无权查看该公司互转单的风控摘要");
+    }
+    const isApplicant = transfer.applicantUserId === actorUserId;
+    const isNeverSubmittedAbandoned =
+      transfer.status === "abandoned" &&
+      !transfer.approvalInstanceId &&
+      !transfer.approvedAt &&
+      !(await hasAnyApprovalInstance(this.prisma, "company_transfer", transfer.id));
+    if (transfer.status === "draft" || isNeverSubmittedAbandoned) {
+      if (!isApplicant) {
+        throw new ForbiddenException("当前账号无权查看该公司互转单的风控摘要");
+      }
+    } else {
+      const isReviewer = await hasActiveApprovalReviewerAccess(
+        this.prisma,
+        "company_transfer",
+        transfer.id,
+        actorUserId,
+        scopes
+      );
+      const hasGlobalRead = scopes.globalRoleKeys.some((role) => FINANCE_GLOBAL_LEDGER_READ_ROLES.has(role));
+      let hasBothProjectsFinanceRead = false;
+      if (
+        !hasGlobalRead &&
+        transfer.sourceProjectId &&
+        transfer.destinationProjectId &&
+        visibleProjectSet.has(transfer.sourceProjectId) &&
+        visibleProjectSet.has(transfer.destinationProjectId)
+      ) {
+        const [sourceScopes, destinationScopes] = await Promise.all([
+          loadActorRoleScopes(this.visibility, actorUserId, transfer.sourceProjectId, scopeCache),
+          loadActorRoleScopes(this.visibility, actorUserId, transfer.destinationProjectId, scopeCache)
+        ]);
+        hasBothProjectsFinanceRead =
+          sourceScopes.effectiveRoleKeys.some((role) => COMPANY_TRANSFER_PROJECT_FINANCE_ROLES.has(role)) &&
+          destinationScopes.effectiveRoleKeys.some((role) => COMPANY_TRANSFER_PROJECT_FINANCE_ROLES.has(role));
+      }
+      if (!isApplicant && !isReviewer && !hasGlobalRead && !hasBothProjectsFinanceRead) {
+        throw new ForbiddenException("当前账号无权查看该公司互转单的风控摘要");
+      }
     }
 
     const frozen = recordObj(transfer.frozenParties);

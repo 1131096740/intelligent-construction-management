@@ -3891,6 +3891,21 @@ export class FileService {
           throw new ForbiddenException("当前账号无权下载该报销审批单");
         }
       }
+      // P2-4: 综合采购草稿/退回待修改态仅原申请人本人可查，必须先于历史审批参与人放行，
+      // 与 approval-insights-access.ts 保持一致，防止退回修改期间向先前审批人暴露。
+      if (
+        businessType === "general_procurement" &&
+        typeof tx.generalProcurement?.findUnique === "function"
+      ) {
+        const draftCheckGp = await tx.generalProcurement.findUnique({
+          where: { id: businessId },
+          select: { status: true, applicantUserId: true }
+        });
+        if (draftCheckGp && ["draft", "returned"].includes(draftCheckGp.status)) {
+          if (draftCheckGp.applicantUserId === actorUserId) return;
+          throw new ForbiddenException("当前账号无权下载该采购审批单");
+        }
+      }
       // 1. 先统一判定业务表制单/经办人与全部流程参与人（含委托人、转交/委派/驳回、活跃待办人与受托人），
       // 避免前置特判误拦申请人或已签审批人本人。
       if (instance.applicantUserId === actorUserId) return;
@@ -5994,19 +6009,67 @@ export class FileService {
       projectExpenseRequest?: {
         findFirst: (args: {
           where: { attachmentFileId: string; voidedAt: null | { not: null } };
-          select: { projectId: true; applicantUserId: true };
-        }) => Promise<{ projectId: string; applicantUserId: string } | null>;
+          select: {
+            id?: true;
+            projectId: true;
+            applicantUserId: true;
+            handlerUserId?: true;
+            status?: true;
+          };
+        }) => Promise<{
+          id?: string;
+          projectId: string;
+          applicantUserId: string;
+          handlerUserId?: string | null;
+          status?: string | null;
+        } | null>;
       };
     }).projectExpenseRequest;
     const projectExpenseRequest = projectExpenseRequestClient
       ? await projectExpenseRequestClient.findFirst({
           where: { attachmentFileId: file.id, voidedAt: null },
-          select: { projectId: true, applicantUserId: true }
+          select: {
+            id: true,
+            projectId: true,
+            applicantUserId: true,
+            handlerUserId: true,
+            status: true
+          }
         })
       : null;
     if (projectExpenseRequest) {
-      if (
+      const isExpenseOwner =
         projectExpenseRequest.applicantUserId === actorUserId ||
+        projectExpenseRequest.handlerUserId === actorUserId;
+      if (projectExpenseRequest.status === "draft") {
+        if (isExpenseOwner) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该资料");
+      }
+      if (projectExpenseRequest.status === "abandoned") {
+        const hasApproval =
+          projectExpenseRequest.id &&
+          typeof tx.approvalInstance?.findFirst === "function"
+            ? Boolean(
+                await tx.approvalInstance.findFirst({
+                  where: {
+                    businessType: "project_expense_request",
+                    businessId: projectExpenseRequest.id
+                  },
+                  select: { id: true }
+                })
+              )
+            : false;
+        if (!hasApproval) {
+          if (isExpenseOwner) {
+            return;
+          }
+          throw new ForbiddenException("当前账号无权下载该资料");
+        }
+      }
+      if (
+        isExpenseOwner ||
         (await this.hasProjectRole(
           tx,
           actorUserId,
@@ -6021,14 +6084,34 @@ export class FileService {
 
     // Checked after primary core business entities so an unauthorized reserve entry
     // cannot preempt legitimate original business file downloads via LIMIT 1 short-circuit.
-    const necessaryExpenseReserveEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
-      SELECT reserve."projectId"
+    const necessaryExpenseReserveEvidence = await readBinding<{
+      projectId: string;
+      status?: string | null;
+      preparedByUserId?: string | null;
+      submittedAt?: Date | null;
+      returnedAt?: Date | null;
+    }>(Prisma.sql`
+      SELECT reserve."projectId", entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
       FROM public."ProjectNecessaryExpenseReserveEntry" entry
       JOIN public."ProjectNecessaryExpenseReserve" reserve ON reserve.id = entry."reserveId"
       WHERE entry."evidenceFileId" = ${file.id}
       LIMIT 1
     `);
     if (necessaryExpenseReserveEvidence) {
+      const isPrivateReserveEntry =
+        necessaryExpenseReserveEvidence.status === "draft" ||
+        (necessaryExpenseReserveEvidence.status === "abandoned" &&
+          !necessaryExpenseReserveEvidence.submittedAt &&
+          !necessaryExpenseReserveEvidence.returnedAt);
+      if (isPrivateReserveEntry) {
+        if (
+          necessaryExpenseReserveEvidence.preparedByUserId &&
+          necessaryExpenseReserveEvidence.preparedByUserId === actorUserId
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该必要费用准备依据");
+      }
       if (
         await this.hasProjectRole(
           tx,
@@ -6042,14 +6125,34 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该必要费用准备依据");
     }
 
-    const projectFundDisputeEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
-      SELECT dispute."projectId"
+    const projectFundDisputeEvidence = await readBinding<{
+      projectId: string;
+      status?: string | null;
+      preparedByUserId?: string | null;
+      submittedAt?: Date | null;
+      returnedAt?: Date | null;
+    }>(Prisma.sql`
+      SELECT dispute."projectId", entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
       FROM public."ProjectFundDisputeEntry" entry
       JOIN public."ProjectFundDispute" dispute ON dispute.id = entry."disputeId"
       WHERE entry."evidenceFileId" = ${file.id}
       LIMIT 1
     `);
     if (projectFundDisputeEvidence) {
+      const isPrivateDisputeEntry =
+        projectFundDisputeEvidence.status === "draft" ||
+        (projectFundDisputeEvidence.status === "abandoned" &&
+          !projectFundDisputeEvidence.submittedAt &&
+          !projectFundDisputeEvidence.returnedAt);
+      if (isPrivateDisputeEntry) {
+        if (
+          projectFundDisputeEvidence.preparedByUserId &&
+          projectFundDisputeEvidence.preparedByUserId === actorUserId
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该一般争议资金依据");
+      }
       if (
         await this.hasProjectRole(
           tx,

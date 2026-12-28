@@ -122,7 +122,7 @@ function legacyFileTransaction<T extends object>(transaction: T): T {
         }
         if (sql?.startsWith("/* private_file_project_binding */")) {
           const shape = /SELECT "projectId"(, "businessType")? FROM public\."([A-Za-z]+)" WHERE "([A-Za-z]+)" = \?(?: OR "([A-Za-z]+)" = \?)? LIMIT 1$/u.exec(sql);
-          const joined = /SELECT (reserve|dispute)\."projectId" FROM public\."(ProjectNecessaryExpenseReserveEntry|ProjectFundDisputeEntry)" entry JOIN public\."(?:ProjectNecessaryExpenseReserve|ProjectFundDispute)" \1 ON \1\.id = entry\."(?:reserveId|disputeId)" WHERE entry\."evidenceFileId" = \? LIMIT 1$/u.exec(sql);
+          const joined = /SELECT (reserve|dispute)\."projectId", entry\."status", entry\."preparedByUserId", entry\."submittedAt", entry\."returnedAt" FROM public\."(ProjectNecessaryExpenseReserveEntry|ProjectFundDisputeEntry)" entry JOIN public\."(?:ProjectNecessaryExpenseReserve|ProjectFundDispute)" \1 ON \1\.id = entry\."(?:reserveId|disputeId)" WHERE entry\."evidenceFileId" = \? LIMIT 1$/u.exec(sql);
           const table = shape?.[2] ?? joined?.[2];
           const values = input?.values;
           if (args.length || !table || !Array.isArray(values) ||
@@ -7733,7 +7733,13 @@ describe("FileService", () => {
     expect(ticket.downloadUrl).toContain("actorUserId=budget-director-1");
     expect(tx.projectExpenseRequest.findFirst).toHaveBeenCalledWith({
       where: { attachmentFileId: "file-1", voidedAt: null },
-      select: { projectId: true, applicantUserId: true }
+      select: {
+        id: true,
+        projectId: true,
+        applicantUserId: true,
+        handlerUserId: true,
+        status: true
+      }
     });
     expect(audit.record).toHaveBeenCalledWith(tx, {
       actorUserId: "budget-director-1",

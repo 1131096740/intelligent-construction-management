@@ -979,4 +979,119 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       expect(forgedAssignment).toBe(false);
     });
   });
+
+  describe("7. P1-10a draft/never-submitted-abandoned attachment privacy & P2-4 returned general_procurement guard", () => {
+    it("blocks non-owner project/global role holders from downloading draft & never-submitted abandoned projectExpenseRequest, reserve, and dispute attachments", async () => {
+      const roles = {
+        "u-pm": { projects: { "proj-1": ["project_manager"] } },
+        "u-bd": { projects: { "proj-1": ["budget_director"] } },
+        "u-fd": { global: ["finance_director"] },
+        "u-owner": { projects: { "proj-1": ["employee"] } },
+        "u-handler": { projects: { "proj-1": ["employee"] } }
+      };
+
+      for (const privStatus of ["draft", "abandoned"] as const) {
+        // 1) projectExpenseRequest draft & never-submitted abandoned
+        const expTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          projectExpenseRequest: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: `per-${privStatus}`,
+              projectId: "proj-1",
+              applicantUserId: "u-owner",
+              handlerUserId: "u-handler",
+              status: privStatus
+            })
+          },
+          approvalInstance: { findFirst: jest.fn().mockResolvedValue(null) }
+        });
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-bd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
+        await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-handler")).resolves.toMatchObject({ id: "file-1" });
+
+        // 2) necessaryExpenseReserveEvidence draft & never-submitted abandoned
+        const reserveTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
+            const sql = typeof query?.sql === "string" ? query.sql : query?.strings?.join("?") ?? "";
+            if (sql.includes("to_regclass") || sql.includes("state")) return [{ state: "absent" }];
+            if (sql.includes('FROM public."ProjectNecessaryExpenseReserveEntry"')) {
+              return [{ projectId: "proj-1", status: privStatus, preparedByUserId: "u-owner", submittedAt: null, returnedAt: null }];
+            }
+            return [];
+          })
+        });
+        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
+
+        // 3) projectFundDisputeEvidence draft & never-submitted abandoned
+        const disputeTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
+            const sql = typeof query?.sql === "string" ? query.sql : query?.strings?.join("?") ?? "";
+            if (sql.includes("to_regclass") || sql.includes("state")) return [{ state: "absent" }];
+            if (sql.includes('FROM public."ProjectFundDisputeEntry"')) {
+              return [{ projectId: "proj-1", status: privStatus, preparedByUserId: "u-owner", submittedAt: null, returnedAt: null }];
+            }
+            return [];
+          })
+        });
+        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
+      }
+    });
+
+    it("P2-4: blocks prior reviewers on returned/draft general_procurement in assertApprovalFormBusinessAccess while allowing applicant", async () => {
+      const roles = {
+        "u-prior-reviewer": { global: ["comprehensive_director"] },
+        "u-applicant": { projects: { "proj-1": ["employee"] } }
+      };
+      for (const status of ["draft", "returned"] as const) {
+        const gpTx = makeBaseTx({
+          ...makeRoleResolvers(roles),
+          approvalInstance: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "inst-gp-ret",
+              businessType: "general_procurement",
+              businessId: "gp-ret-1",
+              status: "rejected",
+              applicantUserId: "u-applicant",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  protocolVersion: 1,
+                  executionMode: "serial",
+                  name: "综合部主管",
+                  mode: "any",
+                  roleKeys: ["comprehensive_director"],
+                  approvedRoleKeys: []
+                }
+              ]
+            })
+          },
+          approvalActionLog: {
+            findFirst: jest.fn().mockResolvedValue({ id: "log-prior-review" }),
+            findMany: jest.fn().mockResolvedValue([])
+          },
+          generalProcurement: {
+            findUnique: jest.fn().mockResolvedValue({
+              status,
+              applicantUserId: "u-applicant",
+              projectId: "proj-1"
+            })
+          }
+        });
+        await expect(
+          makeService(gpTx).assertCanViewApprovalFlow("general_procurement", "gp-ret-1", "u-prior-reviewer")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          makeService(gpTx).assertCanViewApprovalFlow("general_procurement", "gp-ret-1", "u-applicant")
+        ).resolves.toBeUndefined();
+      }
+    });
+  });
 });
