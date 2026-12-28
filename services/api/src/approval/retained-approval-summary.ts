@@ -347,11 +347,6 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "standard_clause") {
     return "/合同模板库/标准条款";
   }
-  if (businessType === "settlement_template") {
-    const version = await db.settlementTemplateVersion?.findUnique?.({ where: { id: businessId }, select: { settlementTemplateId: true } });
-    const templateId = text(version?.settlementTemplateId);
-    return templateId ? `/结算模板库/${encodeURIComponent(templateId)}` : "/结算模板库";
-  }
   if (INDEPENDENT_REVIEW_KINDS.has(businessType as never)) {
     return approvalIndependentDutyTarget(
       businessType as "contract_economic_review" | "contract_bank_verification" | "contract_proxy_execution" | "upward_contract_amount_revision" | "upward_receipt_match",

@@ -8,8 +8,7 @@ const read = (relativePath: string) => {
 
 const routes = read("../routes/route-records.ts");
 const readonlyPages = [
-  "./contract-templates/ContractTemplateReadonlyListPage.vue",
-  "./settlement-templates/SettlementTemplateReadonlyPage.vue"
+  "./contract-templates/ContractTemplateReadonlyListPage.vue"
 ];
 const readonlySources = readonlyPages.map(read);
 const combined = readonlySources.join("\n");
@@ -61,30 +60,19 @@ describe("template governance separates public reading and role-bound maintenanc
     const authorizedEditors = [...routes.matchAll(
       /\{\s*path: "([^"]+)",\s*component: \(\) => import\("\.\.\/pages\/(?:contract-templates|settlement-templates)\/(LayoutTemplateManagementPage|LayoutTemplateEditorPage|SettlementTemplateEditorPage)\.vue"\),\s*meta: \{ accessMode: "role_scoped", requiredGlobalRoleKeys: (\["contract_director"\]|settlementTemplateAdminRoleKeys), title: "[^"]+"(?:,\s*activeNavigationPath: "[^"]+")? \}\s*\}/gu
     )];
-    expect(authorizedEditors.map(match => match.slice(1, 4))).toEqual([
-      ["结算模板工作台/新建", "SettlementTemplateEditorPage", "settlementTemplateAdminRoleKeys"],
-      ["结算模板工作台/:templateId", "SettlementTemplateEditorPage", "settlementTemplateAdminRoleKeys"]
-    ]);
-    const legacyRoutes = authorizedEditors.reduce((source, match) => source.replace(match[0], ""), routes);
+    expect(authorizedEditors).toEqual([]);
+    const legacyRoutes = routes;
     expect(legacyRoutes).not.toMatch(
       /ContractScenarioGovernancePage|ContractTemplateEditorPage|LayoutTemplateManagementPage|LayoutTemplateEditorPage|ContractNumberRulePage|ContractTemplateListPage|StandardClauseLibraryPage|SettlementTemplateEditorPage/
     );
   });
 
-  it("keeps mutations out of all seven reading pages and gates the rich template studio", () => {
-    const [templateList, ...otherPages] = readonlySources;
+  it("keeps mutations out of the retained template reading page and gates the rich template studio", () => {
+    const [templateList] = readonlySources;
     expect(templateList).toContain('<ContractRichTemplateStudioPanel v-if="canManageRichTemplates"');
     expect(templateList).toContain('role === "contract_director" || role === "super_admin"');
-    for (const source of otherPages) {
-      expect(source).toContain("只读查阅");
-      expect(source).not.toContain("上线准备期间暂为只读");
-    }
     for (const wrapper of mutationWrappers) {
       expect(combined).not.toContain(wrapper);
     }
-  });
-
-  it("preserves the settlement template governance read model", () => {
-    expect(combined).toContain("getSettlementTemplate");
   });
 });

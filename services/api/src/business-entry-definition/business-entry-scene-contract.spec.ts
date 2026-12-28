@@ -20,7 +20,6 @@ const POL19P3_SCENES = [
   "contract_business_template",
   "contract_layout_template_version",
   "standard_clause_version",
-  "settlement_template_version",
   "user_self_profile"
 ] as const;
 
@@ -315,8 +314,7 @@ describe("POL-19P3 explicit scene contract", () => {
     const templateTargets = [
       ["contract_business_template", "contractBusinessTemplate"],
       ["contract_layout_template_version", "contractLayoutTemplateVersion"],
-      ["standard_clause_version", "standardClauseVersion"],
-      ["settlement_template_version", "settlementTemplateVersion"]
+      ["standard_clause_version", "standardClauseVersion"]
     ] as const;
 
     for (const [sceneKey, model] of templateTargets) {

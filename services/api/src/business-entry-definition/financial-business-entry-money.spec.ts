@@ -8,9 +8,6 @@ import {
   paymentRequestEntryValues
 } from "../payment/payment-request-business-entry-definition";
 import { PAYMENT_REQUEST_ENTRY_POLICY } from "../payment/payment-request-business-entry-policy";
-import { settlementBasicEntryDefinition, settlementBasicEntryValues } from "../settlement/settlement-business-entry-definition";
-import { settlementLineEntryDefinition, settlementLineEntryValues } from "../settlement/settlement-line-business-entry-definition";
-import { canonicalSettlementLine } from "../settlement/settlement-line-calculator";
 import { BusinessEntryTransactionService } from "./business-entry-transaction.service";
 import { createBusinessEntryTransactionSceneRegistry } from "./business-entry-transaction-scene-registry";
 
@@ -207,49 +204,4 @@ describe("financial business-entry money values", () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     }
   });
-
-  it("keeps settlement header and line amounts above one thousand yuan validator-safe", () => {
-    const basicFacts = { contractVersionId: "version-1", settlementTemplateVersionId: "template-1", code: "JS-1",
-      periodLabel: "2026-09", periodEnd: null, isFinal: false, finalDeclarationSnapshot: null,
-      finalCumulativeAmountCents: 500000n, fieldReviewerUserId: null, fieldReviewerRoleKey: null };
-    const basic = settlementBasicEntryValues(basicFacts);
-    expect(valid(settlementBasicEntryDefinition(basicFacts), basic, ["contract_staff"])).toBe(true);
-    const facts = { sourceType: "manual_adjustment", name: "调整", amountCents: 500000n };
-    expect(valid(settlementLineEntryDefinition(facts), settlementLineEntryValues(facts), ["contract_staff"])).toBe(true);
-  });
-
-  it("accepts exact settlement quantity text without converting it to a JavaScript number", () => {
-    const facts = { sourceType: "manual_adjustment", name: "调整", quantity: "2.5", amountCents: 500000n };
-    const result = createBusinessEntryDefinitionRegistry([settlementLineEntryDefinition(facts)]).validateDraft({
-      sceneKey: "settlement_line", definitionVersion: 2, target: target("settlement_line"), expectedRevision: 0,
-      values: settlementLineEntryValues(facts)
-    }, ["contract_staff"]);
-    expect(result.valid).toBe(true);
-    expect(result.values.quantity).toBe("2.5");
-  });
-
-  it("accepts the legal negative manual adjustment amount without widening ordinary money", () => {
-    const facts = canonicalSettlementLine({
-      sourceType: "manual_adjustment", adjustmentKind: "over_settlement_offset",
-      name: "超结冲减", amountCents: "-500000", reason: "冲减前期超结",
-      relatedSettlementLineId: "settlement-line-previous", overageReason: "原清单工程量调减"
-    }, undefined, 0);
-    expect(facts).toMatchObject({ amountCents: -500000n, relatedSettlementLineId: "settlement-line-previous" });
-    const result = createBusinessEntryDefinitionRegistry([settlementLineEntryDefinition(facts)]).validateDraft({
-      sceneKey: "settlement_line", definitionVersion: 2, target: target("settlement_line"), expectedRevision: 0,
-      values: settlementLineEntryValues(facts)
-    }, ["contract_staff"]);
-    expect(settlementLineEntryValues(facts).amountYuan).toBe("-5000.00");
-    expect(result.valid).toBe(true);
-    const ordinaryFacts = { sourceType: "manual_adjustment", name: "调整", unitPriceCents: -100n, amountCents: 500000n };
-    expect(valid(settlementLineEntryDefinition(ordinaryFacts), settlementLineEntryValues(ordinaryFacts), ["contract_staff"])).toBe(false);
-  });
-
-  it.each(["1e3", "-1", "1.001", "1000000000000000000"])(
-    "rejects invalid exact settlement quantity text %s",
-    (quantity) => {
-      const facts = { sourceType: "manual_adjustment", name: "调整", quantity, amountCents: 500000n };
-      expect(valid(settlementLineEntryDefinition(facts), settlementLineEntryValues(facts), ["contract_staff"])).toBe(false);
-    }
-  );
 });

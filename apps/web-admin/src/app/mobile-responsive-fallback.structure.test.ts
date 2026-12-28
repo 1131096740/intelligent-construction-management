@@ -128,7 +128,7 @@ describe("mobile responsive fallback structure guards", () => {
       }
     }
 
-    expect(filesWithNarrowContainer.length).toBeGreaterThanOrEqual(50);
+    expect(filesWithNarrowContainer.length).toBeGreaterThanOrEqual(45);
     expect(missingFallbacks).toEqual([]);
   });
 

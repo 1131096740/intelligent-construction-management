@@ -1,6 +1,9 @@
 import { isRetiredWageOutflow } from "../fund-execution/fund-execution-wage-retirement";
-import { isLegacySettlementApproval } from "../settlement/legacy-settlement-approval";
 import { resolveContractOriginators } from "../contract/contract-originators";
+
+function isLegacySettlementApproval(instance: { businessType: string; flowType: string }): boolean {
+  return instance.businessType === "settlement" && instance.flowType === "settlement.approve";
+}
 import { CONTRACT_PARALLEL_DUTY_RESOURCE, contractParallelDutyId, contractParallelDutyIdentity, contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
 import { isLegacyContractParallelRound } from "../contract/contract-approval-cutover";
 import { isLiveOrdinaryPaymentDelegation, isOrdinaryPaymentParallelRound, paymentParallelRoundEvidence, resolveOrdinaryPaymentDuty } from "../payment/ordinary-payment-parallel";

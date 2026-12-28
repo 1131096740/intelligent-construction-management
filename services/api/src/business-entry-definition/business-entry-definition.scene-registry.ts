@@ -12,7 +12,6 @@ import {
   PROJECT_BASIC_MAINTAINER_ROLES,
   isPaymentPlanEditableStatus
 } from "@jiangkong/shared-domain";
-import { SETTLEMENT_TEMPLATE_ENTRY_DEFINITION } from "../settlement/settlement-template-entry-definition";
 import {
   createBusinessEntryDefinitionRegistry,
   MASTER_DATA_MAINTAINER_ROLES,
@@ -45,7 +44,6 @@ const organizationRoles = ORGANIZATION_ENTRY_MANAGER_ROLE_KEYS;
 const companyRoles = MASTER_DATA_MAINTAINER_ROLES;
 const contractTemplateRoles = ["contract_director"] as const;
 const businessPartyCreateRoles = ACTION_REQUIRED_ROLES["business_party.create"];
-const settlementTemplateRoles = ["contract_director", "super_admin"] as const;
 const authenticatedSelf = ["authenticated_self"] as unknown as readonly RoleKey[];
 const spotProcurementCreateRoles = ACTION_REQUIRED_ROLES["spot_procurement.create"];
 const spotProcurementRequestRoles = ACTION_REQUIRED_ROLES["spot_procurement.create"];
@@ -185,16 +183,6 @@ const resolveClauseVersion = async ({ target, operation, prisma }: Parameters<No
   if (!id) return false;
   const status = editableStatus(operation);
   return Boolean(await prisma.standardClauseVersion.findUnique({
-    where: { id, ...(status ? { status } : {}) },
-    select: { id: true }
-  }));
-};
-
-const resolveSettlementVersion = async ({ target, operation, prisma }: Parameters<NonNullable<BusinessEntrySceneAccessPolicy["target"]["resolve"]>>[0]) => {
-  const id = existingTargetId(target);
-  if (!id) return false;
-  const status = editableStatus(operation);
-  return Boolean(await prisma.settlementTemplateVersion.findUnique({
     where: { id, ...(status ? { status } : {}) },
     select: { id: true }
   }));
@@ -749,7 +737,6 @@ export const BUSINESS_ENTRY_SCENE_DEFINITIONS: readonly BusinessEntrySceneDefini
     textField("name", "条款名称", contractTemplateRoles),
     textField("title", "条款标题", contractTemplateRoles)
   ]),
-  SETTLEMENT_TEMPLATE_ENTRY_DEFINITION,
   {
     ...globalDefinition("user_self_profile", "user_self_profile", "本人资料", [
       textField("name", "姓名", authenticatedSelf),
@@ -943,11 +930,6 @@ export const BUSINESS_ENTRY_SCENE_ACCESS_POLICIES: readonly BusinessEntrySceneAc
       sceneKey: "standard_clause_version",
       target: globalTarget("standard_clause_version", resolveClauseVersion),
       permission: { kind: "role_keys", roleKeys: contractTemplateRoles, roleScope: "global" }
-    },
-    {
-      sceneKey: "settlement_template_version",
-      target: globalTarget("settlement_template_version", resolveSettlementVersion),
-      permission: { kind: "role_keys", roleKeys: settlementTemplateRoles, roleScope: "global" }
     },
     {
       sceneKey: "user_self_profile",

@@ -22,9 +22,8 @@ describe("core business entry visibility", () => {
     expect(visibleBusinessTasks([])).toEqual([]);
   });
 
-  it("resolves 模板与资料 breadcrumb parent consistently for 合同模板库, 结算模板库, and 结算模板工作台 across roles", () => {
+  it("resolves 模板与资料 breadcrumb parent consistently for 合同模板库 across roles", () => {
     const directorGroups = visibleAdminNavigationGroups(["contract_director"], ["contract_director"]);
-    const superAdminGroups = visibleAdminNavigationGroups(["super_admin"], ["super_admin"]);
 
     expect(
       resolveBreadcrumbGroupLabel({
@@ -32,35 +31,6 @@ describe("core business entry visibility", () => {
         allGroups: adminNavigationGroups,
         activePath: "/合同模板库",
         routePath: "/合同模板库"
-      })
-    ).toBe("模板与资料");
-
-    expect(
-      resolveBreadcrumbGroupLabel({
-        visibleGroups: directorGroups,
-        allGroups: adminNavigationGroups,
-        activePath: "/结算模板工作台",
-        explicitNavigationPath: "/结算模板工作台",
-        routePath: "/结算模板库"
-      })
-    ).toBe("模板与资料");
-
-    expect(
-      resolveBreadcrumbGroupLabel({
-        visibleGroups: superAdminGroups,
-        allGroups: adminNavigationGroups,
-        activePath: "/结算模板库",
-        explicitNavigationPath: "/结算模板工作台",
-        routePath: "/结算模板库"
-      })
-    ).toBe("模板与资料");
-
-    expect(
-      resolveBreadcrumbGroupLabel({
-        visibleGroups: superAdminGroups,
-        allGroups: adminNavigationGroups,
-        activePath: "/结算模板工作台",
-        routePath: "/结算模板工作台"
       })
     ).toBe("模板与资料");
   });

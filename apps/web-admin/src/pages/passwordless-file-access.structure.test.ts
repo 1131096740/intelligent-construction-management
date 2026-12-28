@@ -29,9 +29,6 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(signedChanges).not.toContain("确认下载签署原件");
     expect(signedChanges).not.toContain("<label>下载原因");
 
-    const settlementTemplate = readSrc("pages/settlement-templates/SettlementTemplateEditorPage.vue");
-    expect(settlementTemplate).not.toContain('label="下载原因"');
-
     const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
     expect(contractDetail).not.toContain("确认下载敏感合同文件？");
     expect(contractDetail).not.toContain("确认预览合同正式文件？");

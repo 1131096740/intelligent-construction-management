@@ -191,17 +191,6 @@ export const ORGANIZATION_DIRECTORY_READ_ROLE_KEYS = [
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
-/** 结算模板治理（`/结算模板工作台`）的全局维护岗位。 */
-export const SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS = [
-  "contract_director"
-] as const satisfies readonly RoleKey[];
-
-/** 结算模板治理台账只读查阅岗位（含董事长全局只读查看）。 */
-export const SETTLEMENT_TEMPLATE_READ_ROLE_KEYS = [
-  ...SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
-  "chairman"
-] as const satisfies readonly RoleKey[];
-
 /** 合同模板库入口只读查阅岗位（含董事长全局只读查看）。 */
 export const CONTRACT_TEMPLATE_LIBRARY_READ_ROLE_KEYS = [
   "contract_staff",
@@ -333,11 +322,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
   contract_template_library: {
     kind: "positions",
     roles: CONTRACT_TEMPLATE_LIBRARY_READ_ROLE_KEYS
-  },
-  settlement_template_workbench: {
-    kind: "positions",
-    roles: SETTLEMENT_TEMPLATE_READ_ROLE_KEYS,
-    globalOnly: true
   },
   settlement_workbench: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   project_fund_plan: {

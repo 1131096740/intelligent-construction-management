@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
 import { OperatingTakeoverService } from "../operating-takeover/operating-takeover.service";
 import { AuditService } from "../audit/audit.service";
-import { SettlementDraftService } from "../settlement/settlement-draft.service";
 import { ContractTakeoverService } from "../contract-takeover/contract-takeover.service";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
@@ -98,14 +97,19 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
   async function file() {
     return db.fileObject.create({ data: { bucket: "local", objectKey: randomUUID(), originalName: "合成附件.pdf", mimeType: "application/pdf", sizeBytes: 10, uploadedByUserId: actor, contentSha256: "a".repeat(64) } });
   }
-  const settlements = new SettlementDraftService(db as never, new AuditService());
+  const deleteSettlementDraft = async (draftId: string, actorId: string, expectedRevision: number) => {
+    const [result] = await db.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+      SELECT public.jg_delete_unsubmitted_settlement(${draftId}, ${actorId}, ${expectedRevision}::integer) AS deleted
+    `);
+    return result?.deleted ?? false;
+  };
   const takeovers = new ContractTakeoverService(db as never, new AuditService(), {} as never);
   run("删除带文件和明细的结算草稿，释放流程占位并保留审计", async () => {
     const { draft, process } = await settlement(); const f = await file(); const lineFile = await file();
     const line = await db.settlementDraftLine.create({ data: { settlementDraftId: draft.id, lineKey: "manual:1", sourceType: "manual_adjustment", name: "测试明细", calculationMode: "manual_adjustment", sortOrder: 1 } });
     await db.settlementLineAttachment.create({ data: { settlementDraftLineId: line.id, fileId: lineFile.id, purpose: "测试依据", uploadedByUserId: actor } });
     await db.settlementSignedDocument.create({ data: { settlementDraftId: draft.id, fileId: f.id, purpose: "frozen_counterparty_copy", generationStatus: "completed", contentSha256: f.contentSha256!, pageCount: 1, sourceRevision: 1, businessSnapshotToken: "test", generatedByUserId: actor } });
-    expect(await settlements.abandon(project, draft.id, actor, { expectedRevision: 1, action: "delete_pristine_draft" })).toMatchObject({ status: "deleted" });
+    expect(await deleteSettlementDraft(draft.id, actor, 1)).toBe(true);
     expect(await db.settlementDraft.findUnique({ where: { id: draft.id } })).toBeNull();
     expect(await db.settlementDraftLine.count({ where: { settlementDraftId: draft.id } })).toBe(0);
     expect(await db.settlementLineAttachment.count({ where: { settlementDraftLineId: line.id } })).toBe(0);
@@ -121,11 +125,11 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
   });
   run("结算越权、过期版本和已提交均拒绝删除", async () => {
     const { draft } = await settlement();
-    await expect(settlements.abandon(project, draft.id, other, { expectedRevision: 1, action: "delete_pristine_draft" })).rejects.toThrow();
-    await expect(settlements.abandon(project, draft.id, actor, { expectedRevision: 2, action: "delete_pristine_draft" })).rejects.toThrow();
+    expect(await deleteSettlementDraft(draft.id, other, 1)).toBe(false);
+    expect(await deleteSettlementDraft(draft.id, actor, 2)).toBe(false);
     const formal = await db.settlement.create({ data: { projectId: project, contractId: draft.contractId, contractVersionId: draft.contractVersionId, paymentTermsVersionId: draft.paymentTermsVersionId, code: randomUUID(), periodLabel: "2026-10", status: "approval_pending", amountCents: 100n, payableAmountCents: 100n } });
     await db.settlementDraft.update({ where: { id: draft.id }, data: { status: "submitted", submittedAt: new Date(), submittedSettlementId: formal.id } });
-    await expect(settlements.abandon(project, draft.id, actor, { expectedRevision: 1, action: "delete_pristine_draft" })).rejects.toThrow();
+    expect(await deleteSettlementDraft(draft.id, actor, 1)).toBe(false);
     expect(await db.auditLog.count({ where: { businessId: draft.id, action: "settlement.draft.delete" } })).toBe(0);
   });
   async function takeover() {
@@ -233,8 +237,8 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
   });
   run("并发重复删除只成功一次且只有一份审计", async () => {
     const { draft } = await settlement();
-    const results = await Promise.allSettled([1,2].map(() => settlements.abandon(project,draft.id,actor,{ expectedRevision: 1, action: "delete_pristine_draft" })));
-    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const results = await Promise.all([1, 2].map(() => deleteSettlementDraft(draft.id, actor, 1)));
+    expect(results.filter(Boolean)).toHaveLength(1);
     expect(await db.settlementDraft.count({ where: { id: draft.id } })).toBe(0);
     expect(await db.auditLog.count({ where: { businessId: draft.id, action: "settlement.draft.delete" } })).toBe(1);
   });

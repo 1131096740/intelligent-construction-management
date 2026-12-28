@@ -130,7 +130,6 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   contract_business_template: "review",
   contract_layout_template: "review",
   standard_clause: "review",
-  settlement_template: "review",
   contract_seal: "approval",
   employee_registration: "approval"
 };

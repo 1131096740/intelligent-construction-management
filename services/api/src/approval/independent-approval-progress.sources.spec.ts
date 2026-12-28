@@ -40,7 +40,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(59);
+    expect(SOURCES).toHaveLength(58);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -216,8 +216,7 @@ describe("independent review source eligibility", () => {
   it.each([
     ["contract_template", "contractBusinessTemplateVersion", "contractBusinessTemplate", "templateId"],
     ["layout_template", "contractLayoutTemplateVersion", "contractLayoutTemplate", "layoutTemplateId"],
-    ["standard_clause", "standardClauseVersion", "standardClause", "clauseId"],
-    ["settlement_template", "settlementTemplateVersion", "settlementTemplate", "settlementTemplateId"]
+    ["standard_clause", "standardClauseVersion", "standardClause", "clauseId"]
   ])("preserves %s technical publication policy without exposing drafts", async (kind, model, parent, key) => {
     const version = row({ status: "submitted", submittedByUserId: "author", [key]: "parent" });
     const data = { [model]: [version], [parent]: [row({ id: "parent" })] };
@@ -1065,12 +1064,11 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
       })
     );
 
-    // 3. 4 retired sources return [] from listActiveIds with 0 DB queries while layout_template remains active
+    // 3. 3 retired sources return [] from listActiveIds with 0 DB queries while layout_template remains active
     for (const [retiredKind, modelName] of [
       ["fund_movement", "fundMovement"],
       ["contract_template", "contractBusinessTemplateVersion"],
-      ["standard_clause", "standardClauseVersion"],
-      ["settlement_template", "settlementTemplateVersion"]
+      ["standard_clause", "standardClauseVersion"]
     ] as const) {
       delegates[modelName].findMany.mockClear();
       expect(await source(retiredKind).listActiveIds!(client)).toEqual([]);

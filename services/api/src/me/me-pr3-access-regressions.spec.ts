@@ -367,10 +367,10 @@ describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () =
     // Retired SpotProcurementReceipt review items are no longer emitted in startedByMe
     expect(started.some((item) => item.id.startsWith("started:receipt_review:"))).toBe(false);
 
-    // P1-3: Exact valid template routes (zero invalid /合同模板管理 or /费用与报销 routes)
+    // P1-3: Exact valid template routes (zero invalid /合同模板管理 or /费用与报销 routes); retired settlement_template is no longer emitted
     expect(started.find((item) => item.id === "started:contract_template:cbt-1")?.targetPath).toBe("/合同模板库");
     expect(started.find((item) => item.id === "started:standard_clause:sc-1")?.targetPath).toBe("/合同模板库/标准条款");
-    expect(started.find((item) => item.id === "started:settlement_template:st-1")?.targetPath).toBe("/结算模板工作台");
+    expect(started.find((item) => item.id === "started:settlement_template:st-1")).toBeUndefined();
 
     // P1-4: NEVER synthesize 404-causing independent:* progressInstanceId for pre-upload archive stages
     const noFileSealArchive = started.find((item) => item.id === "started:contract-archive:cv-seal-pending-no-file");

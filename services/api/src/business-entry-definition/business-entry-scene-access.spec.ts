@@ -26,7 +26,6 @@ const POL19P3_SCENE_KEYS = [
   "contract_business_template",
   "contract_layout_template_version",
   "standard_clause_version",
-  "settlement_template_version",
   "user_self_profile"
 ] as const;
 

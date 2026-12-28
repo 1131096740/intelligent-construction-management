@@ -4,7 +4,6 @@ import type {
   DetailActionReadModel,
   ProjectContractingMode
 } from "@jiangkong/shared-domain";
-import type { SettlementLineDraftPayload } from "./settlement-drafts.api";
 import type { ContractDetailResponse as ContractDetailReadModel } from "./contract-detail.api";
 import type {
   PaymentLifecycleDetailReadModel,
@@ -651,21 +650,6 @@ export interface ReviewContractTakeoverCompanyEntityCorrectionPayload {
   decision: "approve" | "reject";
   comment?: string;
   currentPassword: string;
-}
-
-export interface CreateSettlementPayload {
-  contractVersionId: string;
-  settlementTemplateVersionId: string;
-  code: string;
-  periodLabel: string;
-  amountCents?: string;
-  isFinal?: boolean;
-  settlementLines?: SettlementLineDraftPayload[];
-}
-
-export interface CreateSettlementReadModel {
-  id: string;
-  code: string;
 }
 
 export interface CreatePaymentRequestPayload {

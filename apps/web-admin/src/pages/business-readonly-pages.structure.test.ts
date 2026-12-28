@@ -15,10 +15,7 @@ describe("business read-only page boundaries", () => {
       '!canManageContracts.value && requested === "my_drafts"'
     );
     expect(contracts).not.toContain("loadMyDrafts");
-    expect(settlements).toContain("if (canManageSettlements.value)");
-    expect(settlements).toContain(
-      '!canManageSettlements.value && requested === "my_drafts"'
-    );
+    expect(settlements).not.toContain("历史草稿");
     expect(settlements).not.toContain("loadSettlementDrafts");
   });
 

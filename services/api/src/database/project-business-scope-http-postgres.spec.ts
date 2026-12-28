@@ -9,7 +9,6 @@ import { createApiValidationPipe } from "../validation/api-validation";
 import { PrismaClient } from "@prisma/client";
 import { PrismaService } from "./prisma.service";
 import { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
-import { SettlementService } from "../settlement/settlement.service";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 
@@ -398,22 +397,22 @@ describePg("多项目业务范围公开 HTTP / PostgreSQL 16", () => {
     expectStatus(await request(reviewRoute, secondManager, review), 201);
   });
 
-  it("结算现场复核和经理都来自合同项目，项目岗位与花名册不混为专业授权", async () => {
+  it("结算详情与项目岗位边界按合同项目隔离，无关员工不可跨项目读取", async () => {
     const db = app.get(PrismaService);
     const ownMaterial = await person("material_staff", [second]);
     await person("material_staff", [first]);
     const contract = await db.contract.create({ data: { code: randomUUID(), name: "合成乙项目材料合同", counterparty: "合成供应商", projectId: second, contractTypeKey: "material_purchase", ownerUserId: companyContract.id } });
     const version = await historicalFixtureOwner.contractVersion.create({ data: { contractId: contract.id, versionNo: 1, changeType: "original", status: "effective", amountCents: 10000n, draftData: {}, templateSnapshot: {}, clauseSnapshot: [] } });
-    const options = await request(`/settlement-workbench/contract-versions/${version.id}/participant-options`, companyContract);
-    expectStatus(options, 200);
-    expect(options.body.options.map((row: { userId: string }) => row.userId).sort()).toEqual([ownMaterial.id, materialStaff.id].sort());
-    const service = app.get(SettlementService);
-    const nodes = await db.$transaction((tx) => service.freezeGovernedSettlementFacts(tx, contract, false, companyContract.id, {
-      draftId: randomUUID(), governanceVersion: 1, fieldReviewerUserId: ownMaterial.id, fieldReviewerRoleKey: "material_staff",
-      finalConfirmations: { finalScopeCompleted: null, finalPriorSettlementsIncluded: null, finalNoOutstandingSettlements: null, finalWithinContractCap: null, finalNoFurtherOrdinarySettlements: null }
-    }));
-    expect(nodes.frozenNodes.find((node) => node.roleKeys.includes("project_manager"))?.candidateUserIds).toEqual([secondManager.id]);
-    expect((await request(`/settlement-workbench/contract-versions/${version.id}/participant-options`, employee)).status).toBe(403);
+    const terms = await db.paymentTermsVersion.create({ data: { contractId: contract.id, contractVersionId: version.id, versionNo: 1, status: "effective", originalText: "测试条款" } });
+    const settlement = await db.settlement.create({ data: {
+      projectId: second, contractId: contract.id, contractVersionId: version.id, paymentTermsVersionId: terms.id,
+      code: randomUUID(), periodLabel: "2026-10", status: "effective", amountCents: 5000n, payableAmountCents: 5000n, preparedByUserId: companyContract.id
+    } });
+    expectStatus(await request(`/settlements/${settlement.id}`, companyContract), 200);
+    expectStatus(await request(`/settlements/${settlement.id}`, secondManager), 200);
+    expect((await request(`/settlements/${settlement.id}`, firstManager)).status).toBe(403);
+    expect((await request(`/settlements/${settlement.id}`, ownMaterial)).status).toBe(403);
+    expect((await request(`/settlements/${settlement.id}`, employee)).status).toBe(403);
   });
 
   it("零采在乙项目新建和提交，甲经理不能审批，付款继承乙项目", async () => {

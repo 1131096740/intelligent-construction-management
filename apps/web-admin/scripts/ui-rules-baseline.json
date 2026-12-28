@@ -2,22 +2,22 @@
   "schemaVersion": 1,
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
-    "hardcodedFontSize": 59,
-    "hardcodedSpacing": 188,
+    "hardcodedFontSize": 54,
+    "hardcodedSpacing": 183,
     "legacyTokenAlias": 0,
     "directTdVar": 7,
     "nonstandardBreakpoints": 0,
     "unsafeCurrencyConcat": 74,
-    "hardcodedFontWeight": 38,
+    "hardcodedFontWeight": 36,
     "hardcodedLineHeight": 26,
     "deprecatedWordBreak": 11,
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
-    "pagesMissingResponsiveSkeleton": 2,
-    "pageScopedStyleLines": 12064,
-    "rawTagInPages": 310,
+    "pagesMissingResponsiveSkeleton": 1,
+    "pageScopedStyleLines": 11711,
+    "rawTagInPages": 305,
     "warningButtonInPages": 53,
-    "brandColorInPages": 102,
+    "brandColorInPages": 99,
     "pseudoIconOrAbbrev": 0
   },
   "ratchets": {
@@ -35,9 +35,7 @@
       "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 4,
       "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 3,
       "src/pages/projects/components/OwnerContractPanel.vue": 4,
-      "src/pages/settings/SettingsPage.vue": 10,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 2,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3
+      "src/pages/settings/SettingsPage.vue": 10
     },
     "hardcodedSpacing": {
       "src/app/AdminLayout.vue": 2,
@@ -86,9 +84,7 @@
       "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 7,
       "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 5,
       "src/pages/projects/components/OwnerContractPanel.vue": 3,
-      "src/pages/settings/SettingsPage.vue": 37,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 2,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3
+      "src/pages/settings/SettingsPage.vue": 37
     },
     "legacyTokenAlias": {},
     "directTdVar": {
@@ -153,9 +149,7 @@
       "src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue": 1,
       "src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue": 2,
       "src/pages/organization/OrganizationManagementPage.vue": 2,
-      "src/pages/settings/SettingsPage.vue": 9,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 1,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 1
+      "src/pages/settings/SettingsPage.vue": 9
     },
     "hardcodedLineHeight": {
       "src/app/WorkItemNotifications.vue": 1,
@@ -195,8 +189,7 @@
     },
     "deprecatedComponentImports": {},
     "pagesMissingResponsiveSkeleton": [
-      "src/pages/contract-templates/ContractTemplateReadonlyListPage.vue",
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue"
+      "src/pages/contract-templates/ContractTemplateReadonlyListPage.vue"
     ],
     "pageScopedStyleLines": {
       "src/pages/approval-center/ApprovalCenterPage.vue": 238,
@@ -279,10 +272,6 @@
       "src/pages/search/GlobalSearchPage.vue": 12,
       "src/pages/settings/HandwrittenSignaturePage.vue": 39,
       "src/pages/settings/SettingsPage.vue": 386,
-      "src/pages/settlement-templates/SettlementTemplateEditorPage.vue": 107,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 53,
-      "src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue": 63,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 130,
       "src/pages/settlements/SettlementDetailPage.vue": 308,
       "src/pages/settlements/SettlementListPage.vue": 133,
       "src/pages/settlements/SignedContractSettlementPage.vue": 178,
@@ -373,9 +362,6 @@
       "src/pages/projects/components/UpwardRemittanceFundLinkagePanel.vue": 1,
       "src/pages/settings/SettingsPage.vue": 1,
       "src/pages/settings/components/JgActiveSessionsPanel.vue": 2,
-      "src/pages/settlement-templates/SettlementTemplateEditorPage.vue": 1,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 1,
-      "src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue": 3,
       "src/pages/settlements/SettlementDetailPage.vue": 5,
       "src/pages/settlements/SignedContractSettlementPage.vue": 1,
       "src/pages/settlements/components/FullSettlementLedgerPanel.vue": 4,
@@ -453,8 +439,6 @@
       "src/pages/projects/ProjectOperatingTakeoverPage.vue": 2,
       "src/pages/settings/ApprovalFlowReadonlyPanel.vue": 1,
       "src/pages/settings/SettingsPage.vue": 2,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 1,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 2,
       "src/pages/settlements/SettlementDetailPage.vue": 2,
       "src/pages/settlements/SettlementListPage.vue": 1,
       "src/pages/settlements/SignedContractSettlementPage.vue": 1,

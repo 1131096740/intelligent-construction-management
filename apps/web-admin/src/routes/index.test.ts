@@ -31,35 +31,18 @@ import {
   historicalTakeoverRoleKeys,
   organizationAdminRoleKeys,
   companyEntityReaderRoleKeys,
-  settlementTemplateAdminRoleKeys,
-  settlementTemplateReadRoleKeys,
-  settlementMaintenanceRoleKeys,
   visibleAdminNavigationGroups,
   visibleAdminNavigationItems,
   webAdminRoutes
 } from "./route-records";
 
 describe("web admin routes", () => {
-  it("旧结算新建路由转到结算工作台并保留带坐标的历史链接", async () => {
-    const legacy = childRoute("结算工作台/新建");
-    const component = { render: () => null };
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: "/结算工作台/新建", component, beforeEnter: legacy?.beforeEnter },
-        { path: "/结算工作台", component },
-        { path: "/", component }
-      ]
+  it("旧结算新建路由统一重定向到结算工作台", () => {
+    expect(redirectOf("结算工作台/新建")).toBe("/结算工作台");
+    expect(redirectOf("结算工作台/新建", {}, { project: "project-1" })).toEqual({
+      path: "/结算工作台",
+      query: { project: "project-1" }
     });
-
-    await router.push("/结算工作台/新建");
-    expect(router.currentRoute.value.path).toBe("/结算工作台");
-    await router.push({ path: "/结算工作台/新建", query: { project: "project-1" } });
-    expect(router.currentRoute.value.path).toBe("/结算工作台");
-    expect(router.currentRoute.value.query).toEqual({ project: "project-1" });
-    await router.push({ path: "/结算工作台/新建", query: { project: "project-1", draftId: "draft-1" } });
-    expect(router.currentRoute.value.path).toBe("/结算工作台/新建");
-    expect(router.currentRoute.value.query).toEqual({ project: "project-1", draftId: "draft-1" });
   });
 
   function browserWindowStub(position: number) {
@@ -760,7 +743,6 @@ describe("web admin routes", () => {
       "审计日志",
       "我方公司主体",
       "合同模板库",
-      "结算模板库",
       "合作单位档案",
       "委托台账",
       "组织权限",
@@ -788,12 +770,6 @@ describe("web admin routes", () => {
       path: "/结算工作台",
       query: { project: "proj-1" }
     });
-    expect(redirectOf("settlements/new", {}, { draftId: "draft-1" })).toEqual({
-      path: "/结算工作台/新建",
-      query: { draftId: "draft-1" }
-    });
-    expect(redirectOf("settlement-templates")).toBe("/结算模板库");
-    expect(redirectOf("settlement-templates/:templateId", { templateId: "TPL-1" })).toBe("/结算模板库/TPL-1");
     expect(redirectOf("payments")).toBe("/付款管理");
     expect(redirectOf("payments/new")).toBe("/付款工作台");
     expect(redirectOf("spot-procurements")).toBe("/零星采购工作台");
@@ -826,8 +802,6 @@ describe("web admin routes", () => {
     expect(redirectOf("business-parties/:partyId", { partyId: "BP-1" })).toBe("/合作单位档案/BP-1");
     expect(childRoute("合作单位档案")?.component).toBeDefined();
     expect(childRoute("合作单位档案")?.meta?.requiredGlobalRoleKeys).toBeUndefined();
-    expect(redirectOf("结算模板库/新建")).toBe("/结算模板工作台/新建");
-    expect(redirectOf("settlement-templates/new")).toBe("/结算模板工作台/新建");
     expect(redirectOf("delegations")).toBe("/委托台账");
     expect(redirectOf("审批委托")).toBe("/委托台账");
     expect(redirectOf("项目历史经营接管")).toBe("/历史经营接管");
@@ -877,10 +851,9 @@ describe("web admin routes", () => {
     expect(String(childRoute("项目经营")?.component)).toContain("ProjectOperatingOverviewPage.vue");
   });
 
-  it("surfaces 历史经营接管, 结算模板工作台, and 组织权限 into formal role-scoped sidebar navigation", () => {
+  it("surfaces 历史经营接管 and 组织权限 into formal role-scoped sidebar navigation", () => {
     const ownerLedgerRoute = childRoute("业主结算与收款");
     const takeoverRoute = childRoute("历史经营接管");
-    const settlementTemplateRoute = childRoute("结算模板工作台");
     const orgRoute = childRoute("组织权限");
 
     expect(String(ownerLedgerRoute?.component)).toContain("OwnerSettlementPaymentPage.vue");
@@ -889,11 +862,9 @@ describe("web admin routes", () => {
       title: "业主结算与收款"
     });
     expect(String(takeoverRoute?.component)).toContain("ProjectOperatingTakeoverPage.vue");
-    expect(String(settlementTemplateRoute?.component)).toContain("SettlementTemplateListPage.vue");
     expect(String(orgRoute?.component)).toContain("OrganizationManagementPage.vue");
     expect(adminNavigationItems.some((item) => item.path === "/业主结算与收款")).toBe(true);
     expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(true);
-    expect(adminNavigationItems.some((item) => item.path === "/结算模板工作台")).toBe(true);
     expect(adminNavigationItems.some((item) => item.path === "/组织权限")).toBe(true);
 
     const allowedRoles = [
@@ -977,7 +948,6 @@ describe("web admin routes", () => {
       { label: "建材进销存", path: "#external/jxc-sso" },
       { label: "历史经营接管", path: "/历史经营接管" },
       { label: "合同模板库", path: "/合同模板库" },
-      { label: "结算模板工作台", path: "/结算模板工作台" },
       { label: "资料库", path: "/资料库" },
       { label: "员工管理", path: "/员工管理" },
       { label: "组织权限", path: "/组织权限" },
@@ -1300,7 +1270,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(120);
+    expect(componentRouteCount).toBe(114);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });
@@ -1444,10 +1414,6 @@ describe("web admin routes", () => {
       path: "/结算工作台",
       query: { project: "project-1" }
     });
-    expect(redirectOf("结算管理/新建", {}, { draftId: "draft-2" })).toEqual({
-      path: "/结算工作台/新建",
-      query: { draftId: "draft-2" }
-    });
     expect(redirectOf("settlements/new")).toBe("/结算工作台");
     expect(redirectOf("付款管理/新建")).toBe("/付款工作台");
     expect(redirectOf("payments/new")).toBe("/付款工作台");
@@ -1471,7 +1437,7 @@ describe("web admin routes", () => {
 
   it("separates create workbenches from settlement and payment ledgers", () => {
     expect(String(childRoute("结算工作台")?.component)).toContain("SettlementListPage.vue");
-    expect(String(childRoute("结算工作台/新建")?.component)).toContain("HistoricalSettlementDraftPage.vue");
+    expect(redirectOf("结算工作台/新建")).toBe("/结算工作台");
     expect(String(childRoute("结算管理/:settlementId")?.component)).toContain("SettlementDetailPage.vue");
     expect(String(childRoute("付款工作台")?.component)).toContain("PaymentWorkbenchPage.vue");
     expect(String(childRoute("统一资金办理工作台")?.component)).toContain("FundsWorkbenchPage.vue");
@@ -1702,9 +1668,6 @@ describe("web admin routes", () => {
     expect(childRoute("合同工作台/新建")?.meta?.requiredRoleKeys).toEqual(
       contractMaintenanceRoleKeys
     );
-    expect(childRoute("结算工作台/新建")?.meta?.requiredRoleKeys).toEqual(
-      settlementMaintenanceRoleKeys
-    );
     expect(
       resolveRouteAccess(
         {
@@ -1870,68 +1833,18 @@ describe("web admin routes", () => {
     })).toEqual({ path: "/首页" });
   });
 
-  it("exposes settlement-template read routes to global contract_director, super_admin, and chairman while keeping editor routes admin-only", () => {
-    const governanceRoute = childRoute("结算模板库");
-    const governanceDetailRoute = childRoute("结算模板库/:templateId");
-    const workbenchRoute = childRoute("结算模板工作台");
-    const workbenchNewRoute = childRoute("结算模板工作台/新建");
-    const workbenchEditRoute = childRoute("结算模板工作台/:templateId");
-    const routeAccessInput = {
-      meta: governanceRoute?.meta ?? {},
-      fullPath: "/结算模板库"
-    };
-
-    expect(governanceRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys,
-      activeNavigationPath: "/结算模板工作台"
-    });
-    expect(governanceDetailRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys
-    });
-    expect(workbenchRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateReadRoleKeys
-    });
-    expect(workbenchNewRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
-    });
-    expect(workbenchEditRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys
-    });
-    expect(visibleAdminNavigationItems(["contract_director"])).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })])
-    );
+  it("removes retired settlement-template routes and navigation entries", () => {
+    expect(childRoute("结算模板库")).toBeUndefined();
+    expect(childRoute("结算模板库/:templateId")).toBeUndefined();
+    expect(childRoute("结算模板工作台")).toBeUndefined();
+    expect(childRoute("结算模板工作台/新建")).toBeUndefined();
+    expect(childRoute("结算模板工作台/:templateId")).toBeUndefined();
     expect(
       visibleAdminNavigationItems(["contract_director"], ["contract_director"])
-    ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
-    expect(
-      visibleAdminNavigationItems(["super_admin"], ["super_admin"])
     ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
     expect(
       visibleAdminNavigationItems(["chairman"], ["chairman"])
-    ).toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
-    expect(
-      resolveRouteAccess(
-        { meta: workbenchNewRoute?.meta ?? {}, fullPath: "/结算模板工作台/新建" },
-        { isAuthenticated: true, roleKeys: ["chairman"], globalRoleKeys: ["chairman"] }
-      )
-    ).toEqual({ path: "/首页" });
-    expect(
-      visibleAdminNavigationItems(["employee"], ["employee"])
     ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/结算模板工作台" })]));
-    expect(
-      resolveRouteAccess(routeAccessInput, {
-        isAuthenticated: true,
-        roleKeys: ["contract_director"],
-        globalRoleKeys: []
-      })
-    ).toEqual({ path: "/首页" });
-    expect(
-      resolveRouteAccess(routeAccessInput, {
-        isAuthenticated: true,
-        roleKeys: ["contract_director"],
-        globalRoleKeys: ["contract_director"]
-      })
-    ).toBe(true);
   });
 
   it("blocks in-app protected navigation and redirects standalone protected routes to /首页 while screenLocked", () => {

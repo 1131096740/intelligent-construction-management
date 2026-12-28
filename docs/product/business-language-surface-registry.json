@@ -30,17 +30,6 @@
       ]
     },
     {
-      "id": "settlement-import-excel",
-      "paths": ["services/api/src/settlement/settlement-import.service.ts"],
-      "forbiddenLiterals": [
-        "本期人工金额(分)",
-        "后台金额(分)",
-        "__系统清单项标识",
-        "后台校验",
-        "系统匹配列"
-      ]
-    },
-    {
       "id": "settlement-documents",
       "paths": ["services/api/src/settlement/settlement-document-renderer.ts"],
       "forbiddenLiterals": [
@@ -94,11 +83,6 @@
       "id": "historical-contract-takeover-excel-artifact",
       "path": "services/api/src/contract-takeover/contract-takeover-excel.service.spec.ts",
       "requiredLiterals": ["exportTemplate", "xlsx.load", "revisionNo", "pricing_fact_internal"]
-    },
-    {
-      "id": "settlement-import-excel-artifacts",
-      "path": "services/api/src/settlement/settlement-import.service.spec.ts",
-      "requiredLiterals": ["exportTemplate", "exportResult", "exportErrors", "xlsx.load", "后台金额(分)"]
     }
   ],
   "exceptions": [

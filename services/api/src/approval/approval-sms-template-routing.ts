@@ -115,7 +115,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   signed_contract_settlement: "settlement",
   affiliate_settlement: "settlement",
   upstream_settlement: "settlement",
-  settlement_template: "settlement",
   signed_settlement_duty_notification: "settlement",
   // Payment (approval)
   payment_request: "payment",

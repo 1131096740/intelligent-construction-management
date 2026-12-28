@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 379 条 |
+| Controller 源码路由 | 已扫描 374 条 |
 | Web API 请求 | 已扫描 84 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1091 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1061 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,7 +18,7 @@
 | --- | ---: |
 | matched | 77 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 292 |
+| backend_without_frontend | 287 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -380,11 +380,6 @@
 | GET | `/projects/:param/signed-contract-settlements/payment-basis` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/contract-create-options` | fetchContractCreateProjects | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue<br>apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | GET | `/projects/owner-contracts/ledger` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/settlement-workbench/contract-versions/:param/import-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/settlement-workbench/contract-versions/:param/participant-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/settlement-workbench/contract-versions/:param/preview` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/settlement-workbench/contract-versions/:param/source-lines` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/settlement-workbench/projects/:param/contract-versions/:param/template-recommendations` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/temporary-contract-advances` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/temporary-contract-advances/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |

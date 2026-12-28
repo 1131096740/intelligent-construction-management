@@ -706,8 +706,7 @@ describe("untruncated pending queue display, truncation titles, and business typ
       "spot_procurement_abnormal_termination",
       "contract_business_template",
       "contract_layout_template",
-      "standard_clause",
-      "settlement_template"
+      "standard_clause"
     ];
 
     for (const businessType of newBusinessTypes) {

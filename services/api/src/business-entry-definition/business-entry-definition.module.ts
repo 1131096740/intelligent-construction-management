@@ -6,7 +6,6 @@ import { CompanyEntityModule } from "../company-entity/company-entity.module";
 import { ContractTemplateModule } from "../contract-template/contract-template.module";
 import { OrganizationModule } from "../organization/organization.module";
 import { ProjectModule } from "../project/project.module";
-import { SettlementModule } from "../settlement/settlement.module";
 import {
   BUSINESS_ENTRY_DEFINITION_REGISTRY,
   BusinessEntryDefinitionService
@@ -34,8 +33,7 @@ import { OperatingTakeoverEntryAccessService } from "../operating-takeover/opera
     CompanyEntityModule,
     ContractTemplateModule,
     OrganizationModule,
-    ProjectModule,
-    SettlementModule
+    ProjectModule
   ],
   controllers: [BusinessEntryDefinitionController],
   providers: [

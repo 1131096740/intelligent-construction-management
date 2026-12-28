@@ -6,8 +6,6 @@ import {
   CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
-  SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
-  SETTLEMENT_TEMPLATE_READ_ROLE_KEYS,
   navigationEntryRoleKeys,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -45,8 +43,6 @@ export const companyEntityReaderRoleKeys = COMPANY_ENTITY_READER_ROLES;
 export const organizationAdminRoleKeys = ORGANIZATION_DIRECTORY_READ_ROLE_KEYS;
 export const contractMaintenanceRoleKeys =
   ACTION_REQUIRED_ROLES["contract.create"];
-export const settlementMaintenanceRoleKeys =
-  ACTION_REQUIRED_ROLES["settlement.create"];
 export const operatingTakeoverRoleKeys =
   ACTION_REQUIRED_ROLES["operating_takeover.read"];
 export const historyExpenseRoleKeys = navigationEntryRoleKeys("historical_expense") ?? [];
@@ -57,8 +53,6 @@ export const projectFundDisputeRoleKeys =
   ACTION_REQUIRED_ROLES["project_fund_dispute.read"];
 export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
-export const settlementTemplateAdminRoleKeys = SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS;
-export const settlementTemplateReadRoleKeys = SETTLEMENT_TEMPLATE_READ_ROLE_KEYS;
 export type RouteAccessMode = "public" | "authenticated_any" | "role_scoped";
 
 export const financeReportsRoleKeys = [
@@ -77,11 +71,9 @@ interface RedirectTarget {
 }
 
 const settlementNewRedirect = (to: RedirectTarget) =>
-  typeof to.query?.draftId === "string" && to.query.draftId.trim()
-    ? { path: "/结算工作台/新建", query: to.query }
-    : to.query && Object.keys(to.query).length
-      ? { path: "/结算工作台", query: to.query }
-      : "/结算工作台";
+  to.query && Object.keys(to.query).length
+    ? { path: "/结算工作台", query: to.query }
+    : "/结算工作台";
 
 const spotProcurementPaymentsRedirect = (to: RedirectTarget) => ({
   path: "/零星采购工作台",
@@ -91,8 +83,6 @@ const spotProcurementPaymentsRedirect = (to: RedirectTarget) => ({
 const contractDetailRedirect = (to: RedirectTarget) => `/合同管理/${String(to.params.contractId)}`;
 const contractWorkbenchRedirect = (to: RedirectTarget) => `/合同工作台/${String(to.params.contractId)}`;
 const settlementRedirect = (to: RedirectTarget) => `/结算管理/${String(to.params.settlementId)}`;
-const settlementTemplateRedirect = (to: RedirectTarget) =>
-  `/结算模板库/${String(to.params.templateId)}`;
 const paymentRedirect = (to: RedirectTarget) => `/付款管理/${String(to.params.paymentId)}`;
 const spotProcurementRedirect = (to: RedirectTarget) =>
   `/零星采购/${String(to.params.procurementId)}`;
@@ -281,35 +271,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { accessMode: "authenticated_any", title: "项目花名册" }
       },
       {
-        path: "结算模板工作台",
-        component: () => import("../pages/settlement-templates/SettlementTemplateListPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板工作台" }
-      },
-      {
-        path: "结算模板工作台/新建",
-        component: () => import("../pages/settlement-templates/SettlementTemplateEditorPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "新建结算模板", activeNavigationPath: "/结算模板工作台" }
-      },
-      {
-        path: "结算模板工作台/:templateId",
-        component: () => import("../pages/settlement-templates/SettlementTemplateEditorPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "结算模板治理", activeNavigationPath: "/结算模板工作台" }
-      },
-      {
-        path: "结算模板库",
-        component: () => import("../pages/settlement-templates/SettlementTemplateListPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板库", activeNavigationPath: "/结算模板工作台" }
-      },
-      {
-        path: "结算模板库/新建",
-        redirect: "/结算模板工作台/新建"
-      },
-      {
-        path: "结算模板库/:templateId",
-        component: () => import("../pages/settlement-templates/SettlementTemplateReadonlyPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: settlementTemplateReadRoleKeys, title: "结算模板治理", activeNavigationPath: "/结算模板工作台" }
-      },
-      {
         path: "结算工作台",
         component: () => import("../pages/settlements/SettlementListPage.vue"),
         meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("settlement_workbench"), title: "结算工作台" }
@@ -326,15 +287,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "结算工作台/新建",
-        beforeEnter: (to) => typeof to.query.draftId === "string" && to.query.draftId.trim()
-          ? true
-          : {
-              path: "/结算工作台",
-              ...(Object.keys(to.query).length ? { query: to.query } : {}),
-              replace: true
-            },
-        component: () => import("../pages/settlements/HistoricalSettlementDraftPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: settlementMaintenanceRoleKeys, title: "历史结算草稿", activeNavigationPath: "/结算工作台" }
+        redirect: settlementNewRedirect
       },
       {
         path: "结算管理",
@@ -1085,9 +1038,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "business-parties", redirect: "/合作单位档案" },
       { path: "business-parties/new", redirect: "/合作单位档案/新建" },
       { path: "business-parties/:partyId", redirect: businessPartyDetailRedirect },
-      { path: "settlement-templates", redirect: "/结算模板库" },
-      { path: "settlement-templates/new", redirect: "/结算模板工作台/新建" },
-      { path: "settlement-templates/:templateId", redirect: settlementTemplateRedirect },
       { path: "settlements", redirect: "/结算工作台" },
       { path: "settlements/new", redirect: settlementNewRedirect },
       { path: "settlements/:settlementId", redirect: settlementRedirect },

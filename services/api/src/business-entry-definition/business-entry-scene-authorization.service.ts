@@ -17,7 +17,6 @@ import { OrganizationRoleService } from "../organization/organization-role.servi
 import { OrganizationService } from "../organization/organization.service";
 import { ProjectOperatingProfileService } from "../project/project-operating-profile.service";
 import { ProjectService } from "../project/project.service";
-import { SettlementTemplateService } from "../settlement/settlement-template.service";
 import { PrismaService } from "../database/prisma.service";
 import { OperatingTakeoverEntryAccessService } from "../operating-takeover/operating-takeover-entry-access.service";
 import type { BusinessEntryTargetScope } from "./business-entry-scene-access";
@@ -98,7 +97,6 @@ export class BusinessEntrySceneAuthorizationService {
     businessParties: BusinessPartyService,
     contractTemplates: ContractTemplateService,
     layouts: LayoutTemplateService,
-    settlementTemplates: SettlementTemplateService,
     projectOperatingProfiles: ProjectOperatingProfileService,
     projects: ProjectService,
     prisma: PrismaService,
@@ -330,12 +328,6 @@ export class BusinessEntrySceneAuthorizationService {
         {
           sceneKey: "contract_layout_template_version",
           resolve: (context) => layouts.assertCanMaintainBusinessEntry(
-            context.actorUserId
-          )
-        },
-        {
-          sceneKey: "settlement_template_version",
-          resolve: (context) => settlementTemplates.assertCanMaintainBusinessEntry(
             context.actorUserId
           )
         },
