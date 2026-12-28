@@ -71,6 +71,8 @@ import { hasPaymentRevisionBasis, paymentRevisionAction } from "./payment-revisi
 import { hasOrdinaryPaymentParallelMarker, isOrdinaryPaymentParallelRound, loadOrdinaryPaymentDelegationPrincipals, resolveOrdinaryPaymentDuty } from "./ordinary-payment-parallel";
 import {
   activeApprovalNodeIndexes,
+  hasVersionedApprovalNodes,
+  isParallelApprovalRound,
   isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
 import { canWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
@@ -100,6 +102,10 @@ import {
   approvalReviewAccessOnFrozenNode,
   type ApprovalReviewAccess
 } from "../approval/approval-node-access";
+import {
+  resolveApprovalReviewIdentity,
+  type FrozenApprovalNode
+} from "../approval/approval-review-identity";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
@@ -203,6 +209,7 @@ type CurrentPaymentApprovalReview = {
     currentNodeIndex: number;
     updatedAt: Date;
     executionMode?: "parallel";
+    canAdjustApprovedAmount?: boolean;
   } | null;
 };
 
@@ -225,6 +232,53 @@ function emptyApprovalReviewAccess(): ApprovalReviewAccess {
 
 function emptyCurrentPaymentApprovalReview(): CurrentPaymentApprovalReview {
   return { access: emptyApprovalReviewAccess(), approval: null };
+}
+
+function canActorAdjustApprovedAmountOnSerialNode(input: {
+  frozenNodes: unknown;
+  currentNodeIndex: number;
+  actorUserId: string;
+  roleKeys: RoleKey[];
+  activeDelegators?: ReadonlyArray<{ userId: string; roleKeys: RoleKey[] }>;
+}): boolean {
+  const { frozenNodes, currentNodeIndex, actorUserId, roleKeys, activeDelegators } = input;
+  if (
+    isParallelApprovalRound(frozenNodes) ||
+    hasVersionedApprovalNodes(frozenNodes) ||
+    !Array.isArray(frozenNodes) ||
+    !Number.isInteger(currentNodeIndex) ||
+    currentNodeIndex < 0 ||
+    currentNodeIndex + 1 !== frozenNodes.length
+  ) {
+    return false;
+  }
+  const currentNode = frozenNodes[currentNodeIndex];
+  if (!currentNode || typeof currentNode !== "object" || Array.isArray(currentNode)) {
+    return false;
+  }
+  const node = currentNode as FrozenApprovalNode;
+  const identity = resolveApprovalReviewIdentity({
+    node,
+    actorUserId,
+    actorRoleKeys: roleKeys,
+    activeDelegators
+  });
+  if (!identity) {
+    return false;
+  }
+  const nodeRoleKeys = Array.isArray(node.roleKeys)
+    ? node.roleKeys.filter((role): role is string => typeof role === "string")
+    : [];
+  const approvedRoleKeys = new Set(
+    Array.isArray(node.approvedRoleKeys)
+      ? node.approvedRoleKeys.filter((role): role is string => typeof role === "string")
+      : []
+  );
+  approvedRoleKeys.add(identity.approvedRoleKey);
+  return (
+    node.mode === "any" ||
+    (nodeRoleKeys.length > 0 && nodeRoleKeys.every((role) => approvedRoleKeys.has(role)))
+  );
 }
 
 function directPaymentSummary(
@@ -346,11 +400,14 @@ export class PaymentReadService {
       return [];
     }
 
-    const pdfDocuments = await this.prisma.$queryRaw<Array<{
+    const rawPdfDocuments = await this.prisma.$queryRaw<Array<{
       id: string; fileId: string; templateKey: string; createdAt: Date;
     }>>`
       SELECT * FROM public.jg_read_payment_detail_pdf_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
     `;
+    const pdfDocuments = rawPdfDocuments.filter(
+      (document) => document.templateKey === "payment_finance_archive"
+    );
     const executionVoucherViews = await Promise.all(
       executions.map(async (execution) => ({
         ...execution,
@@ -416,11 +473,6 @@ export class PaymentReadService {
         if (!file) {
           return [];
         }
-        const isApprovalForm = [
-          "approval_form",
-          SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY,
-          "settlement_approval_latest"
-        ].includes(document.templateKey);
 
         return [
           {
@@ -436,8 +488,8 @@ export class PaymentReadService {
             uploadedAt: document.createdAt.toISOString(),
             confirmedByName: null,
             confirmedAt: null,
-            canDownload: !isApprovalForm,
-            disabledReason: isApprovalForm ? "请通过「下载审批单 PDF」专用入口下载" : null
+            canDownload: true,
+            disabledReason: null
           }
         ];
       })
@@ -2207,6 +2259,12 @@ export class PaymentReadService {
     const approvalReviewAccess = reviewApprovalContext
       ? currentApprovalReview.access
       : { ...currentApprovalReview.access, canReview: false };
+    const canAdjustApprovedAmount =
+      payment.status === "approval_pending" &&
+      Boolean(reviewApprovalContext) &&
+      approvalReviewAccess.canReview &&
+      currentApprovalReview.approval?.executionMode !== "parallel" &&
+      currentApprovalReview.approval?.canAdjustApprovedAmount === true;
     const isCurrentProjectCashier =
       !isAffiliatePayment &&
       (payment.status === "approved_pending_payment" ||
@@ -2597,6 +2655,19 @@ export class PaymentReadService {
           ? payment.createdAt
           : null
     )?.toISOString() ?? null;
+    const uploadedVoucherExecutionIds = new Set(
+      evidenceFiles
+        .filter((file) => file.purpose === "付款凭证")
+        .map((file) => file.recordId)
+    );
+    const hasExecutionVoucher = isAffiliatePayment
+      ? affiliatePaymentFacts.some((fact) => Boolean(fact.evidenceFileId))
+      : uploadedVoucherExecutionIds.size > 0;
+    const allExecutionsHaveVoucher = isAffiliatePayment
+      ? affiliatePaymentFacts.length > 0 &&
+        affiliatePaymentFacts.every((fact) => Boolean(fact.evidenceFileId))
+      : executions.length > 0 &&
+        executions.every((execution) => uploadedVoucherExecutionIds.has(execution.id));
     const titleContractPrefix = contract?.name ? `${contract.name} · ` : "";
     const settlementPeriodTitle = isOpeningSettlementRow(settlement)
       ? "历史期初结算"
@@ -2606,6 +2677,8 @@ export class PaymentReadService {
       projectName: projectRow?.name ?? null,
       id: payment.code,
       paymentId: payment.id,
+      isAffiliateDirectPayment: isAffiliatePayment,
+      canAdjustApprovedAmount,
       contractId: payment.contractId ?? null,
       contractCode: resolvedContractCode,
       contractName: resolvedContractName,
@@ -2880,7 +2953,12 @@ export class PaymentReadService {
         payment.status,
         paidAmountCents,
         payableAmountCents,
-        financeRecordedAmountCents
+        financeRecordedAmountCents,
+        {
+          remainingWithdrawnCents,
+          hasExecutionVoucher,
+          allExecutionsHaveVoucher
+        }
       ),
       executionAllocations: executionAllocations.map((allocation) => {
         const allocationSettlement = allocation.settlementId
@@ -3997,6 +4075,8 @@ export class PaymentReadService {
   ): PaymentDetailReadModel & PaymentDetailLifecycleProjection {
     return {
       id: paymentId,
+      isAffiliateDirectPayment: false,
+      canAdjustApprovedAmount: false,
       title: "FK-2026-006 · 5月材料结算付款申请",
       meta: [
         { label: "审批状态", value: "已通过", tone: "success" },
@@ -4239,7 +4319,15 @@ export class PaymentReadService {
         approval: {
           id: instance.id,
           currentNodeIndex: instance.currentNodeIndex,
-          updatedAt: instance.updatedAt
+          updatedAt: instance.updatedAt,
+          canAdjustApprovedAmount:
+            directOrAssignedAccess.canReview &&
+            canActorAdjustApprovedAmountOnSerialNode({
+              frozenNodes: instance.frozenNodes,
+              currentNodeIndex: instance.currentNodeIndex,
+              actorUserId,
+              roleKeys
+            })
         }
       };
     }
@@ -4262,7 +4350,16 @@ export class PaymentReadService {
         ? {
             id: instance.id,
             currentNodeIndex: instance.currentNodeIndex,
-            updatedAt: instance.updatedAt
+            updatedAt: instance.updatedAt,
+            canAdjustApprovedAmount:
+              delegatedAccess.canReview &&
+              canActorAdjustApprovedAmountOnSerialNode({
+                frozenNodes: instance.frozenNodes,
+                currentNodeIndex: instance.currentNodeIndex,
+                actorUserId,
+                roleKeys,
+                activeDelegators
+              })
           }
         : null
     };
@@ -4625,12 +4722,61 @@ export class PaymentReadService {
     status: string,
     paidAmountCents: bigint,
     payableAmountCents: bigint,
-    financeRecordedAmountCents = 0n
+    financeRecordedAmountCents = 0n,
+    options: {
+      remainingWithdrawnCents?: bigint | null;
+      hasExecutionVoucher?: boolean;
+      allExecutionsHaveVoucher?: boolean;
+    } = {}
   ): PaymentDetailReadModel["executionSteps"] {
+    const remainderWithdrawn =
+      options.remainingWithdrawnCents !== null && options.remainingWithdrawnCents !== undefined;
     const hasPayment = paidAmountCents > 0n;
-    const complete = status === "paid" || (paidAmountCents >= payableAmountCents && payableAmountCents > 0n);
-    const approved = status === "approved_pending_payment" || status === "partially_paid" || hasPayment || complete;
+    const fullyPaid =
+      status === "paid" || (paidAmountCents >= payableAmountCents && payableAmountCents > 0n);
+    const complete = fullyPaid || remainderWithdrawn;
+    const approved =
+      status === "approved_pending_payment" || status === "partially_paid" || hasPayment || complete;
     const financeRecorded = hasPayment && financeRecordedAmountCents >= paidAmountCents;
+    const hasExecutionVoucher = options.hasExecutionVoucher === true;
+    const allExecutionsHaveVoucher = options.allExecutionsHaveVoucher ?? hasExecutionVoucher;
+
+    const cashierStep: PaymentDetailReadModel["executionSteps"][number] = fullyPaid
+      ? { label: "出纳付款登记", status: "已完成", owner: "出纳/财务", tone: "success" }
+      : remainderWithdrawn
+        ? hasPayment
+          ? { label: "出纳付款登记", status: "已登记（余款已撤回）", owner: "出纳/财务", tone: "success" }
+          : { label: "出纳付款登记", status: "无需付款（余款已撤回）", owner: "出纳/财务", tone: "default" }
+        : hasPayment
+          ? { label: "出纳付款登记", status: "已部分登记", owner: "出纳/财务", tone: "primary" }
+          : approved
+            ? { label: "出纳付款登记", status: "待处理", owner: "出纳/财务", tone: "primary" }
+            : { label: "出纳付款登记", status: "未开始", owner: "出纳/财务", tone: "default" };
+
+    const voucherStep: PaymentDetailReadModel["executionSteps"][number] = !hasPayment
+      ? remainderWithdrawn
+        ? { label: "付款凭证上传", status: "无需上传", owner: "出纳/财务", tone: "default" }
+        : { label: "付款凭证上传", status: "待处理", owner: "出纳/财务", tone: "default" }
+      : hasExecutionVoucher && allExecutionsHaveVoucher
+        ? { label: "付款凭证上传", status: "已上传", owner: "出纳/财务", tone: "success" }
+        : hasExecutionVoucher
+          ? { label: "付款凭证上传", status: "部分已上传（待补传）", owner: "出纳/财务", tone: "warning" }
+          : { label: "付款凭证上传", status: "待补传", owner: "出纳/财务", tone: "warning" };
+
+    const financeStep: PaymentDetailReadModel["executionSteps"][number] =
+      remainderWithdrawn && !hasPayment
+        ? { label: "财务入账", status: "无需入账", owner: "财务部", tone: "default" }
+        : financeRecorded
+          ? { label: "财务入账", status: "已入账", owner: "财务部", tone: "success" }
+          : complete && hasPayment
+            ? { label: "财务入账", status: "待处理", owner: "财务部", tone: "primary" }
+            : { label: "财务入账", status: "未开始", owner: "财务部", tone: "default" };
+
+    const completionStep: PaymentDetailReadModel["executionSteps"][number] = fullyPaid
+      ? { label: "付款完成", status: "已完成", owner: "系统", tone: "success" }
+      : remainderWithdrawn
+        ? { label: "付款完成", status: "余款已撤回（已结束）", owner: "系统", tone: "default" }
+        : { label: "付款完成", status: "未完成", owner: "系统", tone: "danger" };
 
     return [
       {
@@ -4639,30 +4785,10 @@ export class PaymentReadService {
         owner: "财务部",
         tone: hasPayment || complete ? "success" : approved ? "warning" : "default"
       },
-      {
-        label: "出纳付款登记",
-        status: complete ? "已完成" : hasPayment ? "已部分登记" : approved ? "待处理" : "未开始",
-        owner: "出纳/财务",
-        tone: complete ? "success" : approved ? "primary" : "default"
-      },
-      {
-        label: "付款凭证上传",
-        status: complete ? "已上传" : hasPayment ? "已登记待补或已传" : "待处理",
-        owner: "出纳/财务",
-        tone: complete || hasPayment ? "success" : "default"
-      },
-      {
-        label: "财务入账",
-        status: financeRecorded ? "已入账" : complete ? "待处理" : "未开始",
-        owner: "财务部",
-        tone: financeRecorded ? "success" : complete ? "primary" : "default"
-      },
-      {
-        label: "付款完成",
-        status: complete ? "已完成" : "未完成",
-        owner: "系统",
-        tone: complete ? "success" : "danger"
-      }
+      cashierStep,
+      voucherStep,
+      financeStep,
+      completionStep
     ];
   }
 
