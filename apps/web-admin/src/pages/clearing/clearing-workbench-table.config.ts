@@ -20,16 +20,6 @@ export const DEFAULT_CLEARING_TIMELINE_SORT: PersonalTableSort = {
   direction: "desc"
 };
 
-export const DEFAULT_GLOBAL_INVOICE_SORT: PersonalTableSort = {
-  key: "issueDate",
-  direction: "desc"
-};
-
-export const DEFAULT_GLOBAL_INVOICE_IMPACT_SORT: PersonalTableSort = {
-  key: "createdAt",
-  direction: "desc"
-};
-
 export function resolveNextSmoothSort(
   nextSort: TableSort | null | undefined,
   previousSort: PersonalTableSort | null | undefined,
@@ -185,81 +175,5 @@ export function sortClearingTimeline<TRow extends ClearingTimelineSortableRow>(
     const fallbackDiff = parseTimestamp(b.createdAt) - parseTimestamp(a.createdAt);
     if (fallbackDiff !== 0) return fallbackDiff;
     return b.key.localeCompare(a.key);
-  });
-}
-
-export interface GlobalInvoiceTableRow {
-  id: string;
-  sellerName: string;
-  identifier: string;
-  issueDate: string;
-  directionLabel: string;
-  totalAmountCents: string;
-  amountText: string;
-  statusLabel: string;
-  allocationCountNumber: number;
-  allocationCount: string;
-}
-
-export function sortGlobalInvoiceRows(
-  rows: readonly GlobalInvoiceTableRow[],
-  sort: PersonalTableSort | null | undefined
-): GlobalInvoiceTableRow[] {
-  const effective = sort ?? DEFAULT_GLOBAL_INVOICE_SORT;
-  const factor = effective.direction === "asc" ? 1 : -1;
-
-  return [...rows].sort((a, b) => {
-    let diff = 0;
-    if (effective.key === "amountText") {
-      const left = parseCentsBigInt(a.totalAmountCents);
-      const right = parseCentsBigInt(b.totalAmountCents);
-      diff = left === right ? 0 : left > right ? 1 : -1;
-    } else if (effective.key === "allocationCount") {
-      diff = a.allocationCountNumber - b.allocationCountNumber;
-    } else if (effective.key === "sellerName") {
-      diff = a.sellerName.localeCompare(b.sellerName, "zh-CN");
-    } else {
-      diff = parseTimestamp(a.issueDate) - parseTimestamp(b.issueDate);
-    }
-    if (diff !== 0) return diff * factor;
-    const fallbackDiff = parseTimestamp(b.issueDate) - parseTimestamp(a.issueDate);
-    if (fallbackDiff !== 0) return fallbackDiff;
-    return b.id.localeCompare(a.id);
-  });
-}
-
-export interface GlobalInvoiceImpactTableRow {
-  id: string;
-  sellerName: string;
-  identifier: string;
-  invalidatedAmountCents: string;
-  invalidatedAmountText: string;
-  reasonLabel: string;
-  resolutionStatus: string;
-  createdAt: string;
-}
-
-export function sortGlobalInvoiceImpactRows(
-  rows: readonly GlobalInvoiceImpactTableRow[],
-  sort: PersonalTableSort | null | undefined
-): GlobalInvoiceImpactTableRow[] {
-  const effective = sort ?? DEFAULT_GLOBAL_INVOICE_IMPACT_SORT;
-  const factor = effective.direction === "asc" ? 1 : -1;
-
-  return [...rows].sort((a, b) => {
-    let diff = 0;
-    if (effective.key === "invalidatedAmountText") {
-      const left = parseCentsBigInt(a.invalidatedAmountCents);
-      const right = parseCentsBigInt(b.invalidatedAmountCents);
-      diff = left === right ? 0 : left > right ? 1 : -1;
-    } else if (effective.key === "sellerName") {
-      diff = a.sellerName.localeCompare(b.sellerName, "zh-CN");
-    } else {
-      diff = parseTimestamp(a.createdAt) - parseTimestamp(b.createdAt);
-    }
-    if (diff !== 0) return diff * factor;
-    const fallbackDiff = parseTimestamp(b.createdAt) - parseTimestamp(a.createdAt);
-    if (fallbackDiff !== 0) return fallbackDiff;
-    return b.id.localeCompare(a.id);
   });
 }

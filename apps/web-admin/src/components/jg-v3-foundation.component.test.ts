@@ -634,10 +634,10 @@ describe("V3 foundation components", () => {
       counts: {}
     });
     expect(homeHtml).toContain("更多专项与历史（2）");
-    expect(homeHtml).toContain("更多专项与历史（8）");
+    expect(homeHtml).toContain("更多专项与历史（6）");
     expect(homeHtml).toContain("更多专项与历史（1）");
     expect(homeHtml).toContain('aria-label="展开合同与结算的更多专项与历史（2）"');
-    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（8）"');
+    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（6）"');
     expect(homeHtml).toContain('aria-label="展开项目与采购的更多专项与历史（1）"');
 
     const groupsWithCollapsedWorkbenchAndFinance = adminNavigationGroups.map((group) =>

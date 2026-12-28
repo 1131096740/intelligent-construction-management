@@ -45,11 +45,6 @@
       "testFile": "services/api/src/database/operating-projection-postgresql.spec.ts",
       "testName": "保持项目/项目集/公司/施工企业/往来方/成本分类/来源下钻与中文导出共用同一投影结果"
     },
-    "fund_coordinate_drift": {
-      "groupId": "remaining_dynamic_postgresql16",
-      "testFile": "services/api/src/database/fund-movement-concurrency.spec.ts",
-      "testName": "rejects project, contract, settlement and relationship coordinate drift"
-    },
     "contract_entry_exit": {
       "groupId": "pol113_pol115_business_entries",
       "testFile": "services/api/src/database/contract-business-entry-http.spec.ts",
@@ -114,8 +109,8 @@
     "POL21-MAINLINE-03": {
       "amount_integrity": ["projection_rebuild"],
       "subject_isolation": ["projection_drilldown"],
-      "source_traceability": ["fund_coordinate_drift"],
-      "authorization": ["fund_coordinate_drift"],
+      "source_traceability": ["projection_drilldown"],
+      "authorization": ["source_replay_closed"],
       "external_reconciliation": ["projection_drilldown"]
     },
     "POL21-MAINLINE-04": {
@@ -170,7 +165,7 @@
     "POL21-MAINLINE-11": {
       "amount_integrity": ["payable_cross_company"],
       "subject_isolation": ["payable_cross_company"],
-      "source_traceability": ["fund_coordinate_drift"],
+      "source_traceability": ["payable_cross_company"],
       "authorization": ["payable_cross_company"],
       "external_reconciliation": ["clearing_public_v1"]
     },

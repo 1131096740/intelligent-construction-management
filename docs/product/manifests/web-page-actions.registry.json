@@ -16620,54 +16620,6 @@
       ]
     },
     {
-      "id": "fund-movement.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/资金移动工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawFundMovementWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "target.canWithdraw"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-          "name": "withdrawFundMovement"
-        }
-      ]
-    },
-    {
-      "id": "fund-movement.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/资金移动工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonFundMovementWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "target.canAbandon"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-          "name": "abandonFundMovement"
-        }
-      ]
-    },
-    {
       "id": "history-expense.batch.withdraw",
       "usage": "background",
       "routePaths": [

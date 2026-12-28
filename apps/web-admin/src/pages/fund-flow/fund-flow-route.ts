@@ -60,10 +60,6 @@ export function resolveFundFlowSourceLocation(row: FundFlowRow): RouteLocationRa
     return withProjectQuery("/公司互转台账", row.projectId, "projectId");
   }
 
-  if (sourceType.startsWith("fund_movement")) {
-    return withProjectQuery("/资金移动工作台", row.projectId);
-  }
-
   if (sourceType.startsWith("fund_execution")) {
     return { path: "/资金执行案件" };
   }

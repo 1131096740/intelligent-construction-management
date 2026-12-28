@@ -99,7 +99,6 @@ const FUND_ACCOUNTS_INVALIDATING_PREFIXES = [
   "/other-project-payments",
   "/project-fund-plans",
   "/fund-executions",
-  "/fund-movements",
   "/funds-workbench",
   "/payments",
   "/payment-",

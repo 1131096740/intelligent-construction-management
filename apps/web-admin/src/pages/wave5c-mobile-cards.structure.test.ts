@@ -7,11 +7,6 @@ const readPage = (relativePath: string) =>
 describe("Wave 5C mobile JgMobileRecordCard & UI governance", () => {
   const wideTablePages = [
     {
-      name: "GlobalInvoiceWorkbenchPage",
-      path: "./clearing/GlobalInvoiceWorkbenchPage.vue",
-      desktopTable: "<JgLedgerTable"
-    },
-    {
       name: "ContractLegacyDebtOffsetListPage",
       path: "./contracts/ContractLegacyDebtOffsetListPage.vue",
       desktopTable: "<t-table"

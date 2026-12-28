@@ -1,20 +1,11 @@
 /* eslint-disable vue/one-component-per-file */
-import { createSSRApp, defineComponent, effectScope, h } from "vue";
+import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 
-const apiMocks = vi.hoisted(() => ({
-  apiFetch: vi.fn()
-}));
-
 vi.mock("vue", async (original) => ({
   ...(await original<typeof import("vue")>()),
-  onMounted: () => undefined,
   useSSRContext: () => ({ modules: new Set<string>() })
-}));
-
-vi.mock("../api/api-fetch", () => ({
-  apiFetch: apiMocks.apiFetch
 }));
 
 import JgInvoiceSlotCard, {
@@ -244,57 +235,9 @@ describe("JgInvoiceSlotCard helpers and component", () => {
     }
   });
 
-  it("retries VAT rate dictionary loading after HTTP failure or network error, then locks after success", async () => {
-    apiMocks.apiFetch.mockReset();
-    apiMocks.apiFetch
-      .mockResolvedValueOnce({ ok: false, json: async () => [] })
-      .mockRejectedValueOnce(new Error("网络断开"))
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [{ rateValue: "5", label: "简易征收", enabled: true, sortOrder: 1 }]
-      });
-
-    const scope = effectScope();
-    const bindings = scope.run(() =>
-      (
-        JgInvoiceSlotCard as unknown as {
-          setup: (
-            props: Record<string, unknown>,
-            ctx: { expose: () => void; emit: () => void }
-          ) => {
-            loadVatRateOptions: () => Promise<void>;
-            rateOptions: { value: Array<{ value: string; label: string }> };
-            ratesLoaded: { value: boolean };
-            ratesLoadNotice: { value: string };
-          };
-        }
-      ).setup({ defaultExpanded: false }, { expose() {}, emit() {} })
-    );
-    if (!bindings) throw new Error("Failed to setup JgInvoiceSlotCard");
-
-    // 1st attempt: HTTP !ok -> notice shown, ratesLoaded remains false
-    await bindings.loadVatRateOptions();
-    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(1);
-    expect(bindings.ratesLoaded.value).toBe(false);
-    expect(bindings.ratesLoadNotice.value).toContain("常用法定税率");
-
-    // 2nd attempt: network throw -> retries, ratesLoaded still false
-    await bindings.loadVatRateOptions();
-    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(2);
-    expect(bindings.ratesLoaded.value).toBe(false);
-    expect(bindings.ratesLoadNotice.value).toBeTruthy();
-
-    // 3rd attempt: success -> merges custom rates and sets ratesLoaded = true
-    await bindings.loadVatRateOptions();
-    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(3);
-    expect(bindings.ratesLoaded.value).toBe(true);
-    expect(bindings.ratesLoadNotice.value).toBe("");
-    expect(bindings.rateOptions.value[0]).toEqual({ value: "5", label: "5%（简易征收）" });
-
-    // 4th attempt: already loaded -> does not refetch
-    await bindings.loadVatRateOptions();
-    expect(apiMocks.apiFetch).toHaveBeenCalledTimes(3);
-
-    scope.stop();
+  it("uses local statutory DEFAULT_VAT_RATE_OPTIONS without remote /vat-rate-options fetch", async () => {
+    const html = await renderSlot({ defaultExpanded: true });
+    expect(html).toContain("税率");
+    expect(html).not.toContain("重试");
   });
 });

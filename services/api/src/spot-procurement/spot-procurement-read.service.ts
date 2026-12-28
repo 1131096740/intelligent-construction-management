@@ -88,7 +88,6 @@ import {
 } from "../core-flow/detail-actions";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
-import { InvoiceLedgerService } from "../invoice-ledger/invoice-ledger.service";
 import { SpotProcurementAccessService } from "./spot-procurement-access.service";
 import { loadSpotProcurementCloseAttachments } from "./spot-procurement-application.service";
 import { executionHasActiveVoucher } from "./spot-payment-voucher";
@@ -409,7 +408,6 @@ export class SpotProcurementReadService {
     private readonly projectVisibility: ProjectVisibilityService,
     private readonly access: SpotProcurementAccessService,
     private readonly pilot: SpotProcurementPilotService,
-    private readonly invoiceLedger?: InvoiceLedgerService,
     private readonly paymentInvoices?: SpotProcurementInvoiceService,
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
@@ -1115,21 +1113,8 @@ export class SpotProcurementReadService {
             expectedNodeIndex: currentApproval.currentNodeIndex
           }
         : null;
-    const invoiceCoverageByProcurementId =
-      !usesRealProcurementForm && this.invoiceLedger
-      ? await this.invoiceLedger.coverageForProcurementIds([
-          procurement.id
-        ])
-      : new Map();
-    const invoiceCoverage =
-      invoiceCoverageByProcurementId.get(procurement.id) ??
-      invoiceCoverageUnavailable();
-    const invoiceLedgerDetail =
-      !usesRealProcurementForm && this.invoiceLedger
-      ? await this.invoiceLedger.detailForProcurement(
-          procurement.id
-        )
-      : invoiceLedgerDetailUnavailable();
+    const invoiceCoverage = invoiceCoverageUnavailable();
+    const invoiceLedgerDetail = invoiceLedgerDetailUnavailable();
 
     const realReceipt = usesRealProcurementForm
       ? receiptReadSummary(
@@ -1805,17 +1790,8 @@ export class SpotProcurementReadService {
       availableActions
     });
     const usesRealPaymentForm = isRealPaymentForm(payment, version);
-    const invoiceCoverageByPaymentId =
-      !usesRealPaymentForm && this.invoiceLedger
-        ? await this.invoiceLedger.coverageForPaymentIds([payment.id])
-        : new Map();
-    const invoiceCoverage =
-      invoiceCoverageByPaymentId.get(payment.id) ??
-      invoiceCoverageUnavailable();
-    const invoiceLedgerDetail =
-      !usesRealPaymentForm && this.invoiceLedger
-        ? await this.invoiceLedger.detailForPayment(payment.id)
-        : invoiceLedgerDetailUnavailable();
+    const invoiceCoverage = invoiceCoverageUnavailable();
+    const invoiceLedgerDetail = invoiceLedgerDetailUnavailable();
     const paymentInvoiceSummary =
       usesRealPaymentForm && this.paymentInvoices
         ? await this.paymentInvoices.summary(payment.id)
@@ -2747,11 +2723,10 @@ export class SpotProcurementReadService {
         discrepancyByProcurementId.set(discrepancy.procurementId, discrepancy);
       }
     }
-    const invoiceCoverageByProcurementId = this.invoiceLedger
-      ? await this.invoiceLedger.coverageForProcurementIds(
-          rows.map((row) => row.id)
-        )
-      : new Map();
+    const invoiceCoverageByProcurementId = new Map<
+      string,
+      ReturnType<typeof invoiceCoverageUnavailable>
+    >();
 
     const purchaseRoles = new Map(await Promise.all(projectIds.map(async projectId => [projectId, await currentSpotMaterialRoleKeys(this.prisma, actorUserId, await this.projectVisibility.effectiveRoleKeys(actorUserId, projectId))] as const)));
     return rows.flatMap((row) => {
@@ -3256,11 +3231,10 @@ export class SpotProcurementReadService {
       grouped.push(refund);
       refundsByPaymentId.set(ownerPaymentId, grouped);
     }
-    const invoiceCoverageByPaymentId = this.invoiceLedger
-      ? await this.invoiceLedger.coverageForPaymentIds(
-          rows.map((row) => row.id)
-        )
-      : new Map();
+    const invoiceCoverageByPaymentId = new Map<
+      string,
+      ReturnType<typeof invoiceCoverageUnavailable>
+    >();
 
     const hasAnyComprehensiveDirector = [...roleContextByProjectId.values()].some(
       (context) => context.effectiveRoleKeys.includes("comprehensive_director")

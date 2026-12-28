@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 114,
-    "fullyPendingSuites": 94,
+    "pendingFiles": 112,
+    "fullyPendingSuites": 92,
     "partiallyPendingSuites": 20,
-    "pendingTests": 615,
-    "coveredFiles": 114,
-    "coveredTests": 615,
+    "pendingTests": 600,
+    "coveredFiles": 112,
+    "coveredTests": 600,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -187,22 +187,6 @@
       "runner": {
         "kind": "node",
         "path": "services/api/prisma/verify-fund-execution-v7.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "invoice_ledger_pol260",
-      "pendingTests": 10,
-      "testFiles": [
-        {
-          "path": "services/api/src/invoice-ledger/invoice-ledger.postgres.spec.ts",
-          "pendingTests": 10,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "node",
-        "path": "services/api/src/invoice-ledger/run-invoice-ledger-postgresql16-local.cjs"
       },
       "state": "executable_local_runner"
     },
@@ -404,7 +388,7 @@
     },
     {
       "id": "remaining_dynamic_postgresql16",
-      "pendingTests": 150,
+      "pendingTests": 145,
       "testFiles": [
         {
           "path": "services/api/src/database/operating-takeover-constraints.spec.ts",
@@ -574,11 +558,6 @@
         {
           "path": "services/api/src/operating-takeover/historical-financial-takeover.pg.spec.ts",
           "pendingTests": 4,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/fund-movement-concurrency.spec.ts",
-          "pendingTests": 5,
           "suiteStatus": "fully_pending"
         },
         {
@@ -1217,9 +1196,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 47,
-      "files": 112,
-      "tests": 613
+      "groups": 46,
+      "files": 110,
+      "tests": 598
     },
     "manualOnly": {
       "groups": 2,

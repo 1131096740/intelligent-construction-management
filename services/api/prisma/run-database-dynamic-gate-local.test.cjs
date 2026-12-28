@@ -36,9 +36,6 @@ const {
   waitForPostgres: waitForContractTemplateScenarioPostgres
 } = require("./run-contract-template-scenario-concurrency-local.cjs");
 const {
-  waitForPostgres: waitForInvoiceLedgerPostgres
-} = require("../src/invoice-ledger/run-invoice-ledger-postgresql16-local.cjs");
-const {
   waitForPostgres: waitForSettlementDraftPostgres
 } = require("./run-settlement-draft-lifecycle-concurrency-local.cjs");
 const {
@@ -252,7 +249,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
   assert.deepEqual(resolved.args.slice(1), [sha, "--historical-settlement-334", "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
   const remaining = manifest.coveredGroups.find(group => group.id === "remaining_dynamic_postgresql16");
   const resolvedRemaining = resolveGroupCommand(remaining, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(remaining.pendingTests, 150);
+  assert.equal(remaining.pendingTests, 145);
   assert.equal(resolvedRemaining.command, "bash");
   assert.match(resolvedRemaining.args[0], /contract-finance\/run-remaining[.]sh$/u);
   assert.deepEqual(resolvedRemaining.args.slice(1), [sha, "--historical-settlement-334"]);
@@ -413,11 +410,11 @@ test("334 routes the three original POL108 shards with their original case count
   }
 });
 
-test("334 routes the four original finance adjacent groups with their original case counts", () => {
+test("334 routes the three retained finance adjacent groups with their original case counts", () => {
   const manifest = loadManifest();
   const sha = "e".repeat(40);
   for (const [id, lane, count] of [
-    ["fund_execution_v7", "v7", 26], ["invoice_ledger_pol260", "invoice", 10],
+    ["fund_execution_v7", "v7", 26],
     ["necessary_expense_reserve_pol279", "pol279", 4], ["project_fund_dispute_pol280", "pol280", 5]
   ]) {
     const group = manifest.coveredGroups.find(item => item.id === id);
@@ -447,8 +444,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 47, files: 112, tests: 613 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 615);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 46, files: 110, tests: 598 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 600);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -539,9 +536,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 46, files: 111, tests: 605 });
-  assert.equal(receipt.coveredFiles, 111);
-  assert.equal(receipt.coveredTests, 605);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 45, files: 109, tests: 590 });
+  assert.equal(receipt.coveredFiles, 109);
+  assert.equal(receipt.coveredTests, 590);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -751,47 +748,6 @@ test("contract template scenario waits for the published loopback port after con
   ]);
 });
 
-test("invoice ledger waits for the published loopback port after container readiness", async () => {
-  const dockerCalls = [];
-  const hostWaitCalls = [];
-
-  await waitForInvoiceLedgerPostgres(
-    "invoice-ledger-postgres",
-    43211,
-    async (args) => {
-      dockerCalls.push(args);
-    },
-    async (options) => {
-      hostWaitCalls.push(options);
-    }
-  );
-
-  assert.equal(dockerCalls.length, 1);
-  assert.equal(dockerCalls[0].includes("pg_isready"), true);
-  assert.deepEqual(hostWaitCalls, [
-    { host: "127.0.0.1", port: 43211 }
-  ]);
-});
-
-test("invoice ledger refuses the bootstrap socket-only server before host readiness", async () => {
-  const dockerCalls = [];
-  let finalServerReady = false;
-  await waitForInvoiceLedgerPostgres(
-    "invoice-bootstrap-postgres",
-    43212,
-    async (args) => {
-      dockerCalls.push(args);
-      const hostIndex = args.indexOf("-h");
-      if (hostIndex >= 0 && args[hostIndex + 1] === "127.0.0.1") {
-        if (dockerCalls.length === 1) throw new Error("bootstrap has no TCP listener");
-        finalServerReady = true;
-      }
-    },
-    async () => assert.equal(finalServerReady, true, "host TCP accept must not hide socket-only initialization")
-  );
-  assert.equal(dockerCalls.length, 2);
-});
-
 test("settlement draft readiness waits beyond the bootstrap socket-only server", async () => {
   const dockerCalls = [];
   let finalServerReady = false;
@@ -813,19 +769,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 114,
-    fullyPendingSuites: 94,
+    pendingFiles: 112,
+    fullyPendingSuites: 92,
     partiallyPendingSuites: 20,
-    pendingTests: 615,
-    coveredFiles: 114,
-    coveredTests: 615,
+    pendingTests: 600,
+    coveredFiles: 112,
+    coveredTests: 600,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 613);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 598);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -1231,37 +1187,13 @@ test("canonical manifest executes all 26 fund execution v7 PG tests", () => {
   });
 });
 
-test("canonical manifest executes all 10 POL-11B invoice ledger PG tests", () => {
-  const manifest = loadManifest();
-  const group = manifest.coveredGroups.find(
-    (candidate) => candidate.id === "invoice_ledger_pol260"
-  );
-
-  assert.deepEqual(group, {
-    id: "invoice_ledger_pol260",
-    pendingTests: 10,
-    testFiles: [
-      {
-        path: "services/api/src/invoice-ledger/invoice-ledger.postgres.spec.ts",
-        pendingTests: 10,
-        suiteStatus: "fully_pending"
-      }
-    ],
-    runner: {
-      kind: "node",
-      path: "services/api/src/invoice-ledger/run-invoice-ledger-postgresql16-local.cjs"
-    },
-    state: "executable_local_runner"
-  });
-});
-
 test("manifest validation fails closed when inventory totals drift", () => {
   const manifest = structuredClone(loadManifest());
   manifest.inventory.coveredTests = 26;
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=615/u
+    /inventory\.coveredTests=26，派生值=600/u
   );
 });
 

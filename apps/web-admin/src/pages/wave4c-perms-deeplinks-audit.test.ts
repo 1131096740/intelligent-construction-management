@@ -198,7 +198,6 @@ describe("Wave 4C: permissions, deep-links, delegation revocation audit, and ser
     expect(readRelative("./fund-flow/FundFlowPage.vue")).toContain("route.query.projectId");
     expect(readRelative("./approval-center/ApprovalCenterPage.vue")).toContain("projectId: syncedApprovalProjectId.value.trim()");
     expect(readRelative("./payments/PaymentListPage.vue")).toContain("route.query.payment");
-    expect(readRelative("./fund-movements/FundMovementPage.vue")).toContain('readSingleRouteQuery(route.query, "recordId")');
     expect(readRelative("./fund-executions/FundExecutionWorkbenchPage.vue")).toContain('readSingleRouteQuery(route.query, "projectId")');
   });
 });

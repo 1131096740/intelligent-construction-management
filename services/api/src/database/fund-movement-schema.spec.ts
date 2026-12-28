@@ -144,22 +144,6 @@ describe("POL-13C fund movement schema", () => {
     );
   });
 
-  it("locks historical wage references before cases and allocations in fund movement", () => {
-    const movement = readFileSync(
-      resolve(apiRoot, "src/fund-movement/fund-movement.service.ts"),
-      "utf8"
-    );
-    const movementSection = movement.slice(
-      movement.indexOf("private async lockAndValidatePayableSettlement")
-    );
-    const payableLock = movementSection.indexOf('FROM "WagePayableRef"');
-    const caseLock = movementSection.indexOf('FROM "PayableSettlementCase"');
-    const allocationLock = movementSection.indexOf('FROM "PayableSettlementAllocation"');
-    expect(payableLock).toBeGreaterThanOrEqual(0);
-    expect(caseLock).toBeGreaterThan(payableLock);
-    expect(allocationLock).toBeGreaterThan(caseLock);
-  });
-
   it("retains source, contract and allocation snapshots and strict foreign keys", () => {
     const migration = readMigration();
     expect(model("FundMovementLeg")).toMatch(/sourceType\s+String\?/u);

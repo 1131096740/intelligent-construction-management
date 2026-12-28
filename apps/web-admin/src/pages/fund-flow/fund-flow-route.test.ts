@@ -174,9 +174,6 @@ describe("fund flow source routing", () => {
       resolveFundFlowSourceLocation(makeRow({ sourceType: "company_transfer_event" }))
     ).toEqual({ path: "/公司互转台账", query: { projectId: "proj-1" } });
     expect(
-      resolveFundFlowSourceLocation(makeRow({ sourceType: "fund_movement" }))
-    ).toEqual({ path: "/资金移动工作台", query: { project: "proj-1" } });
-    expect(
       resolveFundFlowSourceLocation(makeRow({ sourceType: "expense_claim_payment_execution" }))
     ).toEqual({ path: "/费用与报销工作台", query: { project: "proj-1" } });
     expect(

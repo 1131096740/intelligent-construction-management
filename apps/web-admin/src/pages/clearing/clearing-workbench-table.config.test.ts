@@ -4,26 +4,18 @@ import type { ClearingCaseReadModel, ClearingEventReadModel } from "../../api/cl
 import {
   DEFAULT_CLEARING_CASE_SORT,
   DEFAULT_CLEARING_EVENT_SORT,
-  DEFAULT_GLOBAL_INVOICE_IMPACT_SORT,
-  DEFAULT_GLOBAL_INVOICE_SORT,
   resolveClearingEventBusinessReason,
   resolveNextSmoothSort,
   sortClearingCases,
-  sortClearingEvents,
-  sortGlobalInvoiceImpactRows,
-  sortGlobalInvoiceRows
+  sortClearingEvents
 } from "./clearing-workbench-table.config";
 
 const clearingSource = readFileSync(
   new URL("./ClearingWorkbenchPage.vue", import.meta.url),
   "utf8"
 );
-const invoiceSource = readFileSync(
-  new URL("./GlobalInvoiceWorkbenchPage.vue", import.meta.url),
-  "utf8"
-);
 
-describe("ClearingWorkbenchPage and GlobalInvoiceWorkbenchPage table config and sorting", () => {
+describe("ClearingWorkbenchPage table config and sorting", () => {
   it("transitions desc -> undefined -> asc smoothly on default-DESC tables", () => {
     const asc = resolveNextSmoothSort(
       undefined,
@@ -87,7 +79,7 @@ describe("ClearingWorkbenchPage and GlobalInvoiceWorkbenchPage table config and 
     expect(resolveClearingEventBusinessReason(fromSnapshot)).toBe("修订后事由");
   });
 
-  it("sorts clearing cases, events, global invoices, and invoice impacts accurately", () => {
+  it("sorts clearing cases and events accurately", () => {
     const cases: ClearingCaseReadModel[] = [
       {
         id: "c1",
@@ -171,69 +163,9 @@ describe("ClearingWorkbenchPage and GlobalInvoiceWorkbenchPage table config and 
     expect(
       sortClearingEvents(events, { key: "amount", direction: "desc" }).map((e) => e.id)
     ).toEqual(["e1", "e2"]);
-
-    const invoices = [
-      {
-        id: "inv-1",
-        sellerName: "乙公司",
-        identifier: "NO-1",
-        issueDate: "2026-01-01",
-        directionLabel: "进项",
-        totalAmountCents: "20000",
-        amountText: "¥200.00",
-        statusLabel: "有效",
-        allocationCountNumber: 2,
-        allocationCount: "2 笔"
-      },
-      {
-        id: "inv-2",
-        sellerName: "甲公司",
-        identifier: "NO-2",
-        issueDate: "2026-06-01",
-        directionLabel: "进项",
-        totalAmountCents: "100000",
-        amountText: "¥1,000.00",
-        statusLabel: "有效",
-        allocationCountNumber: 1,
-        allocationCount: "1 笔"
-      }
-    ];
-    expect(sortGlobalInvoiceRows(invoices, DEFAULT_GLOBAL_INVOICE_SORT).map((i) => i.id)).toEqual([
-      "inv-2",
-      "inv-1"
-    ]);
-    expect(
-      sortGlobalInvoiceRows(invoices, { key: "allocationCount", direction: "desc" }).map((i) => i.id)
-    ).toEqual(["inv-1", "inv-2"]);
-
-    const impacts = [
-      {
-        id: "imp-1",
-        sellerName: "甲",
-        identifier: "I-1",
-        invalidatedAmountCents: "500",
-        invalidatedAmountText: "¥5.00",
-        reasonLabel: "原发票作废",
-        resolutionStatus: "待修复",
-        createdAt: "2026-02-01T00:00:00Z"
-      },
-      {
-        id: "imp-2",
-        sellerName: "乙",
-        identifier: "I-2",
-        invalidatedAmountCents: "1500",
-        invalidatedAmountText: "¥15.00",
-        reasonLabel: "红字冲销",
-        resolutionStatus: "已解决",
-        createdAt: "2026-05-01T00:00:00Z"
-      }
-    ];
-    expect(
-      sortGlobalInvoiceImpactRows(impacts, DEFAULT_GLOBAL_INVOICE_IMPACT_SORT).map((i) => i.id)
-    ).toEqual(["imp-2", "imp-1"]);
   });
 
-  it("migrates clearing cases/events/timeline and global invoices to JgLedgerTable with required columns", () => {
+  it("migrates clearing cases/events/timeline to JgLedgerTable with required columns", () => {
     expect(clearingSource).not.toContain("<t-table");
     expect(clearingSource.match(/<JgLedgerTable\b/g)?.length).toBe(3);
     expect(clearingSource).toContain('pageId: "clearing-case-ledger"');
@@ -243,12 +175,5 @@ describe("ClearingWorkbenchPage and GlobalInvoiceWorkbenchPage table config and 
     expect(clearingSource).toContain('key: "handlerName"');
     expect(clearingSource).toContain('key: "businessReason"');
     expect(clearingSource).toContain('key: "createdAt"');
-
-    expect(invoiceSource).not.toContain("<t-table");
-    expect(invoiceSource.match(/<JgLedgerTable\b/g)?.length).toBe(2);
-    expect(invoiceSource).toContain('pageId: "global-invoice-ledger"');
-    expect(invoiceSource).toContain('pageId: "global-invoice-impact-ledger"');
-    expect(invoiceSource).toContain('@sort-change="handleInvoiceSortChange"');
-    expect(invoiceSource).toContain('@sort-change="handleImpactSortChange"');
   });
 });

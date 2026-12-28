@@ -241,7 +241,6 @@ jobs:
           - project_expense_receipt
           - settlement_draft_lifecycle
           - fund_execution_v7
-          - invoice_ledger_pol260
           - clearing_reconciliation_pol275
           - necessary_expense_reserve_pol279
           - project_fund_dispute_pol280
@@ -521,7 +520,6 @@ jobs:
               task398_browser) lane=browser-partial ;;
               task398_browser_completion) lane=browser-completion ;;
               fund_execution_v7) lane=v7 ;;
-              invoice_ledger_pol260) lane=invoice ;;
               necessary_expense_reserve_pol279) lane=pol279 ;;
               project_fund_dispute_pol280) lane=pol280 ;;
               operating_projection_pol108) lane=pol108-core ;;
@@ -567,7 +565,6 @@ jobs:
                 project_expense_receipt) exec bash .github/task12-install-290/run.sh expense-receipt ;;
                 payment_execution) exec bash .github/task12-install-290/run.sh payment-execution ;;
                 fund_execution_v7) exec bash .github/task12-install-290/run.sh v7 ;;
-                invoice_ledger_pol260) exec bash .github/task12-install-290/run.sh invoice ;;
                 necessary_expense_reserve_pol279) exec bash .github/task12-install-290/run.sh pol279 ;;
                 project_fund_dispute_pol280) exec bash .github/task12-install-290/run.sh pol280 ;;
                 project_financing_quota) exec bash .github/task12-install-290/run.sh pfq ;;
@@ -588,7 +585,6 @@ jobs:
             fi
             case "$DYNAMIC_GROUP" in
               fund_execution_v7) exec bash .github/task12-install-289/run.sh v7 ;;
-              invoice_ledger_pol260) exec bash .github/task12-install-289/run.sh invoice ;;
               necessary_expense_reserve_pol279) exec bash .github/task12-install-289/run.sh pol279 ;;
               project_fund_dispute_pol280) exec bash .github/task12-install-289/run.sh pol280 ;;
               operating_projection_pol108) exec bash .github/task12-install-289/run.sh pol108-core ;;

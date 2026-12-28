@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 81,
-    "exportedFunctionCount": 956,
-    "transportWrapperCount": 932,
+    "apiModuleCount": 79,
+    "exportedFunctionCount": 950,
+    "transportWrapperCount": 926,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 1015,
+    "mainRequestBindingCount": 1009,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 955,
-    "productionConsumerCount": 922,
+    "requestEdgeCount": 949,
+    "productionConsumerCount": 916,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 613,
-    "reachableProductionModuleCount": 609
+    "productionModuleCount": 609,
+    "reachableProductionModuleCount": 605
   },
   "wrappers": [
     {
@@ -10807,93 +10807,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonFundMovement",
-      "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 102,
-          "method": "POST",
-          "path": "/fund-movements/:param/abandon",
-          "normalizedPath": "/fund-movements/:param/abandon",
-          "normalizedKey": "POST /fund-movements/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonFundMovement"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wave3-nomig-withdraw.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchFundMovements",
-      "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 72,
-          "method": "GET",
-          "path": "/fund-movements",
-          "normalizedPath": "/fund-movements",
-          "normalizedKey": "GET /fund-movements",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchFundMovements"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/fund-movement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawFundMovement",
-      "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 82,
-          "method": "POST",
-          "path": "/fund-movements/:param/withdraw",
-          "normalizedPath": "/fund-movements/:param/withdraw",
-          "normalizedKey": "POST /fund-movements/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawFundMovement"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wave3-nomig-withdraw.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "actOnPrincipalReturn",
       "apiFile": "apps/web-admin/src/api/fund-principal-return.api.ts",
       "kind": "transport",
@@ -11759,93 +11672,6 @@
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchGlobalInvoiceCapabilities",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 67,
-          "method": "GET",
-          "path": "/global-invoices/capabilities",
-          "normalizedPath": "/global-invoices/capabilities",
-          "normalizedKey": "GET /global-invoices/capabilities",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchGlobalInvoiceCapabilities"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchGlobalInvoiceEvidenceRepairImpacts",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 73,
-          "method": "GET",
-          "path": "/invoice-evidence-repair-impacts",
-          "normalizedPath": "/invoice-evidence-repair-impacts",
-          "normalizedKey": "GET /invoice-evidence-repair-impacts",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchGlobalInvoiceEvidenceRepairImpacts"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchGlobalInvoices",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 61,
-          "method": "GET",
-          "path": "/global-invoices",
-          "normalizedPath": "/global-invoices",
-          "normalizedKey": "GET /global-invoices",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchGlobalInvoices"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
       "unreachableConsumers": []
     },
     {
