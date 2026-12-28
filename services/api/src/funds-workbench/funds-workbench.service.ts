@@ -183,7 +183,7 @@ export class FundsWorkbenchService {
               where: {
                 projectId: { in: ids },
                 status,
-                ...(view === "pending_funds" || view === "partial_payment"
+                ...(view === "pending_funds" || view === "partial_payment" || view === "completed"
                   ? { remainingWithdrawnCents: null }
                   : {}),
                 ...(view === "pending_action"
@@ -1249,10 +1249,17 @@ export class FundsWorkbenchService {
         }));
       })
     ];
+    const remainderWithdrawnContractPaymentIds = new Set(
+      payments
+        .filter((payment) => payment.remainingWithdrawnCents != null)
+        .map((payment) => payment.id)
+    );
+    const isRemainderWithdrawn = (row: FundRow) =>
+      row.source === "contract_payment" && remainderWithdrawnContractPaymentIds.has(row.id);
     const formalRows = rows.filter((row) => this.isFormal(row));
     const sourceRows = formalRows.filter((row) => !source || row.source === source);
     const selected = sourceRows
-      .filter((row) => this.inView(row, view))
+      .filter((row) => this.inView(row, view, isRemainderWithdrawn(row)))
       .sort((left, right) => this.compareRows(left, right, sort));
 
     const response = {
@@ -1261,7 +1268,10 @@ export class FundsWorkbenchService {
       publicCashCustodySetupRequired: executionCapabilities.needsPublicCashCustodianSetup,
       items: selected,
       viewCounts: databaseCounts?.viewCounts ?? Object.fromEntries(
-        FUND_VIEWS.map((candidate) => [candidate, sourceRows.filter((row) => this.inView(row, candidate)).length])
+        FUND_VIEWS.map((candidate) => [
+          candidate,
+          sourceRows.filter((row) => this.inView(row, candidate, isRemainderWithdrawn(row))).length
+        ])
       ) as Record<FundView, number>,
       sourceCounts: databaseCounts?.sourceCounts ?? Object.fromEntries(
         FUND_SOURCES.map((candidate) => [candidate, formalRows.filter((row) => row.source === candidate).length])
@@ -1714,9 +1724,10 @@ export class FundsWorkbenchService {
     return !(NON_FORMAL_FUND_STATUSES as readonly string[]).includes(row.status);
   }
 
-  private inView(row: FundRow, view: FundView) {
+  private inView(row: FundRow, view: FundView, remainderWithdrawn = false) {
     if (view === "all") return true;
-    const allowsPendingEvidence = !row.pendingEvidence || isContractPartialWithRemaining(row);
+    const allowsPendingEvidence =
+      !row.pendingEvidence || (!remainderWithdrawn && isContractPartialWithRemaining(row));
     if (view === "pending_action") {
       const isPayableStatus = [
         "approved_pending_payment",
@@ -1728,15 +1739,15 @@ export class FundsWorkbenchService {
         row.pendingMyAction &&
         !row.pendingRefund &&
         allowsPendingEvidence &&
-        (!isPayableStatus || row.remainingAmountCents !== "0")
+        (!isPayableStatus || (!remainderWithdrawn && row.remainingAmountCents !== "0"))
       );
     }
     if (view === "in_progress") return row.status === "approval_pending";
-    if (view === "pending_funds") return !row.pendingRefund && allowsPendingEvidence && row.remainingAmountCents !== "0" && ["approved_pending_payment", "approved_pending_disbursement", "partially_disbursed", "partially_paid"].includes(row.status);
-    if (view === "partial_payment") return !row.pendingRefund && allowsPendingEvidence && row.remainingAmountCents !== "0" && ["partially_paid", "partially_disbursed"].includes(row.status);
+    if (view === "pending_funds") return !row.pendingRefund && allowsPendingEvidence && !remainderWithdrawn && row.remainingAmountCents !== "0" && ["approved_pending_payment", "approved_pending_disbursement", "partially_disbursed", "partially_paid"].includes(row.status);
+    if (view === "partial_payment") return !row.pendingRefund && allowsPendingEvidence && !remainderWithdrawn && row.remainingAmountCents !== "0" && ["partially_paid", "partially_disbursed"].includes(row.status);
     if (view === "pending_refund") return row.pendingRefund;
     if (view === "pending_evidence") return !row.pendingRefund && row.pendingEvidence;
-    return !row.pendingRefund && !row.pendingEvidence && row.remainingAmountCents === "0" && ["paid", "settled", "disbursed", "offset_completed"].includes(row.status);
+    return !row.pendingRefund && !row.pendingEvidence && row.remainingAmountCents === "0" && !remainderWithdrawn && ["paid", "settled", "disbursed", "offset_completed"].includes(row.status);
   }
 
   private statusLabel(

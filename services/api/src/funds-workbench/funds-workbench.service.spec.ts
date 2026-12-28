@@ -2709,4 +2709,100 @@ describe("FundsWorkbenchService", () => {
       expect(narrowSql).toContain('payment."invalidatedAt" IS NULL');
     }
   });
+
+  it("keeps JS completed view and viewCounts symmetric with SQL by excluding remainderWithdrawn contract payments even on synthetic paid status", async () => {
+    const now = new Date("2026-12-28T08:00:00.000Z");
+    const tx = {
+      ...prisma,
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-global-finance" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-global-finance", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "JG-001", name: "示范项目" }]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-wd-synthetic-paid",
+            code: "FK-WD-PAID",
+            projectId: "project-1",
+            settlementId: null,
+            sourceType: "settlement",
+            status: "paid",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 60_000n,
+            remainingWithdrawnCents: 40_000n,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-normal-paid",
+            code: "FK-NORMAL-PAID",
+            projectId: "project-1",
+            settlementId: null,
+            sourceType: "settlement",
+            status: "paid",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 100_000n,
+            remainingWithdrawnCents: null,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exec-wd-paid", paymentRequestId: "pay-wd-synthetic-paid", amountCents: 60_000n, paidAt: now, voucherFileId: "file-active" },
+          { id: "exec-normal-paid", paymentRequestId: "pay-normal-paid", amountCents: 100_000n, paidAt: now, voucherFileId: "file-active" }
+        ])
+      },
+      registeredPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([{ id: "file-active" }]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(tx, ["project-1"], {
+          readAt: now,
+          moneyComplete: true,
+          sourceReferenceTotals: []
+        })
+      })
+    );
+    me.getFundsPendingBusinessIdsInTransaction.mockResolvedValue({
+      contractPaymentIds: [],
+      spotPaymentIds: [],
+      executionCapabilities: {
+        isPublicCashCustodian: false,
+        needsPublicCashCustodianSetup: false,
+        hasGlobalFinanceStaff: true,
+        financeStaffProjectIds: ["project-1"],
+        executableContractPaymentProjectIds: ["project-1"]
+      }
+    });
+
+    const all = await service.list("finance-1", { view: "all", source: "contract_payment" });
+    expect(all.viewCounts).toMatchObject({ all: 2, completed: 1, pending_funds: 0, partial_payment: 0 });
+    expect(all.items.find((item) => item.code === "FK-WD-PAID")).toMatchObject({
+      remainingAmountCents: "0",
+      statusLabel: "余款已撤回",
+      canRecordPayment: false
+    });
+
+    const completed = await service.list("finance-1", { view: "completed", source: "contract_payment" });
+    expect(completed.items.map((item) => item.code)).toEqual(["FK-NORMAL-PAID"]);
+    expect(tx.paymentRequest.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ remainingWithdrawnCents: null })
+    }));
+  });
 });
