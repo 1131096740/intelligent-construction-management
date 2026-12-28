@@ -347,9 +347,13 @@
             <div
               v-if="contractReviewActionEnabled()"
               id="contract-inline-approval-panel"
+              ref="inlineApprovalSectionRef"
+              tabindex="-1"
               class="contract-inline-approval-wrap"
             >
               <JgInlineApprovalPanel
+                ref="inlineApprovalPanelRef"
+                :reset-key="contractApprovalPanelResetKey"
                 v-model:comment="contractArchiveForm.approvalComment"
                 v-model:self-review-reason="contractArchiveForm.selfReviewReason"
                 v-model:confirmation-password="contractArchiveForm.selfReviewPassword"
@@ -362,6 +366,8 @@
                 "
                 :busy="archiveActionBusy === 'reviewApproval'"
                 :error="contractReviewInlineError"
+                :error-code="contractReviewInlineErrorCode"
+                :extra-validation-error="contractReviewExtraValidationError"
                 comment-placeholder="驳回时必须填写原因"
                 :show-approve="true"
                 approve-label="通过"
@@ -381,6 +387,7 @@
                 :requires-self-review="requiresContractSelfReviewConfirmation"
                 @approve="confirmContractReviewApprove"
                 @reject="confirmContractReviewReject"
+                @clear-error="clearContractReviewInlineError"
               >
                 <template
                   v-if="
@@ -827,7 +834,7 @@
         business-type="contract_version"
         :business-id="contractDetail.contractVersionId"
         :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
-        @loaded="latestApprovalFlow = $event"
+        @loaded="handleContractApprovalFlowLoaded"
       />
       <ApprovalProgressPanel
         v-if="showContractSealProgress"
@@ -954,13 +961,14 @@
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(contractDetail && contractReviewActionEnabled())"
+        :hidden-by-target="inlineApprovalInView"
         summary-label="合同审批办理"
         primary-label="去审批通过"
         secondary-label="去填写驳回"
         :primary-loading="archiveActionBusy === 'reviewApproval'"
         :secondary-loading="archiveActionBusy === 'reviewApproval'"
-        @primary="scrollToContractApprovalPanel(false)"
-        @secondary="scrollToContractApprovalPanel(true)"
+        @primary="scrollToContractApprovalPanel()"
+        @secondary="scrollToContractApprovalPanel()"
       />
     </template>
   </JgApprovalDetailShell>
@@ -994,12 +1002,14 @@ import {
   type ContinuousApprovalCompletionContext
 } from "../../stores/continuous-approval.store";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { UploadFile } from "tdesign-vue-next";
@@ -1413,8 +1423,15 @@ let contractReviewDialogGeneration = 0;
 let contractReviewOperationId = 0;
 let contractReviewInFlight: Promise<boolean> | null = null;
 let contractReviewResultUnknown = false;
-let confirmedOwnerContractRiskSnapshot: ContractApprovalOwnerRiskSnapshot | null = null;
+const confirmedOwnerContractRiskSnapshot = shallowRef<ContractApprovalOwnerRiskSnapshot | null>(null);
 const contractReviewInlineError = ref("");
+const contractReviewInlineErrorCode = ref<string | null>(null);
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  reset: () => void;
+  completeDecision: (outcome?: InlineApprovalDecisionOutcome) => void;
+} | null>(null);
+let lastSyncedApprovalFlowKey = "";
 let contractWithdrawalSubmissionToken = 0;
 let contractWithdrawalDialogGeneration = 0;
 let contractWithdrawalOperationId = 0;
@@ -2036,13 +2053,80 @@ const requiresContractSelfReviewConfirmation = computed(
 const ownerContractRisk = computed(
   () => contractReviewCapability.value?.ownerContractRisk ?? contractDetail.value?.ownerContractRisk ?? null
 );
+const contractApprovalPanelResetKey = computed(() => {
+  const ctx =
+    contractReviewCapability.value?.reviewApprovalContext ??
+    contractDetail.value?.reviewApprovalContext;
+  return [
+    routeContractId(),
+    contractDetail.value?.contractVersionId ?? "",
+    ctx?.expectedApprovalInstanceId ?? "",
+    ctx?.expectedNodeIndex ?? "",
+    ctx?.expectedApprovalUpdatedAt ?? contractDetail.value?.lifecycleUpdatedAt ?? ""
+  ].join(":");
+});
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: () => Boolean(contractDetail.value && contractReviewActionEnabled() && activeTab.value === "process"),
+  resetKey: () => `${routeContractId()}:${activeTab.value}:${contractApprovalPanelResetKey.value}`
+});
+const contractReviewExtraValidationError = computed(() => {
+  const risk = ownerContractRisk.value;
+  if (
+    risk?.requiresExplicitConfirmation &&
+    (
+      !contractArchiveForm.ownerContractRiskConfirmed ||
+      !sameContractReviewOwnerRisk(confirmedOwnerContractRiskSnapshot.value, risk)
+    )
+  ) {
+    return "请先勾选确认业主主合同缺失或超额风险";
+  }
+  return "";
+});
+
+function clearContractReviewInlineError() {
+  contractReviewInlineError.value = "";
+  contractReviewInlineErrorCode.value = null;
+}
+
+function resetContractInlineApprovalState(outcome?: InlineApprovalDecisionOutcome) {
+  contractArchiveForm.approvalComment = "";
+  contractArchiveForm.selfReviewReason = "";
+  contractArchiveForm.selfReviewPassword = "";
+  contractArchiveForm.ownerContractRiskConfirmed = false;
+  confirmedOwnerContractRiskSnapshot.value = null;
+  clearContractReviewInlineError();
+  if (outcome) {
+    inlineApprovalPanelRef.value?.completeDecision(outcome);
+  } else {
+    inlineApprovalPanelRef.value?.reset();
+  }
+}
+
+function isApprovalFlowTerminal(status: string | undefined): boolean {
+  return Boolean(status && status !== "in_progress" && status !== "approval_pending");
+}
+
+function handleContractApprovalFlowLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (!flow) return;
+  const currentVersionId = contractDetail.value?.contractVersionId;
+  if (!currentVersionId || (flow.businessId && flow.businessId !== currentVersionId)) return;
+  if (!contractReviewActionEnabled()) return;
+  if (detailLoading.value || Boolean(archiveActionBusy.value)) return;
+  if (!isApprovalFlowTerminal(flow.status) && flow.canHandle) return;
+  const syncKey = `${currentVersionId}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.updatedAt ?? ""}:${flow.history?.length ?? 0}:${flow.canHandle ? 1 : 0}`;
+  if (lastSyncedApprovalFlowKey === syncKey) return;
+  lastSyncedApprovalFlowKey = syncKey;
+  void reloadContractDetail();
+}
+
 watch(
   () => contractArchiveForm.ownerContractRiskConfirmed,
   (checked) => {
-    confirmedOwnerContractRiskSnapshot = checked
+    confirmedOwnerContractRiskSnapshot.value = checked
       ? freezeContractReviewOwnerRisk(ownerContractRisk.value)
       : null;
-    contractReviewInlineError.value = "";
+    clearContractReviewInlineError();
   },
   { flush: "sync" }
 );
@@ -2053,7 +2137,7 @@ watch(
     () => contractArchiveForm.selfReviewPassword
   ],
   () => {
-    contractReviewInlineError.value = "";
+    clearContractReviewInlineError();
   }
 );
 const showContractAssistanceActions = computed(
@@ -2425,8 +2509,8 @@ function showContractNotice(message: string) {
 async function reloadContractDetail() {
   const requestId = ++detailRequestId;
   contractArchiveForm.ownerContractRiskConfirmed = false;
-  confirmedOwnerContractRiskSnapshot = null;
-  contractReviewInlineError.value = "";
+  confirmedOwnerContractRiskSnapshot.value = null;
+  clearContractReviewInlineError();
   const contractId = routeContractId();
   if (!contractId) {
     contractDetail.value = null;
@@ -2589,8 +2673,9 @@ function clearContractActionTransientState() {
   contractReviewDialogGeneration += 1;
   contractReviewInFlight = null;
   contractReviewResultUnknown = false;
-  confirmedOwnerContractRiskSnapshot = null;
-  contractReviewInlineError.value = "";
+  confirmedOwnerContractRiskSnapshot.value = null;
+  lastSyncedApprovalFlowKey = "";
+  clearContractReviewInlineError();
   contractReviewCapability.value = null;
   contractLifecycleAvailableActions.value = null;
   contractLifecycleAvailableActionKeys.value = null;
@@ -2603,6 +2688,7 @@ function clearContractActionTransientState() {
   contractArchiveForm.selfReviewReason = "";
   contractArchiveForm.ownerContractRiskConfirmed = false;
   contractArchiveForm.selfReviewPassword = "";
+  inlineApprovalPanelRef.value?.reset();
   contractArchiveUploadFiles.value = [];
   signingMaterialChangeDialogContext.value = null;
   signingMaterialChangeDialogVisible.value = false;
@@ -2804,15 +2890,20 @@ function sameContractReviewOwnerRisk(
     left.requiresExplicitConfirmation === right.requiresExplicitConfirmation;
 }
 
-async function scrollToContractApprovalPanel(focusComment: boolean) {
+async function scrollToContractApprovalPanel() {
   activeTab.value = "process";
   await nextTick();
   if (typeof document === "undefined") return;
-  const panel = document.getElementById("contract-inline-approval-panel");
-  panel?.scrollIntoView({ behavior: "smooth", block: "center" });
-  if (focusComment) {
-    const textarea = panel?.querySelector("textarea");
-    if (textarea instanceof HTMLElement) textarea.focus({ preventScroll: true });
+  const refEl = inlineApprovalSectionRef.value;
+  const panel =
+    refEl && typeof refEl.scrollIntoView === "function"
+      ? refEl
+      : document.getElementById("contract-inline-approval-panel");
+  if (panel && typeof panel.scrollIntoView === "function") {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (panel && typeof panel.focus === "function") {
+    panel.focus({ preventScroll: true });
   }
 }
 
@@ -3395,6 +3486,7 @@ async function confirmContractTransfer() {
     const contractVersionId = currentContractVersionId();
     const toUserId = requiredText(contractArchiveForm.assignmentUserId, "目标处理人");
     await transferContractApprovalWithCapability(contractId, contractVersionId, { toUserId });
+    resetContractInlineApprovalState("succeeded");
     const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
     if (completed) {
       await notifyContractContinuousApprovalCompleted({
@@ -3410,6 +3502,8 @@ async function confirmContractTransfer() {
       businessType: "contract_version"
     });
     if (stolenCheck.handledAsStolen) {
+      resetContractInlineApprovalState("stolen");
+      await reloadContractDetail();
       archiveActionMessageTone.value = "success";
       archiveActionMessage.value = stolenCheck.errorMessage;
       return finishSensitiveContractAction(true);
@@ -3428,6 +3522,7 @@ async function confirmContractDelegate() {
     const contractVersionId = currentContractVersionId();
     const toUserId = requiredText(contractArchiveForm.assignmentUserId, "目标处理人");
     await delegateContractApprovalWithCapability(contractId, contractVersionId, { toUserId });
+    resetContractInlineApprovalState("succeeded");
     const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
     if (completed) {
       await notifyContractContinuousApprovalCompleted({
@@ -3443,6 +3538,8 @@ async function confirmContractDelegate() {
       businessType: "contract_version"
     });
     if (stolenCheck.handledAsStolen) {
+      resetContractInlineApprovalState("stolen");
+      await reloadContractDetail();
       archiveActionMessageTone.value = "success";
       archiveActionMessage.value = stolenCheck.errorMessage;
       return finishSensitiveContractAction(true);
@@ -3653,12 +3750,14 @@ function captureContractReviewContext(
   ) {
     contractReviewInlineError.value =
       "合同审批资格或审批坐标已变化，请刷新详情后重试。";
+    contractReviewInlineErrorCode.value = null;
     return null;
   }
 
   const comment = (payload.comment ?? contractArchiveForm.approvalComment).trim() || undefined;
   if (decision === "reject" && !comment) {
     contractReviewInlineError.value = "驳回原因不能为空。";
+    contractReviewInlineErrorCode.value = null;
     return null;
   }
   let selfReviewPayload: ReturnType<typeof buildApprovalSelfReviewPayload>;
@@ -3672,6 +3771,7 @@ function captureContractReviewContext(
     );
   } catch (error) {
     contractReviewInlineError.value = formatUnknownApiError(error, "合同自审确认信息不完整。");
+    contractReviewInlineErrorCode.value = null;
     return null;
   }
   const risk = freshDialog.ownerContractRisk;
@@ -3680,10 +3780,11 @@ function captureContractReviewContext(
     risk?.requiresExplicitConfirmation &&
     (
       !contractArchiveForm.ownerContractRiskConfirmed ||
-      !sameContractReviewOwnerRisk(confirmedOwnerContractRiskSnapshot, risk)
+      !sameContractReviewOwnerRisk(confirmedOwnerContractRiskSnapshot.value, risk)
     )
   ) {
-    contractReviewInlineError.value = "请先确认业主主合同缺失或超额风险。";
+    contractReviewInlineError.value = "请先勾选确认业主主合同缺失或超额风险";
+    contractReviewInlineErrorCode.value = null;
     return null;
   }
 
@@ -3692,7 +3793,7 @@ function captureContractReviewContext(
   contractReviewSubmissionToken = operationId;
   archiveActionBusy.value = "reviewApproval";
   archiveActionMessage.value = "";
-  contractReviewInlineError.value = "";
+  clearContractReviewInlineError();
   return {
     ownerScope: contractReviewOwnerScope(freshDialog),
     routeGeneration: detailRequestId,
@@ -3749,23 +3850,29 @@ async function completeContractReview(
   context: ContractApprovalReviewActionContext
 ) {
   if (!ownsContractReviewSubmission(context)) return;
-  const refreshed = await reloadContractDetail();
+  const businessId =
+    context.contractVersionId || contractDetail.value?.contractVersionId || routeContractId();
+  resetContractInlineApprovalState("succeeded");
+  let refreshed = false;
+  try {
+    refreshed = await reloadContractDetail();
+  } catch {
+    refreshed = false;
+  }
   if (!ownsContractReviewSubmission(context)) return;
   archiveActionMessageTone.value = "success";
   archiveActionMessage.value = refreshed
     ? "合同审批已处理，权威合同详情已刷新。"
     : "合同审批已处理，但详情刷新失败；请手动刷新，不要重复提交。";
-  contractArchiveForm.approvalComment = "";
-  contractArchiveForm.selfReviewReason = "";
-  contractArchiveForm.selfReviewPassword = "";
-  contractArchiveForm.ownerContractRiskConfirmed = false;
-  confirmedOwnerContractRiskSnapshot = null;
-  contractReviewInlineError.value = "";
-  await notifyContractContinuousApprovalCompleted({
-    action: context.decision,
-    businessType: "contract_version",
-    businessId: context.contractVersionId || contractDetail.value?.contractVersionId || routeContractId()
-  });
+  try {
+    await notifyContractContinuousApprovalCompleted({
+      action: context.decision,
+      businessType: "contract_version",
+      businessId
+    });
+  } catch {
+    // Continuous approval queue refresh failure must not overturn a succeeded approval decision
+  }
 }
 
 function staleContractReview(context: ContractApprovalReviewActionContext) {
@@ -3774,6 +3881,7 @@ function staleContractReview(context: ContractApprovalReviewActionContext) {
   archiveActionMessage.value =
     "合同审批资格或审批坐标已变化，本次没有提交；请刷新详情后重试。";
   contractReviewInlineError.value = archiveActionMessage.value;
+  contractReviewInlineErrorCode.value = null;
 }
 
 async function failContractReview(
@@ -3789,6 +3897,8 @@ async function failContractReview(
     archiveActionMessage.value = refreshed
       ? "审批提交结果暂时无法确认，系统已续读权威详情；请人工核对当前进度，不要重复提交。"
       : "审批提交结果暂时无法确认，权威详情也未能刷新；请重新进入合同详情核对，不要重复提交。";
+    contractReviewInlineError.value = archiveActionMessage.value;
+    contractReviewInlineErrorCode.value = null;
   } else {
     const stolenCheck = await checkContractActionStolenError(error, {
       action: context.decision,
@@ -3797,15 +3907,18 @@ async function failContractReview(
     });
     if (!ownsContractReviewSubmission(context)) return;
     if (stolenCheck.handledAsStolen) {
+      resetContractInlineApprovalState("stolen");
+      await reloadContractDetail();
+      if (!ownsContractReviewSubmission(context)) return;
       archiveActionMessageTone.value = "success";
       archiveActionMessage.value = stolenCheck.errorMessage;
-      contractReviewInlineError.value = "";
       return;
     }
     archiveActionMessageTone.value = "danger";
     archiveActionMessage.value = `合同审批未完成：${stolenCheck.errorMessage}`;
+    contractReviewInlineError.value = archiveActionMessage.value;
+    contractReviewInlineErrorCode.value = extractApiErrorCode(error);
   }
-  contractReviewInlineError.value = archiveActionMessage.value;
 }
 
 function finishContractReview(context: ContractApprovalReviewActionContext) {
@@ -3971,6 +4084,7 @@ async function completeContractWithdrawal(
   context: ContractApprovalWithdrawalActionContext
 ) {
   if (!ownsContractWithdrawalSubmission(context)) return;
+  resetContractInlineApprovalState("succeeded");
   const refreshed = await reloadContractDetail();
   if (!ownsContractWithdrawalSubmission(context)) return;
   archiveActionMessageTone.value = "success";
@@ -4096,7 +4210,7 @@ useUnsavedChangesGuard({
     contractArchiveForm.selfReviewReason = "";
     contractArchiveForm.selfReviewPassword = "";
     contractArchiveForm.ownerContractRiskConfirmed = false;
-    confirmedOwnerContractRiskSnapshot = null;
+    confirmedOwnerContractRiskSnapshot.value = null;
     contractArchiveUploadFiles.value = [];
     contractFinalUploadFiles.value = [];
     finalUploadConfirmations.value = [];
@@ -4107,40 +4221,12 @@ useUnsavedChangesGuard({
 </script>
 
 <style scoped>
-.contract-heading-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.contract-overview-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr);
-  gap: var(--jg-space-lg);
-  align-items: start;
-  min-width: 0;
-}
-
-.contract-overview-main {
-  display: grid;
-  gap: var(--jg-space-lg);
-  min-width: 0;
-}
-
-.contract-overview-aside {
-  min-width: 0;
-}
-
-.archive-effect-confirmation {
-  display: grid;
-  gap: var(--jg-space-xs);
-}
-
-.contract-inline-approval-wrap {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
+.contract-heading-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.contract-overview-split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr); gap: var(--jg-space-lg); align-items: start; min-width: 0; }
+.contract-overview-main { display: grid; gap: var(--jg-space-lg); min-width: 0; }
+.contract-overview-aside { min-width: 0; }
+.archive-effect-confirmation { display: grid; gap: var(--jg-space-xs); }
+.contract-inline-approval-wrap { grid-column: 1 / -1; min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) + var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 
 .legacy-debt-deduct-strip {
   display: flex;
@@ -4212,6 +4298,10 @@ useUnsavedChangesGuard({
 }
 
 @media (max-width: 767px) {
+  .contract-inline-approval-wrap {
+    scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg));
+  }
+
   .contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--variant-base.t-button--theme-primary) {
     display: none;
   }

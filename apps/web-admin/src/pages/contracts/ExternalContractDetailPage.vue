@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
@@ -23,7 +23,7 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
-import { formatUnknownApiError } from "../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import {
   chinaDateOnly,
   EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS,
@@ -49,12 +49,15 @@ import JgDetailHeader, {
   type JgDetailHeaderPartyFact
 } from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
@@ -79,6 +82,8 @@ usePageTitle(
 const loading = ref(false);
 const busy = ref(false);
 const errorMessage = ref("");
+let loadRequestSeq = 0;
+let lastSyncedApprovalFlowKey = "";
 
 // Inline review state
 const selectedDutyNodeIndex = ref<number | undefined>(undefined);
@@ -87,7 +92,35 @@ const ownerRiskConfirmed = ref(false);
 const selfReviewReason = ref("");
 const reviewPassword = ref("");
 const reviewError = ref("");
+const reviewErrorCode = ref<string | null>(null);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const inlineApprovalPanelRef = ref<{
+  reset: () => void;
+  completeDecision: (outcome?: InlineApprovalDecisionOutcome) => void;
+} | null>(null);
+
+function clearReviewError() {
+  reviewError.value = "";
+  reviewErrorCode.value = null;
+}
+
+function resetExternalReviewFormState(outcome?: InlineApprovalDecisionOutcome) {
+  reviewComment.value = "";
+  selfReviewReason.value = "";
+  reviewPassword.value = "";
+  ownerRiskConfirmed.value = false;
+  clearReviewError();
+  if (outcome) {
+    inlineApprovalPanelRef.value?.completeDecision(outcome);
+  } else {
+    inlineApprovalPanelRef.value?.reset();
+  }
+}
+
+function isApprovalFlowTerminal(status: string | undefined): boolean {
+  return Boolean(status && status !== "in_progress" && status !== "approval_pending");
+}
 
 function getContinuousApprovalStoreSafe() {
   try {
@@ -140,8 +173,10 @@ function resetExternalContractTransientState() {
   ownerRiskConfirmed.value = false;
   selfReviewReason.value = "";
   reviewPassword.value = "";
-  reviewError.value = "";
+  clearReviewError();
   latestApprovalFlow.value = null;
+  lastSyncedApprovalFlowKey = "";
+  inlineApprovalPanelRef.value?.reset();
   sealDialogVisible.value = false;
   sealPassword.value = "";
   sealComment.value = "";
@@ -215,14 +250,72 @@ const isSelectedDutySelfReview = computed(() => {
   return detail.value.reviewContext.isSelfReview;
 });
 
-watch(selectedDutyNodeIndex, () => {
+const canReviewCurrent = computed(() => Boolean(detail.value?.availableActions.includes("review")));
+
+const reviewExtraValidationError = computed(() => {
+  if (requiresOwnerRiskConfirmation.value && !ownerRiskConfirmed.value) {
+    return "请先勾选确认业主主合同风险提示后再同意终审";
+  }
+  return "";
+});
+
+const reviewPanelResetKey = computed(() =>
+  [
+    applicationId.value,
+    detail.value?.approvalInstance?.id ?? "",
+    selectedDutyNodeIndex.value ?? detail.value?.approvalInstance?.currentNodeIndex ?? "",
+    detail.value?.approvalInstance?.actionLogs?.length ?? 0,
+    detail.value?.updatedAt ?? ""
+  ].join(":")
+);
+
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: () => canReviewCurrent.value,
+  resetKey: () => `${applicationId.value}:${reviewPanelResetKey.value}`
+});
+
+watch(selectedDutyNodeIndex, (nextIndex, prevIndex) => {
   ownerRiskConfirmed.value = false;
-  reviewError.value = "";
+  reviewPassword.value = "";
+  clearReviewError();
+  if (prevIndex !== undefined && nextIndex !== prevIndex) {
+    inlineApprovalPanelRef.value?.reset();
+  }
 });
 
 watch([ownerRiskConfirmed, reviewComment, selfReviewReason, reviewPassword], () => {
-  reviewError.value = "";
+  clearReviewError();
 });
+
+function handleExternalApprovalFlowLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (!flow || !detail.value) return;
+  const currentId = detail.value.id;
+  if (flow.businessId && flow.businessId !== currentId) return;
+  if (!canReviewCurrent.value) return;
+  if (loading.value || busy.value) return;
+  if (!isApprovalFlowTerminal(flow.status) && flow.canHandle) return;
+  const syncKey = `${currentId}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.updatedAt ?? ""}:${flow.history?.length ?? 0}:${flow.canHandle ? 1 : 0}`;
+  if (lastSyncedApprovalFlowKey === syncKey) return;
+  lastSyncedApprovalFlowKey = syncKey;
+  void loadDetail();
+}
+
+async function scrollToApprovalPanel() {
+  await nextTick();
+  if (typeof document === "undefined") return;
+  const refEl = inlineApprovalSectionRef.value;
+  const target =
+    refEl && typeof refEl.scrollIntoView === "function"
+      ? refEl
+      : document.getElementById("external-contract-inline-approval-panel");
+  if (target && typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (target && typeof target.focus === "function") {
+    target.focus({ preventScroll: true });
+  }
+}
 
 const statusLabel = computed(() =>
   detail.value
@@ -328,11 +421,17 @@ const currentStepIndex = computed(() => {
 });
 
 async function loadDetail() {
-  if (!applicationId.value) return;
+  const targetId = applicationId.value.trim();
+  const requestSeq = ++loadRequestSeq;
+  if (!targetId) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   errorMessage.value = "";
   try {
-    const res = await getExternalContractApplicationDetail(applicationId.value);
+    const res = await getExternalContractApplicationDetail(targetId);
+    if (requestSeq !== loadRequestSeq || targetId !== applicationId.value.trim()) return;
     const normalized = normalizeExternalContractDetail(res);
     detail.value = normalized;
     const duties = normalized.reviewContext.pendingDuties ?? [];
@@ -353,9 +452,12 @@ async function loadDetail() {
       sizeBytes: f.sizeBytes
     }));
   } catch (err) {
+    if (requestSeq !== loadRequestSeq || targetId !== applicationId.value.trim()) return;
     errorMessage.value = formatUnknownApiError(err, "加载合同审批申请详情失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === loadRequestSeq && targetId === applicationId.value.trim()) {
+      loading.value = false;
+    }
   }
 }
 
@@ -489,7 +591,7 @@ async function handleReview(
   const comment = (payload ? payload.comment : reviewComment.value).trim();
   const reason = (payload ? payload.selfReviewReason : selfReviewReason.value).trim();
   const password = payload ? payload.confirmationPassword : reviewPassword.value;
-  reviewError.value = "";
+  clearReviewError();
   if (effectiveDecision !== "approve" && !comment) {
     const message = effectiveDecision === "reject" ? "驳回终止时请填写明确原因" : "退回或驳回时请填写审批意见";
     reviewError.value = message;
@@ -506,9 +608,10 @@ async function handleReview(
     toastWarning(message);
     return;
   }
+  const reviewedId = detail.value.id;
   busy.value = true;
   try {
-    await reviewExternalContractApplication(detail.value.id, {
+    await reviewExternalContractApplication(reviewedId, {
       decision: effectiveDecision,
       comment: comment || undefined,
       ownerContractRiskConfirmed: requiresOwnerRiskConfirmation.value
@@ -529,17 +632,7 @@ async function handleReview(
           ? "已退回上一审批节点重审"
           : effectiveDecision === "return_to_applicant" ? "已退回经办人修改" : "已驳回申请"
     );
-    reviewComment.value = "";
-    selfReviewReason.value = "";
-    reviewPassword.value = "";
-    ownerRiskConfirmed.value = false;
-    reviewError.value = "";
-    const reviewedId = detail.value.id;
-    await loadDetail();
-    await notifyExternalContractContinuousApprovalCompleted({
-      action: effectiveDecision,
-      businessId: reviewedId
-    });
+    resetExternalReviewFormState("succeeded");
   } catch (err) {
     const stolenCheck = await checkExternalContractStolenError(
       err,
@@ -547,14 +640,35 @@ async function handleReview(
       effectiveDecision
     );
     if (stolenCheck.handledAsStolen) {
-      reviewError.value = "";
+      resetExternalReviewFormState("stolen");
       toastWarning(stolenCheck.errorMessage);
+      try {
+        await loadDetail();
+      } catch {
+        // loadDetail captures its own load errors
+      }
       return;
     }
     reviewError.value = stolenCheck.errorMessage;
+    reviewErrorCode.value = extractApiErrorCode(err);
     toastError(stolenCheck.errorMessage);
+    return;
   } finally {
     busy.value = false;
+  }
+
+  try {
+    await loadDetail();
+  } catch {
+    // loadDetail captures its own load errors without overturning a succeeded review
+  }
+  try {
+    await notifyExternalContractContinuousApprovalCompleted({
+      action: effectiveDecision,
+      businessId: reviewedId
+    });
+  } catch {
+    // Continuous approval queue failure must not overturn a succeeded review
   }
 }
 
@@ -564,6 +678,10 @@ const contractAmountDisplay = computed(() => {
     ? "无固定总价（按实结算）"
     : `¥${centsTextToYuanText(detail.value.amountCents)}`;
 });
+
+const mobileStickySummaryLabel = computed(() =>
+  detail.value ? `合同审批 · ${contractAmountDisplay.value}` : "合同审批"
+);
 
 const baseContractFacts = computed<SensitiveActionFact[]>(() => {
   if (!detail.value) return [];
@@ -616,6 +734,7 @@ async function handleWithdraw() {
     );
     withdrawDialogVisible.value = false;
     withdrawReason.value = "";
+    resetExternalReviewFormState("succeeded");
     toastSuccess("已撤回至草稿状态，可修改后重新送审");
     await loadDetail();
   } catch (err) {
@@ -814,6 +933,7 @@ async function handleConfirmArchive() {
 }
 
 watch(applicationId, () => {
+  loadRequestSeq += 1;
   resetExternalContractTransientState();
   detail.value = null;
   void loadDetail();
@@ -821,6 +941,11 @@ watch(applicationId, () => {
 
 onMounted(() => {
   void loadDetail();
+});
+
+onBeforeUnmount(() => {
+  loadRequestSeq += 1;
+  resetExternalContractTransientState();
 });
 </script>
 
@@ -999,7 +1124,7 @@ onMounted(() => {
           business-type="external_contract_application"
           :business-id="detail.id"
           :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
-          @loaded="latestApprovalFlow = $event"
+          @loaded="handleExternalApprovalFlowLoaded"
         />
       </div>
       <div
@@ -1024,65 +1149,75 @@ onMounted(() => {
       </div>
 
       <!-- Inline approval review panel -->
-      <JgInlineApprovalPanel
+      <div
         v-if="detail.availableActions.includes('review')"
-        :key="applicationId"
-        :reset-key="applicationId"
-        v-model:comment="reviewComment"
-        v-model:self-review-reason="selfReviewReason"
-        v-model:confirmation-password="reviewPassword"
-        :title="detail.reviewContext.isParallel ? '多人审批处理' : '当前审批处理'"
-        :node-label="selectedDuty?.name ?? ''"
-        :next-step-hint="detail.reviewContext.isParallel ? '多人审批：选择待办岗位并提交审批结果' : ''"
-        :busy="busy"
-        :error="reviewError"
-        comment-placeholder="请填写审批意见"
-        :show-approve="true"
-        approve-label="同意通过"
-        approve-confirm-text="确认同意通过本次表外/对上合同审批？"
-        approve-confirm-btn="确认通过"
-        :show-return="true"
-        return-label="退回申请人修改"
-        :show-reject="true"
-        reject-label="驳回终止"
-        :reject-require-confirm="true"
-        reject-confirm-text="驳回终止后本流程立即结束，申请人需重新发起新申请，确认驳回终止？"
-        :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
-        reject-confirm-btn="确认驳回终止"
-        :requires-self-review="isSelectedDutySelfReview"
-        class="ext-section"
-        @approve="(payload) => handleReview('approve', payload)"
-        @return="(payload) => handleReview('return_to_applicant', payload)"
-        @reject="(payload) => handleReview('reject', payload)"
+        id="external-contract-inline-approval-panel"
+        ref="inlineApprovalSectionRef"
+        tabindex="-1"
+        class="ext-section ext-inline-approval-wrap"
       >
-        <template #extra>
-          <t-form v-if="pendingDuties.length > 0 || requiresOwnerRiskConfirmation" label-align="top">
-            <t-form-item v-if="pendingDuties.length > 1" label="选择本次办理的审批岗位" required-mark>
-              <t-radio-group v-model="selectedDutyNodeIndex" variant="default-filled">
-                <t-radio-button
-                  v-for="duty in pendingDuties"
-                  :key="duty.nodeIndex"
-                  :value="duty.nodeIndex"
-                >
-                  {{ duty.name }}
-                </t-radio-button>
-              </t-radio-group>
-            </t-form-item>
-            <t-form-item v-else-if="pendingDuties.length === 1" label="当前审批岗位">
-              <t-space align="center" size="small" break-line>
-                <JgStatusTag :label="pendingDuties[0].name" tone="primary" size="small" />
-                <JgStatusTag v-if="detail.reviewContext.isParallel" label="多人审批" tone="default" size="small" />
-              </t-space>
-            </t-form-item>
+        <JgInlineApprovalPanel
+          ref="inlineApprovalPanelRef"
+          :key="applicationId"
+          :reset-key="reviewPanelResetKey"
+          v-model:comment="reviewComment"
+          v-model:self-review-reason="selfReviewReason"
+          v-model:confirmation-password="reviewPassword"
+          :title="detail.reviewContext.isParallel ? '多人审批处理' : '当前审批处理'"
+          :node-label="selectedDuty?.name ?? ''"
+          :next-step-hint="detail.reviewContext.isParallel ? '多人审批：选择待办岗位并提交审批结果' : ''"
+          :busy="busy"
+          :error="reviewError"
+          :error-code="reviewErrorCode"
+          :extra-validation-error="reviewExtraValidationError"
+          comment-placeholder="请填写审批意见"
+          :show-approve="true"
+          approve-label="同意通过"
+          approve-confirm-text="确认同意通过本次表外/对上合同审批？"
+          approve-confirm-btn="确认通过"
+          :show-return="true"
+          return-label="退回申请人修改"
+          :show-reject="true"
+          reject-label="驳回终止"
+          :reject-require-confirm="true"
+          reject-confirm-text="驳回终止后本流程立即结束，申请人需重新发起新申请，确认驳回终止？"
+          :can-return-to-previous="Boolean(latestApprovalFlow?.canReturnToPrevious)"
+          reject-confirm-btn="确认驳回终止"
+          :requires-self-review="isSelectedDutySelfReview"
+          @approve="(payload) => handleReview('approve', payload)"
+          @return="(payload) => handleReview('return_to_applicant', payload)"
+          @reject="(payload) => handleReview('reject', payload)"
+          @clear-error="clearReviewError"
+        >
+          <template #extra>
+            <t-form v-if="pendingDuties.length > 0 || requiresOwnerRiskConfirmation" label-align="top">
+              <t-form-item v-if="pendingDuties.length > 1" label="选择本次办理的审批岗位" required-mark>
+                <t-radio-group v-model="selectedDutyNodeIndex" variant="default-filled">
+                  <t-radio-button
+                    v-for="duty in pendingDuties"
+                    :key="duty.nodeIndex"
+                    :value="duty.nodeIndex"
+                  >
+                    {{ duty.name }}
+                  </t-radio-button>
+                </t-radio-group>
+              </t-form-item>
+              <t-form-item v-else-if="pendingDuties.length === 1" label="当前审批岗位">
+                <t-space align="center" size="small" break-line>
+                  <JgStatusTag :label="pendingDuties[0].name" tone="primary" size="small" />
+                  <JgStatusTag v-if="detail.reviewContext.isParallel" label="多人审批" tone="default" size="small" />
+                </t-space>
+              </t-form-item>
 
-            <t-form-item v-if="requiresOwnerRiskConfirmation">
-              <t-checkbox v-model="ownerRiskConfirmed">
-                我已知晓本项目业主主合同风险提示，仍同意通过本次表外合同终审
-              </t-checkbox>
-            </t-form-item>
-          </t-form>
-        </template>
-      </JgInlineApprovalPanel>
+              <t-form-item v-if="requiresOwnerRiskConfirmation">
+                <t-checkbox v-model="ownerRiskConfirmed">
+                  我已知晓本项目业主主合同风险提示，仍同意通过本次表外合同终审
+                </t-checkbox>
+              </t-form-item>
+            </t-form>
+          </template>
+        </JgInlineApprovalPanel>
+      </div>
 
       <!-- Comprehensive director seal confirmation (upward only) -->
       <t-card
@@ -1279,69 +1414,38 @@ onMounted(() => {
         </t-form-item>
       </t-form>
     </t-dialog>
+
+    <JgMobileStickyActionBar
+      :visible="canReviewCurrent"
+      :hidden-by-target="inlineApprovalInView"
+      :summary-label="mobileStickySummaryLabel"
+      primary-label="去审批通过"
+      secondary-label="去退回/驳回"
+      :primary-loading="busy"
+      :secondary-loading="busy"
+      @primary="scrollToApprovalPanel"
+      @secondary="scrollToApprovalPanel"
+    />
   </section>
 </template>
 
 <style scoped>
-.ext-detail-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-md);
-}
-.ext-withdraw-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-md);
-}
-.ext-steps {
-  margin-top: var(--jg-space-xs);
-}
-.ext-section {
-  margin-top: var(--jg-space-lg);
-}
-.ext-block-title {
-  margin: 0 0 var(--jg-space-sm);
-  font-size: var(--jg-font-size-section-title);
-}
-.ext-file-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-}
-.ext-file-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  background: var(--jg-color-bg-panel);
-  border-radius: var(--jg-radius-control);
-}
-.ext-file-row > span {
-  flex: 1 1 160px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.ext-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: var(--jg-space-md);
-}
-.ext-hint {
-  margin: 0 0 var(--jg-space-sm);
-  color: var(--jg-color-text-secondary);
-}
-.ext-mt {
-  margin-top: var(--jg-space-sm);
-}
-.ext-mb {
-  margin-bottom: var(--jg-space-sm);
-}
+.ext-detail-page { display: flex; flex-direction: column; gap: var(--jg-space-md); }
+.ext-withdraw-dialog-body { display: flex; flex-direction: column; gap: var(--jg-space-md); }
+.ext-steps { margin-top: var(--jg-space-xs); }
+.ext-section { margin-top: var(--jg-space-lg); }
+.ext-inline-approval-wrap { min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) + var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
+.ext-block-title { margin: 0 0 var(--jg-space-sm); font-size: var(--jg-font-size-section-title); }
+.ext-file-list { display: flex; flex-direction: column; gap: var(--jg-space-xs); }
+.ext-file-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--jg-space-sm); padding: var(--jg-space-xs) var(--jg-space-sm); background: var(--jg-color-bg-panel); border-radius: var(--jg-radius-control); }
+.ext-file-row > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.ext-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--jg-space-md); }
+.ext-hint { margin: 0 0 var(--jg-space-sm); color: var(--jg-color-text-secondary); }
+.ext-mt { margin-top: var(--jg-space-sm); }
+.ext-mb { margin-bottom: var(--jg-space-sm); }
 @media (max-width: 767px) {
-  .ext-grid-2 {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .ext-inline-approval-wrap { scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
+  .ext-grid-2 { grid-template-columns: minmax(0, 1fr); }
 
   .ext-detail-page :deep(.t-radio-group--filled) {
     display: flex;

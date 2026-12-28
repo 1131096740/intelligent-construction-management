@@ -255,11 +255,14 @@
           <div
             v-if="showPaymentApprovalActions"
             id="payment-inline-approval-panel"
+            ref="inlineApprovalSectionRef"
+            tabindex="-1"
             class="payment-inline-approval-wrap"
           >
             <JgInlineApprovalPanel
               v-if="paymentReviewActionEnabled('review_approval') && paymentReviewEnabled"
               ref="inlineApprovalPanelRef"
+              :reset-key="paymentApprovalPanelResetKey"
               v-model:comment="paymentActionForm.approvalComment"
               v-model:self-review-reason="paymentActionForm.selfReviewReason"
               v-model:confirmation-password="paymentActionForm.selfReviewPassword"
@@ -273,6 +276,7 @@
               "
               :busy="actionBusy === 'approval'"
               :error="paymentReviewInlineError"
+              :error-code="paymentReviewInlineErrorCode"
               :comment-placeholder="parallelPaymentReview ? '驳回或退回时必须填写意见' : '驳回或退回时必须填写原因'"
               :show-approve="paymentReviewEnabled"
               approve-label="通过"
@@ -290,6 +294,7 @@
               @approve="confirmPaymentApprovalApprove"
               @return="confirmPaymentApprovalReturn"
               @reject="confirmPaymentApprovalReject"
+              @clear-error="clearPaymentReviewInlineError"
             >
               <template #extra>
                 <div class="payment-review-amount">
@@ -899,11 +904,12 @@
       :business-id="paymentProgressBusinessId"
       presentation="diagram"
       :refresh-key="`${paymentProgressBusinessType}:${paymentProgressBusinessId}:${paymentDetail?.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail?.approvalTimeline.length ?? 0}:${paymentDetail?.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
-      @loaded="latestApprovalFlow = $event"
+      @loaded="handlePaymentApprovalFlowLoaded"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(paymentDetail && paymentReviewEnabled)"
+        :hidden-by-target="inlineApprovalInView"
         :summary-label="paymentMobileStickySummaryLabel"
         primary-label="去审批通过"
         :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '去退回修改' : '去填写驳回'"
@@ -940,6 +946,7 @@ import {
   type ContinuousApprovalCompletionContext
 } from "../../stores/continuous-approval.store";
 import JgInlineApprovalPanel, {
+  type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import type {
@@ -950,6 +957,7 @@ import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/Jg
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import { useElementInViewport } from "../../composables/useElementInViewport";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
@@ -1178,6 +1186,7 @@ function setupPaymentHeaderObserver() {
     paymentHeaderInView.value = true;
     return;
   }
+  paymentHeaderInView.value = true;
   paymentHeaderObserver = new IntersectionObserver(
     (entries) => {
       const entry = entries[entries.length - 1];
@@ -1188,8 +1197,6 @@ function setupPaymentHeaderObserver() {
   );
   paymentHeaderObserver.observe(target);
 }
-
-watch(paymentHeaderWrapRef, setupPaymentHeaderObserver, { flush: "post" });
 
 function coverageRowTone(status: string): "default" | "primary" | "warning" | "danger" | "success" {
   if (status.includes("已入账") || status.includes("已覆盖") || status.includes("完成")) return "success";
@@ -1261,6 +1268,11 @@ function goBackToPaymentLedger() {
 }
 const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
+watch(
+  [paymentHeaderWrapRef, () => route.params.paymentId, () => paymentDetail.value?.id],
+  setupPaymentHeaderObserver,
+  { flush: "post" }
+);
 const paymentApprovalCapability =
   ref<PaymentLifecycleDetailReadModel | null>(null);
 let paymentApprovalCapabilityGeneration = 0;
@@ -1351,6 +1363,9 @@ let paymentReviewBusyOwnerId = 0;
 let paymentReviewComponentActive = true;
 const paymentReviewOwnerScope = globalThis.crypto.randomUUID();
 const paymentReviewInlineError = ref("");
+const paymentReviewInlineErrorCode = ref<string | null>(null);
+const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+let lastSyncedApprovalFlowKey = "";
 let paymentExecutionDialogGeneration = 0;
 let paymentExecutionOperationSequence = 0;
 let paymentExecutionBusyOwnerId = 0;
@@ -1394,6 +1409,7 @@ const editingApprovedAmount = ref(false);
 const inlineApprovalPanelRef = ref<{
   reset: () => void;
   openDecisionSheet: (intent?: ApprovalDecisionSheetIntent) => void;
+  completeDecision: (outcome?: InlineApprovalDecisionOutcome) => void;
 } | null>(null);
 const paymentActionForm = reactive({
   bankReceiptReference:"",
@@ -2012,6 +2028,59 @@ const requiresPaymentSelfReviewConfirmation = computed(
     )?.requiresSelfReviewConfirmation === true
 );
 const showPaymentApprovalActions = computed(() => paymentReviewEnabled.value);
+const paymentApprovalPanelResetKey = computed(() => {
+  const ctx =
+    paymentApprovalCapability.value?.reviewApprovalContext ??
+    paymentDetail.value?.reviewApprovalContext;
+  return [
+    routePaymentId(),
+    paymentDetail.value?.id ?? "",
+    ctx?.expectedApprovalInstanceId ?? "",
+    ctx?.expectedNodeIndex ?? "",
+    ctx?.expectedApprovalUpdatedAt ?? paymentDetail.value?.lifecycleUpdatedAt ?? "",
+    paymentDetail.value?.approvalTimeline.length ?? 0
+  ].join(":");
+});
+const { isInViewport: inlineApprovalInView } = useElementInViewport(inlineApprovalSectionRef, {
+  enabled: () => Boolean(paymentDetail.value && paymentReviewEnabled.value && activeTab.value === "overview"),
+  resetKey: () => `${routePaymentId()}:${activeTab.value}:${paymentApprovalPanelResetKey.value}`
+});
+
+function clearPaymentReviewInlineError() {
+  paymentReviewInlineError.value = "";
+  paymentReviewInlineErrorCode.value = null;
+}
+
+function resetPaymentInlineApprovalState(outcome?: InlineApprovalDecisionOutcome) {
+  clearPaymentReviewConfirmation();
+  paymentActionForm.approvalComment = "";
+  paymentActionForm.selfReviewReason = "";
+  paymentActionForm.selfReviewPassword = "";
+  clearPaymentReviewInlineError();
+  if (outcome) {
+    inlineApprovalPanelRef.value?.completeDecision(outcome);
+  } else {
+    inlineApprovalPanelRef.value?.reset();
+  }
+}
+
+function isApprovalFlowTerminal(status: string | undefined): boolean {
+  return Boolean(status && status !== "in_progress" && status !== "approval_pending");
+}
+
+function handlePaymentApprovalFlowLoaded(flow: ApprovalProgress | null) {
+  latestApprovalFlow.value = flow;
+  if (!flow) return;
+  const expectedBusinessId = paymentProgressBusinessId.value;
+  if (!expectedBusinessId || (flow.businessId && flow.businessId !== expectedBusinessId)) return;
+  if (!paymentReviewEnabled.value) return;
+  if (detailLoading.value || Boolean(actionBusy.value) || paymentReviewBusyOwnerId !== 0) return;
+  if (!isApprovalFlowTerminal(flow.status) && flow.canHandle) return;
+  const syncKey = `${expectedBusinessId}:${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.updatedAt ?? ""}:${flow.history?.length ?? 0}:${flow.canHandle ? 1 : 0}`;
+  if (lastSyncedApprovalFlowKey === syncKey) return;
+  lastSyncedApprovalFlowKey = syncKey;
+  void reloadPaymentDetail();
+}
 const paymentApproveConfirmText = computed(() => {
   let amountText = paymentRequestedAmountView.value;
   if (canAdjustApprovedAmount.value && paymentActionForm.approvedAmountYuan.trim()) {
@@ -2036,7 +2105,7 @@ watch(
     () => paymentActionForm.selfReviewPassword
   ],
   () => {
-    paymentReviewInlineError.value = "";
+    clearPaymentReviewInlineError();
   }
 );
 const showPaymentAssistanceActions = computed(
@@ -2362,7 +2431,7 @@ function clearPaymentReviewConfirmation() {
 function invalidatePaymentReviewDialog() {
   paymentReviewDialogGeneration += 1;
   clearPaymentReviewConfirmation();
-  paymentReviewInlineError.value = "";
+  clearPaymentReviewInlineError();
 }
 
 function invalidatePaymentExecutionDialog(close: boolean) {
@@ -2388,10 +2457,12 @@ function clearPaymentDetailTransientState() {
   paymentDetailRouteGeneration += 1;
   paymentDetailRequestId += 1;
   paymentDetailEpoch += 1;
+  lastSyncedApprovalFlowKey = "";
   invalidatePaymentReviewDialog();
   invalidatePaymentExecutionDialog(true);
   paymentReviewBusyOwnerId = 0;
   paymentActionForm.selfReviewPassword = "";
+  inlineApprovalPanelRef.value?.reset();
   paymentApprovalCapabilityGeneration += 1;
   paymentApprovalCapability.value = null;
   paymentDetail.value = null;
@@ -2506,18 +2577,23 @@ function openMobileApprovalDecision(intent: ApprovalDecisionSheetIntent) {
     inlineApprovalPanelRef.value.openDecisionSheet(intent);
     return;
   }
-  void scrollToPaymentApprovalPanel(intent !== "approve");
+  void scrollToPaymentApprovalPanel();
 }
 
-async function scrollToPaymentApprovalPanel(focusComment: boolean) {
+async function scrollToPaymentApprovalPanel() {
   selectedTab.value = "overview";
   await nextTick();
   if (typeof document === "undefined") return;
-  const panel = document.getElementById("payment-inline-approval-panel");
-  panel?.scrollIntoView({ behavior: "smooth", block: "center" });
-  if (focusComment) {
-    const textarea = panel?.querySelector("textarea");
-    if (textarea instanceof HTMLElement) textarea.focus({ preventScroll: true });
+  const refEl = inlineApprovalSectionRef.value;
+  const panel =
+    refEl && typeof refEl.scrollIntoView === "function"
+      ? refEl
+      : document.getElementById("payment-inline-approval-panel");
+  if (panel && typeof panel.scrollIntoView === "function") {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (panel && typeof panel.focus === "function") {
+    panel.focus({ preventScroll: true });
   }
 }
 
@@ -2604,10 +2680,12 @@ function capturePaymentReviewContext(
   ) {
     paymentReviewInlineError.value =
       "付款审批资格或审批坐标未读取，请刷新详情后重试";
+    paymentReviewInlineErrorCode.value = null;
     return null;
   }
   if (actionBusy.value || paymentReviewBusyOwnerId !== 0) {
     paymentReviewInlineError.value = "当前审批正在提交，请等待本次操作完成";
+    paymentReviewInlineErrorCode.value = null;
     return null;
   }
 
@@ -2662,13 +2740,14 @@ function capturePaymentReviewContext(
     paymentReviewBusyOwnerId = context.operationId;
     actionBusy.value = "approval";
     actionMessage.value = "";
-    paymentReviewInlineError.value = "";
+    clearPaymentReviewInlineError();
     return context;
   } catch (error) {
     paymentReviewInlineError.value = formatUnknownApiError(
       error,
       "付款审批信息不完整，请修正后重试"
     );
+    paymentReviewInlineErrorCode.value = null;
     return null;
   }
 }
@@ -2711,29 +2790,62 @@ function preparedPaymentReviewIsCurrent(
   );
 }
 
+function stalePaymentReview(
+  context: PaymentApprovalReviewActionContext
+) {
+  if (
+    !paymentReviewComponentActive ||
+    context.ownerScope !== paymentReviewOwnerScope ||
+    context.routeGeneration !== paymentDetailRouteGeneration ||
+    context.paymentId !== routePaymentId() ||
+    paymentReviewBusyOwnerId !== context.operationId
+  ) {
+    return;
+  }
+  const message = "付款审批状态已变化，请刷新页面核对后重试";
+  actionMessageTone.value = "danger";
+  actionMessage.value = message;
+  paymentReviewInlineError.value = message;
+  paymentReviewInlineErrorCode.value = null;
+}
+
 async function completePaymentReview(
   context: PaymentApprovalReviewActionContext
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
-  clearPaymentReviewConfirmation();
-  paymentReviewInlineError.value = "";
-  paymentActionForm.approvalComment = "";
-  paymentActionForm.selfReviewReason = "";
-  paymentActionForm.selfReviewPassword = "";
-  actionMessageTone.value = "success";
-  actionMessage.value =
+  const businessId = paymentDetail.value?.paymentId || paymentDetail.value?.id || routePaymentId();
+  const successMessage =
     context.decision === "approve"
       ? parallelPaymentReview.value ? "当前岗位审批已提交。" : "付款审批已通过，当前仅进入已批待付。"
       : context.decision === "return_to_previous"
         ? "付款申请已退回上一审批节点重审。"
         : context.decision === "return_to_applicant" ? "付款申请已退回修改。" : "付款审批已驳回。";
-  await reloadPaymentDetail();
-  progressRefreshCounter.value += 1;
-  await notifyPaymentContinuousApprovalCompleted({
-    action: context.decision,
-    businessType: "payment_request",
-    businessId: paymentDetail.value?.paymentId || paymentDetail.value?.id || routePaymentId()
-  });
+  resetPaymentInlineApprovalState("succeeded");
+  finishPaymentReview(context);
+  actionMessageTone.value = "success";
+  actionMessage.value = successMessage;
+
+  try {
+    const refreshed = await reloadPaymentDetail();
+    if (!refreshed && paymentReviewComponentActive && context.routeGeneration === paymentDetailRouteGeneration) {
+      actionMessage.value = `${successMessage}（详情刷新未完成，请手动刷新核对，无需重复提交）`;
+    }
+    progressRefreshCounter.value += 1;
+  } catch {
+    if (paymentReviewComponentActive && context.routeGeneration === paymentDetailRouteGeneration) {
+      actionMessage.value = `${successMessage}（详情刷新未完成，请手动刷新核对，无需重复提交）`;
+    }
+  }
+
+  try {
+    await notifyPaymentContinuousApprovalCompleted({
+      action: context.decision,
+      businessType: "payment_request",
+      businessId
+    });
+  } catch {
+    // Continuous approval queue failure must not overturn a succeeded approval decision
+  }
 }
 
 async function failPaymentReview(
@@ -2747,9 +2859,15 @@ async function failPaymentReview(
   });
   if (!paymentReviewContextIsCurrent(context)) return;
   if (stolenCheck.handledAsStolen) {
+    resetPaymentInlineApprovalState("stolen");
     actionMessageTone.value = "success";
     actionMessage.value = stolenCheck.errorMessage;
-    paymentReviewInlineError.value = "";
+    progressRefreshCounter.value += 1;
+    try {
+      await reloadPaymentDetail();
+    } catch {
+      // reloadPaymentDetail handles its own error state
+    }
     return;
   }
   const reason = stolenCheck.errorMessage;
@@ -2757,6 +2875,7 @@ async function failPaymentReview(
   actionMessage.value =
     `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
   paymentReviewInlineError.value = reason;
+  paymentReviewInlineErrorCode.value = extractApiErrorCode(error);
 }
 
 function finishPaymentReview(
@@ -2779,6 +2898,7 @@ function confirmPaymentApprovalApprove(payload: JgInlineApprovalActionPayload) {
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
+    stale: stalePaymentReview,
     complete: completePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
@@ -2797,6 +2917,7 @@ function confirmPaymentApprovalReject(payload: JgInlineApprovalActionPayload) {
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
+    stale: stalePaymentReview,
     complete: completePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
@@ -2815,6 +2936,7 @@ function confirmPaymentApprovalReturn(payload: JgInlineApprovalActionPayload) {
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
+    stale: stalePaymentReview,
     complete: completePaymentReview,
     fail: failPaymentReview,
     finish: finishPaymentReview
@@ -3444,6 +3566,7 @@ async function performPaymentAssignmentWithStolenCheck(
       const toUserId = requiredText(paymentActionForm.assignmentUserId, "目标处理人");
       await transferPaymentApprovalWithCapability(currentPaymentId(), toUserId);
     }
+    resetPaymentInlineApprovalState("succeeded");
     await reloadPaymentDetail();
     actionMessageTone.value = "success";
     actionMessage.value = "操作已提交，付款详情已刷新。";
@@ -3454,6 +3577,8 @@ async function performPaymentAssignmentWithStolenCheck(
       businessType: "payment_request"
     });
     if (stolenCheck.handledAsStolen) {
+      resetPaymentInlineApprovalState("stolen");
+      await reloadPaymentDetail();
       actionMessageTone.value = "success";
       actionMessage.value = stolenCheck.errorMessage;
       return { succeeded: false, handledAsStolen: true };
@@ -3471,8 +3596,15 @@ function performPaymentWithdrawal() {
   if (!confirmation || confirmation.paymentId !== currentPaymentId()) {
     throw new Error("付款申请已变化，请刷新详情后重试");
   }
-  return runPaymentAction("withdrawApproval", () =>
-    withdrawPaymentApprovalWithCapability(currentPaymentId(), confirmation.expectedApprovalInstanceId));
+  return runPaymentAction("withdrawApproval", async () => {
+    const result = await withdrawPaymentApprovalWithCapability(
+      currentPaymentId(),
+      confirmation.expectedApprovalInstanceId
+    );
+    resetPaymentInlineApprovalState("succeeded");
+    progressRefreshCounter.value += 1;
+    return result;
+  });
 }
 
 async function performPaymentFileDownload() {
@@ -3528,83 +3660,22 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.detail-back-bar {
-  display: flex;
-  align-items: center;
-  margin-bottom: var(--jg-space-xs);
-}
-
-.payment-header-wrap {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-.payment-mobile-signals {
-  display: none;
-}
+.detail-back-bar { display: flex; align-items: center; margin-bottom: var(--jg-space-xs); }
+.payment-header-wrap { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.payment-mobile-signals { display: none; }
 .payment-detail-page--review { gap: var(--jg-space-md); }
 .payment-review-fixed-amount { margin: 0; }
-
-.payment-review-amount {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--jg-space-xs) var(--jg-space-sm);
-}
-
-.payment-review-amount :deep(.jg-money-input) {
-  flex: 1 1 160px;
-  min-width: 0;
-}
-
-.payment-review-fixed-amount dt {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-review-fixed-amount dd {
-  margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-color-text-primary);
-  overflow-wrap: anywhere;
-  font-weight: var(--jg-font-weight-semibold);
-  font-variant-numeric: tabular-nums;
-}
-
-@container jg-page (max-width: 620px) {
-  .payment-detail-page--review .detail-navigation {
-    padding-inline: 0;
-  }
-}
-
-.content-panel {
-  overflow: hidden;
-}
-
-.action-grid {
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: var(--jg-space-md);
-}
-
-.action-group {
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md);
-}
-
-.action-fields {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-md);
-}
-
-.action-fields :deep(.t-date-picker),
-.action-fields :deep(.t-select__wrap) {
-  width: 100%;
-  min-width: 0;
-}
-
-.action-field {
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
+.payment-review-amount { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--jg-space-xs) var(--jg-space-sm); }
+.payment-review-amount :deep(.jg-money-input) { flex: 1 1 160px; min-width: 0; }
+.payment-review-fixed-amount dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.payment-review-fixed-amount dd { margin: var(--jg-space-xs) 0 0; color: var(--jg-color-text-primary); overflow-wrap: anywhere; font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
+@container jg-page (max-width: 620px) { .payment-detail-page--review .detail-navigation { padding-inline: 0; } }
+.content-panel { overflow: hidden; }
+.action-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--jg-space-md); }
+.action-group { gap: var(--jg-space-md); padding: var(--jg-space-md); }
+.action-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
+.action-fields :deep(.t-date-picker), .action-fields :deep(.t-select__wrap) { width: 100%; min-width: 0; }
+.action-field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 
 @media (max-width: 767px) {
   .payment-header-audit-btn {
@@ -3655,7 +3726,21 @@ onBeforeUnmount(() => {
 .payment-execution-cta > div { display: grid; gap: var(--jg-space-xs); }
 .payment-execution-cta strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
 .payment-execution-cta span { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
-.payment-inline-approval-wrap { grid-column: 1 / -1; min-width: 0; }
+.payment-inline-approval-wrap {
+  grid-column: 1 / -1;
+  min-width: 0;
+  outline: none;
+  scroll-margin-top: calc(
+    var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) +
+      var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)
+  );
+}
+
+@media (max-width: 767px) {
+  .payment-inline-approval-wrap {
+    scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg));
+  }
+}
 .payment-plan-banner-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
 .table-panel { padding: 0; }
 .table-panel .section-heading { padding: var(--jg-space-lg); margin: 0; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }

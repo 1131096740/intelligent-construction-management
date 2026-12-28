@@ -840,7 +840,12 @@ export async function preparePaymentApprovalReviewAction(
 }
 
 export async function executePaymentApprovalReviewAction(
-  input: ExecutePaymentApprovalReviewActionInput
+  input: ExecutePaymentApprovalReviewActionInput & {
+    stale?: (
+      context: PaymentApprovalReviewActionContext,
+      prepared: PreparePaymentApprovalReviewActionResult
+    ) => void | Promise<void>;
+  }
 ): Promise<ExecutePaymentApprovalReviewActionResult> {
   const context = input.capture(input.decision);
   if (!context) return { status: "not_started" };
@@ -848,6 +853,7 @@ export async function executePaymentApprovalReviewAction(
   try {
     const prepared = await input.preflight(context);
     if (!input.current(context, prepared)) {
+      await input.stale?.(context, prepared);
       return { status: "stale", context };
     }
     const response = await postJson<unknown>(

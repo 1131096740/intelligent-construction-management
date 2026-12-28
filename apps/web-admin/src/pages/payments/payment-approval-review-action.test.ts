@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
-import { effectScope, reactive } from "vue";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
+import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PaymentDetailPage from "./PaymentDetailPage.vue";
 
@@ -12,6 +14,9 @@ const reviewRuntime = vi.hoisted(() => ({
   postReview: vi.fn(),
   directReview: vi.fn(),
   reviseRequest: vi.fn(),
+  transferApproval: vi.fn(),
+  delegateApproval: vi.fn(),
+  withdrawApproval: vi.fn(),
   route: { params: { paymentId: "payment-a" } }
 }));
 
@@ -47,7 +52,10 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     fetchPaymentDetail: reviewRuntime.fetchDetail,
     fetchPaymentActionCapability: reviewRuntime.fetchCapability,
     reviseAndSubmitPaymentRequest: reviewRuntime.reviseRequest,
-    reviewPaymentApproval: reviewRuntime.directReview
+    reviewPaymentApproval: reviewRuntime.directReview,
+    transferPaymentApproval: reviewRuntime.transferApproval,
+    delegatePaymentApproval: reviewRuntime.delegateApproval,
+    withdrawPaymentApproval: reviewRuntime.withdrawApproval
   };
 });
 
@@ -84,6 +92,7 @@ type ExecuteInput = {
   capture: (decision: ReviewDecision) => ReviewContext | null;
   preflight: (context: ReviewContext) => Promise<PreparedReview>;
   current: (context: ReviewContext, prepared: PreparedReview) => boolean;
+  stale?: (context: ReviewContext, prepared: PreparedReview) => void | Promise<void>;
   complete: (context: ReviewContext, response: unknown) => void | Promise<void>;
   fail: (context: ReviewContext, error: unknown) => void | Promise<void>;
   finish: (context: ReviewContext) => void;
@@ -94,30 +103,57 @@ type InlineApprovalPayload = {
   confirmationPassword: string;
 };
 type PaymentPageBindings = {
+  activeTab: MutableValue<string>;
   actionBusy: MutableValue<string>;
   actionMessage: MutableValue<string>;
+  clearPaymentReviewInlineError: () => void;
   confirmPaymentApprovalApprove: (payload: InlineApprovalPayload) => Promise<unknown>;
   confirmPaymentApprovalReject: (payload: InlineApprovalPayload) => Promise<unknown>;
   confirmPaymentApprovalReturn: (payload: InlineApprovalPayload) => Promise<unknown>;
   clearPaymentDetailTransientState: () => void;
+  handlePaymentApprovalFlowLoaded: (flow: {
+    id: string;
+    businessId: string;
+    status: string;
+    currentNodeIndex: number;
+    updatedAt?: string;
+    canHandle: boolean;
+    history: unknown[];
+  } | null) => void;
+  inlineApprovalPanelRef: MutableValue<{
+    reset: () => void;
+    openDecisionSheet: (intent?: "approve" | "return" | "reject") => void;
+    completeDecision: (outcome?: "succeeded" | "stolen") => void;
+  } | null>;
+  inlineApprovalSectionRef: MutableValue<HTMLElement | null>;
   paymentActionForm: {
+    assignmentUserId: string;
     approvedAmountYuan: string;
     approvalComment: string;
     selfReviewReason: string;
     selfReviewPassword: string;
   };
   paymentApprovalCapability: MutableValue<unknown>;
+  paymentApprovalPanelResetKey: MutableValue<string>;
   paymentDetail: MutableValue<unknown>;
   paymentOverviewMetaView: MutableValue<Array<{ label: string; value: string }>>;
   paymentBaseInfoUniqueView: MutableValue<Array<{ label: string; value: string }>>;
   paymentReviewInlineError: MutableValue<string>;
+  paymentReviewInlineErrorCode: MutableValue<string | null>;
+  performPaymentAssignmentWithStolenCheck: (
+    kind: "transfer" | "delegate"
+  ) => Promise<{ succeeded: boolean; handledAsStolen: boolean }>;
+  performPaymentWithdrawal: () => Promise<boolean>;
   reloadPaymentDetail: () => Promise<boolean>;
+  scrollToPaymentApprovalPanel: () => Promise<void>;
   submitPaymentRevision: () => Promise<void>;
   paymentRevisionForm: { amountYuan: string; paymentMatter: string; amountCalculationExplanation: string };
   sensitiveAction: {
     visible: boolean;
     kind: string | null;
     error: string;
+    withdrawal?: { paymentId: string; expectedApprovalInstanceId?: string };
+    delegation?: { paymentId: string; body: { toUserId: string } };
   };
 };
 
@@ -132,6 +168,9 @@ describe("payment approve/reject page ownership", () => {
     reviewRuntime.postReview.mockReset();
     reviewRuntime.directReview.mockReset();
     reviewRuntime.reviseRequest.mockReset();
+    reviewRuntime.transferApproval.mockReset();
+    reviewRuntime.delegateApproval.mockReset();
+    reviewRuntime.withdrawApproval.mockReset();
     reviewRuntime.fetchDetail.mockResolvedValue(paymentDetail());
     reviewRuntime.postReview.mockResolvedValue({ id: "ok" });
     reviewRuntime.prepareReview.mockImplementation((input: PrepareInput) => {
@@ -148,6 +187,7 @@ describe("payment approve/reject page ownership", () => {
       try {
         const prepared = await input.preflight(context);
         if (!input.current(context, prepared)) {
+          await input.stale?.(context, prepared);
           return { status: "stale", context };
         }
         const response = await reviewRuntime.postReview(
@@ -525,6 +565,236 @@ describe("payment approve/reject page ownership", () => {
     ]);
 
     scope.stop();
+  });
+
+  it("writes explicit inline error BEFORE clearing busy when preflight returns stale so modal/sheet never silently closes", async () => {
+    const actualPaymentCoreApi = await vi.importActual<typeof import("../../api/payment-core.api")>(
+      "../../api/payment-core.api"
+    );
+    const callOrder: string[] = [];
+    const staleResult = await actualPaymentCoreApi.executePaymentApprovalReviewAction({
+      decision: "approve",
+      capture: () => ({
+        ownerScope: "scope-1",
+        routeGeneration: 1,
+        detailEpoch: 1,
+        dialogGeneration: 1,
+        operationId: 1,
+        paymentId: "payment-a",
+        expectedPaymentUpdatedAt: "2026-07-31T00:00:00.000Z",
+        expectedApprovalInstanceId: "approval-a",
+        expectedNodeIndex: 1,
+        expectedApprovalUpdatedAt: "2026-07-31T00:05:00.000Z",
+        decision: "approve",
+        requiresSelfReviewConfirmation: false
+      }),
+      preflight: async (ctx) => ({ status: "stale", context: ctx }),
+      current: () => false,
+      stale: () => {
+        callOrder.push("stale");
+      },
+      complete: vi.fn(),
+      fail: vi.fn(),
+      finish: () => {
+        callOrder.push("finish");
+      }
+    });
+    expect(staleResult.status).toBe("stale");
+    expect(callOrder).toEqual(["stale", "finish"]);
+
+    const { bindings, scope } = setupReviewPage();
+    try {
+      reviewRuntime.prepareReview.mockImplementationOnce(async (input: PrepareInput) => ({
+        status: "stale" as const,
+        context: reviewContext(input)
+      }));
+      let errorObservedWhenFinishing = "";
+      reviewRuntime.executeReview.mockImplementationOnce(async (input: ExecuteInput) => {
+        const context = input.capture(input.decision);
+        if (!context) return { status: "not_started" };
+        try {
+          const prepared = await input.preflight(context);
+          if (!input.current(context, prepared)) {
+            await input.stale?.(context, prepared);
+            return { status: "stale", context };
+          }
+          return { status: "completed", context, response: null };
+        } finally {
+          errorObservedWhenFinishing = bindings.paymentReviewInlineError.value;
+          input.finish(context);
+        }
+      });
+
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(errorObservedWhenFinishing).toContain("付款审批状态已变化，请刷新页面核对后重试");
+      expect(bindings.paymentReviewInlineError.value).toContain("付款审批状态已变化，请刷新页面核对后重试");
+      expect(bindings.actionBusy.value).toBe("");
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("keeps approval succeeded when post-POST detail refresh fails, clears password on transfer/delegate/withdraw/stolen, and deduplicates @loaded", async () => {
+    const { bindings, scope } = setupReviewPage();
+    const panelApi = {
+      reset: vi.fn(),
+      openDecisionSheet: vi.fn(),
+      completeDecision: vi.fn()
+    };
+    bindings.inlineApprovalPanelRef.value = panelApi;
+
+    try {
+      // 1. Post-POST reloadPaymentDetail failure does NOT turn succeeded approval into error
+      reviewRuntime.fetchDetail.mockRejectedValueOnce(new Error("refresh network error"));
+      bindings.paymentActionForm.selfReviewPassword = "pass-post-ok";
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "",
+        selfReviewReason: "",
+        confirmationPassword: "pass-post-ok"
+      });
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("succeeded");
+      expect(bindings.paymentActionForm.selfReviewPassword).toBe("");
+      expect(bindings.paymentReviewInlineError.value).toBe("");
+      expect(bindings.actionMessage.value).toContain("详情刷新未完成");
+
+      // 2. Stolen approval clears password, calls completeDecision('stolen'), and reloads detail
+      const detail = paymentDetail();
+      bindings.paymentDetail.value = structuredClone(detail);
+      bindings.paymentApprovalCapability.value = detail;
+      bindings.paymentActionForm.approvalComment = "待提意见";
+      bindings.paymentActionForm.selfReviewReason = "本人复核";
+      bindings.paymentActionForm.selfReviewPassword = "secret-stolen";
+      panelApi.completeDecision.mockClear();
+      reviewRuntime.fetchDetail.mockClear();
+      reviewRuntime.fetchDetail.mockResolvedValue(detail);
+      reviewRuntime.postReview.mockRejectedValueOnce(new Error("409 conflict"));
+      const stolenSpy = vi
+        .spyOn(useContinuousApprovalStore(), "handleActionErrorAndCheckStolen")
+        .mockResolvedValueOnce({
+          handledAsStolen: true,
+          errorMessage: "已被他人审批"
+        });
+
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "待提意见",
+        selfReviewReason: "本人复核",
+        confirmationPassword: "secret-stolen"
+      });
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("stolen");
+      expect(bindings.paymentActionForm.selfReviewPassword).toBe("");
+      expect(bindings.paymentActionForm.selfReviewReason).toBe("");
+      expect(bindings.paymentActionForm.approvalComment).toBe("");
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+
+      // 3. Delegate success & Transfer stolen clear residual password + call completeDecision + reload
+      panelApi.completeDecision.mockClear();
+      reviewRuntime.fetchDetail.mockClear();
+      reviewRuntime.fetchCapability.mockResolvedValue({
+        paymentId: "payment-a",
+        availableActions: ["delegate_approval", "transfer_approval", "withdraw_approval"]
+      });
+      reviewRuntime.delegateApproval.mockResolvedValueOnce({ ok: true });
+      bindings.sensitiveAction.delegation = {
+        paymentId: "payment-a",
+        body: { toUserId: "u-2" }
+      };
+      bindings.paymentActionForm.selfReviewPassword = "delegate-residual";
+      const delegateRes = await bindings.performPaymentAssignmentWithStolenCheck("delegate");
+      expect(delegateRes).toEqual({ succeeded: true, handledAsStolen: false });
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("succeeded");
+      expect(bindings.paymentActionForm.selfReviewPassword).toBe("");
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+
+      panelApi.completeDecision.mockClear();
+      reviewRuntime.fetchDetail.mockClear();
+      bindings.paymentActionForm.assignmentUserId = "u-3";
+      bindings.paymentActionForm.selfReviewPassword = "transfer-residual";
+      reviewRuntime.transferApproval.mockRejectedValueOnce(new Error("409 stolen"));
+      stolenSpy.mockResolvedValueOnce({
+        handledAsStolen: true,
+        errorMessage: "转审冲突"
+      });
+      const transferRes = await bindings.performPaymentAssignmentWithStolenCheck("transfer");
+      expect(transferRes).toEqual({ succeeded: false, handledAsStolen: true });
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("stolen");
+      expect(bindings.paymentActionForm.selfReviewPassword).toBe("");
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+
+      // 4. Withdraw success clears residual password + calls completeDecision('succeeded')
+      panelApi.completeDecision.mockClear();
+      reviewRuntime.withdrawApproval.mockResolvedValueOnce({ ok: true });
+      bindings.sensitiveAction.withdrawal = {
+        paymentId: "payment-a",
+        expectedApprovalInstanceId: "approval-a"
+      };
+      bindings.paymentActionForm.selfReviewPassword = "withdraw-residual";
+      await expect(bindings.performPaymentWithdrawal()).resolves.toBe(true);
+      expect(panelApi.completeDecision).toHaveBeenCalledWith("succeeded");
+      expect(bindings.paymentActionForm.selfReviewPassword).toBe("");
+
+      // 5. ApprovalProgressPanel @loaded terminal flow triggers deduplicated reloadPaymentDetail
+      reviewRuntime.fetchDetail.mockClear();
+      const flow = {
+        id: "approval-a",
+        businessId: "payment-a",
+        status: "withdrawn",
+        currentNodeIndex: 1,
+        updatedAt: "2026-07-31T01:00:00.000Z",
+        canHandle: false,
+        history: []
+      };
+      bindings.handlePaymentApprovalFlowLoaded(flow);
+      bindings.handlePaymentApprovalFlowLoaded(flow);
+      await nextTick();
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("scrolls cross-tab fallback to start without focusing textarea, exposes node-level resetKey, and wires hiddenByTarget", async () => {
+    const { bindings, scope } = setupReviewPage();
+    const scrollIntoView = vi.fn();
+    const containerFocus = vi.fn();
+    const textareaFocus = vi.fn();
+    const fakePanel = {
+      scrollIntoView,
+      focus: containerFocus,
+      querySelector: vi.fn(() => ({ focus: textareaFocus }))
+    } as unknown as HTMLElement;
+    const prevDoc = globalThis.document;
+    vi.stubGlobal("document", {
+      getElementById: vi.fn((id: string) => (id === "payment-inline-approval-panel" ? fakePanel : null))
+    });
+
+    try {
+      expect(bindings.paymentApprovalPanelResetKey.value).toContain("payment-a");
+      expect(bindings.paymentApprovalPanelResetKey.value).toContain("approval-a");
+      expect(bindings.paymentApprovalPanelResetKey.value).toContain(":1:");
+
+      bindings.activeTab.value = "execution";
+      bindings.inlineApprovalSectionRef.value = fakePanel;
+      await bindings.scrollToPaymentApprovalPanel();
+      await nextTick();
+      expect(bindings.activeTab.value).toBe("overview");
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(containerFocus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(textareaFocus).not.toHaveBeenCalled();
+
+      const source = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
+      expect(source).toContain(':hidden-by-target="inlineApprovalInView"');
+      expect(source).toContain(':reset-key="paymentApprovalPanelResetKey"');
+      expect(source).toContain(':error-code="paymentReviewInlineErrorCode"');
+      expect(source).toContain('@clear-error="clearPaymentReviewInlineError"');
+      expect(source).toContain("scroll-margin-top: calc(");
+    } finally {
+      vi.stubGlobal("document", prevDoc);
+      scope.stop();
+    }
   });
 });
 
