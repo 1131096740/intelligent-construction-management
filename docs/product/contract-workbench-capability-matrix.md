@@ -7,8 +7,8 @@
 | 证据 | 状态 |
 | --- | --- |
 | Controller 源码路由 | 已扫描 380 条 |
-| Web API 请求 | 已扫描 97 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1167 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| Web API 请求 | 已扫描 84 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1163 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,9 +16,9 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 90 |
+| matched | 77 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 280 |
+| backend_without_frontend | 293 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -127,21 +127,21 @@
 | POST | `/contract-ended-retention/:param/hold-release` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-ended-retention/:param/holds` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-ended-retention/preview` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| PATCH | `/contract-layout-template-versions/:param` | updateLayoutTemplateVersion | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
-| POST | `/contract-layout-template-versions/:param/clone` | cloneLayoutTemplateVersion | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
-| POST | `/contract-layout-template-versions/:param/inspection` | inspectLayoutTemplateVersion | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
+| PATCH | `/contract-layout-template-versions/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-layout-template-versions/:param/clone` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-layout-template-versions/:param/inspection` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-layout-template-versions/:param/maintenance-capability` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-layout-template-versions/:param/preview-generation` | getLatestLayoutTemplatePreview | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
-| POST | `/contract-layout-template-versions/:param/preview-generation` | queueLayoutTemplatePreview | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
-| POST | `/contract-layout-template-versions/:param/publication` | publishLayoutTemplateVersion | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
+| GET | `/contract-layout-template-versions/:param/preview-generation` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-layout-template-versions/:param/preview-generation` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-layout-template-versions/:param/publication` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/contract-layout-template-versions/:param/source-mapping` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-layout-template-versions/:param/source-mapping-confirmation` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-layout-template-versions/:param/source-positions` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-layout-template-versions/:param/stop` | stopLayoutTemplateVersion | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
-| POST | `/contract-layout-template-versions/:param/submission` | submitLayoutTemplateVersion | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
+| POST | `/contract-layout-template-versions/:param/stop` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-layout-template-versions/:param/submission` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-layout-templates` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-layout-templates` | createLayoutTemplate | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue | matched | 保留 | 否 | — |
-| GET | `/contract-layout-templates/:param` | getLayoutTemplate | apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue<br>apps/web-admin/src/pages/contract-templates/LayoutTemplateReadonlyPage.vue | matched | 保留 | 否 | — |
+| POST | `/contract-layout-templates` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-layout-templates/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-layout-templates/creation-capability` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-layout-templates/maintenance` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-legacy-debt-offsets` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -157,7 +157,7 @@
 | GET | `/contract-legacy-debt-offsets/contract-summary` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-legacy-debt-offsets/evidence-file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-legacy-debt-offsets/options` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-number-rules` | listContractNumberRules | apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue | matched | 保留 | 否 | — |
+| GET | `/contract-number-rules` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-proxy-executions/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -200,8 +200,8 @@
 | POST | `/contract-takeovers/simple/:param/submit-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-takeovers/simple/project-parties` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-templates` | listPublishedContractTemplates | apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue | matched | 保留 | 否 | — |
-| GET | `/contract-templates/:param` | getContractTemplate | apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue | matched | 保留 | 否 | — |
+| GET | `/contract-templates` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-templates/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-versions/:param/bill-transitions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-versions/:param/bill-transitions/options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-workbench` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |

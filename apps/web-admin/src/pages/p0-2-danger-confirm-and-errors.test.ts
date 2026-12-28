@@ -1163,7 +1163,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     expect(allNodes(reviewDialog).some((n) => n.tag === "t-textarea-stub")).toBe(true);
   });
 
-  it("verifies TemporaryContractAdvanceDetailPage, ProjectOperatingOverviewPage, and LayoutTemplateEditorPage confirmation wiring", () => {
+  it("verifies TemporaryContractAdvanceDetailPage and ProjectOperatingOverviewPage confirmation wiring", () => {
     const tempSource = readFileSync(
       new URL("./temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue", import.meta.url),
       "utf8"
@@ -1186,14 +1186,5 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     expect(overviewSource).toContain('@submit.prevent="openExpenseSubmitConfirm"');
     expect(overviewSource).toContain('v-model="expenseSubmitDialogVisible"');
     expect(overviewSource).toContain(':facts="expenseSubmitConfirmFacts"');
-
-    const layoutSource = readFileSync(
-      new URL("./contract-templates/LayoutTemplateEditorPage.vue", import.meta.url),
-      "utf8"
-    );
-    expect(layoutSource).toContain('@click="openPublishDialog"');
-    expect(layoutSource).toContain('v-model="publishDialogVisible"');
-    expect(layoutSource).toContain(':facts="publishConfirmFacts"');
-    expect(layoutSource).toContain(':require-reason="!publicationSummary.trim()"');
   });
 });

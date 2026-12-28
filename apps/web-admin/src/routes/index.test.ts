@@ -26,8 +26,6 @@ import {
   adminNavigationItems,
   adminNavigationGroups,
   contractMaintenanceRoleKeys,
-  contractScenarioAdminRoleKeys,
-  contractScenarioReadRoleKeys,
   projectOperationsRoleKeys,
   ownerSettlementPaymentsRoleKeys,
   historicalTakeoverRoleKeys,
@@ -122,14 +120,13 @@ describe("web admin routes", () => {
     });
   });
 
-  it("tightens the 6 high-frequency business routes to role_scoped and blocks super_admin and employee direct visits", () => {
+  it("tightens the 5 high-frequency business routes to role_scoped and blocks super_admin and employee direct visits", () => {
     const guardedRoutes = [
       ["合同工作台", "contract_workbench"],
       ["结算工作台", "settlement_workbench"],
       ["付款工作台", "payment_workbench"],
       ["付款管理", "ledger_payment"],
-      ["合作单位档案", "business_parties"],
-      ["合同模板库/:templateId", "contract_template_library"]
+      ["合作单位档案", "business_parties"]
     ] as const;
 
     for (const [routePath, entryKey] of guardedRoutes) {
@@ -760,7 +757,6 @@ describe("web admin routes", () => {
       "费用与报销工作台/新建",
       "费用与报销/:claimId",
       "费用与报销/:claimId/修改草稿",
-      "费用与报销/:claimId/办理审批",
       "费用与报销/:claimId/调整付款主体",
       "费用与报销/:claimId/登记付款",
       "其他项目付款",
@@ -1326,7 +1322,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(131);
+    expect(componentRouteCount).toBe(123);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });
@@ -1692,8 +1688,7 @@ describe("web admin routes", () => {
     ["合同管理/:contractId", "/合同管理/HT-01"],
     ["结算管理/:settlementId", "/结算管理/JS-01"],
     ["费用与报销/:claimId", "/费用与报销/claim-01"],
-    ["费用与报销工作台/新建", "/费用与报销工作台/新建"],
-    ["费用与报销/:claimId/办理审批", "/费用与报销/claim-01/办理审批"]
+    ["费用与报销工作台/新建", "/费用与报销工作台/新建"]
   ])("通知直达 %s 先要求登录，并保留原目标", (route, link) => {
     const record = childRoute(route);
     expect(record?.component).toBeDefined();
@@ -1974,40 +1969,6 @@ describe("web admin routes", () => {
         globalRoleKeys: ["contract_director"]
       })
     ).toBe(true);
-  });
-
-  it("keeps contract-scenario governance directly reachable but outside the primary navigation", () => {
-    const governanceRoute = childRoute("合同业务场景");
-    const routeAccessInput = {
-      meta: governanceRoute?.meta ?? {},
-      fullPath: "/合同业务场景"
-    };
-
-    expect(governanceRoute?.meta).toMatchObject({
-      requiredGlobalRoleKeys: contractScenarioReadRoleKeys
-    });
-    expect(contractScenarioAdminRoleKeys).toEqual(["contract_director", "super_admin"]);
-    expect(resolveRouteAccess(routeAccessInput, {
-      isAuthenticated: true,
-      roleKeys: ["chairman"],
-      globalRoleKeys: ["chairman"]
-    })).toBe(true);
-    expect(visibleAdminNavigationItems(["contract_director"])).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ path: "/合同业务场景" })])
-    );
-    expect(
-      visibleAdminNavigationItems(["contract_director"], ["contract_director"])
-    ).not.toEqual(expect.arrayContaining([expect.objectContaining({ path: "/合同业务场景" })]));
-    expect(resolveRouteAccess(routeAccessInput, {
-      isAuthenticated: true,
-      roleKeys: ["contract_director"],
-      globalRoleKeys: []
-    })).toEqual({ path: "/首页" });
-    expect(resolveRouteAccess(routeAccessInput, {
-      isAuthenticated: true,
-      roleKeys: ["contract_director"],
-      globalRoleKeys: ["contract_director"]
-    })).toBe(true);
   });
 
   it("blocks in-app protected navigation and redirects standalone protected routes to /首页 while screenLocked", () => {

@@ -260,25 +260,14 @@ describe("continuous approval queue helpers & JgGlobalContinuousApprovalBar", ()
     store.resetSession({ clearStorage: true });
   });
 
-  it("enforces mobile 44px tap targets in ApprovalCenterPage and clears ExpenseClaimDetailPage review leave guard", () => {
+  it("enforces mobile 44px tap targets in ApprovalCenterPage", () => {
     const centerSource = readFileSync(
       new URL("../pages/approval-center/ApprovalCenterPage.vue", import.meta.url),
-      "utf8"
-    );
-    const expenseDetailSource = readFileSync(
-      new URL("../pages/expense-claims/ExpenseClaimDetailPage.vue", import.meta.url),
       "utf8"
     );
 
     expect(centerSource).toContain(".continuous-approval-controls :deep(.t-button)");
     expect(centerSource).toContain("min-height: 44px");
-
-    const reviewAnchor = expenseDetailSource.indexOf("const inContinuousQueue = isContinuousApprovalQuery");
-    expect(reviewAnchor).toBeGreaterThan(-1);
-    const reviewSlice = expenseDetailSource.slice(reviewAnchor, reviewAnchor + 450);
-    expect(reviewSlice).toContain('if (props.actionPage === "review")');
-    expect(reviewSlice).toContain("bypassActionLeaveGuard = true;");
-    expect(reviewSlice).toContain('initialActionDigest = "";');
   });
 
   it("renders structured 5-element active context (project, parties, summary, amount, currentNode) in JgGlobalContinuousApprovalBar and AdminLayout continuous drawer", async () => {

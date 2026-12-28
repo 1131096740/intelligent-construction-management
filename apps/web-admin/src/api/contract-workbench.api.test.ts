@@ -2,27 +2,12 @@ import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   abandonContractDraft,
-  cloneLayoutTemplateVersion,
   createBusinessPartyVersion,
-  createLayoutTemplate,
   deletePristineContractDraft,
   fetchContractDraftWorkbench,
   getBusinessParty,
   getBusinessPartyCreateCapability,
-  getContractTemplate,
-  getLayoutTemplate,
-  getLatestLayoutTemplatePreview,
-  inspectLayoutTemplateVersion,
-  listBusinessParties,
-  listContractNumberRules,
-  listPublishedContractTemplates,
-  listPublishedStandardClauses,
-  type PublishedStandardClause,
-  publishLayoutTemplateVersion,
-  queueLayoutTemplatePreview,
-  stopLayoutTemplateVersion,
-  submitLayoutTemplateVersion,
-  updateLayoutTemplateVersion
+  listBusinessParties
 } from "./contract-workbench.api";
 
 vi.mock("./api-fetch", () => ({
@@ -194,125 +179,5 @@ describe("contract workbench API client", () => {
         attachments: [], expectedVersionNo: 1
       })
     });
-  });
-
-  it("listContractNumberRules – GET /contract-number-rules", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson([]));
-
-    await listContractNumberRules();
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-number-rules", undefined);
-  });
-
-  it("listPublishedContractTemplates – GET /contract-templates?contractTypeKey=material_purchase", async () => {
-    const templates = [
-      {
-        id: "template-1",
-        name: "材料采购模板",
-        status: "published",
-        contractTypeKey: "material_purchase",
-        versionId: "version-2",
-        versionNo: 2,
-        usagePreview: {
-          fields: [],
-          bills: [],
-          clauses: [],
-          attachments: [],
-          validations: []
-        }
-      }
-    ];
-    mockApiFetch.mockReturnValue(makeOkJson(templates));
-
-    await expect(listPublishedContractTemplates("material_purchase")).resolves.toEqual(templates);
-
-    expect(mockApiFetch).toHaveBeenCalledWith(
-      "/contract-templates?contractTypeKey=material_purchase", undefined
-    );
-  });
-
-  it("reads contract template detail and history", async () => {
-    mockApiFetch.mockImplementation(() => makeOkJson({ id: "template-version-1" }));
-
-    await getContractTemplate("template-1");
-    await getContractTemplate("template-1", true);
-
-    expect(mockApiFetch.mock.calls.map((call) => call[0])).toEqual([
-      "/contract-templates/template-1",
-      "/contract-templates/template-1?includeHistory=true"
-    ]);
-  });
-
-  it("layout template version wrappers use existing endpoints", async () => {
-    mockApiFetch.mockImplementation(() => makeOkJson({ id: "layout-version-1" }));
-
-    await createLayoutTemplate({
-      name: "合同标准版式",
-      contractTypeKey: "material_purchase",
-      docxFileId: "file-1",
-      placeholderSchema: { bills: [] }
-    });
-    await getLayoutTemplate("layout-template-1");
-    await updateLayoutTemplateVersion("layout-version-1", {
-      expectedRevision: 2,
-      docxFileId: "file-2"
-    });
-    await inspectLayoutTemplateVersion("layout-version-1");
-    await queueLayoutTemplatePreview("layout-version-1", { contract: { name: "样张" } });
-    await getLatestLayoutTemplatePreview("layout-version-1");
-    await submitLayoutTemplateVersion("layout-version-1");
-    await publishLayoutTemplateVersion("layout-version-1", { changeSummary: "发布" });
-    await cloneLayoutTemplateVersion("layout-version-1");
-    await stopLayoutTemplateVersion("layout-version-1");
-
-    expect(mockApiFetch.mock.calls.map((call) => call[0])).toEqual([
-      "/contract-layout-templates",
-      "/contract-layout-templates/layout-template-1",
-      "/contract-layout-template-versions/layout-version-1",
-      "/contract-layout-template-versions/layout-version-1/inspection",
-      "/contract-layout-template-versions/layout-version-1/preview-generation",
-      "/contract-layout-template-versions/layout-version-1/preview-generation",
-      "/contract-layout-template-versions/layout-version-1/submission",
-      "/contract-layout-template-versions/layout-version-1/publication",
-      "/contract-layout-template-versions/layout-version-1/clone",
-      "/contract-layout-template-versions/layout-version-1/stop"
-    ]);
-    expect((mockApiFetch.mock.calls[2][1] as RequestInit).method).toBe("PATCH");
-    expect((mockApiFetch.mock.calls[5][1] as RequestInit | undefined)?.method).toBeUndefined();
-  });
-
-  it("reads layout history", async () => {
-    mockApiFetch.mockImplementation(() => makeOkJson({ id: "layout-version-1" }));
-
-    await getLayoutTemplate("layout-template-1", true);
-
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      1,
-      "/contract-layout-templates/layout-template-1?includeHistory=true", undefined
-    );
-  });
-
-  it("listPublishedStandardClauses – GET /standard-clauses?category=payment", async () => {
-    mockApiFetch.mockReturnValue(
-      makeOkJson([
-        {
-          standardClauseVersionId: "clause-version-2",
-          versionId: "clause-version-2",
-          versionNo: 2,
-          title: "付款条款",
-          content: { text: "结算确认后付款。" },
-          clauseId: "clause-1",
-          code: "CLS-PAY",
-          name: "付款标准条款",
-          category: "payment"
-        }
-      ] satisfies PublishedStandardClause[])
-    );
-
-    const result = await listPublishedStandardClauses("payment");
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/standard-clauses?category=payment", undefined);
-    expect(result[0].standardClauseVersionId).toBe("clause-version-2");
-    expect(result[0].content).toEqual({ text: "结算确认后付款。" });
   });
 });

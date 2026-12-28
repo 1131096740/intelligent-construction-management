@@ -25,7 +25,6 @@ const GUARDED_FORM_PAGES = [
   "pages/projects/ProjectOperatingTakeoverPage.vue",
   "pages/projects/HistoryExpensePage.vue",
   "pages/delegations/DelegationListPage.vue",
-  "pages/contract-templates/LayoutTemplateEditorPage.vue",
   "pages/settlement-templates/SettlementTemplateEditorPage.vue",
   "pages/funds/FundAdvanceFormPage.vue",
   "pages/funds/FundCashReturnFormPage.vue",

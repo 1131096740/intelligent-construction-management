@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 83,
-    "exportedFunctionCount": 977,
-    "transportWrapperCount": 953,
+    "apiModuleCount": 81,
+    "exportedFunctionCount": 956,
+    "transportWrapperCount": 932,
     "pureExportCount": 24,
-    "mainRequestBindingCount": 1036,
+    "mainRequestBindingCount": 1015,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 976,
-    "productionConsumerCount": 943,
+    "requestEdgeCount": 955,
+    "productionConsumerCount": 922,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 628,
-    "reachableProductionModuleCount": 625
+    "productionModuleCount": 613,
+    "reachableProductionModuleCount": 609
   },
   "wrappers": [
     {
@@ -5551,36 +5551,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "listContractScenarioGovernance",
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 40,
-          "method": "GET",
-          "path": "/contract-business-scenarios",
-          "normalizedPath": "/contract-business-scenarios",
-          "normalizedKey": "GET /contract-business-scenarios",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "listContractScenarioGovernance",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-scenario.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "updateSimpleTakeoverHistoricalInvoiced",
       "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
       "kind": "transport",
@@ -5604,176 +5574,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmLayoutSourceMapping",
-      "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 12,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/source-mapping-confirmation",
-          "normalizedPath": "/contract-layout-template-versions/:param/source-mapping-confirmation",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/source-mapping-confirmation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmLayoutSourceMapping",
-              "templateRequest"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getLayoutCreationCapability",
-      "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 12,
-          "method": "GET",
-          "path": "/contract-layout-templates/creation-capability",
-          "normalizedPath": "/contract-layout-templates/creation-capability",
-          "normalizedKey": "GET /contract-layout-templates/creation-capability",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "getLayoutCreationCapability",
-              "templateRequest"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateManagementPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getLayoutSourcePositions",
-      "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 12,
-          "method": "GET",
-          "path": "/contract-layout-template-versions/:param/source-positions",
-          "normalizedPath": "/contract-layout-template-versions/:param/source-positions",
-          "normalizedKey": "GET /contract-layout-template-versions/:param/source-positions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "getLayoutSourcePositions",
-              "templateRequest"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue",
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getLayoutVersionMaintenanceCapability",
-      "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 12,
-          "method": "GET",
-          "path": "/contract-layout-template-versions/:param/maintenance-capability",
-          "normalizedPath": "/contract-layout-template-versions/:param/maintenance-capability",
-          "normalizedKey": "GET /contract-layout-template-versions/:param/maintenance-capability",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "getLayoutVersionMaintenanceCapability",
-              "templateRequest"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "listMaintainedLayouts",
-      "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 12,
-          "method": "GET",
-          "path": "/contract-layout-templates/maintenance",
-          "normalizedPath": "/contract-layout-templates/maintenance",
-          "normalizedKey": "GET /contract-layout-templates/maintenance",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "listMaintainedLayouts",
-              "templateRequest"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateManagementPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "saveLayoutSourceMapping",
-      "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 12,
-          "method": "PATCH",
-          "path": "/contract-layout-template-versions/:param/source-mapping",
-          "normalizedPath": "/contract-layout-template-versions/:param/source-mapping",
-          "normalizedKey": "PATCH /contract-layout-template-versions/:param/source-mapping",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "saveLayoutSourceMapping",
-              "templateRequest"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutSourceMappingPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -5809,36 +5609,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "cloneLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/clone",
-          "normalizedPath": "/contract-layout-template-versions/:param/clone",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/clone",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "cloneLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "createBusinessPartyVersion",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5869,36 +5639,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "createLayoutTemplate",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-templates",
-          "normalizedPath": "/contract-layout-templates",
-          "normalizedKey": "POST /contract-layout-templates",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createLayoutTemplate",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "deletePristineContractDraft",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5906,7 +5646,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 172,
+          "sourceLine": 162,
           "method": "DELETE",
           "path": "/contract-drafts/:param",
           "normalizedPath": "/contract-drafts/:param",
@@ -5936,7 +5676,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1368,
+          "sourceLine": 1063,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
           "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
@@ -6052,7 +5792,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 794,
+          "sourceLine": 784,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -6131,127 +5871,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "getContractTemplate",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "GET",
-          "path": "/contract-templates/:param",
-          "normalizedPath": "/contract-templates/:param",
-          "normalizedKey": "GET /contract-templates/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getContractTemplate",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getLatestLayoutTemplatePreview",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "GET",
-          "path": "/contract-layout-template-versions/:param/preview-generation",
-          "normalizedPath": "/contract-layout-template-versions/:param/preview-generation",
-          "normalizedKey": "GET /contract-layout-template-versions/:param/preview-generation",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getLatestLayoutTemplatePreview",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getLayoutTemplate",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "GET",
-          "path": "/contract-layout-templates/:param",
-          "normalizedPath": "/contract-layout-templates/:param",
-          "normalizedKey": "GET /contract-layout-templates/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getLayoutTemplate",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateReadonlyPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "inspectLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/inspection",
-          "normalizedPath": "/contract-layout-template-versions/:param/inspection",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/inspection",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "inspectLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "listBusinessParties",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -6286,36 +5905,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "listContractNumberRules",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "GET",
-          "path": "/contract-number-rules",
-          "normalizedPath": "/contract-number-rules",
-          "normalizedKey": "GET /contract-number-rules",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "listContractNumberRules",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "listContractRichTemplates",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -6344,66 +5933,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "listPublishedContractTemplates",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "GET",
-          "path": "/contract-templates",
-          "normalizedPath": "/contract-templates",
-          "normalizedKey": "GET /contract-templates",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "listPublishedContractTemplates",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "listPublishedStandardClauses",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "GET",
-          "path": "/standard-clauses",
-          "normalizedPath": "/standard-clauses",
-          "normalizedKey": "GET /standard-clauses",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "listPublishedStandardClauses",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseReadonlyPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "previewContractRichTemplate",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -6411,7 +5940,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1318,
+          "sourceLine": 1013,
           "method": "POST",
           "path": "/contract-rich-templates/:param/preview-pdf",
           "normalizedPath": "/contract-rich-templates/:param/preview-pdf",
@@ -6438,7 +5967,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 162,
+          "sourceLine": 152,
           "method": "PUT",
           "path": "/contract-rich-templates/:param",
           "normalizedPath": "/contract-rich-templates/:param",
@@ -6456,66 +5985,6 @@
         "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "publishLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/publication",
-          "normalizedPath": "/contract-layout-template-versions/:param/publication",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/publication",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "publishLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "queueLayoutTemplatePreview",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/preview-generation",
-          "normalizedPath": "/contract-layout-template-versions/:param/preview-generation",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/preview-generation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "queueLayoutTemplatePreview",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
       "unreachableConsumers": []
     },
     {
@@ -6547,66 +6016,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "stopLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/stop",
-          "normalizedPath": "/contract-layout-template-versions/:param/stop",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/stop",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "stopLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 141,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/submission",
-          "normalizedPath": "/contract-layout-template-versions/:param/submission",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/submission",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "updateBusinessPartyStatus",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -6632,36 +6041,6 @@
         "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 152,
-          "method": "PATCH",
-          "path": "/contract-layout-template-versions/:param",
-          "normalizedPath": "/contract-layout-template-versions/:param",
-          "normalizedKey": "PATCH /contract-layout-template-versions/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateLayoutTemplateVersion",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
-      ],
       "unreachableConsumers": []
     },
     {
@@ -19138,7 +18517,6 @@
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
         "apps/web-admin/src/components/JgInlineFileGallery.vue",
         "apps/web-admin/src/components/MergedReimbursementNoticeCard.vue",
-        "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
@@ -19170,7 +18548,9 @@
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
-      "unreachableConsumers": []
+      "unreachableConsumers": [
+        "apps/web-admin/src/components/files/PrivatePdfActions.vue"
+      ]
     },
     {
       "name": "getArchiveDownloadPackageCapability",
@@ -19291,7 +18671,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/MergedReimbursementNoticeCard.vue",
-        "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
@@ -19323,7 +18702,9 @@
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
-      "unreachableConsumers": []
+      "unreachableConsumers": [
+        "apps/web-admin/src/components/files/PrivatePdfActions.vue"
+      ]
     },
     {
       "name": "getSignatureTicket",
@@ -19413,7 +18794,6 @@
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
         "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
         "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",

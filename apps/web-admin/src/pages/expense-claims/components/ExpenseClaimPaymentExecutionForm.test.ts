@@ -450,7 +450,6 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     const detailPage = read("../ExpenseClaimDetailPage.vue");
     const paymentForm = read("./ExpenseClaimPaymentExecutionForm.vue");
     const draftView = read("./ExpenseClaimDraftEditView.vue");
-    const reviewView = read("./ExpenseClaimReviewView.vue");
     const subjectView = read("./ExpenseClaimPaymentSubjectView.vue");
 
     // 消灭双份复制付款分摊表单与废弃 YuanMoneyInput
@@ -470,10 +469,9 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(resubmitSlice).toContain('theme="primary"');
     expect(resubmitSlice).not.toContain('theme="danger"');
 
-    // 统一页头壳层，消除原生 workbench header 与 3 个拆出视图
+    // 统一页头壳层，消除原生 workbench header 并保留拆出视图
     expect(detailPage).not.toContain("expense-payment-workbench__header");
     expect(detailPage).toContain("<ExpenseClaimDraftEditView");
-    expect(detailPage).toContain("<ExpenseClaimReviewView");
     expect(detailPage).toContain("<ExpenseClaimPaymentSubjectView");
     expect(detailPage).toContain("headerPrimaryAction");
 
@@ -491,10 +489,9 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     expect(detailPage).toContain(':facts="paymentSubjectConfirmFacts"');
     expect(detailPage).not.toContain("reviewConfirmVisible");
     expect(detailPage).toContain("<JgInlineApprovalPanel");
-    expect(reviewView).toContain("<JgInlineApprovalPanel");
 
     // 全部拆分视图与主文件 0 原生表单控件
-    for (const source of [detailPage, paymentForm, draftView, reviewView, subjectView]) {
+    for (const source of [detailPage, paymentForm, draftView, subjectView]) {
       expect(source).not.toMatch(/<(?:input|button|select|table|textarea|dialog)\b/iu);
     }
   });

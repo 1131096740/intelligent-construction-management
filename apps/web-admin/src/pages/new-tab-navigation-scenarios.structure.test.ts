@@ -161,7 +161,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(readSrc("pages/payments/PaymentListPage.vue")).toContain(":to=\"createWorkbenchLocation\"");
     expect(readSrc("pages/expense-claims/ExpenseClaimWorkbenchPage.vue")).toContain(":to=\"createClaimLocation\"");
     expect(readSrc("pages/business-parties/BusinessPartyListPage.vue")).toContain("新建合作单位");
-    expect(readSrc("pages/contract-templates/LayoutTemplateManagementPage.vue")).toContain('to="/合同模板库/版式/new/维护"');
     expect(readSrc("pages/settlement-templates/SettlementTemplateListPage.vue")).toContain('to="/结算模板工作台/新建"');
     expect(readSrc("pages/contracts/SignedContractRecordPage.vue")).toContain('to="/合同工作台/新建"');
     expect(readSrc("pages/funds/FundsWorkbenchPage.vue")).toContain("registerConstructionPayment");

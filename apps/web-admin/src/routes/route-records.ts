@@ -61,14 +61,6 @@ export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
 export const settlementTemplateAdminRoleKeys = SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS;
 export const settlementTemplateReadRoleKeys = SETTLEMENT_TEMPLATE_READ_ROLE_KEYS;
-export const contractScenarioAdminRoleKeys = [
-  "contract_director",
-  "super_admin"
-] as const satisfies readonly RoleKey[];
-export const contractScenarioReadRoleKeys = [
-  ...contractScenarioAdminRoleKeys,
-  "chairman"
-] as const satisfies readonly RoleKey[];
 export type RouteAccessMode = "public" | "authenticated_any" | "role_scoped";
 
 export const financeReportsRoleKeys = [
@@ -100,8 +92,6 @@ const spotProcurementPaymentsRedirect = (to: RedirectTarget) => ({
 
 const contractDetailRedirect = (to: RedirectTarget) => `/合同管理/${String(to.params.contractId)}`;
 const contractWorkbenchRedirect = (to: RedirectTarget) => `/合同工作台/${String(to.params.contractId)}`;
-const templateRedirect = (to: RedirectTarget) => `/合同模板库/${String(to.params.templateId)}`;
-const layoutTemplateRedirect = (to: RedirectTarget) => `/合同模板库/版式/${String(to.params.layoutTemplateId)}`;
 const settlementRedirect = (to: RedirectTarget) => `/结算管理/${String(to.params.settlementId)}`;
 const settlementTemplateRedirect = (to: RedirectTarget) =>
   `/结算模板库/${String(to.params.templateId)}`;
@@ -222,44 +212,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "合同模板库",
         component: () => import("../pages/contract-templates/ContractTemplateReadonlyListPage.vue"),
         meta: { accessMode: "authenticated_any", title: "合同模板库" }
-      },
-      {
-        path: "合同业务场景",
-        component: () => import("../pages/contract-templates/ContractScenarioReadonlyPage.vue"),
-        meta: { accessMode: "role_scoped",
-          requiredGlobalRoleKeys: contractScenarioReadRoleKeys,
-          title: "合同业务场景"
-        }
-      },
-      {
-        path: "合同模板库/主管维护",
-        component: () => import("../pages/contract-templates/LayoutTemplateManagementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: ["contract_director"], title: "维护合同模板", activeNavigationPath: "/合同模板库" }
-      },
-      {
-        path: "合同模板库/版式/:layoutTemplateId/维护",
-        component: () => import("../pages/contract-templates/LayoutTemplateEditorPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: ["contract_director"], title: "维护 Word 模板", activeNavigationPath: "/合同模板库" }
-      },
-      {
-        path: "合同模板库/:templateId",
-        component: () => import("../pages/contract-templates/ContractTemplateReadonlyDetailPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("contract_template_library"), title: "合同模板版本", activeNavigationPath: "/合同模板库" }
-      },
-      {
-        path: "合同模板库/版式/:layoutTemplateId",
-        component: () => import("../pages/contract-templates/LayoutTemplateReadonlyPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "合同版式模板", activeNavigationPath: "/合同模板库" }
-      },
-      {
-        path: "合同模板库/标准条款",
-        component: () => import("../pages/contract-templates/StandardClauseReadonlyPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "标准条款库", activeNavigationPath: "/合同模板库" }
-      },
-      {
-        path: "合同模板库/编号规则",
-        component: () => import("../pages/contract-templates/ContractNumberRuleReadonlyPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "合同编号规则", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合作单位档案",
@@ -1038,12 +990,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { accessMode: "authenticated_any", title: "修改费用草稿", activeNavigationPath: "/费用与报销工作台" }
       },
       {
-        path: "费用与报销/:claimId/办理审批",
-        component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
-        props: { actionPage: "review" },
-        meta: { accessMode: "authenticated_any", title: "办理费用审批", activeNavigationPath: "/费用与报销工作台" }
-      },
-      {
         path: "费用与报销/:claimId/调整付款主体",
         component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
         props: { actionPage: "adjust-payment-subject" },
@@ -1168,11 +1114,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "contracts/:contractId/workbench", redirect: contractWorkbenchRedirect },
       { path: "contracts/:contractId", redirect: contractDetailRedirect },
       { path: "contract-templates", redirect: "/合同模板库" },
-      { path: "contract-business-scenarios", redirect: "/合同业务场景" },
-      { path: "contract-templates/:templateId", redirect: templateRedirect },
-      { path: "contract-layout-templates/:layoutTemplateId", redirect: layoutTemplateRedirect },
-      { path: "standard-clauses", redirect: "/合同模板库/标准条款" },
-      { path: "contract-number-rules", redirect: "/合同模板库/编号规则" },
       { path: "business-parties", redirect: "/合作单位档案" },
       { path: "business-parties/new", redirect: "/合作单位档案/新建" },
       { path: "business-parties/:partyId", redirect: businessPartyDetailRedirect },

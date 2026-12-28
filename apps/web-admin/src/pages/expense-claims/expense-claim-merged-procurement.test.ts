@@ -589,11 +589,11 @@ describe("M2 多采购单合并报销前端完整链路", () => {
     );
     scope.stop();
 
-    // 2. review 审批页渲染 LinkedProcurementsSummaryCard
-    const ReviewPage = defineComponent({
+    // 2. 详情页默认视图渲染 LinkedProcurementsSummaryCard
+    const DetailView = defineComponent({
       setup() {
         const res = pageComponent.setup!(
-          { actionPage: "review" } as never,
+          {} as never,
           { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
         ) as Record<string, { value: unknown }>;
         res.loading.value = false;
@@ -601,8 +601,8 @@ describe("M2 多采购单合并报销前端完整链路", () => {
         return res;
       }
     });
-    Object.assign(ReviewPage, { ssrRender: pageComponent.ssrRender });
-    const app = createSSRApp(ReviewPage);
+    Object.assign(DetailView, { ssrRender: pageComponent.ssrRender });
+    const app = createSSRApp(DetailView);
     app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect",
