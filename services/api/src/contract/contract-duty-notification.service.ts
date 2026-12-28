@@ -1,5 +1,6 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import {
+  approvalRoundReturnEpoch,
   decorateAuditDutyNoticeStatus,
   DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
   MAX_DUTY_SMS_RETRIES,
@@ -24,6 +25,12 @@ type Version = Pick<ContractVersion, "id" | "numericProtocolVersion" | "signingS
 type Task = Pick<ContractSealTask, "id" | "status" | "handlerUserId">;
 type ContractNoticeStatus = AuditDutyNoticeStatus & {dutyName:string};
 const digest = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify([KIND, ...parts])).digest("hex");
+const originalApprovalDigest = (roundId: unknown, stage: unknown, nodeIndex: unknown, recipientId: unknown, rawEpoch?: unknown) => {
+  const epoch = stage === "approval" && typeof rawEpoch === "number" && Number.isInteger(rawEpoch) && rawEpoch > 0 ? rawEpoch : 0;
+  return epoch > 0
+    ? digest(roundId, stage, nodeIndex, recipientId, `r${epoch}`)
+    : digest(roundId, stage, nodeIndex, recipientId);
+};
 
 @Injectable()
 export class ContractDutyNotificationService extends DutyNotificationPollingBase {
@@ -210,15 +217,18 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
       ? (round.frozenNodes as Array<Record<string, unknown>>)
       : [];
     const indexes = stage === "approval" ? activeApprovalNodeIndexes(nodes, round.currentNodeIndex) : [-1];
+    const returnEpoch = stage === "approval" ? await approvalRoundReturnEpoch(tx, round.id) : 0;
     const intents: Prisma.AuditLogCreateManyInput[] = [];
     for (const index of indexes) {
       for (const actor of await this.candidates(tx, contract, round, stage, index)) {
         if (recipientId && actor !== recipientId) continue;
         if (!await this.authorized(tx, contract, round, stage, index, actor)) continue;
         const dutyName = stage === "approval" ? String(nodes[index].name) : stage === "seal" ? "确认已盖章" : "上传双方签章原件归档";
-        intents.push({ id: digest(round.id, stage, index, actor), businessType: KIND, businessId: round.id, actorUserId: round.applicantUserId,
+        const intentId = originalApprovalDigest(round.id, stage, index, actor, returnEpoch);
+        intents.push({ id: intentId, businessType: KIND, businessId: round.id, actorUserId: round.applicantUserId,
           action: "queued", metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: actor,
-            dutyName, businessCode: code, contractVersionId: version.id, sealTaskId: task?.id ?? null } });
+            dutyName, businessCode: code, contractVersionId: version.id, sealTaskId: task?.id ?? null,
+            ...(stage === "approval" && returnEpoch > 0 ? { returnEpoch } : {}) } });
       }
     }
     if (intents.length) await tx.auditLog.createMany({ data: intents, skipDuplicates: true });
@@ -350,14 +360,14 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     const root=origin.metadata as Prisma.JsonObject|null,next=candidate.metadata as Prisma.JsonObject|null;
     return candidate.businessType===KIND && candidate.action==="queued" && candidate.businessId===origin.businessId &&
       candidate.actorUserId===origin.actorUserId && Boolean(root&&next&&
-        ["kind","event","stage","nodeIndex","recipientId","contractVersionId","sealTaskId","dutyName","businessCode"]
+        ["kind","event","stage","nodeIndex","recipientId","contractVersionId","sealTaskId","dutyName","businessCode","returnEpoch"]
           .every(field=>root[field]===next[field]));
   }
 
   private matchesRetry(candidate:AuditLog,origin:AuditLog,priorId:string) {
     const data=candidate.metadata as Prisma.JsonObject|null;
     const root=origin.metadata as Prisma.JsonObject|null;
-    return root && root.retryOf===undefined && origin.id===digest(origin.businessId,root.stage,root.nodeIndex,root.recipientId) &&
+    return root && root.retryOf===undefined && origin.id===originalApprovalDigest(origin.businessId,root.stage,root.nodeIndex,root.recipientId,root.returnEpoch) &&
       candidate.id===digest(priorId,"retry") && data?.originalId===origin.id && data?.retryOf===priorId && this.sameDuty(origin,candidate);
   }
 
@@ -394,7 +404,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     for(const origin of rows) {
       const data=origin.metadata as Prisma.JsonObject|null;
       if(!data || data.retryOf!==undefined || data.contractVersionId!==versionId || data.recipientId!==actor ||
-        origin.id!==digest(origin.businessId,data.stage,data.nodeIndex,actor) || !await this.currentMessage(tx,origin,true))continue;
+        origin.id!==originalApprovalDigest(origin.businessId,data.stage,data.nodeIndex,actor,data.returnEpoch) || !await this.currentMessage(tx,origin,true))continue;
       let retryCount = 0;
       let status=await this.statusOf(tx,origin);
       while(status.status==="failed") {
@@ -408,7 +418,17 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
       }
       notices.push({origin,status,retryCount});
     }
-    return {notices,byId};
+    const latestByDuty = new Map<string, { epoch: number; entry: (typeof notices)[number] }>();
+    for (const entry of notices) {
+      const meta = (entry.origin.metadata ?? {}) as Prisma.JsonObject;
+      const epoch = meta.stage === "approval" && typeof meta.returnEpoch === "number" && Number.isInteger(meta.returnEpoch) && meta.returnEpoch > 0 ? meta.returnEpoch : 0;
+      const key = `${String(meta.stage ?? "")}:${String(meta.nodeIndex ?? "")}`;
+      const prev = latestByDuty.get(key);
+      if (!prev || epoch >= prev.epoch) {
+        latestByDuty.set(key, { epoch, entry });
+      }
+    }
+    return {notices:[...latestByDuty.values()].map(item => item.entry),byId};
   }
 
   isConfigured() { return this.sms.available(); }

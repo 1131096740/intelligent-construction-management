@@ -226,7 +226,8 @@ export class ContractSignedChangeService {
             baseVersionId: version.id,
             sequenceNo: result.sequenceNo,
             recipientUserId: change.submittedByUserId,
-            actorUserId
+            actorUserId,
+            eventKey: `reject:${result.reviewedAt instanceof Date ? result.reviewedAt.toISOString() : new Date().toISOString()}`
           });
         }
         return { row: this.readRow(result), noticeQueued: queued };
@@ -401,7 +402,7 @@ export class ContractSignedChangeService {
           }
         });
       }
-      await tx.auditLog.create({
+      const resubmitLog = await tx.auditLog.create({
         data: {
           actorUserId,
           action: "contract.signed_change.resubmit",
@@ -423,7 +424,8 @@ export class ContractSignedChangeService {
           projectId: contract.projectId,
           baseVersionId: version.id,
           sequenceNo: updated.sequenceNo,
-          actorUserId
+          actorUserId,
+          eventKey: `resubmit:${resubmitLog?.id ?? new Date().toISOString()}`
         });
       }
       return { row: this.readRow(updated), noticeQueued: queued };

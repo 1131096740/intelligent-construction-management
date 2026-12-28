@@ -5,6 +5,7 @@ import {
   auditDutyNoticeId,
   type DutyDispatchMessage
 } from "../approval/audit-duty-notification-delivery";
+import type { DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
 import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
@@ -59,6 +60,18 @@ export class FundReceiptReviewNotificationService extends AuditDutyNotificationS
 
   constructor(prisma: PrismaService, sms: ApprovalSmsService) {
     super(prisma, sms);
+  }
+
+  protected override resolveManualRemindMatch(intent: AuditLog): DutyManualRemindMatch | undefined {
+    const data = intent.metadata as Prisma.JsonObject | null;
+    if (!intent.businessId || data?.kind !== "duty") return undefined;
+    const reviewKind = typeof data.reviewKind === "string" ? data.reviewKind : "";
+    if (!VALID_REVIEW_KINDS.has(reviewKind)) return undefined;
+    return {
+      kind: "independent_review",
+      independentId: `independent:${reviewKind}:${intent.businessId}`,
+      nodeIndex: 0
+    };
   }
 
   async queuePendingReview(

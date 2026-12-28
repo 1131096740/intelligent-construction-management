@@ -186,4 +186,84 @@ describe("IndependentRejectionNotificationService（独立审核退回与已签�
       else process.env.APPROVAL_SMS_DIGEST_ENABLED = originalDigest;
     }
   });
+
+  it("兼容接管出纳待填 reviewKind 与旧 stage=cashier，并补齐 signed_settlement 与 takeover_correction 的去重匹配", async () => {
+    const store = createSyntheticStore();
+    (store.client as Record<string, unknown>).contractTakeover = {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "tk-cashier" ? { takeoverStatus: "pending_cashier" } : null
+      )
+    };
+    (store.client as Record<string, unknown>).contractTakeoverCorrection = {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "tk-corr-live" ? { status: "submitted" } : { status: "applied" }
+      )
+    };
+    const sms = {
+      available: () => true,
+      sendForRoute: jest.fn(async () => ({ status: "accepted", message: "ok" }))
+    } as unknown as ApprovalSmsService;
+    const service = new IndependentRejectionNotificationService(store.client as unknown as PrismaService, sms);
+
+    await service.queueDuty(store.client as never, {
+      domain: "fund_ledger",
+      reviewKind: "contract_simple_takeover_cashier",
+      businessId: "tk-cashier",
+      recipientUserIds: ["user-director-1"],
+      actorUserId: "user-applicant",
+      eventKey: "submit:cashier",
+      stage: "cashier"
+    });
+    await service.queueDuty(store.client as never, {
+      domain: "fund_ledger",
+      reviewKind: "contract_simple_takeover_finance",
+      businessId: "tk-cashier",
+      recipientUserIds: ["user-director-2"],
+      actorUserId: "user-applicant",
+      eventKey: "legacy:cashier",
+      stage: "cashier"
+    });
+    await service.queueDuty(store.client as never, {
+      domain: "settlement",
+      reviewKind: "signed_settlement",
+      businessId: "ss-1",
+      recipientUserIds: ["user-director-1"],
+      actorUserId: "user-applicant",
+      eventKey: "submit:ss"
+    });
+    await service.queueDuty(store.client as never, {
+      domain: "fund_ledger",
+      reviewKind: "takeover_correction",
+      businessId: "tk-corr-live",
+      recipientUserIds: ["user-director-1"],
+      actorUserId: "user-applicant",
+      eventKey: "submit:corr-live"
+    });
+    await service.queueDuty(store.client as never, {
+      domain: "fund_ledger",
+      reviewKind: "takeover_correction",
+      businessId: "tk-corr-done",
+      recipientUserIds: ["user-director-1"],
+      actorUserId: "user-applicant",
+      eventKey: "submit:corr-done"
+    });
+
+    const candidates = await (
+      service as unknown as {
+        collectDigestCandidates(): Promise<
+          Array<{ recipientId: string; manualRemindMatch?: { kind: string; independentId?: string; nodeIndex?: number } }>
+        >;
+      }
+    ).collectDigestCandidates();
+
+    expect(candidates).toHaveLength(4);
+    expect(candidates.map((c) => c.manualRemindMatch)).toEqual(
+      expect.arrayContaining([
+        { kind: "independent_review", independentId: "independent:takeover_review:tk-cashier", nodeIndex: 0 },
+        { kind: "independent_review", independentId: "independent:signed_contract_settlement:ss-1", nodeIndex: 0 },
+        { kind: "independent_review", independentId: "independent:takeover_correction:tk-corr-live", nodeIndex: 0 }
+      ])
+    );
+    expect(store.auditLogs.some((row) => row.businessId === "tk-corr-done" && row.action === "cancelled")).toBe(true);
+  });
 });

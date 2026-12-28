@@ -3,6 +3,7 @@ import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type GeneralProcurement, type ApprovalInstance, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
 import {
+  approvalRoundReturnEpoch,
   decorateAuditDutyNoticeStatus,
   DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
   MAX_DUTY_SMS_RETRIES,
@@ -151,6 +152,7 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     const stage = approval ? "approval" : procurement ? "procurement" : "correction";
     const nodes = Array.isArray(round.frozenNodes) ? round.frozenNodes as Array<Record<string, unknown>> : [];
     const indexes = approval ? activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex) : [nodes.length];
+    const returnEpoch = approval ? await approvalRoundReturnEpoch(tx, round.id) : 0;
     const candidateUserIds = await this.loadCandidateRecipientIds(tx, row, round, stage, indexes, nodes);
     const intents: Prisma.ApprovalActionLogCreateManyInput[] = [];
     for (const index of indexes) for (const userId of candidateUserIds) {
@@ -158,8 +160,11 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
         : correction ? userId === row.applicantUserId
         : (await generalRequestActor(tx, this.visibility, userId, null)).globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
       if (!authorized) continue;
-      intents.push({ id: digest(KIND, round.id, stage, index, userId), approvalInstanceId: round.id, actorUserId: row.applicantUserId, action: "system_notification",
-        metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: userId, businessCode: row.code, dutyName: approval ? String(nodes[index].name) : correction ? "修改退回的申请" : "综合部采购" } });
+      const intentId = approval && returnEpoch > 0
+        ? digest(KIND, round.id, stage, index, userId, `r${returnEpoch}`)
+        : digest(KIND, round.id, stage, index, userId);
+      intents.push({ id: intentId, approvalInstanceId: round.id, actorUserId: row.applicantUserId, action: "system_notification",
+        metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: userId, businessCode: row.code, dutyName: approval ? String(nodes[index].name) : correction ? "修改退回的申请" : "综合部采购", ...(approval && returnEpoch > 0 ? { returnEpoch } : {}) } });
     }
     if (!intents.length) return false;
     return (await tx.approvalActionLog.createMany({ data: intents, skipDuplicates: true })).count > 0;
@@ -402,14 +407,26 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
       }
       notices.push({ attempt, chain, status });
     }
-    return notices.sort((a, b) => Number(object(a.attempt.metadata).nodeIndex) - Number(object(b.attempt.metadata).nodeIndex));
+    const latestByDuty = new Map<string, { epoch: number; entry: (typeof notices)[number] }>();
+    for (const entry of notices) {
+      const meta = object(entry.attempt.metadata);
+      const epoch = meta.stage === "approval" && typeof meta.returnEpoch === "number" && Number.isInteger(meta.returnEpoch) && meta.returnEpoch > 0 ? meta.returnEpoch : 0;
+      const key = `${String(meta.stage)}:${String(meta.nodeIndex)}`;
+      const prev = latestByDuty.get(key);
+      if (!prev || epoch >= prev.epoch) {
+        latestByDuty.set(key, { epoch, entry });
+      }
+    }
+    return [...latestByDuty.values()]
+      .map(item => item.entry)
+      .sort((a, b) => Number(object(a.attempt.metadata).nodeIndex) - Number(object(b.attempt.metadata).nodeIndex));
   }
 
   private attemptStatus(attempt: ApprovalActionLog, events: Map<string, ApprovalActionLog>): AuditDutyNoticeStatus & { dutyName: string } {
     const terminal = events.get(digest(KIND, attempt.id, "terminal"));
     const receipt = object(terminal?.metadata);
     const origin = object(attempt.metadata);
-    const event = receipt.intentId === attempt.id && ["stage", "nodeIndex", "recipientId", "businessCode", "dutyName", "originalId", "retryOf"]
+    const event = receipt.intentId === attempt.id && ["stage", "nodeIndex", "recipientId", "businessCode", "dutyName", "originalId", "retryOf", "returnEpoch"]
       .every(key => receipt[key] === origin[key]) ? receipt.event : undefined;
     const claimed = events.has(digest(KIND, attempt.id, "claim"));
     const status = event === "failed" || event === "accepted" || event === "cancelled" || event === "unknown"
@@ -423,8 +440,12 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
 
   private isOriginal(intent: ApprovalActionLog) {
     const data = object(intent.metadata);
+    const epoch = data.stage === "approval" && typeof data.returnEpoch === "number" && Number.isInteger(data.returnEpoch) && data.returnEpoch > 0 ? data.returnEpoch : 0;
+    const expectedId = epoch > 0
+      ? digest(KIND, intent.approvalInstanceId, data.stage, data.nodeIndex, data.recipientId, `r${epoch}`)
+      : digest(KIND, intent.approvalInstanceId, data.stage, data.nodeIndex, data.recipientId);
     return intent.action === "system_notification" && data.kind === KIND && data.event === "queued" && !data.retryOf && !data.originalId
-      && intent.id === digest(KIND, intent.approvalInstanceId, data.stage, data.nodeIndex, data.recipientId);
+      && intent.id === expectedId;
   }
 
   private matchesRetry(retry: ApprovalActionLog, previous: ApprovalActionLog, original: ApprovalActionLog) {
@@ -432,7 +453,7 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     const frozen = object(original.metadata);
     return retry.id === retryId(previous.id) && retry.action === original.action && retry.approvalInstanceId === original.approvalInstanceId
       && retry.actorUserId === original.actorUserId && data.kind === KIND && data.event === "queued" && data.originalId === original.id
-      && data.retryOf === previous.id && ["stage", "nodeIndex", "recipientId", "dutyName", "businessCode"].every(key => data[key] === frozen[key]);
+      && data.retryOf === previous.id && ["stage", "nodeIndex", "recipientId", "dutyName", "businessCode", "returnEpoch"].every(key => data[key] === frozen[key]);
   }
 
   private async canHandleIntent(tx: Prisma.TransactionClient, row: GeneralProcurement, round: ApprovalInstance, data: Prisma.InputJsonObject) {

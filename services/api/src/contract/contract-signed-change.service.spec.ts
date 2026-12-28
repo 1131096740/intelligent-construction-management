@@ -406,7 +406,8 @@ describe("ContractSignedChangeService", () => {
         baseVersionId: "version",
         sequenceNo: 1,
         recipientUserId: "staff",
-        actorUserId: "director"
+        actorUserId: "director",
+        eventKey: expect.stringMatching(/^reject:/)
       });
       expect(notifications.afterCommit).toHaveBeenCalledTimes(1);
 

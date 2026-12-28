@@ -1,6 +1,6 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import {
-  auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice,
+  approvalRoundReturnEpoch, auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, dutyNodeDedupKey, retryFailedAuditDutyNotice,
   type AuditDutyNoticeStatus, type AuditDutySmsMessage
 } from "../approval/audit-duty-notification-delivery";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
@@ -89,6 +89,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     if (!context) return;
     const nodes = round.frozenNodes as Array<Record<string, unknown>>;
     const indexes = activeApprovalNodeIndexes(nodes, round.currentNodeIndex);
+    const returnEpoch = await approvalRoundReturnEpoch(tx, round.id);
     const cooling = await this.coolingDuties(tx, completion.id);
     const data: Prisma.AuditLogCreateManyInput[] = [];
     for (const index of indexes) {
@@ -97,7 +98,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
       if (!node) continue;
       for (const recipientId of await this.recipients(tx, context.contract.projectId, this.dutyNoticeRoleKeys(index, node.roleKeys as string[]))) {
         data.push({
-          id: auditDutyNoticeId(KIND, round.id, "duty", String(index), recipientId),
+          id: auditDutyNoticeId(KIND, round.id, "duty", dutyNodeDedupKey(index, returnEpoch), recipientId),
           businessType: KIND, businessId: completion.id, actorUserId: round.applicantUserId, action: "queued",
           metadata: { kind: KIND, event: "queued", stage: "duty", completionId: completion.id, roundId: round.id,
             contractVersionId: completion.contractVersionId, nodeIndex: index, recipientId,

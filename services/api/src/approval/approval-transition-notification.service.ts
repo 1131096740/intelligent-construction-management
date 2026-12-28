@@ -3,7 +3,7 @@ import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import {
-  auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice
+  approvalRoundReturnEpoch, auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, dutyNodeDedupKey, retryFailedAuditDutyNotice
 } from "./audit-duty-notification-delivery";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "./duty-notification-outbox-dispatcher";
 import { ApprovalProgressService } from "./approval-progress.service";
@@ -73,8 +73,14 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
 
   async queue(tx: Prisma.TransactionClient, roundId: string, actorUserId: string, correction = false) {
     const duties = await this.progress.transitionSmsDuties(tx, roundId, correction);
+    const returnEpoch = correction ? 0 : await approvalRoundReturnEpoch(tx, roundId);
     const data = duties.flatMap(({ duty, recipients }) => recipients.map(({ id: recipientId }) => ({
-      id: auditDutyNoticeId(kind, roundId, String(duty), recipientId),
+      id: auditDutyNoticeId(
+        kind,
+        roundId,
+        typeof duty === "number" ? dutyNodeDedupKey(duty, returnEpoch) : String(duty),
+        recipientId
+      ),
       action: "queued", businessType: kind, businessId: roundId, actorUserId,
       metadata: { duty, recipientId }
     })));

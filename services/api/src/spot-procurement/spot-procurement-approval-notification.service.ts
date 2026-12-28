@@ -3,6 +3,7 @@ import { appendCorrectionIntentInTransaction } from "../approval/correction-noti
 import { normalizeBusinessAmount, type RoleKey } from "@jiangkong/shared-domain";
 import {activeSpotDutyMandates, delegatedSpotApprovalIdentity} from "../approval/spot-approval-duty-access";
 import {
+  approvalRoundReturnEpoch,
   decorateAuditDutyNoticeStatus,
   DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE,
   MAX_DUTY_SMS_RETRIES,
@@ -145,16 +146,18 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
     if (round.status !== "approval_pending" || (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) return false;
     const nodes = round.frozenNodes as Array<Record<string, unknown>>;
     const indexes = activeApprovalNodeIndexes(nodes, round.currentNodeIndex ?? 0);
+    const returnEpoch = await approvalRoundReturnEpoch(tx, round.id);
     const assignments = await loadEffectiveProjectApprovalAssignments(tx, projectId, indexes.flatMap(index => nodes[index].roleKeys as string[]));
     const intents: Prisma.ApprovalActionLogCreateManyInput[] = [];
     for (const index of indexes) {
       const direct = assignments.filter(row => row.userIsActive && (nodes[index].roleKeys as string[]).includes(row.roleKey));
       const mandates = await activeSpotDutyMandates(tx, round.id, index);
       const recipients = new Set([...direct.map(row => row.userId), ...(mandates ?? []).filter(mandate => direct.some(row => row.userId === mandate.fromUserId)).map(mandate => mandate.toUserId)]);
+      const dutyKey = returnEpoch > 0 ? `${index}:r${returnEpoch}` : index;
       for (const recipientId of recipients) intents.push({
-        id: originalId(round.id, index, recipientId),
+        id: originalId(round.id, dutyKey, recipientId),
         approvalInstanceId: round.id, actorUserId: round.applicantUserId, action: "system_notification",
-        metadata: {kind: KIND, event: "queued", nodeIndex: index, recipientId, projectId, businessCode, dutyName: String(nodes[index].name ?? "审批职责")}
+        metadata: {kind: KIND, event: "queued", nodeIndex: index, recipientId, projectId, businessCode, dutyName: String(nodes[index].name ?? "审批职责"), ...(returnEpoch > 0 ? { returnEpoch } : {})}
       });
     }
     if (!intents.length) return false;
@@ -338,14 +341,26 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
       }
       notices.push({ attempt, chain, status });
     }
-    return notices.sort((a, b) => Number(metadata(a.attempt.metadata).nodeIndex) - Number(metadata(b.attempt.metadata).nodeIndex));
+    const latestByDuty = new Map<string, { epoch: number; entry: (typeof notices)[number] }>();
+    for (const entry of notices) {
+      const meta = metadata(entry.attempt.metadata);
+      const epoch = meta.phase === undefined && typeof meta.returnEpoch === "number" && Number.isInteger(meta.returnEpoch) && meta.returnEpoch > 0 ? meta.returnEpoch : 0;
+      const key = `${String(meta.phase ?? "")}:${String(meta.nodeIndex)}`;
+      const prev = latestByDuty.get(key);
+      if (!prev || epoch >= prev.epoch) {
+        latestByDuty.set(key, { epoch, entry });
+      }
+    }
+    return [...latestByDuty.values()]
+      .map(item => item.entry)
+      .sort((a, b) => Number(metadata(a.attempt.metadata).nodeIndex) - Number(metadata(b.attempt.metadata).nodeIndex));
   }
 
   private attemptStatus(attempt: ApprovalActionLog, events: Map<string, ApprovalActionLog>): AuditDutyNoticeStatus & { dutyName: string } {
     const terminal = events.get(eventId(attempt.id, "terminal"));
     const receipt = metadata(terminal?.metadata);
     const origin = metadata(attempt.metadata);
-    const event = receipt.intentId === attempt.id && ["phase", "nodeIndex", "recipientId", "projectId", "businessCode", "dutyName", "draftVersionId", "originalId", "retryOf"]
+    const event = receipt.intentId === attempt.id && ["phase", "nodeIndex", "recipientId", "projectId", "businessCode", "dutyName", "draftVersionId", "originalId", "retryOf", "returnEpoch"]
       .every(key => receipt[key] === origin[key]) ? receipt.event : undefined;
     const claimed = events.has(eventId(attempt.id, "dispatch_claimed"));
     const status = event === "failed" || event === "accepted" || event === "cancelled" || event === "unknown"
@@ -359,8 +374,10 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
 
   private isOriginal(intent: ApprovalActionLog) {
     const data = metadata(intent.metadata);
+    const epoch = data.phase === undefined && typeof data.returnEpoch === "number" && Number.isInteger(data.returnEpoch) && data.returnEpoch > 0 ? data.returnEpoch : 0;
+    const dutyKey = data.phase ?? (epoch > 0 ? `${data.nodeIndex}:r${epoch}` : data.nodeIndex);
     return intent.action === "system_notification" && data.kind === KIND && data.event === "queued" && !data.retryOf && !data.originalId
-      && intent.id === originalId(intent.approvalInstanceId, data.phase ?? data.nodeIndex, data.recipientId);
+      && intent.id === originalId(intent.approvalInstanceId, dutyKey, data.recipientId);
   }
 
   private matchesRetry(retry: ApprovalActionLog, previous: ApprovalActionLog, original: ApprovalActionLog) {
@@ -368,7 +385,7 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
     const frozen = metadata(original.metadata);
     return retry.id === retryId(previous.id) && retry.action === original.action && retry.approvalInstanceId === original.approvalInstanceId
       && retry.actorUserId === original.actorUserId && data.kind === KIND && data.event === "queued" && data.originalId === original.id
-      && data.retryOf === previous.id && ["phase", "nodeIndex", "recipientId", "projectId", "dutyName", "businessCode", "draftVersionId"].every(key => data[key] === frozen[key]);
+      && data.retryOf === previous.id && ["phase", "nodeIndex", "recipientId", "projectId", "dutyName", "businessCode", "draftVersionId", "returnEpoch"].every(key => data[key] === frozen[key]);
   }
 
   async dispatchQueued(attemptId?: string, intentIds?: readonly string[]): Promise<void> {

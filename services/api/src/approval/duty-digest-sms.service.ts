@@ -35,7 +35,10 @@ export const DUTY_DIGEST_SWEEP_BASE_INTERVAL_MS = 60_000;
 export const DUTY_DIGEST_SWEEP_MAX_IDLE_INTERVAL_MS = 15 * 60_000;
 export const DUTY_DIGEST_SWEEP_STARTUP_JITTER_MS = 10_000;
 
-const INDEPENDENT_REMINDER_BUSINESS_TYPE = "independent_approval_reminder";
+const INDEPENDENT_REMINDER_BUSINESS_TYPES = [
+  "approval_progress_reminder",
+  "independent_approval_reminder"
+] as const;
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -457,7 +460,7 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
     if (typeof this.prisma.auditLog?.findMany !== "function") return false;
     const logs = await this.prisma.auditLog.findMany({
       where: {
-        businessType: INDEPENDENT_REMINDER_BUSINESS_TYPE,
+        businessType: { in: [...INDEPENDENT_REMINDER_BUSINESS_TYPES] },
         businessId: match.independentId,
         action: {
           in: [
