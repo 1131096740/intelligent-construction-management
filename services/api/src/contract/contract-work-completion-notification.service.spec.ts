@@ -198,6 +198,34 @@ describe("合同履约确认的待办短信入队", () => {
     expect(createMany.mock.calls[1][0].data.map((row: Row) => row.metadata.nodeIndex)).toEqual([0, 1, 2]);
   });
 
+  it("退回上一节点（returnEpoch > 0）不受 60 秒共享冷却抑制，仍以 :rN 去重键重新入队", async () => {
+    const { service, tx, createMany, state } = fixture({
+      contract_director: ["director"], project_manager: ["manager"],
+      finance_staff: ["cashier"], finance_director: ["finance"]
+    });
+    state.round.frozenNodes = [
+      { name: "合同部主管", protocolVersion: 1, executionMode: "serial", mode: "any", roleKeys: ["contract_director"], approvedRoleKeys: [] },
+      { name: "项目经理", protocolVersion: 1, executionMode: "serial", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] },
+      { name: "财务主管", protocolVersion: 1, executionMode: "serial", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }
+    ];
+    state.round.currentNodeIndex = 0;
+    state.cooling = [{ nodeIndex: 0, createdAt: new Date(Date.now() - 10_000) }];
+    const serialTx = {
+      ...tx,
+      approvalActionLog: { count: jest.fn(async () => 1) }
+    };
+
+    await service.queueDuty(serialTx as never, "completion", "round");
+
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({
+        id: auditDutyNoticeId(KIND, "round", "duty", "0:r1", "director"),
+        metadata: expect.objectContaining({ stage: "duty", nodeIndex: 0, recipientId: "director" })
+      })
+    ]);
+  });
+
   it("任一职责驳回后只通知原制单人一次", async () => {
     const { service, tx, createMany, state } = fixture();
     state.completion.status = "draft";

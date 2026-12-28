@@ -1066,6 +1066,73 @@ it('列表与催办扫描一次加载用户和岗位目录，避免逐条重复�
   expect(db.project.findUnique).toHaveBeenCalledTimes(1);
 });
 
+it('超期候选 dutyKey 初审保持原口径，发生 return_to_previous / reject_previous 后追加 :rN 避免与旧纪元冲突', async () => {
+  const { service, db, logs } = fixture();
+  const baseTime = new Date('2026-12-01T00:00:00.000Z');
+  const now = new Date('2026-12-03T00:00:00.000Z');
+  logs.push({
+    id: 'log-submit',
+    approvalInstanceId: 'flow',
+    actorUserId: 'owner',
+    action: 'submit',
+    approvedRoleKey: null,
+    createdAt: baseTime,
+    comment: null,
+    signatureFileIdSnapshot: null,
+    signatureSha256Snapshot: null,
+    signatureVersionIdSnapshot: null,
+    representedUserId: null,
+    metadata: {}
+  } as unknown as ApprovalActionLog);
+
+  const epoch0 = await service.listActiveOverdueCandidates(db as never, 0, now);
+  expect(epoch0).toHaveLength(1);
+  expect(epoch0[0].dutyKey).toBe('approval:flow:node:0');
+  expect(epoch0[0].enteredAt).toEqual(baseTime);
+
+  const returnTime1 = new Date('2026-12-01T12:00:00.000Z');
+  logs.push({
+    id: 'log-return-1',
+    approvalInstanceId: 'flow',
+    actorUserId: 'later',
+    action: 'return_to_previous',
+    approvedRoleKey: 'project_manager',
+    createdAt: returnTime1,
+    comment: '请补齐说明',
+    signatureFileIdSnapshot: null,
+    signatureSha256Snapshot: null,
+    signatureVersionIdSnapshot: null,
+    representedUserId: 'later',
+    metadata: {}
+  } as unknown as ApprovalActionLog);
+
+  const epoch1 = await service.listActiveOverdueCandidates(db as never, 0, now);
+  expect(epoch1).toHaveLength(1);
+  expect(epoch1[0].dutyKey).toBe('approval:flow:node:0:r1');
+  expect(epoch1[0].enteredAt).toEqual(returnTime1);
+
+  const returnTime2 = new Date('2026-12-02T00:00:00.000Z');
+  logs.push({
+    id: 'log-return-2',
+    approvalInstanceId: 'flow',
+    actorUserId: 'later',
+    action: 'reject_previous',
+    approvedRoleKey: 'project_manager',
+    createdAt: returnTime2,
+    comment: '再次退回',
+    signatureFileIdSnapshot: null,
+    signatureSha256Snapshot: null,
+    signatureVersionIdSnapshot: null,
+    representedUserId: 'later',
+    metadata: {}
+  } as unknown as ApprovalActionLog);
+
+  const epoch2 = await service.listActiveOverdueCandidates(db as never, 0, now);
+  expect(epoch2).toHaveLength(1);
+  expect(epoch2[0].dutyKey).toBe('approval:flow:node:0:r2');
+  expect(epoch2[0].enteredAt).toEqual(returnTime2);
+});
+
 describe('驳回/退回节点与未审批候选人展示口径', () => {
   it('并联费用退回后，驳回节点标为已驳回并带操作人与驳回意见，已通过保留时间，未审批保留原候选人', async () => {
     const { service, instance, db, logs, users } = fixture();

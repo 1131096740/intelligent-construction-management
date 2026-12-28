@@ -913,7 +913,7 @@ export class SettlementReadService {
       rows,
       summary: {
         total: rows.length,
-        inApproval: settlements.filter((settlement) => settlement.status === "approval_pending").length,
+        inApproval: settlements.filter((settlement) => isSettlementInApprovalStatus(settlement.status)).length,
         pendingArchive: settlements.filter((settlement) =>
           [
             "approved_pending_archive",
@@ -1317,7 +1317,7 @@ export class SettlementReadService {
         typeof row.settlementId === "string" ? row.settlementId : null;
       const status = typeof row.status === "string" ? row.status : "";
       const projectId = typeof row.projectId === "string" ? row.projectId : null;
-      if (settlementId && status === "approval_pending") {
+      if (settlementId && isSettlementInApprovalStatus(status)) {
         pendingApprovalIds.push(settlementId);
         projectIdBySettlementId.set(settlementId, projectId);
       } else if (settlementId) {
@@ -1359,7 +1359,7 @@ export class SettlementReadService {
           ? row.initiatorName.trim()
           : null;
 
-      if (settlementId && status === "approval_pending") {
+      if (settlementId && isSettlementInApprovalStatus(status)) {
         const approval = activeApprovals.get(settlementId);
         if (approval) {
           row.currentHandlerNames = approval.currentHandlerNames;

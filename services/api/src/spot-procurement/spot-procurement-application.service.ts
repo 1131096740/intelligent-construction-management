@@ -2522,16 +2522,6 @@ export class SpotProcurementApplicationService {
     if (!payments.length) {
       throw new ConflictException("采购尚未发生真实付款，不能异常终止");
     }
-    const inFlightPayment = payments.find(
-      (payment) =>
-        payment.status === "approval_pending" ||
-        payment.status === "approved_pending_payment"
-    );
-    if (inFlightPayment) {
-      throw new ConflictException(
-        "当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止"
-      );
-    }
     const execution =
       await tx.spotProcurementPaymentExecution.findFirst({
         where: {
@@ -2542,6 +2532,16 @@ export class SpotProcurementApplicationService {
       });
     if (!execution) {
       throw new ConflictException("采购尚未发生真实付款，不能异常终止");
+    }
+    const inFlightPayment = payments.find(
+      (payment) =>
+        payment.status === "approval_pending" ||
+        payment.status === "approved_pending_payment"
+    );
+    if (inFlightPayment) {
+      throw new ConflictException(
+        "当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止"
+      );
     }
   }
 

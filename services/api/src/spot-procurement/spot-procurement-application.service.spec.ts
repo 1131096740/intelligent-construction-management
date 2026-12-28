@@ -2312,6 +2312,7 @@ describe("SpotProcurementApplicationService real-form application", () => {
       { id: "payment-paid", status: "paid" },
       { id: "payment-pending", status: "approval_pending" }
     ]);
+    reqCtx.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue({ id: "exec-paid-1" });
     await expect(
       reqCtx.service.requestAbnormalTermination("procurement-1", "material-1", {
         reason: "商户失联"
@@ -2326,12 +2327,28 @@ describe("SpotProcurementApplicationService real-form application", () => {
       { id: "payment-paid", status: "paid" },
       { id: "payment-wait-pay", status: "approved_pending_payment" }
     ]);
+    confirmCtx.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue({ id: "exec-paid-1" });
     await expect(
       confirmCtx.service.confirmAbnormalTermination("procurement-1", "finance-director-1", {
         confirmTermination: true
       })
     ).rejects.toEqual(
       new ConflictException("当前采购存在审批中或已批待付的付款申请，请先撤回、驳回或作废后再异常终止")
+    );
+
+    // 零真实付款但存在审批中付款单时，优先提示“采购尚未发生真实付款，不能异常终止”
+    const zeroPaidCtx = context("material_staff");
+    zeroPaidCtx.tx.$queryRaw.mockResolvedValueOnce([procurement("approved_in_progress")]);
+    zeroPaidCtx.tx.spotProcurementPayment.findMany.mockResolvedValue([
+      { id: "payment-pending-only", status: "approval_pending" }
+    ]);
+    zeroPaidCtx.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue(null);
+    await expect(
+      zeroPaidCtx.service.requestAbnormalTermination("procurement-1", "material-1", {
+        reason: "尚未实际付款"
+      })
+    ).rejects.toEqual(
+      new ConflictException("采购尚未发生真实付款，不能异常终止")
     );
   });
 });
