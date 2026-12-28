@@ -126,6 +126,7 @@ import JgAmount from "../../components/JgAmount.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel from "../../components/JgInlineApprovalPanel.vue";
+import JgSelfReviewConfirmDialog from "../../components/JgSelfReviewConfirmDialog.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -166,6 +167,10 @@ attachClientRender(
 attachClientRender(
   JgInlineApprovalPanel as unknown as Record<string, unknown>,
   new URL("../../components/JgInlineApprovalPanel.vue", import.meta.url)
+);
+attachClientRender(
+  JgSelfReviewConfirmDialog as unknown as Record<string, unknown>,
+  new URL("../../components/JgSelfReviewConfirmDialog.vue", import.meta.url)
 );
 attachClientRender(
   SensitiveActionDialog as unknown as Record<string, unknown>,
@@ -273,6 +278,7 @@ function mountPage() {
           return () => {
             if (name === "TDialog" && attrs.visible === false) return null;
             return h(tag, attrs, [
+              ...(slots.header?.() ?? []),
               ...(slots.default?.() ?? []),
               ...(slots.operation?.() ?? []),
               ...(slots.footer?.() ?? [])
@@ -443,26 +449,43 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     expect(radioGroup).toBeDefined();
     expect(radioGroup?.props.modelValue).toBe(1);
     expect(allNodes(root).filter((n) => n.tag === "t-radio-button-stub")).toHaveLength(2);
-    expect(nodeText(root)).toContain(
-      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
-    );
+    expect(nodeText(root)).toContain("本单涉及本人自审，点击下方按钮后将核验登录密码");
+    expect(allNodes(root).some((n) => n.tag === "t-input-stub" && n.props.type === "password")).toBe(false);
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(false);
 
-    // 3. Approving non-executive duty[0] via t-popconfirm requires self-review fields, does NOT require owner risk checkbox, and sends expectedNodeIndex=1
+    // 3. Approving non-executive duty[0] opens JgSelfReviewConfirmDialog (skipping popconfirm), does NOT require owner risk checkbox, and sends expectedNodeIndex=1
     const approvePopconfirm = () =>
       allNodes(root).find(
         (n) => n.tag === "t-popconfirm-stub" && n.props["data-popconfirm-action"] === "approve"
       )!;
-    const selfReviewTextarea = allNodes(root).find(
+    expect(approvePopconfirm()).toBeUndefined();
+    const selfReviewApproveBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-action"] === "approve"
+    )!;
+    expect(nodeText(selfReviewApproveBtn)).toContain("自审并同意通过");
+    (selfReviewApproveBtn.props.onClick as () => void)();
+    await flush();
+
+    const selfReviewDialog = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+    )!;
+    expect(selfReviewDialog).toBeDefined();
+    expect(nodeText(selfReviewDialog)).toContain(
+      "当前单据由您本人发起或与您关联，且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
+    const selfReviewTextarea = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-textarea-stub" && n.props.placeholder === "请填写独立的自审原因"
     )!;
-    const selfReviewPassword = allNodes(root).find(
+    const selfReviewPassword = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-input-stub" && n.props.type === "password"
     )!;
     (selfReviewTextarea.props["onUpdate:modelValue"] as (val: string) => void)("合同部主管亲自核验");
     (selfReviewPassword.props["onUpdate:modelValue"] as (val: string) => void)("pass-123");
     await flush();
-    (approvePopconfirm().props.onConfirm as () => void)();
+    const dialogConfirmBtn = allNodes(selfReviewDialog).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-testid"] === "self-review-dialog-confirm"
+    )!;
+    (dialogConfirmBtn.props.onClick as () => void)();
     await flush();
     expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
       decision: "approve",
@@ -486,9 +509,7 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     mocks.reviewExternalContractApplication.mockClear();
     (radioGroup!.props["onUpdate:modelValue"] as (val: number) => void)(3);
     await flush();
-    expect(nodeText(root)).not.toContain(
-      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点"
-    );
+    expect(nodeText(root)).not.toContain("本单涉及本人自审，点击下方按钮后将核验登录密码");
     const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"));
     expect(riskCheckbox).toBeDefined();
 
@@ -649,25 +670,37 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
 
     expect(allNodes(root).some((n) => n.tag === "t-radio-group-stub")).toBe(false);
     expect(allNodes(root).some((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))).toBe(true);
-    expect(nodeText(root)).toContain(
-      "当前单据与您本人关联（您是报销人/申请人或发起人），且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
-    );
+    expect(nodeText(root)).toContain("本单涉及本人自审，点击下方按钮后将核验登录密码");
 
     const riskCheckbox = allNodes(root).find((n) => n.tag === "t-checkbox-stub" && nodeText(n).includes("业主主合同风险提示"))!;
     (riskCheckbox.props["onUpdate:modelValue"] as (val: boolean) => void)(true);
-    const selfReviewTextarea = allNodes(root).find(
+    await flush();
+    const selfReviewApproveBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-action"] === "approve"
+    )!;
+    (selfReviewApproveBtn.props.onClick as () => void)();
+    await flush();
+
+    const selfReviewDialog = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && n.props["data-testid"] === "jg-self-review-confirm-dialog"
+    )!;
+    expect(selfReviewDialog).toBeDefined();
+    expect(nodeText(selfReviewDialog)).toContain(
+      "当前单据由您本人发起或与您关联，且已进入您的审批节点。按内控规定，请说明自审原因并输入当前登录密码。"
+    );
+    const selfReviewTextarea = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-textarea-stub" && n.props.placeholder === "请填写独立的自审原因"
     )!;
-    const selfReviewPassword = allNodes(root).find(
+    const selfReviewPassword = allNodes(selfReviewDialog).find(
       (n) => n.tag === "t-input-stub" && n.props.type === "password"
     )!;
     (selfReviewTextarea.props["onUpdate:modelValue"] as (val: string) => void)("本人经办并复核");
     (selfReviewPassword.props["onUpdate:modelValue"] as (val: string) => void)("pass-456");
     await flush();
-    const approvePopconfirm = allNodes(root).find(
-      (n) => n.tag === "t-popconfirm-stub" && n.props["data-popconfirm-action"] === "approve"
+    const dialogConfirmBtn = allNodes(selfReviewDialog).find(
+      (n) => n.tag === "t-button-stub" && n.props["data-testid"] === "self-review-dialog-confirm"
     )!;
-    (approvePopconfirm.props.onConfirm as () => void)();
+    (dialogConfirmBtn.props.onClick as () => void)();
     await flush();
 
     expect(mocks.reviewExternalContractApplication).toHaveBeenCalledWith("ext-parallel-1", {
