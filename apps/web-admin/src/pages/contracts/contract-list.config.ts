@@ -1,4 +1,9 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type {
+  ContractWorkbenchUnifiedRow,
+  ContractWorkbenchUnifiedSourceMode,
+  ContractWorkbenchUnifiedStageFilter
+} from "../../api/contract-core.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
@@ -521,4 +526,207 @@ function ledgerSelectOptions(values: readonly string[], allLabel: string) {
     left.localeCompare(right, "zh-CN")
   );
   return [{ label: allLabel, value: "" }, ...unique.map((value) => ({ label: value, value }))];
+}
+
+export const CONTRACT_WORKBENCH_UNIFIED_DEFAULT_SORT: PersonalTableSort = {
+  key: "updatedAt",
+  direction: "desc"
+};
+
+export const contractWorkbenchStageFilterOptions: ReadonlyArray<{
+  label: string;
+  value: "" | ContractWorkbenchUnifiedStageFilter;
+}> = [
+  { label: "全部阶段", value: "" },
+  { label: "审批中", value: "in_approval" },
+  { label: "待盖章", value: "pending_seal" },
+  { label: "待传双签件", value: "pending_archive_upload" },
+  { label: "待归档/待确认", value: "pending_archive_confirm_or_confirm" }
+];
+
+export const contractWorkbenchSourceModeOptions: ReadonlyArray<{
+  label: string;
+  value: "" | ContractWorkbenchUnifiedSourceMode;
+}> = [
+  { label: "全部来源", value: "" },
+  { label: "新签送审", value: "new_approval" },
+  { label: "已签补录", value: "signed_record" },
+  { label: "历史接管", value: "legacy_takeover" },
+  { label: "补充变更", value: "supplement_change" }
+];
+
+export const contractWorkbenchSortOptions = [
+  { label: "最近更新优先（默认）", value: "" },
+  { label: "创建时间倒序", value: "createdAt:desc" },
+  { label: "创建时间正序", value: "createdAt:asc" },
+  { label: "合同编号顺序", value: "code:asc" },
+  { label: "金额从高到低", value: "amountYuan:desc" },
+  { label: "金额从低到高", value: "amountYuan:asc" }
+] as const;
+
+export const contractWorkbenchUnifiedColumnDefs: JgLedgerColumnDefinition<ContractWorkbenchUnifiedRow>[] = [
+  {
+    key: "relationship",
+    label: "合同分类",
+    defaultVisible: true,
+    defaultWidth: 112,
+    minWidth: 100,
+    cellRole: "short"
+  },
+  {
+    key: "sourceMode",
+    label: "入账来源",
+    defaultVisible: true,
+    defaultWidth: 108,
+    minWidth: 96,
+    cellRole: "short"
+  },
+  {
+    key: "code",
+    label: "合同编号",
+    required: true,
+    defaultVisible: true,
+    defaultWidth: 184,
+    minWidth: 176,
+    cellRole: "code",
+    sortable: true
+  },
+  {
+    key: "name",
+    label: "合同名称",
+    required: true,
+    defaultVisible: true,
+    defaultWidth: 230,
+    minWidth: 180,
+    cellRole: "full-name"
+  },
+  {
+    key: "projectName",
+    label: "所属项目",
+    defaultVisible: true,
+    defaultWidth: 200,
+    minWidth: 164,
+    cellRole: "full-name",
+    sortable: true
+  },
+  {
+    key: "partyAName",
+    label: "甲方",
+    defaultVisible: true,
+    defaultWidth: 180,
+    minWidth: 148,
+    cellRole: "full-name"
+  },
+  {
+    key: "partyBName",
+    label: "乙方",
+    defaultVisible: true,
+    defaultWidth: 180,
+    minWidth: 148,
+    cellRole: "full-name"
+  },
+  {
+    key: "amountDisplay",
+    label: "合同金额",
+    defaultVisible: true,
+    defaultWidth: 164,
+    minWidth: 152,
+    align: "right",
+    cellRole: "money",
+    sortable: true
+  },
+  {
+    key: "statusLabel",
+    label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+    defaultVisible: true,
+    defaultWidth: 184,
+    minWidth: 152,
+    cellRole: "full-name"
+  },
+  {
+    key: "ownerName",
+    label: "经办人",
+    defaultVisible: true,
+    defaultWidth: 108,
+    minWidth: 96,
+    cellRole: "short"
+  },
+  {
+    key: "returnReason",
+    label: "退回原因",
+    defaultVisible: false,
+    defaultWidth: 220,
+    minWidth: 160,
+    cellRole: "summary"
+  },
+  {
+    key: "updatedAt",
+    label: "最近更新",
+    defaultVisible: true,
+    defaultWidth: 156,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "createdAt",
+    label: "创建时间",
+    defaultVisible: false,
+    defaultWidth: 156,
+    minWidth: 148,
+    cellRole: "time",
+    sortable: true
+  },
+  {
+    key: "operation",
+    label: "操作",
+    required: true,
+    fixed: "right",
+    defaultWidth: 168,
+    minWidth: 156,
+    cellRole: "actions",
+    resizable: false
+  }
+];
+
+const WORKBENCH_SORT_COLUMN_TO_SERVER: Record<string, string> = {
+  updatedAt: "updatedAt",
+  createdAt: "createdAt",
+  amountDisplay: "amountYuan",
+  code: "code",
+  projectName: "projectName"
+};
+
+const WORKBENCH_SERVER_TO_SORT_COLUMN: Record<string, string> = {
+  updatedAt: "updatedAt",
+  createdAt: "createdAt",
+  amountYuan: "amountDisplay",
+  code: "code",
+  projectName: "projectName"
+};
+
+export function mapWorkbenchUnifiedSortToServerParam(sort: PersonalTableSort | null): string {
+  if (!sort) return "";
+  const serverField = WORKBENCH_SORT_COLUMN_TO_SERVER[sort.key];
+  if (!serverField) return "";
+  if (serverField === "updatedAt" && sort.direction === "desc") {
+    return "";
+  }
+  return `${serverField}:${sort.direction}`;
+}
+
+export function parseServerSortToWorkbenchUnifiedSort(rawSort: string): PersonalTableSort | null {
+  const trimmed = rawSort.trim();
+  if (!trimmed) {
+    return { ...CONTRACT_WORKBENCH_UNIFIED_DEFAULT_SORT };
+  }
+  const [rawField, rawDirection] = trimmed.split(":");
+  const columnKey = WORKBENCH_SERVER_TO_SORT_COLUMN[rawField];
+  if (!columnKey) {
+    return null;
+  }
+  return {
+    key: columnKey,
+    direction: rawDirection === "asc" ? "asc" : "desc"
+  };
 }

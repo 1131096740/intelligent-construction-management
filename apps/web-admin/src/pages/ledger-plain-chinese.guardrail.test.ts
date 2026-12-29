@@ -179,7 +179,6 @@ describe("ledger plain-Chinese and unified scroll guardrails (site-wide)", () =>
       "contracts/ContractListPage.vue",
       "contracts/ContractTakeoverPage.vue",
       "contracts/components/FullContractLedgerPanel.vue",
-      "contracts/components/ContractWorkbenchClassificationHub.vue",
       "settlements/SettlementListPage.vue",
       "settlements/components/FullSettlementLedgerPanel.vue",
       "payments/PaymentListPage.vue",

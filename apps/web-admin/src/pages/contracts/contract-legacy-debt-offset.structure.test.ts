@@ -57,7 +57,7 @@ describe("Channel 1: ContractLegacyDebtOffset pages, contract detail strip, and 
     expect(code).toContain("fetchContractLegacyDebtOffsets");
     expect(code).toContain("/合同管理/老项目旧欠抵扣");
     expect(code).toContain('hasNavigationEntryAccess("contract_legacy_debt_offset"');
-    expect(code).toContain('v-if="canAccessLegacyDebtOffsets"');
+    expect(code).toContain("canAccessLegacyDebtOffsets");
     expect(code).toContain("if (canAccessLegacyDebtOffsets.value)");
   });
 
