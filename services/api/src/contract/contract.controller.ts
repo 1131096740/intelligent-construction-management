@@ -69,6 +69,7 @@ import { ContractReadService } from "./contract-read.service";
 import { ContractWorkbenchUnifiedService } from "./contract-workbench-unified.service";
 import {
   ContractLedgerCrossCountsQueryDto,
+  ContractWorkbenchUnifiedExportQueryDto,
   ContractWorkbenchUnifiedQueryDto
 } from "./dto/contract-workbench-unified.dto";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
@@ -444,7 +445,7 @@ export class ContractController {
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
     response: { set: (headers: Record<string, string>) => void },
-    @Query() query?: ContractWorkbenchUnifiedQueryDto
+    @Query() query?: ContractWorkbenchUnifiedExportQueryDto
   ) {
     if (!this.unifiedWorkbench) {
       throw new InternalServerErrorException("统一合同工作台服务尚未就绪");

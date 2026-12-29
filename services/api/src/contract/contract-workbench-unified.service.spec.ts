@@ -9,7 +9,10 @@ import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.dec
 import { createApiValidationPipe } from "../validation/api-validation";
 import { ContractController } from "./contract.controller";
 import { ContractWorkbenchUnifiedService } from "./contract-workbench-unified.service";
-import { ContractWorkbenchUnifiedQueryDto } from "./dto/contract-workbench-unified.dto";
+import {
+  ContractWorkbenchUnifiedExportQueryDto,
+  ContractWorkbenchUnifiedQueryDto
+} from "./dto/contract-workbench-unified.dto";
 
 describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
   const t1 = new Date("2026-12-01T02:00:00.000Z");
@@ -1109,6 +1112,64 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
     await expect(
       pipe.transform({ unknownField: "x" }, { type: "query", metatype: ContractWorkbenchUnifiedQueryDto })
     ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Export DTO accepts frontend visible column keys while still forbidding unknown fields
+    await expect(
+      pipe.transform(
+        {
+          view: "in_progress",
+          columns: "relationship,sourceMode,code,name,amountDisplay,statusLabel"
+        },
+        { type: "query", metatype: ContractWorkbenchUnifiedExportQueryDto }
+      )
+    ).resolves.toMatchObject({
+      view: "in_progress",
+      columns: "relationship,sourceMode,code,name,amountDisplay,statusLabel"
+    });
+
+    await expect(
+      pipe.transform(
+        { view: "in_progress", columns: ["code", "name"] },
+        { type: "query", metatype: ContractWorkbenchUnifiedExportQueryDto }
+      )
+    ).resolves.toMatchObject({ view: "in_progress", columns: ["code", "name"] });
+
+    await expect(
+      pipe.transform({ unknownField: "x" }, { type: "query", metatype: ContractWorkbenchUnifiedExportQueryDto })
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("supports projectName sorting and frontend visible column selection on export", async () => {
+    const { service } = buildHarness({
+      projects: [
+        { id: "p-b", name: "乙项目", contractingMode: "self_operated" },
+        { id: "p-a", name: "甲项目", contractingMode: "self_operated" }
+      ],
+      visibleProjectIds: ["p-b", "p-a"],
+      contracts: [
+        { id: "c-b", projectId: "p-b", source: "system", code: "HT-B", name: "乙合同", counterparty: "乙方B", ownerUserId: "u-dir", voidedAt: null, createdAt: t1, updatedAt: t2 },
+        { id: "c-a", projectId: "p-a", source: "system", code: "HT-A", name: "甲合同", counterparty: "乙方A", ownerUserId: "u-dir", voidedAt: null, createdAt: t1, updatedAt: t1 }
+      ],
+      versions: [
+        { id: "v-b", contractId: "c-b", versionNo: 1, changeType: "original", status: "in_approval", amountCents: 10000n, signingSubjectType: "our_company", companyEntityVersionId: "cv-1", draftData: {}, createdAt: t1, updatedAt: t2 },
+        { id: "v-a", contractId: "c-a", versionNo: 1, changeType: "original", status: "in_approval", amountCents: 20000n, signingSubjectType: "our_company", companyEntityVersionId: "cv-1", draftData: {}, createdAt: t1, updatedAt: t1 }
+      ]
+    });
+
+    const asc = await service.listUnified("u-dir", { view: "in_progress", sort: "projectName:asc" });
+    const desc = await service.listUnified("u-dir", { view: "in_progress", sort: "projectName:desc" });
+    expect(asc.items.map((r) => r.projectName)).toEqual(["甲项目", "乙项目"]);
+    expect(desc.items.map((r) => r.projectName)).toEqual(["乙项目", "甲项目"]);
+
+    const exported = await service.exportUnified("u-dir", ["p-a", "p-b"], {
+      view: "in_progress",
+      columns: "relationship,code,name,amountDisplay"
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
+    const sheet = wb.getWorksheet("合同工作台-办理中")!;
+    const headers = (sheet.getRow(1).values as unknown[]).slice(1);
+    expect(headers).toEqual(["合同分类", "业务编号", "合同/业务名称", "所属项目", "金额（元）", "金额说明"]);
   });
 
   it("enforces draft privacy boundaries across roles and supports stage/relationship/keyword/sort filters", async () => {

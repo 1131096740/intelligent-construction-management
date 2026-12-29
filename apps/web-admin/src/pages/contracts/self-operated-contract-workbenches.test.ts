@@ -24,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   listSimpleContractProjects: vi.fn(),
   fetchContractRelationshipLedger: vi.fn(),
   listExternalContractApplications: vi.fn(),
-  fetchVisibleOwnerContractsLedger: vi.fn(),
   fetchFundAccounts: vi.fn(),
   fetchProjectCashReturnOptions: vi.fn(),
   routerPush: vi.fn(),
@@ -69,8 +68,7 @@ vi.mock("../../api/project-operating.api", () => ({
 }));
 
 vi.mock("../../api/project-owner-contract.api", () => ({
-  fetchProjectOwnerContracts: mocks.fetchProjectOwnerContracts,
-  fetchVisibleOwnerContractsLedger: mocks.fetchVisibleOwnerContractsLedger
+  fetchProjectOwnerContracts: mocks.fetchProjectOwnerContracts
 }));
 
 vi.mock("../../api/company-entity.api", () => ({
@@ -199,58 +197,6 @@ describe("self-operated guards across contract workbenches, cash return, home co
       totals: []
     });
     mocks.listExternalContractApplications.mockResolvedValue([]);
-    mocks.fetchVisibleOwnerContractsLedger.mockResolvedValue({
-      summary: { totalCount: 1, effectiveCount: 1, pendingConfirmCount: 0, effectiveFixedTotalCents: "100000000" },
-      contracts: [
-        {
-          id: "oc-self-1",
-          projectId: "proj-self-1",
-          projectName: "自营示范项目",
-          ownerName: "昆明城投业主",
-          contractName: "市政道路自营总包合同",
-          contractCode: "YZ-ZY-001",
-          signedAt: "2026-01-10T00:00:00.000Z",
-          amountNature: "fixed",
-          amountCents: "100000000",
-          estimatedAmountCents: null,
-          supplementDeltaCents: "0",
-          effectiveAmountCents: "100000000",
-          taxRateBps: 900,
-          pricingMethod: "固定总价",
-          paymentTermsSummary: "按月进度支付",
-          retentionSummary: "3%",
-          affiliateAssignmentId: null,
-          affiliateBusinessPartyVersionId: null,
-          affiliateNameSnapshot: null,
-          affiliateCreditCodeSnapshot: null,
-          contractorPartyName: "我方总包建设有限公司",
-          generalContractorNameSnapshot: "我方总包建设有限公司",
-          fileId: "f1",
-          documentVersion: 1,
-          fileContentSha256Snapshot: null,
-          recordedByUserId: "u1",
-          recordedByName: "张三",
-          recordedByRoleKey: "contract_staff",
-          confirmedByUserId: "u2",
-          confirmedByName: "李四",
-          confirmedAt: "2026-01-11T00:00:00.000Z",
-          selfConfirmed: false,
-          selfConfirmReason: null,
-          requiresSelfConfirmReason: false,
-          status: "effective",
-          returnReason: null,
-          returnedAt: null,
-          withdrawReason: null,
-          withdrawnAt: null,
-          voidReason: null,
-          voidedAt: null,
-          availableActions: [],
-          supplements: [],
-          createdAt: "2026-01-10T00:00:00.000Z",
-          updatedAt: "2026-01-11T00:00:00.000Z"
-        }
-      ]
-    });
     mocks.fetchFundAccounts.mockResolvedValue({
       accounts: [],
       projects: [{ id: "proj-self-1", name: "自营示范项目" }]

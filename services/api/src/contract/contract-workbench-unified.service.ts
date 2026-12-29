@@ -59,6 +59,7 @@ import {
   shanghaiDateStamp,
   type LedgerExcelColumn
 } from "../core-flow/ledger-excel";
+import { resolveLedgerExportColumns } from "../core-flow/ledger-export-query";
 import { PrismaService } from "../database/prisma.service";
 import { SIMPLE_FORM_KEY } from "../contract-html-document/contract-simple-workbench.types";
 import { recordValue } from "../contract-html-document/contract-html-document.types";
@@ -66,7 +67,10 @@ import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { hasDirectSigningInput } from "./contract-direct-pending-source";
 import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
-import type { ContractWorkbenchUnifiedQueryDto } from "./dto/contract-workbench-unified.dto";
+import type {
+  ContractWorkbenchUnifiedExportQueryDto,
+  ContractWorkbenchUnifiedQueryDto
+} from "./dto/contract-workbench-unified.dto";
 
 const CONTRACT_WORKBENCH_FULL_READ_ROLES = new Set<RoleKey>([
   ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin"),
@@ -247,6 +251,37 @@ function formatHandlerNames(names: readonly string[], suffix: string): string {
   return `${cleaned.join("、")}（${suffix}）`;
 }
 
+const WORKBENCH_EXPORT_COLUMN_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  relationship: ["relationshipLabel"],
+  sourceMode: ["sourceModeLabel"],
+  amountDisplay: ["amountNumeric", "amountDisplay"],
+  amountYuan: ["amountNumeric"],
+  statusLabel: ["statusLabel", "stageLabel", "currentHandlerLabel"]
+});
+
+function expandRequestedWorkbenchExportColumns(
+  rawColumns: string | string[] | undefined
+): string[] | undefined {
+  const joined = Array.isArray(rawColumns)
+    ? rawColumns.join(",")
+    : typeof rawColumns === "string"
+      ? rawColumns.trim()
+      : "";
+  if (!joined) return undefined;
+  const expanded: string[] = [];
+  for (const token of joined.split(",")) {
+    const key = token.trim();
+    if (!key) continue;
+    const mapped = WORKBENCH_EXPORT_COLUMN_ALIASES[key];
+    if (mapped) {
+      expanded.push(...mapped);
+    } else {
+      expanded.push(key);
+    }
+  }
+  return expanded.length ? [...new Set(expanded)] : undefined;
+}
+
 /**
  * 合同工作台统一聚合服务（方案 B 第 1 期）。
  *
@@ -348,7 +383,7 @@ export class ContractWorkbenchUnifiedService {
   async exportUnified(
     actorUserId: string,
     exportableProjectIds: string[],
-    query: ContractWorkbenchUnifiedQueryDto = {}
+    query: ContractWorkbenchUnifiedExportQueryDto = {}
   ): Promise<{ fileName: string; buffer: Buffer; exportedRows: number }> {
     const filters = this.parseFilters(query);
     if (filters.projectId && !exportableProjectIds.includes(filters.projectId)) {
@@ -423,9 +458,14 @@ export class ContractWorkbenchUnifiedService {
       updatedAt: row.updatedAt
     }));
 
+    const selectedColumns = resolveLedgerExportColumns(
+      columns,
+      expandRequestedWorkbenchExportColumns(query.columns)
+    );
+
     const rawBuffer = await buildLedgerWorkbook({
       sheetName: sheetLabel,
-      columns,
+      columns: selectedColumns,
       rows: exportRows,
       totals: false,
       print: { landscape: true }
@@ -446,6 +486,7 @@ export class ContractWorkbenchUnifiedService {
         keyword: filters.keyword || null,
         dateFrom: query.dateFrom ?? null,
         dateTo: query.dateTo ?? null,
+        exportedColumns: selectedColumns.map((column) => String(column.key)),
         exportedRows: exportRows.length
       }
     });
@@ -1138,6 +1179,12 @@ export class ContractWorkbenchUnifiedService {
         });
 
         let currentHandlerLabel = "";
+        let currentHandlerNames: string[] | undefined;
+        let currentHandlerMode: "single" | "any" | "all" | undefined;
+        let currentHandlerSubtitle: string | null | undefined;
+        let myApprovalTurnState: "current" | "upcoming" | "none" | null | undefined;
+        let nodesAheadCount: number | null | undefined;
+        let myUpcomingNodeName: string | null | undefined;
         let isMyTurn = false;
         let primaryActionLabel = "查看详情";
         const canMaintain = isContractMaintenanceRole(projectRoleKeys);
@@ -1154,6 +1201,12 @@ export class ContractWorkbenchUnifiedService {
               currentHandlerLabel = approval.currentHandlerNames.length
                 ? `${approval.currentHandlerNames.join("、")}${approval.currentHandlerSubtitle ? `（${approval.currentHandlerSubtitle}）` : ""}`
                 : approval.currentHandlerSubtitle || "审批中";
+              currentHandlerNames = approval.currentHandlerNames;
+              currentHandlerMode = approval.currentHandlerMode;
+              currentHandlerSubtitle = approval.currentHandlerSubtitle;
+              myApprovalTurnState = approval.myApprovalTurnState ?? null;
+              nodesAheadCount = approval.nodesAheadCount ?? null;
+              myUpcomingNodeName = approval.myUpcomingNodeName ?? null;
               isMyTurn = approval.myApprovalTurnState === "current";
             } else {
               currentHandlerLabel = "审批中";
@@ -1277,6 +1330,12 @@ export class ContractWorkbenchUnifiedService {
           stage,
           stageLabel: contractWorkbenchStageLabel(stage),
           currentHandlerLabel,
+          ...(currentHandlerNames ? { currentHandlerNames } : {}),
+          ...(currentHandlerMode ? { currentHandlerMode } : {}),
+          ...(currentHandlerSubtitle !== undefined ? { currentHandlerSubtitle } : {}),
+          ...(myApprovalTurnState !== undefined ? { myApprovalTurnState } : {}),
+          ...(nodesAheadCount !== undefined ? { nodesAheadCount } : {}),
+          ...(myUpcomingNodeName !== undefined ? { myUpcomingNodeName } : {}),
           isMyTurn,
           returnReason,
           ownerUserId: contract.ownerUserId ?? takeover?.createdByUserId ?? null,
@@ -1340,6 +1399,12 @@ export class ContractWorkbenchUnifiedService {
       });
 
       let currentHandlerLabel = "";
+      let currentHandlerNames: string[] | undefined;
+      let currentHandlerMode: "single" | "any" | "all" | undefined;
+      let currentHandlerSubtitle: string | null | undefined;
+      let myApprovalTurnState: "current" | "upcoming" | "none" | null | undefined;
+      let nodesAheadCount: number | null | undefined;
+      let myUpcomingNodeName: string | null | undefined;
       let isMyTurn = false;
       let primaryActionLabel = "查看详情";
 
@@ -1350,6 +1415,12 @@ export class ContractWorkbenchUnifiedService {
             currentHandlerLabel = approval.currentHandlerNames.length
               ? `${approval.currentHandlerNames.join("、")}${approval.currentHandlerSubtitle ? `（${approval.currentHandlerSubtitle}）` : ""}`
               : approval.currentHandlerSubtitle || "审批中";
+            currentHandlerNames = approval.currentHandlerNames;
+            currentHandlerMode = approval.currentHandlerMode;
+            currentHandlerSubtitle = approval.currentHandlerSubtitle;
+            myApprovalTurnState = approval.myApprovalTurnState ?? null;
+            nodesAheadCount = approval.nodesAheadCount ?? null;
+            myUpcomingNodeName = approval.myUpcomingNodeName ?? null;
             isMyTurn = approval.myApprovalTurnState === "current";
           } else {
             currentHandlerLabel = "审批中";
@@ -1417,6 +1488,12 @@ export class ContractWorkbenchUnifiedService {
         stage,
         stageLabel: contractWorkbenchStageLabel(stage),
         currentHandlerLabel,
+        ...(currentHandlerNames ? { currentHandlerNames } : {}),
+        ...(currentHandlerMode ? { currentHandlerMode } : {}),
+        ...(currentHandlerSubtitle !== undefined ? { currentHandlerSubtitle } : {}),
+        ...(myApprovalTurnState !== undefined ? { myApprovalTurnState } : {}),
+        ...(nodesAheadCount !== undefined ? { nodesAheadCount } : {}),
+        ...(myUpcomingNodeName !== undefined ? { myUpcomingNodeName } : {}),
         isMyTurn,
         returnReason,
         ownerUserId: app.applicantUserId,
@@ -2182,6 +2259,22 @@ export class ContractWorkbenchUnifiedService {
     if (sortMode === "code:desc") {
       return copy.sort(
         (a, b) => b.code.localeCompare(a.code, "zh-CN") || a.rowKey.localeCompare(b.rowKey)
+      );
+    }
+    if (sortMode === "projectName:asc") {
+      return copy.sort(
+        (a, b) =>
+          a.projectName.localeCompare(b.projectName, "zh-CN") ||
+          b.updatedAt.localeCompare(a.updatedAt) ||
+          a.rowKey.localeCompare(b.rowKey)
+      );
+    }
+    if (sortMode === "projectName:desc") {
+      return copy.sort(
+        (a, b) =>
+          b.projectName.localeCompare(a.projectName, "zh-CN") ||
+          b.updatedAt.localeCompare(a.updatedAt) ||
+          a.rowKey.localeCompare(b.rowKey)
       );
     }
     // Default: updatedAt:desc

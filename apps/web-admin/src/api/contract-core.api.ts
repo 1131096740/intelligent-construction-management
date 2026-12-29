@@ -640,32 +640,6 @@ export function fetchContractLifecycleLedger(
   );
 }
 
-export function downloadContractLedgerExport(query?: LedgerExportQueryParams & { scope?: "formal_ledger" }) {
-  const params = new URLSearchParams();
-  if (query?.scope) params.set("scope", query.scope);
-  if (query?.projectId) params.set("projectId", query.projectId);
-  if (query?.dateFrom) params.set("dateFrom", query.dateFrom);
-  if (query?.dateTo) params.set("dateTo", query.dateTo);
-  if (query?.status) params.set("status", query.status);
-  if (query?.keyword) params.set("keyword", query.keyword);
-  if (query?.sort) params.set("sort", query.sort);
-  if (query?.columns?.length) params.set("columns", query.columns.join(","));
-  const suffix = params.toString();
-  return suffix
-    ? downloadWorkbook(
-        `/contracts/ledger-export?${suffix}`,
-        "合同台账.xlsx",
-        "导出合同台账失败",
-        { "x-contract-numeric-protocol": "2" }
-      )
-    : downloadWorkbook(
-        "/contracts/ledger-export",
-        "合同台账.xlsx",
-        "导出合同台账失败",
-        { "x-contract-numeric-protocol": "2" }
-      );
-}
-
 export type ContractWorkbenchUnifiedView =
   | "in_progress"
   | "my_drafts"

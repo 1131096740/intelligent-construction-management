@@ -8,7 +8,7 @@ import {
   type ContractWorkbenchSourceMode,
   type ContractWorkbenchStageFilter
 } from "@jiangkong/shared-domain";
-import { IsStringOrNumber } from "../../validation/dto-input-helpers";
+import { IsStringOrNumber, IsStringOrStringArray } from "../../validation/dto-input-helpers";
 
 const WORKBENCH_RELATIONSHIP_FILTERS = [
   "inside",
@@ -67,6 +67,12 @@ export class ContractWorkbenchUnifiedQueryDto {
   @IsOptional()
   @IsStringOrNumber({ message: "每页条数格式不正确" })
   pageSize?: string | number;
+}
+
+export class ContractWorkbenchUnifiedExportQueryDto extends ContractWorkbenchUnifiedQueryDto {
+  @IsOptional()
+  @IsStringOrStringArray(200, 128, { message: "导出列参数格式不正确" })
+  columns?: string | string[];
 }
 
 export class ContractLedgerCrossCountsQueryDto {

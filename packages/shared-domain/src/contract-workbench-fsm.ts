@@ -585,6 +585,12 @@ export interface ContractWorkbenchUnifiedRow {
   stage: ContractWorkbenchStage;
   stageLabel: string;
   currentHandlerLabel: string;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
   isMyTurn: boolean;
   returnReason: string | null;
   ownerUserId: string | null;
