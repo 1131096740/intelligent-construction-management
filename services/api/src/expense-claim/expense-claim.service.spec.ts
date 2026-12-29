@@ -20,7 +20,7 @@ function createHarness(options?: { roles?: string[]; claim?: Record<string, unkn
   const tx = {
     companyEntity: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
     projectParticipatingCompany: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-    project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }), findMany: jest.fn(), findUnique: jest.fn() },
+    project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }), findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
     userPosition: { findMany: jest.fn().mockResolvedValue(approvalAssignments.length ? approvalAssignments.map(({ userId, positionId, role }) => ({ userId, positionId, projectId: role === "project_manager" ? "project-1" : null })) : (options?.roles ?? []).map((_, index) => ({ positionId: `position-${index}`, projectId: null }))) },
     projectMember: { findMany: jest.fn().mockResolvedValue([]) },
     projectRosterMember: { findMany: jest.fn().mockResolvedValue([{ projectId: "project-1" }]) },
@@ -735,10 +735,16 @@ describe("ExpenseClaimService", () => {
     expect(tx.expenseClaimPaymentExecution.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ expenseClaimId: "claim-1", amountCents: 1200n, voucherFileId: "voucher-1", recordedByUserId: "finance-1" })
     }));
-    expect(projectFunding.lockFundingContext).toHaveBeenCalledWith(tx, "project-1");
+    expect(tx.project.findUnique).toHaveBeenCalledWith({
+      where: { id: "project-1" },
+      select: { id: true, isActive: true }
+    });
     expect(
-      projectFunding.lockFundingContext.mock.invocationCallOrder[0]
-    ).toBeLessThan(tx.$queryRaw.mock.invocationCallOrder[0]);
+      tx.$queryRaw.mock.invocationCallOrder[0]
+    ).toBeLessThan(tx.project.findUnique.mock.invocationCallOrder[0]);
+    expect(
+      tx.project.findUnique.mock.invocationCallOrder[0]
+    ).toBeLessThan(tx.$queryRaw.mock.invocationCallOrder[1]);
     expect(projectFunding.allocateExecution).toHaveBeenCalledWith(tx, {
       projectId: "project-1",
       executionType: "expense_claim_payment_execution",

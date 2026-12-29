@@ -1,4 +1,4 @@
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
 type Client = Pick<Prisma.TransactionClient, "$queryRaw">;
@@ -19,6 +19,32 @@ export async function lockMasterDataRow(
     return;
   }
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${identifier(kind)} WHERE "id" = ${id} FOR UPDATE`);
+}
+
+export async function lockActiveProjectForUpdate(
+  tx: Client & {
+    project?: {
+      findUnique?: Prisma.TransactionClient["project"]["findUnique"];
+    };
+  },
+  projectId: string,
+  inactiveMessage = "项目不存在或已停用，不能登记实际付款"
+): Promise<void> {
+  await lockMasterDataRow(tx, "Project", projectId);
+  const project =
+    typeof tx.project?.findUnique === "function"
+      ? await tx.project.findUnique({
+          where: { id: projectId },
+          select: { id: true, isActive: true }
+        })
+      : (
+          await tx.$queryRaw<Array<{ id: string; isActive?: boolean }>>(
+            Prisma.sql`SELECT "id", "isActive" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`
+          )
+        )?.[0] ?? null;
+  if (!project?.isActive) {
+    throw new BadRequestException(inactiveMessage);
+  }
 }
 
 function identifier(value: string) {

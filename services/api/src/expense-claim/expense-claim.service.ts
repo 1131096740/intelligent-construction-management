@@ -21,7 +21,7 @@ import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-
 import { prepareProcurementPayment } from "../general-procurement/general-procurement-payment";
 import { generalRequestActor } from "../general-procurement/general-procurement-request-access";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_PAYMENT_CATEGORIES } from "@jiangkong/shared-domain";
-import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { lockActiveProjectForUpdate, lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { Prisma } from "@prisma/client";
@@ -4321,7 +4321,7 @@ export class ExpenseClaimService {
         );
       }
       if (this.projectFunding && fundingScope?.projectId) {
-        await this.projectFunding.lockFundingContext(
+        await lockActiveProjectForUpdate(
           tx,
           fundingScope.projectId
         );

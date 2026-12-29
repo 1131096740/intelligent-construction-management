@@ -13,6 +13,7 @@ import { PrismaService } from "./prisma.service";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { createCompanyTransferFixture } from "./company-transfer-fixture";
+import { seedConfirmedProjectOwnCashForTest } from "./project-own-cash-fixture.test-support";
 const run = process.env.RUN_COMPANY_TRANSFER_HTTP === "1" ? describe : describe.skip;
 run("合同及互转四岗位真实API与浏览器验收", () => {
   jest.setTimeout(240000); let app: INestApplication, base: string, db: PrismaService; let f: Awaited<ReturnType<typeof createCompanyTransferFixture>>, b: typeof f;
@@ -34,7 +35,7 @@ const user = await db.user.create({ data: { name: `验收${role}`, phone: `139${
 
     for (const role of ["contract_staff", "contract_director", "finance_staff", "finance_director", "chairman", "general_manager", "comprehensive_director", "material_staff", "material_director"]) await person(role); await person("project_manager", f.projectId); await person("finance_reconciler", null, "finance_director");
     const secret = process.env.OPERATING_LEDGER_DB_WRITE_SECRET!; await db.$executeRaw`INSERT INTO "OperatingLedgerWriteSecret" ("id","secretHash") VALUES (1,crypt(${secret},gen_salt('bf'))) ON CONFLICT("id") DO UPDATE SET "secretHash"=EXCLUDED."secretHash"`;
-    await db.projectReceipt.create({ data: { projectId: f.projectId, receivedAt: new Date("2026-08-01"), amountCents: 1000000n, payerName: "隔离合成期初资金", sourceType: "other", voucherFileId: await upload("finance_staff"), recordedByUserId: actors.finance_staff.id } });
+    await seedConfirmedProjectOwnCashForTest(db, { projectId: f.projectId, occurredAt: new Date("2026-08-01"), amountCents: 1000000n, counterpartyName: "隔离合成期初资金", recordedByUserId: actors.finance_staff.id, confirmedByUserId: actors.finance_director.id });
   });
   afterAll(async () => { await app?.close(); });
   it("真实登录与文件上传后，互转审批、两侧资金核对及各岗位余额回读", async () => {

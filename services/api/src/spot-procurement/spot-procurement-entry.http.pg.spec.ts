@@ -20,6 +20,7 @@ import { AuditService } from "../audit/audit.service";
 import { Test } from "@nestjs/testing";
 import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import { seedConfirmedProjectOwnCashForTest } from "../database/project-own-cash-fixture.test-support";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import sharpModule = require("sharp");
@@ -613,10 +614,10 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       objectKey: `task410-spot/${randomUUID()}`, storageStatus: "active", uploadedByUserId: (session.user as {id: string}).id,
       contentSha256: "a".repeat(64),
     }});
-    await prisma.projectReceipt.create({data: {
-      projectId, receivedAt: new Date("2026-09-16"), amountCents: 10000n, payerName: "合成归还前项目资金",
-      sourceType: "other", voucherFileId: (await evidence(executor)).id, recordedByUserId: actor,
-    }});
+    await seedConfirmedProjectOwnCashForTest(prisma, {
+      projectId, occurredAt: new Date("2026-09-16"), amountCents: 10000n, counterpartyName: "合成归还前项目资金",
+      recordedByUserId: actor, confirmedByUserId: (reviewer.user as {id: string}).id,
+    });
     const sourceAccount = "122233334444", destinationAccount = "222233334444";
     const amountCents = "2000";
     async function verified(companyEntityId: string, accountNumber: string, direction: "outflow" | "inflow") {

@@ -9,7 +9,7 @@ import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { FUND_ACCOUNT_LEDGER_EXPORT_COLUMNS } from "../fund-account/fund-account-ledger-excel";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
+import { assertPersistedProjectOwnCashNonNegative } from "../project/project-own-cash-coverage";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { PrismaService } from "./prisma.service";
 
@@ -146,7 +146,6 @@ describePg16(
       try {
         const runtimePrisma = app.get(PrismaService);
         const jwtTokens = app.get(JwtTokenService);
-        const fundingAvailability = app.get(ProjectFundingAvailabilityService);
 
         // 0. 确认运行时连接身份为严格非超管 jiangkong_runtime
         const [identity] = await runtimePrisma.$queryRaw<
@@ -796,7 +795,7 @@ describePg16(
 
         // 校验项目自有资金池已增加 20000.00（2,000,000 分）
         const poolAfterAdvance = await runtimePrisma.$transaction((tx) =>
-          fundingAvailability.assertPersistedProjectFundingLedgerCoverage(
+          assertPersistedProjectOwnCashNonNegative(
             tx,
             selfProject.id
           )
@@ -1097,7 +1096,7 @@ describePg16(
         expect(regAfterDown.balanceYuan?.toFixed(4)).toBe("68000.0000"); // 75000 - 7000
 
         const poolAfterDown = await runtimePrisma.$transaction((tx) =>
-          fundingAvailability.assertPersistedProjectFundingLedgerCoverage(
+          assertPersistedProjectOwnCashNonNegative(
             tx,
             selfProject.id
           )

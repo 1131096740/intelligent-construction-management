@@ -11,7 +11,8 @@ import {
   recordProjectOwnerSettlement
 } from "./project-owner-settlement-payment";
 import { claimContractBankEvent } from "../contract-ledger/contract-bank-event";
-import { hasProjectBusiness, lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { hasProjectBusiness, lockActiveProjectForUpdate, lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { assertPersistedProjectOwnCashNonNegative } from "./project-own-cash-coverage";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { CompanyEntityAccess } from "../company-entity/company-entity-access";
 import {
@@ -1014,7 +1015,7 @@ export class ProjectService {
         const decreasesProjectCashOnRecord =
           isFundLinkedCompanyReceipt && effectDirection === "decrease";
         if (decreasesProjectCashOnRecord) {
-          await this.funding.lockFundingContext(tx, projectId);
+          await lockActiveProjectForUpdate(tx, projectId);
         }
 
         if (isFundLinkedCompanyReceipt) {
@@ -1231,7 +1232,7 @@ export class ProjectService {
         }
 
         if (decreasesProjectCashOnRecord) {
-          await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, projectId);
+          await assertPersistedProjectOwnCashNonNegative(tx, projectId);
         }
 
         if (signature) {
@@ -1483,7 +1484,7 @@ export class ProjectService {
           fact.factType === "owner_payment_to_company") &&
         fact.effectDirection === "decrease";
       if (decreasesProjectCash) {
-        await this.funding.lockFundingContext(tx, projectId);
+        await lockActiveProjectForUpdate(tx, projectId);
       }
 
       if (
@@ -1518,7 +1519,7 @@ export class ProjectService {
         throw new ConflictException("上游资金事实已被其他操作确认，请刷新后核对");
       }
       if (decreasesProjectCash) {
-        await this.funding.assertPersistedProjectFundingLedgerCoverage(
+        await assertPersistedProjectOwnCashNonNegative(
           tx,
           projectId
         );

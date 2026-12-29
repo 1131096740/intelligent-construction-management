@@ -17,6 +17,7 @@ import {
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
 import {
   missingOperatingSourceReplayService,
   OperatingSourceReplayService,
@@ -735,7 +736,7 @@ export class SpotProcurementSettlementService {
         if (!fundingScope) {
           throw new NotFoundException("零星采购不存在");
         }
-        await this.funding.lockFundingContext(
+        await lockActiveProjectForUpdate(
           tx,
           fundingScope.projectId
         );

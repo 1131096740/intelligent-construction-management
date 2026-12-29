@@ -430,6 +430,12 @@ function createHarness(options?: {
         projectId: "project-1"
       })
     },
+    project: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "project-1",
+        isActive: true
+      })
+    },
     spotProcurementRefund: {
       findUnique: jest.fn().mockImplementation(
         ({
@@ -1085,11 +1091,11 @@ describe("SpotProcurementSettlementService refund workflow", () => {
 
     expect(first).toEqual(replay);
     expect(harness.events).toEqual([
-      "funding-lock",
+      "project-lock",
       "file-unbound-lock",
       "file-download-lock",
       "funding-reversal",
-      "funding-lock",
+      "project-lock",
       "funding-reversal"
     ]);
     expect(

@@ -57,7 +57,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
-import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { lockActiveProjectForUpdate, lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import {
   missingOperatingSourceReplayService,
   OperatingSourceReplayService,
@@ -538,8 +538,8 @@ export class SpotProcurementPaymentService {
           await assertRegisteredPaymentActor(tx, actorUserId);
           await tx.$queryRaw`SELECT id FROM public."RegisteredFundAccount" WHERE "scopeKey" = ${input.registeredFunding.scopeKey} FOR UPDATE`;
         }
-        // 统一锁序：项目 -> 垫资来源 -> 采购版本 -> 该采购全部付款 -> 实付明细。
-        await this.projectFunding.lockFundingContext(
+        // 统一锁序：项目 -> 采购版本 -> 该采购全部付款 -> 实付明细。
+        await lockActiveProjectForUpdate(
           tx,
           fundingScope.projectId
         );
