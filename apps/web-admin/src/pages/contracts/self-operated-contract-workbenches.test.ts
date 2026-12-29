@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { effectScope, nextTick, reactive, ref, type Ref } from "vue";
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
+import { useAuthStore } from "../../auth/auth.store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import ExternalContractCreatePage from "./ExternalContractCreatePage.vue";
 import SignedContractRecordPage from "./SignedContractRecordPage.vue";
-import ContractWorkbenchClassificationHub from "./components/ContractWorkbenchClassificationHub.vue";
+import FullContractLedgerPanel from "./components/FullContractLedgerPanel.vue";
 import FundCashReturnFormPage from "../funds/FundCashReturnFormPage.vue";
 import { BUSINESS_GLOSSARY, getBusinessGlossaryEntry } from "../../lib/business-glossary";
 import { workItemBusinessTypeLabel } from "../home/home.config";
@@ -90,7 +91,20 @@ vi.mock("../../api/simple-contract-workbench.api", () => ({
 }));
 
 vi.mock("../../api/contract-relationship-ledger.api", () => ({
-  fetchContractRelationshipLedger: mocks.fetchContractRelationshipLedger
+  fetchContractRelationshipLedger: mocks.fetchContractRelationshipLedger,
+  exportContractRelationshipLedger: vi.fn()
+}));
+
+vi.mock("../../api/core-flow-read.api", () => ({
+  fetchProjects: vi.fn().mockResolvedValue([]),
+  fetchContractLedgerCrossCounts: vi.fn().mockResolvedValue({
+    effectiveTotal: 1,
+    effectiveByCategory: { inside: 0, outside: 0, upward: 0, owner: 1 },
+    unclassifiedCount: 0,
+    inProgressTotal: 0,
+    inProgressByCategory: { inside: 0, outside: 0, upward: 0, owner: 0 }
+  }),
+  saveBlob: vi.fn()
 }));
 
 vi.mock("../../api/external-contract-application.api", () => ({
@@ -336,30 +350,61 @@ describe("self-operated guards across contract workbenches, cash return, home co
     scope.stop();
   });
 
-  it("ContractWorkbenchClassificationHub hides outside/upward tabs for self_operated and resolves general contractor name", async () => {
-    const emitted: Array<[string, ...unknown[]]> = [];
+  it("FullContractLedgerPanel hides outside/upward subtotal cards and category options for self_operated and resolves general contractor name", async () => {
+    useAuthStore().user = {
+      id: "u-self-1",
+      name: "合同主管",
+      phone: null,
+      mustChangePassword: false,
+      roleKeys: ["contract_director"],
+      globalRoleKeys: ["contract_director"]
+    };
+    route.query = { projectId: "proj-self-1" };
+    mocks.fetchContractRelationshipLedger.mockResolvedValueOnce({
+      readAt: "2026-12-30T00:00:00.000Z",
+      rows: [
+        {
+          id: "oc-self-1",
+          projectId: "proj-self-1",
+          projectName: "自营示范项目",
+          section: "contracts",
+          relationship: "owner",
+          relationshipLabel: "业主主合同",
+          reference: "YZ-ZY-001",
+          name: "市政道路自营总包合同",
+          signingParty: "昆明城投业主",
+          counterparty: "",
+          companyEntityId: null,
+          actualPayer: null,
+          amountCents: "100000000",
+          amountLabel: "有效总包额",
+          occurredAt: "2026-01-10T00:00:00.000Z",
+          statusLabel: "已生效",
+          accountingEffect: "业主合同依据",
+          detailPath: "/合同工作台/已签补录?type=owner&projectId=proj-self-1"
+        }
+      ],
+      totals: [
+        { relationship: "inside", label: "表内合同", knownAmountCents: "0", unknownAmountCount: 0, count: 0 },
+        { relationship: "owner", label: "业主主合同", knownAmountCents: "100000000", unknownAmountCount: 0, count: 1 }
+      ],
+      notice: ""
+    });
+
     const { scope, vm } = runSetup<{
-      categoryTabs: Ref<Array<{ value: string; label: string }>>;
-      ownerContractorPartyName: (row: Record<string, unknown>) => string;
-      sortedOwnerContracts: Ref<Array<Record<string, unknown>>>;
-    }>(
-      ContractWorkbenchClassificationHub,
-      {
-        selectedCategory: "owner",
-        insideCount: 2,
-        canManageContracts: true,
-        selectedProjectId: "proj-self-1",
-        isSelectedProjectSelfOperated: true
-      },
-      emitted
-    );
+      subtotalCards: Ref<Array<{ key: string }>>;
+      categoryOptions: Ref<Array<{ value: string; label: string }>>;
+      resolveCounterpartyName: (row: Record<string, unknown>) => string;
+      displayedRows: Ref<Array<Record<string, unknown>>>;
+    }>(FullContractLedgerPanel, { canExportLedger: true });
 
     for (const hook of mountedHooks) await hook();
     await flush();
 
-    expect(vm.categoryTabs.value.map((t) => t.value)).toEqual(["all", "inside", "owner"]);
-    expect(vm.sortedOwnerContracts.value).toHaveLength(1);
-    expect(vm.ownerContractorPartyName(vm.sortedOwnerContracts.value[0]!)).toBe("我方总包建设有限公司");
+    expect(vm.subtotalCards.value.map((card) => card.key)).toEqual(["inside", "owner"]);
+    expect(vm.categoryOptions.value.map((opt) => opt.value)).toEqual(["", "inside", "owner"]);
+    expect(vm.displayedRows.value).toHaveLength(1);
+    expect(vm.resolveCounterpartyName(vm.displayedRows.value[0]!)).toBe("我方总包建设有限公司");
     scope.stop();
   });
 

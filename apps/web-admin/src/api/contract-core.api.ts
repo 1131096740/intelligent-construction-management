@@ -666,6 +666,225 @@ export function downloadContractLedgerExport(query?: LedgerExportQueryParams & {
       );
 }
 
+export type ContractWorkbenchUnifiedView =
+  | "in_progress"
+  | "my_drafts"
+  | "returned_for_revision"
+  | "ended";
+
+export type ContractWorkbenchUnifiedRelationship =
+  | "inside"
+  | "outside"
+  | "upward"
+  | "owner"
+  | "unclassified";
+
+export type ContractWorkbenchUnifiedStage =
+  | "in_approval"
+  | "pending_seal"
+  | "pending_archive_upload"
+  | "pending_archive_confirm_or_confirm"
+  | "pending_archive_confirm"
+  | "pending_confirm"
+  | "returned_for_revision"
+  | "draft"
+  | "returned"
+  | "ended";
+
+export type ContractWorkbenchUnifiedStageFilter =
+  | "in_approval"
+  | "pending_seal"
+  | "pending_archive_upload"
+  | "pending_archive_confirm_or_confirm"
+  | "returned_for_revision";
+
+export type ContractWorkbenchUnifiedSourceMode =
+  | "new_approval"
+  | "signed_record"
+  | "legacy_takeover"
+  | "supplement_change";
+
+export interface ContractWorkbenchUnifiedQuery {
+  view?: ContractWorkbenchUnifiedView;
+  relationship?: ContractWorkbenchUnifiedRelationship;
+  stage?: ContractWorkbenchUnifiedStageFilter;
+  sourceMode?: ContractWorkbenchUnifiedSourceMode;
+  projectId?: string;
+  keyword?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ContractWorkbenchUnifiedExportQuery
+  extends Omit<ContractWorkbenchUnifiedQuery, "page" | "pageSize"> {
+  columns?: string[];
+}
+
+export interface ContractWorkbenchUnifiedRow {
+  rowKey: string;
+  recordKind: string;
+  contractId: string | null;
+  entityId: string;
+  relationship: ContractWorkbenchUnifiedRelationship;
+  relationshipLabel?: string;
+  sourceMode: ContractWorkbenchUnifiedSourceMode;
+  sourceModeLabel?: string;
+  code: string;
+  name: string;
+  versionNo?: number | null;
+  draftRevision?: number | null;
+  isSupplementOrChange?: boolean;
+  projectId: string;
+  projectName: string;
+  projectContractingMode?: string | null;
+  partyAName: string;
+  partyBName: string;
+  amountYuan?: string | null;
+  amountDisplay: string;
+  status: string;
+  statusLabel: string;
+  bucket: ContractWorkbenchUnifiedView;
+  stage: ContractWorkbenchUnifiedStage;
+  stageLabel?: string;
+  currentHandlerLabel?: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
+  myApprovalTurnState?: "current" | "upcoming" | "none" | null;
+  nodesAheadCount?: number | null;
+  myUpcomingNodeName?: string | null;
+  isMyTurn?: boolean;
+  returnReason?: string | null;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  targetPath: string;
+  primaryActionLabel: string;
+  canDeleteDraft?: boolean;
+  endedAt?: string | null;
+  retentionProtected?: boolean;
+  canToggleRetention?: boolean;
+  canInitiatePayment?: boolean;
+}
+
+export interface ContractWorkbenchViewCounts {
+  in_progress: number;
+  my_drafts: number;
+  returned_for_revision: number;
+  ended: number;
+}
+
+export interface ContractWorkbenchStageCounts {
+  in_approval: number;
+  pending_seal: number;
+  pending_archive_upload: number;
+  pending_archive_confirm_or_confirm: number;
+  returned_for_revision: number;
+}
+
+export interface ContractCategoryCounts {
+  inside: number;
+  outside: number;
+  upward: number;
+  owner: number;
+}
+
+export interface ContractEffectiveCrossCount {
+  effectiveTotal: number;
+  effectiveByCategory: ContractCategoryCounts;
+  unclassifiedCount: number;
+}
+
+export interface ContractWorkbenchUnifiedResponse {
+  items: ContractWorkbenchUnifiedRow[];
+  meta: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+  viewCounts: ContractWorkbenchViewCounts;
+  stageCounts: ContractWorkbenchStageCounts;
+  effectiveCrossCount: ContractEffectiveCrossCount;
+}
+
+export interface ContractLedgerCrossCountsResponse extends ContractEffectiveCrossCount {
+  inProgressTotal: number;
+  inProgressByCategory: ContractCategoryCounts;
+}
+
+function buildContractWorkbenchUnifiedParams(
+  query?: ContractWorkbenchUnifiedQuery & { columns?: string[] }
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (!query) return params;
+  if (query.view) params.set("view", query.view);
+  if (query.relationship) params.set("relationship", query.relationship);
+  if (query.stage) params.set("stage", query.stage);
+  if (query.sourceMode) params.set("sourceMode", query.sourceMode);
+  const projectId = query.projectId?.trim();
+  const keyword = query.keyword?.trim();
+  const dateFrom = query.dateFrom?.trim();
+  const dateTo = query.dateTo?.trim();
+  const sort = query.sort?.trim();
+  if (projectId) params.set("projectId", projectId);
+  if (keyword) params.set("keyword", keyword);
+  if (dateFrom) params.set("dateFrom", dateFrom);
+  if (dateTo) params.set("dateTo", dateTo);
+  if (sort) params.set("sort", sort);
+  if (typeof query.page === "number" && Number.isFinite(query.page) && query.page > 0) {
+    params.set("page", String(Math.floor(query.page)));
+  }
+  if (typeof query.pageSize === "number" && Number.isFinite(query.pageSize) && query.pageSize > 0) {
+    params.set("pageSize", String(Math.floor(query.pageSize)));
+  }
+  if (query.columns?.length) {
+    params.set("columns", query.columns.join(","));
+  }
+  return params;
+}
+
+export function fetchContractWorkbenchUnified(
+  query?: ContractWorkbenchUnifiedQuery
+): Promise<ContractWorkbenchUnifiedResponse> {
+  const params = buildContractWorkbenchUnifiedParams(query);
+  const suffix = params.toString();
+  return readJson<ContractWorkbenchUnifiedResponse>(
+    suffix ? `/contracts/workbench-unified?${suffix}` : "/contracts/workbench-unified",
+    { "x-contract-numeric-protocol": "2" }
+  );
+}
+
+export function fetchContractLedgerCrossCounts(
+  query?: { projectId?: string }
+): Promise<ContractLedgerCrossCountsResponse> {
+  const params = new URLSearchParams();
+  const projectId = query?.projectId?.trim();
+  if (projectId) params.set("projectId", projectId);
+  const suffix = params.toString();
+  return readJson<ContractLedgerCrossCountsResponse>(
+    suffix ? `/contracts/ledger-cross-counts?${suffix}` : "/contracts/ledger-cross-counts",
+    { "x-contract-numeric-protocol": "2" }
+  );
+}
+
+export function exportContractWorkbenchUnified(
+  query?: ContractWorkbenchUnifiedExportQuery
+): Promise<void> {
+  const params = buildContractWorkbenchUnifiedParams(query);
+  const suffix = params.toString();
+  return downloadWorkbook(
+    suffix ? `/contracts/workbench-unified/export?${suffix}` : "/contracts/workbench-unified/export",
+    "合同工作台办理清单.xlsx",
+    "导出合同工作台失败",
+    { "x-contract-numeric-protocol": "2" }
+  );
+}
+
 
 export function uploadContractArchiveFile(
   contractVersionId: string,

@@ -44,9 +44,8 @@ describe("full-scope formal contract ledger upgrade (#629)", () => {
     expect(fullLedger).toContain(".subtotal-card__note:not(.subtotal-card__note--unknown)");
     expect(fullLedger).not.toMatch(/\.subtotal-card__scope,\s*\.subtotal-card__note,\s*\.subtotal-card__tag\s*\{\s*display:\s*none;/u);
 
-    expect(listPage).toContain("mobileContractFacts(row)");
-    expect(listPage).toContain('label: row.abandonReason?.trim() ? "放弃原因" : "退回原因"');
-    expect(listPage).toContain('!isLedgerView || visibleContractColumnKeys.includes(\'amount\')');
-    expect(listPage).toContain("'合同金额'");
+    expect(listPage).toContain("mobileUnifiedFacts(row)");
+    expect(listPage).toContain("退回原因");
+    expect(listPage).toContain('amount-label="合同金额"');
   });
 });

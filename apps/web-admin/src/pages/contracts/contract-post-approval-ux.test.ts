@@ -361,22 +361,14 @@ describe("contract post-approval UI layout, unified single flowchart, and audite
     expect(gallery).toContain('function retryItemPreview(entry: ClassifiedItem) {\n  actionError.value = "";');
   });
 
-  it("ContractListPage and ContractWorkbenchClassificationHub decouple inside lifecycle rows, parse amountCents, and handle historical takeover routes", () => {
+  it("ContractListPage uses unified workbench stage progress pills and backend role-scoped primaryActionLabel", () => {
     const listPage = readRelative("./ContractListPage.vue");
     expect(listPage).not.toContain("只展示已归档生效或保留的正式合同记录");
-    expect(listPage).toContain("applyContractStatusPreset('approved_pending_seal')");
-    expect(listPage).toContain("applyContractStatusPreset('seal_approved_pending_archive')");
-    expect(listPage).toContain("applyContractStatusPreset('pending_archive_confirm')");
-    expect(listPage).toContain("contractPostApprovalActionLabel(row)");
-    expect(listPage).toContain(':inside-lifecycle-rows="hubInsideLifecycleRows"');
-
-    const hub = readRelative("./components/ContractWorkbenchClassificationHub.vue");
-    expect(hub).toContain("HUB_POST_APPROVAL_QUICK_LABELS");
-    expect(hub).toContain("<JgMobileRecordCard");
-    expect(hub).toContain("historicalTakeoverRouteForContractLedgerRow");
-    expect(hub).toContain("parseRawAmountCents");
-    expect(hub).toContain("去确认盖章");
-    expect(hub).toContain("去上传双签件");
-    expect(hub).toContain("去归档确认");
+    expect(listPage).toContain('key: "pending_seal"');
+    expect(listPage).toContain('key: "pending_archive_upload"');
+    expect(listPage).toContain('key: "pending_archive_confirm_or_confirm"');
+    expect(listPage).toContain("row.primaryActionLabel");
+    expect(listPage).toContain("<JgMobileRecordCard");
+    expect(listPage).not.toContain("<ContractWorkbenchClassificationHub");
   });
 });
