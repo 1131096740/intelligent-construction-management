@@ -123,7 +123,7 @@ export class ContractV2ArchiveService {
         handlerUserId: contract.ownerUserId,
         uploadedByUserId: actor
       });
-      if (!actorAccess.canUpload) {
+      if (!actorAccess.canCollaborateUpload) {
         throw new ForbiddenException("只有本项目合同专员或合同部主管可以提交本合同双方签章原件");
       }
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${input.expectedApprovalInstanceId} FOR UPDATE`);
@@ -175,10 +175,19 @@ export class ContractV2ArchiveService {
       if (input.fileIds.some(fileId => sourceFileIds.includes(fileId))) {
         conflict("双方签章原件须与本轮合同正文和乙方回传件分开上传");
       }
+      const signingIdentity = object(snapshot.signingIdentity);
+      const requiresPdfOnly =
+        signingIdentity.relationship === "outside" ||
+        signingIdentity.relationship === "upward" ||
+        version.signingSubjectType === "affiliate" ||
+        version.signingSubjectType === "upward";
       await this.lockArchiveFiles(tx, input.fileIds, sourceFileIds);
       for (const fileId of input.fileIds) {
         await this.files.assertCanAttachUnlinkedFile(tx, fileId, actor, versionId);
         const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
+        if (requiresPdfOnly && file.mimeType !== "application/pdf") {
+          throw new BadRequestException("当前生成式表外/对上合同归档仅支持 PDF 格式的双方签章原件");
+        }
         const data = await this.files.getFileBuffer(fileId, tx);
         await assertValidV2SignedArchiveBytes(file.mimeType, file.sizeBytes, file.contentSha256, data.buffer);
       }
@@ -342,7 +351,7 @@ export class ContractV2ArchiveService {
         handlerUserId: contract.ownerUserId,
         uploadedByUserId: review.submittedByUserId
       });
-      if (!actorAccess.canUpload) {
+      if (!actorAccess.canCollaborateUpload) {
         throw new ForbiddenException("当前账号已无本项目合同经办权限");
       }
       if (version.status !== "seal_approved_pending_archive" || review.status !== "pending_confirm") {
@@ -1120,7 +1129,7 @@ export class ContractV2ArchiveService {
     });
     const isDirectHandlerReader = locatedContract.ownerUserId === actor && access.canUpload;
     const isDirectorReader = access.canConfirm;
-    const isGeneratedArchiveReader = access.canUpload || access.canConfirm;
+    const isGeneratedArchiveReader = access.canCollaborateUpload || access.canConfirm;
     if (!isGeneratedArchiveReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     const durable = await this.prisma.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
     if (!durable) return { status: "unknown" as const };
@@ -1136,7 +1145,7 @@ export class ContractV2ArchiveService {
     const currentAccess = await resolveGovernedFinalArchiveAccess(this.prisma, { actorUserId: actor, projectId: owner.projectId, handlerUserId: durable.uploadedByUserId });
     const currentDirectHandlerReader = owner.ownerUserId === actor && currentAccess.canUpload;
     const currentDirectorReader = currentAccess.canConfirm;
-    const currentAllowed = isDirectSigned ? (currentDirectHandlerReader || currentDirectorReader) : (currentAccess.canUpload || currentDirectorReader);
+    const currentAllowed = isDirectSigned ? (currentDirectHandlerReader || currentDirectorReader) : (currentAccess.canCollaborateUpload || currentDirectorReader);
     if (!currentAllowed) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     if (durable.archiveSource === "direct_signed" || requiresGeneratedArchiveOriginals(version, durable)) {
       return this.prisma.$transaction(async tx => {
@@ -1150,7 +1159,7 @@ export class ContractV2ArchiveService {
         });
         const scopedDirectHandler = currentOwner.ownerUserId === actor && scopedAccess.canUpload;
         const scopedDirector = scopedAccess.canConfirm;
-        const scopedAllowed = isDirectSigned ? (scopedDirectHandler || scopedDirector) : (scopedAccess.canUpload || scopedDirector);
+        const scopedAllowed = isDirectSigned ? (scopedDirectHandler || scopedDirector) : (scopedAccess.canCollaborateUpload || scopedDirector);
         if (!scopedAllowed) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
         const current = await tx.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
         if (!current || current.id !== durable.id || (isDirectSigned && !scopedDirector && current.uploadedByUserId !== actor) || current.contractVersionId !== versionId

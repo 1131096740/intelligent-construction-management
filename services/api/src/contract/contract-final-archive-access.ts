@@ -9,6 +9,7 @@ type FinalArchiveAccessClient = Pick<
 export type GovernedFinalArchiveAccess = {
   actingRoleKey: "contract_director" | "contract_staff" | null;
   canUpload: boolean;
+  canCollaborateUpload: boolean;
   canConfirm: boolean;
   canSelfConfirm: boolean;
 };
@@ -27,10 +28,22 @@ export async function resolveGovernedFinalArchiveAccess(
     select: { isActive: true }
   });
   if (!actor?.isActive) {
-    return { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false };
+    return {
+      actingRoleKey: null,
+      canUpload: false,
+      canCollaborateUpload: false,
+      canConfirm: false,
+      canSelfConfirm: false
+    };
   }
   if (await isActiveSuperAdmin({ userPosition: client.userPosition, position: client.position }, input.actorUserId)) {
-    return { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false };
+    return {
+      actingRoleKey: null,
+      canUpload: false,
+      canCollaborateUpload: false,
+      canConfirm: false,
+      canSelfConfirm: false
+    };
   }
 
   const [directorPosition, staffPosition, contractStaffMembership] = await Promise.all([
@@ -80,7 +93,8 @@ export async function resolveGovernedFinalArchiveAccess(
 
   return {
     actingRoleKey,
-    canUpload: Boolean(actingRoleKey),
+    canUpload: Boolean(isHandler && actingRoleKey),
+    canCollaborateUpload: Boolean(actingRoleKey),
     canConfirm: isCurrentGlobalDirector,
     canSelfConfirm: Boolean(
       isHandler &&

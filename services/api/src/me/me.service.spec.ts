@@ -5536,4 +5536,160 @@ describe("MeService takeover handover continuation", () => {
     expect(spotPaymentLineFindMany).toHaveBeenCalledTimes(1);
     expect(expenseClaimLineFindMany).toHaveBeenCalledTimes(1);
   });
+
+  it("routes V2 collaborative upload to company-level contract_staff and suppresses ghost review todo for non-handler director self-upload", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    const fingerprint = "a".repeat(64);
+    const makePrisma = (pendingReview: { id: string; submittedByUserId: string; createdAt: Date } | null) => ({
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-v2",
+            projectId: "p-1",
+            code: "HT-V2-001",
+            temporaryCode: null,
+            name: "V2协作上传合同",
+            ownerUserId: "handler-1",
+            counterparty: "供货商甲",
+            companyEntityName: "我方公司",
+            voidedAt: null
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "v-v2",
+            contractId: "c-v2",
+            numericProtocolVersion: 2,
+            status: "seal_approved_pending_archive",
+            signingSubjectType: "our_company",
+            documentContentRevision: 1,
+            documentContentFingerprint: fingerprint,
+            amountYuan: new Prisma.Decimal("120000.0000"),
+            updatedAt: now
+          }
+        ])
+      },
+      contractSealTask: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "seal-1",
+          contractVersionId: "v-v2",
+          approvalInstanceId: "round-1",
+          handlerUserId: "handler-1",
+          status: "completed",
+          completedAt: now,
+          completedByUserId: "comp-dir-1"
+        })
+      },
+      approvalInstance: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "round-1",
+          status: "approved",
+          businessType: "contract_version",
+          flowType: "contract.approve",
+          businessId: "v-v2",
+          applicantUserId: "handler-1",
+          frozenNodes: [
+            {
+              name: "项目经理",
+              executionMode: "parallel",
+              protocolVersion: 1,
+              mode: "any",
+              roleKeys: ["project_manager"],
+              approvedRoleKeys: ["project_manager"],
+              submissionSnapshot: {
+                submissionProtocolVersion: 2,
+                contractVersionId: "v-v2",
+                documentContentRevision: 1,
+                documentContentFingerprint: fingerprint,
+                signingIdentity: { relationship: "inside" }
+              }
+            }
+          ]
+        })
+      },
+      contractV2ArchiveReview: {
+        findFirst: jest.fn().mockResolvedValue(pendingReview)
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "handler-1", name: "原经办人" }])
+      },
+      position: {
+        findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
+          where.key === "contract_director"
+            ? { id: "pos-dir" }
+            : where.key === "contract_staff"
+              ? { id: "pos-staff" }
+              : null
+        ),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      userPosition: {
+        findFirst: jest.fn(async ({ where }: { where: { userId: string; positionId: string } }) => {
+          if (where.positionId === "pos-dir" && (where.userId === "director-1" || where.userId === "director-2")) {
+            return { id: `up-${where.userId}` };
+          }
+          if (where.positionId === "pos-staff" && where.userId === "company-staff-1") {
+            return { id: "up-company-staff-1" };
+          }
+          return null;
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectMember: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      }
+    });
+
+    type V2LifecycleCaller = {
+      contractV2LifecycleWorkItems(
+        userId: string,
+        projectIds: string[],
+        names: Map<string, string>
+      ): Promise<{ pending: WorkItem[]; blocked: WorkItem[] }>;
+    };
+
+    // 1. Pending upload stage: company-level contract_staff sees collaborative upload todo (supplement)
+    const uploadService = new MeService(makePrisma(null) as never, {} as never) as unknown as V2LifecycleCaller;
+    const staffUpload = await uploadService.contractV2LifecycleWorkItems(
+      "company-staff-1",
+      ["p-1"],
+      new Map([["p-1", "示范项目"]])
+    );
+    expect(staffUpload.pending).toEqual([
+      expect.objectContaining({
+        id: "contract-v2-archive:v-v2",
+        actionGroup: "supplement",
+        currentNode: "上传双方签章原件"
+      })
+    ]);
+
+    // 2. Pending director confirm stage after non-handler director-1 uploaded:
+    //    - director-1 MUST NOT receive a ghost review todo (cannot self-confirm own non-handler upload)
+    //    - director-2 DOES receive the review todo
+    const confirmPrisma = makePrisma({ id: "rev-1", submittedByUserId: "director-1", createdAt: now });
+    const confirmService = new MeService(confirmPrisma as never, {} as never) as unknown as V2LifecycleCaller;
+    const director1Result = await confirmService.contractV2LifecycleWorkItems(
+      "director-1",
+      ["p-1"],
+      new Map([["p-1", "示范项目"]])
+    );
+    expect(director1Result.pending).toEqual([]);
+    expect(director1Result.blocked).toEqual([]);
+
+    const director2Result = await confirmService.contractV2LifecycleWorkItems(
+      "director-2",
+      ["p-1"],
+      new Map([["p-1", "示范项目"]])
+    );
+    expect(director2Result.pending).toEqual([
+      expect.objectContaining({
+        id: "contract-v2-archive-confirm:v-v2",
+        actionGroup: "review",
+        currentNode: "待合同主管确认归档"
+      })
+    ]);
+  });
 });

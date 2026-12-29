@@ -26,6 +26,14 @@ const V2_SIGNED_FILE_POLICY = {
   ordered: true as const
 };
 
+const V2_EXTERNAL_SIGNED_FILE_POLICY = {
+  mimeType: "application/pdf" as const,
+  mimeTypes: ["application/pdf"] as const,
+  minCount: 1 as const,
+  maxCount: 20 as const,
+  ordered: true as const
+};
+
 const WEB_WRITE_CLOSED = "新版合同办理入口尚未开放";
 function object(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -92,7 +100,7 @@ async function readArchiveReviewContext(
   const userNameById = new Map(users.map(u => [u.id, u.name]));
   const fileById = new Map(files.map(f => [f.id, f]));
   const canDownloadPending = Boolean(
-    pendingRow && (access.canConfirm || access.canUpload)
+    pendingRow && (access.canConfirm || access.canCollaborateUpload)
   );
 
   const pendingArchiveReview: ContractV2PendingArchiveReviewReadModel | null = pendingRow
@@ -179,7 +187,7 @@ function resolveV2ArchiveControls(
     };
   }
   const canDirectSelfConfirm = isOwnerOrHandler && access.canUpload && access.canSelfConfirm;
-  const canSubmitForReview = access.canUpload && !canDirectSelfConfirm;
+  const canSubmitForReview = access.canCollaborateUpload && !canDirectSelfConfirm;
   const archiveMode = canDirectSelfConfirm
     ? "direct_self_confirm" as const
     : canSubmitForReview
@@ -250,7 +258,7 @@ async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Con
 
   const reviewCtx = state === "pending_archive"
     ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
-    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false } };
+    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false } };
   const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === task.handlerUserId, null);
   return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval",
     scope: relationship === "outside" ? "outside_original" : "upward_original", webWriteReleased: controls.state !== "archived", actorUserId,
@@ -262,7 +270,7 @@ async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Con
     confirmArchiveAction: controls.confirmArchiveAction,
     returnArchiveAction: controls.returnArchiveAction,
     sealOutcome: { status: completedSeal ? "completed" : "pending", completedAt: task.completedAt?.toISOString() ?? null, completedByUserId: task.completedByUserId },
-    approvalSource: { status: "references_ready" }, signedFilePolicy: V2_SIGNED_FILE_POLICY };
+    approvalSource: { status: "references_ready" }, signedFilePolicy: V2_EXTERNAL_SIGNED_FILE_POLICY };
 }
 
 /** Read hint only. Commands independently recheck current authority in their TX. */
@@ -354,7 +362,7 @@ export async function readContractV2LifecycleContext(
   }
   const reviewCtx = state === "pending_archive"
     ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
-    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false } };
+    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false } };
   const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === contract.ownerUserId, archiveBlockedReason);
   return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval", scope: "inside_original", webWriteReleased: controls.state !== "archived", actorUserId,
     approvalInstanceId: round.id, sealTaskId: task.id, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,

@@ -182,8 +182,8 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
         projectMember?: { findMany?: Prisma.TransactionClient["projectMember"]["findMany"] };
       };
       if (typeof db.position?.findMany === "function" && typeof db.userPosition?.findMany === "function") {
-        const rawStaffPositions = await db.position.findMany({ where: { key: "contract_staff" }, select: { id: true, key: true } });
-        const staffPositions = rawStaffPositions.filter(row => row.key === "contract_staff");
+        const rawStaffPositions = await db.position.findMany({ where: { key: { in: ["contract_staff"] } }, select: { id: true, key: true } });
+        const staffPositions = (rawStaffPositions ?? []).filter(row => row.key === "contract_staff");
         if (staffPositions.length) {
           const staffAssignments = await db.userPosition.findMany({
             where: {
@@ -209,8 +209,8 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
         typeof db.position?.findMany === "function" &&
         typeof db.userPosition?.findMany === "function"
       ) {
-        const rawDirectorPositions = await db.position.findMany({ where: { key: "contract_director" }, select: { id: true, key: true } });
-        const directorPositions = rawDirectorPositions.filter(row => row.key === "contract_director");
+        const rawDirectorPositions = await db.position.findMany({ where: { key: { in: ["contract_director"] } }, select: { id: true, key: true } });
+        const directorPositions = (rawDirectorPositions ?? []).filter(row => row.key === "contract_director");
         if (directorPositions.length) {
           const directors = await db.userPosition.findMany({
             where: { positionId: { in: directorPositions.map(row => row.id) }, projectId: null },
@@ -244,9 +244,10 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     if (stage === "approval") return Boolean(await contractParallelDutyIdentity(tx, round, contract.projectId, actor, index, false));
     if (stage === "seal") return hasActiveContractGlobalRole(tx, actor, "comprehensive_director");
     if (stage === "correction") return actor === round.applicantUserId && contract.ownerUserId === round.applicantUserId;
-    return (await resolveGovernedFinalArchiveAccess(tx, {
+    const access = await resolveGovernedFinalArchiveAccess(tx, {
       actorUserId: actor, projectId: contract.projectId, handlerUserId: round.applicantUserId
-    })).canUpload;
+    });
+    return Boolean(access.canCollaborateUpload ?? access.canUpload);
   }
 
   async queueNewApprovalDuties(tx: Prisma.TransactionClient, recipientId: string, roundIds: string[]) {

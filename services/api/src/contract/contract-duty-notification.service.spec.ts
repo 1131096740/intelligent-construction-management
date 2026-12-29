@@ -216,7 +216,7 @@ it.each(["approval","seal","archive"] as const)("只重试现阶段本人明确�
   jest.mocked(hasActiveContractGlobalRole).mockImplementation(async (_tx,id)=>authorized&&id===actor);
   const archiveAccess=await import("./contract-final-archive-access");
   const archive=jest.spyOn(archiveAccess,"resolveGovernedFinalArchiveAccess")
-    .mockImplementation(async()=>({canUpload:authorized} as never));
+    .mockImplementation(async()=>({canUpload:authorized,canCollaborateUpload:authorized} as never));
   type Log={id:string;action:string;businessId:string;metadata:Record<string,unknown>};
   const rows:Log[]=[];
   const tx={
@@ -523,8 +523,8 @@ it("表内 V2 盖章完成后向本项目所有有效项目级与公司级合同
   const tx = {
     project: { findUnique: jest.fn().mockResolvedValue({ isActive: true, name: "协同项目" }) },
     position: {
-      findMany: jest.fn(async ({ where }: { where: { key: string } }) =>
-        where.key === "contract_staff" ? [{ id: "pos-cs", key: "contract_staff" }] : []
+      findMany: jest.fn(async ({ where }: { where: { key: { in: string[] } } }) =>
+        where.key.in.includes("contract_staff") ? [{ id: "pos-cs", key: "contract_staff" }] : []
       ),
       findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
         where.key === "contract_staff" ? { id: "pos-cs", key: "contract_staff" } : null

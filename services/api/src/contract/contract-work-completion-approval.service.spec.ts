@@ -441,4 +441,10 @@ describe("其他合同履约的三个并联职责", () => {
     expect(authorViewAfterApprove.entries[0]?.canWithdrawApproval).toBe(false);
     await expect(service.withdraw("version", "report", "author")).rejects.toMatchObject({ status: 409 });
   });
+
+  it("严格保留履约登记经办人隔离：同项目其他合同员或合同部主管不得提交他人起草的履约登记", async () => {
+    const { service } = fixture("author");
+    // "contract" is global contract_director on the same project, NOT the author of "report"
+    await expect(service.submit("version", "report", "contract")).rejects.toMatchObject({ status: 403 });
+  });
 });

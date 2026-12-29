@@ -37,25 +37,25 @@ describe("resolveGovernedFinalArchiveAccess", () => {
 
   it.each([
     ["current global director handler", { globalDirector: true }, {
-      canUpload: true, canConfirm: true, canSelfConfirm: true, actingRoleKey: "contract_director"
+      canUpload: true, canCollaborateUpload: true, canConfirm: true, canSelfConfirm: true, actingRoleKey: "contract_director"
     }],
     ["current contract staff handler", { projectContractStaff: true }, {
-      canUpload: true, canConfirm: false, canSelfConfirm: false, actingRoleKey: "contract_staff"
+      canUpload: true, canCollaborateUpload: true, canConfirm: false, canSelfConfirm: false, actingRoleKey: "contract_staff"
     }],
     ["project-scoped director handler", {}, {
-      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+      canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }],
     ["inactive global director handler", { globalDirector: true, active: false }, {
-      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+      canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }],
     ["dual-role super_admin and global director handler", { superAdmin: true, globalDirector: true }, {
-      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+      canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }],
     ["dual-role super_admin and contract staff handler", { superAdmin: true, projectContractStaff: true }, {
-      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+      canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }],
     ["dual-role super_admin with both director and staff roles", { superAdmin: true, globalDirector: true, projectContractStaff: true }, {
-      canUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
+      canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false, actingRoleKey: null
     }]
   ])("allows final archive capability only for %s", async (
     _label,
@@ -138,54 +138,59 @@ describe("resolveGovernedFinalArchiveAccess", () => {
       }
     };
 
-    // Company-level contract_staff (projectId IS NULL) can upload non-owned contract
+    // Company-level contract_staff (projectId IS NULL) gets collaborative V2 upload
+    // while strict handler-only canUpload remains false for V1 / work-completion isolation
     await expect(resolveGovernedFinalArchiveAccess(mockDb as never, {
       actorUserId: "company-staff",
       projectId: "project-1",
       handlerUserId: "handler-1",
       uploadedByUserId: "company-staff"
     })).resolves.toEqual({
-      canUpload: true,
+      canUpload: false,
+      canCollaborateUpload: true,
       canConfirm: false,
       canSelfConfirm: false,
       actingRoleKey: "contract_staff"
     });
 
-    // Project-level UserPosition contract_staff can upload non-owned contract
+    // Project-level UserPosition contract_staff gets collaborative V2 upload (canUpload remains false)
     await expect(resolveGovernedFinalArchiveAccess(mockDb as never, {
       actorUserId: "project-up-staff",
       projectId: "project-1",
       handlerUserId: "handler-1",
       uploadedByUserId: "project-up-staff"
     })).resolves.toEqual({
-      canUpload: true,
+      canUpload: false,
+      canCollaborateUpload: true,
       canConfirm: false,
       canSelfConfirm: false,
       actingRoleKey: "contract_staff"
     });
 
-    // ProjectMember contract_staff colleague can upload non-owned contract
+    // ProjectMember contract_staff colleague gets collaborative V2 upload (canUpload remains false)
     await expect(resolveGovernedFinalArchiveAccess(mockDb as never, {
       actorUserId: "project-member-staff",
       projectId: "project-1",
       handlerUserId: "handler-1",
       uploadedByUserId: "project-member-staff"
     })).resolves.toEqual({
-      canUpload: true,
+      canUpload: false,
+      canCollaborateUpload: true,
       canConfirm: false,
       canSelfConfirm: false,
       actingRoleKey: "contract_staff"
     });
 
-    // Non-handler global contract_director can upload AND confirm others' uploads,
-    // but CANNOT self-confirm even their own upload
+    // Non-handler global contract_director can collaboratively upload AND confirm others' uploads,
+    // while strict canUpload and canSelfConfirm remain false
     await expect(resolveGovernedFinalArchiveAccess(mockDb as never, {
       actorUserId: "director-other",
       projectId: "project-1",
       handlerUserId: "handler-1",
       uploadedByUserId: "director-other"
     })).resolves.toEqual({
-      canUpload: true,
+      canUpload: false,
+      canCollaborateUpload: true,
       canConfirm: true,
       canSelfConfirm: false,
       actingRoleKey: "contract_director"

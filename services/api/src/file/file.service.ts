@@ -6232,7 +6232,7 @@ export class FileService {
           handlerUserId: contract.ownerUserId,
           uploadedByUserId: contractV2ArchiveReview.submittedByUserId
         });
-        if (access.canConfirm || access.canUpload) {
+        if (access.canConfirm || access.canCollaborateUpload) {
           return;
         }
       }

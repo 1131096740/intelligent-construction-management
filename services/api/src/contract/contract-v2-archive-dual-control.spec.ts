@@ -539,4 +539,16 @@ describe("ContractV2ArchiveService dual-control matrix (#515-B2)", () => {
     });
     expect(confirmed).toMatchObject({ status: "effective", fileIds: [f.directorUploadPdfId] });
   });
+
+  it("rejects image files at submitForDirectorConfirm for legacy generated external/upward ContractVersion (PDF-only parity with prepareGeneratedArchive)", async () => {
+    const f = await buildFixture({ handlerIsDirector: false });
+    (f.version as Record<string, unknown>).signingSubjectType = "upward";
+    await expect(
+      f.service.submitForDirectorConfirm(f.version.id as string, "company-staff", {
+        ...f.coordinates,
+        fileIds: [f.signedPngId],
+        confirmedMatchingSignedDocument: true
+      })
+    ).rejects.toThrow("当前生成式表外/对上合同归档仅支持 PDF 格式的双方签章原件");
+  });
 });

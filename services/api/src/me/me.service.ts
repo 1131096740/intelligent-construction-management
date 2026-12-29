@@ -4041,9 +4041,11 @@ export class MeService {
           handlerUserId: task.handlerUserId,
           uploadedByUserId: directorConfirm ? pendingV2Review?.submittedByUserId : userId
         });
-        if (directorConfirm) return access.canConfirm;
+        if (directorConfirm) {
+          return access.canConfirm && (pendingV2Review?.submittedByUserId !== userId || access.canSelfConfirm);
+        }
         canSelfConfirmHandlerArchive = access.canSelfConfirm;
-        return access.canUpload;
+        return access.canCollaborateUpload;
       };
       const identity = snapshot.signingIdentity;
       const relationship = identity && typeof identity === "object" && "relationship" in identity ? identity.relationship : null;
