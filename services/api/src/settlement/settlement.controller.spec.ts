@@ -1,6 +1,10 @@
 import "reflect-metadata";
 import { BadRequestException } from "@nestjs/common";
-import { CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
+  CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
+  SETTLEMENT_LEDGER_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import { IS_PUBLIC_KEY } from "../auth/decorators/public.decorator";
 import {
   POSITION_SCOPE_KEY,
@@ -535,5 +539,111 @@ describe("SettlementController authorization wiring", () => {
 
     await controller.signedLedgerExport({ id: "staff-1" } as never, response, {});
     expect(signedSettlementLedger.exportLedger).toHaveBeenCalledWith(["project-a"], "staff-1", {});
+  });
+
+  it("wires workbench-unified (20 roles), workbench-unified/export (export roles + columns DTO), and ledger-cross-counts (14 settlement ledger roles)", async () => {
+    expect(
+      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype.workbenchUnified)
+    ).toEqual(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
+    expect(
+      Reflect.getMetadata(POSITION_SCOPE_KEY, SettlementController.prototype.workbenchUnified)
+    ).toBe("scoped");
+    expect(
+      Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, SettlementController.prototype.workbenchUnified)
+    ).toBeTruthy();
+
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_POSITIONS_KEY,
+        SettlementController.prototype.exportWorkbenchUnified
+      )
+    ).toEqual(CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS);
+    expect(
+      Reflect.getMetadata(
+        SERVICE_SCOPED_AUTH_KEY,
+        SettlementController.prototype.exportWorkbenchUnified
+      )
+    ).toBeTruthy();
+
+    expect(
+      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype.ledgerCrossCounts)
+    ).toEqual(SETTLEMENT_LEDGER_READ_ROLE_KEYS);
+    expect(SETTLEMENT_LEDGER_READ_ROLE_KEYS).toHaveLength(14);
+    expect(
+      Reflect.getMetadata(SERVICE_SCOPED_AUTH_KEY, SettlementController.prototype.ledgerCrossCounts)
+    ).toBeTruthy();
+
+    const exportMetatype = settlementBodyMetatype("exportWorkbenchUnified", 2);
+    expect(exportMetatype).toBeDefined();
+    const pipe = createApiValidationPipe();
+    const validExportQuery = await pipe.transform(
+      {
+        view: "in_progress",
+        relationship: "inside",
+        stage: "pending_review",
+        direction: "negative",
+        columns: "code,title,amount"
+      },
+      { type: "query", metatype: exportMetatype, data: undefined }
+    );
+    expect(validExportQuery).toMatchObject({
+      view: "in_progress",
+      direction: "negative",
+      columns: "code,title,amount"
+    });
+    await expect(
+      pipe.transform(
+        { view: "in_progress", unknownSecret: "x" },
+        { type: "query", metatype: exportMetatype, data: undefined }
+      )
+    ).rejects.toThrow(BadRequestException);
+
+    const unifiedWorkbench = {
+      listUnified: jest.fn().mockResolvedValue({ items: [] }),
+      exportUnified: jest.fn().mockResolvedValue({
+        fileName: "结算工作台-办理中-20261230.xlsx",
+        buffer: Buffer.from("xlsx"),
+        exportedRows: 1
+      }),
+      getLedgerCrossCounts: jest.fn().mockResolvedValue({ effectiveTotal: 3, inProgressTotal: 2 })
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["p-1"]),
+      effectiveRoleKeysByProject: jest
+        .fn()
+        .mockResolvedValue(new Map([["p-1", ["contract_director"]]]))
+    };
+    const controller = new SettlementController(
+      {} as never,
+      {} as never,
+      {} as never,
+      projectVisibility as never,
+      undefined,
+      undefined,
+      undefined,
+      unifiedWorkbench as never
+    );
+
+    await controller.workbenchUnified({ id: "u-1" } as never, { view: "in_progress" });
+    expect(unifiedWorkbench.listUnified).toHaveBeenCalledWith("u-1", { view: "in_progress" });
+
+    const set = jest.fn();
+    await controller.exportWorkbenchUnified(
+      { id: "u-1" } as never,
+      { set },
+      { view: "in_progress", columns: "code,amount" }
+    );
+    expect(unifiedWorkbench.exportUnified).toHaveBeenCalledWith("u-1", ["p-1"], {
+      view: "in_progress",
+      columns: "code,amount"
+    });
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        "Content-Disposition": expect.stringContaining("filename*=UTF-8''")
+      })
+    );
+
+    await controller.ledgerCrossCounts({ id: "u-1" } as never, { projectId: "p-1" });
+    expect(unifiedWorkbench.getLedgerCrossCounts).toHaveBeenCalledWith("u-1", "p-1");
   });
 });

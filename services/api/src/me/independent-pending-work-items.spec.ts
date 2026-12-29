@@ -1085,4 +1085,54 @@ describe("independentPendingWorkItems", () => {
       targetPath: "/合同管理/con-nocode-2"
     });
   });
+
+  it("B19: routes project_affiliate_settlement_fact work items to /结算工作台 for roles without /项目经营 access", async () => {
+    const prisma = {
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "合同员甲" }])
+      },
+      projectAffiliateSettlementFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "asf-no-overview",
+            projectId: "p-1",
+            periodLabel: "12月表外结算",
+            affiliateNameSnapshot: "施工企业甲",
+            counterpartyName: "班组乙",
+            amountCents: 200_000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          }
+        ])
+      }
+    };
+
+    const staffItems = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-staff",
+      scopes: [{ projectId: "p-1", roleKeys: ["contract_staff"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "started"
+    });
+    expect(staffItems).toHaveLength(1);
+    expect(staffItems[0]?.targetPath).toBe("/结算工作台?projectId=p-1&relationship=outside");
+
+    const directorItems = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-director",
+      scopes: [{ projectId: "p-1", roleKeys: ["contract_director"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+    expect(directorItems).toHaveLength(1);
+    expect(directorItems[0]?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=settlement&recordId=asf-no-overview"
+    );
+  });
 });

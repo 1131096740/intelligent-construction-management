@@ -137,6 +137,7 @@ export interface SettlementWorkbenchLedgerPage<T> {
   rows: T[];
   meta: LifecycleLedgerPageMeta;
   summary: SettlementWorkbenchLedgerViewCount;
+  filteredSummary?: SettlementWorkbenchLedgerViewCount;
 }
 
 /**
