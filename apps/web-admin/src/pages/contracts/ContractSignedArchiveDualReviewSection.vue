@@ -164,7 +164,7 @@
       />
       <template v-else>
         <p class="dual-review-hint">
-          请上传双方签章原件并提交合同部主管确认归档；支持 1 至 20 份 PDF 或图片（JPG / PNG / WEBP），并保留文件顺序。
+          请上传双方签章原件并提交合同部主管确认归档；支持 1 至 20 份 {{ signedScanPolicy.formatHint }}，并保留文件顺序。
         </p>
         <div class="dual-review-picker jg-file-trigger">
           <!-- ui-rules-ignore: native-file-input; private signed scan selection (PDF/images), upload follows explicit confirmation. -->
@@ -173,7 +173,7 @@
             aria-label="选择双方签章原件"
             type="file"
             hidden
-            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
+            :accept="signedScanPolicy.accept"
             multiple
             :disabled="busy || externalBusy"
             @change="onFilesSelected"
@@ -185,7 +185,7 @@
             :disabled="busy || externalBusy"
             @click="dualSignedPdfInput?.click()"
           >
-            选择双方签章原件（PDF / 图片）
+            选择双方签章原件（{{ signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF' }}）
           </t-button>
         </div>
         <ol
@@ -286,7 +286,7 @@
           :message="submitDialogError"
         />
         <p class="dual-review-hint">
-          支持上传 1 至 20 份 PDF 或清晰图片（JPG / PNG / WEBP），可上下调整页序；提交后将通知合同部主管确认归档生效。
+          支持上传 1 至 20 份 {{ signedScanPolicy.formatHint }}，可上下调整页序；提交后将通知合同部主管确认归档生效。
         </p>
         <div class="dual-review-picker jg-file-trigger">
           <t-button
@@ -296,7 +296,7 @@
             :disabled="busy || externalBusy"
             @click="dualSignedPdfInput?.click()"
           >
-            选择双方签章原件（PDF / 图片）
+            选择双方签章原件（{{ signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF' }}）
           </t-button>
         </div>
         <ol
@@ -396,6 +396,12 @@
           v-if="pendingArchiveReview"
           theme="info"
           :message="`由 ${pendingArchiveReview.submittedByName} 上传（共 ${pendingFiles.length} 份原件），确认归档后原件不可替换，合同版本将正式生效。`"
+        />
+        <JgInlineFileGallery
+          v-if="directorConfirmDialog && pendingGalleryItems.length"
+          :items="pendingGalleryItems"
+          preview-reason="合同部主管归档复核在线预览双方签章原件"
+          download-reason="合同部主管归档复核下载双方签章原件"
         />
         <ol
           v-if="pendingFiles.length"
@@ -527,7 +533,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import type {
   ContractDetailReadModel,
@@ -545,8 +553,9 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
-  CONTRACT_SIGNED_SCAN_ACCEPT,
+  inferContractFileMimeType,
   isContractSignedScanImageFile,
+  resolveSignedScanUploadPolicy,
   validateContractSignedScanFile
 } from "../../components/file-upload-policy.config";
 
@@ -617,12 +626,31 @@ const showSection = computed(() =>
   )
 );
 
+const signedScanPolicy = computed(() =>
+  resolveSignedScanUploadPolicy(lifecycle.value?.signedFilePolicy)
+);
+
+const pendingGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  pendingFiles.value.map((file, index) => ({
+    id: `v2-pending-${file.fileId}-${index}`,
+    fileId: file.fileId,
+    fileName: file.fileName,
+    mimeType: inferContractFileMimeType(file.fileName) ?? "application/pdf",
+    metaItems: [`第 ${index + 1} 份`, "待合同部主管核对确认"],
+    onDownload: file.canDownload
+      ? async () => {
+          emit("downloadPendingFile", file.fileId);
+        }
+      : undefined
+  }))
+);
+
 const stageSubtitle = computed(() => {
   if (lifecycle.value?.state === "pending_archive_confirm") {
     return "步骤 3 / 3 · 合同部主管核对双方签章原件并确认归档";
   }
   if (lifecycle.value?.state === "pending_archive") {
-    return "步骤 2 / 3 · 上传双方签章原件（PDF 或图片）";
+    return `步骤 2 / 3 · 上传双方签章原件（${signedScanPolicy.value.allowsImages ? "PDF 或图片" : "PDF"}）`;
   }
   return "双方签章原件上传与归档复核";
 });
@@ -714,14 +742,27 @@ watch(
       error.value = "";
       loadError.value = "";
       notice.value = "";
+      submitDialog.value = false;
+      submitDialogError.value = "";
+      submitMatching.value = false;
+      directorConfirmDialog.value = false;
+      directorConfirmError.value = "";
+      directorMatching.value = false;
+      directorReturnDialog.value = false;
+      directorReturnError.value = "";
+      returnReason.value = "";
+      withdrawDialog.value = false;
+      withdrawDialogError.value = "";
     }
-    // 优先使用父级详情已读取的 v2Lifecycle 同步初始化，彻底避免二次请求失败导致整个上传区静默消失。
+    // 优先使用父级详情已读取的 v2Lifecycle 同步初始化；仅当父级未下发 v2Lifecycle 时才补拉，避免挂载重复请求 fetchContractDetail。
     applyLifecycleFromReadModel(nextLifecycle);
-    void reload(contractId, versionId).catch((cause) => {
-      if (!disposed && contractId === props.contractId && versionId === props.detail.contractVersionId) {
-        loadError.value = formatUnknownApiError(cause, "归档复核状态刷新失败，请点击重试或刷新合同详情");
-      }
-    });
+    if (!nextLifecycle && contractId && versionId) {
+      void reload(contractId, versionId).catch((cause) => {
+        if (!disposed && contractId === props.contractId && versionId === props.detail.contractVersionId) {
+          loadError.value = formatUnknownApiError(cause, "归档复核状态刷新失败，请点击重试或刷新合同详情");
+        }
+      });
+    }
   },
   { immediate: true }
 );
@@ -758,10 +799,11 @@ async function onFilesSelected(event: Event) {
     return;
   }
   const epoch = scopeEpoch;
+  const policy = signedScanPolicy.value;
   await run(async () => {
     const additions: SelectedSignedFile[] = [];
     for (const file of selected) {
-      const formatError = validateContractSignedScanFile(file);
+      const formatError = validateContractSignedScanFile(file, { allowsImages: policy.allowsImages });
       if (formatError) {
         throw new Error(formatError);
       }

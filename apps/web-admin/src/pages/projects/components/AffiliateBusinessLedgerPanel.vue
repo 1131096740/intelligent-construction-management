@@ -75,6 +75,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  changed: [];
+  "create-capability": [payload: { canCreate: boolean; disabledReason: string }];
   "select-progress": [payload: {
     businessType: "affiliate_contract";
     businessId: string;
@@ -430,6 +432,22 @@ watch(
   }
 );
 watch(
+  [loading, data],
+  () => {
+    if (typeof emit !== "function") return;
+    if (loading.value || !data.value) {
+      emit("create-capability", { canCreate: false, disabledReason: "正在读取该项目表外合同补录权限，请稍候" });
+      return;
+    }
+    const allowed = data.value.availableActions.includes("record_contract");
+    emit("create-capability", {
+      canCreate: allowed,
+      disabledReason: allowed ? "" : "当前角色或项目状态暂不可补录表外合同"
+    });
+  },
+  { immediate: true }
+);
+watch(
   () => props.openCreateSignal,
   (next, prev) => {
     if (next && next !== prev && data.value?.availableActions.includes("record_contract")) {
@@ -723,6 +741,7 @@ async function submitRecord() {
     recordVisible.value = false;
     showNotice("外部信息已追加到不可变台账，未创建我方审批流程。");
     await load();
+    emit("changed");
   } catch (error) {
     recordError.value = errorMessage(error, "外部事实登记失败");
   } finally {
@@ -910,6 +929,7 @@ async function submitVoidContract(values: { password: string; reason: string }) 
     voidTarget.value = null;
     showNotice("待确认的表外合同已作废撤回，原记录保留在不可变台账中留痕。");
     await load();
+    emit("changed");
   } catch (error) {
     voidError.value = errorMessage(error, "作废撤回表外合同失败");
   } finally {
@@ -972,6 +992,7 @@ async function submitConfirmation(values: { password: string; reason?: string })
     confirmTarget.value = null;
     showNotice("外部信息已确认并留存当前签名；该动作不是我方审批。");
     await load();
+    emit("changed");
   } catch (error) {
     confirmError.value = errorMessage(error, "外部信息确认失败");
   } finally {
@@ -1068,6 +1089,7 @@ async function submitSupplement() {
     supplementTarget.value = null;
     showNotice("外部依据已作为新版本追加，原确认事实未被覆盖。");
     await load();
+    emit("changed");
   } catch (error) {
     supplementError.value = errorMessage(error, "补充外部依据失败");
   } finally {

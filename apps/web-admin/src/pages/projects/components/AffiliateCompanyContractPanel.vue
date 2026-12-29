@@ -66,6 +66,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  changed: [];
+  "create-capability": [payload: { canCreate: boolean; disabledReason: string }];
   "select-progress": [payload: {
     businessType: "affiliate_company_contract";
     businessId: string;
@@ -442,6 +444,23 @@ function openRecord() {
 }
 
 watch(
+  [loading, data, affiliateCompanyContractRootActions],
+  () => {
+    if (typeof emit !== "function") return;
+    if (loading.value || !data.value) {
+      emit("create-capability", { canCreate: false, disabledReason: "正在读取该项目对上合同补录权限，请稍候" });
+      return;
+    }
+    const allowed = recordActionEnabled("record_affiliate_company_contract");
+    emit("create-capability", {
+      canCreate: allowed,
+      disabledReason: allowed ? "" : "当前角色或项目状态暂不可补录对上合同"
+    });
+  },
+  { immediate: true }
+);
+
+watch(
   () => props.openCreateSignal,
   (next, prev) => {
     if (next && next !== prev && recordActionEnabled("record_affiliate_company_contract")) {
@@ -538,7 +557,9 @@ function completeRecord(context: RecordOperationContext) {
   clearRecordSelection();
   notice.value =
     "已签线下合同已登记并冻结双方主体与文件摘要；未创建我方审批、用章或业主回款。";
-  return load();
+  return load().finally(() => {
+    if (typeof emit === "function") emit("changed");
+  });
 }
 
 function failRecord(error: unknown, context: RecordOperationContext) {
@@ -700,7 +721,9 @@ function completeConfirm(context: ConfirmOperationContext) {
   clearConfirmSelection();
   notice.value =
     "合同主管已确认并冻结当前手写签名版本；该确认不是我方合同审批。";
-  return load();
+  return load().finally(() => {
+    if (typeof emit === "function") emit("changed");
+  });
 }
 
 function failConfirm(error: unknown, context: ConfirmOperationContext) {

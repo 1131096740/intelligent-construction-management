@@ -348,7 +348,79 @@ describe("ContractWorkbenchClassificationHub project filter & all-category view 
       reference: "CHYB-2026-其-004",
       statusLabel: "待上传双签件",
       detailActionLabel: "去上传双签件",
-      detailPath: "/合同管理/CHYB-2026-%E5%85%B6-004"
+      detailPath: "/合同管理/CHYB-2026-%E5%85%B6-004",
+      amountCents: "5000000"
+    });
+
+    scope.stop();
+  });
+
+  it("routes historical_takeover inside rows to /历史合同接管 with takeoverId and preserves amountCents sorting", async () => {
+    mocks.listExternalContractApplications.mockResolvedValue([]);
+    mocks.fetchContractRelationshipLedger.mockResolvedValue({ rows: [], totals: [] });
+    mocks.fetchVisibleOwnerContractsLedger.mockResolvedValue({
+      summary: { totalCount: 0, effectiveCount: 0, pendingConfirmCount: 0, effectiveFixedTotalCents: "0" },
+      contracts: []
+    });
+
+    const props = reactive({
+      selectedCategory: "all" as const,
+      insideCount: 1,
+      insideLifecycleRows: [
+        {
+          id: "tk-row-1",
+          contractId: "tk-row-1",
+          projectId: "proj-1",
+          contractNo: "OLD-2025-001",
+          name: "历史接管工程合同",
+          project: "演示项目",
+          signingParty: "我方公司",
+          counterparty: "老供应商",
+          initiatorName: "合同员",
+          amount: "¥120,000.50",
+          version: "接管",
+          status: "in_approval",
+          currentNode: "主管复核",
+          nodeTone: "warning" as const,
+          ownerDepartment: "合同部",
+          pendingOwner: "陈全航",
+          stalledFor: "2 天",
+          returnReason: "",
+          nextAction: "主管复核",
+          source: "historical_takeover",
+          takeoverId: "tk-99",
+          takeoverStatus: "pending_review",
+          createdAt: "2026-12-25T00:00:00.000Z",
+          updatedAt: "2026-12-25T00:00:00.000Z"
+        }
+      ],
+      canManageContracts: true,
+      selectedProjectId: "proj-1",
+      isSelectedProjectSelfOperated: false
+    });
+    const scope = effectScope();
+    const vm = scope.run(() =>
+      (ContractWorkbenchClassificationHub as unknown as {
+        setup: (p: Record<string, unknown>, ctx: Record<string, unknown>) => Record<string, unknown>;
+      }).setup(props, { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined })
+    ) as unknown as {
+      sortedAllCategoryRows: Ref<Array<{
+        categoryKey: string;
+        detailActionLabel: string;
+        detailPath: string;
+        amountCents: string | null;
+      }>>;
+    };
+
+    for (const hook of mountedHooks) await hook();
+    await flush();
+
+    expect(vm.sortedAllCategoryRows.value).toHaveLength(1);
+    expect(vm.sortedAllCategoryRows.value[0]).toMatchObject({
+      categoryKey: "inside",
+      detailActionLabel: "主管复核",
+      detailPath: "/历史合同接管?projectId=proj-1&takeoverId=tk-99",
+      amountCents: "12000050"
     });
 
     scope.stop();

@@ -151,17 +151,62 @@ function normalizedMime(mimeType: string | null | undefined): string {
   return (mimeType ?? "").trim().toLowerCase();
 }
 
+export interface ResolvedSignedScanUploadPolicy {
+  accept: string;
+  allowsImages: boolean;
+  allowedMimeTypes: readonly string[];
+  formatHint: string;
+}
+
+export function resolveSignedScanUploadPolicy(
+  policy?: { mimeType?: string | null; mimeTypes?: readonly string[] | null } | null
+): ResolvedSignedScanUploadPolicy {
+  const rawList = Array.isArray(policy?.mimeTypes)
+    ? policy.mimeTypes.map((item) => normalizedMime(item)).filter(Boolean)
+    : [];
+  const effectiveMimes = rawList.length
+    ? rawList
+    : policy?.mimeType
+      ? [normalizedMime(policy.mimeType)].filter(Boolean)
+      : [...CONTRACT_SIGNED_SCAN_MIME_TYPES];
+  const allowsImages = effectiveMimes.some((mime) => mime.startsWith("image/"));
+  if (!allowsImages) {
+    return {
+      accept: ".pdf",
+      allowsImages: false,
+      allowedMimeTypes: ["application/pdf"],
+      formatHint: "PDF"
+    };
+  }
+  return {
+    accept: CONTRACT_SIGNED_SCAN_ACCEPT,
+    allowsImages: true,
+    allowedMimeTypes: CONTRACT_SIGNED_SCAN_MIME_TYPES,
+    formatHint: "PDF 或图片（JPG / PNG / WEBP）"
+  };
+}
+
 /**
- * 校验合同双签原件文件格式（支持 PDF 与 JPG/JPEG/PNG/WEBP 图片）。
+ * 校验合同双签原件文件格式（默认支持 PDF 与 JPG/JPEG/PNG/WEBP 图片；当 `allowsImages: false` 时仅允许 PDF）。
  * 兼容 Windows/WPS 等浏览器返回 `file.type === ""` 或 `application/octet-stream` 的场景，
  * 按扩展名 + MIME 双兜底，防止误拦合法文件。
  */
-export function isAllowedContractSignedScanFile(file: {
-  name: string;
-  type?: string | null;
-}): boolean {
+export function isAllowedContractSignedScanFile(
+  file: {
+    name: string;
+    type?: string | null;
+  },
+  options: { allowsImages?: boolean } = {}
+): boolean {
+  const allowsImages = options.allowsImages !== false;
   const ext = normalizedExtension(file.name);
   const mime = normalizedMime(file.type);
+  if (!allowsImages) {
+    if (ext === ".pdf") {
+      return !mime || mime === "application/octet-stream" || mime === "application/pdf" || mime === "application/x-pdf";
+    }
+    return mime === "application/pdf" || mime === "application/x-pdf";
+  }
   const extAllowed = (CONTRACT_SIGNED_SCAN_EXTENSIONS as readonly string[]).includes(ext);
   if (extAllowed) {
     if (!mime || mime === "application/octet-stream") return true;
@@ -173,13 +218,19 @@ export function isAllowedContractSignedScanFile(file: {
   return Boolean(mime && CONTRACT_SIGNED_SCAN_MIME_SET.has(mime));
 }
 
-export function validateContractSignedScanFile(file: {
-  name: string;
-  type?: string | null;
-  size: number;
-}): string | null {
-  if (!isAllowedContractSignedScanFile(file)) {
-    return `文件“${file.name || "未命名文件"}”格式不支持，仅支持 PDF 或图片（JPG / PNG / WEBP）`;
+export function validateContractSignedScanFile(
+  file: {
+    name: string;
+    type?: string | null;
+    size: number;
+  },
+  options: { allowsImages?: boolean } = {}
+): string | null {
+  const allowsImages = options.allowsImages !== false;
+  if (!isAllowedContractSignedScanFile(file, { allowsImages })) {
+    return allowsImages
+      ? `文件“${file.name || "未命名文件"}”格式不支持，仅支持 PDF 或图片（JPG / PNG / WEBP）`
+      : `文件“${file.name || "未命名文件"}”格式不支持，当前合同仅支持 PDF 文件`;
   }
   if (!Number.isFinite(file.size) || file.size <= 0) {
     return `文件“${file.name || "未命名文件"}”内容为空，请重新选择有效文件`;

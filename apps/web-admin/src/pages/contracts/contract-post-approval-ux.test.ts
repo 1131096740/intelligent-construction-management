@@ -9,9 +9,11 @@ import {
   isAllowedContractSignedScanFile,
   isContractSignedScanImageFile,
   PRIVATE_FILE_UPLOAD_MAX_BYTES,
+  resolveSignedScanUploadPolicy,
   validateContractDocumentFile,
   validateContractSignedScanFile
 } from "../../components/file-upload-policy.config";
+import { filterAndSortHomeWorkItemRows } from "../home/home.config";
 import { contractVersionStatusLabel } from "./contract-labels";
 import { contractPostApprovalActionLabel, contractStatusFilterOptions } from "./contract-list.config";
 import { useContractSignedArchive } from "./use-contract-signed-archive";
@@ -198,19 +200,84 @@ describe("useContractSignedArchive accepts PDF + images + empty MIME + array mim
   });
 });
 
-describe("contract post-approval UI layout, modals, bottom 3-step progress, and signed records", () => {
-  it("ContractDetailPage keeps sticky primary CTA, moves V2 archive into evidence tab, and mounts bottom contract_post_approval progress", () => {
+describe("contract post-approval UI layout, unified single flowchart, and audited bug fixes", () => {
+  it("resolveSignedScanUploadPolicy enforces PDF-only policy when backend signedFilePolicy omits images", () => {
+    const pdfOnly = resolveSignedScanUploadPolicy({ mimeType: "application/pdf" });
+    expect(pdfOnly.allowsImages).toBe(false);
+    expect(pdfOnly.accept).toBe(".pdf");
+    expect(validateContractSignedScanFile({ name: "scan.png", type: "image/png", size: 1024 }, { allowsImages: false })).toContain("仅支持 PDF");
+    expect(validateContractSignedScanFile({ name: "scan.pdf", type: "", size: 1024 }, { allowsImages: false })).toBeNull();
+
+    const withImages = resolveSignedScanUploadPolicy({
+      mimeType: "application/pdf",
+      mimeTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+    });
+    expect(withImages.allowsImages).toBe(true);
+    expect(withImages.accept).toBe(CONTRACT_SIGNED_SCAN_ACCEPT);
+  });
+
+  it("P1-3: Home '待上传双签件' quick filter matches overdue signed upload rows", () => {
+    const rows = filterAndSortHomeWorkItemRows(
+      [
+        {
+          id: "contract-v2-archive:v1",
+          queueId: "pending",
+          actionGroup: "supplement",
+          actionHref: "/合同管理/c1",
+          actionLabel: "去上传双签件",
+          businessTypeLabel: "合同待传双签件",
+          title: "演示合同",
+          projectName: "演示项目",
+          statusLabel: "超时",
+          statusTone: "danger",
+          isSignedUpload: true,
+          nextAction: "上传双方签章原件",
+          amountText: "¥100.00",
+          amountCents: "10000",
+          updatedAt: "2026-12-28T00:00:00Z",
+          dueAt: "2026-12-27T00:00:00Z"
+        },
+        {
+          id: "approval:a1",
+          queueId: "pending",
+          actionGroup: "approval",
+          actionHref: "/审批中心",
+          actionLabel: "去审批",
+          businessTypeLabel: "合同审批",
+          title: "普通审批",
+          projectName: "演示项目",
+          statusLabel: "超时",
+          statusTone: "danger",
+          isSignedUpload: false,
+          nextAction: "审批",
+          amountText: "¥200.00",
+          amountCents: "20000",
+          updatedAt: "2026-12-28T00:00:00Z",
+          dueAt: "2026-12-27T00:00:00Z"
+        }
+      ] as unknown as Parameters<typeof filterAndSortHomeWorkItemRows>[0],
+      { group: "", project: "", businessType: "", status: "待上传双签件", keyword: "", sort: "default" },
+      "pending"
+    );
+    expect(rows.map((r) => r.id)).toEqual(["contract-v2-archive:v1"]);
+  });
+
+  it("ContractDetailPage keeps sticky primary CTA, unified single ApprovalProgressPanel, top lock/return alerts, and evidence tab V2 sections", () => {
     const page = readRelative("./ContractDetailPage.vue");
     expect(page).toContain("<JgDetailHeader\n      collapsible");
-    expect(page).toContain('business-type="contract_post_approval"');
-    expect(page).toContain('if (detail.v2Lifecycle?.status === "ready") return true;');
-    expect(page).toContain("showContractPostApprovalProgress.value");
+    expect(page).toContain(':post-approval-business-type="contractPostApprovalBusinessType"');
+    expect(page).toContain(':post-approval-preset="contractPostApprovalPreset"');
+    expect(page).not.toMatch(/[^-]business-type="contract_post_approval"/);
     expect(page).toContain("v2HeaderPrimaryAction");
     expect(page).toContain("directV2SectionRef.value?.openSealDialog()");
     expect(page).toContain("directV2SectionRef.value?.openArchiveModal()");
     expect(page).toContain("dualV2SectionRef.value?.openUploadModal()");
     expect(page).toContain("dualV2SectionRef.value?.openDirectorReviewModal()");
     expect(page).toContain("待本项目合同员上传双方签章原件，请将双签扫描件交由项目合同员上传");
+    expect(page).toContain("v2LifecycleLocked");
+    expect(page).toContain("v2LastReturnedArchiveReview");
+    expect(page).toContain(':downloading-file-id="downloadingV2PendingFileId"');
+    expect(page).toContain('@attention-required="onV2AttentionRequired"');
 
     // V2 sections must sit inside evidence tab (after JgDetailTabs), not above tabs
     const tabsIndex = page.indexOf("<JgDetailTabs");
@@ -221,44 +288,58 @@ describe("contract post-approval UI layout, modals, bottom 3-step progress, and 
     expect(dualIndex).toBeGreaterThan(tabsIndex);
   });
 
-  it("ContractSignedArchiveSection renders pending_seal guidance and DualReviewSection seeds from props without silent vanish", () => {
+  it("ContractSignedArchiveSection awaits confirm before closing and DualReviewSection seeds from props with inline preview and no duplicate fetch", () => {
     const direct = readRelative("./ContractSignedArchiveSection.vue");
     expect(direct).toContain("context?.state === 'pending_seal' && !canSeal && !sealIntent");
-    expect(direct).toContain("CONTRACT_SIGNED_SCAN_ACCEPT");
+    expect(direct).toContain(':accept="signedScanPolicy.accept"');
+    expect(direct).toContain("const completed = await confirmSeal();");
+    expect(direct).toContain("const completed = await confirmArchive();");
+    expect(direct).toContain('emit("attention-required"');
     expect(direct).toContain("defineExpose");
 
     const dual = readRelative("./ContractSignedArchiveDualReviewSection.vue");
     expect(dual).toContain("applyLifecycleFromReadModel(nextLifecycle)");
+    expect(dual).toContain("if (!nextLifecycle && contractId && versionId)");
     expect(dual).toContain("loadError");
     expect(dual).toContain("重试加载");
-    expect(dual).toContain("CONTRACT_SIGNED_SCAN_ACCEPT");
+    expect(dual).toContain(':accept="signedScanPolicy.accept"');
     expect(dual).toContain("validateContractSignedScanFile");
+    expect(dual).toContain("<JgInlineFileGallery");
     expect(dual).not.toContain('business-type="contract_archive"');
   });
 
-  it("ExternalContractDetailPage removes top t-steps, exposes sticky header CTA modals, viewer guidance, and bottom external_contract_post_approval progress", () => {
+  it("ExternalContractDetailPage uses unified single flowchart, prioritizes confirm_archive in pending_archive_confirm, and guards route switch/uploads", () => {
     const page = readRelative("./ExternalContractDetailPage.vue");
     expect(page).not.toContain("<t-steps");
     expect(page).toContain(':primary-action-label="headerPrimaryActionLabel"');
+    expect(page).toContain('row.status === "pending_archive_confirm" && row.availableActions.includes("confirm_archive")');
     expect(page).toContain("signedArchiveModalVisible");
     expect(page).toContain("moveSignedUploadedFile");
     expect(page).toContain("postApprovalViewerGuidance");
-    expect(page).toContain('business-type="external_contract_post_approval"');
+    expect(page).toContain('post-approval-business-type="external_contract_post_approval"');
+    expect(page).not.toMatch(/[^-]business-type="external_contract_post_approval"/);
     expect(page).not.toContain('business-type="external_contract_seal"');
     expect(page).not.toContain('business-type="external_contract_archive"');
+    expect(page).toContain("MAX_SIGNED_ARCHIVE_FILES = 20");
+    expect(page).toContain("closeSealDialog");
+    expect(page).toContain("closeArchiveConfirmDialog");
+    expect(page).toContain('v-if="!detail || !isCompact"');
   });
 
-  it("SignedContractRecordPage, panels, SignedContractChanges, and ContractWorkbenchPage align upload, progress, and copy", () => {
+  it("SignedContractRecordPage, OwnerContractPanel (P0-1 preview fallback), SignedContractChanges, and Workbench align upload, progress, and copy", () => {
     const signedRecord = readRelative("./SignedContractRecordPage.vue");
     expect(signedRecord).toContain("signed-record-header--sticky");
     expect(signedRecord).toContain("owner_contract_supplement");
     expect(signedRecord).toContain("@select-progress=\"handleSelectProgress\"");
+    expect(signedRecord).toContain("activeCreateCapability");
+    expect(signedRecord).toContain("progressRefreshSeq");
 
     const ownerPanel = readRelative("../projects/components/OwnerContractPanel.vue");
     expect(ownerPanel).toContain("CONTRACT_SIGNED_SCAN_ACCEPT");
     expect(ownerPanel).toContain("validateContractSignedScanFile");
     expect(ownerPanel).toContain("inferContractFileMimeType");
-    expect(ownerPanel).not.toContain('meta?.mimeType || "application/pdf"');
+    expect(ownerPanel).toContain('inferContractFileMimeType(resolvedName, meta?.mimeType || initialMeta?.fileMimeType) ??');
+    expect(ownerPanel).toContain('"application/pdf"');
     expect(ownerPanel).not.toContain("-业主主合同原件.pdf");
 
     const signedChanges = readRelative("./SignedContractChanges.vue");
@@ -273,20 +354,25 @@ describe("contract post-approval UI layout, modals, bottom 3-step progress, and 
 
     const step3 = readRelative("./workbench/SimpleContractStep3Submit.vue");
     expect(step3).toContain("审前乙方单方盖章扫描件");
+
+    const gallery = readRelative("../../components/JgInlineFileGallery.vue");
+    expect(gallery).toContain('function retryItemPreview(entry: ClassifiedItem) {\n  actionError.value = "";');
   });
 
-  it("ContractListPage and ContractWorkbenchClassificationHub provide post-approval quick chips, action copy, and mobile cards", () => {
+  it("ContractListPage and ContractWorkbenchClassificationHub decouple inside lifecycle rows, parse amountCents, and handle historical takeover routes", () => {
     const listPage = readRelative("./ContractListPage.vue");
     expect(listPage).not.toContain("只展示已归档生效或保留的正式合同记录");
     expect(listPage).toContain("applyContractStatusPreset('approved_pending_seal')");
     expect(listPage).toContain("applyContractStatusPreset('seal_approved_pending_archive')");
     expect(listPage).toContain("applyContractStatusPreset('pending_archive_confirm')");
     expect(listPage).toContain("contractPostApprovalActionLabel(row)");
-    expect(listPage).toContain(':inside-lifecycle-rows=');
+    expect(listPage).toContain(':inside-lifecycle-rows="hubInsideLifecycleRows"');
 
     const hub = readRelative("./components/ContractWorkbenchClassificationHub.vue");
     expect(hub).toContain("HUB_POST_APPROVAL_QUICK_LABELS");
     expect(hub).toContain("<JgMobileRecordCard");
+    expect(hub).toContain("historicalTakeoverRouteForContractLedgerRow");
+    expect(hub).toContain("parseRawAmountCents");
     expect(hub).toContain("去确认盖章");
     expect(hub).toContain("去上传双签件");
     expect(hub).toContain("去归档确认");

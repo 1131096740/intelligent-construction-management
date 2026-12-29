@@ -501,8 +501,9 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
   }
   .work-notices--header .work-notices__count-badge {
     position: absolute;
-    top: 4px;
-    inset-inline-end: 2px;
+    top: 2px;
+    inset-inline-end: 0;
+    transform: translate(18%, -12%);
   }
   :global(.work-notices__popup--header.t-popup) {
     position: fixed !important;

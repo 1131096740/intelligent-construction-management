@@ -105,7 +105,7 @@
       v-if="!formalLedgerOnly"
       v-model:selected-category="selectedCategory"
       :inside-count="lifecycleSummary.formal_ledger"
-      :inside-lifecycle-rows="activeTab === 'formal_ledger' ? contractLedgerRows : []"
+      :inside-lifecycle-rows="hubInsideLifecycleRows"
       :can-manage-contracts="canManageContracts"
       :selected-project-id="serverFilters.projectId"
       :is-selected-project-self-operated="isSelectedProjectSelfOperated"
@@ -810,11 +810,31 @@ const takeoverDropdownOptions = computed<DropdownOption[]>(() => {
     : base;
 });
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
+const hubInsideLifecycleRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
+let hubInsideRequestId = 0;
+async function loadHubInsideLifecycleRows() {
+  if (props.formalLedgerOnly) return;
+  const requestId = ++hubInsideRequestId;
+  const projectId = serverFilters.projectId.trim();
+  try {
+    const result = await fetchContractLifecycleLedger(
+      "formal_ledger",
+      1,
+      100,
+      projectId ? { projectId } : {}
+    );
+    if (requestId !== hubInsideRequestId) return;
+    hubInsideLifecycleRows.value = result.rows;
+  } catch {
+    // Hub table degrades gracefully to effective relationship ledger rows if auxiliary fetch fails.
+  }
+}
 const serverFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
 
 watch(
   () => serverFilters.projectId,
   async (nextProjectId) => {
+    void loadHubInsideLifecycleRows();
     const seq = ++selectedProjectProfileSeq;
     if (!nextProjectId) {
       isSelectedProjectSelfOperated.value = false;
@@ -1681,6 +1701,7 @@ onMounted(() => {
   }
   if (!showFullFormalLedger.value) {
     void loadContractLedger();
+    void loadHubInsideLifecycleRows();
     void loadFormalProjects();
   }
   if (!props.formalLedgerOnly && !relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {

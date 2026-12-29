@@ -128,6 +128,40 @@
       </t-tag>
     </div>
 
+    <t-alert
+      v-if="v2LifecycleLocked"
+      theme="warning"
+      title="当前存在待核对的盖章/归档办理记录"
+      message="请前往「凭证资料」页签核对本次办理结果或按原请求继续，核对完成前暂不可发起新操作。"
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="outline"
+          @click="focusContractEvidenceTab"
+        >
+          前往凭证资料核对
+        </t-button>
+      </template>
+    </t-alert>
+
+    <t-alert
+      v-if="v2LastReturnedArchiveReview"
+      theme="warning"
+      :title="`上次双签归档已由 ${v2LastReturnedArchiveReview.reviewedByName} 退回补正`"
+      :message="v2LastReturnedArchiveReview.returnReason || '请核对双方签章原件后重新上传提交主管确认'"
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="outline"
+          @click="focusContractEvidenceTab"
+        >
+          前往补正上传
+        </t-button>
+      </template>
+    </t-alert>
+
     <div
       v-if="showLegacyDebtDeductStrip && legacyDebtSummary"
       class="legacy-debt-deduct-strip"
@@ -602,6 +636,7 @@
           :external-busy="Boolean(archiveActionBusy)"
           @completed="onV2SigningCompleted"
           @lock="v2LifecycleLocked = $event"
+          @attention-required="onV2AttentionRequired"
         />
         <ContractSignedArchiveDualReviewSection
           v-if="showDualV2SignedArchiveSection"
@@ -610,6 +645,7 @@
           :actor-user-id="auth.user?.id"
           :contract-id="routeContractId()"
           :external-busy="Boolean(archiveActionBusy)"
+          :downloading-file-id="downloadingV2PendingFileId"
           @completed="onV2DualArchiveCompleted"
           @download-pending-file="onDownloadV2PendingArchiveFile"
         />
@@ -838,14 +874,10 @@
       <ApprovalProgressPanel
         business-type="contract_version"
         :business-id="contractDetail.contractVersionId"
-        :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
+        :post-approval-business-type="contractPostApprovalBusinessType"
+        :post-approval-preset="contractPostApprovalPreset"
+        :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}:${contractDetailVersionStatus ?? ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? contractDetail.v2Lifecycle.state : ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? (contractDetail.v2Lifecycle.pendingArchiveReview?.submittedAt ?? '') : ''}`"
         @loaded="handleContractApprovalFlowLoaded"
-      />
-      <ApprovalProgressPanel
-        v-if="showContractPostApprovalProgress"
-        business-type="contract_post_approval"
-        :business-id="contractDetail.contractVersionId"
-        :refresh-key="`post-approval:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? contractDetail.v2Lifecycle.state : ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? (contractDetail.v2Lifecycle.pendingArchiveReview?.submittedAt ?? '') : ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
       <ApprovalProgressPanel
         v-if="showContractSealProgress"
@@ -1555,6 +1587,21 @@ const dualV2SectionRef = ref<{
   openDirectorReviewModal: () => void;
 } | null>(null);
 const v2LifecycleLocked = ref(false);
+const downloadingV2PendingFileId = ref<string | null>(null);
+const v2LastReturnedArchiveReview = computed(() => {
+  const lifecycle = contractDetail.value?.v2Lifecycle;
+  if (!lifecycle || lifecycle.status !== "ready" || lifecycle.state !== "pending_archive") {
+    return null;
+  }
+  return lifecycle.lastReturnedArchiveReview ?? null;
+});
+function focusContractEvidenceTab() {
+  activeTab.value = "evidence";
+  scrollToTabContent();
+}
+function onV2AttentionRequired() {
+  focusContractEvidenceTab();
+}
 const v2ConfirmedReceipt = ref<(ContractSigningCompletion & { routeContractId: string }) | null>(null);
 const v2ConfirmedRefreshWarning = computed(() => {
   const receipt = v2ConfirmedReceipt.value;
@@ -1566,6 +1613,13 @@ const v2ConfirmedRefreshWarning = computed(() => {
 async function onV2SigningCompleted(completion: ContractSigningCompletion) {
   if (completion.actor !== auth.user?.id || completion.versionId !== contractDetail.value?.contractVersionId) return;
   v2ConfirmedReceipt.value = { ...completion, routeContractId: routeContractId() };
+  toastSuccess(
+    completion.kind === "archive"
+      ? "双方签章原件已归档，合同已正式生效"
+      : completion.kind === "seal"
+        ? "已确认我方线下盖章完成，可通知合同员上传双方签章原件"
+        : "已核对盖章完成结果"
+  );
   await reloadContractDetail();
   await notifyContractContinuousApprovalCompleted({
     action: completion.kind,
@@ -1594,11 +1648,22 @@ const hasActiveV2PostApprovalPanel = computed(() => {
   if (lifecycle.status === "unavailable") return true;
   return lifecycle.state !== "archived";
 });
-async function onV2DualArchiveCompleted() {
+async function onV2DualArchiveCompleted(completion?: {
+  kind?: "archive_submitted" | "archive_confirmed" | "archive_returned" | "archive_withdrawn";
+}) {
   const versionId = contractDetail.value?.contractVersionId || routeContractId();
+  if (completion?.kind === "archive_submitted") {
+    toastSuccess("双方签章原件已提交，等待合同部主管确认归档");
+  } else if (completion?.kind === "archive_confirmed") {
+    toastSuccess("已确认双方签章原件归档，合同已正式生效");
+  } else if (completion?.kind === "archive_returned") {
+    toastSuccess("已退回双方签章原件，待合同员补正后重新上传");
+  } else if (completion?.kind === "archive_withdrawn") {
+    toastSuccess("已撤回归档提交，可重新上传双方签章原件");
+  }
   await reloadContractDetail();
   await notifyContractContinuousApprovalCompleted({
-    action: "v2_dual_archive",
+    action: completion?.kind || "v2_dual_archive",
     businessType: "contract_version",
     businessId: versionId
   });
@@ -1617,6 +1682,7 @@ async function onContractSubcomponentReviewed(
   });
 }
 async function onDownloadV2PendingArchiveFile(fileId: string) {
+  downloadingV2PendingFileId.value = fileId;
   try {
     await downloadContractPrivateFileByTicket(fileId, {
       downloadReason: "合同归档复核下载双方签章原件",
@@ -1626,6 +1692,10 @@ async function onDownloadV2PendingArchiveFile(fileId: string) {
   } catch (error) {
     archiveActionMessageTone.value = "danger";
     archiveActionMessage.value = formatUnknownApiError(error, "下载待审核双方签章原件失败");
+  } finally {
+    if (downloadingV2PendingFileId.value === fileId) {
+      downloadingV2PendingFileId.value = null;
+    }
   }
 }
 const v2SigningActions = new Set(["confirm_seal_v2", "archive_signed_v2", "submit_archive_v2", "confirm_archive_v2", "return_archive_v2"]);
@@ -2259,25 +2329,34 @@ const hasContractProcessActions = computed(
     showContractSealActions.value
   )
 );
-const showContractPostApprovalProgress = computed(() => {
+const contractPostApprovalBusinessType = computed<"contract_post_approval" | undefined>(() => {
   const detail = contractDetail.value;
-  if (!detail?.contractVersionId) return false;
-  if (detail.v2Lifecycle?.status === "ready") return true;
-  const status = contractDetailVersionStatus.value ?? "";
-  return Boolean(
-    detail.richBodyLifecycle &&
-    ["approved_pending_seal", "in_seal", "seal_approved_pending_archive", "pending_archive_confirm"].includes(status)
-  );
+  if (!detail?.contractVersionId) return undefined;
+  if (detail.v2Lifecycle || detail.richBodyLifecycle) {
+    return "contract_post_approval";
+  }
+  return undefined;
+});
+const contractPostApprovalPreset = computed<"inside" | "outside" | "upward">(() => {
+  const detail = contractDetail.value;
+  if (detail?.v2Lifecycle?.status === "ready") {
+    if (detail.v2Lifecycle.scope === "outside_original") return "outside";
+    if (detail.v2Lifecycle.scope === "upward_original") return "upward";
+  }
+  const relationship = detail?.simpleForm?.contractRelationship;
+  if (relationship === "affiliate") return "outside";
+  if (relationship === "upward") return "upward";
+  return "inside";
 });
 const showContractSealProgress = computed(() => {
   const detail = contractDetail.value;
-  if (!detail?.contractVersionId || detail.v2Lifecycle || showContractPostApprovalProgress.value) return false;
+  if (!detail?.contractVersionId || contractPostApprovalBusinessType.value) return false;
   const status = contractDetailVersionStatus.value ?? "";
   return ["approved_pending_seal", "in_seal"].includes(status);
 });
 const showContractArchiveProgress = computed(() => {
   const detail = contractDetail.value;
-  if (!detail?.contractVersionId || detail.v2Lifecycle || showContractPostApprovalProgress.value) return false;
+  if (!detail?.contractVersionId || contractPostApprovalBusinessType.value) return false;
   const status = contractDetailVersionStatus.value ?? "";
   return ["seal_approved_pending_archive", "pending_archive_confirm"].includes(status);
 });
