@@ -22,6 +22,7 @@ export async function signedSettlementFixture(page: Page, state?: SignedSettleme
       roleKeys: ["contract_staff", "contract_director"], globalRoleKeys: ["contract_staff", "contract_director"] },
     tokens: { accessToken: "local-access-token", refreshToken: "local-refresh-token", expiresIn: 900 }
   } }));
+  await page.route("**/api/auth/verify-password", route => route.fulfill({ json: { verified: true } }));
   await page.route((url) => url.pathname === "/api/me/work-items", route => route.fulfill({ json: {
     generatedAt: new Date().toISOString(), visibleProjectCount: 1,
     queues: { pending: [], blocked: [], started: [] },

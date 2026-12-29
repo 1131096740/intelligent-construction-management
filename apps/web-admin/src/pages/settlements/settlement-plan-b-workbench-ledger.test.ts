@@ -730,4 +730,81 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
     ).toBeNull();
     financeSetup.scope.stop();
   });
+
+  it("FullSettlementLedgerPanel tolerates empty {} responses safely and reconciles URL ?sort= with persisted localStorage sort", async () => {
+    const storageMap = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => storageMap.get(key) ?? null,
+      setItem: (key: string, val: string) => { storageMap.set(key, val); },
+      removeItem: (key: string) => { storageMap.delete(key); },
+      clear: () => { storageMap.clear(); }
+    };
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        ...(globalThis.window as unknown as Record<string, unknown>),
+        localStorage: fakeStorage
+      },
+      configurable: true,
+      writable: true
+    });
+
+    // 1. Empty `{}` payload does not throw TypeError on rows/totals/companies
+    routeState.path = "/结算台账";
+    routeState.query = {};
+    runtime.fetchContractRelationshipLedger.mockResolvedValueOnce({} as unknown as ContractRelationshipLedger);
+    setupAuth(["contract_director"], ["contract_director"]);
+    const emptySetup = runSetup<{
+      displayedRows: { value: ContractRelationshipLedgerRow[] };
+      subtotalCards: { value: Array<{ key: string; count: number }> };
+      unclassifiedCount: { value: number };
+      companyEntityOptions: { value: Array<{ value: string; label: string }> };
+      loadLedger: () => Promise<void>;
+    }>(FullSettlementLedgerPanel, { canExportLedger: true });
+    await emptySetup.vm.loadLedger();
+    await flush();
+    expect(emptySetup.vm.displayedRows.value).toEqual([]);
+    expect(emptySetup.vm.unclassifiedCount.value).toBe(0);
+    expect(emptySetup.vm.subtotalCards.value.every((c) => c.count === 0)).toBe(true);
+    expect(emptySetup.vm.companyEntityOptions.value.length).toBeGreaterThanOrEqual(1);
+    emptySetup.scope.stop();
+
+    // 2. Persisted localStorage sort (amount:asc) syncs to filters.sort when URL has no ?sort=
+    storageMap.set(
+      "jiangkong:web-admin:table:full-settlement-ledger:v2:user-p3-test",
+      JSON.stringify({
+        query: "",
+        sort: { key: "amount", direction: "asc" }
+      })
+    );
+    routeState.query = {};
+    setupAuth(["contract_director"], ["contract_director"]);
+    const persistedSetup = runSetup<{
+      filters: { sort: string };
+      tablePrefs: { sort: { value: { key: string; direction: string } | null } };
+      loadLedger: () => Promise<void>;
+    }>(FullSettlementLedgerPanel, { canExportLedger: true });
+    expect(persistedSetup.vm.filters.sort).toBe("amount:asc");
+    expect(persistedSetup.vm.tablePrefs.sort.value).toEqual({ key: "amount", direction: "asc" });
+    await persistedSetup.vm.loadLedger();
+    expect(runtime.fetchContractRelationshipLedger).toHaveBeenLastCalledWith(
+      expect.objectContaining({ section: "settlements", sort: "amount:asc" })
+    );
+    persistedSetup.scope.stop();
+
+    // 3. Explicit URL ?sort=project:asc overrides persisted localStorage sort and updates tablePrefs.sort
+    routeState.query = { sort: "project:asc" };
+    setupAuth(["contract_director"], ["contract_director"]);
+    const urlOverrideSetup = runSetup<{
+      filters: { sort: string };
+      tablePrefs: { sort: { value: { key: string; direction: string } | null } };
+      loadLedger: () => Promise<void>;
+    }>(FullSettlementLedgerPanel, { canExportLedger: true });
+    expect(urlOverrideSetup.vm.filters.sort).toBe("project:asc");
+    expect(urlOverrideSetup.vm.tablePrefs.sort.value).toEqual({ key: "projectName", direction: "asc" });
+    await urlOverrideSetup.vm.loadLedger();
+    expect(runtime.fetchContractRelationshipLedger).toHaveBeenLastCalledWith(
+      expect.objectContaining({ section: "settlements", sort: "project:asc" })
+    );
+    urlOverrideSetup.scope.stop();
+  });
 });

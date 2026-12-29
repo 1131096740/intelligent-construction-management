@@ -598,7 +598,7 @@ function handleRemove(itemId: string): void {
   const nextList = itemsSnapshot.filter((entry) => entry.id !== itemId);
   commitItems(nextList);
   emit("remove", target);
-  if (target.fileId) {
+  if (target.fileId && target.uploadedInSession) {
     triggerSilentCleanup(target.fileId);
   }
 }

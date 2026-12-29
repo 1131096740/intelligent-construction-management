@@ -203,6 +203,20 @@ function readHistoricalUpwardAffiliateName(draftData: unknown): string | null {
   return typeof name === "string" && name.trim() ? name.trim() : null;
 }
 
+function asNonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function extractReturnReasonFromMetadata(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const record = metadata as Record<string, unknown>;
+  for (const key of ["reason", "returnReason", "rejectReason", "withdrawReason", "comment"]) {
+    const val = asNonEmptyString(record[key]);
+    if (val) return val;
+  }
+  return null;
+}
+
 const WORKBENCH_EXPORT_COLUMN_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   relationship: ["relationshipLabel"],
   sourceMode: ["sourceModeLabel"],
@@ -687,11 +701,13 @@ export class SettlementWorkbenchUnifiedService {
     const canOpenOwnerPage = (projectId: string): boolean =>
       rolesFor(projectId).some((role) => OWNER_SETTLEMENT_READ_ROLES.has(role));
 
-    // 1. Visibility filter for SignedContractSettlement (drafts strictly private to owner or contract_director).
+    // 1. Visibility filter for SignedContractSettlement:
+    // Both drafts (`my_drafts`) and returned-for-revision (`returned_for_revision`) are strictly private to
+    // the owner or project contract_director (matching jg_list_signed_settlements_v1 SQL & contract privacy baseline).
     const visibleSigned = signedSettlements.filter((row) => {
       const cls = classifySignedContractSettlementForWorkbench({ state: row.state });
       if (!cls.includeInWorkbench) return false;
-      if (cls.bucket === "my_drafts") {
+      if (cls.bucket === "my_drafts" || cls.bucket === "returned_for_revision") {
         return row.ownerUserId === actorUserId || canSuperviseDrafts(row.projectId);
       }
       return (
@@ -835,8 +851,13 @@ export class SettlementWorkbenchUnifiedService {
       }
     }
     const legacyApprovalIds: string[] = [];
+    const legacyReasonBusinessIds: string[] = [];
     const legacyProjectById = new Map<string, string | null>();
     for (const row of visibleLegacy) {
+      const cls = classifyLegacySettlementForWorkbench({ status: row.status });
+      if (cls.bucket === "returned_for_revision" || cls.bucket === "ended") {
+        legacyReasonBusinessIds.push(row.id);
+      }
       if (isSettlementInApprovalStatus(row.status)) {
         legacyApprovalIds.push(row.id);
         legacyProjectById.set(row.id, row.projectId);
@@ -864,6 +885,7 @@ export class SettlementWorkbenchUnifiedService {
       upwardContracts,
       users,
       activeLegacyApprovals,
+      legacyReasonInstances,
       roleHolders
     ] = await Promise.all([
       downstreamContractIds.length && typeof this.prisma.contract?.findMany === "function"
@@ -947,10 +969,59 @@ export class SettlementWorkbenchUnifiedService {
             prioritizeUserId: actorUserId
           })
         : Promise.resolve(new Map()),
+      legacyReasonBusinessIds.length &&
+      typeof this.prisma.approvalInstance?.findMany === "function"
+        ? this.prisma.approvalInstance.findMany({
+            where: {
+              businessType: "settlement",
+              businessId: { in: legacyReasonBusinessIds }
+            },
+            orderBy: { createdAt: "desc" },
+            select: { id: true, businessId: true, status: true }
+          })
+        : Promise.resolve([]),
       roleRequests.length
         ? resolveRoleHolderNamesBatch(this.prisma, roleRequests)
         : Promise.resolve(new Map<string, string[]>())
     ]);
+
+    const latestReasonInstanceBySettlementId = new Map<string, string>();
+    for (const inst of legacyReasonInstances) {
+      if (!latestReasonInstanceBySettlementId.has(inst.businessId)) {
+        latestReasonInstanceBySettlementId.set(inst.businessId, inst.id);
+      }
+    }
+    const reasonInstanceIds = [...new Set(latestReasonInstanceBySettlementId.values())];
+    const reasonActionLogs =
+      reasonInstanceIds.length &&
+      typeof this.prisma.approvalActionLog?.findMany === "function"
+        ? await this.prisma.approvalActionLog.findMany({
+            where: {
+              approvalInstanceId: { in: reasonInstanceIds },
+              action: {
+                in: [
+                  "return_to_applicant",
+                  "return_to_previous",
+                  "return",
+                  "withdraw",
+                  "reject",
+                  "reject_previous",
+                  "abandon_application"
+                ]
+              }
+            },
+            orderBy: { createdAt: "desc" },
+            select: { approvalInstanceId: true, action: true, comment: true, metadata: true }
+          })
+        : [];
+    const legacyReasonByInstanceId = new Map<string, string>();
+    for (const log of reasonActionLogs) {
+      if (legacyReasonByInstanceId.has(log.approvalInstanceId)) continue;
+      const reason =
+        asNonEmptyString((log as { comment?: unknown }).comment) ??
+        extractReturnReasonFromMetadata(log.metadata);
+      if (reason) legacyReasonByInstanceId.set(log.approvalInstanceId, reason);
+    }
 
     const contractById = new Map(contracts.map((c) => [c.id, c]));
     const versionById = new Map(contractVersions.map((v) => [v.id, v]));
@@ -1499,7 +1570,10 @@ export class SettlementWorkbenchUnifiedService {
           ? { myApprovalTurnState, nodesAheadCount, myUpcomingNodeName }
           : {}),
         isMyTurn,
-        returnReason: null,
+        returnReason: (() => {
+          const instanceId = latestReasonInstanceBySettlementId.get(row.id);
+          return instanceId ? (legacyReasonByInstanceId.get(instanceId) ?? null) : null;
+        })(),
         ownerUserId: row.preparedByUserId ?? null,
         ownerName,
         createdAt: row.createdAt.toISOString(),

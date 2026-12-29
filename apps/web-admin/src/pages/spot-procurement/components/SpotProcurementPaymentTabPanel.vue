@@ -691,6 +691,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         :current="currentPage"
         :page-size="pageSize"
         :total="rows.length"
+        :total-content="false"
         size="small"
         :show-page-size="false"
         @change="handlePageChange"

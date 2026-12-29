@@ -62,6 +62,10 @@
   min-width: 0;
 }
 
+.settlement-workbench-list-page .jg-desktop-record-list {
+  min-height: 480px;
+}
+
 .settlement-workbench-list-page .settlement-amount-cell {
   display: grid;
   justify-items: end;

@@ -21,6 +21,7 @@ async function login(page:Page,writes:Array<{path:string;body:Record<string,unkn
     if (path.endsWith("/auth/login")) data = { user: { id: "local-classification-test", name: "分类测试", phone: "13900000000", mustChangePassword: false, globalRoleKeys: ["finance_director", "contract_director"], roleKeys: ["finance_director", "contract_director", "project_manager"] }, tokens: { accessToken: "local-synthetic-token", refreshToken: "local-synthetic-refresh", expiresIn: 900 } };
     else if (path.endsWith("/projects")) data = [{ id: "p", name: "合成验收项目", code: "TEST" }];
     else if (path.endsWith("/contracts/ledger-cross-counts")) data = { effectiveTotal: 3, effectiveByCategory: { inside: 1, outside: 1, upward: 1, owner: 0 }, unclassifiedCount: 0, inProgressTotal: 0, inProgressByCategory: { inside: 0, outside: 0, upward: 0, owner: 0 } };
+    else if (path.endsWith("/settlements/ledger-cross-counts")) data = { effectiveTotal: 3, effectiveByCategory: { inside: 1, outside: 1, upward: 1, owner: 0 }, unclassifiedCount: 0, inProgressTotal: 0, inProgressByStage: { pending_review: 0, pending_confirm: 0, legacy_in_progress: 0 } };
     else if (path.endsWith("/payments/ledger-cross-counts")) data = { paidTotal: 2, paidByCategory: { inside: 1, outside: 1, non_contract: 0 }, unclassifiedCount: 0, inProgressTotal: 0, inProgressByStage: { in_approval: 0, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0 } };
     else if (path.endsWith("/contract-relationship-ledger")) {
       const selected = classes.filter(([type]) => !url.searchParams.get("relationship") || type === url.searchParams.get("relationship"));
@@ -39,7 +40,7 @@ test("三类合同在原台账、财务和项目页使用相同分类；手机�
   await login(page);
   await page.goto("/合同台账");
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("heading", { name: "合同台账" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "合同台账", exact: true })).toBeVisible();
   for (const label of ["表内合同", "表外合同", "对上合同"]) {
     await expect(page.getByText(label, { exact: false }).first()).toBeVisible();
   }
@@ -50,7 +51,7 @@ test("三类合同在原台账、财务和项目页使用相同分类；手机�
   }
   await page.goto("/付款管理");
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("heading", { name: "合同付款台账" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "合同付款台账", exact: true })).toBeVisible();
   for (const label of ["表内合同", "表外合同"]) {
     await expect(page.getByText(label, { exact: false }).first()).toBeVisible();
   }
@@ -59,7 +60,18 @@ test("三类合同在原台账、财务和项目页使用相同分类；手机�
     const mobileCard = page.locator(".full-payment-mobile-cards .jg-mobile-record-card").first();
     await expect(mobileCard).toContainText("我方建设公司");
   }
-  for (const path of ["/结算工作台", "/统一资金办理工作台", "/项目经营"]) {
+  await page.goto("/结算台账");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { name: "结算台账", exact: true })).toBeVisible();
+  for (const label of ["表内下游", "表外下游", "对上应收"]) {
+    await expect(page.getByText(label, { exact: false }).first()).toBeVisible();
+  }
+  await expect(page.getByRole("button", { name: "导出当前筛选" })).toBeEnabled();
+  if (info.project.name === "mobile") {
+    const mobileCard = page.locator(".full-settlement-mobile-cards .jg-mobile-record-card").first();
+    await expect(mobileCard).toContainText("我方建设公司");
+  }
+  for (const path of ["/统一资金办理工作台", "/项目经营"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     if (path === "/项目经营") {

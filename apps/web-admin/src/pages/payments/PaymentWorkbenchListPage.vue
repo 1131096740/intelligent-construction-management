@@ -207,20 +207,6 @@
                   @change="applyServerFilters"
                 />
               </div>
-              <div
-                v-if="activeTab === 'in_progress'"
-                class="payment-filter-select payment-filter-select--stage"
-              >
-                <t-select
-                  v-model="serverFilters.stage"
-                  :options="stageSelectOptions"
-                  size="medium"
-                  clearable
-                  placeholder="全部阶段"
-                  aria-label="按当前阶段筛选"
-                  @change="applyServerFilters"
-                />
-              </div>
             </template>
 
             <template #advanced>
@@ -936,12 +922,6 @@ const stageSummaryPills = computed(() => [
     label: "待确认补录/更正",
     count: stageCounts.value.pending_confirm,
     active: activeTab.value === "in_progress" && serverFilters.stage === "pending_confirm"
-  },
-  {
-    key: "returned_for_revision" as const,
-    label: "退回待修改",
-    count: stageCounts.value.returned_for_revision,
-    active: activeTab.value === "returned_for_revision"
   }
 ]);
 

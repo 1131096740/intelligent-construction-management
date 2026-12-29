@@ -629,15 +629,22 @@ const appliedFilters = ref<{
   sort: ""
 });
 
+const safeLedgerRows = computed<FullSettlementLedgerRow[]>(() =>
+  Array.isArray(ledger.value?.rows) ? (ledger.value.rows as FullSettlementLedgerRow[]) : []
+);
+const safeLedgerTotals = computed(() =>
+  Array.isArray(ledger.value?.totals) ? ledger.value.totals : []
+);
+
 const unclassifiedCount = computed(() => {
-  const fromTotals = (ledger.value?.totals ?? []).find((item) => item.relationship === "unclassified")?.count;
+  const fromTotals = safeLedgerTotals.value.find((item) => item.relationship === "unclassified")?.count;
   if (typeof fromTotals === "number") return fromTotals;
-  return (ledger.value?.rows ?? []).filter((row) => row.relationship === "unclassified").length;
+  return safeLedgerRows.value.filter((row) => row.relationship === "unclassified").length;
 });
 
 const effectiveTotalDisplay = computed(() => {
   if (crossCounts.value) return crossCounts.value.effectiveTotal;
-  return ledger.value?.rows.length ?? 0;
+  return safeLedgerRows.value.length;
 });
 
 const inProgressTotalDisplay = computed(() => crossCounts.value?.inProgressTotal ?? 0);
@@ -676,7 +683,7 @@ const companyEntityOptions = computed(() => {
   for (const company of fallbackCompanyEntities.value) {
     if (company.id && company.name) merged.set(company.id, company.name);
   }
-  for (const company of ledger.value?.companies ?? []) {
+  for (const company of Array.isArray(ledger.value?.companies) ? ledger.value.companies : []) {
     if (company.id && company.name) merged.set(company.id, company.name);
   }
   return [
@@ -846,13 +853,39 @@ function handleTablePreferencesReset() {
   void loadLedger();
 }
 
+function syncPersistedSort() {
+  const urlSort = readSingleRouteQuery(route.query, "sort").trim();
+  if (urlSort) {
+    const mappedSort = fromBackendSort(urlSort);
+    if (
+      mappedSort &&
+      ((tablePrefs.sort.value?.key ?? null) !== mappedSort.key ||
+        (tablePrefs.sort.value?.direction ?? null) !== mappedSort.direction)
+    ) {
+      tablePrefs.setSort(mappedSort);
+    }
+    lastAppliedFullSettlementSort = mappedSort ? { ...mappedSort } : { ...DEFAULT_FULL_SETTLEMENT_SORT };
+    filters.sort = urlSort;
+    return;
+  }
+  const persistedSort = tablePrefs.sort.value
+    ? { ...tablePrefs.sort.value }
+    : { ...DEFAULT_FULL_SETTLEMENT_SORT };
+  lastAppliedFullSettlementSort = persistedSort;
+  const backendSort = toBackendSort(persistedSort);
+  filters.sort =
+    persistedSort.key === DEFAULT_FULL_SETTLEMENT_SORT.key &&
+    persistedSort.direction === DEFAULT_FULL_SETTLEMENT_SORT.direction
+      ? ""
+      : backendSort;
+}
+
 watch(
   () => tablePrefs.storageKey.value,
   () => {
-    lastAppliedFullSettlementSort = tablePrefs.sort.value
-      ? { ...tablePrefs.sort.value }
-      : { ...DEFAULT_FULL_SETTLEMENT_SORT };
-  }
+    syncPersistedSort();
+  },
+  { immediate: true }
 );
 
 function formatCreatedAt(value: string | null | undefined): string {
@@ -862,7 +895,7 @@ function formatCreatedAt(value: string | null | undefined): string {
 }
 
 const displayedRows = computed<FullSettlementLedgerRow[]>(() => {
-  const rows = (ledger.value?.rows ?? []) as FullSettlementLedgerRow[];
+  const rows = safeLedgerRows.value;
   if (!filters.relationship) return rows;
   return rows.filter((row) => row.relationship === filters.relationship);
 });
@@ -914,7 +947,7 @@ function mobileRowFooterMeta(row: FullSettlementLedgerRow): string {
 }
 
 const subtotalCards = computed(() => {
-  const byRel = new Map((ledger.value?.totals ?? []).map((item) => [item.relationship, item]));
+  const byRel = new Map(safeLedgerTotals.value.map((item) => [item.relationship, item]));
   const specs: Array<{
     key: MainCategory;
     title: string;
@@ -1240,23 +1273,29 @@ watch(
     route.query.companyEntityId,
     route.query.asOf,
     route.query.q,
-    route.query.keyword
+    route.query.keyword,
+    route.query.sort
   ] as const,
   () => {
     const nextProjectId = readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project");
     const nextCompanyEntityId = readSingleRouteQuery(route.query, "companyEntityId");
     const nextAsOf = readSingleRouteQuery(route.query, "asOf");
     const nextKeyword = readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword");
+    const nextSort = readSingleRouteQuery(route.query, "sort");
     if (
       nextProjectId !== filters.projectId ||
       nextCompanyEntityId !== filters.companyEntityId ||
       nextAsOf !== filters.asOf ||
-      nextKeyword !== filters.keyword
+      nextKeyword !== filters.keyword ||
+      nextSort !== filters.sort
     ) {
       filters.projectId = nextProjectId;
       filters.companyEntityId = nextCompanyEntityId;
       filters.asOf = nextAsOf;
       filters.keyword = nextKeyword;
+      if (nextSort !== filters.sort) {
+        syncPersistedSort();
+      }
       void loadLedger();
     }
   }

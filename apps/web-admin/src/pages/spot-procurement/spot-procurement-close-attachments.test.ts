@@ -331,4 +331,14 @@ describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档�
       vi.unstubAllGlobals();
     }
   });
+
+  it("零星采购办结附件展示不硬编码 canDownload: true，由详情态真实驱动", async () => {
+    const fs = await import("node:fs");
+    const source = fs.readFileSync(
+      new URL("./SpotProcurementDetailPage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).not.toMatch(/canDownload:\s*true/);
+    expect(source).toContain("canDownload: Boolean(detail.value)");
+  });
 });

@@ -1086,7 +1086,7 @@ describe("independentPendingWorkItems", () => {
     });
   });
 
-  it("B19: routes project_affiliate_settlement_fact work items to /结算工作台 for roles without /项目经营 access", async () => {
+  it("B19: routes project_affiliate_settlement_fact work items to /结算工作台 with exact outside vs upward relationship for roles without /项目经营 access", async () => {
     const prisma = {
       user: {
         findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "合同员甲" }])
@@ -1094,12 +1094,26 @@ describe("independentPendingWorkItems", () => {
       projectAffiliateSettlementFact: {
         findMany: jest.fn().mockResolvedValue([
           {
-            id: "asf-no-overview",
+            id: "asf-no-overview-outside",
             projectId: "p-1",
+            affiliateCompanyContractId: null,
             periodLabel: "12月表外结算",
             affiliateNameSnapshot: "施工企业甲",
             counterpartyName: "班组乙",
             amountCents: 200_000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "asf-no-overview-upward",
+            projectId: "p-1",
+            affiliateCompanyContractId: "acc-upward-1",
+            periodLabel: "12月对上结算",
+            affiliateNameSnapshot: "施工企业甲",
+            counterpartyName: "我方公司",
+            amountCents: 500_000n,
             recordedByUserId: "u-staff",
             status: "pending_confirm",
             createdAt: T1,
@@ -1118,8 +1132,13 @@ describe("independentPendingWorkItems", () => {
       evaluatedAt: NOW,
       mode: "started"
     });
-    expect(staffItems).toHaveLength(1);
-    expect(staffItems[0]?.targetPath).toBe("/结算工作台?projectId=p-1&relationship=outside");
+    expect(staffItems).toHaveLength(2);
+    expect(staffItems.find((i) => i.businessId === "asf-no-overview-outside")?.targetPath).toBe(
+      "/结算工作台?projectId=p-1&relationship=outside"
+    );
+    expect(staffItems.find((i) => i.businessId === "asf-no-overview-upward")?.targetPath).toBe(
+      "/结算工作台?projectId=p-1&relationship=upward"
+    );
 
     const directorItems = await independentPendingWorkItems({
       prisma: prisma as never,
@@ -1130,9 +1149,12 @@ describe("independentPendingWorkItems", () => {
       evaluatedAt: NOW,
       mode: "pending"
     });
-    expect(directorItems).toHaveLength(1);
-    expect(directorItems[0]?.targetPath).toBe(
-      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=settlement&recordId=asf-no-overview"
+    expect(directorItems).toHaveLength(2);
+    expect(directorItems.find((i) => i.businessId === "asf-no-overview-outside")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=settlement&recordId=asf-no-overview-outside"
+    );
+    expect(directorItems.find((i) => i.businessId === "asf-no-overview-upward")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=settlement&recordId=asf-no-overview-upward"
     );
   });
 });

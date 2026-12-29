@@ -49,6 +49,7 @@
           <t-popup
             trigger="click"
             placement="bottom-right"
+            :z-index="2550"
           >
             <t-button
               variant="text"
@@ -388,6 +389,7 @@
           :current="currentPage"
           :page-size="pageSize"
           :total="archiveRows.length"
+          :total-content="false"
           size="small"
           :show-page-size="false"
           @change="handlePageChange"

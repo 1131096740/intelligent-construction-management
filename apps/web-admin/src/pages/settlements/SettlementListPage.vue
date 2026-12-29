@@ -253,7 +253,7 @@
           class="jg-desktop-record-list"
         >
           <JgLedgerTable
-            v-if="ledgerLoading || unifiedRows.length"
+            v-if="ledgerLoading || !hasLoadedWorkbench || unifiedRows.length"
             scroll-mode="viewport"
             row-key="rowKey"
             size="small"

@@ -240,9 +240,16 @@ async function resolveResultBusinesses(
         })
       : Promise.resolve([]),
     fundPlanIds.length
-      ? safeFindMany(anyPrisma.projectFundPlan, {
+      ? safeFindMany(anyPrisma.paymentPlan, {
           where: { id: { in: fundPlanIds } },
-          select: { id: true, code: true, title: true, projectId: true, createdByUserId: true }
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            projectId: true,
+            createdByUserId: true,
+            submittedByUserId: true
+          }
         })
       : Promise.resolve([]),
     spotVersionIds.length
@@ -555,7 +562,7 @@ async function resolveResultBusinesses(
       projectId,
       projectName: resolveProjectName(projectId),
       targetPath: `/项目资金计划/${encodeURIComponent(id)}`,
-      ownerUserIds: owners(plan.createdByUserId)
+      ownerUserIds: owners(plan.createdByUserId, plan.submittedByUserId)
     });
   }
 
@@ -786,7 +793,7 @@ async function collectRecentResultNotifications(
         actorUserId: { not: userId }
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 60,
+      take: 300,
       select: {
         id: true,
         action: true,

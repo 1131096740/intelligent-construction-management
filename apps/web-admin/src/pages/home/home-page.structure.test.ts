@@ -174,4 +174,14 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain('activeQueue.value === "pending" && filters.paymentPriority');
     expect(source).toContain('activeQueue.value === "pending" && filters.group');
   });
+
+  it("clears the signed-upload banner status filter when switching top action-group chips so pending tabs never intersect to zero rows", () => {
+    const fnMatch = source.match(
+      /function selectActionGroupChip\([^)]*\)\s*\{([\s\S]*?)\n\}/
+    );
+    expect(fnMatch, "selectActionGroupChip 函数应存在").not.toBeNull();
+    const fnBody = fnMatch![1];
+    expect(fnBody).toContain('filters.status === "待上传双签件"');
+    expect(fnBody).toContain('filters.status = ""');
+  });
 });

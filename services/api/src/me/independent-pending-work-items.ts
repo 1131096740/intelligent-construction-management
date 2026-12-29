@@ -742,6 +742,7 @@ export async function independentPendingWorkItems(
         select: {
           id: true,
           projectId: true,
+          affiliateCompanyContractId: true,
           periodLabel: true,
           affiliateNameSnapshot: true,
           counterpartyName: true,
@@ -773,7 +774,7 @@ export async function independentPendingWorkItems(
             nextAction: mode === "started" ? "等待合同主管确认" : "核对结算信息依据并确认",
             targetPath: projectOverviewProjectSet.has(row.projectId)
               ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=settlement&recordId=${encodeURIComponent(row.id)}`
-              : `/结算工作台?projectId=${encodeURIComponent(row.projectId)}&relationship=outside`,
+              : `/结算工作台?projectId=${encodeURIComponent(row.projectId)}&relationship=${row.affiliateCompanyContractId ? "upward" : "outside"}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId

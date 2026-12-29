@@ -801,9 +801,6 @@ onBeforeUnmount(() => {
             @sort-change="handleSortChange"
             @reset-preferences="handleResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="flow-ledger__count">本页 {{ displayRows.length }} 笔{{ result ? ` / 共 ${result.meta.total} 笔` : "" }}</span>
-            </template>
             <template #occurredText="{ row }">
               <span class="jg-mono-code">{{ row.occurredText }}</span>
             </template>
@@ -857,10 +854,12 @@ onBeforeUnmount(() => {
         v-if="result && result.meta.total > 0"
         #footer
       >
+        <span class="flow-ledger__count">本页 {{ displayRows.length }} 笔 / 共 {{ result.meta.total }} 笔</span>
         <t-pagination
           :current="page"
           :page-size="pageSize"
           :total="result.meta.total"
+          :total-content="false"
           :page-size-options="[20, 50, 100]"
           size="small"
           show-jumper

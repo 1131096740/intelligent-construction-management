@@ -726,4 +726,150 @@ describe("SettlementWorkbenchUnifiedService (Plan B Phase 3)", () => {
       targetPath: "/结算管理/leg-other-1"
     });
   });
+
+  it("hides returned SignedContractSettlement from non-owner non-director roles (another contract_staff, budget_staff, super_admin) while keeping owner & contract_director access", async () => {
+    const returnedSigned = {
+      id: "scs-returned-private",
+      projectId: "p-1",
+      contractKind: "downstream",
+      contractId: "c-1",
+      ownerUserId: "u-staff",
+      number: "JS-RET-PRIV",
+      amountYuan: { toString: () => "8800.0000" },
+      state: "returned",
+      revision: 2,
+      reviewReason: "发票未齐",
+      createdAt: makeDate("2026-12-20T08:00:00.000Z"),
+      updatedAt: makeDate("2026-12-21T08:00:00.000Z")
+    };
+
+    // Another contract_staff cannot see u-staff's returned draft
+    const otherStaffHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_staff"]]]),
+      signedSettlements: [returnedSigned]
+    });
+    const otherStaffRes = await otherStaffHarness.service.listUnified("u-other", {
+      view: "returned_for_revision"
+    });
+    expect(otherStaffRes.viewCounts.returned_for_revision).toBe(0);
+    expect(otherStaffRes.items).toHaveLength(0);
+
+    // budget_staff (has 14-role ledger read) cannot see u-staff's returned draft
+    const budgetHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["budget_staff"]]]),
+      signedSettlements: [returnedSigned]
+    });
+    const budgetRes = await budgetHarness.service.listUnified("u-budget", {
+      view: "returned_for_revision"
+    });
+    expect(budgetRes.viewCounts.returned_for_revision).toBe(0);
+    expect(budgetRes.items).toHaveLength(0);
+
+    // super_admin cannot see u-staff's returned draft
+    const adminHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["super_admin"]]]),
+      signedSettlements: [returnedSigned]
+    });
+    const adminRes = await adminHarness.service.listUnified("u-admin", {
+      view: "returned_for_revision"
+    });
+    expect(adminRes.viewCounts.returned_for_revision).toBe(0);
+    expect(adminRes.items).toHaveLength(0);
+
+    // Owner (u-staff) CAN see their own returned draft
+    const ownerHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_staff"]]]),
+      signedSettlements: [returnedSigned]
+    });
+    const ownerRes = await ownerHarness.service.listUnified("u-staff", {
+      view: "returned_for_revision"
+    });
+    expect(ownerRes.viewCounts.returned_for_revision).toBe(1);
+    expect(ownerRes.items[0]).toMatchObject({
+      entityId: "scs-returned-private",
+      returnReason: "发票未齐"
+    });
+
+    // Project contract_director CAN supervise returned drafts
+    const directorHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_director"]]]),
+      signedSettlements: [returnedSigned]
+    });
+    const directorRes = await directorHarness.service.listUnified("u-director", {
+      view: "returned_for_revision"
+    });
+    expect(directorRes.viewCounts.returned_for_revision).toBe(1);
+    expect(directorRes.items[0]?.entityId).toBe("scs-returned-private");
+  });
+
+  it("populates legacy Settlement returnReason from latest ApprovalActionLog comment (with metadata fallback)", async () => {
+    const legacyReturned = {
+      id: "leg-ret-1",
+      projectId: "p-1",
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      code: "JS-LEG-RET-1",
+      periodLabel: "2026-11",
+      status: "returned",
+      amountCents: 15_000_000n,
+      payableAmountCents: 15_000_000n,
+      isFinal: false,
+      preparedByUserId: "u-staff",
+      createdAt: makeDate("2026-12-10T08:00:00.000Z"),
+      updatedAt: makeDate("2026-12-12T08:00:00.000Z")
+    };
+    const legacyRejected = {
+      ...legacyReturned,
+      id: "leg-rej-2",
+      code: "JS-LEG-REJ-2",
+      status: "approval_rejected"
+    };
+
+    const harness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_director"]]]),
+      legacySettlements: [legacyReturned, legacyRejected]
+    });
+    harness.prisma.approvalInstance.findMany.mockResolvedValue([
+      { id: "inst-ret-1", businessId: "leg-ret-1", status: "returned" },
+      { id: "inst-rej-2", businessId: "leg-rej-2", status: "rejected" }
+    ]);
+    (harness.prisma as Record<string, unknown>).approvalActionLog = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          approvalInstanceId: "inst-ret-1",
+          action: "return_to_applicant",
+          comment: "工程量核对表缺甲方签字",
+          metadata: null
+        },
+        {
+          approvalInstanceId: "inst-rej-2",
+          action: "reject",
+          comment: null,
+          metadata: { reason: "超过合同暂定上限" }
+        }
+      ])
+    };
+
+    const returnedRes = await harness.service.listUnified("u-director", {
+      view: "returned_for_revision"
+    });
+    expect(returnedRes.items[0]).toMatchObject({
+      entityId: "leg-ret-1",
+      returnReason: "工程量核对表缺甲方签字"
+    });
+
+    const endedRes = await harness.service.listUnified("u-director", {
+      view: "ended"
+    });
+    expect(endedRes.items[0]).toMatchObject({
+      entityId: "leg-rej-2",
+      returnReason: "超过合同暂定上限"
+    });
+  });
 });

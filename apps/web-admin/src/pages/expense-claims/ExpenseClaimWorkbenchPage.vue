@@ -1306,6 +1306,7 @@ onMounted(async () => {
           :current="currentPage"
           :page-size="pageSize"
           :total="displayTotal"
+          :total-content="false"
           @current-change="handlePageChange"
         />
       </footer>

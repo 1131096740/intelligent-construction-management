@@ -180,4 +180,22 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(listPage).toContain("`全部 ${s.totalCount}`");
     expect(listPage).toContain("`超期红警催办 ${s.overdueCount}`");
   });
+
+  it("keeps existing remote revise attachments previewable without hardcoded canDownload literals and cleans uncommitted session uploads on switch/unmount", () => {
+    expect(detailPage).not.toMatch(/canDownload:\s*true/);
+    expect(detailPage).toContain("canDownload: Boolean(localFile || !isSessionNew)");
+    expect(detailPage).toContain("canDownload: Boolean(execVoucher.value.id)");
+    expect(detailPage).toContain("canDownload: Boolean(refundVoucher.value.id)");
+    expect(detailPage).toContain("function discardUncommittedTemporaryAdvanceSessionFiles()");
+
+    const resetBlock = detailPage.match(
+      /function resetTemporaryAdvanceTransientState\(\)\s*\{([\s\S]*?)\n\}/
+    )?.[1] ?? "";
+    expect(resetBlock).toContain("discardUncommittedTemporaryAdvanceSessionFiles()");
+
+    const unmountBlock = detailPage.match(
+      /onBeforeUnmount\(\(\) => \{([\s\S]*?)\n\}\);/
+    )?.[1] ?? "";
+    expect(unmountBlock).toContain("discardUncommittedTemporaryAdvanceSessionFiles()");
+  });
 });

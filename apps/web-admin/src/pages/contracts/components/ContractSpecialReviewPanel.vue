@@ -308,6 +308,7 @@ watch(
 );
 
 onMounted(() => {
+  if (!canReadEconomicReview.value && !canRunHistoryPreflight.value) return;
   void loadProjects();
 });
 

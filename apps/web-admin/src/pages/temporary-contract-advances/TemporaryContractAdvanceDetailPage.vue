@@ -639,7 +639,7 @@ const reviseAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
       sizeBytes: localFile?.size,
       localFile,
       uploadState: "uploaded",
-      canDownload: false,
+      canDownload: Boolean(localFile || !isSessionNew),
       canRemove: !reviseUploading.value,
       loadPreviewBlob:
         !localFile && !isSessionNew
@@ -684,7 +684,10 @@ async function handleReviseAttachmentUpload(files: UploadFile[]) {
         file.raw,
         file.name || file.raw.name || "急付附件"
       );
-      if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
+      if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) {
+        void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+        return;
+      }
       if (!reviseAttachments.value.some((a) => a.id === uploaded.id)) {
         reviseAttachments.value.push({ id: uploaded.id, originalName: uploaded.originalName });
       }
@@ -781,6 +784,7 @@ async function saveDraftRevision() {
   reviseSavingDraft.value = true;
   try {
     await saveTemporaryContractAdvanceDraft(item.value.id, payload);
+    reviseSessionUploadedIds.value = {};
     feedbackSuccess.value = "待补合同暂付款草稿已保存。";
     await loadDetail();
   } catch (error) {
@@ -798,6 +802,7 @@ async function submitRevision() {
   reviseSubmitting.value = true;
   try {
     await reviseTemporaryContractAdvance(item.value.id, payload);
+    reviseSessionUploadedIds.value = {};
     feedbackSuccess.value = "已重新提交审批（按「项目经理 → 合同部主管 → 财务主管 → 董事长/总经理」依次审批）。";
     await loadDetail();
   } catch (error) {
@@ -1311,7 +1316,7 @@ const execVoucherGalleryItems = computed<InlineFileGalleryItem[]>(() => {
     sizeBytes: execVoucherLocalFile.value?.size,
     localFile: execVoucherLocalFile.value,
     uploadState: "uploaded",
-    canDownload: false,
+    canDownload: Boolean(execVoucher.value.id),
     canRemove: !execUploading.value && !execSubmitting.value
   }];
 });
@@ -1346,7 +1351,10 @@ async function handleExecVoucherUpload(files: UploadFile[]) {
       first.raw,
       first.name || first.raw.name || "银行打款回单"
     );
-    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) {
+      void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+      return;
+    }
     const prevId = execVoucher.value?.id;
     if (prevId && prevId !== uploaded.id) {
       void discardUnlinkedPrivateFileWithCapability(prevId);
@@ -1695,7 +1703,7 @@ const refundVoucherGalleryItems = computed<InlineFileGalleryItem[]>(() => {
     sizeBytes: refundVoucherLocalFile.value?.size,
     localFile: refundVoucherLocalFile.value,
     uploadState: "uploaded",
-    canDownload: false,
+    canDownload: Boolean(refundVoucher.value.id),
     canRemove: !refundUploading.value && !refundSubmitting.value
   }];
 });
@@ -1730,7 +1738,10 @@ async function handleRefundVoucherUpload(files: UploadFile[]) {
       first.raw,
       first.name || first.raw.name || "银行退款回单"
     );
-    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) {
+      void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+      return;
+    }
     const prevId = refundVoucher.value?.id;
     if (prevId && prevId !== uploaded.id) {
       void discardUnlinkedPrivateFileWithCapability(prevId);
@@ -2130,14 +2141,26 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
   }
 }
 
+function discardUncommittedTemporaryAdvanceSessionFiles() {
+  const pendingReviseIds = Object.keys(reviseSessionUploadedIds.value).filter(
+    (id) => reviseSessionUploadedIds.value[id]
+  );
+  reviseSessionUploadedIds.value = {};
+  for (const fileId of pendingReviseIds) {
+    void discardUnlinkedPrivateFileWithCapability(fileId);
+  }
+  removeExecVoucher();
+  removeRefundVoucher();
+}
+
 function resetTemporaryAdvanceTransientState() {
   detailRequestSeq += 1;
   loadError.value = "";
   feedbackError.value = "";
   feedbackSuccess.value = "";
+  discardUncommittedTemporaryAdvanceSessionFiles();
   reviseAttachments.value = [];
   reviseAttachmentLocalFiles.value = {};
-  reviseSessionUploadedIds.value = {};
   reviseUploading.value = false;
   approveComment.value = "";
   approveAmountYuan.value = "";
@@ -2158,7 +2181,6 @@ function resetTemporaryAdvanceTransientState() {
   projectSwitchDialogVisible.value = false;
   execPaidAt.value = "";
   execAmountYuan.value = "";
-  removeExecVoucher();
   execUploading.value = false;
   execDialogVisible.value = false;
   execDialogError.value = "";
@@ -2179,7 +2201,6 @@ function resetTemporaryAdvanceTransientState() {
   defaultRefundExecutionId.value = "";
   refundReceivedAt.value = "";
   refundAmountYuan.value = "";
-  removeRefundVoucher();
   refundUploading.value = false;
   refundDialogVisible.value = false;
   refundDialogError.value = "";
@@ -2217,6 +2238,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   detailRequestSeq += 1;
   voidApprovedRequestSeq += 1;
+  discardUncommittedTemporaryAdvanceSessionFiles();
 });
 </script>
 
