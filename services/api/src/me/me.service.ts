@@ -60,7 +60,11 @@ import { SpotProcurementPilotService } from "../spot-procurement/spot-procuremen
 import { IndependentApprovalProgressService } from "../approval/independent-approval-progress.service";
 import { parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
 import { expenseClaimFundingDuty, expenseFundingFacets } from "../expense-claim/expense-claim-funding-duty";
-import { workItemApprovalInstanceId, workItemNoticeAt } from "./work-item-notice-order";
+import {
+  workItemApprovalInstanceId,
+  workItemIsPublicCashPayable,
+  workItemNoticeAt
+} from "./work-item-notice-order";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "../contract/contract-parallel-duty-access";
 import { resolveContractOriginators } from "../contract/contract-originators";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
@@ -279,7 +283,7 @@ export type WorkItemKind =
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
 const workItemApprovalInstance = Symbol("approvalInstance");
 const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
-export const workItemIsPublicCashPayable = Symbol("workItemIsPublicCashPayable");
+export { workItemIsPublicCashPayable };
 
 const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
   contract_takeover: "takeover_review",

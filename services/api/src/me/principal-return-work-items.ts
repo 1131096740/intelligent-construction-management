@@ -12,8 +12,8 @@ import {
   principalReturnPrimaryDutyScopeKeys,
   resolvePrincipalReturnReviewIdentity,
 } from "../fund-account/fund-principal-return.service";
-import { workItemNoticeAt } from "./work-item-notice-order";
-import { workItemIsPublicCashPayable, type WorkItem } from "./me.service";
+import { workItemIsPublicCashPayable, workItemNoticeAt } from "./work-item-notice-order";
+import type { WorkItem } from "./me.service";
 
 export async function principalReturnWorkItems(
   prisma: PrismaService, actorId: string, mode: "pending" | "started" | "delegated",

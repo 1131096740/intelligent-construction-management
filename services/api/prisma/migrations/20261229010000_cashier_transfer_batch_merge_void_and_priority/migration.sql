@@ -597,82 +597,82 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
-  IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'RegisteredPrincipalReturnApplication'
-     AND NEW."revision" = OLD."revision" + 1 THEN
-    IF OLD."status" = 'draft'
-       AND NEW."status" IN ('draft', 'pending', 'abandoned')
-       AND NEW."id" = OLD."id"
-       AND NEW."createdByUserId" = OLD."createdByUserId"
-       AND NEW."createdAt" = OLD."createdAt"
-       AND NEW."approvedYuan" IS NULL
-       AND NEW."paidYuan" = 0
-       AND NEW."closedShortAt" IS NULL
-       AND NEW."closedShortByUserId" IS NULL
-       AND NEW."closedShortReason" IS NULL THEN
-      RETURN NEW;
-    END IF;
+  IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'RegisteredPrincipalReturnApplication' THEN
+    IF NEW."revision" = OLD."revision" + 1 THEN
+      IF OLD."status" = 'draft'
+         AND NEW."status" IN ('draft', 'pending', 'abandoned')
+         AND NEW."id" = OLD."id"
+         AND NEW."createdByUserId" = OLD."createdByUserId"
+         AND NEW."createdAt" = OLD."createdAt"
+         AND NEW."approvedYuan" IS NULL
+         AND NEW."paidYuan" = 0
+         AND NEW."closedShortAt" IS NULL
+         AND NEW."closedShortByUserId" IS NULL
+         AND NEW."closedShortReason" IS NULL THEN
+        RETURN NEW;
+      END IF;
 
-    IF (to_jsonb(NEW) - ARRAY['status','approvedYuan','paidYuan','revision','closedShortAt','closedShortByUserId','closedShortReason']) =
-       (to_jsonb(OLD) - ARRAY['status','approvedYuan','paidYuan','revision','closedShortAt','closedShortByUserId','closedShortReason']) AND (
-      (
-        NEW."paidYuan" >= OLD."paidYuan"
-        AND OLD."closedShortAt" IS NULL
-        AND (
-          (
-            OLD."status" = 'pending'
-            AND NEW."status" IN ('pending','draft','rejected','withdrawn','approved')
-            AND NEW."closedShortAt" IS NULL
-            AND NEW."closedShortByUserId" IS NULL
-            AND NEW."closedShortReason" IS NULL
-          ) OR (
-            OLD."status" IN ('approved','partially_paid')
-            AND NEW."status" IN ('approved','partially_paid','paid','withdrawn')
-            AND NEW."approvedYuan" <= OLD."approvedYuan"
-            AND (
-              (
-                NEW."closedShortAt" IS NULL
-                AND NEW."closedShortByUserId" IS NULL
-                AND NEW."closedShortReason" IS NULL
-              ) OR (
-                NEW."closedShortAt" IS NOT NULL
-                AND NEW."closedShortByUserId" IS NOT NULL
-                AND nullif(btrim(NEW."closedShortReason"), '') IS NOT NULL
-                AND NEW."approvedYuan" < OLD."approvedYuan"
-                AND NEW."approvedYuan" = NEW."paidYuan"
-                AND NEW."status" IN ('paid', 'withdrawn')
+      IF (to_jsonb(NEW) - ARRAY['status','approvedYuan','paidYuan','revision','closedShortAt','closedShortByUserId','closedShortReason']) =
+         (to_jsonb(OLD) - ARRAY['status','approvedYuan','paidYuan','revision','closedShortAt','closedShortByUserId','closedShortReason']) AND (
+        (
+          NEW."paidYuan" >= OLD."paidYuan"
+          AND OLD."closedShortAt" IS NULL
+          AND (
+            (
+              OLD."status" = 'pending'
+              AND NEW."status" IN ('pending','draft','rejected','withdrawn','approved')
+              AND NEW."closedShortAt" IS NULL
+              AND NEW."closedShortByUserId" IS NULL
+              AND NEW."closedShortReason" IS NULL
+            ) OR (
+              OLD."status" IN ('approved','partially_paid')
+              AND NEW."status" IN ('approved','partially_paid','paid','withdrawn')
+              AND NEW."approvedYuan" <= OLD."approvedYuan"
+              AND (
+                (
+                  NEW."closedShortAt" IS NULL
+                  AND NEW."closedShortByUserId" IS NULL
+                  AND NEW."closedShortReason" IS NULL
+                ) OR (
+                  NEW."closedShortAt" IS NOT NULL
+                  AND NEW."closedShortByUserId" IS NOT NULL
+                  AND nullif(btrim(NEW."closedShortReason"), '') IS NOT NULL
+                  AND NEW."approvedYuan" < OLD."approvedYuan"
+                  AND NEW."approvedYuan" = NEW."paidYuan"
+                  AND NEW."status" IN ('paid', 'withdrawn')
+                )
               )
             )
           )
+        ) OR (
+          OLD."status" IN ('partially_paid', 'paid')
+          AND OLD."closedShortAt" IS NULL
+          AND NEW."closedShortAt" IS NULL
+          AND NEW."closedShortByUserId" IS NULL
+          AND NEW."closedShortReason" IS NULL
+          AND NEW."status" IN ('approved', 'partially_paid')
+          AND NEW."approvedYuan" IS NOT DISTINCT FROM OLD."approvedYuan"
+          AND NEW."paidYuan" >= 0
+          AND NEW."paidYuan" < OLD."paidYuan"
         )
-      ) OR (
-        OLD."status" IN ('partially_paid', 'paid')
-        AND OLD."closedShortAt" IS NULL
-        AND NEW."closedShortAt" IS NULL
-        AND NEW."closedShortByUserId" IS NULL
-        AND NEW."closedShortReason" IS NULL
-        AND NEW."status" IN ('approved', 'partially_paid')
-        AND NEW."approvedYuan" IS NOT DISTINCT FROM OLD."approvedYuan"
-        AND NEW."paidYuan" >= 0
-        AND NEW."paidYuan" < OLD."paidYuan"
-      )
-    ) THEN
+      ) THEN
+        RETURN NEW;
+      END IF;
+    END IF;
+  ELSIF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'RegisteredPrincipalReturnPayment' THEN
+    IF OLD."status" = 'confirmed' AND NEW."status" = 'reversed' AND
+      (to_jsonb(NEW) - ARRAY['status','reversedAt','reversedByUserId','reversalReason','reversalRegistrationId','reversalIdempotencyKey']) =
+      (to_jsonb(OLD) - ARRAY['status','reversedAt','reversedByUserId','reversalReason','reversalRegistrationId','reversalIdempotencyKey']) THEN
+      IF EXISTS (
+        SELECT 1
+        FROM public."RegisteredPrincipalReturnApplication" app
+        WHERE app."id" = OLD."applicationId"
+          AND app."closedShortAt" IS NOT NULL
+      ) THEN
+        RAISE EXCEPTION 'principal_return_reversal_blocked_after_short_close' USING ERRCODE = '23514';
+      END IF;
       RETURN NEW;
     END IF;
-  END IF;
-
-  IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'RegisteredPrincipalReturnPayment' AND
-    OLD."status" = 'confirmed' AND NEW."status" = 'reversed' AND
-    (to_jsonb(NEW) - ARRAY['status','reversedAt','reversedByUserId','reversalReason','reversalRegistrationId','reversalIdempotencyKey']) =
-    (to_jsonb(OLD) - ARRAY['status','reversedAt','reversedByUserId','reversalReason','reversalRegistrationId','reversalIdempotencyKey']) THEN
-    IF EXISTS (
-      SELECT 1
-      FROM public."RegisteredPrincipalReturnApplication" app
-      WHERE app."id" = OLD."applicationId"
-        AND app."closedShortAt" IS NOT NULL
-    ) THEN
-      RAISE EXCEPTION 'principal_return_reversal_blocked_after_short_close' USING ERRCODE = '23514';
-    END IF;
-    RETURN NEW;
   END IF;
 
   RAISE EXCEPTION 'principal return facts are append-only' USING ERRCODE = '23514';
