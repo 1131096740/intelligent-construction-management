@@ -183,7 +183,7 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
       meta: "办公与公司通用采购费用",
       tone: "fr-amount--neutral",
       hint: "查看综合采购",
-      to: { path: "/综合采购申请", query: periodQuery }
+      to: { path: "/综合采购申请", query: { ...periodQuery, scope: "company_daily" } }
     },
     {
       label: "公司银行手续费",

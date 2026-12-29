@@ -5,6 +5,7 @@
   >
     <template #actions>
       <JgBusinessRecordLink
+        v-if="canViewSettlementLedger"
         to="/结算台账"
         appearance="button-outline"
         size="medium"
@@ -335,7 +336,10 @@
 </template>
 
 <script setup lang="ts">
-import type { SettlementWorkbenchView } from "@jiangkong/shared-domain";
+import {
+  hasNavigationEntryAccess,
+  type SettlementWorkbenchView
+} from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -398,6 +402,10 @@ const route = useRoute();
 const auth = useAuthStore();
 
 const roleKeys = computed(() => auth.user?.roleKeys ?? []);
+const globalRoleKeys = computed(() => auth.user?.globalRoleKeys ?? []);
+const canViewSettlementLedger = computed(() =>
+  hasNavigationEntryAccess("ledger_settlement", roleKeys.value, globalRoleKeys.value)
+);
 const canRegisterSignedSettlement = computed(() =>
   roleKeys.value.some((role) => role === "contract_staff" || role === "contract_director")
 );

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   PAYMENT_PLAN_PERIOD_TYPE_LABELS,
   PAYMENT_PLAN_PERIOD_TYPES,
@@ -35,6 +35,7 @@ import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../lib/ledger-plain-text";
 import {
   PAYMENT_PLAN_LIST_COLUMNS,
@@ -44,6 +45,7 @@ import {
   paymentPlanStatusTone
 } from "./payment-plan.helpers";
 
+const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const isCompact = useCompactViewport();
@@ -59,10 +61,67 @@ const createCapability = ref<PaymentPlanCreateCapabilityResponse | null>(null);
 
 const activeStatus = ref<"all" | PaymentPlanStatus>("all");
 const selectedProjectId = ref("");
+const legacyProjectQuery = ref("");
 const selectedPeriodType = ref<"" | PaymentPlanPeriodType>("");
 const mineOnly = ref(false);
 const keyword = ref("");
 let loadSeq = 0;
+let syncingExternalQuery = false;
+
+const allowedStatusValues = [
+  "all",
+  "draft",
+  "in_approval",
+  "approved",
+  "rejected",
+  "withdrawn",
+  "voided"
+] as const;
+
+const allowedPeriodTypeValues = ["", ...PAYMENT_PLAN_PERIOD_TYPES] as const;
+
+const urlQuerySync = useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    projectId: { type: "string", state: selectedProjectId, debounceMs: 0 },
+    project: { type: "string", state: legacyProjectQuery, debounceMs: 0 },
+    status: {
+      type: "enum",
+      state: activeStatus,
+      allowed: allowedStatusValues,
+      defaultValue: "all",
+      debounceMs: 0
+    },
+    periodType: {
+      type: "enum",
+      state: selectedPeriodType,
+      allowed: allowedPeriodTypeValues,
+      defaultValue: "",
+      debounceMs: 0
+    },
+    q: { type: "string", state: keyword }
+  },
+  onExternalSync: () => {
+    syncingExternalQuery = true;
+    normalizeLegacyProjectQuery();
+    void Promise.all([loadCreateCapability(), loadPlans(false)]);
+    queueMicrotask(() => {
+      syncingExternalQuery = false;
+    });
+  }
+});
+
+function normalizeLegacyProjectQuery() {
+  if (!legacyProjectQuery.value) return;
+  if (!selectedProjectId.value) {
+    selectedProjectId.value = legacyProjectQuery.value;
+  }
+  legacyProjectQuery.value = "";
+  urlQuerySync.flush();
+}
+
+normalizeLegacyProjectQuery();
 
 const statusTabs = [
   { value: "all", label: "全部" },
@@ -242,11 +301,11 @@ function openDetail(id: string) {
 }
 
 watch([activeStatus, selectedProjectId, selectedPeriodType, mineOnly], () => {
-  void loadPlans(false);
+  if (!syncingExternalQuery) void loadPlans(false);
 });
 
 watch(selectedProjectId, () => {
-  void loadCreateCapability();
+  if (!syncingExternalQuery) void loadCreateCapability();
 });
 
 onMounted(() => {

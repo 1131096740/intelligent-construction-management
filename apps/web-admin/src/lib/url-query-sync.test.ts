@@ -242,11 +242,12 @@ describe("url-query-sync (#675 M3)", () => {
     scope.stop();
   });
 
-  it("is wired across all 7 core ledgers", () => {
+  it("is wired across all core ledgers including payment plans and general procurement projectId", () => {
     const ledgers = [
       "pages/contracts/ContractListPage.vue",
       "pages/settlements/SettlementListPage.vue",
       "pages/payments/PaymentListPage.vue",
+      "pages/payment-plans/PaymentPlanListPage.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
       "pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
@@ -256,5 +257,15 @@ describe("url-query-sync (#675 M3)", () => {
       const source = fs.readFileSync(path.join(srcRoot, ledgerPath), "utf8");
       expect(source, `${ledgerPath} should use useUrlQuerySync`).toContain("useUrlQuerySync");
     }
+    const paymentPlansSource = fs.readFileSync(
+      path.join(srcRoot, "pages/payment-plans/PaymentPlanListPage.vue"),
+      "utf8"
+    );
+    expect(paymentPlansSource).toContain('projectId: { type: "string", state: selectedProjectId, debounceMs: 0 }');
+    const gpSource = fs.readFileSync(
+      path.join(srcRoot, "pages/general-procurement/GeneralProcurementWorkbenchPage.vue"),
+      "utf8"
+    );
+    expect(gpSource).toContain('projectId: { type: "string", state: projectFilter, debounceMs: 0 }');
   });
 });
