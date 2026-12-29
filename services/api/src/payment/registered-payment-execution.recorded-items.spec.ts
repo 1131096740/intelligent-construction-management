@@ -535,4 +535,113 @@ describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (
       actualPayerName: "甲公司对公户"
     });
   });
+
+  it("B21: enforces visibleProjectIds isolation and reflects refunds, confirmed corrections, correctedPaidAt, and clears voucherPending on 100% refund", async () => {
+    const paidAt = new Date("2026-12-01T00:00:00.000Z");
+    const correctedPaidAt = new Date("2026-11-20T00:00:00.000Z");
+    const tx = {
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "exec-visible-corr",
+            paymentRequestId: "pr-visible-1",
+            executedByUserId: "u-1",
+            companyEntityNameSnapshot: "甲公司",
+            amountCents: 100_000n,
+            paidAt,
+            createdAt: paidAt,
+            voucherFileId: "v-1",
+            idempotencyKey: "k-1"
+          },
+          {
+            id: "exec-full-refund",
+            paymentRequestId: "pr-visible-2",
+            executedByUserId: "u-1",
+            companyEntityNameSnapshot: "甲公司",
+            amountCents: 50_000n,
+            paidAt,
+            createdAt: paidAt,
+            voucherFileId: null,
+            idempotencyKey: "k-2"
+          },
+          {
+            id: "exec-hidden-proj",
+            paymentRequestId: "pr-hidden",
+            executedByUserId: "u-1",
+            companyEntityNameSnapshot: "乙公司",
+            amountCents: 99_000n,
+            paidAt,
+            createdAt: paidAt,
+            voucherFileId: "v-2",
+            idempotencyKey: "k-3"
+          }
+        ])
+      },
+      registeredPaymentFunding: {
+        findMany: jest.fn().mockResolvedValue([
+          { executionId: "exec-full-refund", actualPayerKind: "participating_company", actualPayerSnapshot: { name: "甲公司对公户" } }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pr-visible-1", code: "FK-1", projectId: "p-visible", contractId: "c-1", contractVersionId: "cv-1", paymentSubjectType: "our_company", sourceType: "settlement" },
+          { id: "pr-visible-2", code: "FK-2", projectId: "p-visible", contractId: "c-1", contractVersionId: "cv-1", paymentSubjectType: "our_company", sourceType: "settlement" },
+          { id: "pr-hidden", code: "FK-HIDDEN", projectId: "p-other", contractId: "c-1", contractVersionId: "cv-1", paymentSubjectType: "our_company", sourceType: "settlement" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-1", contractId: "c-1", signingSubjectType: "our_company", draftData: {} }
+        ])
+      },
+      paymentExecutionWagePayableBinding: { findMany: jest.fn().mockResolvedValue([]) },
+      historicalWageSummaryPaymentExecutionLink: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionOutboundLoanOffset: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-visible-corr", amountCents: 20_000n },
+          { paymentExecutionId: "exec-full-refund", amountCents: 50_000n }
+        ])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            paymentExecutionId: "exec-visible-corr",
+            amountDeltaCents: -10_000n,
+            correctedPaidAt,
+            confirmedAt: new Date("2026-12-05T00:00:00.000Z"),
+            createdAt: new Date("2026-12-05T00:00:00.000Z")
+          }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "出纳甲" }]) },
+      registeredPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-visible", name: "可见项目" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c-1", counterparty: "供应商A" }]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx))
+    };
+    const visibility = {
+      visibleProjectIdsInTransaction: jest.fn().mockResolvedValue(["p-visible"])
+    };
+    const service = new RegisteredPaymentExecutionService(prisma as never, undefined, visibility as never);
+    jest.spyOn(service as never, "canRegister" as never).mockResolvedValue(true as never);
+
+    const recorded = await service.recordedItems("cashier-1");
+    expect(recorded.items.map((i) => i.executionId)).toEqual(["exec-visible-corr", "exec-full-refund"]);
+    expect(recorded.items.find((i) => i.executionId === "exec-visible-corr")).toMatchObject({
+      amountCents: "70000",
+      originalAmountCents: "100000",
+      refundedAmountCents: "20000",
+      paidAt: "2026-11-20"
+    });
+    expect(recorded.items.find((i) => i.executionId === "exec-full-refund")).toMatchObject({
+      amountCents: "0",
+      fullyRefunded: true,
+      voucherPending: false,
+      canSupplementVoucher: false
+    });
+  });
 });

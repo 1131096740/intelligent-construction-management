@@ -13,7 +13,11 @@ const LEDGER_SOURCE_MODES = [
   "post_sign_record",
   "legacy_takeover",
   "signed_settlement",
-  "legacy_system_settlement"
+  "legacy_system_settlement",
+  "company_execution",
+  "affiliate_payment",
+  "proxy_execution",
+  "temp_advance_conversion"
 ] as const;
 
 export class ContractRelationshipLedgerQueryDto {

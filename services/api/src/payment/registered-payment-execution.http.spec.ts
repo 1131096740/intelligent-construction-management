@@ -653,7 +653,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(beforeMe.status).toBe(200);
     expect(beforeMe.body.queues.pending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:"payment-a"}));
     const notification=await get("finance","/payment-executions/notifications");
-    expect(notification).toMatchObject({status:200,body:{items:[{businessCode:"FK-16-01",status:"queued",summary:expect.stringContaining("付款"),targetPath:"/付款管理?payment=FK-16-01"}]}});
+    expect(notification).toMatchObject({status:200,body:{items:[{businessCode:"FK-16-01",status:"queued",summary:expect.stringContaining("付款"),targetPath:"/付款管理/FK-16-01?openPayment=1"}]}});
     expect(await get("finance","/payment-executions/notifications")).toEqual(notification);
     expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[],total:0}});
     const afterMe=await get("finance","/me/work-items");
@@ -1903,7 +1903,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     for(const actor of ["finance","keeper","director"]) {
       expect((await get(actor)).body.items).toContainEqual(expect.objectContaining({paymentId:"payment-a",paidAmountCents:"0",remainingAmountCents:"10000"}));
       const notification=await get(actor,"/payment-executions/notifications");
-      expect(notification).toMatchObject({status:200,body:{items:actor==="finance" ? [expect.objectContaining({businessCode:"FK-16-01",status:"queued",targetPath:"/付款管理?payment=FK-16-01"})] : []}});
+      expect(notification).toMatchObject({status:200,body:{items:actor==="finance" ? [expect.objectContaining({businessCode:"FK-16-01",status:"queued",targetPath:"/付款管理/FK-16-01?openPayment=1"})] : []}});
       expect(await get(actor,"/payment-executions/notifications")).toEqual(notification);
       const mePending = (await get(actor,"/me/work-items")).body.queues.pending;
       if (actor === "finance") {

@@ -5,11 +5,18 @@ export type ContractRelationshipLedgerSourceMode =
   | "post_sign_record"
   | "legacy_takeover"
   | "signed_settlement"
-  | "legacy_system_settlement";
+  | "legacy_system_settlement"
+  | "company_execution"
+  | "affiliate_payment"
+  | "proxy_execution"
+  | "temp_advance_conversion";
+export type PaymentLedgerVoucherStatus = "uploaded" | "pending" | "exempt" | "not_applicable";
 export interface ContractRelationshipLedgerRow {
   id: string;
   /** 仅 Contract 体系行携带真实 Contract.id（区别于行主键 id 可能为 ContractVersion.id）。 */
   contractId?: string | null;
+  /** 仅付款申请实付行携带关联 PaymentRequest.id。 */
+  paymentRequestId?: string | null;
   projectId: string; projectName: string; section: ContractLedgerSection;
   relationship: ContractRelationship; relationshipLabel: string;
   reference: string; name: string; signingParty: string; counterparty: string;
@@ -20,6 +27,8 @@ export interface ContractRelationshipLedgerRow {
   amountCents: string | null; amountLabel: string; occurredAt: string;
   statusLabel: string; accountingEffect: string; detailPath: string;
   sourceMode?: ContractRelationshipLedgerSourceMode;
+  voucherStatus?: PaymentLedgerVoucherStatus;
+  voucherStatusLabel?: string;
   approvalApplicationId?: string | null;
   initiatorName?: string | null;
   createdAt?: string | null;

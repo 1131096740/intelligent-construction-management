@@ -70,6 +70,19 @@ export const SENSITIVE_LEDGER_READ_ROLE_KEYS = [
 ] as const satisfies readonly RoleKey[];
 
 /**
+ * 付款工作台（`/付款工作台`、`GET /payments/workbench-unified`）可读岗位（14 岗）：
+ * `payment.create` 8 个发起岗 ∪ `SENSITIVE_LEDGER_READ_ROLE_KEYS` 10 个敏感台账岗。
+ * 注意：不具 `SENSITIVE_LEDGER_READ_ROLE_KEYS` 的 4 个发起岗（合同员/物资员/物资主管/技术总工）
+ * 严格仅能查看本人发起、暂存草稿或直接参与的付款申请，不获得敏感付款台账（`ledger_payment`）权限。
+ */
+export const PAYMENT_WORKBENCH_READ_ROLE_KEYS = [
+  ...new Set<RoleKey>([
+    ...ACTION_REQUIRED_ROLES["payment.create"],
+    ...SENSITIVE_LEDGER_READ_ROLE_KEYS
+  ])
+] as const satisfies readonly RoleKey[];
+
+/**
  * 合同归档/正文/扫描件等合同文件下载岗位（敏感 10 岗 + `contract_staff`）。
  * 与后端 `CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES` 对齐。
  */
@@ -307,13 +320,8 @@ export const NAVIGATION_ENTRY_ACCESS = {
     actions: ["payment_plan.read"]
   },
   payment_workbench: {
-    kind: "actions",
-    actions: [
-      "payment.create",
-      "payment.execution",
-      "payment.finance_record",
-      "payment.pdf_archive"
-    ]
+    kind: "positions",
+    roles: PAYMENT_WORKBENCH_READ_ROLE_KEYS
   },
   temporary_contract_advance: {
     kind: "actions",

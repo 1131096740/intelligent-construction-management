@@ -5611,4 +5611,236 @@ describe("PaymentReadService", () => {
       tone: "default"
     });
   });
+
+  it("B2/B9/B15: routes 0-paid #1009 full void to ended, keeps returned fund-plan child payments in returned_for_revision, isolates plain drafts from formal_ledger, and labels in_approval/withdrawn/voided", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    const prisma = {
+      $queryRaw: jest.fn().mockImplementation(async () => [
+        { id: "app-plan-ret" }
+      ]),
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-zero-void",
+            code: "FK-ZERO-VOID",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            sourceType: "settlement",
+            paymentSubjectType: "our_company",
+            status: "approved_pending_payment",
+            requestedAmountCents: 500_000n,
+            approvedAmountCents: 500_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: 500_000n,
+            remainingVoidedAt: now,
+            paymentMatter: "零付整单作废",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-short-void",
+            code: "FK-SHORT-VOID",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            sourceType: "settlement",
+            paymentSubjectType: "our_company",
+            status: "partially_paid",
+            requestedAmountCents: 1_000_000n,
+            approvedAmountCents: 1_000_000n,
+            paidAmountCents: 400_000n,
+            remainingWithdrawnCents: 600_000n,
+            remainingVoidedAt: now,
+            paymentMatter: "部分付短结",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-plan-ret",
+            code: "FK-PLAN-RET",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            paymentPlanId: "plan-1",
+            sourceType: "settlement",
+            paymentSubjectType: "our_company",
+            status: "draft",
+            requestedAmountCents: 200_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            paymentMatter: "资金计划退回子单",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-plain-draft",
+            code: "FK-PLAIN-DRAFT",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            sourceType: "settlement",
+            paymentSubjectType: "our_company",
+            status: "draft",
+            requestedAmountCents: 300_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            paymentMatter: "普通草稿",
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "示范项目" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c-1", code: "HT-1", name: "合同1", counterparty: "供应商1", companyEntityName: "我方公司" }]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([{ id: "cv-1", contractId: "c-1", signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司" }]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentPlan: { findMany: jest.fn().mockResolvedValue([{ id: "plan-1", code: "JH-1", title: "资金计划" }]) },
+      paymentPlanItem: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "app-plan-ret", businessType: "payment_request", businessId: "pay-plan-ret", applicantUserId: "u-fin", status: "returned_to_applicant", createdAt: now, updatedAt: now },
+          { id: "app-plain", businessType: "payment_request", businessId: "pay-plain-draft", applicantUserId: "u-fin", status: "draft", createdAt: now, updatedAt: now }
+        ])
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([
+          { approvalInstanceId: "app-plan-ret", action: "return_to_applicant", actorUserId: "reviewer" }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-fin", name: "财务主管" }]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd", projectId: null }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new PaymentReadService(
+      withSignedAgreementLookup(prisma),
+      {
+        effectiveRoleKeys: async () => ["finance_director"],
+        effectiveRoleKeysByProject: async () => new Map([["proj-1", ["finance_director"]]])
+      } as never
+    );
+
+    // B15 labels
+    const approvalStatusView = (
+      service as unknown as { approvalStatusView(status: string): { label: string } }
+    ).approvalStatusView;
+    expect(approvalStatusView.call(service, "in_approval").label).toBe("审批中");
+    expect(approvalStatusView.call(service, "withdrawn").label).toBe("已撤回");
+    expect(approvalStatusView.call(service, "voided").label).toBe("已作废");
+
+    const ledger = await service.listLedger({ view: "formal_ledger" }, ["proj-1"], "u-fin");
+    // Only FK-SHORT-VOID stays in formal_ledger; FK-ZERO-VOID goes to ended; FK-PLAN-RET goes to returned_for_revision; FK-PLAIN-DRAFT goes to my_drafts!
+    expect(ledger.rows.map((r) => r.paymentNo)).toEqual(["FK-SHORT-VOID"]);
+    expect(ledger.rows[0]?.paymentStatus).toBe("已按实结清（余款已作废）");
+    expect(ledger.viewCounts).toEqual({
+      formal_ledger: 1,
+      my_drafts: 1,
+      returned_for_revision: 1,
+      ended: 1
+    });
+    expect(ledger.statistics.formalRequestedAmountCents).toBe("1000000");
+    expect(ledger.statistics.paid).toBe(1);
+
+    const returnedLedger = await service.listLedger({ view: "returned_for_revision" }, ["proj-1"], "u-fin");
+    expect(returnedLedger.rows.map((r) => r.paymentNo)).toEqual(["FK-PLAN-RET"]);
+
+    const endedLedger = await service.listLedger({ view: "ended" }, ["proj-1"], "u-fin");
+    expect(endedLedger.rows.map((r) => r.paymentNo)).toEqual(["FK-ZERO-VOID"]);
+    expect(endedLedger.rows[0]?.paymentStatus).toBe("已整单作废（未付）");
+  });
+
+  it("B18: disables void_remaining for finance_director/finance_staff when affiliate payment has pending_confirm ProjectAffiliatePaymentFact", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    const prisma = {
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "pay-aff-1",
+          code: "FK-AFF-1",
+          projectId: "proj-1",
+          contractId: null,
+          contractVersionId: null,
+          affiliateContractFactId: "acf-1",
+          affiliateSettlementFactId: null,
+          settlementId: null,
+          signedSettlementId: null,
+          paymentTermsVersionId: null,
+          paymentTermsStageId: null,
+          sourceType: "affiliate_contract",
+          paymentSubjectType: "affiliate",
+          status: "approved_pending_payment",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null,
+          remainingVoidedAt: null,
+          paymentMatter: "表外付款单",
+          createdAt: now,
+          updatedAt: now
+        })
+      },
+      projectAffiliateContractFact: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "acf-1",
+          ledgerId: "ledger-1",
+          externalContractReference: "BW-001",
+          counterpartyName: "班组A",
+          affiliateNameSnapshot: "施工企业A"
+        })
+      },
+      projectAffiliatePaymentFact: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({ id: "pending-apf-1" })
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionOutboundLoanOffset: { findMany: jest.fn().mockResolvedValue([]) },
+      pdfDocument: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "app-aff-1",
+            businessType: "payment_request",
+            businessId: "pay-aff-1",
+            status: "approved",
+            applicantUserId: "u-staff",
+            frozenNodes: [],
+            currentNodeIndex: 0,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-fd", name: "财务主管" }]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd", projectId: null }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const service = new PaymentReadService(
+      withSignedAgreementLookup(prisma),
+      {
+        effectiveRoleKeys: async () => ["finance_director"],
+        effectiveRoleKeysByProject: async () => new Map([["proj-1", ["finance_director"]]])
+      } as never
+    );
+    const detail = await service.getDetail("pay-aff-1", ["proj-1"], "u-fd");
+    const voidAction = detail.availableActions.find((a) => a.key === "void_remaining");
+    expect(voidAction).toBeDefined();
+    expect(voidAction?.enabled).toBe(false);
+    expect(voidAction?.disabledReason).toContain("待确认的实付记录");
+    expect(prisma.projectAffiliatePaymentFact.findFirst).toHaveBeenCalled();
+  });
 });

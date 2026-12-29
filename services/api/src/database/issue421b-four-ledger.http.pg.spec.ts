@@ -469,7 +469,7 @@ run("issue 421b four ledger filters and exports on real PostgreSQL and HTTP", ()
     expect(sheet.getRow(2).getCell(index("申请金额（元）")).value).toBe(1000);
     expect(sheet.getRow(2).getCell(index("申请金额（元）")).numFmt).toBe("#,##0.0000");
     expect(sheet.getRow(2).getCell(index("更新时间")).value).toBeInstanceOf(Date);
-    expect(sheet.getRow(2).getCell(index("相对方（乙方）")).value).toBe(
+    expect(sheet.getRow(2).getCell(index("收款方（相对方）")).value).toBe(
       "'=HYPERLINK(\"http://evil.example\")"
     );
     expect(sheet.getRow(2).getCell(index("项目")).value).toBe("总部综合楼");
