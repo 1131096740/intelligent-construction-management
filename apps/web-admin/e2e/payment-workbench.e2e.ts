@@ -258,8 +258,8 @@ async function mockPaymentExecutionShell(page: Page) {
           name: "实际付款验收用户",
           phone: "13900000000",
           mustChangePassword: false,
-          roleKeys: ["finance_staff"],
-          globalRoleKeys: ["finance_staff"]
+          roleKeys: ["contract_staff", "finance_staff"],
+          globalRoleKeys: ["contract_staff", "finance_staff"]
         },
         tokens: {
           accessToken: "payment-execution-e2e-access-token",
@@ -621,10 +621,9 @@ test("separates the payment ledger from the contract-linked creation workbench",
   page
 }, testInfo) => {
   let createdBody: Record<string, unknown> | null = null;
-  let recordedReads = 0;
+  let workbenchUnifiedReads = 0;
   await page.route("**/api/payment-executions/recorded-items", async (route) => {
     expect(route.request().method()).toBe("GET");
-    recordedReads += 1;
     await route.fulfill({ json: { items: [], total: 0 } });
   });
   await page.route("**/api/payment-executions/work-items", route =>
@@ -648,8 +647,8 @@ test("separates the payment ledger from the contract-linked creation workbench",
           name: "财务验收用户",
           phone: "13900000000",
           mustChangePassword: false,
-          roleKeys: ["finance_staff"],
-          globalRoleKeys: ["finance_staff"]
+          roleKeys: ["contract_staff", "finance_staff"],
+          globalRoleKeys: ["contract_staff", "finance_staff"]
         },
         tokens: {
           accessToken: "payment-e2e-access-token",
@@ -752,8 +751,9 @@ test("separates the payment ledger from the contract-linked creation workbench",
       }
     })
   );
-  await page.route("**/api/payments/workbench-unified*", (route) =>
-    route.fulfill({
+  await page.route("**/api/payments/workbench-unified*", (route) => {
+    workbenchUnifiedReads += 1;
+    return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         items: [],
@@ -762,8 +762,8 @@ test("separates the payment ledger from the contract-linked creation workbench",
         stageCounts: { in_approval: 0, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0, returned_for_revision: 0 },
         paidLedgerCrossCount: { canReadLedger: true, paidTotal: 0, paidByCategory: { inside: 0, outside: 0, non_contract: 0 }, unclassifiedCount: 0 }
       })
-    })
-  );
+    });
+  });
   await page.route(/\/api\/payments(?:\?.*)?$/u, async (route) => {
     if (route.request().method() === "POST") {
       createdBody = route.request().postDataJSON() as Record<string, unknown>;
@@ -806,7 +806,7 @@ test("separates the payment ledger from the contract-linked creation workbench",
   });
   await page.getByTestId("payment-workbench-create-btn").click();
   await expect(page).toHaveURL(/%E4%BB%98%E6%AC%BE%E5%B7%A5%E4%BD%9C%E5%8F%B0\/%E6%96%B0%E5%BB%BA/u);
-  await expect(page.getByRole("heading", { name: "新建付款申请" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "新建付款申请", level: 1 })).toBeVisible();
 
   const selects = page.locator(".create-grid .t-select");
   await expect(selects).toHaveCount(4);
@@ -845,7 +845,7 @@ test("separates the payment ledger from the contract-linked creation workbench",
   await expect
     .poll(() => decodeURIComponent(new URL(page.url()).pathname))
     .toBe("/付款管理/FK-E2E-001");
-  await expect.poll(() => recordedReads).toBeGreaterThan(0);
+  await expect.poll(() => workbenchUnifiedReads).toBeGreaterThan(0);
   expect(createdBody).toEqual({
     sourceType: "settlement",
     code: "FK-E2E-001",
@@ -966,11 +966,11 @@ test("财务从付款原单返回已筛选和排序的台账，并在原行移�
   await loginForPaymentApproval(page);
   await page.goto("/付款工作台");
   await expect(page.getByText(firstRow.code).first()).toBeVisible();
-  const keyword = page.getByPlaceholder("搜索付款编号、事项、合同、项目或收款方");
+  const keyword = page.getByPlaceholder("搜索付款编号、合同、项目、收款方或付款事由");
   await keyword.fill("海川材料");
-  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await page.getByRole("button", { name: "执行筛选查询" }).click();
   await expect.poll(() => queries.at(-1)?.get("keyword")).toBe("海川材料");
-  await page.getByRole("columnheader", { name: "申请金额" }).locator(".t-table__sort-icon").first().click();
+  await page.getByRole("columnheader", { name: "申请/批复金额（元）" }).locator(".t-table__sort-icon").first().click();
   await expect.poll(() => queries.at(-1)?.get("sort")).toMatch(/^amount:(asc|desc)$/);
   const sort = queries.at(-1)?.get("sort");
   await page.locator(".t-pagination").getByText("2", { exact: true }).click();
