@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch } from "vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
@@ -14,14 +14,21 @@ import {
 } from "../../api/public-cash-handover.api";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
+import { scrollDeepLinkTargetIntoView } from "../../lib/deep-link-focus";
 import { formatYuanDisplay } from "../../lib/money";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 
 const props = withDefaults(defineProps<{ canOperate?: boolean }>(), { canOperate: true });
 const canOperate = computed(() => props.canOperate);
 
 const injectedRoute = inject(routeLocationKey, null);
+const focusHandoverId = computed(() =>
+  injectedRoute ? readSingleRouteQuery(injectedRoute.query, "handoverId") : ""
+);
+const autoSelectedHandoverId = ref("");
 const auth = useAuthStore();
 const actor = computed(() => auth.user?.id ?? "");
 const model = ref<PublicCashHandoverReadModel>();
@@ -98,6 +105,27 @@ async function load() {
     if (actor.value === owner) loading.value = false;
   }
 }
+
+watch(
+  [focusHandoverId, () => model.value?.handovers, canOperate, pending],
+  ([targetId, handovers, allowOperate, hasPending]) => {
+    if (!targetId) {
+      autoSelectedHandoverId.value = "";
+      return;
+    }
+    const matched = handovers?.find(row => row.id === targetId);
+    if (!matched) return;
+    if (allowOperate && matched.canConfirm && !hasPending && autoSelectedHandoverId.value !== matched.id && !selected.value) {
+      selected.value = matched;
+      receivedYuan.value = "";
+      autoSelectedHandoverId.value = matched.id;
+    }
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(matched.id);
+    });
+  },
+  { immediate: true }
+);
 
 async function run(proposal?: PublicCashHandoverCommand) {
   const owner = actor.value;
@@ -401,7 +429,16 @@ watch(actor, owner => {
         v-for="row in model?.handovers"
         :key="row.id"
         :title="`${row.fromName} → ${row.toName}`"
+        :data-deep-link-id="row.id"
+        :data-deep-link-focus="focusHandoverId === row.id ? 'true' : undefined"
       >
+        <JgStatusTag
+          v-if="focusHandoverId === row.id"
+          label="当前定位"
+          tone="primary"
+          size="small"
+          :dot="false"
+        />
         <p>{{ statusText[row.status] }} · {{ chinaDateTimeInput(new Date(row.createdAt)) }} · 发起人 {{ row.startedByName }}</p>
         <p>交出 {{ amount(row.deliveredYuan) }} · 交接时系统余额 {{ amount(row.expectedBalanceYuan) }}</p>
         <p>{{ row.evidenceReference }}</p>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import type {
   BusinessEntryDraftPayload,
@@ -19,8 +19,10 @@ import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-p
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
+import { scrollDeepLinkTargetIntoView } from "../../../lib/deep-link-focus";
 import UpwardRemittanceFundLinkagePanel from "./UpwardRemittanceFundLinkagePanel.vue";
 import {
   parseSortableBigInt,
@@ -77,6 +79,7 @@ const props = withDefaults(defineProps<{
   upstreamFundFactsLoadingMore: boolean;
   upstreamFundConfirmationBusy: boolean;
   canConfirmUpstreamFundFact: (fact: ProjectUpstreamFundFactReadModel) => boolean;
+  focusRecordId?: string;
 }>(), {
   isSelfOperated: false,
   generalContractorCompanyName: "",
@@ -91,7 +94,8 @@ const props = withDefaults(defineProps<{
   upwardRemittanceSameDayReminder: null,
   upwardRemittanceDatePolicyError: null,
   upwardRemittanceBlocked: false,
-  receiptOpeningRequiredError: false
+  receiptOpeningRequiredError: false,
+  focusRecordId: ""
 });
 
 const emit = defineEmits<{
@@ -242,6 +246,19 @@ const sortedUpstreamFundRows = computed(() => {
     return b.id.localeCompare(a.id);
   });
 });
+
+const normalizedFocusRecordId = computed(() => props.focusRecordId?.trim() ?? "");
+
+watch(
+  [normalizedFocusRecordId, sortedUpstreamFundRows],
+  ([targetId, rows]) => {
+    if (!targetId || !rows.some((row) => row.id === targetId)) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId);
+    });
+  },
+  { immediate: true }
+);
 
 function upstreamFundMobileFacts(row: ProjectUpstreamFundFactReadModel): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [
@@ -435,6 +452,8 @@ defineExpose({ clearReceiptVoucherPicker });
         <JgMobileRecordCard
           v-for="row in sortedUpstreamFundRows"
           :key="row.id"
+          :data-deep-link-id="row.id"
+          :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
           :title="row.factTypeLabel"
           :subtitle="row.counterpartyName || undefined"
           :status-label="upstreamFundStatusLabel(row.status)"
@@ -444,9 +463,16 @@ defineExpose({ clearReceiptVoucherPicker });
           :facts="upstreamFundMobileFacts(row)"
         >
           <template
-            v-if="row.fundOpeningTreatment === 'post_opening_add' || row.fundOpeningTreatment === 'included_in_opening'"
+            v-if="normalizedFocusRecordId === row.id || row.fundOpeningTreatment === 'post_opening_add' || row.fundOpeningTreatment === 'included_in_opening'"
             #tags
           >
+            <JgStatusTag
+              v-if="normalizedFocusRecordId === row.id"
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
             <t-tag
               v-if="row.fundOpeningTreatment === 'post_opening_add'"
               size="small"
@@ -494,8 +520,19 @@ defineExpose({ clearReceiptVoucherPicker });
           @reset-preferences="handleResetUpstreamFundPreferences"
         >
           <template #factTypeLabel="{ row }">
-            <div class="upstream-fact-type-cell">
+            <div
+              class="upstream-fact-type-cell"
+              :data-deep-link-id="row.id"
+              :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
+            >
               <span>{{ row.factTypeLabel }}</span>
+              <JgStatusTag
+                v-if="normalizedFocusRecordId === row.id"
+                label="当前定位"
+                tone="primary"
+                size="small"
+                :dot="false"
+              />
               <t-tag
                 v-if="row.fundOpeningTreatment === 'post_opening_add'"
                 size="small"

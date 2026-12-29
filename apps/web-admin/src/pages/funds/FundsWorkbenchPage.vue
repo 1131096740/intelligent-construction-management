@@ -61,6 +61,7 @@ import {
   resolveFundsWorkbenchPayerDisplay
 } from "../../lib/expense-payee-display";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
 import {
   isFinanceAccountantOnly,
   isFinanceDirectorOnly,
@@ -127,7 +128,20 @@ const initialSource = VALID_FUNDS_SOURCES.includes(route.query.source as FundsWo
   : "all";
 const view = ref<FundsWorkbenchView>(initialView);
 const source = ref<FundsWorkbenchSource>(initialSource);
-const selectedProjectId = ref(typeof route.query.project === "string" ? route.query.project : "");
+const selectedProjectId = ref(resolveCanonicalProjectIdQuery(route.query));
+watch(
+  () => [route.query.projectId, route.query.project] as const,
+  ([rawProjectId, rawLegacyProject]) => {
+    const nextProjectId = resolveCanonicalProjectIdQuery({
+      projectId: rawProjectId,
+      project: rawLegacyProject
+    });
+    if (nextProjectId !== selectedProjectId.value) {
+      selectedProjectId.value = nextProjectId;
+      page.value = 1;
+    }
+  }
+);
 const selectedProjectSelfOperated = ref(false);
 let projectProfileLoadSeq = 0;
 const keyword = ref("");

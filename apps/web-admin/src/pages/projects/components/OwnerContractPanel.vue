@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
@@ -47,6 +47,7 @@ import ApprovalWithdrawDialog, {
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import {
   CONTRACT_SIGNED_SCAN_ACCEPT,
@@ -54,6 +55,7 @@ import {
   validateContractSignedScanFile
 } from "../../../components/file-upload-policy.config";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
+import { scrollDeepLinkTargetIntoView } from "../../../lib/deep-link-focus";
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
@@ -61,7 +63,10 @@ const props = defineProps<{
   projectId: string;
   autoOpenCreate?: boolean;
   openCreateSignal?: number;
+  focusRecordId?: string;
 }>();
+
+const normalizedFocusRecordId = computed(() => props.focusRecordId?.trim() ?? "");
 
 const emit = defineEmits<{
   changed: [];
@@ -1265,6 +1270,23 @@ watch(
   }
 );
 
+watch(
+  [normalizedFocusRecordId, () => data.value?.contracts],
+  ([targetId, contracts]) => {
+    if (!targetId || !contracts?.length) return;
+    const matched = contracts.some(
+      (contract) =>
+        contract.id === targetId ||
+        contract.supplements.some((supp) => supp.id === targetId)
+    );
+    if (!matched) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId);
+    });
+  },
+  { immediate: true }
+);
+
 defineExpose({ openRecord, reload: load });
 </script>
 
@@ -1337,6 +1359,8 @@ defineExpose({ openRecord, reload: load });
           <JgMobileRecordCard
             v-for="row in data.contracts"
             :key="row.id"
+            :data-deep-link-id="row.id"
+            :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
             :title="row.contractName"
             :code="row.contractCode"
             :status-label="statusLabel(row.status)"
@@ -1347,10 +1371,18 @@ defineExpose({ openRecord, reload: load });
             :facts="mobileContractFacts(row)"
           >
             <template
-              v-if="row.selfConfirmed"
+              v-if="row.selfConfirmed || normalizedFocusRecordId === row.id"
               #tags
             >
+              <JgStatusTag
+                v-if="normalizedFocusRecordId === row.id"
+                label="当前定位"
+                tone="primary"
+                size="small"
+                :dot="false"
+              />
               <t-tag
+                v-if="row.selfConfirmed"
                 size="small"
                 variant="outline"
               >
@@ -1474,10 +1506,22 @@ defineExpose({ openRecord, reload: load });
           {{ formatBeijingDate(row.signedAt) }}
         </template>
         <template #status="{ row }">
-          <t-space size="small" align="center">
+          <t-space
+            size="small"
+            align="center"
+            :data-deep-link-id="row.id"
+            :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
+          >
             <t-tag :theme="statusTheme(row.status)" size="small" variant="light">
               {{ statusLabel(row.status) }}
             </t-tag>
+            <JgStatusTag
+              v-if="normalizedFocusRecordId === row.id"
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
             <t-tag v-if="row.selfConfirmed" size="small" variant="outline">
               主管自认
             </t-tag>
@@ -1590,6 +1634,8 @@ defineExpose({ openRecord, reload: load });
           v-for="supp in contract.supplements"
           :key="supp.id"
           class="owner-contract-panel__supplement-card"
+          :data-deep-link-id="supp.id"
+          :data-deep-link-focus="normalizedFocusRecordId === supp.id ? 'true' : undefined"
         >
           <div class="owner-contract-panel__supplement-row">
             <div>
@@ -1606,6 +1652,13 @@ defineExpose({ openRecord, reload: load });
               <t-tag :theme="statusTheme(supp.status)" size="small" variant="light">
                 {{ statusLabel(supp.status) }}
               </t-tag>
+              <JgStatusTag
+                v-if="normalizedFocusRecordId === supp.id"
+                label="当前定位"
+                tone="primary"
+                size="small"
+                :dot="false"
+              />
               <t-link
                 v-if="supp.availableActions?.includes('confirm')"
                 theme="primary"

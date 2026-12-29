@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
 import { fetchFundAccountTransfers, type FundTransfer, type FundTransferAction, type FundTransferReadModel, type FundTransferStatus } from "../../api/fund-account-transfer.api";
@@ -10,8 +10,11 @@ import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
+import { scrollDeepLinkTargetIntoView } from "../../lib/deep-link-focus";
 import { formatYuanDisplay } from "../../lib/money";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { readFundTransferCommand, submitFundTransferCommand, type FundTransferCommand } from "./fund-transfer-command";
@@ -28,6 +31,10 @@ const props = withDefaults(
 const canOperate = computed(() => props.canOperate !== false);
 const emit = defineEmits<{ refreshAccounts: [] }>();
 const injectedRoute = inject(routeLocationKey, null);
+const rootEl = ref<HTMLElement | null>(null);
+const focusTransferId = computed(() =>
+  injectedRoute ? readSingleRouteQuery(injectedRoute.query, "transferId") : ""
+);
 const auth = useAuthStore();
 const actorId = computed(() => auth.user?.id ?? "");
 const model = ref<FundTransferReadModel | null>(null);
@@ -153,6 +160,17 @@ async function load() {
     if (viewRevision === request) loading.value = false;
   }
 }
+
+watch(
+  [focusTransferId, () => model.value?.transfers],
+  ([targetId, transfers]) => {
+    if (!targetId || !transfers?.some(item => item.id === targetId)) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId, rootEl.value);
+    });
+  },
+  { immediate: true }
+);
 
 watch(actorId, actor => {
   viewRevision++;
@@ -423,6 +441,7 @@ async function submit(proposal: FundTransferCommand | null) {
 
 <template>
   <section
+    ref="rootEl"
     class="fund-transfers"
     aria-label="资金转款"
   >
@@ -487,7 +506,16 @@ async function submit(proposal: FundTransferCommand | null) {
         v-for="transfer in model.transfers"
         :key="transfer.id"
         :title="`${label(transfer.sourceScopeKey)} → ${label(transfer.destinationScopeKey)}`"
+        :data-deep-link-id="transfer.id"
+        :data-deep-link-focus="focusTransferId === transfer.id ? 'true' : undefined"
       >
+        <JgStatusTag
+          v-if="focusTransferId === transfer.id"
+          label="当前定位"
+          tone="primary"
+          size="small"
+          :dot="false"
+        />
         <p>{{ transfer.transferredOn }} · {{ formatYuanDisplay(transfer.amountYuan) }} · {{ statusLabel[transfer.status] }}</p>
         <p v-if="transfer.status === 'pending_receipt' || transfer.status === 'rejected_held'">
           转出资金已占用，收款账户尚未增加可用余额。

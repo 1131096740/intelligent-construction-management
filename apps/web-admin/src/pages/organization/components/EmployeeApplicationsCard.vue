@@ -1,5 +1,8 @@
 <template>
-  <div v-if="visible">
+  <div
+    v-if="visible"
+    ref="rootEl"
+  >
     <t-card
       :title="`入职申请（待处理 ${pendingCount}）`"
       bordered
@@ -11,6 +14,11 @@
           theme="error"
           :message="message"
         />
+        <t-alert
+          v-if="focusNotice"
+          theme="info"
+          :message="focusNotice"
+        />
         <div
           v-if="mobile"
           class="application-cards"
@@ -20,8 +28,17 @@
             v-for="row in sortedApplications"
             :key="row.id"
             class="application-card"
+            :data-deep-link-id="row.id"
+            :data-deep-link-focus="focusApplicationId === row.id ? 'true' : undefined"
           >
             <strong>{{ row.name }} · {{ row.phone }}</strong>
+            <JgStatusTag
+              v-if="focusApplicationId === row.id"
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
             <span>{{ statusText[row.status] }} · {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}</span>
             <span>提交时间 {{ formatApplicationTime(row.createdAt) }}</span>
             <ApprovalDocumentDownload
@@ -71,7 +88,19 @@
               <span class="jg-mono-code">{{ row.phone }}</span>
             </template>
             <template #status="{ row }">
-              {{ statusText[row.status as EmployeeApplication['status']] }}
+              <span
+                :data-deep-link-id="row.id"
+                :data-deep-link-focus="focusApplicationId === row.id ? 'true' : undefined"
+              >
+                {{ statusText[row.status as EmployeeApplication['status']] }}
+                <JgStatusTag
+                  v-if="focusApplicationId === row.id"
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </span>
             </template>
             <template #phoneVerified="{ row }">
               {{ row.phoneVerified ? '已通过短信验证' : '请核对本人手机号' }}
@@ -236,7 +265,8 @@
 </template>
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { routeLocationKey, routerKey } from "vue-router";
 import type { TableSort } from "tdesign-vue-next";
 import { ORGANIZATION_USER_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../../auth/auth.store";
@@ -245,7 +275,10 @@ import type { PersonalTableSort } from "../../../app/personal-table-preferences"
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import { scrollDeepLinkTargetIntoView } from "../../../lib/deep-link-focus";
+import { clearRouteQueryKeys, readSingleRouteQuery } from "../../../lib/new-tab-navigation";
 import { DUAL_SCOPE_ORGANIZATION_ROLE_KEYS, GLOBAL_ORGANIZATION_ROLE_KEYS, fetchOrganizationManagementCapabilities, type OrganizationDirectory, type OrganizationManagementCapabilities } from "../../../api/organization.api";
 import { fetchEmployeeApplications, reviewEmployeeApplication, type EmployeeApplication, type EmployeeReview } from "../../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -261,12 +294,24 @@ import {
 import AccountCredentialDialog from "../../../components/AccountCredentialDialog.vue";
 const auth = useAuthStore();
 const mobile = usePersonnelMobile();
+const injectedRoute = inject(routeLocationKey, null);
+const injectedRouter = inject(routerKey, null);
+const rootEl = ref<HTMLElement | null>(null);
 const props = defineProps<{ directory: OrganizationDirectory; capabilities: OrganizationManagementCapabilities; refreshKey: number }>();
 const emit = defineEmits<{ approved: [] }>();
 const applications = ref<EmployeeApplication[]>([]); const pendingCount = ref(0); const loading = ref(false); const message = ref("");
 const selected = ref<EmployeeApplication | null>(null); const resetTarget = ref<EmployeeApplication | null>(null);
+const focusNotice = ref("");
+const handledFocusApplicationId = ref("");
+const hasLoadedOnce = ref(false);
+const focusApplicationId = computed(() =>
+  injectedRoute
+    ? readSingleRouteQuery(injectedRoute.query, "applicationId") ||
+      readSingleRouteQuery(injectedRoute.query, "registrationId")
+    : ""
+);
 const activeApplications = computed(() => applications.value.filter((row) => row.status !== "approved"));
-const visible = computed(() => activeApplications.value.length > 0 || Boolean(message.value) || Boolean(selected.value) || Boolean(resetTarget.value));
+const visible = computed(() => activeApplications.value.length > 0 || Boolean(message.value) || Boolean(focusNotice.value) || Boolean(selected.value) || Boolean(resetTarget.value));
 type RoleArrangement = { roleKey: RoleKey | ""; scope: "global" | "project" | ""; projectId: string };
 const departmentId = ref(""); const roles = ref<RoleArrangement[]>([]);
 const identityVerified = ref(false); const reason = ref(""); const password = ref(""); const busy = ref(false); const reviewMessage = ref("");
@@ -323,15 +368,54 @@ function changeRole(index: number, draft: BusinessEntryDraftPayload) {
   roles.value[index] = role;
 }
 function canProcess(row: EmployeeApplication) { return row.status !== "chairman_review" || props.capabilities.canApproveImportantEmployees; }
+function clearFocusApplicationQuery() {
+  if (injectedRouter && injectedRoute) {
+    clearRouteQueryKeys(injectedRouter, injectedRoute, ["applicationId", "registrationId"]);
+  }
+}
+function tryApplyFocusApplication() {
+  const targetId = focusApplicationId.value;
+  if (!targetId) {
+    focusNotice.value = "";
+    handledFocusApplicationId.value = "";
+    return;
+  }
+  if (!hasLoadedOnce.value || loading.value) return;
+  if (handledFocusApplicationId.value === targetId) return;
+  const matched = activeApplications.value.find((row) => row.id === targetId);
+  if (matched && canProcess(matched) && ["pending", "chairman_review"].includes(matched.status)) {
+    focusNotice.value = "";
+    handledFocusApplicationId.value = matched.id;
+    open(matched);
+    return;
+  }
+  handledFocusApplicationId.value = targetId;
+  if (matched) {
+    focusNotice.value = matched.status === "chairman_review"
+      ? "该入职申请当前待董事长审核，请由董事长处理。"
+      : "该入职申请已处理或当前无需审核。";
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(matched.id, rootEl.value);
+    });
+    return;
+  }
+  focusNotice.value = "该入职申请已处理或当前账号无权审核。";
+}
 onMounted(load); watch(() => props.refreshKey, load);
-async function load() { if (loading.value) return; loading.value = true; try { const result = await fetchEmployeeApplications(); applications.value = Array.isArray(result.applications) ? result.applications : []; pendingCount.value = typeof result.pendingCount === "number" ? result.pendingCount : applications.value.length; message.value = ""; } catch (error) { message.value = formatUnknownApiError(error, "读取入职申请失败"); } finally { loading.value = false; } }
+watch(
+  [focusApplicationId, activeApplications, () => props.capabilities.canApproveImportantEmployees],
+  () => {
+    tryApplyFocusApplication();
+  }
+);
+async function load() { if (loading.value) return; loading.value = true; try { const result = await fetchEmployeeApplications(); applications.value = Array.isArray(result.applications) ? result.applications : []; pendingCount.value = typeof result.pendingCount === "number" ? result.pendingCount : applications.value.length; message.value = ""; hasLoadedOnce.value = true; } catch (error) { message.value = formatUnknownApiError(error, "读取入职申请失败"); } finally { loading.value = false; tryApplyFocusApplication(); } }
 function open(row: EmployeeApplication) {
   selected.value = row; departmentId.value = row.departmentId ?? "";
   roles.value = row.proposedRoles?.length ? row.proposedRoles.map((role) => ({ roleKey: role.roleKey,
     scope: role.scope ?? (role.projectId ? "project" as const : "global" as const), projectId: role.projectId ?? "" })) : [{ roleKey: "", scope: "", projectId: "" }];
   identityVerified.value = false; reason.value = ""; password.value = ""; reviewMessage.value = "";
 }
-function close() { if (busy.value) return; selected.value = null; password.value = ""; }
+function close() { if (busy.value) return; selected.value = null; password.value = ""; clearFocusApplicationQuery(); }
 async function review(decision: EmployeeReview["decision"]) {
   if (!selected.value || busy.value) return;
   if (!password.value || (decision === "return" && !reason.value.trim())) { reviewMessage.value = decision === "return" ? "请填写退回原因和本人当前密码" : "请输入本人当前密码"; return; }
@@ -342,7 +426,7 @@ async function review(decision: EmployeeReview["decision"]) {
       ...(decision !== "return" ? { departmentId: departmentId.value, roles: roles.value.map((role) => ({ roleKey: role.roleKey as RoleKey,
         ...(isDualScope(role) ? { scope: role.scope as "global" | "project" } : {}), ...(requiresProject(role) ? { projectId: role.projectId } : {}) })), identityVerified: identityVerified.value } : {}),
       reason: reason.value.trim(), confirmationPassword: password.value });
-    selected.value = null; reviewMessage.value = ""; await load(); emit("approved");
+    selected.value = null; reviewMessage.value = ""; clearFocusApplicationQuery(); await load(); emit("approved");
   } catch (error) { reviewMessage.value = formatUnknownApiError(error, "审核未完成，请刷新申请后重试"); } finally { busy.value = false; password.value = ""; }
 }
 async function reviewWithCapability(id: string, input: EmployeeReview) {

@@ -356,6 +356,7 @@
           :project-id="selectedProjectId"
           :quick-action="routeContractsQuickAction"
           :is-self-operated="isSelfOperatedProject"
+          :focus-record-id="routeFocusRecordId"
           @changed="loadOverview"
         />
       </t-tab-panel>
@@ -416,6 +417,7 @@
           :upstream-fund-facts-loading-more="upstreamFundFactsLoadingMore"
           :upstream-fund-confirmation-busy="upstreamFundConfirmationBusy"
           :can-confirm-upstream-fund-fact="canConfirmUpstreamFundFact"
+          :focus-record-id="routeFocusSection === 'cost-attribution' ? '' : routeFocusRecordId"
           @submit-receipt="submitReceipt"
           @update:receipt-entry-payload="receiptEntryPayload = $event"
           @update:receipt-bank-observation-reference="receiptForm.bankObservationReference = $event"
@@ -432,6 +434,7 @@
               :cost-attribution="costAttribution"
               :needs-review="Boolean(overview?.operatingProjection.costAttribution?.needsReview)"
               :error="costAttributionError"
+              :focus-record-id="routeFocusSection === 'cost-attribution' ? routeFocusRecordId : ''"
             >
               <template #candidate-actions="{ candidate }">
                 <t-button
@@ -518,10 +521,15 @@
         label="施工企业业务接管"
       >
         <template v-if="visitedTabs.has('affiliate-business')">
-          <AffiliateCompanyContractPanel :project-id="selectedProjectId" />
+          <AffiliateCompanyContractPanel
+            :project-id="selectedProjectId"
+            :focus-record-id="routeFocusRecordId"
+          />
           <AffiliateBusinessLedgerPanel
             :project-id="selectedProjectId"
             :initial-payment-request-id="routeAffiliatePaymentRequestId"
+            :initial-sub-tab="routeFocusSubTab"
+            :focus-record-id="routeFocusRecordId"
           />
         </template>
       </t-tab-panel>
@@ -966,7 +974,8 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgStatusBar, { type JgStatusBarSegment } from "../../components/JgStatusBar.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { normalizeAffiliateBusinessSubTab } from "../../lib/deep-link-focus";
+import { openRouteInNewTab, readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./components/AffiliateCompanyContractPanel.vue";
@@ -1080,8 +1089,11 @@ const routeRequestedTab = computed(() => {
   const raw = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
   return raw && LOCAL_OPERATING_TABS.has(raw) ? raw : "";
 });
+const routeFocusRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
+const routeFocusSubTab = computed(() => normalizeAffiliateBusinessSubTab(route.query.subTab));
+const routeFocusSection = computed(() => readSingleRouteQuery(route.query, "focusSection"));
 const routeHasRelationshipLedgerHint = computed(() =>
-  Boolean(route.query.ledgerSection || route.query.contractHandling)
+  Boolean(route.query.ledgerSection || route.query.contractHandling || route.query.reviewId)
 );
 const activeTab = ref(
   routeAffiliatePaymentRequestId.value
@@ -2403,7 +2415,7 @@ watch(
 );
 
 watch(
-  () => [route.query.projectId, route.query.project, route.query.tab] as const,
+  () => [route.query.projectId, route.query.project, route.query.tab, route.query.reviewId] as const,
   ([rawProjectId, rawLegacyProject, rawTab]) => {
     if (loadingProjects.value || projectSwitching.value) return;
     const requestedTab = typeof rawTab === "string" ? rawTab.trim() : "";

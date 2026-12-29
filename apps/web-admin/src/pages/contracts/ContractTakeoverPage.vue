@@ -53,6 +53,11 @@
         :message="error"
         role="alert"
       />
+      <t-alert
+        v-if="routeBatchId"
+        theme="info"
+        :message="filterProjectId ? '已按该历史接管批次所属项目筛选，请在下方查看并核对对应历史合同。' : '已定位到历史合同接管台账，请在下方按批次核对对应历史合同。'"
+      />
 
       <section class="takeover-panel">
         <div
@@ -1398,6 +1403,7 @@ import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.hel
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { resolveNextDefaultDescTableSort } from "./contract-list.config";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
@@ -1590,6 +1596,7 @@ async function withdrawTakeoverWithCapability(id: string, reason: string) {
 
 const route = useRoute();
 const router = useRouter();
+const routeBatchId = computed(() => readSingleRouteQuery(route.query, "batchId"));
 const auth = useAuthStore();
 const isCompact = useCompactViewport();
 

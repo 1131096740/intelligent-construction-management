@@ -15,9 +15,14 @@ import { fetchContractCounterparties } from "../../../api/contract-economic-revi
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
-import { computed, onMounted, ref, watch } from "vue";
+import {
+  normalizeAffiliateBusinessSubTab,
+  scrollDeepLinkTargetIntoView
+} from "../../../lib/deep-link-focus";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import {
   parseSortableBigInt,
@@ -70,6 +75,8 @@ const props = defineProps<{
   startWithUpwardSettlement?: boolean;
   initialPaymentRequestId?: string;
   initialQuickAction?: "contract" | "settlement" | "payment";
+  initialSubTab?: string;
+  focusRecordId?: string;
   contractsOnly?: boolean;
   openCreateSignal?: number;
 }>();
@@ -97,7 +104,15 @@ const loading = ref(false);
 const loadError = ref("");
 const notice = ref("");
 const noticeTheme = ref<"success" | "error">("success");
-const activeTab = ref<RecordType>("contract");
+const normalizedInitialSubTab = computed(() =>
+  normalizeAffiliateBusinessSubTab(props.initialSubTab)
+);
+const normalizedFocusRecordId = computed(() => props.focusRecordId?.trim() ?? "");
+const activeTab = ref<RecordType>(
+  normalizedInitialSubTab.value && (!props.contractsOnly || normalizedInitialSubTab.value === "contract")
+    ? normalizedInitialSubTab.value
+    : "contract"
+);
 const recordVisible = ref(false);
 const recordType = ref<RecordType>("contract");
 const recordMode = ref<AdjustmentMode>("original");
@@ -430,6 +445,42 @@ watch(
     openRecord("payment");
     paymentForm.value.paymentRequestCode = nextId.trim();
   }
+);
+watch(
+  normalizedInitialSubTab,
+  (nextSubTab) => {
+    if (!nextSubTab) return;
+    if (props.contractsOnly && nextSubTab !== "contract") return;
+    activeTab.value = nextSubTab;
+  },
+  { immediate: true }
+);
+watch(
+  [normalizedFocusRecordId, () => data.value, activeTab],
+  ([targetId, ledger, currentTab]) => {
+    if (!targetId || !ledger) return;
+    if (!normalizedInitialSubTab.value && !props.contractsOnly) {
+      if (ledger.settlements.some((row) => row.id === targetId) && currentTab !== "settlement") {
+        activeTab.value = "settlement";
+        return;
+      }
+      if (ledger.payments.some((row) => row.id === targetId) && currentTab !== "payment") {
+        activeTab.value = "payment";
+        return;
+      }
+    }
+    const activeRows =
+      currentTab === "settlement"
+        ? ledger.settlements
+        : currentTab === "payment"
+          ? ledger.payments
+          : ledger.contracts;
+    if (!activeRows.some((row) => row.id === targetId)) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId);
+    });
+  },
+  { immediate: true }
 );
 watch(
   [loading, data],
@@ -1451,6 +1502,8 @@ function errorMessage(error: unknown, fallback: string) {
             <JgMobileRecordCard
               v-for="row in sortedContracts"
               :key="row.id"
+              :data-deep-link-id="row.id"
+              :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               :title="row.counterpartyName || row.externalContractReference"
               :code="row.externalContractReference"
               :subtitle="contractTypeLabel(row.contractType)"
@@ -1460,6 +1513,17 @@ function errorMessage(error: unknown, fallback: string) {
               :amount="row.amountCents !== null ? formatMoney(row.amountCents) : undefined"
               :facts="affiliateContractMobileFacts(row)"
             >
+              <template
+                v-if="normalizedFocusRecordId === row.id"
+                #tags
+              >
+                <JgStatusTag
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </template>
               <template #actions>
                 <t-button
                   v-if="actionAvailable(row, 'confirm')"
@@ -1544,12 +1608,26 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag
-                variant="light"
-                :theme="statusTheme(row.status)"
+              <t-space
+                size="small"
+                align="center"
+                :data-deep-link-id="row.id"
+                :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               >
-                {{ statusLabel(row.status) }}
-              </t-tag>
+                <t-tag
+                  variant="light"
+                  :theme="statusTheme(row.status)"
+                >
+                  {{ statusLabel(row.status) }}
+                </t-tag>
+                <JgStatusTag
+                  v-if="normalizedFocusRecordId === row.id"
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </t-space>
             </template>
             <template #operation="{ row }">
               <t-space size="small" break-line>
@@ -1615,6 +1693,8 @@ function errorMessage(error: unknown, fallback: string) {
             <JgMobileRecordCard
               v-for="row in sortedSettlements"
               :key="row.id"
+              :data-deep-link-id="row.id"
+              :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               :title="row.counterpartyName"
               :code="row.periodLabel"
               :subtitle="row.affiliateCompanyContractId ? '对上（施工企业—我方）' : '表外（施工企业签约）'"
@@ -1624,6 +1704,17 @@ function errorMessage(error: unknown, fallback: string) {
               :amount="formatMoney(row.amountCents)"
               :facts="affiliateSettlementMobileFacts(row)"
             >
+              <template
+                v-if="normalizedFocusRecordId === row.id"
+                #tags
+              >
+                <JgStatusTag
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </template>
               <template #actions>
                 <t-button
                   v-if="actionAvailable(row, 'confirm')"
@@ -1690,12 +1781,26 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag
-                variant="light"
-                :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+              <t-space
+                size="small"
+                align="center"
+                :data-deep-link-id="row.id"
+                :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               >
-                {{ statusLabel(row.status) }}
-              </t-tag>
+                <t-tag
+                  variant="light"
+                  :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+                >
+                  {{ statusLabel(row.status) }}
+                </t-tag>
+                <JgStatusTag
+                  v-if="normalizedFocusRecordId === row.id"
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </t-space>
             </template>
             <template #operation="{ row }">
               <t-space size="small" break-line>
@@ -1747,6 +1852,8 @@ function errorMessage(error: unknown, fallback: string) {
             <JgMobileRecordCard
               v-for="row in sortedPayments"
               :key="row.id"
+              :data-deep-link-id="row.id"
+              :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               :title="row.counterpartyName"
               :code="row.externalPaymentReference || undefined"
               :subtitle="paymentKindLabel(row.paymentKind)"
@@ -1756,6 +1863,17 @@ function errorMessage(error: unknown, fallback: string) {
               :amount="formatMoney(row.amountCents)"
               :facts="affiliatePaymentMobileFacts(row)"
             >
+              <template
+                v-if="normalizedFocusRecordId === row.id"
+                #tags
+              >
+                <JgStatusTag
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </template>
               <template #actions>
                 <t-button
                   v-if="actionAvailable(row, 'confirm')"
@@ -1825,12 +1943,26 @@ function errorMessage(error: unknown, fallback: string) {
               </t-tag>
             </template>
             <template #status="{ row }">
-              <t-tag
-                variant="light"
-                :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+              <t-space
+                size="small"
+                align="center"
+                :data-deep-link-id="row.id"
+                :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
               >
-                {{ statusLabel(row.status) }}
-              </t-tag>
+                <t-tag
+                  variant="light"
+                  :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+                >
+                  {{ statusLabel(row.status) }}
+                </t-tag>
+                <JgStatusTag
+                  v-if="normalizedFocusRecordId === row.id"
+                  label="当前定位"
+                  tone="primary"
+                  size="small"
+                  :dot="false"
+                />
+              </t-space>
             </template>
             <template #operation="{ row }">
               <t-space size="small" break-line>

@@ -16,6 +16,7 @@ import { fetchProjects, type ProjectOptionReadModel } from "../api/core-flow-rea
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText, formatYuanDisplay } from "../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../lib/date-display";
+import { readSingleRouteQuery } from "../lib/new-tab-navigation";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import JgLedgerTable from "./JgLedgerTable.vue";
@@ -37,7 +38,17 @@ const props = withDefaults(
 const auth = useAuthStore();
 const route=useRoute();
 const routeSection=String(route.query.ledgerSection??"");
+const focusReviewId = computed(() => readSingleRouteQuery(route.query, "reviewId"));
 const section = ref<ContractLedgerSection>(["contracts","settlements","payments","receipts"].includes(routeSection)?routeSection as ContractLedgerSection:props.initialSection);
+watch(
+  focusReviewId,
+  (nextReviewId) => {
+    if (nextReviewId && section.value !== "contracts") {
+      section.value = "contracts";
+    }
+  },
+  { immediate: true }
+);
 const selectedProject = ref(props.projectId||String(route.query.projectId??""));
 const selectedCompany = ref("");
 const exporting = ref(false);
@@ -365,6 +376,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
     <ContractEconomicReviewPanel
       v-if="selectedProject && section === 'contracts' && canReadEconomicAndUpwardPanels"
       :project-id="selectedProject"
+      :focus-review-id="focusReviewId"
       @changed="load"
     />
     <div
