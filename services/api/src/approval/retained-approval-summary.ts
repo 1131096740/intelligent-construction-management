@@ -313,9 +313,6 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "fund_movement") {
     return "/资金移动工作台";
   }
-  if (businessType === "clearing_event" || businessType === "affiliate_clearing_authority") {
-    return "/清分工作台";
-  }
   if (businessType === "operating_takeover_batch" || businessType === "company_history_expense_batch") {
     return "/历史费用核实入账";
   }

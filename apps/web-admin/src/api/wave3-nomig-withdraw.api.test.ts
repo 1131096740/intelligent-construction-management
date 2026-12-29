@@ -7,7 +7,6 @@ vi.mock("./api-fetch", () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from "./api-fetch";
 import { withdrawSimpleTakeover } from "./simple-contract-takeover.api";
 import { withdrawPublicCashHandover } from "./public-cash-handover.api";
-import { withdrawClearingEvent } from "./clearing.api";
 import {
   abandonHistoryExpenseBatch,
   resubmitHistoryExpenseBatch,
@@ -30,10 +29,9 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
     mockApiFetch.mockImplementation(async () => okJson({ ok: true }));
   });
 
-  it("calls all 4 domain withdraw / draft-recovery endpoints with expected methods and payloads", async () => {
+  it("calls domain withdraw / draft-recovery endpoints with expected methods and payloads", async () => {
     await withdrawSimpleTakeover("takeover-1", "修改合同金额");
     await withdrawPublicCashHandover("handover-1", "重新盘点");
-    await withdrawClearingEvent("event-1", { expectedRevision: 2, idempotencyKey: "k-1", reason: "修改扣款" });
     await withdrawHistoryExpenseBatch({ companyEntityId: "co-1" }, "batch-1", { expectedRevision: 1, reason: "修正明细" });
     await updateHistoryExpenseDraftRow({ companyEntityId: "co-1" }, "batch-1", "row-1", { expectedRevision: 1, values: { amountYuan: "800.00" } });
     await resubmitHistoryExpenseBatch({ companyEntityId: "co-1" }, "batch-1", { expectedRevision: 2 });
@@ -42,7 +40,6 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
     expect(mockApiFetch.mock.calls.map(([path, init]) => [path, (init as RequestInit)?.method])).toEqual([
       ["/contract-takeovers/simple/takeover-1/withdraw", "POST"],
       ["/public-cash-handovers/handover-1/withdraw", "POST"],
-      ["/clearing-cases/events/event-1/withdraw", "POST"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/withdraw", "POST"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/draft-rows/row-1", "PATCH"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/resubmit", "POST"],
@@ -50,11 +47,10 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
     ]);
   });
 
-  it("wires ApprovalWithdrawDialog into all 4 owned Vue pages without password prompts", () => {
+  it("wires ApprovalWithdrawDialog into owned Vue pages without password prompts", () => {
     const pages = [
       "../pages/contracts/ContractTakeoverPage.vue",
       "../pages/funds/PublicCashHandoverPanel.vue",
-      "../pages/clearing/ClearingWorkbenchPage.vue",
       "../pages/projects/HistoryExpensePage.vue"
     ];
     for (const rel of pages) {

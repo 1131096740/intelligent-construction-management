@@ -19,8 +19,7 @@ const tasks = [
   { path: "/资金流水", label: "资金流水", description: "按项目/公司/日期/类型查看到账、付款、转入、转出、退款与余额" },
   { path: "/公司互转台账", label: "公司资金互转", description: "申请调剂、领导审批、到账核对与往来归还" },
   { path: "/项目经营", label: "项目经营", description: "查看项目账、资金和接管状态" },
-  { path: "/历史费用核实入账", label: "历史费用核实入账", description: "批量登记历史无合同费用，逐行核实后入账" },
-  { path: "/清分工作台", label: "施工企业扣款对账", description: "核对资金、分配与差异" }
+  { path: "/历史费用核实入账", label: "历史费用核实入账", description: "批量登记历史无合同费用，逐行核实后入账" }
 ] as const;
 
 const PERSONA_TASK_PRIORITY: Record<RolePersonaId, readonly string[]> = {
@@ -33,7 +32,6 @@ const PERSONA_TASK_PRIORITY: Record<RolePersonaId, readonly string[]> = {
     "/合同工作台",
     "/结算工作台",
     "/公司互转台账",
-    "/清分工作台",
     "/费用与报销工作台",
     "/综合采购申请",
     "/零星采购工作台"
@@ -46,7 +44,6 @@ const PERSONA_TASK_PRIORITY: Record<RolePersonaId, readonly string[]> = {
     "/资金流水",
     "/借款总台账",
     "/公司互转台账",
-    "/清分工作台",
     "/历史费用核实入账",
     "/项目经营",
     "/合同工作台",

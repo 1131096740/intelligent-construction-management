@@ -5,9 +5,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { OperatingProjectionService, OwnerSettlementBelowCentForCloseError } from "../operating-projection/operating-projection.service";
 import { ProjectService } from "../project/project.service";
 import { ProjectUpstreamFundBusinessEntryService } from "../project/project-upstream-fund-business-entry.service";
@@ -296,7 +294,6 @@ describe("POL-05 formal operating sources PostgreSQL", () => {
       })).rejects.toThrow("无权登记业主结算");
       const audit = new AuditService();
       const projection = new OperatingProjectionService(owner as never, new ProjectVisibilityService(owner as never),
-        new ClearingReconciliationReaderService(owner as never, new CompanyRoleResolverService(owner as never)),
         audit, new AuthService(owner as never, undefined as never, audit));
       const readCloseProjection = () => owner.$transaction(tx =>
         projection.readProjectInTransaction(tx, fixture.financeUserId, { projectId: fixture.projectId }));

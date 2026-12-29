@@ -40,59 +40,6 @@ describe("ApprovalDelegationService", () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it("persists an exact action and resource scope for clearing delegation", async () => {
-    const prisma = {
-      approvalDelegation: {
-        create: jest.fn().mockResolvedValue({
-          id: "delegation-scoped-1",
-          fromUserId: "user-a",
-          toUserId: "user-b"
-        })
-      },
-      user: {
-        findFirst: jest.fn().mockResolvedValue({ id: "user-b" })
-      },
-      userPosition: { findMany: jest.fn().mockResolvedValue([{ userId: "user-b" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([]) }
-    };
-    const projectVisibility = {
-      visibleProjectIds: jest.fn().mockResolvedValue(["project-1"])
-    };
-    const service = new ApprovalDelegationService(
-      prisma as never,
-      audit as never,
-      projectVisibility as never
-    );
-
-    await service.create("user-a", {
-      toUserId: "user-b",
-      startsAt: "2026-06-23T00:00:00.000Z",
-      endsAt: "2026-07-23T00:00:00.000Z",
-      actionKey: "clearing.confirm",
-      resourceType: "clearing_event",
-      resourceId: "event-1"
-    });
-
-    expect(prisma.approvalDelegation.create).toHaveBeenCalledWith({
-      data: {
-        fromUserId: "user-a",
-        toUserId: "user-b",
-        startsAt: new Date("2026-06-23T00:00:00.000Z"),
-        endsAt: new Date("2026-07-23T00:00:00.000Z"),
-        actionKey: "clearing.confirm",
-        resourceType: "clearing_event",
-        resourceId: "event-1"
-      }
-    });
-    expect(audit.record).toHaveBeenCalledWith(prisma, expect.objectContaining({
-      metadata: expect.objectContaining({
-        actionKey: "clearing.confirm",
-        resourceType: "clearing_event",
-        resourceId: "event-1"
-      })
-    }));
-  });
-
   it("rejects a partially scoped delegation", async () => {
     const prisma = { approvalDelegation: { create: jest.fn() } };
     const service = new ApprovalDelegationService(prisma as never, audit as never);
@@ -562,14 +509,6 @@ describe("ApprovalDelegationService", () => {
             resourceType: "general_procurement_approval_duty",
             resourceId: "round-gen:0",
             createdAt: new Date("2026-12-15T02:00:00.000Z")
-          },
-          {
-            id: "del-clearing",
-            fromUserId: "u-a",
-            toUserId: "u-b",
-            resourceType: "clearing_event",
-            resourceId: "ev-1",
-            createdAt: new Date("2026-12-15T03:00:00.000Z")
           }
         ])
       },
@@ -603,16 +542,6 @@ describe("ApprovalDelegationService", () => {
           { id: "gp-1", code: "ZH-2026-003", projectId: null, reason: "办公电脑采购" }
         ])
       },
-      clearingEvent: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "ev-1",
-            clearingCaseId: "cc-1",
-            kind: "withholding",
-            clearingCase: { projectId: "proj-1", governedSubjectKey: "劳务管理费" }
-          }
-        ])
-      },
       project: {
         findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "川西路桥项目" }])
       }
@@ -633,12 +562,6 @@ describe("ApprovalDelegationService", () => {
         summary: "办公电脑采购",
         businessCode: "ZH-2026-003",
         targetPath: "/综合采购申请/gp-1"
-      }),
-      expect.objectContaining({
-        id: "del-clearing",
-        projectName: "川西路桥项目",
-        summary: "清分确认（劳务管理费）",
-        targetPath: "/清分工作台?recordId=cc-1&projectId=proj-1"
       })
     ]);
   });

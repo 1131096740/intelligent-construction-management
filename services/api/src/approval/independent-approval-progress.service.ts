@@ -82,8 +82,6 @@ const SENSITIVE_FINANCIAL_INDEPENDENT_KINDS = new Set<string>([
   'upward_receipt_match',
   'contract_legacy_debt_offset',
   'operating_cost_attribution',
-  'clearing_event',
-  'affiliate_clearing_authority',
   'fund_movement',
   'loan_repayment',
   'upstream_fund',

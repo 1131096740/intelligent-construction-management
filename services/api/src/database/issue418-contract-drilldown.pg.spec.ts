@@ -3,10 +3,8 @@ import { PrismaService } from "./prisma.service";
 import { assertOrderedIssue333Database } from "../../test-support/ordered-issue333-fixture";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { createOperatingSourceRegistry } from "../operating-ledger/operating-ledger.module";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -211,8 +209,7 @@ run("issue #418 contract drill-down on the ordered operating ledger", () => {
     const audit = new AuditService();
     const auth = new AuthService(prisma, new JwtTokenService(), audit);
     const projection = new OperatingProjectionService(
-      prisma, new ProjectVisibilityService(prisma),
-      new ClearingReconciliationReaderService(prisma, new CompanyRoleResolverService(prisma)), audit, auth
+      prisma, new ProjectVisibilityService(prisma), audit, auth
     );
     const projects = new ProjectService(prisma, audit, auth, undefined, replay, projection);
     const overview = await projects.getOperatingFundsOverview(project.id, reader.id);

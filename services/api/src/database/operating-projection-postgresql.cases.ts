@@ -8,10 +8,7 @@ import { OPERATING_IMPACT_KINDS, OPERATING_IMPACT_KIND_LABELS } from "@jiangkong
 import { createHash, randomUUID } from "node:crypto";
 
 import { AuditService } from "../audit/audit.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { ClearingService } from "../clearing/clearing.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { registeredPaymentInstalled } from "./registered-payment-catalog";
 import { FileService } from "../file/file.service";
 import { FundsWorkbenchService } from "../funds-workbench/funds-workbench.service";
@@ -114,14 +111,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
   const audit = new AuditService();
   const ledger = new OperatingLedgerService(prisma as never);
   const visibility = new ProjectVisibilityService(prisma as never);
-  const roles = new CompanyRoleResolverService(prisma as never);
-  const clearing = new ClearingReconciliationReaderService(prisma as never, roles);
-  const clearingWorkflow = new ClearingService(
-    prisma as never,
-    roles,
-    ledger,
-    audit
-  );
   const files = new FileService(prisma as never, audit);
   const exportConfirmation = {
     confirmPassword: jest.fn().mockResolvedValue(undefined)
@@ -147,7 +136,7 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
     // Independent cases get real service instances and their normal limiter.
     // No clock mocking, limiter override, or database reset is used.
     projection = new OperatingProjectionService(
-      prisma as never, visibility, clearing, audit, exportConfirmation as never
+      prisma as never, visibility, audit, exportConfirmation as never
     );
     projects = new ProjectService(prisma as never, audit, undefined, undefined, undefined, projection);
     funds = new FundsWorkbenchService(me, projection);
@@ -331,7 +320,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
       },
       impacts: [impact("future-income", "confirmed_income", 9_999n, "increase")]
     });
-    await createCurrentClearingRiskFixture();
     finishPhase();
   });
 
@@ -544,40 +532,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
       expect(content).not.toContain("subjectId");
     }
 
-    const currentClearingView = await projection.getProjectView(READER_ID, {
-      projectId: PROJECT_ID,
-      sourceType: "clearing_event_version",
-      costCategoryCode: "construction_enterprise_deduction",
-      constructionEnterpriseId: affiliate.businessPartyId
-    });
-    expect(currentClearingView.restrictions.openPendingReconciliationGrossCents).toBe("60");
-    expect(currentClearingView.sources).toEqual(expect.arrayContaining([
-      expect.objectContaining({ sourceTypeLabel: "施工企业清分" })
-    ]));
-    const currentClearingDetails = await projection.getProjectDetailPage(READER_ID, {
-      projectId: PROJECT_ID,
-      sourceType: "clearing_event_version",
-      costCategoryCode: "construction_enterprise_deduction",
-      constructionEnterpriseId: affiliate.businessPartyId
-    });
-    expect(currentClearingDetails.items.length).toBeGreaterThan(0);
-    expect(currentClearingDetails.items[0]).not.toHaveProperty("factId");
-    expect(currentClearingDetails.items[0]).not.toHaveProperty("impactId");
-    expect(currentClearingDetails.items[0]).not.toHaveProperty("subjectId");
-    expect(currentClearingDetails.items[0]).not.toHaveProperty("description");
-    const clearingExport = await projection.exportView(READER_ID, {
-      scopeKind: "project",
-      projectId: PROJECT_ID,
-      sourceType: "clearing_event_version",
-      costCategoryCode: "construction_enterprise_deduction",
-      constructionEnterpriseId: affiliate.businessPartyId
-    }, "pg16-confirmation-password", "construction_enterprise_funds_reconciliation");
-    const clearingExportContent = await readUtf8Stream(clearingExport.stream);
-    expect(clearingExportContent).toContain('"待核对状态"');
-    expect(clearingExportContent).toContain('"待核对"');
-    expect(clearingExportContent).toContain('"施工企业扣费"');
-    expect(clearingExportContent).not.toContain("construction_enterprise_deduction");
-
     for (const filters of [
       { occurredFrom: "2026-09-01", occurredTo: "2026-09-01", rowStatus: "retroactive_confirmation" as const },
       { occurredFrom: "2026-09-02" },
@@ -597,14 +551,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
       expect(filterAudit.metadata).toEqual(expect.objectContaining({
         filters: expect.objectContaining(filters)
       }));
-    }
-    for (const period of [{}, { occurredFrom: "2026-08-01" }]) {
-      const result = await projection.exportView(READER_ID, {
-        scopeKind: "project", projectId: PROJECT_ID, sourceType: "clearing_event_version",
-        rowStatus: "pending_reconciliation", ...period
-      }, "pg16-confirmation-password", "construction_enterprise_funds_reconciliation");
-      const content = await readUtf8Stream(result.stream);
-      expect(content.includes('"待核对"')).toBe(!("occurredFrom" in period));
     }
 
     const historicalClearingView = await projection.getProjectView(READER_ID, {
@@ -1504,111 +1450,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
     };
   }
 
-  async function createCurrentClearingRiskFixture() {
-    const preparerUserId = `pol108-clearing-preparer-${runId}`;
-    const attesterUserId = `pol108-clearing-attester-${runId}`;
-    const confirmerUserId = `pol108-clearing-confirmer-${runId}`;
-    await prisma.user.createMany({
-      data: [preparerUserId, attesterUserId, confirmerUserId].map((id) => ({
-        id,
-        name: "POL-108 清分风险动态验收",
-        mustChangePassword: false,
-        isActive: true
-      }))
-    });
-    const [financeStaffPosition, financeDirectorPosition] = await Promise.all([
-      prisma.position.findUniqueOrThrow({ where: { key: "finance_staff" } }),
-      prisma.position.findUniqueOrThrow({ where: { key: "finance_director" } })
-    ]);
-    await prisma.userPosition.createMany({
-      data: [
-        {
-          userId: preparerUserId,
-          positionId: financeStaffPosition.id,
-          projectId: null
-        },
-        {
-          userId: attesterUserId,
-          positionId: financeStaffPosition.id,
-          projectId: null
-        },
-        {
-          userId: confirmerUserId,
-          positionId: financeDirectorPosition.id,
-          projectId: null
-        }
-      ]
-    });
-    const clearingCase = await prisma.clearingCase.create({
-      data: {
-        id: randomUUID(),
-        projectId: PROJECT_ID,
-        constructionEnterpriseAssignmentId: affiliate.assignmentId,
-        category: "management_fee",
-        governedSubjectKey: `pol108-clearing-subject-${runId}`,
-        authoritativeGrossCapCents: 1_000n,
-        createdByUserId: preparerUserId
-      }
-    });
-    const prepared = clearingEventResult(await clearingWorkflow.createEvent(
-      preparerUserId,
-      clearingCase.id,
-      {
-        idempotencyKey: randomUUID(),
-        expectedRevision: clearingCase.revision,
-        kind: "pending_reconciliation",
-        amountCents: "60",
-        evidenceLevel: "B",
-        businessReason: "POL-108 风险筛选与历史截止动态验收",
-        reconciliationIntent: {
-          operation: "open_item",
-          itemDefinition: { mode: "independent", amountCents: "60" },
-          coverages: []
-        }
-      }
-    ));
-    const draft = await prisma.clearingEventVersion.findUniqueOrThrow({
-      where: { id: prepared.versionId },
-      select: { id: true, fingerprint: true }
-    });
-    const submitted = clearingEventResult(await clearingWorkflow.submitEvent(
-      preparerUserId,
-      prepared.id,
-      {
-        idempotencyKey: randomUUID(),
-        expectedRevision: prepared.revision,
-        eventVersionId: draft.id,
-        expectedFingerprint: draft.fingerprint
-      }
-    ));
-    const submittedVersion = await prisma.clearingEventVersion.findUniqueOrThrow({
-      where: { id: submitted.versionId },
-      select: { id: true, fingerprint: true }
-    });
-    const attested = clearingEventResult(await clearingWorkflow.attestEvent(
-      attesterUserId,
-      prepared.id,
-      {
-        idempotencyKey: randomUUID(),
-        expectedRevision: submitted.revision,
-        eventVersionId: submittedVersion.id,
-        expectedFingerprint: submittedVersion.fingerprint
-      }
-    ));
-    const currentCase = await prisma.clearingCase.findUniqueOrThrow({
-      where: { id: clearingCase.id },
-      select: { revision: true }
-    });
-    await clearingWorkflow.confirmEvent(confirmerUserId, prepared.id, {
-      idempotencyKey: randomUUID(),
-      expectedRevision: attested.revision,
-      expectedCaseRevision: currentCase.revision,
-      eventVersionId: submittedVersion.id,
-      expectedFingerprint: submittedVersion.fingerprint,
-      confirmed: true
-    });
-  }
-
   async function append(
     sourceType: string,
     overrides: Partial<Extract<AppendOperatingFactInput, { amountCents: bigint }>>
@@ -1659,18 +1500,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
       direction,
       description: `POL-108 ${key}`,
       ...overrides
-    };
-  }
-
-  function clearingEventResult(value: unknown): {
-    id: string;
-    versionId: string;
-    revision: number;
-  } {
-    return value as {
-      id: string;
-      versionId: string;
-      revision: number;
     };
   }
   // Each case must be claimed by a real named it() in its shard's spec file.

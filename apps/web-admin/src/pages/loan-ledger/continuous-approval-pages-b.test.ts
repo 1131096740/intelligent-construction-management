@@ -436,7 +436,6 @@ describe("Wave 2B continuous approval integration (14 detail pages + 8 workbench
   it("all 5 workbench pages (+ transfer & handover panels) watch deep-link route params and report completion", () => {
     const workbenches = [
       { file: "projects/HistoryExpensePage.vue", businessType: "company_history_expense_batch" },
-      { file: "clearing/ClearingWorkbenchPage.vue", businessType: "clearing_event" },
       { file: "fund-movements/CompanyTransferPage.vue", businessType: "company_transfer" },
       { file: "settlements/SignedContractSettlementPage.vue", businessType: "signed_contract_settlement" },
       { file: "funds/FundAccountsPage.vue", businessType: "fund_account_balance_registration" },

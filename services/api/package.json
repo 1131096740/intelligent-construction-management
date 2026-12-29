@@ -25,8 +25,6 @@
     "preverify:payment-approval-concurrency:local": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/api build",
     "verify:payment-approval-concurrency:local": "node prisma/run-payment-approval-concurrency-local.cjs",
     "verify:pol214-authority-concurrency:local": "node prisma/run-pol214-authority-concurrency-local.cjs",
-    "preverify:pol275-clearing-reconciliation:local": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/shared-domain build && node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/api exec prisma generate",
-    "verify:pol275-clearing-reconciliation:local": "node prisma/run-pol275-clearing-reconciliation-local.cjs",
     "preverify:pol108-operating-projection:local": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/shared-domain build && node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/api exec prisma generate",
     "verify:pol108-operating-projection:local": "node prisma/run-pol108-operating-projection-local.cjs",
     "preverify:contract-template-scenario-concurrency:local": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/api build",

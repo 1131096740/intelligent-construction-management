@@ -134,12 +134,11 @@
 
 ---
 
-## 五、特殊经营机制、清分对账与导出红线（`#275`, `#108`, `2026-12-29` 拍板收口）
+## 五、特殊经营机制与导出红线（`#108`, `2026-12-29` 拍板收口）
 
-- **已退场独立子台账（2026-12-29 决策 3 & 4）**：
-  - 独立「项目必要支出预留」（`#279` `/必要费用准备`）、「项目资金争议冻结」（`#280` `/一般争议资金`）、独立多场景「历史经营接管」（`/历史经营接管`）与旧财务接管（`historical-financial-takeover`）已按业务所有者拍板正式下线；底层数据库表保留不删以维护历史追溯与数据库触发器完整性，项目经营投影、付款计划与财务报表中的 `necessaryExpenseReserveCents/Yuan` 与争议冻结字段继续保持 `"0"` 零值兼容输出。
+- **已退场独立子台账（2026-12-29 决策 1、3 & 4）**：
+  - 独立「清分对账 / 施工企业扣款对账」（`#275` `/清分工作台`，`clearing` / `affiliate-clearing-authority`）、「项目必要支出预留」（`#279` `/必要费用准备`）、「项目资金争议冻结」（`#280` `/一般争议资金`）、独立多场景「历史经营接管」（`/历史经营接管`）与旧财务接管（`historical-financial-takeover`）已按业务所有者拍板正式下线；底层数据库表保留不删以维护历史追溯与数据库触发器完整性，项目经营投影、付款计划与财务报表中的 `estimatedClearingExpenseCents`、`necessaryExpenseReserveCents/Yuan` 与争议冻结字段继续保持 `"0"` 零值兼容输出，施工企业实际扣费继续统一由现役 `/项目经营 → 施工企业实际扣费` 维护。
   - **现役保留**：项目级与公司级**「历史费用核实入账」（`HIS-10`–`HIS-12`，`/历史费用核实入账`，`HistoryExpenseService` / `CompanyHistoryExpenseService`）**继续完整运行，并沿用 `OperatingTakeoverBatch` 底座与 `historical_expense` 场景复核待办。
-- **清分对账 V1.2（`#275`）**：短期分配项区分 `allocation | coverage | prior_economic_allocation`，可用额度 `usable = source.amountCents - netEconomicAllocation - activeCoverageOccupancy`，由 `Serializable` 事务确认。
 - **经营只读投影与 CSV 导出预算护栏（`#108` & `#558`）**：使用 PostgreSQL `Repeatable Read` 快照、500 项目上限、总工作预算 2 万条事实 / 10 万条影响 / 64 MiB 及受限分支 2 万 / 4 万 / 8 MiB，支持 `rowStatus`、时间范围过滤及 `fundedAmountCents` 历史兼容，并在 `#558` 增加 TOAST 列级预算预检与水位缓存防止内存溢出。
 
 ---

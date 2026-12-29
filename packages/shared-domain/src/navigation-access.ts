@@ -273,7 +273,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
       "history_expense.correct"
     ]
   },
-  clearing_workbench: { kind: "actions", actions: ["clearing.read"], globalOnly: true },
   employee_management: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS, globalOnly: true },
   organization_governance: {
     kind: "positions",

@@ -787,8 +787,6 @@ export function workItemBusinessTypeLabel(
     project_owner_contract: "业主主合同复核",
     project_owner_contract_supplement: "业主补充协议",
     project_construction_payment_correction: "工程款更正复核",
-    clearing_event: "清分事项复核",
-    affiliate_clearing_authority: "挂靠清分授权",
     company_transfer: "公司互转审批",
     company_transfer_correction: "公司互转更正",
     registered_fund_transfer: "资金划转复核",

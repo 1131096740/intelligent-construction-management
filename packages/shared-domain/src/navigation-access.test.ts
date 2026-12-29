@@ -99,7 +99,6 @@ describe("navigation entry access matrix", () => {
       expect(cashier.has(allowed)).toBe(true);
     }
     for (const denied of [
-      "clearing_workbench",
       "audit_logs",
       "employee_management"
     ] as NavigationEntryKey[]) {
@@ -108,7 +107,6 @@ describe("navigation entry access matrix", () => {
 
     const accountant = visible("finance_accountant");
     for (const allowed of [
-      "clearing_workbench",
       "historical_expense",
       "fund_account",
       "fund_flow",
@@ -194,7 +192,6 @@ describe("navigation entry access matrix", () => {
       "project_workbench",
       "historical_contract_takeover",
       "historical_expense",
-      "clearing_workbench",
       "contract_template_library",
       "fund_account",
       "fund_handling_workbench",
@@ -425,7 +422,6 @@ describe("navigation entry access matrix", () => {
 
   it("所有全局级菜单均声明 globalOnly，项目级兼岗（globalRoleKeys 为空）不会看到会被踢回首页的全局入口", () => {
     const globalOnlyEntries: readonly NavigationEntryKey[] = [
-      "clearing_workbench",
       "employee_management",
       "organization_governance",
       "fund_account",

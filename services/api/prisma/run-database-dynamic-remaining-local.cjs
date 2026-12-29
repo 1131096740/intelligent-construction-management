@@ -154,7 +154,6 @@ const GROUPS = [
       "src/database/project-upstream-fund-fact-db.spec.ts",
       "src/database/business-entry-definition-postgres.spec.ts",
       "src/database/operating-ledger-concurrency.spec.ts",
-      "src/database/clearing-concurrency.spec.ts",
       "src/database/operating-source-replay-consistency.spec.ts",
       "src/database/pol05-operating-source-facts.spec.ts",
       "src/database/contract-governance-file-concurrency.spec.ts",
@@ -172,7 +171,6 @@ const GROUPS = [
       RUN_APPROVAL_REVIEW_CONCURRENCY: "1",
       RUN_PROJECT_UPSTREAM_FUND_DB_TESTS: "1",
       RUN_OPERATING_LEDGER_DATABASE: "1",
-      RUN_CLEARING_DATABASE: "1",
       RUN_OPERATING_SOURCE_REPLAY_DATABASE: "1",
       RUN_POL05_OPERATING_SOURCE_DATABASE: "1",
       OPERATING_LEDGER_DATABASE_URL: "databaseUrl",
@@ -182,7 +180,7 @@ const GROUPS = [
       RUN_POL215_DATABASE: "1",
       RUN_REGISTERED_FUND_ACCOUNT_DATABASE: "1"
     },
-    pendingTests: 41,
+    pendingTests: 40,
     requiresOperatingLedgerWriteSecret: true
   },
   {

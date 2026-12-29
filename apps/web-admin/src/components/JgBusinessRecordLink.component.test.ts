@@ -46,10 +46,10 @@ describe("JgBusinessRecordLink V2", () => {
 
   it("renders target=_blank and rel=noopener noreferrer when newTab is explicitly true", async () => {
     const html = await renderLink({
-      businessType: "clearing",
+      businessType: "company_transfer",
       recordId: "case-42",
       routeContext: { projectId: "proj-9" },
-      label: "查看清分详情",
+      label: "查看互转详情",
       newTab: true
     });
 
@@ -57,7 +57,7 @@ describe("JgBusinessRecordLink V2", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("recordId=case-42");
     expect(html).toContain("projectId=proj-9");
-    expect(html).toContain("查看清分详情");
+    expect(html).toContain("查看互转详情");
   });
 
   it("supports button-primary, small/medium sizing, and mobile-primary appearances as semantic <a> elements", async () => {

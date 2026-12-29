@@ -18,7 +18,6 @@ function makeWatermarkRow(overrides: Partial<Record<string, string>> = {}) {
     cashLinkWm: "0:",
     affiliateWm: "0::",
     companyWm: "0::",
-    clearingWm: "0::0::0::0::0",
     reserveWm: "0:::0",
     disputeWm: "0:::0",
     takeoverWm: "0:::0",
@@ -280,57 +279,6 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
     expect(noopExecuteRaw).not.toHaveBeenCalled();
   });
 
-  it("invalidates fast watermark digest and projectMetadataDigest whenever ClearingReconciliationDecisionSeal updates without POL-275 table triggers", async () => {
-    const readAt = new Date("2026-12-10T10:00:00.000Z");
-    const observedSql: string[] = [];
-    const makeFastTx = (clearingReconciliationWm: string) => ({
-      projectLedgerWatermark: { findUnique: jest.fn() },
-      $queryRaw: jest.fn(async (query: Prisma.Sql) => {
-        observedSql.push(query.strings.join(" "));
-        return [
-          {
-            watermarkSchema: "jg_proj_fast_wm_v2",
-            globalVersion: 2n,
-            projectRows: [
-              {
-                projectId: "p-1",
-                code: "XM-1",
-                name: "测试项目",
-                version: "10",
-                crossedBoundary: false
-              }
-            ],
-            nonOperatingIncomeWm: "0:0::::",
-            clearingReconciliationWm
-          }
-        ];
-      })
-    });
-
-    const before = await readProjectionWatermarkState(makeFastTx("0::") as never, {
-      projectIds: ["p-1"],
-      cutoffAt: readAt,
-      readAt,
-      includeDetailTables: false
-    });
-    const after = await readProjectionWatermarkState(
-      makeFastTx("1:2026-12-10T10:00:00.000Z:ev-ver-1") as never,
-      {
-        projectIds: ["p-1"],
-        cutoffAt: readAt,
-        readAt,
-        includeDetailTables: false
-      }
-    );
-
-    expect(observedSql[0]).toContain('public."ClearingReconciliationDecisionSeal"');
-    expect(observedSql[0]).toContain('AS "clearingReconciliationWm"');
-    expect(before?.source).toBe("fast_watermark");
-    expect(after?.source).toBe("fast_watermark");
-    expect(after?.digest).not.toBe(before?.digest);
-    expect(after?.projectMetadataDigest).not.toBe(before?.projectMetadataDigest);
-  });
-
   it("serves warm OperatingProjectionService reads from verified watermark cache and immediately invalidates on ledger change", async () => {
     const readAt = new Date("2026-09-11T01:02:03.000Z");
     let currentFactWm = "0:::0";
@@ -382,22 +330,10 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
       visibleProjectIdsWithinBudgetInTransaction: jest.fn().mockResolvedValue(["p-1"]),
       effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(new Map([["p-1", ["finance_director"]]]))
     };
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-        projectId: "p-1",
-        relationshipCompleteness: "modeled",
-        openPendingReconciliationGrossCents: 0n,
-        openCoveredReconciliationCents: 0n,
-        openUncoveredReconciliationCents: 0n,
-        continuedWithheldRetainedCents: 0n,
-        cases: []
-      })
-    };
 
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      clearing as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -408,14 +344,12 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
     expect(tx.operatingFact.findMany).toHaveBeenCalled();
     expect(service.getSnapshotCacheStats()).toMatchObject({ size: 1, hits: 0, misses: 1, invalidations: 0 });
 
-    // 2) Warm hit: skips preflight, operatingFact scan, and clearing reconciliation completely!
+    // 2) Warm hit: skips preflight and operatingFact scan completely!
     tx.operatingFact.findMany.mockClear();
-    clearing.readClearingReconciliationRiskInTransaction.mockClear();
     const second = await service.getProjectView("user-1", { projectId: "p-1" });
     expect(second).toEqual(first);
     expect(preflightCalls).toBe(1);
     expect(tx.operatingFact.findMany).not.toHaveBeenCalled();
-    expect(clearing.readClearingReconciliationRiskInTransaction).not.toHaveBeenCalled();
     expect(service.getSnapshotCacheStats()).toMatchObject({ size: 1, hits: 1, misses: 1, invalidations: 0 });
 
     // 3) After any ledger write changes watermark: invalidates immediately and recomputes fresh!

@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 613,
+    "registeredActionCount": 603,
     "pageActionCount": 101,
-    "backgroundActionCount": 512,
-    "reachableVueFileCount": 306,
-    "routeRootCount": 108,
-    "totalVueFileCount": 310,
-    "parsedVueFileCount": 310,
-    "reachableProductionModuleCount": 556,
-    "templateEventDirectiveCount": 3003,
+    "backgroundActionCount": 502,
+    "reachableVueFileCount": 305,
+    "routeRootCount": 107,
+    "totalVueFileCount": 309,
+    "parsedVueFileCount": 309,
+    "reachableProductionModuleCount": 551,
+    "templateEventDirectiveCount": 2977,
     "propCallbackDirectiveCount": 0,
-    "coveredProductionMutationConsumerCount": 614,
-    "candidateProductionMutationConsumerCount": 614,
-    "acceptedProductionMutationConsumerCount": 614,
-    "productionMutationConsumerPairCount": 614,
+    "coveredProductionMutationConsumerCount": 604,
+    "candidateProductionMutationConsumerCount": 604,
+    "acceptedProductionMutationConsumerCount": 604,
+    "productionMutationConsumerPairCount": 604,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 563,
-    "reachableProductionModuleCount": 556,
-    "totalVueFileCount": 310,
-    "parsedVueFileCount": 310
+    "totalProductionModuleCount": 558,
+    "reachableProductionModuleCount": 551,
+    "totalVueFileCount": 309,
+    "parsedVueFileCount": 309
   },
   "actions": [
     {
@@ -43,7 +43,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
@@ -113,7 +112,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
@@ -2367,656 +2365,6 @@
             "localCallChain": [
               "savePartyVersionWithCapability",
               "createBusinessPartyVersion"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.case.create",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createClearingCaseWithCapability",
-        "kind": "background_call",
-        "sourceLine": 964,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.prepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "createClearingCase",
-          "method": "POST",
-          "path": "/clearing-cases",
-          "normalizedKey": "POST /clearing-cases",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases",
-            "normalizedKey": "POST /clearing-cases",
-            "controller": "ClearingController",
-            "handler": "createCase",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.prepare"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createClearingCaseWithCapability",
-              "createClearingCase"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.attest",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "attestClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1011,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.attest",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "attestClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/attest",
-          "normalizedKey": "POST /clearing-cases/events/:param/attest",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/attest",
-            "normalizedKey": "POST /clearing-cases/events/:param/attest",
-            "controller": "ClearingController",
-            "handler": "attestEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.attest"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "attestClearingEventWithCapability",
-              "attestClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1001,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.confirm",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "confirmClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/confirm",
-          "normalizedKey": "POST /clearing-cases/events/:param/confirm",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/confirm",
-            "normalizedKey": "POST /clearing-cases/events/:param/confirm",
-            "controller": "ClearingController",
-            "handler": "confirmEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.confirm"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmClearingEventWithCapability",
-              "confirmClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.delete-draft",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "deleteClearingEventDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1041,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.prepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "deleteClearingEventDraft",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/draft-deletion",
-          "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/draft-deletion",
-            "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
-            "controller": "ClearingController",
-            "handler": "deleteEventDraft",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.prepare"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "deleteClearingEventDraftWithCapability",
-              "deleteClearingEventDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.prepare",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 971,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.prepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "createClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/:param/events",
-          "normalizedKey": "POST /clearing-cases/:param/events",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/:caseId/events",
-            "normalizedKey": "POST /clearing-cases/:param/events",
-            "controller": "ClearingController",
-            "handler": "createEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.prepare"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createClearingEventWithCapability",
-              "createClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.reopen",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reopenClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1031,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.reopen",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "reopenClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/reopen",
-          "normalizedKey": "POST /clearing-cases/events/:param/reopen",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/reopen",
-            "normalizedKey": "POST /clearing-cases/events/:param/reopen",
-            "controller": "ClearingController",
-            "handler": "reopenEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.reopen"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "reopenClearingEventWithCapability",
-              "reopenClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.return",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "returnClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1021,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.return",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "returnClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/return",
-          "normalizedKey": "POST /clearing-cases/events/:param/return",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/return",
-            "normalizedKey": "POST /clearing-cases/events/:param/return",
-            "controller": "ClearingController",
-            "handler": "returnEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.return"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "returnClearingEventWithCapability",
-              "returnClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.revise",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reviseClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 981,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.prepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "reviseClearingEvent",
-          "method": "PATCH",
-          "path": "/clearing-cases/events/:param/draft",
-          "normalizedKey": "PATCH /clearing-cases/events/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/clearing-cases/events/:eventId/draft",
-            "normalizedKey": "PATCH /clearing-cases/events/:param/draft",
-            "controller": "ClearingController",
-            "handler": "reviseEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.prepare"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "reviseClearingEventWithCapability",
-              "reviseClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.submit",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 991,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.submit",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "submitClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/submit",
-          "normalizedKey": "POST /clearing-cases/events/:param/submit",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/submit",
-            "normalizedKey": "POST /clearing-cases/events/:param/submit",
-            "controller": "ClearingController",
-            "handler": "submitEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.submit"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitClearingEventWithCapability",
-              "submitClearingEvent"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "clearing.event.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/清分工作台"
-      ],
-      "ownerRoutePaths": [
-        "/清分工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawClearingEventWithCapability",
-        "kind": "background_call",
-        "sourceLine": 1069,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "clearing.submit",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-          "wrapper": "withdrawClearingEvent",
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/withdraw",
-          "normalizedKey": "POST /clearing-cases/events/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/clearing-cases/events/:eventId/withdraw",
-            "normalizedKey": "POST /clearing-cases/events/:param/withdraw",
-            "controller": "ClearingController",
-            "handler": "withdrawEvent",
-            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "clearing.submit"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawClearingEventWithCapability",
-              "withdrawClearingEvent"
             ]
           },
           "ticketFollowups": []
@@ -6685,7 +6033,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6753,7 +6100,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6821,7 +6167,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6889,7 +6234,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6957,7 +6301,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -7025,7 +6368,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -7093,7 +6435,6 @@
         "/付款管理",
         "/合同台账",
         "/合同工作台",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -12406,7 +11747,6 @@
         "/审批中心",
         "/审批单留存",
         "/待补合同暂付款/:advanceId",
-        "/清分工作台",
         "/线下已付补录/:id",
         "/结算工作台/已签登记",
         "/结算管理/:settlementId",
@@ -36844,7 +36184,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -36914,7 +36253,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -36984,7 +36322,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37054,7 +36391,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37124,7 +36460,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37230,7 +36565,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37300,7 +36634,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37370,7 +36703,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37440,7 +36772,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37510,7 +36841,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -37580,7 +36910,6 @@
         "/合同台账",
         "/合同工作台",
         "/合同工作台/已签补录",
-        "/清分工作台",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",

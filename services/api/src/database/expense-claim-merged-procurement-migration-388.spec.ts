@@ -133,7 +133,7 @@ describe("migration #388: expense claim merged procurement links", () => {
       expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_DIR);
       expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(actualChecksum);
     }
-    expect(manifest.executionInventory.ciEligible.groups).toBe(33);
+    expect(manifest.executionInventory.ciEligible.groups).toBe(32);
 
     const zeroingPolicy = readFileSync(
       resolve(ROOT, "services/api/scripts/business-zeroing-policy.cjs"),

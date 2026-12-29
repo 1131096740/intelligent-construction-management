@@ -35,7 +35,7 @@ async function login(page:Page,writes:Array<{path:string;body:Record<string,unkn
 }
 test("三类合同在原台账、财务和项目页使用相同分类；手机保留双方主体", async ({ page }, info) => {
   await login(page);
-  for (const path of ["/合同工作台", "/结算工作台", "/付款管理", "/统一资金办理工作台", "/项目经营", "/清分工作台"]) {
+  for (const path of ["/合同工作台", "/结算工作台", "/付款管理", "/统一资金办理工作台", "/项目经营"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     const ledger = page.getByRole("region", { name: "签约关系分类台账" });

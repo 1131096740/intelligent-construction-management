@@ -1079,9 +1079,6 @@ export class AuditService {
         return `/公司互转台账?recordId=${encodeURIComponent(businessId)}`;
       case "fund_movement":
         return `/资金移动工作台?recordId=${encodeURIComponent(businessId)}`;
-      case "clearing":
-      case "clearing_case":
-        return `/清分工作台?recordId=${encodeURIComponent(businessId)}`;
       case "history_expense":
       case "history_expense_batch":
         return `/历史费用核实入账?recordId=${encodeURIComponent(businessId)}`;

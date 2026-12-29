@@ -1,11 +1,5 @@
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException
-} from "@nestjs/common";
-import { ClearingService } from "../clearing/clearing.service";
 
 describe("POL-4 unsubmitted pristine draft deletion (#357/#358)", () => {
   const migrationsRoot = path.resolve(__dirname, "../../prisma/migrations");
@@ -45,46 +39,5 @@ describe("POL-4 unsubmitted pristine draft deletion (#357/#358)", () => {
     expect(sql.match(/SET search_path = public, pg_temp/gu)?.length).toBeGreaterThanOrEqual(4);
     expect(sql.match(/INSERT INTO public\."AuditLog"/gu)?.length).toBe(4);
     expect(sql.match(/set_config\('app\.jg_pristine_draft_delete', '0', true\)/gu)?.length).toBeGreaterThanOrEqual(8);
-  });
-
-  it("ClearingService.deleteEventDraft enforces revision, existence, authority, and SQL delete", async () => {
-    const queryRaw = jest.fn();
-    const findUnique = jest.fn();
-    const prisma = {
-      $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) =>
-        work({
-          clearingEvent: { findUnique },
-          $queryRaw: queryRaw
-        })
-      )
-    };
-    const service = new ClearingService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never
-    );
-    const resolveIdentity = jest
-      .spyOn(service as unknown as { resolveIdentity: jest.Mock }, "resolveIdentity")
-      .mockResolvedValue({ actualUserId: "u1", delegatorUserId: null } as never);
-
-    await expect(service.deleteEventDraft("u1", "evt-1", -1)).rejects.toBeInstanceOf(BadRequestException);
-
-    findUnique.mockResolvedValueOnce(null);
-    await expect(service.deleteEventDraft("u1", "evt-missing", 1)).rejects.toBeInstanceOf(NotFoundException);
-
-    findUnique.mockResolvedValueOnce({ id: "evt-1", clearingCase: { projectId: "proj-1" } });
-    queryRaw.mockResolvedValueOnce([{ deleted: false }]);
-    await expect(service.deleteEventDraft("u1", "evt-1", 1)).rejects.toBeInstanceOf(ConflictException);
-    expect(resolveIdentity).toHaveBeenCalledWith("u1", undefined, "clearing.prepare", "clearing_project", "proj-1");
-
-    findUnique.mockResolvedValueOnce({ id: "evt-1", clearingCase: { projectId: "proj-1" } });
-    queryRaw.mockResolvedValueOnce([{ deleted: true }]);
-    await expect(service.deleteEventDraft("u1", "evt-1", 1)).resolves.toEqual({
-      id: "evt-1",
-      deleted: true
-    });
   });
 });

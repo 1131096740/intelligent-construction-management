@@ -193,8 +193,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   company_transfer_original_debt_correction: "fund_ledger",
   operating_cost_attribution: "fund_ledger",
   payment_execution_correction: "fund_ledger",
-  clearing_event: "fund_ledger",
-  affiliate_clearing_authority: "fund_ledger",
   fund_movement: "fund_ledger",
   operating_takeover_batch: "fund_ledger",
   company_history_expense_batch: "fund_ledger",

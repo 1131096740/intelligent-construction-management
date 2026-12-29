@@ -281,7 +281,6 @@ const EXECUTIVE_LAUNCHER_COPY: Record<string, { label?: string; description: str
   "/综合采购申请": { label: "综合采购", description: "审阅办公、设备等综合采购台账" },
   "/零星采购工作台": { label: "零星材料采购", description: "审阅零星材料采购审批与付款台账" },
   "/公司互转台账": { label: "公司资金互转", description: "审阅公司资金调剂、审批与往来归还" },
-  "/清分工作台": { label: "施工企业扣款对账", description: "审阅施工企业扣款、分配与资金对账" },
   "/统一资金办理工作台": { label: "资金办理台账", description: "查看已批待付、实付执行与回单进度" },
   "/财务报表中心": {
     label: "财务报表中心",

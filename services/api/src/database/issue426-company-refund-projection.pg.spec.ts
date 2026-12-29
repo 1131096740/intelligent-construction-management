@@ -4,10 +4,8 @@ import { PrismaService } from "./prisma.service";
 import { assertOrderedIssue333Database } from "../../test-support/ordered-issue333-fixture";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { createOperatingSourceRegistry } from "../operating-ledger/operating-ledger.module";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -178,7 +176,7 @@ run("issue 426 actual company refund projection on isolated PostgreSQL", () => {
       { amountCents: "2000", accountId: account.id, receivedAt: "2026-11-20", reason: "合成退款", evidenceReference: "隔离凭据", idempotencyKey: randomUUID() });
     const audit = new AuditService();
     const projection = new OperatingProjectionService(application, new ProjectVisibilityService(application),
-      new ClearingReconciliationReaderService(application, new CompanyRoleResolverService(application)), audit, new AuthService(application, new JwtTokenService(), audit));
+      audit, new AuthService(application, new JwtTokenService(), audit));
     const projectView = await projection.getProjectView(reader.id, { projectId: project.id });
     const payerView = await projection.getProjectView(reader.id, { projectId: project.id, companyEntityId: company.id });
     const receiverView = await projection.getCompanyView(reader.id, { companyEntityId: receiver.id });

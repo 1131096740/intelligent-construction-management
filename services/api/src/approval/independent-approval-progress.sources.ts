@@ -1185,62 +1185,6 @@ const ownerContractSupplement = source("owner_contract_supplement", "业主主�
     ]
   });
 }, { status: "pending_confirm", voidedAt: null });
-const clearingEvent = source("clearing_event", "清算事件确认", "clearingEvent", {
-  workflowStatus: { in: ["submitted", "confirmed", "returned"] }
-}, async (db, row, identity) => {
-  const state = str(row, "workflowStatus");
-  if (!["submitted", "confirmed", "returned"].includes(state)) return null;
-  const [clearingCase, versions] = await Promise.all([
-    get(db, "clearingCase", str(row, "clearingCaseId")),
-    many(db, "clearingEventVersion", { clearingEventId: str(row, "id") })
-  ]);
-  const currentVersion = versions.find(v => v.versionNo === row.currentVersionNo) ?? versions.at(-1);
-  const [confirmation, attestation] = currentVersion
-    ? await Promise.all([
-        findUniqueWhere(db, "clearingConfirmation", { eventVersionId: str(currentVersion, "id") }),
-        findUniqueWhere(db, "clearingEvidenceAttestation", { eventVersionId: str(currentVersion, "id") })
-      ])
-    : [null, null];
-  return one({ ...row, status: state }, identity, {
-    projectId: clearingCase ? str(clearingCase, "projectId") || null : null,
-    applicant: str(currentVersion ?? row, "createdByUserId") || str(row, "createdByUserId"),
-    code: clearingCase ? str(clearingCase, "governedSubjectKey") || "清算事件" : "清算事件",
-    roles: ["finance_director"],
-    scope: "global",
-    pending: state === "submitted",
-    approved: state === "confirmed",
-    participants: people(
-      str(row, "createdByUserId"),
-      attestation ? str(attestation, "attestedByUserId") : undefined,
-      confirmation ? str(confirmation, "confirmedByUserId") : undefined
-    ),
-    history: [
-      ...(attestation ? event(attestation, "attestedByUserId", "attestedAt", "证据核验") : []),
-      ...(confirmation ? event(confirmation, "confirmedByUserId", "confirmedAt", "清算确认") : [])
-    ]
-  });
-}, { workflowStatus: "submitted" });
-const affiliateClearingAuthority = source("affiliate_clearing_authority", "施工企业清算核定版本确认", "affiliateClearingAuthorityVersion", {
-  status: { in: ["submitted", "confirmed", "returned"] }
-}, async (_db, row, identity) => {
-  const state = str(row, "status");
-  if (!["submitted", "confirmed", "returned"].includes(state)) return null;
-  return one(row, identity, {
-    projectId: str(row, "projectId") || null,
-    applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"),
-    code: str(row, "protocolReferenceSnapshot") || str(row, "protocolNameSnapshot") || "清算核定版本",
-    roles: ["finance_director"],
-    scope: "global",
-    exclude: people(str(row, "createdByUserId"), str(row, "submittedByUserId")),
-    pending: state === "submitted",
-    approved: state === "confirmed",
-    participants: people(str(row, "createdByUserId"), str(row, "submittedByUserId"), str(row, "confirmedByUserId"), str(row, "returnedByUserId")),
-    history: [
-      ...event(row, "confirmedByUserId", "confirmedAt", "确认核定版本"),
-      ...event(row, "returnedByUserId", "returnedAt", "退回", "returnReason")
-    ]
-  });
-}, { status: "submitted" });
 const fundMovement = source("fund_movement", "跨项目资金流动确认", "fundMovement", {
   OR: [
     { status: { in: ["submitted", "confirmed", "returned", "cancelled"] } },
@@ -1429,7 +1373,7 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   externalContractSeal, externalContractArchive,
   contractSignedChange, signedContractSettlement,
   publicCashHandover, operatingCostAttribution, paymentExecutionCorrection, ownerContractSupplement,
-  clearingEvent, affiliateClearingAuthority, fundMovement,
+  fundMovement,
   operatingTakeoverBatch, companyHistoryExpenseBatch,
   seal, contractArchive, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
   invoice("no_invoice", "noInvoiceConfirmation", "无票据确认"), invoice("invoice_exception", "invoiceExceptionConfirmation", "票据例外确认"),
@@ -1458,7 +1402,7 @@ export const INDEPENDENT_REVIEW_LOCK_TABLES = [
   "OfflinePaidBackfillRecord", "PrincipalRepaymentBackfillRecord", "BankFeeRegistration", "OutboundLoan", "OutboundLoanRepayment", "LoanBilateralOffsetRecord", "ContractLegacyDebtOffset", "CompanyPoolReceipt", "RegisteredFundTransfer", "CompanyTransferOriginalDebtCorrection",
   "ExternalContractApplication", "ContractSignedChange", "SignedContractSettlement",
   "PublicCashHandover", "OperatingCostAttributionConfirmation", "PaymentExecutionCorrection",
-  "ProjectOwnerContractSupplement", "ClearingEvent", "AffiliateClearingAuthorityVersion",
+  "ProjectOwnerContractSupplement",
   "FundMovement",
   "OperatingTakeoverBatch", "CompanyHistoryExpenseBatch"
 ] as const;

@@ -3,10 +3,8 @@ import { PrismaService } from "./prisma.service";
 import { assertOrderedIssue333Database } from "../../test-support/ordered-issue333-fixture";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { createOperatingSourceRegistry } from "../operating-ledger/operating-ledger.module";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -245,8 +243,7 @@ run("issue #418 paired payment metrics on the ordered operating ledger", () => {
     const audit = new AuditService();
     const visibility = new ProjectVisibilityService(prisma);
     const projections = new OperatingProjectionService(
-      prisma, visibility, new ClearingReconciliationReaderService(prisma, new CompanyRoleResolverService(prisma)),
-      audit, new AuthService(prisma, new JwtTokenService(), audit)
+      prisma, visibility, audit, new AuthService(prisma, new JwtTokenService(), audit)
     );
     const view = await projections.getProjectView(reader.id, { projectId: project.id });
     expect(view.actualFunds).toMatchObject({
@@ -283,8 +280,7 @@ run("issue #418 paired payment metrics on the ordered operating ledger", () => {
     const auth = new AuthService(prisma, new JwtTokenService(), audit);
     const visibility = new ProjectVisibilityService(prisma);
     const projections = new OperatingProjectionService(
-      prisma, visibility, new ClearingReconciliationReaderService(prisma, new CompanyRoleResolverService(prisma)),
-      audit, auth
+      prisma, visibility, audit, auth
     );
     const projects = new ProjectService(prisma, audit, auth, undefined, replay, projections,
       new ProjectUpstreamFundBusinessEntryService(audit));

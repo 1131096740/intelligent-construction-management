@@ -241,23 +241,10 @@ function makeFastWatermarkHarness(options: {
     visibleProjectIdsWithinBudgetInTransaction: jest.fn().mockResolvedValue(["p-3a"]),
     effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(new Map([["p-3a", ["finance_director"]]]))
   };
-  const clearing = {
-    readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-      projectId: "p-3a",
-      relationshipCompleteness: "complete",
-      openPendingGrossCents: 0n,
-      openCoveredCents: 0n,
-      openUncoveredCents: 0n,
-      continuedWithheldRetainedCents: 0n,
-      coveredWithheldSources: [],
-      items: []
-    })
-  };
 
   const service = new OperatingProjectionService(
     prisma as never,
     visibility as never,
-    clearing as never,
     { record: jest.fn() } as never,
     { confirmPassword: jest.fn() } as never
   );
@@ -595,79 +582,6 @@ describe("Wave 3A (#663): O(1) transactional watermark, persisted snapshot, sing
       projectMetadataDigest: "meta-abc"
     });
     expect(miss).toBeNull();
-  });
-
-  it("batches ClearingCase lookups across multi-project scopes instead of N serial queries", async () => {
-    const projectIds = ["p-1", "p-2", "p-3", "p-4", "p-5"];
-    const readAt = new Date("2026-12-10T02:00:00.000Z");
-    const clearingCaseFindMany = jest.fn().mockResolvedValue([
-      { id: "case-p2-1", projectId: "p-2" }
-    ]);
-    const tx = {
-      $executeRawUnsafe: jest.fn().mockResolvedValue(0),
-      $queryRaw: jest.fn(async (query: Prisma.Sql) => {
-        const sql = query.strings.join(" ");
-        if (sql.includes("CURRENT_TIMESTAMP")) return [{ readAt }];
-        if (sql.includes('AS "workFactCount"')) return [{ workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }];
-        if (sql.includes('AS "maxSnapshotBytes"')) return [{ replacementCount: 0n, snapshotBytes: 0n, maxSnapshotBytes: 0 }];
-        return [];
-      }),
-      project: { findMany: jest.fn().mockResolvedValue(projectIds.map((id) => ({ id, code: id, name: id }))) },
-      projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-      projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
-      companyEntityVersion: { findMany: jest.fn().mockResolvedValue([]) },
-      operatingFact: { findMany: jest.fn().mockResolvedValue([]) },
-      operatingImpactEntry: { findMany: jest.fn().mockResolvedValue([]) },
-      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
-      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
-      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
-      registeredFundAccount: { findMany: jest.fn().mockResolvedValue([]) },
-      projectNecessaryExpenseReserveEntry: { findMany: jest.fn().mockResolvedValue([]) },
-      projectNecessaryExpenseReserveReplacement: { findMany: jest.fn().mockResolvedValue([]) },
-      projectFundDisputeEntry: { findMany: jest.fn().mockResolvedValue([]) },
-      projectFundDisputeReplacement: { findMany: jest.fn().mockResolvedValue([]) },
-      companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
-      companyTransferEvent: { findMany: jest.fn().mockResolvedValue([]) },
-      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
-      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
-      clearingCase: { findMany: clearingCaseFindMany },
-      interEntityRelationshipEntry: { findMany: jest.fn().mockResolvedValue([]) },
-      registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) }
-    };
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-        projectId: "p-2",
-        relationshipCompleteness: "complete",
-        openPendingGrossCents: 0n,
-        openCoveredCents: 0n,
-        openUncoveredCents: 0n,
-        continuedWithheldRetainedCents: 0n,
-        coveredWithheldSources: [],
-        items: []
-      })
-    };
-    const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never,
-      {
-        visibleRequestedProjectIdsInTransaction: jest.fn().mockResolvedValue(projectIds),
-        visibleProjectIdsWithinBudgetInTransaction: jest.fn().mockResolvedValue(projectIds),
-        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
-          new Map(projectIds.map((id) => [id, ["finance_director"]]))
-        )
-      } as never,
-      clearing as never,
-      { record: jest.fn() } as never,
-      { confirmPassword: jest.fn() } as never
-    );
-
-    await service.getAsOfView("user-1", { scopeKind: "projects", projectIds });
-    // 1 single batched ClearingCase query for all 5 projects, and risk reader called ONLY for p-2!
-    expect(clearingCaseFindMany).toHaveBeenCalledTimes(1);
-    expect(clearing.readClearingReconciliationRiskInTransaction).toHaveBeenCalledTimes(1);
-    expect(clearing.readClearingReconciliationRiskInTransaction).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({ projectId: "p-2", clearingCaseIds: ["case-p2-1"] })
-    );
   });
 
   it("refreshes live companyTransferBalances for Single-Flight followers so cross-project transfers are never stale", async () => {

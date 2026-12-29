@@ -51,7 +51,6 @@ export * from "./draft-lifecycle";
 export * from "./project-operating-contracts";
 export * from "./business-entry-definition";
 export * from "./organization-entry";
-export * from "./clearing";
 export * from "./operating-projection-export";
 
 export * from "./master-data";

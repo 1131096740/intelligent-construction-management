@@ -648,23 +648,9 @@ describe("nonOperatingIncomeProjectionFacts & OperatingProjection integration (è
         new Map([[project.id, ["finance_director"]]])
       )
     };
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-        projectId: project.id,
-        asOf: readAt.toISOString(),
-        relationshipCompleteness: "complete",
-        openPendingGrossCents: 0n,
-        openCoveredCents: 0n,
-        openUncoveredCents: 0n,
-        continuedWithheldRetainedCents: 0n,
-        coveredWithheldSources: [],
-        items: []
-      })
-    };
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      clearing as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
     );

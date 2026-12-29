@@ -20,8 +20,7 @@ describe("Wave 2 modals Esc/danger semantics, procurement mobile cards, and deta
       "spot-procurement/SpotProcurementWorkbenchPage.vue",
       "spot-procurement/SpotProcurementDetailPage.vue",
       "spot-procurement/SpotProcurementPaymentDetailPage.vue",
-      "spot-procurement/components/DirectSpotPaymentDialog.vue",
-      "clearing/ClearingWorkbenchPage.vue"
+      "spot-procurement/components/DirectSpotPaymentDialog.vue"
     ];
 
     for (const file of modalFiles) {

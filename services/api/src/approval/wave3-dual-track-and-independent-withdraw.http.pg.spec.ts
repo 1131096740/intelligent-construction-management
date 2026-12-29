@@ -2397,53 +2397,6 @@ acceptance(
       expectStatus(fmAbandon, 201, "fmAbandon");
       expect(unwrap(fmAbandon.body).status).toBe("abandoned");
 
-      // --- No-mig: ClearingEvent (submitted -> withdraw -> draft appending immutable ClearingEventVersion) ---
-      const clrCase = await ownerDb.clearingCase.create({
-        data: {
-          projectId: projectA.id,
-          constructionEnterpriseAssignmentId: affAssign.id,
-          category: "owner_payment_withholding",
-          governedSubjectKey: `subj-${suffix}`,
-          status: "open",
-          revision: 1,
-          authoritativeGrossCapCents: 500000n,
-          createdByUserId: users.finance_director.id
-        }
-      });
-      const clrEvent = await ownerDb.clearingEvent.create({
-        data: {
-          clearingCaseId: clrCase.id,
-          kind: "withheld",
-          workflowStatus: "submitted",
-          revision: 2,
-          currentVersionNo: 1,
-          createdByUserId: users.finance_director.id
-        }
-      });
-      await ownerDb.clearingEventVersion.create({
-        data: {
-          clearingEventId: clrEvent.id,
-          clearingCaseId: clrCase.id,
-          versionNo: 1,
-          workflowStatus: "submitted",
-          amountCents: 50000n,
-          evidenceLevel: "A",
-          payloadSnapshot: { reason: "业主扣款清算" },
-          actorSetSnapshot: [users.finance_director.id],
-          fingerprint: createHash("sha256").update(`clr-${suffix}`).digest("hex"),
-          createdByUserId: users.finance_director.id
-        }
-      });
-      const clrWd = await request(
-        `/clearing-cases/events/${clrEvent.id}/withdraw`,
-        "POST",
-        { expectedRevision: 2, reason: "调整清算扣留金额", idempotencyKey: randomUUID() },
-        users.finance_director.token
-      );
-      expectStatus(clrWd, 201, "clrWd");
-      expect(unwrap(clrWd.body).workflowStatus).toBe("draft");
-      expect(await ownerDb.clearingEventVersion.count({ where: { clearingEventId: clrEvent.id } })).toBe(2);
-
       // =========================================================================
       // 9. UserFormDraft: All 8 newly registered Wave 3 formKeys
       //    Real PG16 create -> read -> update (password stripped) -> delete

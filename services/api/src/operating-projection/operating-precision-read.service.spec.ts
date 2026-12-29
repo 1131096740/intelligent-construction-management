@@ -18,8 +18,6 @@ import { ContractOperatingSourceAdapter } from "../contract/contract-operating-s
 import { syntheticOperatingWrite } from "../operating-ledger/operating-precision.persistence.test-support";
 import { OperatingProjectionService } from "./operating-projection.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { Prisma } from "@prisma/client";
 
 /** Persistence-only fixtures; visibility and reconciliation use their real public classes. */
@@ -160,9 +158,9 @@ describe("经营精度真实读取类", () => {
     const original=process.env.OPERATING_LEDGER_DB_WRITE_SECRET;process.env.OPERATING_LEDGER_DB_WRITE_SECRET="synthetic-precision-write-secret";
     try{
       await new OperatingLedgerService(prisma as never).appendFromSource(input,"actor-1");
-      const visibility=new ProjectVisibilityService(prisma as never),roles=new CompanyRoleResolverService(prisma as never),risk=new ClearingReconciliationReaderService(prisma as never,roles);
+      const visibility=new ProjectVisibilityService(prisma as never);
       const unused=new Proxy({},{get(){throw new Error("此读取不得调用外部系统边界");}});
-      const service=new OperatingProjectionService(prisma as never,visibility,risk,unused as never,unused as never);
+      const service=new OperatingProjectionService(prisma as never,visibility,unused as never,unused as never);
       const v1=await service.getProjectView("actor-1",{projectId:"project-1"});
       expect(v1.commitments.contractCommitmentCents).toBe("0");
       const v2=await service.getProjectView("actor-1",{projectId:"project-1",numericProtocolVersion:2});
@@ -170,7 +168,7 @@ describe("经营精度真实读取类", () => {
       const detail=await service.getProjectDetailPage("actor-1",{projectId:"project-1",numericProtocolVersion:2});
       expect(detail.items[0]).toMatchObject({numericProtocolVersion:1,sourceAmountCents:"0",amountYuan:null,signedImpactCents:null,signedImpactYuan:null,amountState:"unknown"});
       const audit=new AuditService(prisma as never),auth=new AuthService(prisma as never,unused as never,audit);
-      const exported=await new OperatingProjectionService(prisma as never,visibility,risk,audit,auth).exportView("actor-1",{scopeKind:"project",projectId:"project-1",numericProtocolVersion:2},"test-only-precision-password","project_operating_ledger_detail");
+      const exported=await new OperatingProjectionService(prisma as never,visibility,audit,auth).exportView("actor-1",{scopeKind:"project",projectId:"project-1",numericProtocolVersion:2},"test-only-precision-password","project_operating_ledger_detail");
       let csv="";for await(const chunk of exported.stream)csv+=chunk.toString();
       expect(csv).toContain('"待确定"');expect(csv).toContain("合同参考金额（待确定）");
     }finally{if(original===undefined)delete process.env.OPERATING_LEDGER_DB_WRITE_SECRET;else process.env.OPERATING_LEDGER_DB_WRITE_SECRET=original;}
@@ -196,8 +194,7 @@ describe("经营精度真实读取类", () => {
     const original=process.env.OPERATING_LEDGER_DB_WRITE_SECRET;process.env.OPERATING_LEDGER_DB_WRITE_SECRET="synthetic-precision-write-secret";
     try{
       await expect(service.decide("actor-1",String(row.id),{revision:2,decision:"confirm",confirmationPassword:"test-only-precision-password"})).resolves.toMatchObject({status:"confirmed"});
-      const risk=new ClearingReconciliationReaderService(prisma as never,new CompanyRoleResolverService(prisma as never));
-      const result=await new OperatingProjectionService(prisma as never,visibility,risk,audit,auth).getProjectView("actor-1",{projectId:"project-1",numericProtocolVersion:2});
+      const result=await new OperatingProjectionService(prisma as never,visibility,audit,auth).getProjectView("actor-1",{projectId:"project-1",numericProtocolVersion:2});
       expect(result.commitments).toMatchObject({contractCommitmentYuan:null,knownContractCommitmentYuan:"0.0040",unknownContractCommitmentCount:1});
       expect(result.operating.confirmedCostCents).toBe("0");
       const approved=row.frozenSources as Array<{ref:string;operatingBaseline:Record<string,unknown>|null}>;
@@ -218,22 +215,18 @@ describe("经营精度真实读取类", () => {
   it("公开项目V2读取经过真实可见性、核对与分页聚合保留0.0100元", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用审计写入或密码外部边界"); } });
-    const service = new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never);
+    const service = new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never);
     const result = await service.getProjectView("actor-1", { projectId: "project-1", numericProtocolVersion: 2 } as never);
     expect(result).toMatchObject({ schema: "operating_projection/V2", numericProtocolVersion: 2, commitments: { contractCommitmentCents: null, contractCommitmentYuan: "0.0100", knownContractCommitmentYuan: "0.0100", unknownContractCommitmentCount: 0 } });
   });
   it("原公开HTTP路由显式选择V2协议并返回真实四位项目聚合", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用审计写入或密码外部边界"); } });
     const audit = new AuditService(prisma as never);
     const auth = new AuthService(prisma as never, unused as never, audit);
-    const service = new OperatingProjectionService(prisma as never, visibility, risk, audit, auth);
+    const service = new OperatingProjectionService(prisma as never, visibility, audit, auth);
     const module = await Test.createTestingModule({ controllers: [OperatingProjectionController], providers: [{ provide: OperatingProjectionService, useValue: service }] }).compile();
     const app = module.createNestApplication();
     configureProjectionExportJson(app);
@@ -311,10 +304,8 @@ describe("经营精度真实读取类", () => {
         await new OperatingLedgerService(prisma as never).appendFromSource(input, "actor-1");
       }
       const visibility = new ProjectVisibilityService(prisma as never);
-      const roles = new CompanyRoleResolverService(prisma as never);
-      const risk = new ClearingReconciliationReaderService(prisma as never, roles);
       const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用额外系统边界"); } });
-      const reader = new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never);
+      const reader = new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never);
       const module = await Test.createTestingModule({ controllers: [OperatingProjectionController], providers: [{ provide: OperatingProjectionService, useValue: reader }] }).compile();
       const app = module.createNestApplication();
       app.useGlobalPipes(createApiValidationPipe());
@@ -334,30 +325,24 @@ describe("经营精度真实读取类", () => {
   it("公开公司V2读取保留授权项目的四位合同承诺", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用额外系统边界"); } });
-    const result = await new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never).getCompanyView("actor-1", { companyEntityId: "company-1", numericProtocolVersion: 2 } as never);
+    const result = await new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never).getCompanyView("actor-1", { companyEntityId: "company-1", numericProtocolVersion: 2 } as never);
     expect(result).toMatchObject({ schema: "operating_projection/V2", commitments: { contractCommitmentYuan: "0.0100", contractCommitmentCents: null } });
   });
 
   it("公开多项目V2截止日读取保留四位合同承诺", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用额外系统边界"); } });
-    const result = await new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never).getAsOfView("actor-1", { scopeKind: "projects", projectIds: ["project-1"], asOf: "2026-10-19", numericProtocolVersion: 2 } as never);
+    const result = await new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never).getAsOfView("actor-1", { scopeKind: "projects", projectIds: ["project-1"], asOf: "2026-10-19", numericProtocolVersion: 2 } as never);
     expect(result).toMatchObject({ schema: "operating_projection/V2", commitments: { contractCommitmentYuan: "0.0100", contractCommitmentCents: null } });
   });
 
   it("公开V2经营明细保留逐笔0.0050元而不显示旧分零", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用额外系统边界"); } });
-    const result = await new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never).getProjectDetailPage("actor-1", { projectId: "project-1", numericProtocolVersion: 2 });
+    const result = await new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never).getProjectDetailPage("actor-1", { projectId: "project-1", numericProtocolVersion: 2 });
     expect(result.projection).toMatchObject({ schema: "operating_projection/V2" });
     expect(result.items).toHaveLength(2);
     for (const item of result.items) expect(item).toMatchObject({ signedImpactCents: null, signedImpactYuan: "0.0050", amountState: "known" });
@@ -366,10 +351,8 @@ describe("经营精度真实读取类", () => {
   it("V2明细分页保留四位值且游标不能跨金额协议使用", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用额外系统边界"); } });
-    const service = new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never);
+    const service = new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never);
     const first = await service.getProjectDetailPage("actor-1", { projectId: "project-1", numericProtocolVersion: 2, pageSize: 1 });
     expect(first.items).toHaveLength(1);
     expect(first.items[0]).toMatchObject({ signedImpactYuan: "0.0050", signedImpactCents: null });
@@ -384,12 +367,10 @@ describe("经营精度真实读取类", () => {
   it("公开V2导出经真实密码、权限与审计类保留逐笔四位元金额", async () => {
     const prisma = precisionReadDatabase();
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unusedTokens = new Proxy({}, { get() { throw new Error("导出不得签发登录令牌或调用外部网关"); } });
     const audit = new AuditService(prisma as never);
     const auth = new AuthService(prisma as never, unusedTokens as never, audit);
-    const service = new OperatingProjectionService(prisma as never, visibility, risk, audit, auth);
+    const service = new OperatingProjectionService(prisma as never, visibility, audit, auth);
     const result = await service.exportView("actor-1", { scopeKind: "project", projectId: "project-1", numericProtocolVersion: 2 }, "test-only-precision-password", "project_operating_ledger_detail");
     let csv = "";
     for await (const chunk of result.stream) csv += chunk.toString();
@@ -402,12 +383,10 @@ describe("经营精度真实读取类", () => {
   it("V2导出区分未知合同参考金额与已知零元，不强制补价", async () => {
     const prisma = precisionReadDatabase(false, [null, "0.0000"]);
     const visibility = new ProjectVisibilityService(prisma as never);
-    const roles = new CompanyRoleResolverService(prisma as never);
-    const risk = new ClearingReconciliationReaderService(prisma as never, roles);
     const unusedTokens = new Proxy({}, { get() { throw new Error("导出不得签发登录令牌或调用外部网关"); } });
     const audit = new AuditService(prisma as never);
     const auth = new AuthService(prisma as never, unusedTokens as never, audit);
-    const result = await new OperatingProjectionService(prisma as never, visibility, risk, audit, auth).exportView("actor-1", { scopeKind: "project", projectId: "project-1", numericProtocolVersion: 2 }, "test-only-precision-password", "project_operating_ledger_detail");
+    const result = await new OperatingProjectionService(prisma as never, visibility, audit, auth).exportView("actor-1", { scopeKind: "project", projectId: "project-1", numericProtocolVersion: 2 }, "test-only-precision-password", "project_operating_ledger_detail");
     let csv = "";
     for await (const chunk of result.stream) csv += chunk.toString();
     expect(csv.split('"待确定"')).toHaveLength(2);
@@ -447,10 +426,8 @@ describe("经营精度真实读取类", () => {
       await expect(new OperatingLedgerService(prisma as never).appendFromSource(input,"actor-1")).rejects.toThrow("未在本项目事实日参与");
       participantEnd=new Date("2026-10-02T00:00:00.000Z");
       const visibility = new ProjectVisibilityService(prisma as never);
-      const roles = new CompanyRoleResolverService(prisma as never);
-      const risk = new ClearingReconciliationReaderService(prisma as never, roles);
       const unused = new Proxy({}, { get() { throw new Error("此只读路径不得调用额外系统边界"); } });
-      const read = await new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never).getProjectView("actor-1", { projectId: "project-1", numericProtocolVersion: 2 });
+      const read = await new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never).getProjectView("actor-1", { projectId: "project-1", numericProtocolVersion: 2 });
       expect(read.commitments.contractCommitmentYuan).toBe("0.0090");
       expect(read.operating.confirmedCostCents).toBe("0");
       expect(await new OperatingLedgerService(prisma as never).appendFromSource(input, "actor-1")).toMatchObject({ created: false });
@@ -463,7 +440,7 @@ describe("经营精度真实读取类", () => {
         await expect(new OperatingLedgerService(prisma as never).appendFromSource(input, "actor-1")).rejects.toThrow("已变化");
         row.status = previous.status; row.revision = previous.revision; row.frozenSources[0].excludedDeltaYuan = previous.delta; row.frozenSources[0].operatingBaseline.originalOperatingFactId = previous.baselineId;
       }
-      const unchanged = await new OperatingProjectionService(prisma as never, visibility, risk, unused as never, unused as never).getProjectView("actor-1", { projectId: "project-1", numericProtocolVersion: 2 });
+      const unchanged = await new OperatingProjectionService(prisma as never, visibility, unused as never, unused as never).getProjectView("actor-1", { projectId: "project-1", numericProtocolVersion: 2 });
       expect(unchanged.commitments.contractCommitmentYuan).toBe("0.0090");
     } finally { if (original === undefined) delete process.env.OPERATING_LEDGER_DB_WRITE_SECRET; else process.env.OPERATING_LEDGER_DB_WRITE_SECRET = original; }
   });
