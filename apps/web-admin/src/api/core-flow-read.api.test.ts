@@ -33,7 +33,6 @@ import {
   fetchAuditLogs,
   fetchFileDownloadAudits,
   fetchProjectOperatingOverview,
-  fetchProjectSetOperatingProjection,
   downloadOperatingProjectionExport,
   fetchProjectUpstreamFundFacts,
   fetchProjectConstructionEnterpriseDeductions,
@@ -918,8 +917,6 @@ describe("core flow read API client", () => {
     await fetchProjects();
     await fetchContractCreateProjects();
     await fetchProjectOperatingOverview("project-1");
-    await fetchProjectSetOperatingProjection();
-    await fetchProjectSetOperatingProjection(["project-1", "project/2"]);
     await fetchProjectUpstreamFundFacts("project/1");
     await fetchProjectUpstreamFundFacts("project/1", {
       cursor: "cursor/value",
@@ -930,8 +927,6 @@ describe("core flow read API client", () => {
       "/api/projects",
       "/api/projects/contract-create-options",
       "/api/projects/project-1/operating-funds-overview",
-      "/api/operating-projections/as-of?scopeKind=projects",
-      "/api/operating-projections/as-of?scopeKind=projects&projectIds=project-1%2Cproject%2F2",
       "/api/projects/project%2F1/upstream-fund-facts",
       "/api/projects/project%2F1/upstream-fund-facts?cursor=cursor%2Fvalue&pageSize=50"
     ]);

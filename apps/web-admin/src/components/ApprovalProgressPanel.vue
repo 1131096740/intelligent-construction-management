@@ -51,11 +51,24 @@ const props = withDefaults(
     fallbackToViewable?: boolean;
     presentation?: "diagram";
     autoOpenRemind?: boolean;
+    collapsible?: boolean;
+    defaultCollapsed?: boolean;
+    sectionTitle?: string;
   }>(),
   {
     fallbackToViewable: true,
     hideDocumentDownload: false,
-    autoOpenRemind: false
+    autoOpenRemind: false,
+    collapsible: false,
+    defaultCollapsed: false,
+    sectionTitle: "完整审批进度"
+  }
+);
+const isCollapsed = ref(Boolean(props.collapsible && props.defaultCollapsed));
+watch(
+  () => [props.collapsible, props.defaultCollapsed] as const,
+  ([collapsible, defaultCollapsed]) => {
+    isCollapsed.value = Boolean(collapsible && defaultCollapsed);
   }
 );
 const emit = defineEmits<{
@@ -848,20 +861,38 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
   <section
     ref="panelRootRef"
     class="approval-progress"
-    aria-label="完整审批进度"
+    :aria-label="sectionTitle"
   >
     <div class="approval-progress__head">
-      <h2>完整审批进度</h2>
-      <!-- ui-rules-ignore: async-status-poll; 审批并发状态核对与 e2e/approval-progress.e2e.ts 强依赖手动拉取最新进度 -->
-      <t-button
-        variant="text"
-        :loading="loading"
-        :disabled="sending"
-        @click="load"
-      >
-        刷新进度
-      </t-button>
+      <h2>{{ sectionTitle }}</h2>
+      <t-space size="small">
+        <t-button
+          v-if="collapsible"
+          variant="text"
+          :aria-expanded="!isCollapsed"
+          @click="isCollapsed = !isCollapsed"
+        >
+          {{ isCollapsed ? "展开进度" : "收起进度" }}
+        </t-button>
+        <!-- ui-rules-ignore: async-status-poll; 审批并发状态核对与 e2e/approval-progress.e2e.ts 强依赖手动拉取最新进度 -->
+        <t-button
+          v-if="!collapsible || !isCollapsed"
+          variant="text"
+          :loading="loading"
+          :disabled="sending"
+          @click="load"
+        >
+          刷新进度
+        </t-button>
+      </t-space>
     </div>
+    <p
+      v-if="collapsible && isCollapsed"
+      class="approval-progress__serial-meta"
+    >
+      {{ visibleFlows[0] ? `${visibleFlows[0].title} · ${visibleFlows[0].currentNodeName}（历史阶段已默认折叠，点击展开查看完整签批记录）` : "该历史阶段审批进度已默认折叠，点击右上角展开查看。" }}
+    </p>
+    <template v-else>
     <t-alert
       v-if="error"
       theme="error"
@@ -1271,6 +1302,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
         </ul>
       </details>
       </article>
+    </template>
     </template>
   </section>
 </template>

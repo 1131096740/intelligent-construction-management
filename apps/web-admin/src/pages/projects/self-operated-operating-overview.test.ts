@@ -6,7 +6,6 @@ import ProjectOperatingOverviewPage from "./ProjectOperatingOverviewPage.vue";
 const runtime = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchProjectOperatingOverview: vi.fn(),
-  fetchProjectSetOperatingProjection: vi.fn(),
   fetchProjectParticipatingCompanyOptions: vi.fn(),
   fetchProjectOperatingProfile: vi.fn(),
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
@@ -80,7 +79,6 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     ...original,
     fetchProjects: runtime.fetchProjects,
     fetchProjectOperatingOverview: runtime.fetchProjectOperatingOverview,
-    fetchProjectSetOperatingProjection: runtime.fetchProjectSetOperatingProjection,
     fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
     fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
     fetchProjectUpstreamFundRecordCapability: runtime.fetchProjectUpstreamFundRecordCapability,
@@ -351,7 +349,6 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       { id: "proj-self", code: "PRJ-S1", name: "云南自营示范项目", contractingMode: "self_operated" },
       { id: "proj-ext", code: "PRJ-E1", name: "外部总包示范项目", contractingMode: "external_construction_enterprise" }
     ]);
-    runtime.fetchProjectSetOperatingProjection.mockResolvedValue(null);
     runtime.fetchProjectParticipatingCompanyOptions.mockResolvedValue([
       { id: "co-gc", name: "云南自营总包有限公司", unifiedSocialCreditCode: null }
     ]);

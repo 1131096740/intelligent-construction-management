@@ -40,7 +40,7 @@
           v-if="canManageContracts && !isSelfOperated"
           variant="outline"
           size="small"
-          @click="activeQuickPanel = activeQuickPanel === 'outside' ? null : 'outside'"
+          @click="emit('open-affiliate-business', 'outside')"
         >
           表外已签补录
         </t-button>
@@ -48,7 +48,7 @@
           v-if="canManageContracts && !isSelfOperated"
           variant="outline"
           size="small"
-          @click="activeQuickPanel = activeQuickPanel === 'upward' ? null : 'upward'"
+          @click="emit('open-affiliate-business', 'upward')"
         >
           对上已签补录
         </t-button>
@@ -67,46 +67,6 @@
           label="发起付款申请"
         />
       </div>
-    </section>
-
-    <section
-      v-if="!isSelfOperated && activeQuickPanel === 'outside'"
-      class="panel"
-    >
-      <div class="panel-head">
-        <h2>表外合同线下已签补录</h2>
-        <t-button
-          variant="text"
-          size="small"
-          @click="activeQuickPanel = null"
-        >
-          收起
-        </t-button>
-      </div>
-      <AffiliateBusinessLedgerPanel
-        :project-id="projectId"
-        initial-quick-action="contract"
-      />
-    </section>
-
-    <section
-      v-if="!isSelfOperated && activeQuickPanel === 'upward'"
-      class="panel"
-    >
-      <div class="panel-head">
-        <h2>对上合同线下已签补录</h2>
-        <t-button
-          variant="text"
-          size="small"
-          @click="activeQuickPanel = null"
-        >
-          收起
-        </t-button>
-      </div>
-      <AffiliateCompanyContractPanel
-        :project-id="projectId"
-        :auto-open-create="true"
-      />
     </section>
 
     <OwnerContractPanel
@@ -312,8 +272,6 @@ import {
   parseSortableTimestamp,
   resolveNextProjectTableSort
 } from "../project-ledger-table.helpers";
-import AffiliateBusinessLedgerPanel from "./AffiliateBusinessLedgerPanel.vue";
-import AffiliateCompanyContractPanel from "./AffiliateCompanyContractPanel.vue";
 import OwnerContractPanel from "./OwnerContractPanel.vue";
 
 const props = withDefaults(defineProps<{
@@ -329,6 +287,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   changed: [];
+  "open-affiliate-business": [target: "outside" | "upward"];
 }>();
 
 const router = useRouter();
@@ -352,9 +311,6 @@ const canOpenPaymentWorkbench = computed(() => {
 const applications = ref<ExternalContractApplicationListItem[]>([]);
 const loadingApps = ref(false);
 const appsError = ref("");
-const activeQuickPanel = ref<"outside" | "upward" | null>(
-  props.quickAction === "outside" || props.quickAction === "upward" ? props.quickAction : null
-);
 
 const newContractDropdownOptions: DropdownOption[] = [
   { content: "表内合同（我方与下游）", value: "inside" },
@@ -486,10 +442,7 @@ async function loadApplications() {
 
 watch(
   [() => props.projectId, () => props.isSelfOperated],
-  ([, selfOperated]) => {
-    if (selfOperated) {
-      activeQuickPanel.value = null;
-    }
+  () => {
     void loadApplications();
   }
 );
@@ -498,7 +451,7 @@ watch(
   () => props.quickAction,
   (next) => {
     if (!props.isSelfOperated && (next === "outside" || next === "upward")) {
-      activeQuickPanel.value = next;
+      emit("open-affiliate-business", next);
     }
   }
 );

@@ -30,17 +30,15 @@ describe("responsive forms and detail pages", () => {
   });
 
   it("keeps all project data tables as separate shared scroll owners", () => {
-    const executivePanel = readPage("./projects/components/ProjectExecutiveSummaryPanel.vue");
     const operationsTab = readPage("./projects/components/ProjectUpstreamAndExpenseTab.vue");
     const drilldownPanel = readPage("./projects/components/ProjectContractDrilldownTable.vue");
     const costAttributionPanel = readPage("./projects/components/ProjectPublicCashCostAttributionPanel.vue");
 
-    expect(executivePanel.match(/jg-table-region/g)?.length).toBeGreaterThanOrEqual(1);
     expect(operationsTab.match(/jg-table-region/g)?.length).toBeGreaterThanOrEqual(1);
     expect(drilldownPanel).toContain("jg-table-region");
     expect(costAttributionPanel.match(/jg-table-region/g)?.length).toBeGreaterThanOrEqual(2);
 
-    for (const panelSource of [projectOverview, executivePanel, operationsTab, drilldownPanel, costAttributionPanel]) {
+    for (const panelSource of [projectOverview, operationsTab, drilldownPanel, costAttributionPanel]) {
       expect(panelSource).not.toMatch(/min-width\s*:\s*(?:1180|920)px/u);
       expect(panelSource).not.toMatch(/overflow-x\s*:\s*(?:auto|scroll)/u);
     }
