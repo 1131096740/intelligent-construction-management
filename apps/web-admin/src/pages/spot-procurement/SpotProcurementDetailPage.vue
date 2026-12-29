@@ -1660,7 +1660,7 @@ const spotCloseAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => 
       item.uploadedByName ? `上传人：${item.uploadedByName}` : "",
       item.createdAt ? dateTime(item.createdAt) : ""
     ].filter(Boolean),
-    canDownload: true,
+    canDownload: Boolean(detail.value),
     onDownload: () => downloadSpotCloseAttachment(item.fileId)
   }));
 });

@@ -1021,7 +1021,8 @@ describe("MeService", () => {
     expect(result.items.filter((item) => item.agingStatus === "stale")).toHaveLength(1);
     expect(result.items).toContainEqual(expect.objectContaining({
       id: "settlement-draft:settlement-draft-0",
-      agingStatus: "stale"
+      agingStatus: "stale",
+      targetPath: "/结算工作台?view=all&projectId=project-1&keyword=JS-DRAFT-0"
     }));
     expect(result.items.some((item) => item.id.startsWith("settlement-draft:"))).toBe(true);
     expect(prisma.contract.findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -1032,6 +1033,85 @@ describe("MeService", () => {
     }));
     expect(prisma.settlementDraft.count).not.toHaveBeenCalled();
     expect(prisma.contractBusinessTemplateVersion.count).not.toHaveBeenCalled();
+  });
+
+  it("links legacy settlement drafts to /结算工作台?view=all&projectId=... without deprecated draftId and omits empty keyword", async () => {
+    const updatedAt = new Date("2026-07-20T08:00:00.000Z");
+    const emptyFindMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      contract: { findMany: emptyFindMany },
+      contractVersion: { findMany: emptyFindMany },
+      settlementDraft: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "draft-with-code",
+            projectId: "proj-1",
+            code: "JS-2026-001",
+            periodLabel: "2026年7月",
+            updatedAt
+          },
+          {
+            id: "draft-period-only",
+            projectId: "proj-1",
+            code: "",
+            periodLabel: "2026年8月",
+            updatedAt
+          },
+          {
+            id: "draft-no-keyword",
+            projectId: "proj-1",
+            code: "   ",
+            periodLabel: "",
+            updatedAt
+          }
+        ])
+      },
+      contractTakeover: { findMany: emptyFindMany },
+      spotProcurement: { findMany: emptyFindMany },
+      spotProcurementPayment: { findMany: emptyFindMany },
+      contractBusinessTemplate: { findMany: emptyFindMany },
+      contractBusinessTemplateVersion: { findMany: emptyFindMany },
+      contractLayoutTemplate: { findMany: emptyFindMany },
+      contractLayoutTemplateVersion: { findMany: emptyFindMany },
+      standardClause: { findMany: emptyFindMany },
+      standardClauseVersion: { findMany: emptyFindMany },
+      settlementTemplate: { findMany: emptyFindMany },
+      settlementTemplateVersion: { findMany: emptyFindMany }
+    };
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      myDraftWorkItems(
+        userId: string,
+        contractProjectIds: string[],
+        visibleProjectIds: string[],
+        projectNames: ReadonlyMap<string, string>
+      ): Promise<{ items: Array<{ id: string; targetPath: string }>; total: number }>;
+    };
+
+    const result = await service.myDraftWorkItems(
+      "user-1",
+      ["proj-1"],
+      ["proj-1"],
+      new Map([["proj-1", "测试项目"]])
+    );
+
+    expect(result.items.map((item) => ({ id: item.id, targetPath: item.targetPath }))).toEqual([
+      {
+        id: "settlement-draft:draft-with-code",
+        targetPath: "/结算工作台?view=all&projectId=proj-1&keyword=JS-2026-001"
+      },
+      {
+        id: "settlement-draft:draft-period-only",
+        targetPath: `/结算工作台?view=all&projectId=proj-1&keyword=${encodeURIComponent("2026年8月")}`
+      },
+      {
+        id: "settlement-draft:draft-no-keyword",
+        targetPath: "/结算工作台?view=all&projectId=proj-1"
+      }
+    ]);
+    for (const item of result.items) {
+      expect(item.targetPath).not.toContain("draftId=");
+    }
   });
 
   it("includes user-owned ExpenseClaim and GeneralProcurement drafts in myDraftWorkItems even with no visible projects", async () => {

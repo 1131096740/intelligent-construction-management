@@ -1238,6 +1238,7 @@ onMounted(async () => {
           :current="currentPage"
           :page-size="pageSize"
           :total="total"
+          :total-content="false"
           @current-change="loadWorkbench"
         />
       </footer>

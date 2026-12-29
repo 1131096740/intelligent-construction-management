@@ -567,5 +567,36 @@ describe("AdminLayout routeViewKey remount isolation & notification pagination i
     await flushMicrotasks();
     expect(latestNavCounts).toEqual({ "/首页": 0, "/审批中心": 1 });
     expect(latestNoticesProps!.items.map((item) => item.id)).toEqual(["rem-1", "res-2", "ovd-3"]);
+
+    // 4) Cross-tab localStorage storage event immediately syncs seenNotificationIds
+    const addListenerMock = window.addEventListener as unknown as ReturnType<typeof vi.fn>;
+    const removeListenerMock = window.removeEventListener as unknown as ReturnType<typeof vi.fn>;
+    const storageEntry = addListenerMock.mock.calls.find((call) => call[0] === "storage");
+    expect(storageEntry).toBeDefined();
+    const storageHandler = storageEntry![1] as (event: Partial<StorageEvent>) => void;
+
+    // Another tab marks all current notifications read in localStorage
+    const userSeenKey = workItemNotificationsLib.myNotificationsSeenStorageKey("user-1");
+    window.localStorage.setItem(userSeenKey, JSON.stringify(["rem-1", "res-2", "ovd-3"]));
+
+    // Storage event for a different user's key must be ignored
+    storageHandler({
+      key: workItemNotificationsLib.myNotificationsSeenStorageKey("user-2"),
+      storageArea: window.localStorage
+    });
+    await flushMicrotasks();
+    expect(latestNoticesProps!.seenIds.has("ovd-3")).toBe(false);
+
+    // Storage event for the current user's key immediately syncs seenIds in this tab
+    storageHandler({
+      key: userSeenKey,
+      storageArea: window.localStorage
+    });
+    await flushMicrotasks();
+    expect(latestNoticesProps!.seenIds.has("ovd-3")).toBe(true);
+
+    // Unmount removes the exact storage listener
+    app.unmount();
+    expect(removeListenerMock).toHaveBeenCalledWith("storage", storageHandler);
   });
 });

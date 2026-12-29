@@ -59,6 +59,7 @@ function handleClick(event: MouseEvent) {
     v-model:visible="visible"
     :trigger="trigger"
     :placement="placement"
+    :z-index="2550"
     overlay-inner-class-name="jg-business-help-content"
   >
     <template #content>

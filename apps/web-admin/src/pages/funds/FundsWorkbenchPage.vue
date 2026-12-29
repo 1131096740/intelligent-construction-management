@@ -1320,6 +1320,7 @@ onMounted(() => {
           :current="page"
           :page-size="pageSize"
           :total="filteredRows.length"
+          :total-content="false"
           :page-size-options="[20, 50, 100]"
           size="small"
           show-jumper

@@ -263,20 +263,6 @@
                   @change="applyServerFilters"
                 />
               </div>
-              <div
-                v-if="activeTab === 'in_progress'"
-                class="contract-filter-select contract-filter-select--status"
-              >
-                <t-select
-                  v-model="serverFilters.stage"
-                  :options="stageSelectOptions"
-                  size="medium"
-                  clearable
-                  placeholder="全部阶段"
-                  aria-label="按当前阶段筛选"
-                  @change="applyServerFilters"
-                />
-              </div>
             </template>
 
             <template #advanced>
@@ -597,6 +583,7 @@
             :current="workbenchMeta.page"
             :page-size="workbenchMeta.pageSize"
             :total="workbenchMeta.total"
+            :total-content="false"
             :show-page-size="false"
             @current-change="changeWorkbenchPage"
           />
@@ -608,7 +595,6 @@
         v-else
         class="data-section"
         title="已生效合同摘要"
-        :count-text="employeeCountText"
         table-width-mode="standard"
         aria-label="合同台账"
       >
@@ -766,6 +752,7 @@
             :current="employeeMeta.page"
             :page-size="employeeMeta.pageSize"
             :total="employeeMeta.total"
+            :total-content="false"
             :show-page-size="false"
             @current-change="changeEmployeePage"
           />
@@ -931,6 +918,24 @@ const canManageContracts = computed(() => canManageContractRecords(roleKeys.valu
 const canAccessLegacyDebtOffsets = computed(() =>
   hasNavigationEntryAccess("contract_legacy_debt_offset", roleKeys.value, globalRoleKeys.value)
 );
+const SPECIAL_REVIEW_READ_ROLE_KEYS = new Set<string>([
+  "contract_staff",
+  "contract_director",
+  "budget_staff",
+  "budget_director",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "project_manager",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
+const canOpenSpecialReview = computed(() =>
+  [...roleKeys.value, ...globalRoleKeys.value].some((role) =>
+    SPECIAL_REVIEW_READ_ROLE_KEYS.has(role)
+  )
+);
 const canManageEndedRetention = computed(() => roleKeys.value.includes("contract_director"));
 const canExportLedger = computed(() =>
   canExportContractSettlementLedger(roleKeys.value)
@@ -1095,10 +1100,12 @@ const moreActionDropdownOptions = computed<DropdownOption[]>(() => {
           : "老项目旧欠抵扣台账"
     });
   }
-  options.push({
-    value: "special_review",
-    content: "专项核对（疑似重复复核与历史预检）"
-  });
+  if (canOpenSpecialReview.value) {
+    options.push({
+      value: "special_review",
+      content: "专项核对（疑似重复复核与历史预检）"
+    });
+  }
   if (canExportLedger.value) {
     options.push({
       value: "export_current",
@@ -1164,12 +1171,6 @@ const stageSummaryPills = computed(() => [
     label: "待归档/待确认",
     count: stageCounts.value.pending_archive_confirm_or_confirm,
     active: activeTab.value === "in_progress" && serverFilters.stage === "pending_archive_confirm_or_confirm"
-  },
-  {
-    key: "returned_for_revision" as const,
-    label: "退回待修改",
-    count: stageCounts.value.returned_for_revision,
-    active: activeTab.value === "returned_for_revision"
   }
 ]);
 
@@ -1910,7 +1911,7 @@ function handleMoreActionOption(option: DropdownOption) {
     void router.push("/合同管理/老项目旧欠抵扣");
     return;
   }
-  if (value === "special_review") {
+  if (value === "special_review" && canOpenSpecialReview.value) {
     void router.push({
       path: "/合同工作台/专项核对",
       ...(serverFilters.projectId ? { query: { projectId: serverFilters.projectId } } : {})
@@ -1943,11 +1944,6 @@ const employeeTablePrefs = useTablePreferences<ContractLedgerRow & ContractLifec
   schemaVersion: 1,
   userId: () => auth.user?.id,
   columns: employeeColumns
-});
-const employeeCountText = computed(() => {
-  if (employeeNotice.value) return "当前记录暂不可用";
-  const count = employeeMeta.value.total;
-  return `共 ${count} 条`;
 });
 const employeeFooterRangeText = computed(() => {
   const count = employeeMeta.value.total;
@@ -2001,6 +1997,23 @@ function changeEmployeePage(page: number) {
 }
 
 function syncPersistedSortIntoServerFilters() {
+  const rawRouteSort = Array.isArray(route.query.sort) ? route.query.sort[0] : route.query.sort;
+  const urlSort = typeof rawRouteSort === "string" ? rawRouteSort.trim() : "";
+  if (urlSort) {
+    const mappedSort = parseServerSortToWorkbenchUnifiedSort(urlSort);
+    if (
+      (unifiedTablePrefs.sort.value?.key ?? null) !== (mappedSort?.key ?? null) ||
+      (unifiedTablePrefs.sort.value?.direction ?? null) !== (mappedSort?.direction ?? null)
+    ) {
+      unifiedTablePrefs.setSort(mappedSort);
+    }
+    serverFilters.sort = urlSort;
+    appliedServerFilters.value = {
+      ...appliedServerFilters.value,
+      sort: urlSort
+    };
+    return;
+  }
   const persistedSort = mapWorkbenchUnifiedSortToServerParam(unifiedTablePrefs.sort.value);
   serverFilters.sort = persistedSort;
   appliedServerFilters.value = {
@@ -2196,10 +2209,6 @@ onMounted(() => {
   flex: 0 1 196px;
 }
 
-.contract-filter-select--status {
-  flex: 0 1 164px;
-}
-
 .contract-advanced-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2324,7 +2333,6 @@ onMounted(() => {
 @media (max-width: 767px) {
   .contract-filter-select--relationship,
   .contract-filter-select--project,
-  .contract-filter-select--status,
   .contract-advanced-field {
     flex: 1 1 100%;
     min-width: 0;

@@ -116,7 +116,7 @@ describe("contract ledger page configuration", () => {
     );
     expect(formalLedgerSource).toContain("canInitiatePaymentRow(row)");
     expect(formalLedgerSource).toContain('canPerform("payment.create"');
-    expect(formalLedgerSource).toContain('path: "/付款工作台"');
+    expect(formalLedgerSource).toContain('path: "/付款工作台/新建"');
     expect(formalLedgerSource).toContain('label="发起付款"');
     expect(formalLedgerSource).toContain('label="补充/变更"');
   });

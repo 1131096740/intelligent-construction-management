@@ -444,12 +444,11 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
       ["in_approval", 1],
       ["pending_seal", 1],
       ["pending_archive_upload", 1],
-      ["pending_archive_confirm_or_confirm", 0],
-      ["returned_for_revision", 1]
+      ["pending_archive_confirm_or_confirm", 0]
     ]);
     expect(vm.effectiveCrossCount.value.effectiveTotal).toBe(12);
 
-    // Clicking stage pill filters in_progress + stage; clicking returned_for_revision switches tab
+    // Clicking stage pill filters in_progress + stage; switching tab to returned_for_revision clears stage
     vm.handleStagePillClick("pending_seal");
     await flush();
     expect(vm.activeTab.value).toBe("in_progress");
@@ -458,7 +457,7 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
       expect.objectContaining({ view: "in_progress", stage: "pending_seal" })
     );
 
-    vm.handleStagePillClick("returned_for_revision");
+    vm.activeTab.value = "returned_for_revision";
     await flush();
     expect(vm.activeTab.value).toBe("returned_for_revision");
     expect(vm.serverFilters.stage).toBe("");
@@ -538,7 +537,7 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
       subtotalCards: Ref<Array<{ key: string; count: number }>>;
       unclassifiedCount: Ref<number>;
       displayedRows: Ref<Array<{ id: string; relationship: string; contractId?: string | null }>>;
-      workbenchInProgressButtonLabel: Ref<string>;
+      inProgressTotalDisplay: Ref<number>;
       filters: { relationship: string; companyEntityId: string; asOf: string; projectId: string };
       toggleUnclassifiedFilter: () => void;
       exportFilteredLedger: () => Promise<void>;
@@ -552,7 +551,7 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
     await flush();
 
     expect(runtime.fetchContractLedgerCrossCounts).toHaveBeenCalled();
-    expect(vm.workbenchInProgressButtonLabel.value).toBe("查看办理中（3 份）→");
+    expect(vm.inProgressTotalDisplay.value).toBe(3);
 
     // 4 cards sum (1+1+1+1=4) + unclassifiedCount (1) === total rows (5)
     const fourCardSum = vm.subtotalCards.value.reduce((acc, card) => acc + card.count, 0);
@@ -565,12 +564,12 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
     // B16: 发起付款 only for inside/outside with payment.create role, and uses authoritative contractId (NEVER versionId!)
     expect(vm.canInitiatePaymentRow(insideRow)).toBe(true);
     expect(vm.paymentWorkbenchRoute(insideRow)).toEqual({
-      path: "/付款工作台",
+      path: "/付款工作台/新建",
       query: { project: "proj-1", contract: "contract-real-1" }
     });
     expect(vm.canInitiatePaymentRow(outsideRow)).toBe(true);
     expect(vm.paymentWorkbenchRoute(outsideRow)).toEqual({
-      path: "/付款工作台",
+      path: "/付款工作台/新建",
       query: { project: "proj-1", contract: "aff-fact-1" }
     });
     expect(vm.canInitiatePaymentRow(upwardRow)).toBe(false);
@@ -734,5 +733,47 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
     expect(vm.serverFilters.relationship).toBe("");
     expect(runtime.fetchContractWorkbenchUnified.mock.calls.length).toBeGreaterThan(callsBefore);
     scope.stop();
+  });
+
+  it("8. ContractListPage preserves initial URL ?sort param, gates special_review dropdown to 11 authorized roles, and ContractSpecialReviewPanel skips fetchProjects when unauthorized", async () => {
+    routeState.path = "/合同工作台";
+    routeState.query = { view: "in_progress", sort: "amount:desc" };
+    setupAuth(["material_staff"], []);
+    const { scope: matScope, vm: matVm } = runSetup<{
+      serverFilters: { sort: string };
+      moreActionDropdownOptions: Ref<Array<{ value: string }>>;
+    }>(ContractListPage, { formalLedgerOnly: false });
+
+    for (const hook of runtime.mountedHooks) await hook();
+    await flush();
+
+    // URL ?sort=amount:desc must be preserved on initial mount
+    expect(matVm.serverFilters.sort).toBe("amount:desc");
+    expect(runtime.fetchContractWorkbenchUnified).toHaveBeenCalledWith(
+      expect.objectContaining({ view: "in_progress", sort: "amount:desc" })
+    );
+    // Unauthorized role (material_staff) must NOT see special_review in More dropdown
+    expect(matVm.moreActionDropdownOptions.value.some((item) => item.value === "special_review")).toBe(false);
+    matScope.stop();
+
+    // Authorized role (budget_staff) sees special_review
+    runtime.mountedHooks.length = 0;
+    routeState.query = {};
+    setupAuth(["budget_staff"], []);
+    const { scope: budScope, vm: budVm } = runSetup<{
+      moreActionDropdownOptions: Ref<Array<{ value: string }>>;
+    }>(ContractListPage, { formalLedgerOnly: false });
+    expect(budVm.moreActionDropdownOptions.value.some((item) => item.value === "special_review")).toBe(true);
+    budScope.stop();
+
+    // Unauthorized role landing directly on ContractSpecialReviewPanel must not call fetchProjects()
+    runtime.mountedHooks.length = 0;
+    runtime.fetchProjects.mockClear();
+    setupAuth(["material_staff"], []);
+    const { scope: reviewScope } = runSetup(ContractSpecialReviewPanel);
+    for (const hook of runtime.mountedHooks) await hook();
+    await flush();
+    expect(runtime.fetchProjects).not.toHaveBeenCalled();
+    reviewScope.stop();
   });
 });

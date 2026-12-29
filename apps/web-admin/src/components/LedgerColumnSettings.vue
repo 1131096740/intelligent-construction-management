@@ -207,6 +207,7 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
     trigger="click"
     placement="bottom-right"
     attach="body"
+    :z-index="2550"
     :overlay-inner-style="{ padding: 0 }"
     :popper-options="popoverPopperOptions"
     destroy-on-close
