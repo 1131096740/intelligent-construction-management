@@ -32,6 +32,10 @@ import {
   validateProjectCreation
 } from "./project-base-entry";
 import { AuditService } from "../audit/audit.service";
+import {
+  IndependentRejectionNotificationService,
+  loadActiveRoleHolderUserIds
+} from "../approval/independent-rejection-notification.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -202,7 +206,8 @@ export class ProjectService {
       missingProjectUpstreamFundBusinessEntryService(),
     @Optional()
     private readonly masterDataAccess: CompanyEntityAccess = new CompanyEntityAccess(prisma),
-    @Optional() private readonly approvalNotifications?: ApprovalTransitionNotificationService
+    @Optional() private readonly approvalNotifications?: ApprovalTransitionNotificationService,
+    @Optional() private readonly independentNotifications?: IndependentRejectionNotificationService
   ) {}
 
   private get dependencies() {
@@ -1709,6 +1714,7 @@ export class ProjectService {
         : (await this.auth!.confirmPassword(actorUserId, immediatePassword!), async () => undefined)
       : null;
 
+    let queuedDutyNotice = false;
     try {
       const recorded = await this.prisma.$transaction(async (tx) => {
         await lockMasterDataRow(tx, "Project", projectId);
@@ -1918,6 +1924,24 @@ export class ProjectService {
           }
         });
 
+        if (!confirmImmediately && this.independentNotifications) {
+          const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId: project.id,
+            scope: "global_or_project"
+          });
+          if (directorIds.length) {
+            queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "owner_contract",
+              businessId: ownerContract.id,
+              recipientUserIds: directorIds,
+              actorUserId,
+              eventKey: `record:${ownerContract.id}`,
+              stage: "confirm"
+            });
+          }
+        }
+
         return toOwnerContractReadModel(ownerContract);
       });
       if (confirmImmediately && recorded.status === "pending_confirm") {
@@ -1925,6 +1949,9 @@ export class ProjectService {
           confirmationPassword: immediatePassword!,
           selfConfirmReason: immediateSelfConfirmReason!
         });
+      }
+      if (queuedDutyNotice && this.independentNotifications) {
+        void this.independentNotifications.afterCommit();
       }
       return recorded;
     } catch (error) {

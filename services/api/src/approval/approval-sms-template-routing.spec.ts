@@ -43,6 +43,13 @@ describe("approval-sms-template-routing (high-frequency duty SMS domains)", () =
     // 5. 员工入职审核 -> employee_onboarding
     expect(resolveSmsDomainFromBusinessType("employee_registration")).toBe("employee_onboarding");
     expect(resolveSmsDomainFromBusinessType("employee_onboarding")).toBe("employee_onboarding");
+
+    // 6. 合同审批后三步（盖章/上传/归档确认） -> seal_archive
+    expect(resolveSmsDomainFromBusinessType("contract_post_approval")).toBe("seal_archive");
+    expect(resolveSmsDomainFromBusinessType("contract_v2_archive")).toBe("seal_archive");
+    expect(resolveSmsDomainFromBusinessType("external_contract_post_approval")).toBe("seal_archive");
+    expect(inferSmsDomainFromLabel("合同盖章与归档", "/合同管理/c-1", "上传双方签章原件")).toBe("seal_archive");
+    expect(inferSmsDomainFromLabel("对上合同盖章与归档", "/合同工作台/表外对上/e-1", "合同部主管归档确认")).toBe("seal_archive");
   });
 
   it("infers domains cleanly from Chinese labels and target paths without introducing new domains", () => {

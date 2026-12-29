@@ -25,6 +25,10 @@ import {
 } from "@jiangkong/shared-domain";
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import {
+  IndependentRejectionNotificationService,
+  loadActiveRoleHolderUserIds
+} from "../approval/independent-rejection-notification.service";
+import {
   resolveApprovalReviewIdentity,
   type ApprovalReviewIdentity,
   type FrozenApprovalNode
@@ -166,7 +170,8 @@ export class ExternalContractApplicationService {
     @Optional() private readonly transitionNotices?: ApprovalTransitionNotificationService,
     @Optional()
     @Inject(OperatingSourceReplayService)
-    private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService()
+    private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService(),
+    @Optional() private readonly independentNotifications?: IndependentRejectionNotificationService
   ) {}
 
   private resolveVisibilityService(): ProjectVisibilityService | undefined {
@@ -1460,6 +1465,7 @@ export class ExternalContractApplicationService {
     input: ReviewExternalContractApplicationDto
   ) {
     let queuedNotice = false;
+    let queuedPostApprovalNotice = false;
     const result = await this.prisma.$transaction(async (tx) => {
       await lockExternalContractApplication(tx, applicationId);
       const app = await tx.externalContractApplication.findUnique({
@@ -1774,6 +1780,46 @@ export class ExternalContractApplicationService {
       ) {
         queuedNotice = await this.transitionNotices.queue(tx, approval.id, actorUserId, true);
       }
+      if (nextApprovalStatus === "approved" && this.independentNotifications) {
+        if (nextAppStatus === "approved_pending_seal") {
+          const sealRecipients = await loadActiveRoleHolderUserIds(tx, ["comprehensive_director"], {
+            scope: "global"
+          });
+          if (sealRecipients.length) {
+            queuedPostApprovalNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "external_contract_post_approval",
+              businessId: updated.id,
+              recipientUserIds: sealRecipients,
+              actorUserId,
+              eventKey: `approved_seal:${approval.id}`,
+              stage: "seal"
+            });
+          }
+        } else if (nextAppStatus === "seal_approved_pending_archive") {
+          let uploadRecipients = await loadActiveRoleHolderUserIds(tx, ["contract_staff"], {
+            projectId: updated.projectId,
+            scope: "global_or_project"
+          });
+          if (!uploadRecipients.length) {
+            uploadRecipients = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+              projectId: updated.projectId,
+              scope: "global_or_project"
+            });
+          }
+          if (uploadRecipients.length) {
+            queuedPostApprovalNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "external_contract_post_approval",
+              businessId: updated.id,
+              recipientUserIds: uploadRecipients,
+              actorUserId,
+              eventKey: `approved_upload:${approval.id}`,
+              stage: "upload"
+            });
+          }
+        }
+      }
 
       return {
         id: updated.id,
@@ -1784,6 +1830,9 @@ export class ExternalContractApplicationService {
 
     if (queuedNotice && this.transitionNotices) {
       await this.transitionNotices.afterCommit();
+    }
+    if (queuedPostApprovalNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
     }
     return result;
   }
@@ -1900,7 +1949,8 @@ export class ExternalContractApplicationService {
         ? await authLike.preparePasswordConfirmation(actorUserId, confirmationPassword)
         : (await this.auth.confirmPassword(actorUserId, confirmationPassword), null);
 
-    return this.prisma.$transaction(async (tx) => {
+    let queuedUploadNotice = false;
+    const sealed = await this.prisma.$transaction(async (tx) => {
       if (preparedPassword) {
         await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
       }
@@ -1944,12 +1994,40 @@ export class ExternalContractApplicationService {
         }
       });
 
+      if (this.independentNotifications) {
+        let uploadRecipients = await loadActiveRoleHolderUserIds(tx, ["contract_staff"], {
+          projectId: updated.projectId,
+          scope: "global_or_project"
+        });
+        if (!uploadRecipients.length) {
+          uploadRecipients = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId: updated.projectId,
+            scope: "global_or_project"
+          });
+        }
+        if (uploadRecipients.length) {
+          queuedUploadNotice = await this.independentNotifications.queueDuty(tx, {
+            domain: "seal_archive",
+            reviewKind: "external_contract_post_approval",
+            businessId: updated.id,
+            recipientUserIds: uploadRecipients,
+            actorUserId,
+            eventKey: `sealed_upload:${now.toISOString()}`,
+            stage: "upload"
+          });
+        }
+      }
+
       return {
         id: updated.id,
         applicationCode: updated.applicationCode,
         status: updated.status
       };
     });
+    if (queuedUploadNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
+    return sealed;
   }
 
   async uploadSignedArchive(
@@ -2012,6 +2090,7 @@ export class ExternalContractApplicationService {
           : (await this.auth.confirmPassword(actorUserId, immediatePassword!), null);
     }
 
+    let queuedArchiveConfirmNotice = false;
     const uploaded = await this.prisma.$transaction(async (tx) => {
       if (preparedPassword) {
         await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
@@ -2132,6 +2211,24 @@ export class ExternalContractApplicationService {
         }
       });
 
+      if (!confirmImmediately && this.independentNotifications) {
+        const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+          projectId: updated.projectId,
+          scope: "global_or_project"
+        });
+        if (directorIds.length) {
+          queuedArchiveConfirmNotice = await this.independentNotifications.queueDuty(tx, {
+            domain: "seal_archive",
+            reviewKind: "external_contract_post_approval",
+            businessId: updated.id,
+            recipientUserIds: directorIds,
+            actorUserId,
+            eventKey: `uploaded_confirm:${now.toISOString()}`,
+            stage: "archive_confirm"
+          });
+        }
+      }
+
       return updated;
     });
 
@@ -2143,6 +2240,9 @@ export class ExternalContractApplicationService {
       }, preparedPassword);
     }
 
+    if (queuedArchiveConfirmNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
     return {
       id: uploaded.id,
       applicationCode: uploaded.applicationCode,

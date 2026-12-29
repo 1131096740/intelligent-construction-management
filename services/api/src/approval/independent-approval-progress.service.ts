@@ -1,4 +1,4 @@
-import { contractReminderIntent, independentFinancialReminderIntent } from "./approval-reminder-business-intent";
+import { contractReminderIntent, externalContractReminderIntent, independentFinancialReminderIntent } from "./approval-reminder-business-intent";
 import { settlementArchiveDutySmsIntent } from "../settlement/settlement-archive-notification.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -146,7 +146,7 @@ export class IndependentApprovalProgressService {
       catch (error) { if (!(error instanceof NotFoundException)) throw error; }
       return { items, nextCursor: null };
     }
-    const sources = kind ? SOURCES.filter(source => source.kind === kind) : SOURCES;
+    const sources = kind ? SOURCES.filter(source => source.kind === kind) : SOURCES.filter(source => !source.excludeFromMergedList);
     const start = this.readCursor(cursor);
     let index = start ? sources.findIndex(source => source.kind === start.kind) : 0;
     if (index < 0) throw new BadRequestException('审核列表位置已失效，请重新加载');
@@ -211,7 +211,7 @@ export class IndependentApprovalProgressService {
     const need = pageSize + 1;
     const after = options.after;
     if (options.kind && !this.supports(options.kind)) throw new BadRequestException('审核类型不存在');
-    const sources = options.kind ? SOURCES.filter(source => source.kind === options.kind) : SOURCES;
+    const sources = options.kind ? SOURCES.filter(source => source.kind === options.kind) : SOURCES.filter(source => !source.excludeFromMergedList);
     const collected = new Map<string, Awaited<ReturnType<IndependentApprovalProgressService['detail']>>>();
     let anySourceTruncated = false;
     const truncatedWatermarks: Array<{ updatedAt: string; id: string }> = [];
@@ -459,6 +459,7 @@ export class IndependentApprovalProgressService {
           preloadHistoryExpenseEntryAt(subjects)
         ]);
         for (const subject of subjects) {
+          if (source.overdueNodeIndexes && !source.overdueNodeIndexes.includes(subject.currentNodeIndex)) continue;
           let enteredAt = resolveIndependentOverdueEnteredAt(subject);
           if (subject.kind === 'company_history_expense_batch') {
             const priorConfirmAt = subject.history
@@ -712,7 +713,10 @@ export class IndependentApprovalProgressService {
     const {subject,project,directory} = context;
     const scope = {projectId:subject.projectId,projectName:project?.name,
       applicantName:subject.applicantName || directory.byId.get(subject.applicantUserId)?.name,businessLabel:subject.title,dutyName};
-    if (["contract_seal","contract_archive"].includes(subject.kind)) return contractReminderIntent(tx,subject.id,scope);
+    if (["contract_seal","contract_archive","contract_post_approval"].includes(subject.kind)) return contractReminderIntent(tx,subject.id,scope);
+    if (["external_contract_seal","external_contract_archive","external_contract_post_approval"].includes(subject.kind)) {
+      return externalContractReminderIntent(tx, subject.id, scope);
+    }
     if (subject.kind === "settlement_archive") {
       const settlement = await tx.settlement.findUnique({where:{id:subject.id}});
       return settlement?.governanceVersion === 1 && settlement.status === "pending_archive_confirm" && project
@@ -987,6 +991,7 @@ export class IndependentApprovalProgressService {
     const approvalEvents = subject.history.filter(event => !/驳回|退回|撤回|冲销/.test(event.action));
     const signaturesForNode = (node: (typeof subject.nodes)[number], index: number) => {
       if (node.status !== '已通过') return [];
+      if (!node.roleKeys.length && !node.selectedUserIds?.length) return [];
       const matching = approvalEvents.filter(event => nodeIds[index]?.includes(event.actorUserId));
       const chosen = matching.length ? matching : (approvalEvents[index] ? [approvalEvents[index]] : []);
       return chosen.map((event, sigIdx) => ({

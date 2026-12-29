@@ -18,6 +18,10 @@ import {
 } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
+import {
+  IndependentRejectionNotificationService,
+  loadActiveRoleHolderUserIds
+} from "../approval/independent-rejection-notification.service";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -80,7 +84,9 @@ export class ProjectAffiliateCompanyContractService {
     @Optional()
     private readonly audit: AuditService = new AuditService(),
     @Optional()
-    private readonly auth?: AuthService
+    private readonly auth?: AuthService,
+    @Optional()
+    private readonly independentNotifications?: IndependentRejectionNotificationService
   ) {}
 
   list(projectId: string, actorUserId: string) {
@@ -199,6 +205,7 @@ export class ProjectAffiliateCompanyContractService {
           : (await this.auth.confirmPassword(actorUserId, immediatePassword!), async () => undefined);
     }
 
+    let queuedDutyNotice = false;
     try {
       const recorded = await this.prisma.$transaction(async (tx) => {
         const replay = await tx.projectAffiliateCompanyContract.findUnique({
@@ -302,6 +309,23 @@ export class ProjectAffiliateCompanyContractService {
             paymentWorkflowCreated: false
           }
         });
+        if (!confirmImmediately && this.independentNotifications) {
+          const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId,
+            scope: "global_or_project"
+          });
+          if (directorIds.length) {
+            queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "affiliate_company_contract",
+              businessId: created.id,
+              recipientUserIds: directorIds,
+              actorUserId,
+              eventKey: `record:${created.id}`,
+              stage: "confirm"
+            });
+          }
+        }
         return toReadModel(created, roles);
       });
       if (confirmImmediately && recorded.status === "pending_confirm") {
@@ -310,6 +334,9 @@ export class ProjectAffiliateCompanyContractService {
           confirmationActionId: input.confirmationActionId ?? randomUUID(),
           selfConfirmReason: immediateSelfConfirmReason!
         });
+      }
+      if (queuedDutyNotice && this.independentNotifications) {
+        void this.independentNotifications.afterCommit();
       }
       return recorded;
     } catch (error) {

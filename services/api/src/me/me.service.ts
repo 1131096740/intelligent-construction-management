@@ -4028,8 +4028,8 @@ export class MeService {
           })
         : null;
       const directorConfirm = Boolean(archive && pendingV2Review);
-      const handlerArchive = Boolean(archive && !pendingV2Review && task.handlerUserId === userId);
-      if (!seal && !directorConfirm && !handlerArchive) continue;
+      const pendingArchiveUpload = Boolean(archive && !pendingV2Review);
+      if (!seal && !directorConfirm && !pendingArchiveUpload) continue;
       const code = contract.code ?? contract.temporaryCode;
       if (!code) continue;
       let canSelfConfirmHandlerArchive = false;
@@ -4087,7 +4087,7 @@ export class MeService {
           : (seal ? "确认已盖章" : directorConfirm ? "待合同主管确认归档" : canSelfConfirmHandlerArchive ? "归档双方签章原件" : "上传双方签章原件"),
         nextAction: blocked
           ? "查看合同详情并保留当前资料"
-          : (seal ? "核对线下盖章完成后确认" : directorConfirm ? "核对双方签章原件并确认合同归档生效" : canSelfConfirmHandlerArchive ? "上传双方签章PDF后直接归档生效" : "上传双方签章PDF后提交合同部主管确认"),
+          : (seal ? "核对线下盖章完成后确认" : directorConfirm ? "核对双方签章原件并确认合同归档生效" : canSelfConfirmHandlerArchive ? "上传双方签章原件（PDF或图片）后直接归档生效" : "上传双方签章原件（PDF或图片）后提交合同部主管确认"),
         [workItemNoticeAt]: itemTime,
         stayedText: this.stayedText(itemTime), targetPath: `/合同管理/${encodeURIComponent(code)}`, tone: blocked || seal || directorConfirm ? "warning" : "primary",
         applicantName: ownerNames.get(contract.ownerUserId) ?? "经办人", canHandle: !blocked });
@@ -4723,6 +4723,17 @@ export class MeService {
             candidate.id === `contract-archive:${reminder.businessId}` && candidate.currentNode === "确认合同归档")
           || (reminder.kind === "contract_seal" && candidate.businessType === "contract_version" &&
             candidate.id === `contract-archive:${reminder.businessId}` && ["待同意用章", "待确认用章"].includes(candidate.currentNode))
+          || (reminder.kind === "contract_post_approval" && candidate.businessType === "contract_version" && (
+            candidate.id === `contract-v2-seal:${reminder.businessId}` ||
+            candidate.id === `contract-v2-archive:${reminder.businessId}` ||
+            candidate.id === `contract-v2-archive-confirm:${reminder.businessId}` ||
+            candidate.id === `contract-archive:${reminder.businessId}`
+          ))
+          || (reminder.kind === "external_contract_post_approval" && candidate.businessType === "external_contract_application" && (
+            candidate.id === `external-contract-seal:${reminder.businessId}` ||
+            candidate.id === `external-contract-archive-upload:${reminder.businessId}` ||
+            candidate.id === `external-contract-archive-confirm:${reminder.businessId}`
+          ))
         );
       });
       const latestInApp =

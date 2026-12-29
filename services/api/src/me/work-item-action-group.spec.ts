@@ -134,4 +134,55 @@ describe("work item action group projection", () => {
       })
     ]);
   });
+
+  it("routes supplement group dynamically instead of hardcoding /历史合同接管", () => {
+    const supplementDef = WORK_ITEM_ACTION_GROUPS.find((g) => g.key === "supplement");
+    expect(supplementDef?.targetPath).toBe("/首页");
+
+    // Single contract upload item routes directly to the contract detail page
+    const singleContract = groupWorkItems([
+      item({
+        id: "contract-v2-archive:v-1",
+        type: "archive",
+        actionGroup: "supplement",
+        businessType: "contract_version",
+        currentNode: "上传双方签章原件",
+        targetPath: "/合同管理/HT-01"
+      })
+    ]);
+    expect(singleContract[0]?.targetPath).toBe("/合同管理/HT-01");
+
+    // Multiple contract upload items route to /合同工作台
+    const multiContract = groupWorkItems([
+      item({
+        id: "contract-v2-archive:v-1",
+        type: "archive",
+        actionGroup: "supplement",
+        businessType: "contract_version",
+        targetPath: "/合同管理/HT-01"
+      }),
+      item({
+        id: "external-contract-archive-upload:e-1",
+        type: "archive",
+        actionGroup: "supplement",
+        businessType: "external_contract_application",
+        targetPath: "/合同工作台/表外对上/e-1"
+      })
+    ]);
+    expect(multiContract[0]?.targetPath).toBe("/合同工作台");
+
+    // Takeover-only multiple items route to /历史合同接管
+    const multiTakeover = groupWorkItems([
+      item({ id: "tk-1", type: "contract_takeover", title: "补录历史合同1", targetPath: "/历史合同接管?takeoverId=tk-1" }),
+      item({ id: "tk-2", type: "contract_takeover", title: "补录历史合同2", targetPath: "/历史合同接管?takeoverId=tk-2" })
+    ]);
+    expect(multiTakeover[0]?.targetPath).toBe("/历史合同接管");
+
+    // Mixed supplement items fall back to /首页
+    const mixed = groupWorkItems([
+      item({ id: "contract-v2-archive:v-1", type: "archive", actionGroup: "supplement", businessType: "contract_version", targetPath: "/合同管理/HT-01" }),
+      item({ id: "tk-1", type: "contract_takeover", title: "补录历史合同1", targetPath: "/历史合同接管?takeoverId=tk-1" })
+    ]);
+    expect(mixed[0]?.targetPath).toBe("/首页");
+  });
 });

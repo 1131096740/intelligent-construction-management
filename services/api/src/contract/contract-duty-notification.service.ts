@@ -118,7 +118,11 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
       } else if (data.stage === "seal") {
         manualRemindMatch = { kind: "independent_review", independentId: `independent:contract_seal:${versionId}` };
       } else if (data.stage === "archive") {
-        manualRemindMatch = { kind: "independent_review", independentId: `independent:contract_archive:${versionId}` };
+        manualRemindMatch = {
+          kind: "independent_review",
+          independentId: `independent:contract_post_approval:${versionId}`,
+          nodeIndex: 1
+        };
       }
       candidates.push({
         key: `AuditLog:${KIND}:${intent.id}`,
@@ -169,7 +173,54 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
   }
 
   private async candidates(tx: Prisma.TransactionClient, contract: Contract, round: ApprovalInstance, stage: Stage, index: number) {
-    if (stage === "archive") return [round.applicantUserId];
+    if (stage === "archive") {
+      const candidateIds = new Set<string>([round.applicantUserId]);
+      let hasContractStaff = false;
+      const db = tx as unknown as {
+        position?: { findMany?: Prisma.TransactionClient["position"]["findMany"] };
+        userPosition?: { findMany?: Prisma.TransactionClient["userPosition"]["findMany"] };
+        projectMember?: { findMany?: Prisma.TransactionClient["projectMember"]["findMany"] };
+      };
+      if (typeof db.position?.findMany === "function" && typeof db.userPosition?.findMany === "function") {
+        const rawStaffPositions = await db.position.findMany({ where: { key: "contract_staff" }, select: { id: true, key: true } });
+        const staffPositions = rawStaffPositions.filter(row => row.key === "contract_staff");
+        if (staffPositions.length) {
+          const staffAssignments = await db.userPosition.findMany({
+            where: {
+              positionId: { in: staffPositions.map(row => row.id) },
+              OR: [{ projectId: null }, { projectId: contract.projectId }]
+            },
+            select: { userId: true }
+          });
+          if (staffAssignments.length) hasContractStaff = true;
+          for (const row of staffAssignments) candidateIds.add(row.userId);
+        }
+      }
+      if (typeof db.projectMember?.findMany === "function") {
+        const staffMembers = await db.projectMember.findMany({
+          where: { projectId: contract.projectId, positionKey: "contract_staff" },
+          select: { userId: true }
+        });
+        if (staffMembers.length) hasContractStaff = true;
+        for (const row of staffMembers) candidateIds.add(row.userId);
+      }
+      if (
+        !hasContractStaff &&
+        typeof db.position?.findMany === "function" &&
+        typeof db.userPosition?.findMany === "function"
+      ) {
+        const rawDirectorPositions = await db.position.findMany({ where: { key: "contract_director" }, select: { id: true, key: true } });
+        const directorPositions = rawDirectorPositions.filter(row => row.key === "contract_director");
+        if (directorPositions.length) {
+          const directors = await db.userPosition.findMany({
+            where: { positionId: { in: directorPositions.map(row => row.id) }, projectId: null },
+            select: { userId: true }
+          });
+          for (const row of directors) candidateIds.add(row.userId);
+        }
+      }
+      return [...candidateIds];
+    }
     const nodes = (isParallelApprovalRound(round.frozenNodes) || isSerialApprovalRound(round.frozenNodes)) ? round.frozenNodes : [];
     const keys = stage === "seal" ? ["comprehensive_director"] : nodes[index]?.roleKeys as string[] ?? [];
     const positions = await tx.position.findMany({ where: { key: { in: keys } }, select: { id: true } });
@@ -193,7 +244,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     if (stage === "approval") return Boolean(await contractParallelDutyIdentity(tx, round, contract.projectId, actor, index, false));
     if (stage === "seal") return hasActiveContractGlobalRole(tx, actor, "comprehensive_director");
     if (stage === "correction") return actor === round.applicantUserId && contract.ownerUserId === round.applicantUserId;
-    return actor === contract.ownerUserId && (await resolveGovernedFinalArchiveAccess(tx, {
+    return (await resolveGovernedFinalArchiveAccess(tx, {
       actorUserId: actor, projectId: contract.projectId, handlerUserId: round.applicantUserId
     })).canUpload;
   }

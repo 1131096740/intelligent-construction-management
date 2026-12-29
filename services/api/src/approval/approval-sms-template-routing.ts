@@ -104,8 +104,11 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   // Seal & Archive
   contract_seal: "seal_archive",
   contract_archive: "seal_archive",
+  contract_post_approval: "seal_archive",
+  contract_v2_archive: "seal_archive",
   external_contract_seal: "seal_archive",
   external_contract_archive: "seal_archive",
+  external_contract_post_approval: "seal_archive",
   settlement_archive: "seal_archive",
   settlement_signed_archive_duty_notification: "seal_archive",
   // Settlement
@@ -241,7 +244,7 @@ function isRejectedText(text: string): boolean {
 export function inferSmsDomainFromLabel(label?: string, targetPath?: string, dutyName?: string): ApprovalSmsDomain {
   const combined = `${label ?? ""} ${dutyName ?? ""}`.trim();
   if (/员工入职|入职审核|入职申请/u.test(combined)) return "employee_onboarding";
-  if (/确认已盖章|上传双方签章原件归档|合同用章|用章审批|合同归档|结算归档|确认最终结算文件/u.test(combined)) {
+  if (/确认已盖章|综合部确认盖章|上传双方签章原件|合同盖章与归档|表外合同盖章与归档|对上合同盖章与归档|合同部主管归档确认|合同用章|用章审批|合同归档|结算归档|确认最终结算文件/u.test(combined)) {
     return "seal_archive";
   }
   if (/实际付款登记|零星材料待实付|登记实付|出纳放款|待出纳放款|待公共现金放款|公共现金放款|对公户放款|登记放款实付|对外出借待放款|对外出借放款/u.test(combined)) {
