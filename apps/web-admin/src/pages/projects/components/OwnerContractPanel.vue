@@ -48,6 +48,11 @@ import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.v
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import {
+  CONTRACT_SIGNED_SCAN_ACCEPT,
+  inferContractFileMimeType,
+  validateContractSignedScanFile
+} from "../../../components/file-upload-policy.config";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
@@ -55,10 +60,16 @@ import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 const props = defineProps<{
   projectId: string;
   autoOpenCreate?: boolean;
+  openCreateSignal?: number;
 }>();
 
 const emit = defineEmits<{
   changed: [];
+  "select-progress": [payload: {
+    businessType: "owner_contract" | "owner_contract_supplement";
+    businessId: string;
+    title: string;
+  }];
 }>();
 
 const isCompact = useCompactViewport();
@@ -579,6 +590,13 @@ async function buildContractMutationPayload(requireFile: boolean): Promise<{
     recordError.value = "请先上传已签业主主合同扫描件（PDF 或图片）";
     return null;
   }
+  if (rawFile) {
+    const formatError = validateContractSignedScanFile(rawFile);
+    if (formatError) {
+      recordError.value = formatError;
+      return null;
+    }
+  }
   const derivedAmountNature = pricingModeToAmountNature(f.pricingMethod);
   let amountCents: string | undefined;
   let estimatedAmountCents: string | null | undefined;
@@ -733,6 +751,13 @@ async function buildSupplementMutationPayload(requireFile: boolean): Promise<{
   if (requireFile && !rawFile) {
     supplementError.value = "请先上传已签补充协议扫描件";
     return null;
+  }
+  if (rawFile) {
+    const formatError = validateContractSignedScanFile(rawFile);
+    if (formatError) {
+      supplementError.value = formatError;
+      return null;
+    }
   }
   let amountDeltaCents: string | undefined;
   try {
@@ -1034,11 +1059,12 @@ function buildProtectedGalleryItem(
   tags?: InlineFileGalleryItem["tags"]
 ): InlineFileGalleryItem {
   const meta = resolvedFileMeta.value[fileId];
+  const resolvedName = meta?.fileName || fallbackFileName;
   return {
     id,
     fileId,
-    fileName: meta?.fileName || fallbackFileName,
-    mimeType: meta?.mimeType || "application/pdf",
+    fileName: resolvedName,
+    mimeType: inferContractFileMimeType(resolvedName, meta?.mimeType),
     metaItems,
     tags,
     loadPreviewBlob: async (signal) => {
@@ -1060,7 +1086,7 @@ const contractOriginalGalleryItems = computed<InlineFileGalleryItem[]>(() =>
         `owner-contract-${contract.id}`,
         contract.fileId,
         "业主主合同原件",
-        `${contract.contractCode || contract.contractName}-业主主合同原件.pdf`,
+        `${contract.contractCode || contract.contractName}-业主主合同原件`,
         [
           contract.contractCode,
           `业主：${contract.ownerName}`,
@@ -1081,7 +1107,7 @@ const supplementGalleryItemsById = computed<Record<string, InlineFileGalleryItem
           `owner-supp-${supp.id}`,
           supp.fileId,
           "业主主合同补充协议原件",
-          `${supp.supplementCode || supp.supplementName}-补充协议原件.pdf`,
+          `${supp.supplementCode || supp.supplementName}-补充协议原件`,
           [
             supp.supplementCode,
             `签订日期：${formatBeijingDate(supp.signedAt)}`,
@@ -1189,6 +1215,15 @@ function todayText() {
   return todayBeijingDate();
 }
 
+watch(
+  () => props.openCreateSignal,
+  (next, prev) => {
+    if (next && next !== prev && canRecord.value && hasContractor.value) {
+      openRecord();
+    }
+  }
+);
+
 defineExpose({ openRecord, reload: load });
 </script>
 
@@ -1289,7 +1324,7 @@ defineExpose({ openRecord, reload: load });
                     row.fileId,
                     '业主主合同原件',
                     `${row.contractName}（${row.contractCode}）原件`,
-                    `${row.contractCode || row.contractName}-业主主合同原件.pdf`,
+                    `${row.contractCode || row.contractName}-业主主合同原件`,
                     [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`]
                   )
                 "
@@ -1344,6 +1379,12 @@ defineExpose({ openRecord, reload: load });
                 @click="openSupplement(row)"
               >
                 登记补充协议
+              </t-link>
+              <t-link
+                theme="default"
+                @click="emit('select-progress', { businessType: 'owner_contract', businessId: row.id, title: row.contractName || row.contractCode })"
+              >
+                查看进度
               </t-link>
               <t-link
                 v-if="row.availableActions.includes('void')"
@@ -1409,7 +1450,7 @@ defineExpose({ openRecord, reload: load });
                   row.fileId,
                   '业主主合同原件',
                   `${row.contractName}（${row.contractCode}）原件`,
-                  `${row.contractCode || row.contractName}-业主主合同原件.pdf`,
+                  `${row.contractCode || row.contractName}-业主主合同原件`,
                   [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`]
                 )
               "
@@ -1464,6 +1505,12 @@ defineExpose({ openRecord, reload: load });
               @click="openSupplement(row)"
             >
               登记补充协议
+            </t-link>
+            <t-link
+              theme="default"
+              @click="emit('select-progress', { businessType: 'owner_contract', businessId: row.id, title: row.contractName || row.contractCode })"
+            >
+              查看进度
             </t-link>
             <t-link
               v-if="row.availableActions.includes('void')"
@@ -1557,6 +1604,12 @@ defineExpose({ openRecord, reload: load });
                 @click="openAction({ kind: 'abandon_supplement', contract, supplement: supp })"
               >
                 放弃
+              </t-link>
+              <t-link
+                theme="default"
+                @click="emit('select-progress', { businessType: 'owner_contract_supplement', businessId: supp.id, title: supp.supplementName || supp.supplementCode })"
+              >
+                查看进度
               </t-link>
               <t-link
                 v-if="supp.availableActions?.includes('void')"
@@ -1665,11 +1718,11 @@ defineExpose({ openRecord, reload: load });
             theme="file-input"
             :auto-upload="false"
             :max="1"
-            accept=".pdf,.jpg,.jpeg,.png"
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
             :placeholder="
               editingContract
                 ? '如需更换扫描件请上传新文件，留空将沿用原文件'
-                : '上传已签业主主合同 PDF 或清晰扫描件'
+                : '上传已签业主主合同 PDF 或图片（JPG / PNG / WEBP）'
             "
           />
         </div>
@@ -1779,11 +1832,11 @@ defineExpose({ openRecord, reload: load });
             theme="file-input"
             :auto-upload="false"
             :max="1"
-            accept=".pdf,.jpg,.jpeg,.png"
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
             :placeholder="
               editingSupplement
                 ? '如需更换扫描件请上传新文件，留空将沿用原文件'
-                : '上传已签补充协议 PDF 或图片'
+                : '上传已签补充协议 PDF 或图片（JPG / PNG / WEBP）'
             "
           />
         </div>

@@ -123,7 +123,9 @@ describe("AffiliateBusinessLedgerPanel pending contract void flow", () => {
           startWithUpwardSettlement: undefined,
           initialPaymentRequestId: undefined,
           initialQuickAction: undefined,
-          contractsOnly: undefined
+          contractsOnly: undefined,
+          openCreateSignal: undefined,
+          "onSelect-progress": undefined
         },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )

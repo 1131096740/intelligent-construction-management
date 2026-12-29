@@ -1,5 +1,6 @@
 <template>
   <t-button
+    theme="primary"
     variant="outline"
     :disabled="disabled"
     @click="open"
@@ -69,10 +70,11 @@
             <t-button
               v-if="detail.canReview && row.status === 'pending_review'"
               size="small"
-              variant="outline"
+              theme="primary"
+              :variant="reviewTarget?.id === row.id ? 'base' : 'outline'"
               @click="chooseReview(row)"
             >
-              复核
+              {{ reviewTarget?.id === row.id ? "正在复核" : "去复核" }}
             </t-button>
             <t-button
               v-if="row.canWithdraw && row.status === 'pending_review'"
@@ -154,15 +156,15 @@
       >
         <p>编辑第 {{ editingDraftTarget.sequenceNo }} 次补充协议草稿（可保留原签署附件或重新上传替换）</p>
         <label>
-          替换双方已签补充协议（PDF，选填）
+          替换双方已签补充协议（PDF 或图片，选填）
           <t-upload
             v-model="files"
             theme="file-input"
-            accept=".pdf,application/pdf"
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
             :auto-upload="false"
             :max="1"
             :disabled="busy"
-            placeholder="留空则沿用原已上传 PDF"
+            placeholder="留空则沿用原已上传扫描件（支持 PDF / JPG / PNG / WEBP）"
           />
         </label>
         <label>变更说明<t-textarea
@@ -201,15 +203,15 @@
         @submit.prevent="submit"
       >
         <label>
-          双方已签补充协议（PDF）
+          双方已签补充协议（PDF 或图片）
           <t-upload
             v-model="files"
             theme="file-input"
-            accept=".pdf,application/pdf"
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
             :auto-upload="false"
             :max="1"
             :disabled="busy"
-            placeholder="选择双方已签署的 PDF"
+            placeholder="选择双方已签署的 PDF 或图片（JPG / PNG / WEBP）"
           />
         </label>
         <label>变更说明<t-textarea
@@ -323,6 +325,11 @@ import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  CONTRACT_SIGNED_SCAN_ACCEPT,
+  inferContractFileMimeType,
+  validateContractSignedScanFile
+} from "../../components/file-upload-policy.config";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -387,12 +394,17 @@ const changeGalleryItemsById = computed<Record<string, InlineFileGalleryItem[]>>
   const map: Record<string, InlineFileGalleryItem[]> = {};
   for (const row of detail.value?.changes ?? []) {
     if (!row.appendixFileId) continue;
+    const extended = row as SignedContractChange & {
+      appendixFileName?: string | null;
+      appendixMimeType?: string | null;
+    };
+    const fileName = extended.appendixFileName?.trim() || `第${row.sequenceNo}次补充协议签署原件`;
     map[row.id] = [
       {
         id: row.id,
         fileId: row.appendixFileId,
-        fileName: `第${row.sequenceNo}次补充协议签署原件.pdf`,
-        mimeType: "application/pdf",
+        fileName,
+        mimeType: inferContractFileMimeType(fileName, extended.appendixMimeType),
         canDownload,
         metaItems: [`第 ${row.sequenceNo} 次`, statusLabels[row.status]]
       }
@@ -461,7 +473,15 @@ async function reload(token: number, versionId: string) {
   loading.value = true;
   try {
     const data = await fetchSignedContractChanges(versionId);
-    if (generation === token) detail.value = data;
+    if (generation === token) {
+      detail.value = data;
+      if (props.openRequested && data.canReview && !reviewTarget.value && !editingDraftTarget.value) {
+        const pendingRow = data.changes.find((row) => row.status === "pending_review");
+        if (pendingRow) {
+          chooseReview(pendingRow);
+        }
+      }
+    }
   } catch (cause) {
     if (generation === token) error.value = formatUnknownApiError(cause, "读取补充协议失败");
   } finally {
@@ -624,12 +644,19 @@ async function saveDraftChanges(resubmitAfterSave: boolean) {
     error.value = "请输入增减金额";
     return;
   }
+  const source = files.value[0]?.raw;
+  if (source) {
+    const formatError = validateContractSignedScanFile(source);
+    if (formatError) {
+      error.value = formatError;
+      return;
+    }
+  }
   busy.value = true;
   error.value = "";
   const token = generation;
   const versionId = props.versionId;
   try {
-    const source = files.value[0]?.raw;
     let nextFileId: string | undefined;
     if (source) {
       nextFileId = uploadedFile.value?.source === source
@@ -709,7 +736,12 @@ async function submit() {
   const changeSummary = summary.value.trim();
   const paymentAgreementText = agreement.value.trim();
   if (!details?.canSubmit || !source || !changeSummary) {
-    error.value = "请上传双方已签补充协议并填写变更说明";
+    error.value = "请上传双方已签补充协议（PDF 或图片）并填写变更说明";
+    return;
+  }
+  const formatError = validateContractSignedScanFile(source);
+  if (formatError) {
+    error.value = formatError;
     return;
   }
   let amountDeltaYuan: string | null;

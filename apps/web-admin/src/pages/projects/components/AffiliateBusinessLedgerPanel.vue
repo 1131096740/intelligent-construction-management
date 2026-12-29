@@ -52,6 +52,10 @@ import {
   type ProjectAffiliateSettlementFactReadModel
 } from "../../../api/core-flow-read.api";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import {
+  CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT,
+  validateContractDocumentFile
+} from "../../../components/file-upload-policy.config";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -67,6 +71,15 @@ const props = defineProps<{
   initialPaymentRequestId?: string;
   initialQuickAction?: "contract" | "settlement" | "payment";
   contractsOnly?: boolean;
+  openCreateSignal?: number;
+}>();
+
+const emit = defineEmits<{
+  "select-progress": [payload: {
+    businessType: "affiliate_contract";
+    businessId: string;
+    title: string;
+  }];
 }>();
 
 type RecordType = ProjectAffiliateBusinessFactType;
@@ -417,6 +430,15 @@ watch(
   }
 );
 watch(
+  () => props.openCreateSignal,
+  (next, prev) => {
+    if (next && next !== prev && data.value?.availableActions.includes("record_contract")) {
+      activeTab.value = "contract";
+      openRecord("contract");
+    }
+  }
+);
+watch(
   () => props.projectId,
   () => {
     data.value = null;
@@ -563,6 +585,13 @@ async function submitRecord() {
   recordError.value = "";
   try {
     const evidenceFile = selectedEvidenceFile(evidenceFiles.value);
+    if (evidenceFile) {
+      const formatError = validateContractDocumentFile(evidenceFile);
+      if (formatError) {
+        recordError.value = formatError;
+        return;
+      }
+    }
     if (recordType.value === "contract") {
       const form = contractForm.value;
       const evidenceFileId = evidenceFile
@@ -1067,6 +1096,10 @@ async function supplementProjectAffiliateBusinessEvidenceWithCapability(
     "supplement_affiliate_evidence"
   );
   if (!operationAllowed) throw new Error("当前用户不能为该施工企业外部事实补充依据");
+  const fileFormatError = validateContractDocumentFile(file);
+  if (fileFormatError) {
+    throw new Error(fileFormatError);
+  }
   const uploaded = await uploadProjectAffiliateBusinessPrivateFile(
     projectId,
     target.businessType,
@@ -1409,11 +1442,17 @@ function errorMessage(error: unknown, fallback: string) {
                 <t-button
                   v-if="actionAvailable(row, 'confirm')"
                   theme="primary"
-                  variant="outline"
                   size="small"
                   @click="openConfirmation(targetOf('contract', row))"
                 >
-                  确认
+                  确认归档
+                </t-button>
+                <t-button
+                  size="small"
+                  variant="text"
+                  @click="emit('select-progress', { businessType: 'affiliate_contract', businessId: row.id, title: row.counterpartyName || row.externalContractReference })"
+                >
+                  查看进度
                 </t-button>
                 <t-button
                   v-if="actionAvailable(row, 'void')"
@@ -1492,12 +1531,19 @@ function errorMessage(error: unknown, fallback: string) {
             </template>
             <template #operation="{ row }">
               <t-space size="small" break-line>
-                <t-link
+                <t-button
                   v-if="actionAvailable(row, 'confirm')"
+                  size="small"
                   theme="primary"
                   @click="openConfirmation(targetOf('contract', row))"
                 >
-                  确认
+                  确认归档
+                </t-button>
+                <t-link
+                  theme="default"
+                  @click="emit('select-progress', { businessType: 'affiliate_contract', businessId: row.id, title: row.counterpartyName || row.externalContractReference })"
+                >
+                  查看进度
                 </t-link>
                 <t-link
                   v-if="actionAvailable(row, 'void')"
@@ -2031,8 +2077,8 @@ function errorMessage(error: unknown, fallback: string) {
           theme="file-input"
           :auto-upload="false"
           :max="1"
-          accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-          placeholder="选择外部合同、结算或付款依据"
+          :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
+          placeholder="选择外部合同、结算或付款依据（PDF / Office / 图片）"
         />
         <label class="affiliate-ledger__field">
           <span class="jg-field-label">说明</span>
@@ -2120,7 +2166,7 @@ function errorMessage(error: unknown, fallback: string) {
           theme="file-input"
           :auto-upload="false"
           :max="1"
-          accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
+          :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
         />
         <label class="affiliate-ledger__field">
           <span class="jg-field-label">补充依据说明</span>

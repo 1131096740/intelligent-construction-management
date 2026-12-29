@@ -286,6 +286,24 @@
               aria-label="按当前状态筛选"
             />
           </div>
+          <t-space
+            v-if="selectedCategory !== 'owner'"
+            size="small"
+            class="classification-hub__quick-chips"
+            role="group"
+            aria-label="办理状态快捷筛选"
+          >
+            <t-button
+              v-for="label in HUB_POST_APPROVAL_QUICK_LABELS"
+              :key="label"
+              size="small"
+              :variant="hubFilters.statusLabel === label ? 'base' : 'outline'"
+              :theme="hubFilters.statusLabel === label ? 'primary' : 'default'"
+              @click="toggleHubStatusQuickFilter(label)"
+            >
+              {{ label }}
+            </t-button>
+          </t-space>
         </template>
         <template
           v-if="selectedCategory === 'outside' || selectedCategory === 'upward'"
@@ -307,7 +325,47 @@
     </template>
 
     <template v-if="selectedCategory === 'all'">
+      <div
+        v-if="isCompact"
+        class="jg-mobile-record-list classification-hub__mobile-list"
+        :aria-busy="loading"
+      >
+        <t-empty
+          v-if="!sortedAllCategoryRows.length && !loading"
+          description="当前条件下暂无分类合同记录"
+        />
+        <JgMobileRecordCard
+          v-for="row in sortedAllCategoryRows"
+          :key="row.rowKey"
+          :title="row.contractName || row.reference || '未命名合同'"
+          :code="row.reference || '—'"
+          :subtitle="`${row.categoryLabel} · ${row.projectName || '—'}`"
+          :status-label="row.statusLabel"
+          :status-tone="row.statusTone"
+          :amount="row.amountText"
+          :parties="{ payerLabel: '甲方', payerName: row.partyA || '—', payeeLabel: '乙方', payeeName: row.partyB || '—' }"
+          :footer-meta="[row.initiatorName, formatBeijingDateTime(row.createdAt)].filter(Boolean).join(' · ')"
+        >
+          <template #actions>
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row.detailTo"
+              appearance="button-primary"
+              size="small"
+              :label="row.detailActionLabel"
+            />
+            <JgBusinessRecordLink
+              v-if="row.canInitiatePayment"
+              :to="{ path: '/付款工作台', query: { project: row.projectId, contract: row.paymentContractKey } }"
+              appearance="button-outline"
+              size="small"
+              label="发起付款"
+            />
+          </template>
+        </JgMobileRecordCard>
+      </div>
       <JgLedgerTable
+        v-else
         scroll-mode="viewport"
         row-key="rowKey"
         size="small"
@@ -379,7 +437,47 @@
     </template>
 
     <template v-else-if="selectedCategory === 'outside'">
+      <div
+        v-if="isCompact"
+        class="jg-mobile-record-list classification-hub__mobile-list"
+        :aria-busy="loading"
+      >
+        <t-empty
+          v-if="!sortedOutsideRows.length && !loading"
+          description="当前条件下暂无表外合同记录"
+        />
+        <JgMobileRecordCard
+          v-for="row in sortedOutsideRows"
+          :key="row.rowKey"
+          :title="row.contractName || row.reference || '未命名合同'"
+          :code="row.reference || '—'"
+          :subtitle="`${row.sourceLabel} · ${row.projectName || '—'}`"
+          :status-label="row.statusLabel"
+          :status-tone="row.statusTone"
+          :amount="row.amountText"
+          :parties="{ payerLabel: '甲方（施工企业）', payerName: row.partyA || '—', payeeLabel: '乙方（下游单位）', payeeName: row.partyB || '—' }"
+          :footer-meta="[row.initiatorName, formatBeijingDateTime(row.createdAt)].filter(Boolean).join(' · ')"
+        >
+          <template #actions>
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row.detailPath"
+              appearance="button-primary"
+              size="small"
+              :label="row.detailActionLabel"
+            />
+            <JgBusinessRecordLink
+              v-if="row.canInitiatePayment"
+              :to="{ path: '/付款工作台', query: { project: row.projectId, contract: row.paymentContractKey } }"
+              appearance="button-outline"
+              size="small"
+              label="发起付款"
+            />
+          </template>
+        </JgMobileRecordCard>
+      </div>
       <JgLedgerTable
+        v-else
         scroll-mode="viewport"
         row-key="rowKey"
         size="small"
@@ -456,7 +554,40 @@
     </template>
 
     <template v-else-if="selectedCategory === 'upward'">
+      <div
+        v-if="isCompact"
+        class="jg-mobile-record-list classification-hub__mobile-list"
+        :aria-busy="loading"
+      >
+        <t-empty
+          v-if="!sortedUpwardRows.length && !loading"
+          description="当前条件下暂无对上合同记录"
+        />
+        <JgMobileRecordCard
+          v-for="row in sortedUpwardRows"
+          :key="row.rowKey"
+          :title="row.contractName || row.reference || '未命名合同'"
+          :code="row.reference || '—'"
+          :subtitle="`${row.sourceLabel} · ${row.projectName || '—'}`"
+          :status-label="row.statusLabel"
+          :status-tone="row.statusTone"
+          :amount="row.amountText"
+          :parties="{ payerLabel: '甲方（施工企业）', payerName: row.partyA || '—', payeeLabel: '乙方（我方公司）', payeeName: row.partyB || '—' }"
+          :footer-meta="[row.initiatorName, formatBeijingDateTime(row.createdAt)].filter(Boolean).join(' · ')"
+        >
+          <template #actions>
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row.detailPath"
+              appearance="button-primary"
+              size="small"
+              :label="row.detailActionLabel"
+            />
+          </template>
+        </JgMobileRecordCard>
+      </div>
       <JgLedgerTable
+        v-else
         scroll-mode="viewport"
         row-key="rowKey"
         size="small"
@@ -525,7 +656,40 @@
     </template>
 
     <template v-else-if="selectedCategory === 'owner'">
+      <div
+        v-if="isCompact"
+        class="jg-mobile-record-list classification-hub__mobile-list"
+        :aria-busy="loading"
+      >
+        <t-empty
+          v-if="!sortedOwnerContracts.length && !loading"
+          description="当前条件下暂无业主主合同记录"
+        />
+        <JgMobileRecordCard
+          v-for="row in sortedOwnerContracts"
+          :key="row.id"
+          :title="row.contractName || row.contractCode || '未命名业主主合同'"
+          :code="row.contractCode || '—'"
+          :subtitle="row.projectName || '—'"
+          :status-label="ownerStatusLabel(row.status)"
+          :status-tone="ownerStatusTheme(row.status)"
+          :amount="formatOwnerAmount(row)"
+          :parties="{ payerLabel: '业主（甲方）', payerName: row.ownerName || '—', payeeLabel: '总包方（乙方）', payeeName: ownerContractorPartyName(row) }"
+          :footer-meta="[row.recordedByName, `${row.supplements?.length ?? 0} 份补充协议`].filter(Boolean).join(' · ')"
+        >
+          <template #actions>
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="ownerContractRouteLocation(row)"
+              appearance="button-outline"
+              size="small"
+              :label="canAccessSignedContractRecord ? '查看 / 补充协议' : '查看详情'"
+            />
+          </template>
+        </JgMobileRecordCard>
+      </div>
       <JgLedgerTable
+        v-else
         scroll-mode="viewport"
         row-key="id"
         size="small"
@@ -605,10 +769,12 @@ import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard from "../../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell, {
   type ApprovalTurnState,
   type PendingHandlerMode
 } from "../../../components/JgPendingHandlerCell.vue";
+import type { ContractLifecycleLedgerRow } from "../../../api/core-flow-read.api";
 import { fetchContractRelationshipLedger } from "../../../api/contract-relationship-ledger.api";
 import {
   listExternalContractApplications,
@@ -621,13 +787,19 @@ import {
 } from "../../../api/project-owner-contract.api";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
 import JgStatusTag from "../../../components/JgStatusTag.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   formatLedgerStatusToken
 } from "../../../lib/ledger-plain-text";
 import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay } from "../../../lib/money";
-import { resolveNextDefaultDescTableSort } from "../contract-list.config";
+import { contractVersionStatusLabel } from "../contract-labels";
+import {
+  contractPostApprovalActionLabel,
+  resolveNextDefaultDescTableSort,
+  type ContractLedgerRow
+} from "../contract-list.config";
 
 export type ContractWorkbenchCategory = "all" | "inside" | "outside" | "upward" | "owner";
 
@@ -673,10 +845,18 @@ interface AllCategoryContractRow extends ClassifiedContractRow {
 const props = defineProps<{
   selectedCategory: ContractWorkbenchCategory;
   insideCount: number;
+  insideLifecycleRows?: readonly (ContractLedgerRow & ContractLifecycleLedgerRow)[];
   canManageContracts: boolean;
   selectedProjectId?: string;
   isSelectedProjectSelfOperated?: boolean;
 }>();
+
+const isCompact = useCompactViewport();
+const HUB_POST_APPROVAL_QUICK_LABELS = ["待盖章", "待上传双签件", "待归档确认"] as const;
+
+function toggleHubStatusQuickFilter(label: string) {
+  hubFilters.statusLabel = hubFilters.statusLabel === label ? "" : label;
+}
 
 const emit = defineEmits<{
   "update:selectedCategory": [value: ContractWorkbenchCategory];
@@ -854,14 +1034,21 @@ function appStatusMeta(status: ExternalContractApplicationStatus): { label: stri
     draft: { label: "草稿", tone: "default", pending: true },
     in_approval: { label: "审批中", tone: "primary", pending: true },
     returned_for_revision: { label: "退回待修改", tone: "warning", pending: true },
-    approved_pending_seal: { label: "已批待用印", tone: "warning", pending: true },
-    seal_approved_pending_archive: { label: "待传双签件", tone: "warning", pending: true },
-    pending_archive_confirm: { label: "待主管确认归档", tone: "warning", pending: true },
+    approved_pending_seal: { label: "待盖章", tone: "warning", pending: true },
+    seal_approved_pending_archive: { label: "待上传双签件", tone: "warning", pending: true },
+    pending_archive_confirm: { label: "待归档确认", tone: "warning", pending: true },
     effective: { label: "已归档生效", tone: "success", pending: false },
     rejected: { label: "已驳回", tone: "danger", pending: false },
     abandoned: { label: "已作废", tone: "default", pending: false }
   };
   return map[status] ?? { label: formatLedgerStatusToken(status, "处理中"), tone: "default", pending: false };
+}
+
+function externalAppActionLabel(status: ExternalContractApplicationStatus, pending: boolean): string {
+  if (status === "approved_pending_seal") return "去确认盖章";
+  if (status === "seal_approved_pending_archive") return "去上传双签件";
+  if (status === "pending_archive_confirm") return "去归档确认";
+  return pending ? "继续办理" : "查看详情";
 }
 
 function sourceBadgeTheme(sourceKey: SourceKey): TagTone {
@@ -957,7 +1144,7 @@ function mergeClassifiedRows(
       nodesAheadCount: app.nodesAheadCount,
       myUpcomingNodeName: app.myUpcomingNodeName,
       detailPath: `/合同工作台/表外对上/${encodeURIComponent(app.id)}`,
-      detailActionLabel: statusInfo.pending ? "继续办理" : "查看详情",
+      detailActionLabel: externalAppActionLabel(app.status, statusInfo.pending),
       canInitiatePayment: kind === "outside" && app.status === "effective" && Boolean(app.materializedAffiliateFactId),
       paymentContractKey: app.materializedAffiliateFactId ?? app.applicationCode
     });
@@ -988,10 +1175,33 @@ const ledgerMatchesProjectScope = computed(
     (relationshipLedger.value?.rows ?? []).every((row) => row.projectId === activeProjectId.value)
 );
 
-const insideLedgerRows = computed<ClassifiedContractRow[]>(() =>
-  scopedLedgerRows.value
+function resolveInsideLifecycleStatusLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow): string {
+  const status = (row.status ?? "").trim();
+  if (
+    status === "approved_pending_seal" ||
+    status === "pending_seal" ||
+    status === "in_seal" ||
+    status === "seal_approved_pending_archive" ||
+    status === "pending_archive_confirm" ||
+    status === "in_approval" ||
+    status === "effective"
+  ) {
+    return contractVersionStatusLabel(status);
+  }
+  const node = (row.currentNode ?? "").trim();
+  if (/待用章|已批待用印|待盖章/.test(node)) return "待盖章";
+  if (/待上传归档|待上传签章原件|待上传双签件|待传双签件/.test(node)) return "待上传双签件";
+  if (/待确认归档|待归档确认|待主管确认归档/.test(node)) return "待归档确认";
+  return node || "办理中";
+}
+
+const insideLedgerRows = computed<ClassifiedContractRow[]>(() => {
+  const seenKeys = new Set<string>();
+  const effectiveRows: ClassifiedContractRow[] = scopedLedgerRows.value
     .filter((row) => row.relationship === "inside")
     .map((row) => {
+      seenKeys.add(row.id);
+      if (row.reference) seenKeys.add(row.reference);
       const sourceKey: SourceKey =
         row.sourceMode === "approved_new_contract"
           ? "approved_new_contract"
@@ -1020,8 +1230,55 @@ const insideLedgerRows = computed<ClassifiedContractRow[]>(() =>
         canInitiatePayment: false,
         paymentContractKey: row.id
       };
-    })
-);
+    });
+
+  const pendingInsideRows: ClassifiedContractRow[] = [];
+  for (const row of props.insideLifecycleRows ?? []) {
+    if (activeProjectId.value && row.projectId && row.projectId !== activeProjectId.value) continue;
+    const rawStatus = (row.status ?? "").trim();
+    if (rawStatus === "draft" || rawStatus === "abandoned" || rawStatus === "voided") continue;
+    const rowContractId = row.contractId?.trim() || row.id;
+    if (seenKeys.has(row.id) || seenKeys.has(rowContractId) || (row.contractNo && seenKeys.has(row.contractNo))) {
+      continue;
+    }
+    seenKeys.add(row.id);
+    seenKeys.add(rowContractId);
+    if (row.contractNo) seenKeys.add(row.contractNo);
+    const statusLabel = resolveInsideLifecycleStatusLabel(row);
+    const isEffective = rawStatus === "effective" || statusLabel === "已生效";
+    const sourceKey: SourceKey = row.source === "historical_takeover" ? "legacy_takeover" : "approved_new_contract";
+    pendingInsideRows.push({
+      rowKey: `inside-live:${row.id}`,
+      projectId: row.projectId ?? "",
+      projectName: row.project || "",
+      reference: row.contractNo || "—",
+      contractName: row.name || "—",
+      partyA: row.partyA || row.signingParty || "—",
+      partyB: row.partyB || row.counterparty || "—",
+      initiatorName: row.initiatorName || "",
+      createdAt: row.createdAt || row.updatedAt || "",
+      amountCents: null,
+      amountText: row.amount || "—",
+      sourceKey,
+      sourceLabel: sourceLabelOf(sourceKey),
+      statusLabel,
+      statusTone: isEffective ? "success" : (row.nodeTone || "warning"),
+      isPending: !isEffective,
+      currentHandlerNames: row.currentHandlerNames,
+      currentHandlerMode: row.currentHandlerMode,
+      currentHandlerSubtitle: row.currentHandlerSubtitle,
+      myApprovalTurnState: row.myApprovalTurnState,
+      nodesAheadCount: row.nodesAheadCount,
+      myUpcomingNodeName: row.myUpcomingNodeName,
+      detailPath: `/合同管理/${encodeURIComponent(row.id)}`,
+      detailActionLabel: contractPostApprovalActionLabel(row),
+      canInitiatePayment: Boolean(row.canCreatePayment && row.projectId),
+      paymentContractKey: rowContractId
+    });
+  }
+
+  return [...pendingInsideRows, ...effectiveRows];
+});
 
 const outsideRows = computed(() =>
   props.isSelectedProjectSelfOperated
@@ -1711,9 +1968,15 @@ defineExpose({ refresh: loadAll });
 }
 
 .classification-hub__actions,
-.classification-hub__row-actions {
+.classification-hub__row-actions,
+.classification-hub__quick-chips {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.classification-hub__mobile-list {
+  display: grid;
   gap: var(--jg-space-sm);
 }
 

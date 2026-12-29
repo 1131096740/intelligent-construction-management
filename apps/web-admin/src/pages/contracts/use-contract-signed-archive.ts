@@ -4,7 +4,10 @@ import {
   CoreFlowApiError, archiveSignedContractV2, confirmContractSealV2, fetchContractDetail, fetchSignedContractArchiveV2Result, uploadPrivateFile,
   type ContractSealConfirmationV2Payload, type ContractSignedArchiveV2Payload
 } from "../../api/core-flow-read.api";
-import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
+import {
+  CONTRACT_SIGNED_SCAN_MIME_TYPES,
+  validateContractSignedScanFile
+} from "../../components/file-upload-policy.config";
 import {
   readVersionedStorageEnvelope,
   resolveBrowserStorage,
@@ -69,10 +72,23 @@ async function archiveRequestSha(intent: Pick<ArchiveIntent, "actor" | "versionI
     documentContentRevision: body.documentContentRevision, documentContentFingerprint: body.documentContentFingerprint,
     fileIds: body.fileIds, confirmedMatchingSignedDocument: body.confirmedMatchingSignedDocument })));
 }
+function hasAllowedSignedFilePolicy(
+  policy: Ready["signedFilePolicy"] | { mimeType?: string; mimeTypes?: readonly string[]; minCount?: number; maxCount?: number; ordered?: boolean } | null | undefined
+) {
+  if (!policy || policy.minCount !== 1 || policy.maxCount !== 20 || policy.ordered !== true) {
+    return false;
+  }
+  const allowedSet = new Set<string>(CONTRACT_SIGNED_SCAN_MIME_TYPES);
+  if (typeof policy.mimeType === "string" && allowedSet.has(policy.mimeType)) {
+    return true;
+  }
+  const mimeTypes = "mimeTypes" in policy ? policy.mimeTypes : undefined;
+  return Array.isArray(mimeTypes) && mimeTypes.some((mime) => allowedSet.has(mime));
+}
 function archiveEligible(value: Ready | null) {
   return value?.state === "pending_archive" && value.webWriteReleased === true && value.archiveAction?.key === "archive_signed_v2" &&
-    value.archiveAction.eligible === true && value.archiveAction.enabled === true && value.signedFilePolicy?.mimeType === "application/pdf" &&
-    value.signedFilePolicy.minCount === 1 && value.signedFilePolicy.maxCount === 20 && value.signedFilePolicy.ordered === true;
+    value.archiveAction.eligible === true && value.archiveAction.enabled === true &&
+    hasAllowedSignedFilePolicy(value.signedFilePolicy);
 }
 function sealEligible(value: Ready | null) {
   return value?.state === "pending_seal" && value.webWriteReleased === true && value.sealAction?.key === "confirm_seal_v2" &&
@@ -148,7 +164,7 @@ export function useContractSignedArchive(input: {
         archiveResettable.value = saved.resettable === true;
         files.value = saved.files.map(file => ({ localId: file.fileId, name: file.name, fileId: file.fileId, contentSha256: "", error: "" }));
         message.value = saved.resettable === true
-          ? "上次归档请求未通过校验，请核对后重新选择签章 PDF 或查询结果"
+          ? "上次归档请求未通过校验，请核对后重新选择双方签章原件或查询结果"
           : "归档结果待核对，请保留本次原请求并查询结果";
       } else if (archiveResult.status !== "missing") {
         throw new Error();
@@ -261,12 +277,13 @@ export function useContractSignedArchive(input: {
   }
   async function selectFiles(selected: File[]) {
     if (!canSelectFiles.value) return;
-    if (files.value.length + selected.length > 20) { message.value = "一次最多归档20份PDF，请减少文件后核对"; return; }
+    if (files.value.length + selected.length > 20) { message.value = "一次最多归档 20 份双方签章原件，请减少文件后核对"; return; }
     const started = captureScope(); busy.value = true;
     try {
       const additions: SignedFile[] = [];
       for (const file of selected) {
-        if (file.type !== "application/pdf" || !file.name.toLowerCase().endsWith(".pdf") || file.size <= 0 || file.size > PRIVATE_FILE_UPLOAD_MAX_BYTES) throw new Error("format");
+        const formatError = validateContractSignedScanFile(file);
+        if (formatError) throw new Error(formatError);
         const bytes = await file.arrayBuffer();
         if (!current(started)) return;
         const contentSha256 = await sha256(bytes);
@@ -275,7 +292,17 @@ export function useContractSignedArchive(input: {
         additions.push({ localId: crypto.randomUUID(), name: file.name, file, fileId: null, contentSha256, error: "" });
       }
       files.value.push(...additions); message.value = "";
-    } catch (error) { if (current(started)) message.value = error instanceof Error && error.message === "duplicate" ? "请勿重复选择同一份签章PDF" : "请选择非空且不超过100MB的PDF文件"; }
+    } catch (error) {
+      if (current(started)) {
+        if (error instanceof Error && error.message === "duplicate") {
+          message.value = "请勿重复选择同一份双方签章原件";
+        } else if (error instanceof Error && error.message) {
+          message.value = error.message;
+        } else {
+          message.value = "请选择非空且不超过 100 MB 的 PDF 或图片（JPG / PNG / WEBP）文件";
+        }
+      }
+    }
     finally { if (current(started)) busy.value = false; }
   }
   function removeFile(index: number) { if (canSelectFiles.value) files.value.splice(index, 1); }
@@ -306,7 +333,7 @@ export function useContractSignedArchive(input: {
     if (!current(started)) return;
     if (outcome === "unknown" && submitError instanceof CoreFlowApiError && [400, 409].includes(submitError.status)) {
       syncSavedArchiveResettable(intent, true);
-      message.value = submitError.message || "归档请求未通过校验，请核对后重新选择签章 PDF";
+      message.value = submitError.message || "归档请求未通过校验，请核对后重新选择双方签章原件";
     }
   }
   async function clearArchiveIntent() {
@@ -320,7 +347,7 @@ export function useContractSignedArchive(input: {
       archiveIntent.value = null;
       archiveResettable.value = false;
       files.value = [];
-      message.value = "已清除未落库的归档记录，请重新选择双方签章 PDF";
+      message.value = "已清除未落库的归档记录，请重新选择双方签章原件（PDF 或图片）";
     } catch (error) {
       if (current(started)) {
         message.value = error instanceof CoreFlowApiError && error.message
@@ -342,7 +369,7 @@ export function useContractSignedArchive(input: {
       if (!archiveEligible(uploadContext) || !sameCoordinates(uploadContext, captured)) { message.value = "当前合同或权限已变化，已保留当前原件，请核对当前轮次"; return; }
       for (const item of files.value) {
         if (item.fileId) continue;
-        if (!item.file) { message.value = "请重新选择尚未上传的PDF文件"; return; }
+        if (!item.file) { message.value = "请重新选择尚未上传的双方签章原件"; return; }
         try {
           const uploaded = await uploadPrivateFile(item.file, item.name, item.localId, () => current(started));
           if (!current(started)) return;
