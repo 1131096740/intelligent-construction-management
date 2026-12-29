@@ -968,7 +968,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const historicalReviewId = await prepareHistoricalDiscrepancy(projectIds.api, approved, "公开链");
     await verifyApprovedPdf({ db: prisma, baseUrl, token: director.tokens.accessToken, password: accountPassword,
       businessType: "spot_procurement_receipt", businessId: historicalReviewId, roles: ["material_director"], label: "零星材料到货审核" });
-    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(403);
+    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(404);
     const refundVoucher = await uploadFile(`/spot-procurements/${id}/refund-voucher-file-uploads`, refundFinance, "退款凭证.png");
     if (refundVoucher.status !== 201) throw new Error(`退款凭证上传失败: ${safeResponseBody(refundVoucher)}`);
     const refundKey = randomUUID();
@@ -983,7 +983,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const afterFirstRefund = refundInvariant((await json(`/spot-procurements/${id}`, applicant)).body!);
     expect(await json(`/spot-procurements/${id}/refunds`, refundFinance, "POST", refundBody)).toEqual(refunded);
     expectHttpStatus("退款登记人历史付款回读", await json(`/spot-procurement-payments/${paymentId}`, refundFinance), 200);
-    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(403);
+    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(404);
     const afterRefund = (await json(`/spot-procurements/${id}`, applicant)).body!;
     expect(refundInvariant(afterRefund)).toEqual(afterFirstRefund);
     expect(afterRefund).toMatchObject({
