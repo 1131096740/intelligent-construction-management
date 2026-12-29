@@ -38,6 +38,7 @@ import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import {
@@ -1344,7 +1345,9 @@ export class ProjectService {
         ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
         : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
       const replay = await tx.projectUpstreamFundFact.findUnique({
         where: { confirmationActionId }
       });
@@ -1365,6 +1368,10 @@ export class ProjectService {
           )
         };
       }
+
+      // Canonical top-down lock order matching recordUpstreamFundFact:
+      // Project FOR UPDATE -> ProjectUpstreamFundFact FOR UPDATE
+      await lockMasterDataRow(tx, "Project", projectId);
 
       await tx.$queryRaw(Prisma.sql`
         SELECT "id"
@@ -1535,7 +1542,9 @@ export class ProjectService {
         ...toUpstreamFundFactReadModel(confirmed),
         settlementCoverage: settlementCoverageToApi(remittanceCoverage)
       };
-    });
+    },
+    { conflictMessage: "上游资金确认遇到并发变化，请刷新后重试" }
+    );
   }
 
   async recordProxyPayment(projectId: string, actorUserId: string, input: RecordProjectProxyPaymentDto) {

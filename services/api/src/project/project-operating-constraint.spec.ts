@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
 import {
+  isPostgresLockNotAvailable,
   isPostgresSerializationFailure,
   postgresSqlState,
   translateProjectOperatingSerializationConflict,
@@ -189,5 +190,18 @@ describe("project operating serialization constraints", () => {
     });
 
     await expect(translateOperatingProfileConstraint(Promise.reject(error))).rejects.toBe(error);
+  });
+
+  it("recognizes structured PostgreSQL 55P03 lock_not_available without reclassifying it as 40001", () => {
+    const p2010 = new Prisma.PrismaClientKnownRequestError("Raw query failed", {
+      code: "P2010",
+      clientVersion: "5.22.0",
+      meta: { code: "55P03", message: "could not obtain lock on row in relation \"Project\"" }
+    });
+    expect(postgresSqlState(p2010)).toBe("55P03");
+    expect(isPostgresLockNotAvailable(p2010)).toBe(true);
+    expect(isPostgresSerializationFailure(p2010)).toBe(false);
+    expect(isPostgresLockNotAvailable({ sqlState: "55p03" })).toBe(true);
+    expect(isPostgresLockNotAvailable({ meta: { database_error: "SQLSTATE 55P03" } })).toBe(false);
   });
 });

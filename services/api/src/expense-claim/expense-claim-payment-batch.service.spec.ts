@@ -1144,7 +1144,7 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
         queryLog.push(sql);
         if (sql.includes('FROM public."Project"')) {
           expect(query.values).toEqual([["proj-1", "proj-2"]]);
-          return [{ id: "proj-1" }, { id: "proj-2" }];
+          return [{ id: "proj-1", isActive: true }, { id: "proj-2", isActive: true }];
         }
         if (sql.includes('FROM public."ExpenseClaim"')) {
           return claims.map((c, idx) => ({ ...c, projectId: idx === 0 ? "proj-2" : "proj-1" }));
@@ -1175,17 +1175,48 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
     await expect(svc.recordBatchPayment("cashier-1", dto)).rejects.toThrow(ConflictException);
     expect(queryLog).toHaveLength(2);
     expect(queryLog[0]).toContain('FROM public."Project"');
+    expect(queryLog[0]).toContain('"isActive"');
     expect(queryLog[1]).toContain('FROM public."ExpenseClaim"');
 
     // If a claim's projectId drifted between pre-read and FOR UPDATE lock, reject cleanly with ConflictException
     tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
       const sql = String(query?.sql ?? "");
-      if (sql.includes('FROM public."Project"')) return [{ id: "proj-1" }, { id: "proj-2" }];
+      if (sql.includes('FROM public."Project"')) {
+        return [{ id: "proj-1", isActive: true }, { id: "proj-2", isActive: true }];
+      }
       if (sql.includes('FROM public."ExpenseClaim"')) {
         return claims.map((c, idx) => ({ ...c, projectId: idx === 0 ? "proj-3" : "proj-1" }));
       }
       return [];
     });
     await expect(svc.recordBatchPayment("cashier-1", dto)).rejects.toThrow("报销单所属项目范围已变化，请刷新后重试");
+
+    // Inactive project must be rejected with HTTP 400 before locking ExpenseClaim
+    const inactiveQueryLog: string[] = [];
+    tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      inactiveQueryLog.push(sql);
+      if (sql.includes('FROM public."Project"')) {
+        return [{ id: "proj-1", isActive: true }, { id: "proj-2", isActive: false }];
+      }
+      return [];
+    });
+    await expect(svc.recordBatchPayment("cashier-1", dto)).rejects.toEqual(
+      new BadRequestException("项目不存在或已停用，不能登记实际付款")
+    );
+    expect(inactiveQueryLog).toHaveLength(1);
+    expect(inactiveQueryLog[0]).toContain('FROM public."Project"');
+
+    // Missing project row must also be rejected with HTTP 400
+    tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      if (sql.includes('FROM public."Project"')) {
+        return [{ id: "proj-1", isActive: true }];
+      }
+      return [];
+    });
+    await expect(svc.recordBatchPayment("cashier-1", dto)).rejects.toEqual(
+      new BadRequestException("项目不存在或已停用，不能登记实际付款")
+    );
   });
 });

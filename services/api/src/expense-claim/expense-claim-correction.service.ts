@@ -6,6 +6,7 @@ import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
+import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import {
   occurredBeforeEffectiveDate,
@@ -166,6 +167,18 @@ export class ExpenseClaimCorrectionService {
         await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
       }
       const roles = await this.requireDirector(tx, actorUserId);
+      const hasTxClaimFindUnique =
+        typeof (tx as { expenseClaim?: { findUnique?: unknown } }).expenseClaim?.findUnique === "function";
+      const preReadClaim = hasTxClaimFindUnique
+        ? await tx.expenseClaim.findUnique({
+            where: { id: claimId },
+            select: { id: true, projectId: true }
+          })
+        : null;
+      const preReadProjectId = preReadClaim?.projectId ?? null;
+      if (preReadProjectId) {
+        await lockMasterDataRow(tx, "Project", preReadProjectId);
+      }
       const rows = await tx.$queryRaw<ClaimLockRow[]>(Prisma.sql`
         SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "costBearingCompanySpecified",
                "costBearingCompanyEntityId", "incidentalExpenseCategory",
@@ -173,6 +186,12 @@ export class ExpenseClaimCorrectionService {
         FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = rows[0];
       if (!claim) throw new NotFoundException("费用申请不存在，请刷新后重试");
+      if (
+        hasTxClaimFindUnique &&
+        (preReadClaim?.id !== claim.id || claim.projectId !== preReadProjectId)
+      ) {
+        throw new ConflictException("费用申请所属项目范围已变化，请刷新后重试");
+      }
       if (claim.claimType !== "incidental_expense") {
         throw new BadRequestException("只有其他项目付款可以更正费用金额");
       }

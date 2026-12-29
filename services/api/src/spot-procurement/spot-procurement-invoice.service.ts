@@ -14,6 +14,10 @@ import {
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import {
+  isSerializationConflictError,
+  withSerializableRetry
+} from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import type { AttachSpotPaymentInvoiceDto } from "./dto/attach-spot-payment-invoice.dto";
 import type { InvalidateSpotPaymentInvoiceDto } from "./dto/invalidate-spot-payment-invoice.dto";
@@ -68,17 +72,21 @@ export class SpotProcurementInvoiceService {
 
   async assertCanUploadInvoiceFile(paymentIdInput: string, actorUserId: string) {
     const paymentId = requiredText(paymentIdInput, "请选择付款申请");
-    await this.prisma.$transaction(async (tx) => {
-      const { procurement, payment } = await this.lockContext(tx, paymentId);
-      await this.requireAppendAccess(tx, procurement, payment, actorUserId);
-      const activeExecution = await tx.spotProcurementPaymentExecution.findFirst({
-        where: { paymentId: payment.id, voidedAt: null },
-        select: { id: true }
-      });
-      if (!activeExecution) {
-        throw new ConflictException("付款申请尚无有效实际付款，不能追加发票附件");
-      }
-    });
+    await withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const { procurement, payment } = await this.lockContext(tx, paymentId);
+        await this.requireAppendAccess(tx, procurement, payment, actorUserId);
+        const activeExecution = await tx.spotProcurementPaymentExecution.findFirst({
+          where: { paymentId: payment.id, voidedAt: null },
+          select: { id: true }
+        });
+        if (!activeExecution) {
+          throw new ConflictException("付款申请尚无有效实际付款，不能追加发票附件");
+        }
+      },
+      { conflictMessage: "付款发票附件数据已变化，请刷新后重试" }
+    );
   }
 
   append(
@@ -89,8 +97,10 @@ export class SpotProcurementInvoiceService {
     const paymentId = requiredText(paymentIdInput, "请选择付款申请");
     const fileId = requiredText(input.fileId, "请选择发票文件");
     return this.runWrite(async () => {
-      const result = await this.prisma.$transaction(async (tx) => {
-        const { procurement, payment } = await this.lockContext(tx, paymentId);
+      const result = await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const { procurement, payment } = await this.lockContext(tx, paymentId);
         await this.requireAppendAccess(tx, procurement, payment, actorUserId);
         const existing = await tx.spotProcurementPaymentInvoice.findUnique({
           where: { fileId }
@@ -143,7 +153,9 @@ export class SpotProcurementInvoiceService {
           }
         });
         return invoiceReadModel(invoice);
-      });
+        },
+        { conflictMessage: "付款发票附件数据已变化，请刷新后重试" }
+      );
       await this.archives?.tryCreateVersion(
         paymentId,
         actorUserId,
@@ -163,8 +175,10 @@ export class SpotProcurementInvoiceService {
     const invoiceId = requiredText(invoiceIdInput, "请选择发票附件");
     const reason = requiredText(input.reason, "请填写发票附件作废原因");
     return this.runWrite(async () => {
-      const result = await this.prisma.$transaction(async (tx) => {
-        const { procurement, payment } = await this.lockContext(tx, paymentId);
+      const result = await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const { procurement, payment } = await this.lockContext(tx, paymentId);
         await this.requireAppendAccess(tx, procurement, payment, actorUserId);
         if (procurement.status !== "approved_in_progress") {
           throw new ConflictException("采购完成或异常终止后只能追加发票，不能作废既有附件");
@@ -215,7 +229,9 @@ export class SpotProcurementInvoiceService {
           invalidatedByUserId: actorUserId,
           invalidationReason: reason
         });
-      });
+        },
+        { conflictMessage: "付款发票附件数据已变化，请刷新后重试" }
+      );
       await this.archives?.tryCreateVersion(
         paymentId,
         actorUserId,
@@ -285,6 +301,20 @@ export class SpotProcurementInvoiceService {
     tx: Prisma.TransactionClient,
     paymentId: string
   ) {
+    const preReadPayment = await tx.spotProcurementPayment.findUnique({
+      where: { id: paymentId },
+      select: { id: true, procurementId: true }
+    });
+    if (!preReadPayment) throw new NotFoundException("付款申请不存在");
+    // Canonical top-down lock order matching SpotProcurementPaymentService &
+    // SpotProcurementSettlementService: SpotProcurement FOR UPDATE -> SpotProcurementPayment FOR UPDATE
+    const procurementRows = await tx.$queryRaw<ProcurementLockRow[]>(Prisma.sql`
+      SELECT "id", "projectId", "currentVersionId", "status"
+      FROM "SpotProcurement"
+      WHERE "id" = ${preReadPayment.procurementId}
+      FOR UPDATE
+    `);
+    const procurement = procurementRows[0];
     const paymentRows = await tx.$queryRaw<PaymentLockRow[]>(Prisma.sql`
       SELECT
         "id", "projectId", "procurementId", "procurementVersionId", "status",
@@ -295,15 +325,9 @@ export class SpotProcurementInvoiceService {
     `);
     const payment = paymentRows[0];
     if (!payment) throw new NotFoundException("付款申请不存在");
-    const procurementRows = await tx.$queryRaw<ProcurementLockRow[]>(Prisma.sql`
-      SELECT "id", "projectId", "currentVersionId", "status"
-      FROM "SpotProcurement"
-      WHERE "id" = ${payment.procurementId}
-      FOR UPDATE
-    `);
-    const procurement = procurementRows[0];
     if (
       !procurement ||
+      payment.procurementId !== procurement.id ||
       procurement.projectId !== payment.projectId ||
       procurement.currentVersionId !== payment.procurementVersionId
     ) {
@@ -396,7 +420,10 @@ export class SpotProcurementInvoiceService {
       return await operation();
     } catch (error) {
       const code = prismaErrorCode(error);
-      if (["P2002", "P2003", "P2025", "P2034"].includes(code ?? "")) {
+      if (
+        ["P2002", "P2003", "P2025", "P2034"].includes(code ?? "") ||
+        isSerializationConflictError(error)
+      ) {
         throw new ConflictException("付款发票附件数据已变化，请刷新后重试");
       }
       throw error;

@@ -1,4 +1,4 @@
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { ExpenseClaimService } from "./expense-claim.service";
 import {
   creditFundAccountForLoanRepayment,
@@ -38,7 +38,7 @@ function createExternalLoanHarness(options?: {
       findMany: jest.fn().mockResolvedValue(
         visibleProjectIds.map((id, idx) => ({ id, code: `XM-00${idx + 1}`, name: `项目${idx + 1}` }))
       ),
-      findUnique: jest.fn().mockResolvedValue({ id: "project-1", code: "XM-001", name: "一号项目" })
+      findUnique: jest.fn().mockResolvedValue({ id: "project-1", code: "XM-001", name: "一号项目", isActive: true })
     },
     userPosition: {
       findMany: jest.fn().mockResolvedValue(
@@ -455,6 +455,7 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
         authority: { mode: "cashier_direct", isDirectorProxy: false }
       });
       tx.$queryRaw
+        .mockResolvedValueOnce([{ id: "project-1" }]) // FOR UPDATE Project
         .mockResolvedValueOnce([claimRow]) // FOR UPDATE claim
         .mockResolvedValueOnce([]) // FOR UPDATE existing loan account (none)
         .mockResolvedValueOnce([{ id: "acct-ext-new", fundedAmountCents: 0n, balanceAmountCents: 0n, borrowerPhoneSnapshot: "13800138000" }]) // FOR UPDATE newly created account
@@ -492,7 +493,9 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
       expect(tx.$executeRaw.mock.calls[0][0].values).toEqual([
         "employee-loan-account:external:张 师傅:project:project-1"
       ]);
-      expect(tx.$queryRaw.mock.calls[1][0].values).toEqual(["external:张 师傅", "project:project-1"]);
+      expect(tx.$queryRaw.mock.calls[0][0].sql).toContain('FROM "Project"');
+      expect(tx.$queryRaw.mock.calls[1][0].sql).toContain('FROM "ExpenseClaim"');
+      expect(tx.$queryRaw.mock.calls[2][0].values).toEqual(["external:张 师傅", "project:project-1"]);
       expect(tx.employeeProjectLoanAccount.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: null,
@@ -568,6 +571,74 @@ describe("ExpenseClaimService external petty cash borrowers", () => {
           borrowerPhoneSnapshot: "13911112222"
         }
       });
+    });
+
+    it("locks active Project FOR UPDATE before ExpenseClaim, rejects inactive project/drift, and retries 40P01 to 409", async () => {
+      const { service, tx, prisma } = createExternalLoanHarness({ roles: ["finance_staff"] });
+      const claimRow = {
+        id: "loan-lock-1",
+        code: "JK-20261229-001",
+        claimType: "loan",
+        status: "approved_pending_disbursement",
+        projectId: "project-1",
+        companyEntityId: null,
+        applicantUserId: null,
+        applicantNameSnapshot: "张师傅",
+        applicantPhoneSnapshot: "13800138000",
+        requestedAmountCents: 50000n,
+        fundedAmountCents: 0n,
+        loanFundingChannel: "company"
+      };
+      const payload = {
+        amountCents: "50000",
+        paidAt: "2026-12-15",
+        paymentMethod: "银行转账",
+        voucherFileId: "voucher-lock-1",
+        confirmationPassword: "pwd",
+        registeredFunding: {
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-0",
+          sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "50000" }]
+        }
+      };
+
+      // 1. Inactive project rejected with HTTP 400 before locking ExpenseClaim
+      tx.expenseClaim.findUnique.mockResolvedValue(claimRow);
+      tx.project.findUnique.mockResolvedValueOnce({ id: "project-1", isActive: false });
+      const inactiveSql: string[] = [];
+      tx.$queryRaw.mockImplementation(async (q: { sql?: string }) => {
+        inactiveSql.push(String(q?.sql ?? ""));
+        return [{ id: "project-1" }];
+      });
+      await expect(service.recordLoanDisbursement("loan-lock-1", "cashier-1", payload)).rejects.toEqual(
+        new BadRequestException("项目不存在或已停用，不能登记实际付款")
+      );
+      expect(inactiveSql).toHaveLength(1);
+      expect(inactiveSql[0]).toContain('FROM "Project"');
+
+      // 2. Project scope drift between pre-read and ExpenseClaim FOR UPDATE rejected with 409
+      tx.project.findUnique.mockResolvedValue({ id: "project-1", isActive: true });
+      const driftSql: string[] = [];
+      tx.$queryRaw.mockReset().mockImplementation(async (q: { sql?: string }) => {
+        const sql = String(q?.sql ?? "");
+        driftSql.push(sql);
+        if (sql.includes('FROM "Project"')) return [{ id: "project-1" }];
+        if (sql.includes('FROM "ExpenseClaim"')) return [{ ...claimRow, projectId: "project-2" }];
+        return [];
+      });
+      await expect(service.recordLoanDisbursement("loan-lock-1", "cashier-1", payload)).rejects.toThrow(
+        "暂支申请的项目资金范围已变化，请刷新后重试"
+      );
+      expect(driftSql[0]).toContain('FROM "Project"');
+      expect(driftSql[1]).toContain('FROM "ExpenseClaim"');
+
+      // 3. Persistent 40P01 retries bounded via withSerializableRetry and maps to 409 ConflictException
+      const deadlock = { code: "P2010", meta: { code: "40P01", message: "deadlock detected" } };
+      (prisma.$transaction as jest.Mock).mockRejectedValue(deadlock);
+      await expect(service.recordLoanDisbursement("loan-lock-1", "cashier-1", payload)).rejects.toThrow(
+        ConflictException
+      );
+      expect(prisma.$transaction).toHaveBeenCalledTimes(5);
     });
   });
 

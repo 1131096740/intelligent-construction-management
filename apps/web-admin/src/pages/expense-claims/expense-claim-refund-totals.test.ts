@@ -134,4 +134,82 @@ describe("ExpenseClaimWorkbenchPage 退款后已付/待付与本页合计口径"
     });
     expect(fullVoidedLoan.remainingPayableCents).toBe("0");
   });
+
+  it("ExpenseClaimWorkbenchPage 对已按实结清或整单作废的备用金暂支单显示 ¥0.00 待付且不虚增本页合计", () => {
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimWorkbenchPage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      rows: { value: Array<Record<string, unknown>> };
+      settledAmount: (row: Record<string, unknown>) => string;
+      outstandingAmount: (row: Record<string, unknown>) => string;
+      expensePageFootData: { value: Array<Record<string, unknown>> };
+    };
+
+    const shortClosedLoan = {
+      id: "loan-short-1",
+      code: "JK-SHORT-001",
+      claimType: "loan",
+      claimTypeLabel: "暂支备用金",
+      categoryLabel: "暂支备用金",
+      status: "disbursed",
+      statusLabel: "已放款",
+      latestRejection: null,
+      currentNodeName: "已完成",
+      pendingApproverNames: "—",
+      returnReason: "—",
+      projectId: "proj-1",
+      projectName: "测试项目",
+      companyName: "甲公司",
+      applicantUserId: "emp-1",
+      applicantName: "张三",
+      handledByName: "张三",
+      reason: "项目备用金按实结清",
+      payeeName: "张三",
+      requestedAmountCents: "100000",
+      requestedAmountYuan: "1000.00",
+      loanOffsetAmountCents: "0",
+      companyPayableAmountCents: "0",
+      fundedAmountCents: "40000",
+      voidedRemainingAmountCents: "60000",
+      closedShortAt: "2026-12-29T08:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      submittedAt: "2026-12-01T01:00:00.000Z",
+      updatedAt: "2026-12-29T08:00:00.000Z"
+    };
+    const fullVoidedLoan = {
+      ...shortClosedLoan,
+      id: "loan-void-1",
+      code: "JK-VOID-001",
+      status: "voided",
+      statusLabel: "已作废",
+      fundedAmountCents: "0",
+      voidedRemainingAmountCents: "100000"
+    };
+    const partialLoan = {
+      ...shortClosedLoan,
+      id: "loan-partial-1",
+      code: "JK-PARTIAL-001",
+      status: "partially_disbursed",
+      statusLabel: "部分放款",
+      fundedAmountCents: "30000",
+      voidedRemainingAmountCents: "0",
+      closedShortAt: null
+    };
+
+    setupResult.rows.value = [shortClosedLoan, fullVoidedLoan, partialLoan];
+
+    expect(setupResult.outstandingAmount(shortClosedLoan)).toBe("¥0.00");
+    expect(setupResult.outstandingAmount(fullVoidedLoan)).toBe("¥0.00");
+    expect(setupResult.outstandingAmount(partialLoan)).toBe("¥700.00");
+    expect(setupResult.expensePageFootData.value[0]).toMatchObject({
+      requestedAmount: "¥3,000.00",
+      settledAmount: "¥700.00",
+      outstandingAmount: "¥700.00"
+    });
+    scope.stop();
+  });
 });

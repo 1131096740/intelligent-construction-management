@@ -48,6 +48,9 @@ export interface ExpenseClaimListItemReadModel {
   loanOffsetAmountCents: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
+  voidedRemainingAmountCents?: string;
+  closedShortAt?: string | null;
+  refundedAmountCents?: string;
   createdAt?: string;
   submittedAt?: string | null;
   updatedAt: string;
@@ -494,6 +497,9 @@ export interface ExpenseClaimLedgerRow {
   loanOffsetAmountCents: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
+  voidedRemainingAmountCents?: string;
+  closedShortAt?: string | null;
+  refundedAmountCents?: string;
   createdAt?: string;
   submittedAt?: string | null;
   updatedAt: string;

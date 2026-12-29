@@ -56,7 +56,10 @@ import {
   loadTakeoverRootDraftDataForContract
 } from "../contract/contract-subject-guard";
 import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
-import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
+import {
+  isPostgresLockNotAvailable,
+  isPostgresSerializationFailure
+} from "../project/project-operating-constraint";
 import { PAYMENT_EXECUTION_SOURCE_TYPE } from "./payment-operating-source.adapter";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { loadActorRoleKeys } from "./payment-request-access";
@@ -399,9 +402,14 @@ export async function executePayment(
         );
 
   let persistedOffsetReceipt: PersistedOutboundLoanOffsetReceipt | null = null;
+  const maxLockNotAvailableAttempts = 3;
 
   try {
-    const execution = await deps.prisma.$transaction(async (tx) => {
+    let execution!: PaymentExecutionFactRow;
+    for (let lockAttempt = 1; lockAttempt <= maxLockNotAvailableAttempts; lockAttempt += 1) {
+      persistedOffsetReceipt = null;
+      try {
+        execution = await deps.prisma.$transaction(async (tx) => {
       await lockPaymentExecutionReceipt(tx, idempotencyKey);
       const paymentExecutionClient = tx.paymentExecution as unknown as {
         findUnique(args: {
@@ -952,6 +960,21 @@ export async function executePayment(
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
+        break;
+      } catch (lockError) {
+        if (!isPostgresLockNotAvailable(lockError)) {
+          throw lockError;
+        }
+        if (lockAttempt >= maxLockNotAvailableAttempts) {
+          throw new ConflictException("当前项目存在并发资金操作，请稍后重试", { cause: lockError });
+        }
+        const delayMs = 25 * 2 ** (lockAttempt - 1) + Math.floor(Math.random() * 25);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delayMs);
+          timer.unref?.();
+        });
+      }
+    }
 
     const confirmedExecution = !registered.existingSource
       ? await readCommittedRegisteredPayment(deps, {
