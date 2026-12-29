@@ -15,8 +15,9 @@ const API_ROOT = resolve(__dirname, "../..");
 const REPO_ROOT = resolve(API_ROOT, "../..");
 const MIGRATIONS_ROOT = join(API_ROOT, "prisma", "migrations");
 const MIGRATION_424 = "20261225030000_project_owner_contract_trigger_and_takeover_guard";
-const MIGRATION_425 = "20261229020000_contract_v2_archive_images_and_staff_scope";
-const MIGRATION_425_SQL_PATH = join(MIGRATIONS_ROOT, MIGRATION_425, "migration.sql");
+const MIGRATION_425 = "20261229010000_cashier_transfer_batch_merge_void_and_priority";
+const MIGRATION_426 = "20261229020000_contract_v2_archive_images_and_staff_scope";
+const MIGRATION_426_SQL_PATH = join(MIGRATIONS_ROOT, MIGRATION_426, "migration.sql");
 const MANIFEST_PATH = join(API_ROOT, "prisma", "database-dynamic-gate-manifest.json");
 const STAGED_TAIL_PATH = join(API_ROOT, "prisma", "local-staged-tail-qualification.cjs");
 const GATE_353_PATH = join(API_ROOT, "prisma", "dynamic-gate-353.cjs");
@@ -28,8 +29,8 @@ const PRISMA_CLI = require.resolve("prisma/build/index.js");
 
 const EXPECTED_TERMINAL_CHECKSUM =
   "f09048346d3efb0e836a0ff75aedd184c86dff6a89384b4839516a6420041387";
-const EXPECTED_CANDIDATE425 =
-  "11ef33f1aadc299e427cd81ad00bf7f78f827b51fbbf39a1b1995312b7fe994b";
+const EXPECTED_CANDIDATE426 =
+  "dfb5355287159353c942e7ad2fe1e6dadb233cdbcc031284a4b3a66bc88a7900";
 const EXPECTED_PARENT_GUARD_SUCCESSOR_SHA256 =
   "ae996bb90dc67e430a6ac1733b54fe0ca79fc4dab22512c48e55e605379919b9";
 const EXPECTED_MANIFEST_SUCCESSOR_SHA256 =
@@ -67,7 +68,7 @@ function assertDisposableLocalDatabaseUrl(raw: string): string {
 function applyMigration425Sql(databaseUrl: string) {
   execFileSync(
     process.execPath,
-    [PRISMA_CLI, "db", "execute", "--file", MIGRATION_425_SQL_PATH, "--url", databaseUrl],
+    [PRISMA_CLI, "db", "execute", "--file", MIGRATION_426_SQL_PATH, "--url", databaseUrl],
     {
       cwd: API_ROOT,
       env: { ...process.env, CHECKPOINT_DISABLE: "1" },
@@ -77,8 +78,8 @@ function applyMigration425Sql(databaseUrl: string) {
   );
 }
 
-describe("Migration #425 static contract & STAGED_CANDIDATE425_QUALIFICATION", () => {
-  const sql = readFileSync(MIGRATION_425_SQL_PATH, "utf8");
+describe("Migration #426 static contract & STAGED_CANDIDATE426_QUALIFICATION", () => {
+  const sql = readFileSync(MIGRATION_426_SQL_PATH, "utf8");
   const executableSql = stripSqlComments(sql);
 
   it("synchronizes ledger, manifest, dynamic-gate-353, runner, POL-21, staged tail, and TypeScript sealed closure pins", () => {
@@ -89,17 +90,18 @@ describe("Migration #425 static contract & STAGED_CANDIDATE425_QUALIFICATION", (
 
     expect(dirs.indexOf(MIGRATION_424)).toBe(423);
     expect(dirs.indexOf(MIGRATION_425)).toBe(424);
-    expect(dirs.length).toBeGreaterThanOrEqual(425);
+    expect(dirs.indexOf(MIGRATION_426)).toBe(425);
+    expect(dirs.length).toBeGreaterThanOrEqual(426);
 
-    const ledger425 = dirs.slice(0, 425).map((name) => ({
+    const ledger426 = dirs.slice(0, 426).map((name) => ({
       name,
       sha256: sha256Hex(readFileSync(join(MIGRATIONS_ROOT, name, "migration.sql"))),
       finished: true,
       rolledBack: false
     }));
-    expect(ledger425[424]?.name).toBe(MIGRATION_425);
-    expect(ledger425[424]?.sha256).toBe(EXPECTED_TERMINAL_CHECKSUM);
-    expect(sha256Hex(JSON.stringify(ledger425))).toBe(EXPECTED_CANDIDATE425);
+    expect(ledger426[425]?.name).toBe(MIGRATION_426);
+    expect(ledger426[425]?.sha256).toBe(EXPECTED_TERMINAL_CHECKSUM);
+    expect(sha256Hex(JSON.stringify(ledger426))).toBe(EXPECTED_CANDIDATE426);
 
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
       migrationBaseline: {
@@ -108,35 +110,35 @@ describe("Migration #425 static contract & STAGED_CANDIDATE425_QUALIFICATION", (
         terminalMigrationChecksum: string;
       };
     };
-    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(425);
-    if (manifest.migrationBaseline.expectedDirectoryCount === 425) {
-      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_425);
+    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(426);
+    if (manifest.migrationBaseline.expectedDirectoryCount === 426) {
+      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_426);
       expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(EXPECTED_TERMINAL_CHECKSUM);
     }
 
     const stagedTail = readFileSync(STAGED_TAIL_PATH, "utf8");
-    expect(stagedTail).toContain(`CANDIDATE425='${EXPECTED_CANDIDATE425}'`);
-    expect(stagedTail).toContain("fullLedger.length===425&&fullHash===CANDIDATE425");
+    expect(stagedTail).toContain(`CANDIDATE426='${EXPECTED_CANDIDATE426}'`);
+    expect(stagedTail).toContain("fullLedger.length===426&&fullHash===CANDIDATE426");
 
     const requireFromHere = createRequire(__filename);
     const gate353 = requireFromHere(GATE_353_PATH) as {
-      commandFor425?: unknown;
-      unadmittedGroups425?: unknown;
-      matchesBaseline425?: (baseline: unknown) => boolean;
+      commandFor426?: unknown;
+      unadmittedGroups426?: unknown;
+      matchesBaseline426?: (baseline: unknown) => boolean;
     };
-    expect(typeof gate353.commandFor425).toBe("function");
-    expect(typeof gate353.unadmittedGroups425).toBe("function");
-    expect(typeof gate353.matchesBaseline425).toBe("function");
-    if (manifest.migrationBaseline.expectedDirectoryCount === 425) {
-      expect(gate353.matchesBaseline425?.(manifest.migrationBaseline)).toBe(true);
+    expect(typeof gate353.commandFor426).toBe("function");
+    expect(typeof gate353.unadmittedGroups426).toBe("function");
+    expect(typeof gate353.matchesBaseline426).toBe("function");
+    if (manifest.migrationBaseline.expectedDirectoryCount === 426) {
+      expect(gate353.matchesBaseline426?.(manifest.migrationBaseline)).toBe(true);
     }
 
     const runner = readFileSync(DYNAMIC_RUNNER_PATH, "utf8");
-    expect(runner).toContain("matchesBaseline425");
+    expect(runner).toContain("matchesBaseline426");
 
     const pol21 = readFileSync(POL21_PATH, "utf8");
-    expect(pol21).toContain("migrationCount === 425");
-    expect(pol21).toContain("gate353.matchesBaseline425");
+    expect(pol21).toContain("migrationCount === 426");
+    expect(pol21).toContain("gate353.matchesBaseline426");
 
     // Sealed closure pin parity between SQL and TypeScript runtime pins
     expect(sql).toContain(EXPECTED_PARENT_GUARD_SUCCESSOR_SHA256);
