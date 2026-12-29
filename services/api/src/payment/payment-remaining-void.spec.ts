@@ -842,7 +842,7 @@ describe("MeService.collectPaymentVoidNotices", () => {
       "/付款管理/pay-1",
       "/零星材料付款/sp-1",
       "/待补合同暂付款/tca-1",
-      "/公司互转台账?recordId=ct-1",
+      "/公司互转台账?transferId=ct-1",
       "/垫资本金归还/pr-1",
       "/借款总台账/对外出借/ol-1"
     ]);

@@ -223,6 +223,7 @@ describe("WorkItemNotifications 真通知铃铛组件", () => {
     expect(source).toContain("work-notices__popup--header");
     expect(source).toContain('attach="body"');
     expect(source).toContain(':z-index="2550"');
+    expect(source).not.toContain("destroy-on-close");
     expect(source).toContain(":global(.work-notices__popup--header .work-notices__list)");
     expect(source).toContain("var(--jg-visible-height, 100dvh)");
     expect(source).toContain("width: calc(100vw - 24px);");

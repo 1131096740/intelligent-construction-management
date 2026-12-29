@@ -151,7 +151,6 @@ function handleEmptyNavigate(path: string) {
       :overlay-class-name="header ? 'work-notices__popup work-notices__popup--header' : 'work-notices__popup'"
       :overlay-inner-style="{ padding: 0 }"
       :popper-options="popupPopperOptions"
-      destroy-on-close
     >
       <t-button
         ref="toggle"
