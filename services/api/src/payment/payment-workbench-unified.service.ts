@@ -586,13 +586,20 @@ export class PaymentWorkbenchUnifiedService {
           paidByCategory.inside = total.count;
         } else if (total.relationship === "outside") {
           paidByCategory.outside = total.count;
+        } else if (total.relationship === "non_contract") {
+          paidByCategory.non_contract = total.count;
         } else if (total.relationship === "unclassified") {
           unclassifiedCount += total.count;
         }
       }
+      const paidTotal =
+        paidByCategory.inside +
+        paidByCategory.outside +
+        paidByCategory.non_contract +
+        unclassifiedCount;
       return {
         canReadLedger: true,
-        paidTotal: ledger.rows.length,
+        paidTotal,
         paidByCategory,
         unclassifiedCount
       };

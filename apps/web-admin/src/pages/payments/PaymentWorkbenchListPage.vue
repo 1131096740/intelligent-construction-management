@@ -683,7 +683,7 @@ import {
   fetchProjectOperatingProfile,
   resolveProjectContractingMode
 } from "../../api/project-operating-profile.api";
-import { deleteUserFormDraft } from "../../api/user-form-draft.api";
+import { deleteUserFormDraft, listUserFormDrafts } from "../../api/user-form-draft.api";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -905,8 +905,11 @@ const workbenchMeta = ref({
   totalPages: 0
 });
 
+const hasLoadedWorkbench = ref(false);
 const showPaidLedgerCrossLink = computed(
-  () => canOpenPaymentLedger.value && (paidLedgerCrossCount.value.canReadLedger || !ledgerLoading.value)
+  () =>
+    canOpenPaymentLedger.value &&
+    (hasLoadedWorkbench.value ? paidLedgerCrossCount.value.canReadLedger : true)
 );
 
 const stageSummaryPills = computed(() => [
@@ -1124,7 +1127,8 @@ function hasUnifiedPendingHandlerInfo(row: PaymentWorkbenchUnifiedRow): boolean 
 }
 
 function hasUnifiedTargetPath(row: PaymentWorkbenchUnifiedRow): boolean {
-  if (row.targetPath?.trim()) return true;
+  const path = row.targetPath?.trim();
+  if (path && path !== "/付款工作台") return true;
   if (row.paymentRequestId?.trim()) return true;
   if (row.draftId?.trim()) return true;
   return false;
@@ -1148,8 +1152,9 @@ function safeUnifiedTargetPath(row: PaymentWorkbenchUnifiedRow): string {
 }
 
 function resolvedActionLabel(row: PaymentWorkbenchUnifiedRow): string {
+  if (!hasUnifiedTargetPath(row)) return "查看摘要";
   const label = row.primaryActionLabel?.trim();
-  return label || (hasUnifiedTargetPath(row) ? "查看详情" : "查看摘要");
+  return label || "查看详情";
 }
 
 function canDeleteDraftRow(row: PaymentWorkbenchUnifiedRow): boolean {
@@ -1183,13 +1188,20 @@ function requestDeleteDraft(row: PaymentWorkbenchUnifiedRow) {
   deleteDraftDialogVisible.value = true;
 }
 
+async function deletePaymentWorkbenchUserFormDraftWithCapability(draftId: string) {
+  const capability = await listUserFormDrafts();
+  const operationAllowed = capability.availableActions.includes("delete_draft");
+  if (!operationAllowed) throw new Error("当前账号无权删除草稿");
+  return deleteUserFormDraft(draftId);
+}
+
 async function confirmDeleteDraft() {
   const target = pendingDeleteDraftRow.value;
   const draftId = target?.draftId?.trim();
   if (!draftId || deletingDraft.value) return;
   deletingDraft.value = true;
   try {
-    await deleteUserFormDraft(draftId);
+    await deletePaymentWorkbenchUserFormDraftWithCapability(draftId);
     deleteDraftDialogVisible.value = false;
     pendingDeleteDraftRow.value = null;
     toastSuccess("付款申请草稿已删除。");
@@ -1526,6 +1538,7 @@ async function loadUnifiedWorkbench() {
       },
       unclassifiedCount: safeCross?.unclassifiedCount ?? 0
     };
+    hasLoadedWorkbench.value = true;
   } catch (error) {
     if (requestId !== workbenchRequestId) return;
     const reason = formatUnknownApiError(error, "未知错误");

@@ -55,7 +55,8 @@ vi.mock("../../api/company-entity.api", () => ({
 }));
 
 vi.mock("../../api/user-form-draft.api", () => ({
-  deleteUserFormDraft: mocks.deleteUserFormDraft
+  deleteUserFormDraft: mocks.deleteUserFormDraft,
+  listUserFormDrafts: vi.fn().mockResolvedValue({ availableActions: ["delete_draft"], drafts: [] })
 }));
 
 vi.mock("../../api/registered-payment-execution.api", () => ({

@@ -88,7 +88,8 @@ vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
 });
 
 vi.mock("../../api/user-form-draft.api", () => ({
-  deleteUserFormDraft: runtime.deleteUserFormDraft
+  deleteUserFormDraft: runtime.deleteUserFormDraft,
+  listUserFormDrafts: vi.fn().mockResolvedValue({ availableActions: ["delete_draft"], drafts: [] })
 }));
 
 vi.mock("../../api/funds-workbench.api", () => ({

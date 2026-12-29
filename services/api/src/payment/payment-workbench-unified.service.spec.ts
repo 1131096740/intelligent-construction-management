@@ -14,7 +14,7 @@ const T3 = new Date("2026-12-28T06:00:00.000Z");
 function makeHarness(options?: {
   visibleProjectIds?: string[];
   rolesByProject?: Map<string, RoleKey[]>;
-  ledgerRows?: Array<{ id: string; relationship: "inside" | "outside" | "unclassified" }>;
+  ledgerRows?: Array<{ id: string; relationship: "inside" | "outside" | "non_contract" | "unclassified" }>;
   ledgerForbidden?: boolean;
 }) {
   const visibleProjectIds = options?.visibleProjectIds ?? ["proj-1"];
@@ -99,6 +99,10 @@ function makeHarness(options?: {
             {
               relationship: "outside",
               count: ledgerRows.filter((r) => r.relationship === "outside").length
+            },
+            {
+              relationship: "non_contract",
+              count: ledgerRows.filter((r) => r.relationship === "non_contract").length
             },
             {
               relationship: "unclassified",
@@ -587,5 +591,22 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
       prisma,
       expect.objectContaining({ action: "payment.workbench_unified.export" })
     );
+  });
+
+  it("跨页对账计数准确累计 non_contract 无合同实付分类并保持总笔数守恒", async () => {
+    const { service } = makeHarness({
+      ledgerRows: [
+        { id: "exec-inside-1", relationship: "inside" },
+        { id: "exec-outside-1", relationship: "outside" },
+        { id: "exec-nc-1", relationship: "non_contract" },
+        { id: "exec-nc-2", relationship: "non_contract" },
+        { id: "exec-unclass-1", relationship: "unclassified" }
+      ]
+    });
+
+    const cross = await service.getLedgerCrossCounts("u-fin");
+    expect(cross.paidByCategory).toEqual({ inside: 1, outside: 1, non_contract: 2 });
+    expect(cross.unclassifiedCount).toBe(1);
+    expect(cross.paidTotal).toBe(5);
   });
 });
