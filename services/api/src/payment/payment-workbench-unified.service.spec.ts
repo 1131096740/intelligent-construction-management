@@ -609,4 +609,171 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
     expect(cross.unclassifiedCount).toBe(1);
     expect(cross.paidTotal).toBe(5);
   });
+
+  it("B9 生产真实写路径（plan.status=rejected + approval.status=rejected + log.comment）、独立退回非申请人只读摘要与综合部主管 ?openPayment=1", async () => {
+    const { prisma, service } = makeHarness({
+      rolesByProject: new Map<string, RoleKey[]>([
+        ["proj-1", ["comprehensive_director"]]
+      ])
+    });
+    jest
+      .spyOn(sensitiveRead, "sensitiveBusinessReadAllowedBatch")
+      .mockImplementation(async (_p, _t, _u, items) => new Set(items.map((i) => i.businessId)));
+
+    prisma.paymentRequest.findMany.mockResolvedValue([
+      {
+        id: "pr-plan-rejected",
+        code: "FK-PLAN-REJ",
+        projectId: "proj-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        paymentPlanId: "plan-rej-1",
+        status: "draft",
+        requestedAmountCents: 300_000n,
+        approvedAmountCents: null,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        paymentMatter: "资金计划驳回子单",
+        paymentSubjectType: "our_company",
+        createdAt: T2,
+        updatedAt: T3
+      },
+      {
+        id: "pr-ind-returned",
+        code: "FK-IND-RET",
+        projectId: "proj-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        paymentPlanId: null,
+        status: "draft",
+        requestedAmountCents: 200_000n,
+        approvedAmountCents: null,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        paymentMatter: "独立申请退回单",
+        paymentSubjectType: "our_company",
+        createdAt: T2,
+        updatedAt: T3
+      },
+      {
+        id: "pr-ready-exec",
+        code: "FK-READY-EXEC",
+        projectId: "proj-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        paymentPlanId: null,
+        status: "approved_pending_payment",
+        requestedAmountCents: 150_000n,
+        approvedAmountCents: 150_000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        paymentMatter: "综合主管公共现金待付单",
+        paymentSubjectType: "our_company",
+        createdAt: T2,
+        updatedAt: T3
+      }
+    ]);
+    prisma.paymentPlan.findMany.mockResolvedValue([
+      {
+        id: "plan-rej-1",
+        code: "ZJJH-REJ",
+        title: "退回重报资金计划",
+        status: "rejected",
+        createdByUserId: "u-staff",
+        submittedByUserId: "u-staff"
+      }
+    ]);
+    prisma.approvalInstance.findMany.mockResolvedValue([
+      {
+        id: "ai-plan-rej",
+        businessType: "project_fund_plan",
+        businessId: "plan-rej-1",
+        status: "rejected",
+        applicantUserId: "u-staff",
+        createdAt: T2,
+        updatedAt: T3
+      },
+      {
+        id: "ai-ind-ret",
+        businessType: "payment_request",
+        businessId: "pr-ind-returned",
+        status: "returned_to_applicant",
+        applicantUserId: "u-staff",
+        createdAt: T2,
+        updatedAt: T3
+      }
+    ]);
+    prisma.approvalActionLog.findMany.mockResolvedValue([
+      {
+        approvalInstanceId: "ai-plan-rej",
+        action: "reject",
+        comment: "请补充工程量核对表",
+        metadata: { paymentPlanId: "plan-rej-1" }
+      },
+      {
+        approvalInstanceId: "ai-ind-ret",
+        action: "return_to_applicant",
+        comment: "收款账号与合同不一致",
+        metadata: {}
+      }
+    ]);
+
+    // 1. 综合部主管（非申请人）查看 returned_for_revision：
+    // - 资金计划驳回子单（plan.status=rejected + approval.status=rejected）可见、落入 returned_for_revision、带真实 comment 且跳资金计划
+    // - 独立退回单对非申请人不给 /付款管理/:id（防 404），返回 /付款工作台 + 查看摘要 + 真实 comment
+    const returnedByDirector = await service.listUnified("u-fin", { view: "returned_for_revision" });
+    expect(returnedByDirector.items).toHaveLength(2);
+    expect(returnedByDirector.items.find((r) => r.code === "FK-PLAN-REJ")).toMatchObject({
+      bucket: "returned_for_revision",
+      targetPath: "/项目资金计划/plan-rej-1",
+      primaryActionLabel: "查看计划",
+      returnReason: "请补充工程量核对表"
+    });
+    expect(returnedByDirector.items.find((r) => r.code === "FK-IND-RET")).toMatchObject({
+      bucket: "returned_for_revision",
+      targetPath: "/付款工作台",
+      primaryActionLabel: "查看摘要",
+      returnReason: "收款账号与合同不一致"
+    });
+
+    // 2. 综合部主管查看办理中待付单：支持一键 ?openPayment=1 登记实付
+    const inProgressByDirector = await service.listUnified("u-fin", { view: "in_progress" });
+    expect(inProgressByDirector.items.find((r) => r.code === "FK-READY-EXEC")).toMatchObject({
+      targetPath: "/付款管理/pr-ready-exec?openPayment=1",
+      primaryActionLabel: "去登记实付",
+      isMyTurn: true
+    });
+
+    // 3. 申请人本人（合同员）查看 returned_for_revision：资金计划子单进 returned_for_revision（绝不误落 my_drafts），独立退回单支持修改重提
+    const staffHarness = makeHarness({
+      rolesByProject: new Map<string, RoleKey[]>([["proj-1", ["contract_staff"]]])
+    });
+    staffHarness.prisma.paymentRequest.findMany.mockResolvedValue(
+      await prisma.paymentRequest.findMany()
+    );
+    staffHarness.prisma.paymentPlan.findMany.mockResolvedValue(
+      await prisma.paymentPlan.findMany()
+    );
+    staffHarness.prisma.approvalInstance.findMany.mockResolvedValue(
+      await prisma.approvalInstance.findMany()
+    );
+    staffHarness.prisma.approvalActionLog.findMany.mockResolvedValue(
+      await prisma.approvalActionLog.findMany()
+    );
+    const returnedByStaff = await staffHarness.service.listUnified("u-staff", {
+      view: "returned_for_revision"
+    });
+    expect(returnedByStaff.viewCounts.my_drafts).toBe(0);
+    expect(returnedByStaff.viewCounts.returned_for_revision).toBe(2);
+    expect(returnedByStaff.items.find((r) => r.code === "FK-PLAN-REJ")).toMatchObject({
+      targetPath: "/项目资金计划/plan-rej-1",
+      primaryActionLabel: "修改资金计划",
+      returnReason: "请补充工程量核对表"
+    });
+    expect(returnedByStaff.items.find((r) => r.code === "FK-IND-RET")).toMatchObject({
+      targetPath: "/付款工作台/新建?resubmitPaymentId=pr-ind-returned",
+      primaryActionLabel: "修改重提",
+      returnReason: "收款账号与合同不一致"
+    });
+  });
 });

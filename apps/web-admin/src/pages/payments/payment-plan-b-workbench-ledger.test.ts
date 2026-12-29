@@ -596,6 +596,47 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
     scope.stop();
   });
 
+  it("opens readonly summary without self-loop for /付款工作台 targetPath even when paymentRequestId is set, and preserves initial URL ?sort param", async () => {
+    routeState.path = "/付款工作台";
+    routeState.query = { view: "returned_for_revision", sort: "amount:desc" };
+    setupAuth(["finance_director"], ["finance_director"]);
+    const { scope, vm } = runSetup<{
+      serverFilters: { sort: string };
+      readonlySummaryVisible: { value: boolean };
+      readonlySummaryRow: { value: PaymentWorkbenchUnifiedRow | null };
+      hasUnifiedTargetPath: (row: PaymentWorkbenchUnifiedRow) => boolean;
+      resolvedActionLabel: (row: PaymentWorkbenchUnifiedRow) => string;
+      handleUnifiedRowClick: (context: { row: PaymentWorkbenchUnifiedRow }) => void;
+    }>(PaymentWorkbenchListPage);
+
+    for (const hook of runtime.mountedHooks) await hook();
+    await flush();
+
+    // URL ?sort=amount:desc must not be overwritten by persisted default sort
+    expect(vm.serverFilters.sort).toBe("amount:desc");
+    expect(runtime.fetchPaymentWorkbenchUnified).toHaveBeenCalledWith(
+      expect.objectContaining({ view: "returned_for_revision", sort: "amount:desc" })
+    );
+
+    // Self-loop targetPath="/付款工作台" with non-null paymentRequestId must fall back to readonly summary dialog
+    const returnedNonApplicantRow = sampleUnifiedPaymentRow({
+      paymentRequestId: "pr-ret-non-applicant",
+      bucket: "returned_for_revision",
+      stage: "returned",
+      targetPath: "/付款工作台",
+      primaryActionLabel: "查看摘要",
+      returnReason: "收款账号有误"
+    });
+    expect(vm.hasUnifiedTargetPath(returnedNonApplicantRow)).toBe(false);
+    expect(vm.resolvedActionLabel(returnedNonApplicantRow)).toBe("查看摘要");
+    vm.handleUnifiedRowClick({ row: returnedNonApplicantRow });
+    expect(runtime.routerPush).not.toHaveBeenCalled();
+    expect(vm.readonlySummaryVisible.value).toBe(true);
+    expect(vm.readonlySummaryRow.value?.paymentRequestId).toBe("pr-ret-non-applicant");
+
+    scope.stop();
+  });
+
   it("reconciles FullPaymentLedgerPanel 3 subtotal cards + unclassified alert === rows, hides outside on self-operated, highlights proxy payers, prevents dead links, and syncs export filters", async () => {
     routeState.path = "/付款管理";
     setupAuth(["finance_director"], ["finance_director"]);

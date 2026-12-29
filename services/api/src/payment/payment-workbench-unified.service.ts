@@ -984,16 +984,18 @@ export class PaymentWorkbenchUnifiedService {
         ? await this.prisma.approvalActionLog.findMany({
             where: {
               approvalInstanceId: { in: reasonInstanceIds },
-              action: { in: ["return_to_applicant", "return", "withdraw", "reject"] }
+              action: { in: ["return_to_applicant", "return", "withdraw", "reject", "abandon_application"] }
             },
             orderBy: { createdAt: "desc" },
-            select: { approvalInstanceId: true, action: true, metadata: true }
+            select: { approvalInstanceId: true, action: true, comment: true, metadata: true }
           })
         : [];
     const reasonByInstanceId = new Map<string, string>();
     for (const log of reasonActionLogs) {
       if (reasonByInstanceId.has(log.approvalInstanceId)) continue;
-      const reason = extractReturnReason(log.metadata);
+      const reason =
+        asNonEmptyString((log as { comment?: unknown }).comment) ??
+        extractReturnReason(log.metadata);
       if (reason) reasonByInstanceId.set(log.approvalInstanceId, reason);
     }
 
@@ -1179,7 +1181,13 @@ export class PaymentWorkbenchUnifiedService {
         latestApprovalStatus === "returned" ||
         latestApprovalStatus === "returned_to_applicant" ||
         latestApprovalStatus === "withdrawn" ||
-        Boolean(plan && (plan.status === "returned" || plan.status === "withdrawn"));
+        Boolean(payment.paymentPlanId && latestApprovalStatus === "rejected") ||
+        Boolean(
+          plan &&
+            (plan.status === "returned" ||
+              plan.status === "withdrawn" ||
+              plan.status === "rejected")
+        );
 
       // 普通未送审草稿严守隐私（仅本人可见）
       if (
@@ -1320,7 +1328,9 @@ export class PaymentWorkbenchUnifiedService {
           classified.stage !== "paused" &&
           (isAffiliatePayment
             ? canPerform("project.affiliate_payment_fact.record", roles)
-            : roles.includes("finance_staff"));
+            : roles.includes("finance_staff") ||
+              roles.includes("finance_director") ||
+              roles.includes("comprehensive_director"));
       } else if (classified.bucket === "returned_for_revision") {
         currentHandlerNames = [ownerName];
         currentHandlerMode = "single";
@@ -1353,7 +1363,9 @@ export class PaymentWorkbenchUnifiedService {
       const canCreate = canPerform("payment.create", roles);
       const canExecuteCompany =
         !isAffiliatePayment &&
-        (roles.includes("finance_staff") || roles.includes("finance_director"));
+        (roles.includes("finance_staff") ||
+          roles.includes("finance_director") ||
+          roles.includes("comprehensive_director"));
       let targetPath = `/付款管理/${encodeURIComponent(payment.id)}`;
       let primaryActionLabel = "查看详情";
 
@@ -1364,6 +1376,9 @@ export class PaymentWorkbenchUnifiedService {
         } else if (isApplicant && canCreate) {
           targetPath = `/付款工作台/新建?resubmitPaymentId=${encodeURIComponent(payment.id)}`;
           primaryActionLabel = "修改重提";
+        } else if (!isApplicant) {
+          targetPath = "/付款工作台";
+          primaryActionLabel = "查看摘要";
         }
       } else if (classified.bucket === "my_drafts") {
         if (isApplicant && canCreate) {

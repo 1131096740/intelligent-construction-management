@@ -1128,7 +1128,9 @@ function hasUnifiedPendingHandlerInfo(row: PaymentWorkbenchUnifiedRow): boolean 
 
 function hasUnifiedTargetPath(row: PaymentWorkbenchUnifiedRow): boolean {
   const path = row.targetPath?.trim();
-  if (path && path !== "/付款工作台") return true;
+  if (path) {
+    return path !== "/付款工作台";
+  }
   if (row.paymentRequestId?.trim()) return true;
   if (row.draftId?.trim()) return true;
   return false;
@@ -1717,6 +1719,20 @@ async function loadProjects() {
 }
 
 function syncPersistedSort() {
+  const rawRouteSort = Array.isArray(route.query.sort) ? route.query.sort[0] : route.query.sort;
+  const urlSort = typeof rawRouteSort === "string" ? rawRouteSort.trim() : "";
+  if (urlSort) {
+    const mappedSort = parseServerSortToPaymentWorkbenchSort(urlSort);
+    if (
+      (unifiedTablePrefs.sort.value?.key ?? null) !== mappedSort.key ||
+      (unifiedTablePrefs.sort.value?.direction ?? null) !== mappedSort.direction
+    ) {
+      unifiedTablePrefs.setSort(mappedSort);
+    }
+    serverFilters.sort = urlSort;
+    appliedServerFilters.value = { ...appliedServerFilters.value, sort: urlSort };
+    return;
+  }
   const persistedSort = mapPaymentWorkbenchSortToServerParam(unifiedTablePrefs.sort.value);
   serverFilters.sort = persistedSort;
   appliedServerFilters.value = { ...appliedServerFilters.value, sort: persistedSort };
