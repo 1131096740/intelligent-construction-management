@@ -2,12 +2,14 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { type UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import {
   createOfflinePaidBackfill,
@@ -54,18 +56,20 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const backfillScopePrefix = `offline-backfill:${crypto.randomUUID()}`;
-const approvalPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const paymentPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const invoicePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const repaymentPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedFilesBySlot = reactive<Record<"approval" | "payment" | "invoice" | "repayment", UploadFile[]>>({
+
+type BackfillUploadSlot = "approval" | "payment" | "invoice" | "repayment";
+const BACKFILL_UPLOAD_SLOTS: readonly BackfillUploadSlot[] = [
+  "approval",
+  "payment",
+  "invoice",
+  "repayment"
+];
+const uploaderItemsBySlot = reactive<Record<BackfillUploadSlot, JgUploaderFileItem[]>>({
   approval: [],
   payment: [],
   invoice: [],
   repayment: []
 });
-const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -80,11 +84,49 @@ const options = ref<OfflineBackfillOptionsReadModel | null>(null);
 const editRevision = ref(1);
 const editCode = ref("");
 
-const uploadingSlot = ref<string | null>(null);
+const uploadingSlot = computed<BackfillUploadSlot | null>(
+  () =>
+    BACKFILL_UPLOAD_SLOTS.find((slot) =>
+      uploaderItemsBySlot[slot].some((item) => item.uploadState === "uploading")
+    ) ?? null
+);
 const approvalProofFile = ref<OfflineBackfillFileMeta | null>(null);
 const paymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
 const invoiceFile = ref<OfflineBackfillFileMeta | null>(null);
 const repaymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
+
+function toBackfillUploaderItem(file: OfflineBackfillFileMeta): JgUploaderFileItem {
+  return {
+    id: file.id,
+    fileId: file.id,
+    fileName: file.originalName,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    uploadState: "uploaded"
+  };
+}
+
+function syncBackfillSlotItems(slot: BackfillUploadSlot, meta: OfflineBackfillFileMeta | null) {
+  if (!meta) {
+    if (uploaderItemsBySlot[slot].some((item) => Boolean(item.fileId))) {
+      uploaderItemsBySlot[slot] = [];
+    }
+    return;
+  }
+  if (uploaderItemsBySlot[slot].some((item) => item.fileId === meta.id)) return;
+  uploaderItemsBySlot[slot] = [toBackfillUploaderItem(meta)];
+}
+
+watch(
+  [approvalProofFile, paymentVoucherFile, invoiceFile, repaymentVoucherFile],
+  ([approval, payment, invoice, repayment]) => {
+    syncBackfillSlotItems("approval", approval);
+    syncBackfillSlotItems("payment", payment);
+    syncBackfillSlotItems("invoice", invoice);
+    syncBackfillSlotItems("repayment", repayment);
+  },
+  { immediate: true }
+);
 const allocationInputs = reactive<Record<string, string>>({});
 const initialBackfillSignature = ref("");
 const draftRecheckWarnings = ref<string[]>([]);
@@ -618,10 +660,10 @@ async function resetFormForNextEntry() {
     paymentVoucherFile.value = null;
     invoiceFile.value = null;
     repaymentVoucherFile.value = null;
-    stagedFilesBySlot.approval = [];
-    stagedFilesBySlot.payment = [];
-    stagedFilesBySlot.invoice = [];
-    stagedFilesBySlot.repayment = [];
+    uploaderItemsBySlot.approval = [];
+    uploaderItemsBySlot.payment = [];
+    uploaderItemsBySlot.invoice = [];
+    uploaderItemsBySlot.repayment = [];
     for (const key of Object.keys(allocationInputs)) {
       delete allocationInputs[key];
     }
@@ -678,38 +720,36 @@ async function updateOfflinePaidBackfillDraftWithCapability(
   return updateOfflinePaidBackfillDraft(id, payload);
 }
 
-async function handleSlotFilesChange(
-  slot: "approval" | "payment" | "invoice" | "repayment",
-  files: UploadFile[]
-) {
-  stagedFilesBySlot[slot] = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  const pickerRef =
-    slot === "approval"
-      ? approvalPickerRef
-      : slot === "payment"
-        ? paymentPickerRef
-        : slot === "invoice"
-          ? invoicePickerRef
-          : repaymentPickerRef;
-  uploadingSlot.value = slot;
+async function uploadOfflineBackfillProofForUploader(
+  file: File,
+  context: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
   submitError.value = "";
-  try {
-    const uploaded = await uploadOfflineBackfillProofWithCapability(raw, crypto.randomUUID());
-    if (slot === "approval") approvalProofFile.value = uploaded;
-    else if (slot === "payment") paymentVoucherFile.value = uploaded;
-    else if (slot === "invoice") invoiceFile.value = uploaded;
-    else repaymentVoucherFile.value = uploaded;
-    toastSuccess(`已上传：${uploaded.originalName}`);
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "凭据上传失败");
-  } finally {
-    if (requestKey) await pickerRef.value?.removeConfirmed([requestKey]);
-    uploadingSlot.value = null;
-  }
+  const uploaded = await uploadOfflineBackfillProofWithCapability(file, context.idempotencyKey);
+  toastSuccess(`已上传：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
+}
+
+function handleSlotUploaderChange(slot: BackfillUploadSlot, items: JgUploaderFileItem[]) {
+  uploaderItemsBySlot[slot] = items;
+  const uploaded = items.find((item) => item.fileId && item.uploadState !== "failed");
+  const nextMeta: OfflineBackfillFileMeta | null = uploaded?.fileId
+    ? {
+        id: uploaded.fileId,
+        originalName: uploaded.fileName,
+        mimeType: uploaded.mimeType ?? "application/octet-stream",
+        sizeBytes: uploaded.sizeBytes ?? 0
+      }
+    : null;
+  if (slot === "approval") approvalProofFile.value = nextMeta;
+  else if (slot === "payment") paymentVoucherFile.value = nextMeta;
+  else if (slot === "invoice") invoiceFile.value = nextMeta;
+  else repaymentVoucherFile.value = nextMeta;
 }
 
 function buildBackfillSubmissionPayload(requirePassword: boolean) {
@@ -1512,22 +1552,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               <strong>{{ form.combinedApprovalAndPaymentProof ? '线下签批与付款/领款合并单据（必填）' : '线下已签批依据（必填）' }}</strong>
               <span>纸质签批单照片、PDF 或微信审批截图</span>
             </div>
-            <p
-              v-if="approvalProofFile"
-              class="backfill-file-name"
-            >
-              已上传：{{ approvalProofFile.originalName }}
-            </p>
-            <DurableFilePicker
-              ref="approvalPickerRef"
-              :model-value="stagedFilesBySlot.approval"
-              :owner="auth.user?.id || 'offline-backfill'"
-              :scope="`${backfillScopePrefix}:approval`"
+            <JgFileUploader
+              :model-value="uploaderItemsBySlot.approval"
+              variant="compact"
+              :max="1"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="uploadingSlot !== null || submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="(files) => void handleSlotFilesChange('approval', files)"
+              :max-bytes="20 * 1024 * 1024"
+              :disabled="submitting"
+              :upload="uploadOfflineBackfillProofForUploader"
+              preview-reason="线下已付补录签批依据在线预览"
+              download-reason="线下已付补录签批依据下载"
+              @update:model-value="(items) => handleSlotUploaderChange('approval', items)"
             />
           </div>
 
@@ -1539,22 +1574,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               <strong>实际付款凭证（必填）</strong>
               <span>现金领款签收单或银行/微信转账截图</span>
             </div>
-            <p
-              v-if="paymentVoucherFile"
-              class="backfill-file-name"
-            >
-              已上传：{{ paymentVoucherFile.originalName }}
-            </p>
-            <DurableFilePicker
-              ref="paymentPickerRef"
-              :model-value="stagedFilesBySlot.payment"
-              :owner="auth.user?.id || 'offline-backfill'"
-              :scope="`${backfillScopePrefix}:payment`"
+            <JgFileUploader
+              :model-value="uploaderItemsBySlot.payment"
+              variant="compact"
+              :max="1"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="uploadingSlot !== null || submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="(files) => void handleSlotFilesChange('payment', files)"
+              :max-bytes="20 * 1024 * 1024"
+              :disabled="submitting"
+              :upload="uploadOfflineBackfillProofForUploader"
+              preview-reason="线下已付补录实际付款凭证在线预览"
+              download-reason="线下已付补录实际付款凭证下载"
+              @update:model-value="(items) => handleSlotUploaderChange('payment', items)"
             />
           </div>
 
@@ -1563,22 +1593,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               <strong>{{ form.businessType === 'employee_loan' && loanOffsetCents > 0n ? '发票与冲抵凭据（必填）' : '发票附件（选填）' }}</strong>
               <span>如已开具发票或完成暂支冲抵请一并归档</span>
             </div>
-            <p
-              v-if="invoiceFile"
-              class="backfill-file-name"
-            >
-              已上传：{{ invoiceFile.originalName }}
-            </p>
-            <DurableFilePicker
-              ref="invoicePickerRef"
-              :model-value="stagedFilesBySlot.invoice"
-              :owner="auth.user?.id || 'offline-backfill'"
-              :scope="`${backfillScopePrefix}:invoice`"
+            <JgFileUploader
+              :model-value="uploaderItemsBySlot.invoice"
+              variant="compact"
+              :max="1"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="uploadingSlot !== null || submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="(files) => void handleSlotFilesChange('invoice', files)"
+              :max-bytes="20 * 1024 * 1024"
+              :disabled="submitting"
+              :upload="uploadOfflineBackfillProofForUploader"
+              preview-reason="线下已付补录发票与冲抵凭据在线预览"
+              download-reason="线下已付补录发票与冲抵凭据下载"
+              @update:model-value="(items) => handleSlotUploaderChange('invoice', items)"
             />
           </div>
 
@@ -1590,22 +1615,17 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               <strong>退回现金凭据（选填）</strong>
               <span>如员工已退回部分现金，可一并上传收据或转账截图</span>
             </div>
-            <p
-              v-if="repaymentVoucherFile"
-              class="backfill-file-name"
-            >
-              已上传：{{ repaymentVoucherFile.originalName }}
-            </p>
-            <DurableFilePicker
-              ref="repaymentPickerRef"
-              :model-value="stagedFilesBySlot.repayment"
-              :owner="auth.user?.id || 'offline-backfill'"
-              :scope="`${backfillScopePrefix}:repayment`"
+            <JgFileUploader
+              :model-value="uploaderItemsBySlot.repayment"
+              variant="compact"
+              :max="1"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="uploadingSlot !== null || submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="(files) => void handleSlotFilesChange('repayment', files)"
+              :max-bytes="20 * 1024 * 1024"
+              :disabled="submitting"
+              :upload="uploadOfflineBackfillProofForUploader"
+              preview-reason="线下已付补录退回现金凭据在线预览"
+              download-reason="线下已付补录退回现金凭据下载"
+              @update:model-value="(items) => handleSlotUploaderChange('repayment', items)"
             />
           </div>
         </div>
@@ -1798,30 +1818,6 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
 .backfill-upload-head span {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
-}
-
-.backfill-file-name {
-  margin: 0;
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-success);
-  overflow-wrap: anywhere;
-}
-
-.backfill-file-picker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--jg-space-xs) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-brand);
-  border-radius: var(--jg-radius-control);
-  color: var(--jg-color-brand);
-  font-size: var(--jg-font-size-meta);
-  cursor: pointer;
-  width: fit-content;
-}
-
-.backfill-file-picker input {
-  display: none;
 }
 
 :deep(.t-date-picker) {

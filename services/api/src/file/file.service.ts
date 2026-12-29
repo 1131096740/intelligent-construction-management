@@ -80,6 +80,7 @@ import {
   nonReceiptBusinessFileBindingIds,
   registeredPaymentVoucherInstalled
 } from "./file-business-binding";
+import { hasAnyUnboundDiscardBlocker } from "./file-discard-unbound-bindings";
 import { hasExactLegacyCleanupKey, lockContractReviewCleanupCohort, reviewReferenceCatalog } from "./contract-review-file-retention";
 import { contractReviewTicketAccess, type ContractReviewFileAccess } from "./contract-review-file-access";
 import { readDirectArchiveGeneration } from "./contract-archive-generation-read";
@@ -2341,7 +2342,7 @@ export class FileService {
       throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
     }
     const delegatorUserId = normalizeOptionalDelegatorUserId(requestedDelegatorUserId);
-    return this.withDeniedFileAccessAudit(fileId, actorUserId, () => this.prisma.$transaction(async (tx) => {
+    const candidate = await this.withDeniedFileAccessAudit(fileId, actorUserId, () => this.prisma.$transaction(async (tx) => {
       const file = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!file) {
         throw new NotFoundException("资料文件不存在或已被移除");
@@ -2350,14 +2351,42 @@ export class FileService {
       await this.archiveDownloadGeneration(
         tx, file, actorUserId, "ticket", access?.businessType === "contract_economic_review"
       );
-      return {
-        availableActions: ["create_private_file_download_ticket" as const],
-        action: {
-          key: "create_private_file_download_ticket" as const,
-          enabled: true as const
-        }
-      };
+      return file;
     }), { operation: "ticket_capability" });
+
+    let canDiscardUnbound = false;
+    if (
+      !delegatorUserId &&
+      candidate.uploadedByUserId === actorUserId &&
+      candidate.storageStatus === "active" &&
+      candidate.purgeReceiptId === null &&
+      typeof this.storage?.bucketName === "function" &&
+      candidate.bucket === this.storage.bucketName()
+    ) {
+      try {
+        canDiscardUnbound = await this.prisma.$transaction(
+          async (tx) => !(await hasAnyUnboundDiscardBlocker(tx, candidate)),
+          { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+        );
+      } catch {
+        // Fail closed on legacy/staged schemas or restricted roles without breaking download capability.
+        canDiscardUnbound = false;
+      }
+    }
+
+    const availableActions: Array<
+      "create_private_file_download_ticket" | "discard_unbound_private_file"
+    > = canDiscardUnbound
+      ? ["create_private_file_download_ticket", "discard_unbound_private_file"]
+      : ["create_private_file_download_ticket"];
+
+    return {
+      availableActions,
+      action: {
+        key: "create_private_file_download_ticket" as const,
+        enabled: true as const
+      }
+    };
   }
 
   async getDownloadPackageCapability(fileIds: readonly string[], actorUserId: string) {
@@ -3334,6 +3363,100 @@ export class FileService {
         });
       }
     }
+  }
+
+  async discardUnboundUploadedFile(
+    fileId: string,
+    actorUserId: string
+  ): Promise<{ id: string; storageStatus: "discarded"; discarded: boolean }> {
+    const trimmedFileId = typeof fileId === "string" ? fileId.trim() : "";
+    if (!trimmedFileId) {
+      throw new BadRequestException("资料文件编号无效");
+    }
+    if (!actorUserId?.trim()) {
+      throw new ForbiddenException("当前账号无权删除临时上传文件");
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const actor = await tx.user.findUnique({
+        where: { id: actorUserId },
+        select: { isActive: true }
+      });
+      if (actor?.isActive !== true) {
+        throw new ForbiddenException("当前账号已停用或不存在，不能删除临时上传文件");
+      }
+
+      await acquireFileBusinessBindingTransactionLock(tx);
+      await tx.$queryRaw(Prisma.sql`
+        SELECT "id" FROM "FileObject" WHERE "id" = ${trimmedFileId} FOR UPDATE
+      `);
+
+      const file = await tx.fileObject.findUnique({ where: { id: trimmedFileId } });
+      if (!file) {
+        throw new NotFoundException("资料文件不存在或已被移除");
+      }
+      if (file.uploadedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅文件上传人本人可清理未绑定的临时上传文件");
+      }
+      if (file.storageStatus === "discarded") {
+        return { id: file.id, objectKey: null as string | null, discarded: false };
+      }
+      if (file.storageStatus !== "active" || file.purgeReceiptId !== null) {
+        throw new ConflictException("当前文件状态不允许删除");
+      }
+      if (!file.bucket || file.bucket !== this.storage.bucketName()) {
+        throw new ConflictException("文件存储桶不匹配，暂不能删除");
+      }
+      if (await hasAnyUnboundDiscardBlocker(tx, file)) {
+        throw new ConflictException("该文件已绑定业务记录或草稿，不能删除");
+      }
+
+      const updated = await tx.fileObject.updateMany({
+        where: {
+          id: file.id,
+          uploadedByUserId: actorUserId,
+          storageStatus: "active",
+          purgeReceiptId: null
+        },
+        data: { storageStatus: "discarded" }
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException("当前文件状态已变更，暂不能删除");
+      }
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "file.unbound_upload.discard",
+        businessType: "file_object",
+        businessId: file.id,
+        metadata: {
+          originalName: file.originalName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes
+        }
+      });
+
+      return { id: file.id, objectKey: file.objectKey, discarded: true };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+
+    if (result.discarded && result.objectKey) {
+      this.evictOfficePreviewCache(result.id);
+      try {
+        await this.storage.delete(result.objectKey);
+      } catch (error) {
+        this.logger.error({
+          event: "discarded_unbound_upload_storage_cleanup_failed",
+          fileId: result.id,
+          error: safeErrorSummary(error, "unbound_upload_discard")
+        });
+      }
+    }
+
+    return {
+      id: result.id,
+      storageStatus: "discarded",
+      discarded: result.discarded
+    };
   }
 
   private async isFileReferenced(tx: Prisma.TransactionClient, fileId: string, normalArchiveVersionId?: string): Promise<boolean> {
@@ -4662,7 +4785,27 @@ export class FileService {
       where: { fileId: file.id },
       select: { sha256: true, settlement: { select: { projectId: true, ownerUserId: true, state: true } } }
     });
-    if (!attachment || file.storageStatus !== "active" || attachment.sha256 !== file.contentSha256 ||
+    if (!attachment) {
+      // 未绑定已签结算临时件：仅允许原上传人本人在对应启用项目仍具备合同岗时即时预览。
+      if (file.storageStatus !== "active" || file.uploadedByUserId !== actorUserId) throw denied();
+      const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+      if (actor?.isActive !== true) throw denied();
+      const visibility = new ProjectVisibilityService(this.prisma);
+      const visibleProjectIds = await visibility.visibleProjectIdsInTransaction(tx, actorUserId);
+      const matchedProjectId = visibleProjectIds.find((projectId) =>
+        file.objectKey.startsWith(signedSettlementUploadPrefix(projectId))
+      );
+      if (!matchedProjectId) throw denied();
+      const project = await tx.project.findFirst({
+        where: { id: matchedProjectId, isActive: true },
+        select: { id: true }
+      });
+      if (!project) throw denied();
+      const roles = (await visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, [matchedProjectId])).get(matchedProjectId) ?? [];
+      if (roles.includes("contract_director") || roles.includes("contract_staff")) return;
+      throw denied();
+    }
+    if (file.storageStatus !== "active" || attachment.sha256 !== file.contentSha256 ||
       !file.objectKey.startsWith(signedSettlementUploadPrefix(attachment.settlement.projectId))) throw denied();
     const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (actor?.isActive !== true) throw denied();

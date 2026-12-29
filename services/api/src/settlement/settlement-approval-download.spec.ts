@@ -94,3 +94,40 @@ it("allows passwordless and reasonless pending settlement approval PDF download 
   fileAccess.assertCanViewApprovalFlow.mockRejectedValueOnce(new ForbiddenException("无权查看"));
   await expect(service.downloadLatestApprovalPdf("s-1", "outsider")).rejects.toBeInstanceOf(ForbiddenException);
 });
+
+it("supports inline preview disposition on both pending and official settlement approval PDFs while keeping watermark and preview audit", async () => {
+  const { service, prisma, round, fileAccess, audit, approvalForms } = fixture();
+  prisma.settlement.findUnique.mockResolvedValue({ status: "in_approval" });
+
+  const preview = await service.downloadLatestApprovalPdf("s-1", "actor", undefined, undefined, "inline");
+  expect(preview.fileName).toBe("审批未完成-JS-01-结算审批单.pdf");
+  const pdf = await PDFDocument.load(preview.buffer);
+  expect(pdf.getPageCount()).toBeGreaterThan(0);
+  expect(fileAccess.assertCanViewApprovalFlow).toHaveBeenCalledWith("settlement", "s-1", "actor");
+  expect(audit.record).toHaveBeenCalledWith(prisma, {
+    actorUserId: "actor",
+    action: "approval.form.preview",
+    businessType: "settlement",
+    businessId: "s-1",
+    metadata: {
+      approvalInstanceId: round.id,
+      businessCode: "JS-01",
+      downloadReason: "结算审批单在线预览",
+      incomplete: true
+    }
+  });
+
+  prisma.settlement.findUnique.mockResolvedValue({ status: "effective" });
+  await expect(
+    service.downloadLatestApprovalPdf("s-1", "actor", undefined, "结算单在线查看", "inline")
+  ).resolves.toEqual({ fileName: "正式结算审批单.pdf" });
+  expect(approvalForms.renderForDownload).toHaveBeenCalledWith(
+    "settlement",
+    "s-1",
+    "actor",
+    undefined,
+    "结算单在线查看",
+    undefined,
+    "inline"
+  );
+});

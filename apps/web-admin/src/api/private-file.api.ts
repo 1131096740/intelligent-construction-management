@@ -108,13 +108,31 @@ export function uploadPrivateFile(
   return postForm<PrivateFileReadModel>("/files", form, options);
 }
 
+export interface DiscardUnlinkedPrivateFileResult {
+  id: string;
+  storageStatus: string;
+  discarded: boolean;
+}
+
+export async function deleteUnlinkedPrivateFile(
+  fileId: string
+): Promise<DiscardUnlinkedPrivateFileResult> {
+  const response = await apiFetch(`/files/${encodeURIComponent(fileId)}`, {
+    method: "DELETE"
+  });
+  await ensureOk(response, "删除未绑定附件失败");
+  return response.json() as Promise<DiscardUnlinkedPrivateFileResult>;
+}
+
 
 export function getPrivateFileDownloadTicketCapability(
   fileId: string,
   options?: Pick<ApiFetchInit, "signal">
 ) {
   return readJson<{
-    availableActions: Array<"create_private_file_download_ticket">;
+    availableActions: Array<
+      "create_private_file_download_ticket" | "discard_unbound_private_file"
+    >;
     action: {
       key: "create_private_file_download_ticket";
       enabled: boolean;

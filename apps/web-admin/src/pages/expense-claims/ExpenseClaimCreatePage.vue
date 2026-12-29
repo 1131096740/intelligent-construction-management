@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { businessAmountToPaymentCents, chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../api/error-message";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import {
   createDebouncedRecoverySaver,
@@ -54,6 +54,7 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgAmount from "../../components/JgAmount.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
+import JgFileUploader from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -204,7 +205,6 @@ const displayedAttachmentCount = computed(() =>
 );
 const formContainerRef = ref<HTMLElement | null>(null);
 const errorAlertRef = ref<HTMLElement | null>(null);
-const cameraFileInputRef = ref<HTMLInputElement | null>(null);
 const lineEditorRef = ref<{
   commitActiveEdit?: () => Promise<void>;
   scrollToAndFocusLine?: (targetIndex: number) => Promise<void> | void;
@@ -377,10 +377,7 @@ function clearLocalAttachmentFiles() {
   }
 }
 
-async function handleAttachmentUploadChange(files: UploadFile[]) {
-  const selectedFiles = files
-    .map((item) => item.raw)
-    .filter((file): file is File => file instanceof File);
+async function handleSelectedAttachmentFiles(selectedFiles: File[]) {
   if (!selectedFiles.length || attachmentUploading.value || saving.value) return;
 
   const seq = ++attachmentBatchSeq;
@@ -411,22 +408,6 @@ async function handleAttachmentUploadChange(files: UploadFile[]) {
     canDownload: false
   }));
   await uploadCreateAttachments(rawFiles);
-}
-
-function triggerCameraCapture() {
-  if (saving.value || attachmentUploading.value) return;
-  const input = cameraFileInputRef.value;
-  if (!input) return;
-  input.value = "";
-  input.click();
-}
-
-async function handleCameraCaptureChange(event: Event) {
-  const input = event.target as HTMLInputElement | null;
-  const picked = input?.files ? Array.from(input.files) : [];
-  if (input) input.value = "";
-  if (!picked.length) return;
-  await handleAttachmentUploadChange(picked.map((file) => ({ raw: file }) as UploadFile));
 }
 
 async function uploadExpenseClaimPreCreateAttachmentWithCapability(file: File) {
@@ -559,6 +540,7 @@ function removeUploadedAttachment(fileId: string) {
   if (saving.value || attachmentUploading.value) return;
   form.attachments = form.attachments.filter((item) => item.fileId !== fileId);
   delete localAttachmentFiles[fileId];
+  void discardUnlinkedPrivateFileWithCapability(fileId);
 }
 
 const recoveryMessage = ref("");
@@ -3143,66 +3125,43 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="expense-claim-create__uploader">
-              <div class="expense-claim-create__uploader-controls">
-                <t-select
-                  :value="attachmentCategory"
-                  label="资料类别"
-                  aria-label="附件资料类别"
-                  :disabled="saving || attachmentUploading"
-                  :options="ATTACHMENT_CATEGORY_OPTIONS"
-                  @change="handleAttachmentCategoryChange"
-                />
-                <t-upload
-                  :model-value="[]"
-                  theme="custom"
-                  :auto-upload="false"
-                  multiple
-                  :disabled="saving || attachmentUploading"
-                  :accept="CREATE_ATTACHMENT_ACCEPT"
-                  @change="handleAttachmentUploadChange"
-                >
-                  <t-button
-                    theme="primary"
-                    variant="outline"
-                    :loading="attachmentUploading"
-                  >
-                    选择或拍照上传发票/凭证
-                  </t-button>
-                </t-upload>
-                <template v-if="isCompact">
-                  <!-- ui-rules-ignore: native-file-input; Android WeChat camera-only capture trigger -->
-                  <input
-                    ref="cameraFileInputRef"
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    class="expense-claim-create__camera-input"
-                    aria-label="拍照上传发票或凭证"
-                    data-testid="expense-claim-camera-input"
-                    @change="handleCameraCaptureChange"
-                  >
-                  <t-button
-                    theme="primary"
-                    :loading="attachmentUploading"
+              <JgFileUploader
+                :model-value="[]"
+                variant="dropzone"
+                multiple
+                :defer-upload="true"
+                :show-gallery="false"
+                :compress-images="false"
+                :accept="CREATE_ATTACHMENT_ACCEPT"
+                :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+                :disabled="saving || attachmentUploading"
+                :loading="attachmentUploading"
+                :enable-mobile-camera="isCompact"
+                camera-button-test-id="expense-claim-camera-upload-btn"
+                camera-input-test-id="expense-claim-camera-input"
+                select-button-text="选择或拍照上传发票/凭证"
+                :hint="isEditMode
+                  ? `选完、拖入、粘贴截图或拍照后自动上传并直接绑定到当前草稿；支持常见图片（JPG、PNG、WEBP）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。`
+                  : `选完、拖入、粘贴截图或拍照后自动上传并直接预览，保存草稿或提交审批时自动绑定；支持常见图片（JPG、PNG、WEBP）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。`"
+                @select-files="handleSelectedAttachmentFiles"
+                @error="(msg) => { attachmentError = msg; }"
+              >
+                <template #toolbar>
+                  <t-select
+                    :value="attachmentCategory"
+                    label="资料类别"
+                    aria-label="附件资料类别"
                     :disabled="saving || attachmentUploading"
-                    data-testid="expense-claim-camera-upload-btn"
-                    @click="triggerCameraCapture"
-                  >
-                    拍照上传
-                  </t-button>
+                    :options="ATTACHMENT_CATEGORY_OPTIONS"
+                    @change="handleAttachmentCategoryChange"
+                  />
                 </template>
-              </div>
+              </JgFileUploader>
 
               <JgImageCompressToggle
                 :disabled="saving || attachmentUploading"
                 :feedback="attachmentCompressionFeedback"
               />
-
-              <p class="expense-claim-create__hint">
-                {{ isEditMode
-                  ? `选完文件或拍照后自动上传并直接绑定到当前草稿，也可在下方直接移除已有草稿附件；支持常见图片（JPG、PNG）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。`
-                  : `选完文件或拍照后自动上传并直接预览，保存草稿或提交审批时自动绑定；支持常见图片（JPG、PNG）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。` }}
-              </p>
 
               <t-alert
                 v-if="attachmentUploading && attachmentUploadProgress"
@@ -3252,6 +3211,7 @@ onBeforeUnmount(() => {
               class="expense-claim-create__gallery"
               :items="isEditMode ? localUploadingItems : galleryAttachmentItems"
               :busy="saving || attachmentUploading"
+              :confirm-remove="false"
               preview-reason="新建费用申请附件预览"
               download-reason="新建费用申请附件下载"
               @remove="removeUploadedAttachment"

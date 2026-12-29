@@ -262,7 +262,11 @@ export class PaymentRequestService {
     });
   }
 
-  async registeredVoucherTicket(executionId: string, actorUserId: string) {
+  async registeredVoucherTicket(
+    executionId: string,
+    actorUserId: string,
+    accessMode?: "download" | "preview"
+  ) {
     if (!this.prisma || !this.files) throw new BadRequestException("私有凭证服务暂不可用，请稍后重试");
     const prisma = this.prisma;
     const fileId = await prisma.$transaction(async tx => {
@@ -287,7 +291,12 @@ export class PaymentRequestService {
       if (!voucherFileId) throw new BadRequestException("该笔实付凭证尚待补充");
       return voucherFileId;
     });
-    return this.files.createDownloadTicket(fileId, { actorUserId, downloadReason: "实际付款凭证下载" });
+    const downloadReason = accessMode === "preview" ? "实际付款凭证在线预览" : "实际付款凭证下载";
+    return this.files.createDownloadTicket(fileId, {
+      actorUserId,
+      downloadReason,
+      ...(accessMode ? { accessMode } : {})
+    });
   }
 
   async attachRegisteredVoucher(executionId: string, actorUserId: string, fileId: string) {

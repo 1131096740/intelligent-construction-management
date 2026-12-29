@@ -43,8 +43,15 @@ export class RegisteredPaymentExecutionController {
   }
 
   @Get(":executionId/voucher-ticket")
-  voucherTicket(@CurrentUser() actor: AuthenticatedUser, @Param("executionId") executionId: string) {
-    return this.payments.registeredVoucherTicket(executionId, actor.id);
+  voucherTicket(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param("executionId") executionId: string,
+    @Query("accessMode") accessMode?: string
+  ) {
+    if (accessMode !== undefined && accessMode !== "download" && accessMode !== "preview") {
+      throw new BadRequestException("文件访问方式不正确");
+    }
+    return this.payments.registeredVoucherTicket(executionId, actor.id, accessMode);
   }
 
   @Post(":executionId/voucher")

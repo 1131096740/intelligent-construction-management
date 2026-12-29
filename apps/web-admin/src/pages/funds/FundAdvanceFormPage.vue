@@ -2,11 +2,13 @@
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { useAuthStore } from "../../auth/auth.store";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import { fetchFundAccount } from "../../api/fund-account.api";
 import {
   fetchFundAdvanceContributorOptions,
@@ -46,10 +48,6 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `fund-advance:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -58,7 +56,6 @@ const isDraftEntityEdit = computed(() => isResubmit.value && editStatus.value ==
 const loading = ref(true);
 const submitting = ref(false);
 const savingEntityDraft = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 
@@ -67,6 +64,36 @@ const editCode = ref("");
 const returnReasonBanner = ref("");
 const options = ref<FundAdvanceContributorOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+const evidenceUploaderItems = ref<JgUploaderFileItem[]>([]);
+const uploading = computed(() =>
+  evidenceUploaderItems.value.some((item) => item.uploadState === "uploading")
+);
+
+function toEvidenceUploaderItem(file: FundReceiptEvidenceFile): JgUploaderFileItem {
+  return {
+    id: file.id,
+    fileId: file.id,
+    fileName: file.originalName,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    uploadState: "uploaded"
+  };
+}
+
+watch(
+  evidenceFile,
+  (next) => {
+    if (!next) {
+      if (evidenceUploaderItems.value.some((item) => Boolean(item.fileId))) {
+        evidenceUploaderItems.value = [];
+      }
+      return;
+    }
+    if (evidenceUploaderItems.value.some((item) => item.fileId === next.id)) return;
+    evidenceUploaderItems.value = [toEvidenceUploaderItem(next)];
+  },
+  { immediate: true }
+);
 const draftRecheckWarnings = ref<string[]>([]);
 const submittedResult = ref<{
   code: string;
@@ -436,7 +463,7 @@ async function resetFormForNextEntry() {
   form.confirmationPassword = "";
   form.idempotencyKey = crypto.randomUUID();
   evidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+  evidenceUploaderItems.value = [];
   draftRecheckWarnings.value = [];
   submitError.value = refreshError;
   await nextTick();
@@ -580,32 +607,41 @@ async function saveEntityDraft() {
   }
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
+async function uploadAdvanceEvidenceForUploader(
+  file: File,
+  context: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
   if (!form.scopeKey) {
-    submitError.value = "请先选择收款资金账户后再上传凭证附件";
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    return;
+    throw new Error("请先选择收款资金账户后再上传凭证附件");
   }
-  uploading.value = true;
   submitError.value = "";
-  try {
-    evidenceFile.value = await uploadAdvanceEvidenceWithCapability(form.scopeKey, raw, crypto.randomUUID());
-    toastSuccess(`已上传凭证：${evidenceFile.value.originalName}`);
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
+  const uploaded = await uploadAdvanceEvidenceWithCapability(
+    form.scopeKey,
+    file,
+    context.idempotencyKey
+  );
+  toastSuccess(`已上传凭证：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
-function clearEvidenceFile() {
-  evidenceFile.value = null;
+function handleEvidenceUploaderChange(items: JgUploaderFileItem[]) {
+  evidenceUploaderItems.value = items;
+  const uploaded = items.find((item) => item.fileId && item.uploadState !== "failed");
+  if (uploaded?.fileId) {
+    evidenceFile.value = {
+      id: uploaded.fileId,
+      originalName: uploaded.fileName,
+      mimeType: uploaded.mimeType ?? "application/octet-stream",
+      sizeBytes: uploaded.sizeBytes ?? 0
+    };
+  } else {
+    evidenceFile.value = null;
+  }
 }
 
 async function submit() {
@@ -1032,39 +1068,19 @@ onMounted(initPage);
 
         <div class="fund-receipt-form__field">
           <label>凭证附件（可选，图片或 PDF）</label>
-          <DurableFilePicker
-            ref="evidencePickerRef"
-            :model-value="stagedEvidenceFiles"
-            :owner="auth.user?.id || 'fund-advance'"
-            :scope="evidencePickerScope"
+          <JgFileUploader
+            :model-value="evidenceUploaderItems"
+            variant="compact"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="20 * 1024 * 1024"
-            :disabled="uploading || submitting"
-            :run-mutation="runAttachmentMutation"
-            @update:model-value="onEvidenceFilesChange"
+            :max-bytes="20 * 1024 * 1024"
+            :disabled="submitting"
+            :disabled-reason="!form.scopeKey ? '请先选择收款资金账户后再上传凭证附件' : ''"
+            :upload="uploadAdvanceEvidenceForUploader"
+            preview-reason="垫资与借款凭证附件在线预览"
+            download-reason="垫资与借款凭证附件下载"
+            @update:model-value="handleEvidenceUploaderChange"
           />
-          <div
-            v-if="evidenceFile"
-            class="fund-receipt-form__upload-row"
-          >
-            <span class="fund-receipt-form__file-name">
-              已上传：{{ evidenceFile.originalName }}
-            </span>
-            <t-popconfirm
-              theme="danger"
-              content="确认移除该附件？"
-              @confirm="clearEvidenceFile"
-            >
-              <t-button
-                variant="text"
-                theme="danger"
-                size="small"
-                :disabled="submitting"
-              >
-                移除附件
-              </t-button>
-            </t-popconfirm>
-          </div>
         </div>
 
         <div class="fund-receipt-form__field">
@@ -1169,34 +1185,6 @@ onMounted(initPage);
   margin: 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-muted);
-}
-
-.fund-receipt-form__upload-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-md);
-}
-
-.fund-receipt-form__file-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--jg-space-xs);
-  padding: var(--jg-space-xs) var(--jg-space-md);
-  border: 1px dashed var(--jg-color-border-strong);
-  border-radius: var(--jg-radius-control);
-  cursor: pointer;
-  color: var(--jg-color-brand);
-  font-size: var(--jg-font-size-body);
-}
-
-.fund-receipt-form__file-picker input {
-  display: none;
-}
-
-.fund-receipt-form__file-name {
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-primary);
 }
 
 :deep(.t-date-picker) {

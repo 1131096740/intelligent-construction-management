@@ -5,7 +5,6 @@ import {
   sumBusinessAmounts
 } from "@jiangkong/shared-domain";
 import { computed, reactive, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   disburseOutboundLoan,
@@ -16,11 +15,10 @@ import {
   type OutboundLoanPrivateFile,
   type OutboundLoanRecord
 } from "../../../api/outbound-loan.api";
-import { useAuthStore } from "../../../auth/auth.store";
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgVoidRemainingAfterPayField from "../../../components/JgVoidRemainingAfterPayField.vue";
-import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
@@ -47,18 +45,22 @@ const emit = defineEmits<{
   disbursed: [loan: OutboundLoanRecord];
 }>();
 
-const auth = useAuthStore();
-const voucherPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedVoucherFiles = ref<UploadFile[]>([]);
-const voucherPickerScope = ref(`outbound-loan-disbursement:${crypto.randomUUID()}`);
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
-
 const submitting = ref(false);
-const uploading = ref(false);
 const errorMessage = ref("");
-const voucherFile = ref<OutboundLoanPrivateFile | null>(null);
+const voucherFiles = ref<JgUploaderFileItem[]>([]);
+const voucherFile = computed<OutboundLoanPrivateFile | null>(() => {
+  const item = voucherFiles.value.find((entry) => entry.fileId && entry.uploadState !== "failed");
+  if (!item?.fileId) return null;
+  return {
+    id: item.fileId,
+    originalName: item.fileName,
+    mimeType: item.mimeType || "application/octet-stream",
+    sizeBytes: item.sizeBytes ?? 0
+  };
+});
+const uploading = computed(() =>
+  voucherFiles.value.some((entry) => entry.uploadState === "uploading")
+);
 const allocationInputs = reactive<Record<string, string>>({});
 
 const form = reactive({
@@ -275,6 +277,7 @@ watch(
     form.voidRemainingAfterPayment = false;
     form.voidRemainingReason = "";
     form.confirmationPassword = "";
+    voucherFiles.value = [];
     errorMessage.value = "";
   }
 );
@@ -350,26 +353,19 @@ async function disburseOutboundLoanWithCapability(
   return disburseOutboundLoan(loanId, payload);
 }
 
-async function onVoucherFilesChange(files: UploadFile[]) {
-  stagedVoucherFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function handleVoucherUpload(file: File, { idempotencyKey }: { idempotencyKey: string }) {
   errorMessage.value = "";
-  try {
-    voucherFile.value = await uploadDisbursementVoucherWithCapability(
-      props.loan.id,
-      raw,
-      crypto.randomUUID()
-    );
-  } catch (failure) {
-    errorMessage.value = formatUnknownApiError(failure, "放款回单上传失败，请重新选择");
-  } finally {
-    if (requestKey) await voucherPickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
+  const uploaded = await uploadDisbursementVoucherWithCapability(
+    props.loan.id,
+    file,
+    idempotencyKey
+  );
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 function buildValidatedSourceAllocations(
@@ -522,9 +518,7 @@ async function submitDisbursement() {
     form.voidRemainingAfterPayment = false;
     form.voidRemainingReason = "";
     form.idempotencyKey = crypto.randomUUID();
-    voucherFile.value = null;
-    stagedVoucherFiles.value = [];
-    voucherPickerScope.value = `outbound-loan-disbursement:${crypto.randomUUID()}`;
+    voucherFiles.value = [];
     for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
     emit("disbursed", response.loan);
   } catch (failure) {
@@ -721,31 +715,18 @@ async function submitDisbursement() {
 
       <div class="outbound-loan-disbursement__field">
         <label class="outbound-loan-disbursement__label">放款回单凭证（选填，支持放款后补传）</label>
-        <DurableFilePicker
-          ref="voucherPickerRef"
-          :model-value="stagedVoucherFiles"
-          :owner="auth.user?.id || 'outbound-loan-disbursement'"
-          :scope="voucherPickerScope"
+        <JgFileUploader
+          v-model="voucherFiles"
+          variant="compact"
+          :max="1"
           accept=".pdf,.png,.jpg,.jpeg,.webp"
-          :limit-bytes="20 * 1024 * 1024"
-          :disabled="uploading || submitting"
-          :run-mutation="runAttachmentMutation"
-          @update:model-value="onVoucherFilesChange"
+          :max-bytes="20 * 1024 * 1024"
+          :upload="handleVoucherUpload"
+          :disabled="submitting"
+          preview-reason="对外出借放款回单在线预览"
+          download-reason="对外出借放款回单下载"
+          @error="(msg) => { errorMessage = msg; }"
         />
-        <div
-          v-if="voucherFile"
-          class="outbound-loan-disbursement__file-row"
-        >
-          <span>已上传：{{ voucherFile.originalName }}</span>
-          <t-button
-            variant="text"
-            size="small"
-            :disabled="submitting"
-            @click="voucherFile = null; stagedVoucherFiles = []"
-          >
-            移除
-          </t-button>
-        </div>
       </div>
 
       <div class="outbound-loan-disbursement__field">

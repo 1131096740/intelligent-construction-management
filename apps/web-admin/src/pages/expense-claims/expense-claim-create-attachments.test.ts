@@ -170,7 +170,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       };
       galleryAttachmentItems: { value: InlineFileGalleryItem[] };
       handleAttachmentCategoryChange: (val: unknown) => void;
-      handleAttachmentUploadChange: (files: Array<{ raw?: File }>) => Promise<void>;
+      handleSelectedAttachmentFiles: (files: File[]) => Promise<void>;
       removeUploadedAttachment: (fileId: string) => void;
       loadOptions: () => Promise<void>;
       save: (submitImmediately?: boolean) => Promise<void>;
@@ -180,7 +180,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     await flushAll();
 
     // Upload invoice with default category ("invoice")
-    await setupResult.handleAttachmentUploadChange([{ raw: invoiceFile }]);
+    await setupResult.handleSelectedAttachmentFiles([invoiceFile]);
     expect(runtime.uploadPreCreateAttachment).toHaveBeenCalledWith(invoiceFile, "高铁发票.jpg");
     expect(setupResult.form.attachments).toHaveLength(1);
     expect(setupResult.form.attachments[0]).toEqual(
@@ -201,7 +201,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
 
     // Switch category to receipt_or_other and upload second file, then remove it
     setupResult.handleAttachmentCategoryChange("receipt_or_other");
-    await setupResult.handleAttachmentUploadChange([{ raw: receiptFile }]);
+    await setupResult.handleSelectedAttachmentFiles([receiptFile]);
     expect(setupResult.form.attachments).toHaveLength(2);
     expect(setupResult.form.attachments[1]?.category).toBe("receipt_or_other");
 
@@ -406,7 +406,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       };
       error: { value: string };
       failedAttachmentFiles: { value: File[] };
-      handleAttachmentUploadChange: (files: Array<{ raw?: File }>) => Promise<void>;
+      handleSelectedAttachmentFiles: (files: File[]) => Promise<void>;
       clearFailedAttachments: () => void;
       loadOptions: () => Promise<void>;
       save: (submitImmediately?: boolean) => Promise<void>;
@@ -421,7 +421,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     setupResult.form.lines[0]!.amountYuan = "50.00";
     await flushAll();
 
-    await setupResult.handleAttachmentUploadChange([{ raw: badFile }]);
+    await setupResult.handleSelectedAttachmentFiles([badFile]);
     expect(setupResult.failedAttachmentFiles.value).toHaveLength(1);
 
     await setupResult.save(true);
@@ -527,14 +527,21 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     scope.stop();
   });
 
-  it("手机端提供独立拍照上传入口（复用同一上传链路）、3 列缩略图宫格、日期防弹键盘、添加行自动聚焦与已暂存可见提示", async () => {
+  it("手机端提供独立拍照上传入口（经统一 JgFileUploader 复用同一上传链路）、3 列缩略图宫格、日期防弹键盘、添加行自动聚焦与已暂存可见提示", async () => {
     const source = readFileSync(new URL("./ExpenseClaimCreatePage.vue", import.meta.url), "utf8");
+    const baseUploader = readFileSync(
+      new URL("../../components/JgFileUploader.vue", import.meta.url),
+      "utf8"
+    );
     expect(source).toContain(':allow-input="!isCompact"');
     expect(source).not.toMatch(/\n\s+allow-input\s*\n/);
-    expect(source).toContain('accept="image/*"');
-    expect(source).toContain('capture="environment"');
-    expect(source).toContain('data-testid="expense-claim-camera-upload-btn"');
-    expect(source).toContain("拍照上传");
+    expect(source).toContain("<JgFileUploader");
+    expect(source).toContain('camera-button-test-id="expense-claim-camera-upload-btn"');
+    expect(source).toContain('camera-input-test-id="expense-claim-camera-input"');
+    expect(source).toContain(':confirm-remove="false"');
+    expect(baseUploader).toContain('accept="image/*"');
+    expect(baseUploader).toContain('capture="environment"');
+    expect(baseUploader).toContain("拍照上传");
     expect(source).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
     expect(source).toContain('data-testid="expense-claim-mobile-draft-hint"');
 
@@ -552,7 +559,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       lineEditorRef: { value: { scrollToAndFocusLine?: (idx: number) => void } | null };
       mobileDraftStatusText: { value: string };
       loadOptions: () => Promise<void>;
-      handleCameraCaptureChange: (event: Event) => Promise<void>;
+      handleSelectedAttachmentFiles: (files: File[]) => Promise<void>;
       addLineWithCategory: (name: string) => void;
       writeRecoveryNow: () => boolean;
     };
@@ -560,7 +567,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     await setupResult.loadOptions();
     await flushAll();
 
-    // 1. 拍照上传复用同一上传管线
+    // 1. 拍照上传经统一 JgFileUploader 复用同一上传管线
     const photoFile = new File(["jpg-bytes"], "site-invoice.jpg", { type: "image/jpeg" });
     runtime.uploadPreCreateAttachment.mockResolvedValueOnce({
       id: "cam-file-1",
@@ -568,9 +575,7 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       mimeType: "image/jpeg",
       sizeBytes: photoFile.size
     });
-    const fakeInput = { files: [photoFile], value: "C:\\fakepath\\site-invoice.jpg" };
-    await setupResult.handleCameraCaptureChange({ target: fakeInput } as unknown as Event);
-    expect(fakeInput.value).toBe("");
+    await setupResult.handleSelectedAttachmentFiles([photoFile]);
     expect(runtime.uploadPreCreateAttachment).toHaveBeenCalledWith(photoFile, "site-invoice.jpg");
     expect(setupResult.form.attachments.some((a) => a.fileId === "cam-file-1")).toBe(true);
 

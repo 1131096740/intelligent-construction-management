@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from "class-validator";
+import { IsIn, IsOptional, IsString } from "class-validator";
 import { IsMaxUnicodeTextLength } from "../../validation/static-field-validation";
 
 export class DownloadSettlementApprovalPdfDto {
@@ -11,4 +11,10 @@ export class DownloadSettlementApprovalPdfDto {
   @IsString({ message: "结算单下载原因必须是文字" })
   @IsMaxUnicodeTextLength({ max: 200, message: "结算单下载原因不能超过 200 个字" })
   downloadReason?: string;
+
+  @IsOptional()
+  @IsIn(["inline", "attachment"], {
+    message: "下载展示方式只能为在线预览或附件下载"
+  })
+  disposition?: "inline" | "attachment";
 }

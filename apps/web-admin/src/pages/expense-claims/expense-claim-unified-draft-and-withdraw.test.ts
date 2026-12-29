@@ -536,7 +536,7 @@ describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次
     ) as unknown as {
       editDetail: { value: ExpenseClaimDetailReadModel | null };
       displayedAttachmentCount: { value: number };
-      handleAttachmentUploadChange: (files: Array<{ raw?: File }>) => Promise<void>;
+      handleSelectedAttachmentFiles: (files: File[]) => Promise<void>;
       removeEditDraftAttachment: (attachmentId: string) => Promise<void>;
       loadOptions: () => Promise<void>;
       save: (submitImmediately?: boolean) => Promise<void>;
@@ -547,7 +547,7 @@ describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次
     expect(vm.displayedAttachmentCount.value).toBe(1);
 
     const file = new File(["jpg"], "住宿发票.jpg", { type: "image/jpeg" });
-    await vm.handleAttachmentUploadChange([{ raw: file }]);
+    await vm.handleSelectedAttachmentFiles([file]);
     expect(runtime.uploadDraftAttachmentFile).toHaveBeenCalledWith("claim-edit-1", file, "住宿发票.jpg");
     expect(runtime.attachAttachment).toHaveBeenCalledWith("claim-edit-1", {
       fileId: "file-2",

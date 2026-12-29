@@ -2,7 +2,6 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import {
   createContractLegacyDebtOffset,
   fetchContractLegacyDebtOffsetDetail,
@@ -18,8 +17,11 @@ import { formatUnknownApiError } from "../../api/error-message";
 import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -39,12 +41,6 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `legacy-debt-offset:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const editId = computed(() =>
   typeof route.params.id === "string" ? route.params.id : null
@@ -56,7 +52,6 @@ const loading = ref(true);
 const loadingOptions = ref(false);
 const submitting = ref(false);
 const savingEntityDraft = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 
@@ -65,6 +60,36 @@ const editCode = ref("");
 const returnReasonBanner = ref("");
 const options = ref<ContractLegacyDebtOffsetOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+const evidenceUploaderItems = ref<JgUploaderFileItem[]>([]);
+const uploading = computed(() =>
+  evidenceUploaderItems.value.some((item) => item.uploadState === "uploading")
+);
+
+function toEvidenceUploaderItem(file: FundReceiptEvidenceFile): JgUploaderFileItem {
+  return {
+    id: file.id,
+    fileId: file.id,
+    fileName: file.originalName,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    uploadState: "uploaded"
+  };
+}
+
+watch(
+  evidenceFile,
+  (next) => {
+    if (!next) {
+      if (evidenceUploaderItems.value.some((item) => Boolean(item.fileId))) {
+        evidenceUploaderItems.value = [];
+      }
+      return;
+    }
+    if (evidenceUploaderItems.value.some((item) => item.fileId === next.id)) return;
+    evidenceUploaderItems.value = [toEvidenceUploaderItem(next)];
+  },
+  { immediate: true }
+);
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
 const submittedResult = ref<{
@@ -359,7 +384,7 @@ async function resetFormForNextEntry() {
     form.confirmationPassword = "";
     form.idempotencyKey = crypto.randomUUID();
     evidenceFile.value = null;
-    stagedEvidenceFiles.value = [];
+    evidenceUploaderItems.value = [];
     draftRecheckWarnings.value = [];
     submitError.value = "";
     await nextTick();
@@ -461,32 +486,38 @@ async function updateContractLegacyDebtOffsetDraftWithCapability(
   return updateContractLegacyDebtOffsetDraft(id, payload);
 }
 
-async function handleEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function uploadLegacyDebtOffsetEvidenceForUploader(
+  file: File,
+  context: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
   submitError.value = "";
-  try {
-    evidenceFile.value = await uploadContractLegacyDebtOffsetEvidenceWithCapability(
-      form.projectId || undefined,
-      raw,
-      crypto.randomUUID()
-    );
-    toastSuccess("佐证文件上传成功");
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "佐证文件上传失败");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
+  const uploaded = await uploadContractLegacyDebtOffsetEvidenceWithCapability(
+    form.projectId || undefined,
+    file,
+    context.idempotencyKey
+  );
+  toastSuccess("佐证文件上传成功");
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
-function clearEvidenceFile() {
-  evidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+function handleEvidenceUploaderChange(items: JgUploaderFileItem[]) {
+  evidenceUploaderItems.value = items;
+  const uploaded = items.find((item) => item.fileId && item.uploadState !== "failed");
+  if (uploaded?.fileId) {
+    evidenceFile.value = {
+      id: uploaded.fileId,
+      originalName: uploaded.fileName,
+      mimeType: uploaded.mimeType ?? "application/octet-stream",
+      sizeBytes: uploaded.sizeBytes ?? 0
+    };
+  } else {
+    evidenceFile.value = null;
+  }
 }
 
 function buildValidatedCommonPayload(requireCreatePassword: boolean) {
@@ -900,31 +931,17 @@ watch(
           </t-form-item>
 
           <t-form-item label="佐证附件（选传，私有加密存储）">
-            <div v-if="evidenceFile" class="attached-file-row">
-              <span>{{ evidenceFile.originalName }}</span>
-              <t-popconfirm
-                content="确定移除该佐证附件吗？"
-                confirm-btn="确认移除"
-                cancel-btn="取消"
-                theme="danger"
-                @confirm="clearEvidenceFile"
-              >
-                <t-button size="small" variant="text" theme="danger">
-                  移除
-                </t-button>
-              </t-popconfirm>
-            </div>
-            <DurableFilePicker
-              v-else
-              ref="evidencePickerRef"
-              :model-value="stagedEvidenceFiles"
-              :owner="auth.user?.id || 'contract-legacy-debt-offset'"
-              :scope="evidencePickerScope"
+            <JgFileUploader
+              :model-value="evidenceUploaderItems"
+              variant="compact"
+              :max="1"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="uploading || submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="handleEvidenceFilesChange"
+              :max-bytes="20 * 1024 * 1024"
+              :disabled="submitting"
+              :upload="uploadLegacyDebtOffsetEvidenceForUploader"
+              preview-reason="老项目旧欠抵扣佐证附件在线预览"
+              download-reason="老项目旧欠抵扣佐证附件下载"
+              @update:model-value="handleEvidenceUploaderChange"
             />
           </t-form-item>
 
@@ -998,12 +1015,5 @@ watch(
   margin-top: var(--jg-space-xs);
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-}
-.attached-file-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  gap: var(--jg-space-sm);
 }
 </style>

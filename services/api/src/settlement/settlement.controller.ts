@@ -354,20 +354,24 @@ export class SettlementController {
     @Body() body: DownloadSettlementApprovalPdfDto,
     @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
   ) {
+    const disposition = body.disposition === "inline" ? "inline" : "attachment";
     const result = await this.settlements.downloadLatestApprovalPdf(
       settlementId,
       user.id,
       body.confirmationPassword,
-      body.downloadReason
+      body.downloadReason,
+      disposition
     );
     response.set({
       "Content-Type": "application/pdf",
       "Content-Length": String(result.buffer.length),
       "Content-Disposition": [
-        "attachment",
+        disposition,
         `filename="${this.asciiFallback(result.fileName)}"`,
         `filename*=UTF-8''${encodeURIComponent(result.fileName)}`
-      ].join("; ")
+      ].join("; "),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff"
     });
 
     return new StreamableFile(result.buffer);

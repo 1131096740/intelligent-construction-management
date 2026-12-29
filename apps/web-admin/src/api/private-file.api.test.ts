@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PRIVATE_FILE_PREVIEW_TIMEOUT_MS, downloadPrivateFileByTicket } from "./private-file.api";
+import {
+  PRIVATE_FILE_PREVIEW_TIMEOUT_MS,
+  deleteUnlinkedPrivateFile,
+  downloadPrivateFileByTicket
+} from "./private-file.api";
 
 describe("private-file.api P0-NEW-1 blob XSS protections", () => {
   beforeEach(() => {
@@ -168,5 +172,25 @@ describe("private-file.api P0-NEW-1 blob XSS protections", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("deleteUnlinkedPrivateFile sends DELETE /files/:fileId and returns discarded payload", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ id: "file-orphan-1", storageStatus: "discarded", discarded: true }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+
+    const result = await deleteUnlinkedPrivateFile("file-orphan-1");
+    expect(result).toEqual({
+      id: "file-orphan-1",
+      storageStatus: "discarded",
+      discarded: true
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [requestUrl, requestInit] = fetchSpy.mock.calls[0];
+    expect(String(requestUrl)).toContain("/files/file-orphan-1");
+    expect(requestInit?.method).toBe("DELETE");
   });
 });

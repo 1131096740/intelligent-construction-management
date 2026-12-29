@@ -17,7 +17,7 @@ import { RequireGlobalPositions } from "../auth/decorators/require-positions.dec
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
-import { FileInterceptor, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
+import { FileInterceptor, resolveDiskUploadThresholdBytes, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { CompanyTransferService } from "./company-transfer.service";
 import { CompanyTransferCorrectionService } from "./company-transfer-correction.service";
@@ -158,6 +158,22 @@ export class CompanyTransferController {
   retryDutySms(@CurrentUser() actor: AuthenticatedUser, @Param("id") id: string, @Body() input: RetryDutyNotificationDto) {
     if(!this.notifications)throw new BadRequestException("短信通知暂不可用");
     return this.notifications.retry(id,actor.id,input.attemptId);
+  }
+  @Post("evidence-file-uploads")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: {
+        fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)
+      },
+      diskThresholdBytes: resolveDiskUploadThresholdBytes()
+    })
+  )
+  uploadEvidenceFile(
+    @CurrentUser() u: AuthenticatedUser,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
+    @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
+  ) {
+    return this.service.uploadEvidenceFile(u.id, file, body?.idempotencyKey);
   }
   @Post() create(@CurrentUser() u: AuthenticatedUser, @Body() b: CreateCompanyTransferDto) { return this.service.create(u.id, b); }
   @Patch(":id/draft") updateDraft(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: UpdateCompanyTransferDraftDto) { return this.service.updateDraft(u.id, id, b); }

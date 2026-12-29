@@ -898,6 +898,15 @@ function matchesRecordedCashPayment(
   );
 }
 const approvalProgressRefreshCount = ref(0);
+const removableAttachmentIds = ref<string[]>([]);
+function hasActivePostSubmitAppendedAttachments(current: ExpenseClaimDetailReadModel): boolean {
+  if (["draft", "rejected", "voided"].includes(current.status)) {
+    return false;
+  }
+  return (current.attachments ?? []).some(
+    (item) => !item.removedAt && item.stage === "post_submit_append"
+  );
+}
 async function loadDetail() {
   const requestSeq = ++loadRequestSeq;
   const scope = paymentScope.value;
@@ -916,6 +925,15 @@ async function loadDetail() {
     const current = await fetchExpenseClaimDetail(claimId);
     if (!isCurrentRequest()) return;
     detail.value = current;
+    if (hasActivePostSubmitAppendedAttachments(current)) {
+      const capability = await fetchExpenseClaimActionCapability(claimId).catch(() => null);
+      if (!isCurrentRequest()) return;
+      removableAttachmentIds.value = Array.isArray(capability?.removableAttachmentIds)
+        ? capability.removableAttachmentIds
+        : [];
+    } else {
+      removableAttachmentIds.value = [];
+    }
     approvalProgressRefreshCount.value += 1;
     syncInlineReviewState();
     const pending = frozenPayment.value;
@@ -2642,6 +2660,7 @@ watch([() => route.params.claimId, () => props.actionPage, () => auth.user?.id],
     if (claimId !== prevClaimId) {
       loadRequestSeq += 1;
       detail.value = null;
+      removableAttachmentIds.value = [];
       loadError.value = "";
     }
     if (claimId !== prevClaimId || !actionPage) {
@@ -2701,6 +2720,7 @@ watch(
 watch([() => route.params.claimId, () => auth.user?.id], () => {
   if (!props.workbenchAction || !route.params.claimId) return;
   detail.value = null;
+  removableAttachmentIds.value = [];
   actionError.value = "";
   paymentVoidRemainingAfterPay.value = false;
   paymentVoidRemainingReason.value = "";
@@ -3717,6 +3737,7 @@ watch(
               <ExpenseClaimAttachmentGallery
                 :attachments="detail.attachments"
                 :can-remove-draft="detail.status === 'draft'"
+                :removable-attachment-ids="removableAttachmentIds"
                 :busy="attachmentUploading"
                 :empty-message="canManageAttachments ? (shouldCollapseAppendUploader && !showAttachmentUploader ? '暂未上传附件，点击上方「补充追加资料」按钮可上传照片或 PDF。' : '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。') : '当前费用申请未上传附件凭证。'"
                 @remove="removeAttachment"

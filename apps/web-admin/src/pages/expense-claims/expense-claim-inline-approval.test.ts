@@ -976,7 +976,7 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
           p: typeof uploaderProps,
           ctx: { emit: (event: string, ...args: unknown[]) => void; expose: () => void }
         ) => {
-          handleUploadChange: (files: Array<{ raw?: File }>) => Promise<void>;
+          handleSelectedFiles: (files: File[]) => Promise<void>;
         };
       }).setup(uploaderProps, {
         emit: (event, ...args) => emitted.push({ event, args }),
@@ -984,7 +984,7 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
       })
     )!;
     const rawFile = new File(["pdf"], "voucher.pdf", { type: "application/pdf" });
-    const changePromise = uploaderSetup.handleUploadChange([{ raw: rawFile }]);
+    const changePromise = uploaderSetup.handleSelectedFiles([rawFile]);
     expect(emitted.some((item) => item.event === "update:compressing" && item.args[0] === true)).toBe(true);
     uploaderProps.claimId = "claim-b";
     await nextTick();

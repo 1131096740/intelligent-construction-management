@@ -341,6 +341,35 @@ export function fetchCompanyTransferRegisteredExecutionContext(id: string) {
   );
 }
 
+export async function uploadCompanyTransferEvidenceFile(
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  const form = new FormData();
+  form.append("file", file, fileName);
+  if (idempotencyKey) form.append("idempotencyKey", idempotencyKey);
+  const response = await apiFetch("/company-transfers/evidence-file-uploads", {
+    method: "POST",
+    body: form
+  });
+  const value = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw Object.assign(
+      new Error(
+        extractApiErrorMessage(
+          value,
+          response.status,
+          "上传互转申请依据附件失败",
+          extractResponseRequestId(response.headers, value)
+        )
+      ),
+      { status: response.status, code: value?.code }
+    );
+  }
+  return value as { id: string; originalName?: string; mimeType?: string; sizeBytes?: number };
+}
+
 export async function uploadCompanyTransferRegisteredVoucher(
   id: string,
   file: Blob,

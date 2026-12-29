@@ -609,12 +609,25 @@ export class SettlementService {
     settlementId: string,
     actorUserId: string,
     confirmationPassword?: string,
-    downloadReason?: string
+    downloadReason?: string,
+    disposition?: "inline" | "attachment"
   ) {
-    const resolvedReason = downloadReason?.trim() || "结算审批单下载";
+    const isPreview = disposition === "inline";
+    const resolvedReason = downloadReason?.trim() || (isPreview ? "结算审批单在线预览" : "结算审批单下载");
     const round = this.prisma && await this.pendingApprovalPdfRound(this.prisma, settlementId);
     if (!round) {
       if (!this.approvalForms) throw new BadRequestException("结算单下载服务暂不可用");
+      if (isPreview) {
+        return this.approvalForms.renderForDownload(
+          "settlement",
+          settlementId,
+          actorUserId,
+          confirmationPassword?.trim() || undefined,
+          resolvedReason,
+          undefined,
+          "inline"
+        );
+      }
       return this.approvalForms.renderForDownload(
         "settlement",
         settlementId,
@@ -649,7 +662,10 @@ export class SettlementService {
       throw new ConflictException("结算审批进度已变化，请刷新后重新下载");
     }
     await this.audit.record(this.prisma, {
-      actorUserId, action: "approval.form.download", businessType: "settlement", businessId: settlementId,
+      actorUserId,
+      action: isPreview ? "approval.form.preview" : "approval.form.download",
+      businessType: "settlement",
+      businessId: settlementId,
       metadata: { approvalInstanceId: round.id, businessCode: input.settlementCode, downloadReason: resolvedReason, incomplete: true }
     });
     return { buffer, fileName: `审批未完成-${input.settlementCode}-结算审批单.pdf` };

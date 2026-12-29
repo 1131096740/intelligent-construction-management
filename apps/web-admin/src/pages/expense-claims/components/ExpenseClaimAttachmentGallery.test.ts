@@ -484,4 +484,113 @@ describe("ExpenseClaimAttachmentGallery", () => {
     expect(revokeSpy).toHaveBeenCalledWith("blob:preview-f-docx");
     expect(revokeSpy).toHaveBeenCalledWith("blob:preview-f-xlsx");
   });
+
+  it("removes draft and removableAttachmentIds directly without popconfirm and keeps fullscreen dialog z-index below watermark (2550 < 2600)", async () => {
+    const capabilityMock = vi.fn(async () => ({
+      availableActions: ["create_private_file_download_ticket"]
+    }));
+    const downloadMock = vi.fn(async (fileId: unknown) => ({
+      blob: new Blob(["img"], { type: "image/png" }),
+      fileName: `${String(fileId)}.png`,
+      mimeType: "image/png"
+    }));
+    const Gallery = compileGallery({
+      getPrivateFileDownloadTicketCapability: () => capabilityMock(),
+      downloadPrivateFileByTicket: (fileId) => downloadMock(fileId)
+    });
+    const onRemove = vi.fn();
+
+    const root = makeNode("root");
+    const app = testRenderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Gallery, {
+            canRemoveDraft: false,
+            removableAttachmentIds: ["att-appended"],
+            onRemove,
+            attachments: [
+              {
+                id: "att-frozen",
+                fileId: "f-frozen",
+                fileName: "审批固化发票.png",
+                mimeType: "image/png",
+                sizeBytes: 1024,
+                fileStatus: "active",
+                category: "invoice",
+                expenseCategory: "差旅费",
+                stage: "approval_frozen",
+                attachedByUserId: "u-1",
+                attachedByName: "王经办",
+                frozenAt: "2026-12-08T03:00:00.000Z",
+                removedAt: null,
+                createdAt: "2026-12-08T02:50:00.000Z"
+              },
+              {
+                id: "att-appended",
+                fileId: "f-appended",
+                fileName: "补充凭证.png",
+                mimeType: "image/png",
+                sizeBytes: 2048,
+                fileStatus: "active",
+                category: "receipt_or_other",
+                expenseCategory: "差旅费",
+                stage: "post_submit_append",
+                attachedByUserId: "u-1",
+                attachedByName: "王经办",
+                frozenAt: null,
+                removedAt: null,
+                createdAt: "2026-12-08T04:00:00.000Z"
+              }
+            ]
+          })
+      })
+    );
+
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", { class: "t-alert" }, String(this.message ?? "")); } }));
+    app.component("t-tag", defineComponent({ render() { return h("span", { class: "t-tag" }, this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      props: ["disabled", "loading"],
+      emits: ["click"],
+      render() {
+        return h("button", {
+          disabled: Boolean(this.disabled || this.loading),
+          onClick: () => this.$emit("click")
+        }, this.$slots.default?.());
+      }
+    }));
+    app.component("t-popconfirm", defineComponent({
+      render() { return h("div", { class: "t-popconfirm-stub" }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render() { return h("div", { class: "t-loading" }); } }));
+    app.component("t-dialog", defineComponent({
+      props: ["visible", "header", "mode", "zIndex"],
+      render() {
+        return h("div", {
+          class: "t-dialog-stub",
+          "data-visible": String(Boolean(this.visible)),
+          "data-z-index": String(this.zIndex ?? "")
+        }, this.$slots.default?.());
+      }
+    }));
+
+    app.mount(root);
+    await flushMicrotasks();
+
+    // Zero popconfirm wrappers
+    expect(walkNodes(root).filter((n) => n.props.class === "t-popconfirm-stub")).toHaveLength(0);
+
+    // Only att-appended has a direct remove button; att-frozen does not
+    const removeButtons = walkNodes(root).filter(
+      (node) => node.tag === "button" && textOf(node).trim() === "移除"
+    );
+    expect(removeButtons).toHaveLength(1);
+    (removeButtons[0].props.onClick as () => void)();
+    expect(onRemove).toHaveBeenCalledWith("att-appended");
+
+    // Fullscreen dialog z-index is 2550 (below screen watermark 2600)
+    const dialogStub = walkNodes(root).find((n) => String(n.props.class ?? "").includes("t-dialog-stub"))!;
+    expect(dialogStub.props["data-z-index"]).toBe("2550");
+
+    app.unmount();
+  });
 });

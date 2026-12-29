@@ -5,7 +5,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
-import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
@@ -23,8 +22,8 @@ import {
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgDetailHeader, {
   type JgDetailHeaderKpiItem,
@@ -60,14 +59,41 @@ const abandonReason = ref("");
 const approvalPanelRef = ref<InstanceType<typeof OutboundLoanApprovalPanel> | null>(null);
 const approvalSectionRef = ref<HTMLElement | null>(null);
 
-const draftEvidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const draftStagedFiles = ref<UploadFile[]>([]);
-const draftEvidenceScope = `outbound-loan-write-off-draft:${crypto.randomUUID()}`;
-const draftUploading = ref(false);
-const draftEvidenceFile = ref<OutboundLoanPrivateFile | null>(null);
-const runDraftAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
+const draftEvidenceFiles = ref<JgUploaderFileItem[]>([]);
+const draftEvidenceFile = computed<OutboundLoanPrivateFile | null>(() => {
+  const item = draftEvidenceFiles.value.find(
+    (entry) => entry.fileId && entry.uploadState !== "failed"
+  );
+  if (!item?.fileId) return null;
+  return {
+    id: item.fileId,
+    originalName: item.fileName,
+    mimeType: item.mimeType || "application/octet-stream",
+    sizeBytes: item.sizeBytes ?? 0
+  };
+});
+const draftUploading = computed(() =>
+  draftEvidenceFiles.value.some((entry) => entry.uploadState === "uploading")
+);
+function setDraftEvidenceFile(
+  file: { id: string; originalName: string; mimeType?: string; sizeBytes?: number } | null
+) {
+  draftEvidenceFiles.value = file
+    ? [
+        {
+          id: `restored-${file.id}`,
+          fileId: file.id,
+          fileName: file.originalName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          uploadState: "uploaded",
+          uploadedInSession: false,
+          canDownload: canReadWriteOffEvidence.value,
+          canRemove: true
+        }
+      ]
+    : [];
+}
 
 const draftForm = reactive({
   originSelectionKey: "",
@@ -89,8 +115,7 @@ function syncDraftFormFromDetail(row: OutboundLoanWriteOffRecord) {
   draftForm.amountYuan = row.amountYuan;
   draftForm.reason = row.reason;
   draftForm.note = row.note ?? "";
-  draftEvidenceFile.value = row.evidenceFile;
-  draftStagedFiles.value = [];
+  setDraftEvidenceFile(row.evidenceFile);
   draftError.value = "";
 }
 
@@ -349,27 +374,23 @@ async function load() {
   }
 }
 
-async function onDraftEvidenceFilesChange(files: UploadFile[]) {
-  draftStagedFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  draftUploading.value = true;
+async function handleDraftEvidenceUpload(
+  file: File,
+  { idempotencyKey }: { idempotencyKey: string }
+) {
   draftError.value = "";
-  try {
-    draftEvidenceFile.value = await uploadWriteOffDraftEvidenceWithCapability(
-      detail.value!.id,
-      raw,
-      crypto.randomUUID()
-    );
-    toastSuccess(`已上传佐证材料：${draftEvidenceFile.value.originalName}`);
-  } catch (failure) {
-    draftError.value = formatUnknownApiError(failure, "坏账核销佐证材料上传失败");
-  } finally {
-    if (requestKey) await draftEvidencePickerRef.value?.removeConfirmed([requestKey]);
-    draftUploading.value = false;
-  }
+  const uploaded = await uploadWriteOffDraftEvidenceWithCapability(
+    detail.value!.id,
+    file,
+    idempotencyKey
+  );
+  toastSuccess(`已上传佐证材料：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 function buildValidatedDraftPayload() {
@@ -600,7 +621,7 @@ function resetTransientState() {
   draftError.value = "";
   abandonDialogVisible.value = false;
   abandonReason.value = "";
-  draftStagedFiles.value = [];
+  draftEvidenceFiles.value = [];
 }
 
 watch(recordId, () => {
@@ -808,32 +829,18 @@ onBeforeUnmount(() => {
             </div>
             <div class="outbound-loan-write-off-detail__field">
               <label class="outbound-loan-write-off-detail__label">佐证材料（选填）</label>
-              <DurableFilePicker
-                ref="draftEvidencePickerRef"
-                :model-value="draftStagedFiles"
-                :owner="auth.user?.id || 'outbound-loan-write-off-draft'"
-                :scope="draftEvidenceScope"
+              <JgFileUploader
+                v-model="draftEvidenceFiles"
+                variant="compact"
+                :max="1"
                 accept=".pdf,.png,.jpg,.jpeg,.webp"
-                :limit-bytes="20 * 1024 * 1024"
-                :disabled="draftUploading || draftBusy"
-                :run-mutation="runDraftAttachmentMutation"
-                @update:model-value="onDraftEvidenceFilesChange"
+                :max-bytes="20 * 1024 * 1024"
+                :upload="handleDraftEvidenceUpload"
+                :disabled="draftBusy"
+                preview-reason="坏账核销草稿佐证材料在线预览"
+                download-reason="坏账核销草稿佐证材料下载"
+                @error="(msg) => { draftError = msg; }"
               />
-              <div
-                v-if="draftEvidenceFile"
-                class="outbound-loan-write-off-detail__actions"
-              >
-                <span>已关联附件：{{ draftEvidenceFile.originalName }}</span>
-                <t-button
-                  variant="text"
-                  theme="danger"
-                  size="small"
-                  :disabled="draftBusy"
-                  @click="draftEvidenceFile = null"
-                >
-                  移除附件
-                </t-button>
-              </div>
             </div>
           </template>
           <div class="outbound-loan-write-off-detail__actions">

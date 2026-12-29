@@ -173,6 +173,52 @@ describe("SettlementController authorization wiring", () => {
     ).toBeUndefined();
   });
 
+  it("accepts disposition=inline on downloadLatestApprovalPdf and sets inline/no-store headers while rejecting invalid disposition", async () => {
+    const validInline = await validateSettlementBody("downloadLatestApprovalPdf", 2, {
+      downloadReason: "在线预览结算单",
+      disposition: "inline"
+    });
+    expect(validInline).toMatchObject({ disposition: "inline" });
+
+    const invalidResponse = await getSettlementValidationResponse("downloadLatestApprovalPdf", 2, {
+      disposition: "popup"
+    });
+    expect(invalidResponse.errors).toEqual(["下载展示方式只能为在线预览或附件下载"]);
+
+    const downloadLatestApprovalPdf = jest.fn().mockResolvedValue({
+      buffer: Buffer.from("%PDF-1.4\n"),
+      fileName: "结算审批单.pdf"
+    });
+    const controller = new SettlementController(
+      {} as never,
+      {} as never,
+      { downloadLatestApprovalPdf } as never,
+      {} as never
+    );
+    const set = jest.fn();
+    await controller.downloadLatestApprovalPdf(
+      "s-1",
+      { id: "u-1" } as never,
+      { disposition: "inline" },
+      { set }
+    );
+    expect(downloadLatestApprovalPdf).toHaveBeenCalledWith(
+      "s-1",
+      "u-1",
+      undefined,
+      undefined,
+      "inline"
+    );
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        "Content-Type": "application/pdf",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": expect.stringMatching(/^inline;/u)
+      })
+    );
+  });
+
   it("guards settlement list and detail with scoped ledger read policy and service-scoped list filtering", () => {
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, SettlementController.prototype.list)).toEqual(
       LEDGER_READ_POSITION_KEYS

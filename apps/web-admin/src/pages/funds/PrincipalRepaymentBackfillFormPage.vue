@@ -8,7 +8,6 @@ import {
 } from "@jiangkong/shared-domain";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchFundAccount } from "../../api/fund-account.api";
 import {
@@ -30,8 +29,11 @@ import {
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -62,12 +64,6 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `principal-repayment-backfill:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -76,7 +72,6 @@ const isDraftEdit = computed(() => Boolean(editId.value) && editStatus.value ===
 const loading = ref(true);
 const submitting = ref(false);
 const savingEntityDraft = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 
@@ -86,6 +81,36 @@ const returnReasonBanner = ref("");
 const lockedResubmitTreatment = ref<PrincipalRepaymentOpeningTreatment | null>(null);
 const options = ref<PrincipalRepaymentBackfillOptions | null>(null);
 const evidenceFile = ref<PrincipalRepaymentEvidenceFile | null>(null);
+const evidenceUploaderItems = ref<JgUploaderFileItem[]>([]);
+const uploading = computed(() =>
+  evidenceUploaderItems.value.some((item) => item.uploadState === "uploading")
+);
+
+function toEvidenceUploaderItem(file: PrincipalRepaymentEvidenceFile): JgUploaderFileItem {
+  return {
+    id: file.id,
+    fileId: file.id,
+    fileName: file.originalName,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    uploadState: "uploaded"
+  };
+}
+
+watch(
+  evidenceFile,
+  (next) => {
+    if (!next) {
+      if (evidenceUploaderItems.value.some((item) => Boolean(item.fileId))) {
+        evidenceUploaderItems.value = [];
+      }
+      return;
+    }
+    if (evidenceUploaderItems.value.some((item) => item.fileId === next.id)) return;
+    evidenceUploaderItems.value = [toEvidenceUploaderItem(next)];
+  },
+  { immediate: true }
+);
 const allocationInputs = reactive<Record<string, string>>({});
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
@@ -527,7 +552,7 @@ async function resetFormForNextEntry() {
     form.idempotencyKey = crypto.randomUUID();
     for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
     evidenceFile.value = null;
-    stagedEvidenceFiles.value = [];
+    evidenceUploaderItems.value = [];
     previewData.value = null;
     previewError.value = "";
     draftRecheckWarnings.value = [];
@@ -753,39 +778,44 @@ async function updatePrincipalBackfillDraftWithCapability(
   return updatePrincipalRepaymentBackfillDraft(id, payload);
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
+async function uploadPrincipalBackfillEvidenceForUploader(
+  file: File,
+  context: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
   if (form.channelMode === "system" && !form.scopeKey) {
-    submitError.value = "请先选择付款资金账户或切换为外部付款渠道后再上传凭证附件";
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    return;
+    throw new Error("请先选择付款资金账户或切换为外部付款渠道后再上传凭证附件");
   }
-  uploading.value = true;
   submitError.value = "";
-  try {
-    evidenceFile.value =
-      form.channelMode === "external"
-        ? await uploadExternalPrincipalBackfillEvidenceWithCapability(raw, crypto.randomUUID())
-        : await uploadSystemPrincipalBackfillEvidenceWithCapability(
-            form.scopeKey,
-            raw,
-            crypto.randomUUID()
-          );
-    toastSuccess(`已上传凭证：${evidenceFile.value.originalName}`);
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
+  const uploaded =
+    form.channelMode === "external"
+      ? await uploadExternalPrincipalBackfillEvidenceWithCapability(file, context.idempotencyKey)
+      : await uploadSystemPrincipalBackfillEvidenceWithCapability(
+          form.scopeKey,
+          file,
+          context.idempotencyKey
+        );
+  toastSuccess(`已上传凭证：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
-function clearEvidenceFile() {
-  evidenceFile.value = null;
+function handleEvidenceUploaderChange(items: JgUploaderFileItem[]) {
+  evidenceUploaderItems.value = items;
+  const uploaded = items.find((item) => item.fileId && item.uploadState !== "failed");
+  if (uploaded?.fileId) {
+    evidenceFile.value = {
+      id: uploaded.fileId,
+      originalName: uploaded.fileName,
+      mimeType: uploaded.mimeType ?? "application/octet-stream",
+      sizeBytes: uploaded.sizeBytes ?? 0
+    };
+  } else {
+    evidenceFile.value = null;
+  }
 }
 
 function buildValidatedSourceAllocations(
@@ -1645,39 +1675,19 @@ onMounted(initPage);
 
         <div class="principal-backfill-form__field">
           <label>还款凭证附件（可选，图片或 PDF）</label>
-          <DurableFilePicker
-            ref="evidencePickerRef"
-            :model-value="stagedEvidenceFiles"
-            :owner="auth.user?.id || 'principal-repayment-backfill'"
-            :scope="evidencePickerScope"
+          <JgFileUploader
+            :model-value="evidenceUploaderItems"
+            variant="compact"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="20 * 1024 * 1024"
-            :disabled="uploading || submitting"
-            :run-mutation="runAttachmentMutation"
-            @update:model-value="onEvidenceFilesChange"
+            :max-bytes="20 * 1024 * 1024"
+            :disabled="submitting"
+            :disabled-reason="form.channelMode === 'system' && !form.scopeKey ? '请先选择付款资金账户或切换为外部付款渠道后再上传凭证附件' : ''"
+            :upload="uploadPrincipalBackfillEvidenceForUploader"
+            preview-reason="本金归还补录凭证附件在线预览"
+            download-reason="本金归还补录凭证附件下载"
+            @update:model-value="handleEvidenceUploaderChange"
           />
-          <div
-            v-if="evidenceFile"
-            class="principal-backfill-form__upload-row"
-          >
-            <span class="principal-backfill-form__file-name">
-              已上传：{{ evidenceFile.originalName }}
-            </span>
-            <t-popconfirm
-              theme="danger"
-              content="确认移除该附件？"
-              @confirm="clearEvidenceFile"
-            >
-              <t-button
-                variant="text"
-                theme="danger"
-                size="small"
-                :disabled="submitting"
-              >
-                移除附件
-              </t-button>
-            </t-popconfirm>
-          </div>
         </div>
 
         <div class="principal-backfill-form__field">
@@ -1897,18 +1907,6 @@ onMounted(initPage);
 .principal-backfill-form__switch-row {
   display: flex;
   align-items: center;
-}
-
-.principal-backfill-form__upload-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-md);
-}
-
-.principal-backfill-form__file-name {
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-primary);
 }
 
 :deep(.t-date-picker) {

@@ -65,4 +65,31 @@ describe("outbound loan detail & approval regressions", () => {
       "@closed=\"() => { if (!reverseDialogVisible) { reverseForm.reason = ''; reverseForm.confirmationPassword = ''; actionError = ''; } }\""
     );
   });
+
+  it("unifies all 8 loan-ledger upload surfaces onto JgFileUploader with zero DurableFilePicker or popconfirm removal", () => {
+    const loanUploadFiles = [
+      "./OutboundLoanFormPage.vue",
+      "./OutboundLoanBackfillFormPage.vue",
+      "./OutboundLoanRepaymentFormPage.vue",
+      "./LoanBilateralOffsetFormPage.vue",
+      "./OutboundLoanWriteOffDetailPage.vue",
+      "./components/OutboundLoanDisbursementPanel.vue",
+      "./components/OutboundLoanWriteOffModal.vue",
+      "./OutboundLoanDetailPage.vue"
+    ];
+    for (const rel of loanUploadFiles) {
+      const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+      expect(src, `${rel} should use JgFileUploader`).toContain("<JgFileUploader");
+      expect(src, `${rel} should not keep DurableFilePicker`).not.toContain("<DurableFilePicker");
+      expect(src, `${rel} should not keep popconfirm on attachment removal`).not.toContain("确认移除该附件？");
+    }
+    // Detail supplement modals clean up uncommitted temporary files on close and confirm-lock explicitly
+    expect(loanDetailSource).toContain("discardUnlinkedPrivateFileWithCapability");
+    expect(loanDetailSource).toContain("确认提交锁定");
+    const writeOffModalSource = readFileSync(
+      new URL("./components/OutboundLoanWriteOffModal.vue", import.meta.url),
+      "utf8"
+    );
+    expect(writeOffModalSource).toContain("discardUnlinkedPrivateFileWithCapability");
+  });
 });

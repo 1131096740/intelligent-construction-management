@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { computed, reactive, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 import {
   createOutboundLoanWriteOff,
   fetchOutboundLoanOptions,
@@ -13,7 +13,7 @@ import {
   type OutboundLoanWriteOffRecord
 } from "../../../api/outbound-loan.api";
 import { useAuthStore } from "../../../auth/auth.store";
-import DurableFilePicker from "../../../components/DurableFilePicker.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { formatLoanLedgerYuan, parseYuanTenThousandths } from "../loan-ledger.helpers";
 
@@ -42,17 +42,33 @@ const emit = defineEmits<{
 }>();
 
 const auth = useAuthStore();
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedFiles = ref<UploadFile[]>([]);
-const pickerScope = ref(`outbound-loan-write-off:${crypto.randomUUID()}`);
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const submitting = ref(false);
-const uploading = ref(false);
 const errorMessage = ref("");
-const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const evidenceFiles = ref<JgUploaderFileItem[]>([]);
+let submittedSuccessfully = false;
+const evidenceFile = computed<OutboundLoanPrivateFile | null>(() => {
+  const item = evidenceFiles.value.find((entry) => entry.fileId && entry.uploadState !== "failed");
+  if (!item?.fileId) return null;
+  return {
+    id: item.fileId,
+    originalName: item.fileName,
+    mimeType: item.mimeType || "application/octet-stream",
+    sizeBytes: item.sizeBytes ?? 0
+  };
+});
+const uploading = computed(() =>
+  evidenceFiles.value.some((entry) => entry.uploadState === "uploading")
+);
+
+function cleanupUncommittedEvidence() {
+  for (const item of evidenceFiles.value) {
+    if (item.fileId && item.uploadedInSession) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+  evidenceFiles.value = [];
+}
 
 const form = reactive({
   amountYuan: "",
@@ -80,16 +96,22 @@ const lossAttributionHint = computed(() => {
 
 watch(
   () => [props.visible, props.target] as const,
-  ([open, target]) => {
-    if (!open) return;
+  ([open, target], prev) => {
+    const wasOpen = prev?.[0] ?? false;
+    if (!open) {
+      if (wasOpen && !submittedSuccessfully) {
+        cleanupUncommittedEvidence();
+      }
+      submittedSuccessfully = false;
+      return;
+    }
+    submittedSuccessfully = false;
     errorMessage.value = "";
     form.amountYuan = target?.availableForWriteOffYuan ?? "";
     form.reason = "";
     form.note = "";
     form.idempotencyKey = crypto.randomUUID();
-    evidenceFile.value = null;
-    stagedFiles.value = [];
-    pickerScope.value = `outbound-loan-write-off:${crypto.randomUUID()}`;
+    evidenceFiles.value = [];
   }
 );
 
@@ -139,29 +161,22 @@ async function createWriteOffWithCapability(
   return createOutboundLoanWriteOff(payload);
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function handleEvidenceUpload(file: File, { idempotencyKey }: { idempotencyKey: string }) {
   errorMessage.value = "";
-  try {
-    if (props.target) {
-      const originId =
-        props.target.originKind === "approved_disbursement"
-          ? (props.target.outboundLoanDisbursementId ?? "")
-          : props.target.outboundLoanId;
-      await ensureTargetEligibleForWriteOff(props.target.originKind, originId);
-    }
-    evidenceFile.value = await uploadWriteOffEvidenceWithCapability(raw, crypto.randomUUID());
-  } catch (failure) {
-    errorMessage.value = formatUnknownApiError(failure, "坏账核销佐证附件上传失败，请重试");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
+  if (props.target) {
+    const originId =
+      props.target.originKind === "approved_disbursement"
+        ? (props.target.outboundLoanDisbursementId ?? "")
+        : props.target.outboundLoanId;
+    await ensureTargetEligibleForWriteOff(props.target.originKind, originId);
   }
+  const uploaded = await uploadWriteOffEvidenceWithCapability(file, idempotencyKey);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 async function submitWriteOff() {
@@ -208,6 +223,8 @@ async function submitWriteOff() {
       ...(evidenceFile.value ? { evidenceFileId: evidenceFile.value.id } : {}),
       idempotencyKey: form.idempotencyKey
     });
+    submittedSuccessfully = true;
+    evidenceFiles.value = [];
     dialogVisible.value = false;
     emit("created", created);
   } catch (failure) {
@@ -300,37 +317,18 @@ async function submitWriteOff() {
 
       <div class="outbound-loan-write-off-modal__field">
         <label class="outbound-loan-write-off-modal__label">佐证材料附件（选填，图片或 PDF）</label>
-        <DurableFilePicker
-          ref="evidencePickerRef"
-          :model-value="stagedFiles"
-          :owner="auth.user?.id || 'outbound-loan-write-off'"
-          :scope="pickerScope"
+        <JgFileUploader
+          v-model="evidenceFiles"
+          variant="compact"
+          :max="1"
           accept=".pdf,.png,.jpg,.jpeg,.webp"
-          :limit-bytes="20 * 1024 * 1024"
-          :disabled="uploading || submitting"
-          :run-mutation="runAttachmentMutation"
-          @update:model-value="onEvidenceFilesChange"
+          :max-bytes="20 * 1024 * 1024"
+          :upload="handleEvidenceUpload"
+          :disabled="submitting"
+          preview-reason="坏账核销佐证材料在线预览"
+          download-reason="坏账核销佐证材料下载"
+          @error="(msg) => { errorMessage = msg; }"
         />
-        <div
-          v-if="evidenceFile"
-          class="outbound-loan-write-off-modal__file-row"
-        >
-          <span>已上传：{{ evidenceFile.originalName }}</span>
-          <t-popconfirm
-            theme="danger"
-            content="确认移除该附件？"
-            @confirm="evidenceFile = null"
-          >
-            <t-button
-              variant="text"
-              theme="danger"
-              size="small"
-              :disabled="submitting"
-            >
-              移除
-            </t-button>
-          </t-popconfirm>
-        </div>
       </div>
 
       <t-alert

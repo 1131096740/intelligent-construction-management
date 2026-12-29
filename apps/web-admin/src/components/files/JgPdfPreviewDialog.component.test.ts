@@ -113,11 +113,20 @@ describe("JgPdfPreviewDialog", () => {
       })
     );
     app.component("TDialog", defineComponent({
-      props: ["visible", "mode", "attach"],
+      props: ["visible", "mode", "attach", "zIndex"],
       emits: ["close"],
       setup(props, { slots }) {
         return () =>
-          h("t-dialog", { visible: props.visible, mode: props.mode, attach: props.attach }, slots.default?.());
+          h(
+            "t-dialog",
+            {
+              visible: props.visible,
+              mode: props.mode,
+              attach: props.attach,
+              zIndex: props.zIndex
+            },
+            slots.default?.()
+          );
       }
     }));
     app.component("TButton", defineComponent({
@@ -149,6 +158,8 @@ describe("JgPdfPreviewDialog", () => {
     const dialog = walk(root).find((n) => n.tag === "t-dialog")!;
     expect(dialog.props.mode).toBe("full-screen");
     expect(dialog.props.attach).toBe("body");
+    expect(dialog.props.zIndex).toBe(2550);
+    expect(Number(dialog.props.zIndex)).toBeLessThan(2600);
 
     const buttons = walk(root).filter((n) => n.tag === "t-button");
     expect(buttons.map(textOf)).toEqual(["关闭预览", "新标签页阅读", "打印", "下载 PDF"]);
