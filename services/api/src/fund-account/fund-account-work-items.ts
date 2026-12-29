@@ -4,7 +4,7 @@ import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
-import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, FUND_TRANSFER_TARGET } from "./fund-account-transfer-duty";
+import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, fundTransferTargetPath } from "./fund-account-transfer-duty";
 import type { WorkItem } from "../me/me.service";
 import { FUND_REVIEW_BUSINESS_TYPE, currentFundCompanyRoles, fundReviewDutyId, fundReviewerAvailable, loadFundReviewDuty, resolveFundReviewIdentity } from "./fund-account-duty";
 
@@ -56,7 +56,7 @@ export async function fundReviewWorkItems(prisma: PrismaService, userId: string,
         items.push({ [workItemNoticeAt]: row.createdAt, id: `fund-review:${duty.round.id}`, type: "approval", actionGroup: "review", businessType: FUND_REVIEW_BUSINESS_TYPE, businessId: row.id,
           title: `${company?.name ?? "公共现金"}余额核对更正`, payerName: company?.name ?? (duty.account.kind === "public_cash" ? "公共现金" : null), projectName: duty.account.kind === "public_cash" ? "公共现金" : "公司登记余额", businessCode: "余额核对更正",
           amountText: row.balanceYuan === null ? "余额待核对" : `核对余额 ¥${row.balanceYuan.toFixed(4)}`, currentNode: waiting ? "财务主管待配置" : "财务主管余额核对复核", stayedText: "",
-          nextAction: mode === "started" ? "查看原单及复核状态" : "复核余额更正", targetPath: mode === "started" ? "/资金账户" : `/资金余额复核/${encodeURIComponent(row.id)}`, tone: mode === "started" ? "primary" : "warning",
+          nextAction: mode === "started" ? "查看原单及复核状态" : "复核余额更正", targetPath: `/资金余额复核/${encodeURIComponent(row.id)}`, tone: mode === "started" ? "primary" : "warning",
           applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: mode !== "started" });
       } catch (error) { if (!(error instanceof ForbiddenException) && !(error instanceof ConflictException)) throw error; }
     }
@@ -94,7 +94,7 @@ export async function fundTransferWorkItems(prisma: PrismaService, userId: strin
         actionGroup: isResolveRejection ? "supplement" : "review",
         businessType: "registered_fund_transfer", businessId: row.id, businessCode: "资金账户转款",
         title: action, payerName, payeeName, projectName: company ?? "资金账户", amountText: `${row.amountYuan.toFixed(4)} 元`,
-        currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET,
+        currentNode: action, nextAction: action, stayedText: "", targetPath: fundTransferTargetPath(row.id),
         tone: isResolveRejection ? "danger" : "warning",
         applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: true
       }];

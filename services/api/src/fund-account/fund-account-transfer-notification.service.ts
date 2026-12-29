@@ -7,7 +7,7 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import { PrismaService } from "../database/prisma.service";
 import type { OperationalWriteModule } from "../operational-write-freeze/operational-write-freeze.registry";
 import { currentFundCompanyRoles } from "./fund-account-duty";
-import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, fundTransferRoles, FUND_TRANSFER_TARGET } from "./fund-account-transfer-duty";
+import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, fundTransferRoles, fundTransferTargetPath } from "./fund-account-transfer-duty";
 
 const kind = "registered_fund_transfer_duty_notification";
 const accounts = {sourceAccount: {include: {company: {select: {name: true}}}},
@@ -163,7 +163,7 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
         businessLabel: "资金账户转款", dutyName, businessCode: "资金账户转款", scopeName: "资金账户",
         initiatorName: applicant?.name ?? "发起人待核对", subject: dutyName,
         participants: [accountLabel(row.sourceAccount), accountLabel(row.destinationAccount)],
-        amountText: `${row.amountYuan.toFixed(4)} 元`, targetPath: FUND_TRANSFER_TARGET
+        amountText: `${row.amountYuan.toFixed(4)} 元`, targetPath: fundTransferTargetPath(row.id)
       }
     };
   }

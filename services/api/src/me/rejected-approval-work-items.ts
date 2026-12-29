@@ -747,6 +747,7 @@ async function resolveUnresolvedBusinesses(
     const contract = contractById.get(version.contractId);
     if (!contract) continue;
     const code = contract.code ?? contract.temporaryCode ?? contract.id;
+    const routeKey = contract.code ?? contract.id;
     const payerName =
       version.signingSubjectType === "affiliate" || version.signingSubjectType === "upward"
         ? (version.affiliateNameSnapshot?.trim() || contract.companyEntityName?.trim() || version.companyEntityNameSnapshot?.trim() || null)
@@ -760,7 +761,7 @@ async function resolveUnresolvedBusinesses(
       payeeName: contract.counterparty?.trim() || null,
       projectId: contract.projectId,
       amountText: formatAmount(version.amountCents),
-      targetPath: `/合同管理/${encodeURIComponent(code)}`,
+      targetPath: `/合同管理/${encodeURIComponent(routeKey)}`,
       canResubmit: version.status === "draft"
     });
   }
@@ -938,7 +939,7 @@ async function resolveUnresolvedBusinesses(
       payeeName: contract?.counterparty?.trim() || null,
       projectId: contract?.projectId ?? null,
       amountText: `${completion.amountYuan.toFixed(2)} 元`,
-      targetPath: contract?.code ? `/合同管理/${encodeURIComponent(contract.code)}` : "/合同工作台",
+      targetPath: contract ? `/合同管理/${encodeURIComponent(contract.code ?? contract.id)}` : "/合同工作台",
       canResubmit: completion.status !== "rejected"
     });
   }

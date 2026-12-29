@@ -6,6 +6,9 @@ export const FUND_TRANSFER_FINANCE_ROLES = ["finance_staff", "finance_director"]
 export const FUND_TRANSFER_CASH_ROLES = ["comprehensive_director"] as const;
 export const fundTransferRoles = (kind: string): readonly RoleKey[] => kind === "public_cash" ? FUND_TRANSFER_CASH_ROLES : FUND_TRANSFER_FINANCE_ROLES;
 export const FUND_TRANSFER_TARGET = "/资金账户";
+export function fundTransferTargetPath(transferId: string): string {
+  return `${FUND_TRANSFER_TARGET}?tab=transfers&transferId=${encodeURIComponent(transferId)}`;
+}
 
 type Transfer = {
   status: string;

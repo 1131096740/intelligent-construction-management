@@ -651,4 +651,117 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
     expect(items.find((i) => i.businessId === "wo-rej-1")?.nextAction).toBe("查看驳回意见");
     expect(items.find((i) => i.businessId === "wo-draft-1")?.nextAction).toBe("查看驳回意见并修改重提");
   });
+
+  it("无正式合同编号（仅有 temporaryCode）的 contract_version 与 contract_work_completion 驳回待办回退到 contract.id 防止 404", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    const rounds = [
+      {
+        id: "round-ver-nocode",
+        applicantUserId: "user-applicant",
+        flowType: "contract.approve",
+        businessType: "contract_version",
+        businessId: "cv-nocode",
+        status: "rejected",
+        currentNodeIndex: 0,
+        frozenNodes: [{ name: "项目经理" }],
+        createdAt: new Date("2026-12-29T06:00:00.000Z"),
+        updatedAt: new Date("2026-12-29T07:00:00.000Z")
+      },
+      {
+        id: "round-cwc-nocode",
+        applicantUserId: "user-applicant",
+        flowType: "contract_work_completion.approve",
+        businessType: "contract_work_completion",
+        businessId: "cwc-nocode",
+        status: "returned",
+        currentNodeIndex: 0,
+        frozenNodes: [{ name: "项目经理" }],
+        createdAt: new Date("2026-12-29T06:10:00.000Z"),
+        updatedAt: new Date("2026-12-29T07:10:00.000Z")
+      }
+    ];
+    const prisma = makePrisma({
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValueOnce(rounds).mockResolvedValueOnce(rounds)
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-applicant", name: "经办人" }])
+      },
+      contractVersion: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: "cv-nocode",
+              contractId: "con-nocode-1",
+              status: "draft",
+              amountCents: 100000n,
+              signingSubjectType: "our_company",
+              companyEntityNameSnapshot: "甲公司",
+              affiliateNameSnapshot: null
+            }
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: "cv-nocode-2",
+              contractId: "con-nocode-2"
+            }
+          ])
+      },
+      contractWorkCompletion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cwc-nocode",
+            contractVersionId: "cv-nocode-2",
+            work: "一期土方",
+            amountYuan: { toFixed: () => "5000.00" },
+            status: "returned"
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "con-nocode-1",
+            projectId: "proj-1",
+            code: null,
+            temporaryCode: "TMP-2026-001",
+            name: "未编号草稿合同",
+            companyEntityName: "甲公司",
+            counterparty: "乙供应商"
+          },
+          {
+            id: "con-nocode-2",
+            projectId: "proj-1",
+            code: null,
+            temporaryCode: "TMP-2026-002",
+            name: "未编号履约合同",
+            companyEntityName: "甲公司",
+            counterparty: "丙班组"
+          }
+        ])
+      }
+    });
+
+    const items = await rejectedApprovalCorrectionWorkItems(
+      prisma as never,
+      "user-applicant",
+      new Map([["proj-1", "一号项目"]]),
+      now
+    );
+
+    const versionItem = items.find((item) => item.businessType === "contract_version");
+    const completionItem = items.find((item) => item.businessType === "contract_work_completion");
+    expect(versionItem).toMatchObject({
+      businessCode: "TMP-2026-001",
+      targetPath: "/合同管理/con-nocode-1"
+    });
+    expect(completionItem).toMatchObject({
+      businessCode: "TMP-2026-002",
+      targetPath: "/合同管理/con-nocode-2"
+    });
+  });
 });

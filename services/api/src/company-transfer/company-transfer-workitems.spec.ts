@@ -104,7 +104,8 @@ describe("companyTransferWorkItems", () => {
       type: "payment_execution",
       actionGroup: "payment",
       canHandle: true,
-      applicantName: "张三"
+      applicantName: "张三",
+      targetPath: "/公司互转台账?transferId=ct-approved"
     });
 
     const finalApproval = items.find((item) => item.id === "company_transfer:ct-submitted");
@@ -112,7 +113,8 @@ describe("companyTransferWorkItems", () => {
       type: "approval",
       actionGroup: "approval",
       canHandle: true,
-      applicantName: "张三"
+      applicantName: "张三",
+      targetPath: "/公司互转台账?transferId=ct-submitted"
     });
   });
 });

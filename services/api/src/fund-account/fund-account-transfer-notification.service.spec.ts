@@ -58,7 +58,7 @@ it.each(["accepted", "advanced", "handover", "unknown", "unbound", "failed"] as 
 
   const pending = await fundTransferWorkItems(prisma as never, "custodian");
   expect(pending).toHaveLength(state === "advanced" || state === "handover" ? 0 : 1);
-  if (pending.length) expect(pending[0]).toMatchObject({id: "fund-transfer:transfer:1", targetPath: "/资金账户", amountText: "3.1251 元"});
+  if (pending.length) expect(pending[0]).toMatchObject({id: "fund-transfer:transfer:1", targetPath: "/资金账户?tab=transfers&transferId=transfer", amountText: "3.1251 元"});
   await notifications.afterCommit();
   await notifications.afterCommit();
   expect(sms.sendDutyIntent).toHaveBeenCalledTimes(state === "advanced" || state === "handover" ? 0 : state === "unbound" ? 2 : 1);
@@ -156,7 +156,10 @@ it("公司账户待实收核对短信仅发给出纳（finance_staff），不发
   expect([...notices.values()].map(item => item.metadata.recipientId)).toEqual(["cashier"]);
   await notifications.afterCommit();
   expect(sms.sendDutyIntent).toHaveBeenCalledTimes(1);
-  expect(sms.sendDutyIntent).toHaveBeenCalledWith("13800001111", expect.objectContaining({ dutyName: "核对转款实收" }));
+  expect(sms.sendDutyIntent).toHaveBeenCalledWith("13800001111", expect.objectContaining({
+    dutyName: "核对转款实收",
+    targetPath: "/资金账户?tab=transfers&transferId=transfer-co"
+  }));
 });
 
 // Legacy per-service direct dispatch protocol tests run with digest batching disabled.

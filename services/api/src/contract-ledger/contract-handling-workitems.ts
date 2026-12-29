@@ -63,7 +63,7 @@ export async function contractHandlingWorkItems(
     currentNode: title,
     stayedText: `登记于 ${chinaDateOnly(row.createdAt)}`,
     nextAction: "查看依据并独立复核",
-    targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId ?? "")}&ledgerSection=${section}`,
+    targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId ?? "")}&ledgerSection=${section}&reviewId=${encodeURIComponent(row.id)}`,
     tone: "warning",
     contractRelationshipLabel: label,
     accountingEffect: "确认后按原业务依据入账，不能重复确认成本或资金",

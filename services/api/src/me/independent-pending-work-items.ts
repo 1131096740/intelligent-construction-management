@@ -198,7 +198,7 @@ export async function independentPendingWorkItems(
             amountText: formatDecimalYuan(row.amountYuan),
             currentNode: "合同主管复核已签结算",
             nextAction: mode === "started" ? "等待合同主管复核" : "核对已签结算并确认或退回",
-            targetPath: `/结算工作台/已签登记?projectId=${encodeURIComponent(row.projectId)}&contractId=${encodeURIComponent(row.contractId)}`,
+            targetPath: `/结算工作台/已签登记?projectId=${encodeURIComponent(row.projectId)}&contractId=${encodeURIComponent(row.contractId)}&settlementId=${encodeURIComponent(row.id)}`,
             stayedAt: row.submittedAt ?? row.updatedAt
           },
           row.ownerUserId
@@ -237,6 +237,7 @@ export async function independentPendingWorkItems(
         if (row.status !== "pending_review" || !row.contract || row.contract.voidedAt) continue;
         if (mode === "pending" && !contractDirectorProjectSet.has(row.contract.projectId)) continue;
         const code = row.contract.code ?? row.contract.temporaryCode ?? row.contract.id;
+        const routeKey = row.contract.code ?? row.contract.id;
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}contract-signed-change:${row.id}`,
@@ -252,7 +253,7 @@ export async function independentPendingWorkItems(
             amountText: formatDecimalYuan(row.amountDeltaYuan),
             currentNode: "合同主管复核补充协议",
             nextAction: mode === "started" ? "等待合同主管复核" : "核对补充协议原件并确认",
-            targetPath: `/合同管理/${encodeURIComponent(code)}`,
+            targetPath: `/合同管理/${encodeURIComponent(routeKey)}`,
             stayedAt: row.createdAt
           },
           row.submittedByUserId
@@ -410,7 +411,7 @@ export async function independentPendingWorkItems(
             amountText: "—",
             currentNode: isChairman ? "董事长复核入职" : "综合部主管入职初审",
             nextAction: isChairman ? "复核入职岗位并批准或退回" : "审核入职资料并批准或转交董事长",
-            targetPath: "/员工管理",
+            targetPath: `/员工管理?view=people&applicationId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           null,
@@ -535,7 +536,7 @@ export async function independentPendingWorkItems(
             amountText: formatDecimalYuan(row.deliveredYuan),
             currentNode: "新保管人实点确认",
             nextAction: mode === "started" ? "等待新保管人实点确认" : "清点交接现金并确认接管",
-            targetPath: "/资金账户",
+            targetPath: `/资金账户?tab=handover&handoverId=${encodeURIComponent(row.id)}`,
             stayedAt: row.createdAt
           },
           row.startedByUserId
@@ -583,7 +584,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.attributedAmountCents),
             currentNode: "财务主管复核成本归属",
             nextAction: mode === "started" ? "等待财务主管复核" : "核对成本归属公司并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=operations&focusSection=cost-attribution&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.requestedAt
           },
           row.requestedByUserId
@@ -661,7 +662,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: requiresDirector ? "财务主管确认" : "财务确认",
             nextAction: mode === "started" ? "等待财务确认" : "核对资金依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=operations&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -712,7 +713,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对合同信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=contract&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -763,7 +764,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对结算信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=settlement&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -825,7 +826,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: requiresDirector ? "财务主管确认" : "财务确认",
             nextAction: mode === "started" ? "等待财务确认" : "核对付款信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=payment&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -877,7 +878,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对挂靠公司合同并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -929,7 +930,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.approvedAmountCents),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对上游结算并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/业主结算与收款?projectId=${encodeURIComponent(row.projectId)}&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -983,7 +984,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对业主主合同并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=contracts&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -1032,7 +1033,7 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountDeltaCents),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对业主补充协议并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=contracts&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -1088,6 +1089,7 @@ export async function independentPendingWorkItems(
         if (!isFinance && !isContract) continue;
         const contract = contractById.get(row.contractId);
         const code = contract?.code ?? contract?.temporaryCode ?? row.contractId;
+        const routeKey = contract?.code ?? contract?.id ?? row.contractId;
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}contract-tax-fact-revision:${row.id}`,
@@ -1103,7 +1105,7 @@ export async function independentPendingWorkItems(
             amountText: `第 ${row.revisionNo} 次修订`,
             currentNode: isFinance ? "财务主管复核税务信息" : "合同主管确认税务信息",
             nextAction: mode === "started" ? "查看税务信息复核进度" : isFinance ? "核对税率及开票依据并复核" : "核对税务信息并确认生效",
-            targetPath: `/合同管理/${encodeURIComponent(code)}`,
+            targetPath: `/合同管理/${encodeURIComponent(routeKey)}`,
             stayedAt: row.submittedAt ?? row.updatedAt
           },
           row.submittedByUserId ?? row.createdByUserId
@@ -1153,7 +1155,7 @@ export async function independentPendingWorkItems(
             amountText: `共 ${row.totalRows} 条`,
             currentNode: "合同主管批次验收",
             nextAction: mode === "started" ? "等待合同主管验收" : "核对批次结果并完成验收",
-            targetPath: "/历史合同接管",
+            targetPath: `/历史合同接管?projectId=${encodeURIComponent(row.projectId)}&batchId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt
           },
           row.createdByUserId
@@ -1345,7 +1347,7 @@ export async function independentPendingWorkItems(
             amountText: "详见更正对比",
             currentNode: isContractSide ? "合同主管复核接管更正" : "财务主管复核接管更正",
             nextAction: mode === "started" ? "等待主管复核接管更正" : "核对更正前后事实并确认",
-            targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(row.takeoverId)}`,
+            targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(row.takeoverId)}&correctionId=${encodeURIComponent(row.id)}`,
             stayedAt: row.submittedAt ?? row.createdAt
           },
           row.submittedByUserId ?? row.createdByUserId
@@ -1577,7 +1579,7 @@ export async function independentPendingWorkItems(
               amountText: `v${row.versionNo}`,
               currentNode: "合同主管审核发布",
               nextAction: mode === "started" ? "等待合同主管审核发布" : "核对版式预览并发布",
-              targetPath: "/合同模板库",
+              targetPath: `/合同模板库?templateId=${encodeURIComponent(row.layoutTemplateId)}&versionId=${encodeURIComponent(row.id)}`,
               stayedAt: row.updatedAt
             },
             row.submittedByUserId
