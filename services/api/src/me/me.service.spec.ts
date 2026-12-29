@@ -5495,4 +5495,210 @@ describe("MeService takeover handover continuation", () => {
     expect(spotPaymentLineFindMany).toHaveBeenCalledTimes(1);
     expect(expenseClaimLineFindMany).toHaveBeenCalledTimes(1);
   });
+
+  it("excludes legacy V1 company_transfer items from priority metadata while enabling V2 outgoing transfers and public-cash principal returns", async () => {
+    const priorityFindMany = jest.fn().mockResolvedValue([
+      {
+        businessType: "company_transfer",
+        businessId: "ct-v2",
+        priority: "urgent",
+        note: "今天转出",
+        updatedAt: new Date("2026-12-29T06:00:00.000Z"),
+        updatedBy: { name: "出纳甲" }
+      }
+    ]);
+    const prisma = {
+      paymentQueuePriority: { findMany: priorityFindMany },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-cd" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "comprehensive_director" }]) }
+    };
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      attachPaymentQueuePriorities(
+        userId: string,
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        items: WorkItem[]
+      ): Promise<void>;
+    };
+
+    const items: WorkItem[] = [
+      {
+        id: "company_transfer:ct-v1:outgoing",
+        type: "payment_execution",
+        actionGroup: "payment",
+        businessType: "company_transfer",
+        businessId: "ct-v1",
+        businessCode: "HZ-V1-001",
+        title: "登记转出",
+        projectName: "项目资金",
+        amountText: "¥100.00",
+        currentNode: "登记转出",
+        stayedText: "",
+        nextAction: "登记转出",
+        targetPath: "/公司互转台账",
+        tone: "warning"
+      },
+      {
+        id: "company_transfer:ct-v1:incoming",
+        type: "payment_execution",
+        actionGroup: "payment",
+        businessType: "company_transfer",
+        businessId: "ct-v1",
+        businessCode: "HZ-V1-001",
+        title: "核验到账",
+        projectName: "项目资金",
+        amountText: "¥100.00",
+        currentNode: "核验到账",
+        stayedText: "",
+        nextAction: "核验到账",
+        targetPath: "/公司互转台账",
+        tone: "warning"
+      },
+      {
+        id: "company_transfer:ct-v2:registered_execution",
+        type: "payment_execution",
+        actionGroup: "payment",
+        businessType: "company_transfer",
+        businessId: "ct-v2",
+        businessCode: "HZ-V2-001",
+        title: "登记实际转账",
+        projectName: "项目资金",
+        amountText: "¥200.00",
+        currentNode: "登记实际转账",
+        stayedText: "",
+        nextAction: "上传银行回单并登记实际转账",
+        targetPath: "/公司互转台账?recordId=ct-v2",
+        tone: "warning"
+      },
+      {
+        id: "principal-return-pay:pr-cash-1",
+        type: "payment_execution",
+        actionGroup: "payment",
+        businessType: "registered_principal_return",
+        businessId: "pr-cash-1",
+        businessCode: "垫资本金归还",
+        title: "出资方 · 垫资本金归还",
+        payerName: "公共现金",
+        projectName: "公司日常",
+        amountText: "待归还 ¥500.0000",
+        currentNode: "登记实际归还",
+        stayedText: "",
+        nextAction: "登记实付",
+        targetPath: "/垫资本金归还/pr-cash-1",
+        tone: "warning"
+      }
+    ];
+
+    await service.attachPaymentQueuePriorities("u-cd", [], items);
+
+    // V1 items must NOT get priority metadata or editor
+    expect(items[0]?.paymentPriorityBusinessType).toBeUndefined();
+    expect(items[0]?.canSetPaymentPriority).toBeUndefined();
+    expect(items[1]?.paymentPriorityBusinessType).toBeUndefined();
+    expect(items[1]?.canSetPaymentPriority).toBeUndefined();
+
+    // V2 company_transfer gets priority metadata, and comprehensive_director cannot edit company transfer
+    expect(items[2]?.paymentPriorityBusinessType).toBe("company_transfer");
+    expect(items[2]?.paymentPriority).toBe("urgent");
+    expect(items[2]?.paymentPriorityNote).toBe("今天转出");
+    expect(items[2]?.canSetPaymentPriority).toBe(false);
+
+    // Public-cash principal return grants comprehensive_director canSetPaymentPriority=true
+    expect(items[3]?.paymentPriorityBusinessType).toBe("registered_principal_return");
+    expect(items[3]?.canSetPaymentPriority).toBe(true);
+  });
+
+  it("caches attachPaymentQueuePriorities inside readAuthorizedNotices so getWorkItemNotices cache hits do not re-query DB", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    const paymentQueuePriorityFindMany = jest.fn().mockResolvedValue([
+      {
+        businessType: "expense_claim",
+        businessId: "ec-cached-1",
+        priority: "urgent",
+        note: "加急",
+        updatedAt: now,
+        updatedBy: { name: "出纳甲" }
+      }
+    ]);
+    const basePrisma: Record<string, unknown> = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-cashier", name: "出纳甲", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ projectId: null, positionId: "pos-fin" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_staff" }])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "项目一", isActive: true }]) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ec-cached-1",
+            projectId: "p-1",
+            code: "BX-CACHE-1",
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "company",
+            paymentSubjectNameSnapshot: "建工主体",
+            companyEntityNameSnapshot: "建工主体",
+            status: "approved_pending_payment",
+            reason: "差旅",
+            applicantNameSnapshot: "张三",
+            handledByNameSnapshot: "张三",
+            payeeNameSnapshot: "张三",
+            submittedAt: now,
+            createdAt: now,
+            requestedAmountCents: 10000n,
+            companyPayableAmountCents: 10000n,
+            fundedAmountCents: 0n,
+            approvedAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      paymentQueuePriority: { findMany: paymentQueuePriorityFindMany },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvance: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    basePrisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(basePrisma);
+    enableMeReadCacheForClient(basePrisma);
+
+    try {
+      const service = new MeService(basePrisma as never, {} as never);
+      const first = await service.getWorkItemNotices("u-cashier", 0);
+      expect(first.queues.pending[0]).toMatchObject({
+        businessId: "ec-cached-1",
+        paymentPriority: "urgent",
+        paymentPriorityNote: "加急",
+        canSetPaymentPriority: true
+      });
+      const callsAfterFirst = paymentQueuePriorityFindMany.mock.calls.length;
+      expect(callsAfterFirst).toBe(1);
+
+      const second = await service.getWorkItemNotices("u-cashier", 0);
+      expect(second.queues.pending[0]?.paymentPriority).toBe("urgent");
+      expect(paymentQueuePriorityFindMany.mock.calls.length).toBe(callsAfterFirst);
+
+      // Invalidating cache forces fresh priority load
+      invalidateMeReadCache({ client: basePrisma });
+      await service.getWorkItemNotices("u-cashier", 0);
+      expect(paymentQueuePriorityFindMany.mock.calls.length).toBe(callsAfterFirst + 1);
+    } finally {
+      invalidateMeReadCache({ client: basePrisma });
+    }
+  });
 });

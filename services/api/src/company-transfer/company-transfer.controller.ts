@@ -35,7 +35,8 @@ import {
   RequestOriginalDebtCorrectionDto,
   ResubmitCompanyTransferDto,
   ReverseRegisteredCompanyTransferExecutionDto,
-  UpdateCompanyTransferDraftDto
+  UpdateCompanyTransferDraftDto,
+  VoidCompanyTransferRemainingDto
 } from "./dto/company-transfer.dto";
 @Controller("company-transfers")
 @ServiceScopedAuth("服务层按资金所属范围、全局/分项目财务与领导审批岗位校验公司互转全流程")
@@ -197,6 +198,16 @@ export class CompanyTransferController {
   ) {
     if (!this.registeredExecutions) throw new BadRequestException("公司互转实付服务暂不可用");
     return this.registeredExecutions.execute(u.id, id, body);
+  }
+  @Post(":id/void-remaining")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  voidRemaining(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("id") id: string,
+    @Body() body: VoidCompanyTransferRemainingDto
+  ) {
+    if (!this.registeredExecutions) throw new BadRequestException("公司互转实付服务暂不可用");
+    return this.registeredExecutions.voidRemaining(u.id, id, body);
   }
   @Post(":id/registered-executions/:executionId/reversal")
   @RequireGlobalPositions("finance_director")

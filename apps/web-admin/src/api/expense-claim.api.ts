@@ -168,6 +168,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   fundsPermissions: {
     canRecordPayment: boolean;
     canRecordPublicCashPayment?: boolean;
+    canVoidRemaining?: boolean;
     needsPublicCashCustodianSetup?: boolean;
     canRecordReimbursementPayment: boolean;
     canGenerateFinalPaymentPdf: boolean;
@@ -242,6 +243,9 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     };
   }>;
   loanAccount: { id: string; fundedAmountCents: string; offsetAmountCents: string; repaidAmountCents: string; reservedOffsetAmountCents: string; balanceAmountCents: string; availableToRepayCents?: string } | null;
+  voidedRemainingAmountCents?: string;
+  closedShortAt?: string | null;
+  closedShortReason?: string | null;
   loanDisbursements: Array<{ id: string; amountCents: string; occurredAt: string; paymentMethod: string | null; voucherFileId: string | null; fundingChannel?: string | null; fundAccountId?: string | null; fundAccountName?: string | null; note: string | null }>;
   loanRepayments: Array<{ id: string; amountCents: string; repaidAt: string; paymentMethod: string; voucherFileId: string | null; status: string; fundingChannel?: string | null; fundAccountId?: string | null; fundAccountName?: string | null; recordedByName?: string | null; confirmedByName?: string | null; reversedByName?: string | null; reversedAt?: string | null; confirmationNote: string | null; reversalReason: string | null; createdAt: string }>;
   finalPaymentPdf: { id: string; fileId: string; createdAt: string } | null;
@@ -906,6 +910,8 @@ export interface ExpenseClaimPaymentInput {
   bankFeeCents?: string;
   note?: string;
   registeredFunding?: ExpenseRegisteredFundingInput;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
 }
 
 export async function recordExpenseClaimPayment(claimId: string, body: ExpenseClaimPaymentInput) {
@@ -924,6 +930,27 @@ export async function generateExpenseClaimFinalPaymentPdf(claimId: string) {
   const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/final-payment-pdf`, { method: "POST" });
   await ensureOk(response);
   return response.json() as Promise<{ pdfDocumentId: string; fileId: string; existed: boolean }>;
+}
+
+export async function voidExpenseClaimRemaining(
+  claimId: string,
+  body: { reason: string; confirmationPassword: string }
+) {
+  const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/void-remaining`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<{
+    id: string;
+    code: string;
+    status: string;
+    paidAmountCents: string;
+    voidedRemainingAmountCents: string;
+    closedShortAt: string;
+    closedShortReason: string;
+  }>;
 }
 
 export async function deleteExpenseClaimDraft(claimId: string, expectedUpdatedAt: string) {
@@ -998,6 +1025,8 @@ export interface LoanDisbursementInput {
   directorProxyReason?: string;
   bankFeeCents?: string;
   note?: string;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
   registeredFunding: {
     scopeKey: string;
     expectedRegistrationId: string;

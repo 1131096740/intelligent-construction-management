@@ -755,34 +755,110 @@ export class OperatingLedgerService {
     input: AppendOperatingFactInput,
     entryKind: OperatingFactEntryKind
   ): Promise<boolean> {
-    const claimType = input.sourceSnapshot?.claimType;
-    if (input.factKind !== "expense" || input.subjects.costBearingCompany || entryKind !== "original" ||
-      input.sourceType !== EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE || input.sourceVersion !== 1 ||
-      input.adjustsFactId || input.historicalTakeoverBatchId ||
-      input.operatingLevel !== "project" || input.evidenceLevel !== "A" || input.direction !== "outflow" ||
+    if (
+      input.factKind !== "expense" ||
+      input.subjects.costBearingCompany ||
+      input.sourceType !== EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE ||
+      input.historicalTakeoverBatchId ||
+      input.operatingLevel !== "project" ||
+      input.evidenceLevel !== "A" ||
       input.idempotencyKey !== `${input.sourceType}:${input.sourceBusinessId}` ||
-      input.sourceSnapshot?.formalStatus !== "confirmed" || input.sourceSnapshot.costBearingCompanyEntityId !== null ||
-      (claimType !== "reimbursement" && claimType !== "incidental_expense")) return false;
+      input.sourceSnapshot?.formalStatus !== "confirmed"
+    ) {
+      return false;
+    }
 
-    const claim = await tx.expenseClaim.findFirst({
-      where: {
-        id: input.sourceBusinessId,
-        code: input.sourceBusinessCode,
-        projectId: input.projectId,
-        claimType,
-        actualPurchaseBatchId: null,
-        voidedAt: null,
-        status: { in: claimType === "reimbursement"
-          ? ["approved_pending_payment", "partially_paid", "paid", "offset_completed"]
-          : ["approved_pending_payment", "partially_paid", "paid"] },
-        approvedAt: input.occurredAt,
-        approvalInstanceId: { not: null },
-        ...(input.numericProtocolVersion === 2 ? { requestedAmountYuan: input.amountYuan } : { requestedAmountCents: input.amountCents }),
-        costBearingCompanySpecified: true,
-        costBearingCompanyEntityId: null
-      },
-      select: { approvalInstanceId: true }
-    });
+    if (entryKind === "correction") {
+      if (
+        input.direction !== "inflow" ||
+        !input.adjustsFactId ||
+        !input.sourceBusinessId.endsWith(":void_remaining") ||
+        input.numericProtocolVersion === 2 ||
+        input.amountCents === null ||
+        input.amountCents <= 0n
+      ) {
+        return false;
+      }
+      const originalFact = await tx.operatingFact.findFirst({
+        where: {
+          id: input.adjustsFactId,
+          projectId: input.projectId,
+          sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
+          entryKind: "original",
+          status: "confirmed",
+          factKind: "expense",
+          costBearingCompanySubjectKind: null,
+          costBearingCompanySubjectId: null
+        },
+        select: { id: true, sourceBusinessId: true }
+      });
+      if (!originalFact) return false;
+      if (input.sourceBusinessId !== `${originalFact.sourceBusinessId}:void_remaining`) {
+        return false;
+      }
+      const claim = await tx.expenseClaim.findFirst({
+        where: {
+          id: originalFact.sourceBusinessId,
+          projectId: input.projectId,
+          claimType: { in: ["reimbursement", "incidental_expense"] },
+          costBearingCompanyEntityId: null,
+          voidedRemainingAmountCents: input.amountCents,
+          closedShortAt: { not: null }
+        },
+        select: { id: true }
+      });
+      return Boolean(claim);
+    }
+
+    const claimType = input.sourceSnapshot?.claimType;
+    if (
+      entryKind !== "original" ||
+      input.sourceVersion !== 1 ||
+      input.adjustsFactId ||
+      input.direction !== "outflow" ||
+      input.sourceSnapshot.costBearingCompanyEntityId !== null ||
+      (claimType !== "reimbursement" && claimType !== "incidental_expense")
+    ) {
+      return false;
+    }
+
+    const baseClaimWhere = {
+      id: input.sourceBusinessId,
+      code: input.sourceBusinessCode,
+      projectId: input.projectId,
+      claimType,
+      actualPurchaseBatchId: null,
+      approvedAt: input.occurredAt,
+      approvalInstanceId: { not: null },
+      ...(input.numericProtocolVersion === 2
+        ? { requestedAmountYuan: input.amountYuan }
+        : { requestedAmountCents: input.amountCents }),
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null
+    };
+    const claim =
+      (await tx.expenseClaim.findFirst({
+        where: {
+          ...baseClaimWhere,
+          voidedAt: null,
+          status: {
+            in:
+              claimType === "reimbursement"
+                ? ["approved_pending_payment", "partially_paid", "paid", "offset_completed"]
+                : ["approved_pending_payment", "partially_paid", "paid"]
+          }
+        },
+        select: { approvalInstanceId: true }
+      })) ??
+      (await tx.expenseClaim.findFirst({
+        where: {
+          ...baseClaimWhere,
+          status: "voided",
+          voidedRemainingAmountCents: { gt: 0n },
+          closedShortAt: { not: null }
+        },
+        select: { approvalInstanceId: true }
+      }));
     if (!claim?.approvalInstanceId) return false;
     const approval = await tx.approvalInstance.findFirst({
       where: {

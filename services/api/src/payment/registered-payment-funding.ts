@@ -65,7 +65,13 @@ export function registeredPaymentFingerprint(paymentId: string, actorUserId: str
     ...(input.confirmedProjectAdvance ? { confirmedProjectAdvance: confirmedProjectAdvancePayload(input.confirmedProjectAdvance) } : {}),
     ...(bankFeeCents ? { bankFeeCents, ...(input.feeSourceAllocations?.length ? { feeSourceAllocations: input.feeSourceAllocations } : {}) } : {}),
     ...(input.directorProxyReason?.trim() ? { directorProxyReason: input.directorProxyReason.trim() } : {}),
-    ...(normalizedOffset ? { outboundLoanOffset: normalizedOffset } : {}) })).digest("hex");
+    ...(normalizedOffset ? { outboundLoanOffset: normalizedOffset } : {}),
+    ...(input.voidRemainingAfterPayment === true
+      ? {
+          voidRemainingAfterPayment: true,
+          voidRemainingReason: (input.voidRemainingReason ?? "").trim()
+        }
+      : {}) })).digest("hex");
 }
 
 type TransferSourceIdentity = {

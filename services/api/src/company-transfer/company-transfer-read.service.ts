@@ -267,12 +267,15 @@ return this.prisma.$transaction(async tx => {
         );
         const canReconcile = finance || [r.sourceProjectId, r.destinationProjectId].every(p => !!p && (scopes.get(p) ?? []).some(role => ["finance_staff", "finance_director"].includes(role)));
         const scopedComprehensive = v1Parallel && comprehensive && !!r.sourceProjectId && visibleSet.has(r.sourceProjectId);
-        const remainingV2Cents = r.amountCents > v2Totals.confirmed ? r.amountCents - v2Totals.confirmed : 0n;
+        const voidedRemainingV2Cents = r.voidedRemainingAmountCents ?? 0n;
+        const effectiveApprovedV2Cents = r.amountCents > voidedRemainingV2Cents ? r.amountCents - voidedRemainingV2Cents : 0n;
+        const remainingV2Cents = effectiveApprovedV2Cents > v2Totals.confirmed ? effectiveApprovedV2Cents - v2Totals.confirmed : 0n;
         const canExecuteRegistered = isV2 && r.status === "approved" && remainingV2Cents > 0n && finance;
+        const canVoidRemaining = isV2 && r.status === "approved" && voidedRemainingV2Cents === 0n && remainingV2Cents > 0n && finance;
         const executeRegisteredMode = canExecuteRegistered
           ? (global.includes("finance_staff") ? ("cashier" as const) : ("director_proxy" as const))
           : null;
-        const canReverseRegistered = isV2 && global.includes("finance_director") && ownRegExecs.some(exec => exec.status === "confirmed");
+        const canReverseRegistered = isV2 && voidedRemainingV2Cents === 0n && !r.closedShortAt && global.includes("finance_director") && ownRegExecs.some(exec => exec.status === "confirmed");
         const canExecute = isV2 ? canExecuteRegistered : (canReconcile || scopedComprehensive);
         const canReadEvidence = all || canReconcile || approvalDuties.length > 0 || chainApproverRead || r.applicantUserId === actor ||
           scopedComprehensive && (r.status === "approved" || r.applicantUserId === actor);
@@ -285,14 +288,16 @@ return this.prisma.$transaction(async tx => {
         const rowApprovalActions = r.approvalInstanceId ? (actionsByApprovalId.get(r.approvalInstanceId) ?? []) : [];
         const statusLabel = r.status === "approved"
           ? (isV2
-            ? (v2Totals.confirmed === r.amountCents ? "执行完成" : v2Totals.confirmed > 0n ? "部分执行" : "已批准待出纳转账")
+            ? (voidedRemainingV2Cents > 0n
+                ? "已按实结清（余款已作废）"
+                : v2Totals.confirmed === r.amountCents ? "执行完成" : v2Totals.confirmed > 0n ? "部分执行" : "已批准待出纳转账")
             : (totals.inTransit > 0n ? "已出款待到账" : totals.sent === r.amountCents ? (totals.returned === totals.sent ? "款项已退回" : "执行完成") : totals.sent > 0n ? "部分执行" : "已批准待出款"))
           : r.status === "submitted"
             ? (isV2 ? "待财务主管与领导多人审批" : v1Parallel ? "待多人审批" : "待董事长或总经理任一人审批")
             : r.status === "draft"
               ? "草稿"
               : r.status === "abandoned"
-                ? "已放弃"
+                ? (voidedRemainingV2Cents > 0n ? "已整单作废（未付）" : "已放弃")
                 : r.status === "rejected" ? "已退回" : "已撤回";
           return {
           ...(r.status === "submitted" && approval && transferPendingHandlersByApprovalId.get(approval.id)
@@ -301,6 +306,10 @@ return this.prisma.$transaction(async tx => {
           protocolVersion,
           accountRemark: canReadEvidence ? (r.accountRemark ?? null) : null,
           canExecuteRegistered,
+          canVoidRemaining,
+          voidedRemainingAmountCents: voidedRemainingV2Cents.toString(),
+          closedShortAt: r.closedShortAt?.toISOString() ?? null,
+          closedShortReason: r.closedShortReason ?? null,
           executeRegisteredMode,
           canReverseRegistered,
           registeredExecutions: ownRegExecs.map(exec => ({

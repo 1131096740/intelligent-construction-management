@@ -283,6 +283,8 @@ export interface RecordTemporaryContractAdvanceExecutionPayload {
   confirmationPassword: string;
   directorProxyReason?: string;
   note?: string;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
 }
 
 export function recordTemporaryContractAdvanceExecution(
@@ -300,6 +302,25 @@ export function recordTemporaryContractAdvanceExecution(
     `/temporary-contract-advances/${encodeURIComponent(advanceId)}/executions`,
     payload,
     "登记待补合同暂付款实付失败"
+  );
+}
+
+export function voidTemporaryContractAdvanceRemaining(
+  advanceId: string,
+  payload: { reason: string; confirmationPassword: string }
+) {
+  return postJson<{
+    id: string;
+    code: string;
+    status: string;
+    paidAmountCents: string;
+    voidedRemainingAmountCents: string;
+    closedShortAt: string;
+    closedShortReason: string;
+  }>(
+    `/temporary-contract-advances/${encodeURIComponent(advanceId)}/void-remaining`,
+    payload,
+    "作废待补合同暂付款未付余额失败"
   );
 }
 

@@ -14881,6 +14881,177 @@
           "name": "updateSimpleTakeoverHistoricalInvoiced"
         }
       ]
+    },
+    {
+      "id": "payment-queue-priority.set",
+      "usage": "background",
+      "routePaths": [
+        "/首页",
+        "/统一资金办理工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/JgPaymentPriorityControl.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "setPaymentQueuePriorityWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-queue-priority.api.ts",
+          "name": "setPaymentQueuePriority"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.void-remaining",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidExpenseClaimRemainingWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "void_expense_claim_remaining"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "voidExpenseClaimRemaining"
+        }
+      ]
+    },
+    {
+      "id": "payment.void-remaining",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidPaymentRequestRemainingWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "void_remaining"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+          "name": "voidPaymentRequestRemaining"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement-payment.void-remaining",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidSpotProcurementPaymentRemainingWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "fresh.canVoidRemaining"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "voidSpotProcurementPaymentRemaining"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.void-remaining",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidTemporaryContractAdvanceRemainingWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "fresh.capabilities.canVoidRemaining"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "voidTemporaryContractAdvanceRemaining"
+        }
+      ]
+    },
+    {
+      "id": "company-transfer.void-remaining",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidCompanyTransferRemainingWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canVoidRemaining"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "name": "voidCompanyTransferRemaining"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.void-remaining",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidOutboundLoanRemainingWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canVoidRemaining"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "voidOutboundLoanRemaining"
+        }
+      ]
     }
   ]
 }

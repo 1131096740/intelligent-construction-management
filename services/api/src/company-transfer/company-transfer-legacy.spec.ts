@@ -14,6 +14,25 @@ describe('已有往来归还核算', () => {
     expect(await transferRepaymentUsage(tx as never, { originalTransferId: 'loan' }, new Date('2026-08-31'))).toEqual({ received: 0n, reserved: 60n });
     expect(await transferRepaymentUsage(tx as never, { originalTransferId: 'loan' })).toEqual({ received: 60n, reserved: 60n });
   });
+  it('按实结清（作废剩余额度）的公司互转归还单会从占用额中释放已作废部分', async () => {
+    const tx = {
+      companyTransfer: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'r-short', amountCents: 10000n, voidedRemainingAmountCents: 4000n }
+        ])
+      },
+      companyTransferEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredCompanyTransferExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { transferId: 'r-short', amountCents: 6000n, paidOn: '2026-12-28' }
+        ])
+      }
+    };
+    expect(await transferRepaymentUsage(tx as never, { originalTransferId: 'loan' })).toEqual({
+      received: 6000n,
+      reserved: 6000n
+    });
+  });
   it('原资金往来冻结归还双方及项目并按截止日扣减', async () => {
     const until = new Date('2026-08-31');
     const tx = { fundMovementRelationshipEntry: {
@@ -56,7 +75,7 @@ describe('旧公司代付与新互转余额同源', () => {
     expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('evidenceFileId');
     expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('idempotencyKey');
     expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('debtorSnapshot');
-    expect(tx.companyTransfer.findMany.mock.calls[0][0].select).toEqual({ id: true, amountCents: true });
+    expect(tx.companyTransfer.findMany.mock.calls[0][0].select).toEqual({ id: true, amountCents: true, voidedRemainingAmountCents: true });
     expect(tx.companyTransferEvent.findMany.mock.calls[0][0].select).toEqual({ transferId: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true });
     expect(earlier.find(b => b.companyId === 'a')).toMatchObject({ cashChangeCents: '0', legacyReceivableCents: '90', legacyPayableCents: '0' });
     expect(earlier.find(b => b.companyId === 'b')).toMatchObject({ legacyReceivableCents: '0', legacyPayableCents: '90' });

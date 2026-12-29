@@ -1466,6 +1466,19 @@ export interface WorkItemReadModel {
   summary?: string | null;
   summaryTags?: string[];
   handlerName?: string | null;
+  paymentPriority?: "urgent" | "normal" | "deferred";
+  paymentPriorityNote?: string | null;
+  paymentPriorityUpdatedByName?: string | null;
+  paymentPriorityUpdatedAt?: string | null;
+  canSetPaymentPriority?: boolean;
+  paymentPriorityBusinessType?:
+    | "payment_request"
+    | "expense_claim"
+    | "spot_procurement_payment"
+    | "temporary_contract_advance"
+    | "company_transfer"
+    | "registered_principal_return"
+    | "outbound_loan";
   applicantName?: string | null;
   purchaserName?: string | null;
   payerName?: string | null;

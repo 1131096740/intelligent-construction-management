@@ -62,12 +62,15 @@ export function registeredExecutionTotals(
   return { confirmed, reversed };
 }
 export function currentCompanyTransferV2CashDuty(
-  transfer: Pick<CompanyTransfer, "status" | "amountCents" | "createdAt" | "approvedAt">,
+  transfer: Pick<CompanyTransfer, "status" | "amountCents" | "createdAt" | "approvedAt"> & {
+    voidedRemainingAmountCents?: bigint | null;
+  },
   executions: ReadonlyArray<{ status: string; amountCents: bigint }>
 ) {
   if (transfer.status !== "approved") return null;
   const { confirmed } = registeredExecutionTotals(executions);
-  const remaining = transfer.amountCents - confirmed;
+  const voided = transfer.voidedRemainingAmountCents ?? 0n;
+  const remaining = transfer.amountCents - voided - confirmed;
   if (remaining <= 0n) return null;
   return {
     key: "registered_execution",

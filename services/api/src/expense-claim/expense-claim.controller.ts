@@ -37,6 +37,7 @@ import { toQueryRecord } from "../validation/dto-input-helpers";
 import { UploadExpenseClaimBatchVoucherDto } from "./dto/upload-expense-claim-batch-voucher.dto";
 import { ExpenseClaimPaymentBatchService } from "./expense-claim-payment-batch.service";
 import { ExpenseClaimService } from "./expense-claim.service";
+import { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
 
 const approvalDutyIndexPipe = new ParseIntPipe({
   optional: true,
@@ -545,6 +546,16 @@ export class ExpenseClaimController {
     @Body() body: RecordExpenseClaimPaymentDto
   ) {
     return this.claims.recordPayment(claimId, user.id, body);
+  }
+
+  @Post(":claimId/void-remaining")
+  @ServiceScopedAuth("服务层按出纳、公共现金保管人或财务主管岗位校验费用或备用金作废未付余额权限")
+  voidRemaining(
+    @Param("claimId") claimId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidRemainingPaymentDto
+  ) {
+    return this.claims.voidRemaining(claimId, user.id, body);
   }
 
   @Post(":claimId/payment-executions/:executionId/reverse")

@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -324,6 +325,15 @@ export class RecordTemporaryContractAdvanceExecutionDto {
     message: "期初归属处理方式只能是未含期初或已含期初"
   })
   openingTreatment?: "not_included" | "included_in_opening";
+
+  @IsOptional()
+  @IsBoolean({ message: "作废剩余未付选项格式不正确" })
+  voidRemainingAfterPayment?: boolean;
+
+  @IsOptional()
+  @IsString({ message: "作废剩余未付原因必须是文字" })
+  @MaxLength(500, { message: "作废剩余未付原因不能超过 500 个字" })
+  voidRemainingReason?: string;
 }
 
 export class BindTemporaryContractAdvanceContractDto {

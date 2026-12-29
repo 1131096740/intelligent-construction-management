@@ -499,6 +499,10 @@ export interface PaymentDetailReadModel {
   isAffiliateDirectPayment?: boolean;
   /** True only when the current actor's serial approval completes the final node and may adjust `approvedAmountCents`. */
   canAdjustApprovedAmount?: boolean;
+  canVoidRemaining?: boolean;
+  remainingWithdrawnCents?: MoneyCents | null;
+  remainingVoidedAt?: string | null;
+  remainingVoidReason?: string | null;
   projectName?: string | null;
   contractId?: string | null;
   contractCode?: string | null;

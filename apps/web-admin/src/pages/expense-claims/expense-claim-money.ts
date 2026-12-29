@@ -51,6 +51,7 @@ export function computeExpenseClaimFundsSummary(claim: {
   requestedAmountCents?: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
+  voidedRemainingAmountCents?: string | null;
   refundedAmountCents?: string | null;
   paymentCapacity?: {
     payableCents?: string;
@@ -62,7 +63,9 @@ export function computeExpenseClaimFundsSummary(claim: {
   paymentRefunds?: ReadonlyArray<{ amountCents: string }> | null;
 }): ExpenseClaimFundsSummary {
   if (claim.claimType === "loan") {
-    const payable = parseNonNegativeBigInt(claim.requestedAmountCents ?? claim.companyPayableAmountCents);
+    const requested = parseNonNegativeBigInt(claim.requestedAmountCents ?? claim.companyPayableAmountCents);
+    const voided = parseNonNegativeBigInt(claim.voidedRemainingAmountCents);
+    const payable = requested > voided ? requested - voided : 0n;
     const funded = parseNonNegativeBigInt(claim.fundedAmountCents);
     const remaining = payable > funded ? payable - funded : 0n;
     return {

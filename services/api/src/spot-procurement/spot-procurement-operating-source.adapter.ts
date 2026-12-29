@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
 
 import {
   occurredBeforeEffectiveDate,
@@ -70,6 +71,68 @@ function selfOperatedSnapshotFields(
   };
 }
 
+export interface SpotPaymentVoidRemainingOperatingSnapshotParams {
+  payment: {
+    id: string;
+    projectId: string;
+    procurementId: string;
+    code: string;
+  };
+  originalFact: {
+    id: string;
+    operatingLedgerEffectiveDateSnapshot: Date;
+    affiliateAssignmentId: string;
+    affiliateBusinessPartyVersionId: string;
+    affiliateNameSnapshot: string;
+    affiliateCreditCodeSnapshot?: string | null;
+    costBearingCompanySubjectKind: "participating_company" | "construction_enterprise";
+    costBearingCompanySubjectId: string;
+  };
+  voidedCents: bigint;
+  actorUserId: string;
+  reason: string;
+  confirmedAt: Date;
+}
+
+export function buildSpotPaymentVoidRemainingOperatingSnapshot(
+  params: SpotPaymentVoidRemainingOperatingSnapshotParams
+): OperatingSourceSnapshot {
+  const { payment, originalFact, voidedCents, actorUserId, reason, confirmedAt } = params;
+  const correctionBusinessId = `${payment.id}:void_remaining`;
+  return {
+    projectId: payment.projectId,
+    sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+    sourceBusinessId: correctionBusinessId,
+    sourceBusinessCode: `零采付款/${payment.code}/作废余款`,
+    sourceVersion: 2,
+    status: "confirmed",
+    sourceSnapshot: sourceJson({
+      formalStatus: "confirmed",
+      correctionKind: "void_remaining",
+      paymentId: payment.id,
+      paymentCode: payment.code,
+      procurementId: payment.procurementId,
+      originalOperatingFactId: originalFact.id,
+      voidedRemainingAmountCents: voidedCents.toString(),
+      reason,
+      confirmedAt: confirmedAt.toISOString(),
+      confirmedByUserId: actorUserId,
+      operatingLedgerEffectiveDate:
+        originalFact.operatingLedgerEffectiveDateSnapshot.toISOString(),
+      costBearingCompanyKind: originalFact.costBearingCompanySubjectKind,
+      costBearingCompanyId: originalFact.costBearingCompanySubjectId,
+      affiliate: {
+        assignmentId: originalFact.affiliateAssignmentId,
+        businessPartyVersionId: originalFact.affiliateBusinessPartyVersionId,
+        name: originalFact.affiliateNameSnapshot,
+        ...(originalFact.affiliateCreditCodeSnapshot
+          ? { creditCode: originalFact.affiliateCreditCodeSnapshot }
+          : {})
+      }
+    })
+  };
+}
+
 export class SpotProcurementPaymentApprovalOperatingSourceAdapter
   implements OperatingSourceAdapter
 {
@@ -85,8 +148,17 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
         draftOrigin: "direct_v2",
         actualPurchaseBatchId: null,
         approvedAt: { not: null },
-        status: { in: ["approved_pending_payment", "partially_paid", "paid", "settled"] },
-        approvalAmountCents: { gt: 0 }
+        approvalAmountCents: { gt: 0 },
+        OR: [
+          { status: { in: ["approved_pending_payment", "partially_paid", "paid", "settled"] } },
+          {
+            status: "voided",
+            OR: [
+              { canceledCompanyPaymentAmountCents: { gt: 0n } },
+              { closedShortAt: { not: null } }
+            ]
+          }
+        ]
       },
       select: {
         id: true,
@@ -96,27 +168,50 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
         code: true,
         merchantNameSnapshot: true,
         approvalAmountCents: true,
+        canceledCompanyPaymentAmountCents: true,
+        closedShortAt: true,
+        closedShortByUserId: true,
+        closedShortReason: true,
         approvedAt: true,
         handlerUserId: true
       },
       orderBy: [{ approvedAt: "asc" }, { id: "asc" }]
     });
-    return Promise.all(payments.map((payment) => this.snapshot(tx, payment)));
+    const snapshots: OperatingSourceSnapshot[] = [];
+    for (const payment of payments) {
+      snapshots.push(await this.snapshot(tx, payment));
+      const correction = await this.voidRemainingSnapshot(tx, payment);
+      if (correction) snapshots.push(correction);
+    }
+    return snapshots;
   }
 
   async readSourceSnapshot(
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     locator: OperatingSourceLocator
   ): Promise<OperatingSourceSnapshot | null> {
+    const isVoidRemaining = locator.sourceBusinessId.endsWith(":void_remaining");
+    const paymentId = isVoidRemaining
+      ? locator.sourceBusinessId.slice(0, -":void_remaining".length)
+      : locator.sourceBusinessId;
     const payment = await tx.spotProcurementPayment.findFirst({
       where: {
-        id: locator.sourceBusinessId,
+        id: paymentId,
         projectId: locator.projectId,
         draftOrigin: "direct_v2",
         actualPurchaseBatchId: null,
         approvedAt: { not: null },
-        status: { in: ["approved_pending_payment", "partially_paid", "paid", "settled"] },
-        approvalAmountCents: { gt: 0 }
+        approvalAmountCents: { gt: 0 },
+        OR: [
+          { status: { in: ["approved_pending_payment", "partially_paid", "paid", "settled"] } },
+          {
+            status: "voided",
+            OR: [
+              { canceledCompanyPaymentAmountCents: { gt: 0n } },
+              { closedShortAt: { not: null } }
+            ]
+          }
+        ]
       },
       select: {
         id: true,
@@ -126,17 +221,28 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
         code: true,
         merchantNameSnapshot: true,
         approvalAmountCents: true,
+        canceledCompanyPaymentAmountCents: true,
+        closedShortAt: true,
+        closedShortByUserId: true,
+        closedShortReason: true,
         approvedAt: true,
         handlerUserId: true
       }
     });
-    return payment ? this.snapshot(tx, payment) : null;
+    if (!payment) return null;
+    if (isVoidRemaining) {
+      return this.voidRemainingSnapshot(tx, payment);
+    }
+    return this.snapshot(tx, payment);
   }
 
   toOperatingFactInput(
     snapshot: OperatingSourceSnapshot
   ): OperatingSourceFactInput {
     const source = requiredJsonRecord(snapshot.sourceSnapshot, "零星材料付款审批正式来源");
+    if (source.correctionKind === "void_remaining") {
+      return this.toVoidRemainingCorrectionFactInput(snapshot, source);
+    }
     const affiliate = frozenAffiliateFromJson(source, "零星材料付款审批");
     const occurredAt = requiredJsonDate(source, "approvedAt", "零星材料付款审批");
     const confirmedAt = requiredJsonDate(source, "confirmedAt", "零星材料付款审批");
@@ -300,6 +406,181 @@ export class SpotProcurementPaymentApprovalOperatingSourceAdapter
         ...selfOperatedSnapshotFields(projectContext),
         affiliate
       })
+    };
+  }
+
+  private async voidRemainingSnapshot(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    payment: {
+      id: string;
+      projectId: string;
+      procurementId: string;
+      code: string;
+      canceledCompanyPaymentAmountCents?: bigint | null;
+      closedShortAt?: Date | null;
+      closedShortByUserId?: string | null;
+      closedShortReason?: string | null;
+    }
+  ): Promise<OperatingSourceSnapshot | null> {
+    const voidedCents = payment.canceledCompanyPaymentAmountCents ?? 0n;
+    if (
+      voidedCents <= 0n ||
+      !payment.closedShortAt ||
+      !payment.closedShortByUserId ||
+      typeof tx.operatingFact?.findUnique !== "function"
+    ) {
+      return null;
+    }
+    const original = await tx.operatingFact.findUnique({
+      where: {
+        sourceType_sourceBusinessId: {
+          sourceType: this.sourceType,
+          sourceBusinessId: payment.id
+        }
+      },
+      select: {
+        id: true,
+        operatingLedgerEffectiveDateSnapshot: true,
+        affiliateAssignmentId: true,
+        affiliateBusinessPartyVersionId: true,
+        affiliateNameSnapshot: true,
+        affiliateCreditCodeSnapshot: true,
+        costBearingCompanySubjectKind: true,
+        costBearingCompanySubjectId: true
+      }
+    });
+    if (
+      !original ||
+      !original.affiliateAssignmentId ||
+      !original.affiliateBusinessPartyVersionId ||
+      !original.affiliateNameSnapshot ||
+      (original.costBearingCompanySubjectKind !== "participating_company" &&
+        original.costBearingCompanySubjectKind !== "construction_enterprise") ||
+      !original.costBearingCompanySubjectId
+    ) {
+      return null;
+    }
+    return buildSpotPaymentVoidRemainingOperatingSnapshot({
+      payment: {
+        id: payment.id,
+        projectId: payment.projectId,
+        procurementId: payment.procurementId,
+        code: payment.code
+      },
+      originalFact: {
+        id: original.id,
+        operatingLedgerEffectiveDateSnapshot: original.operatingLedgerEffectiveDateSnapshot,
+        affiliateAssignmentId: original.affiliateAssignmentId,
+        affiliateBusinessPartyVersionId: original.affiliateBusinessPartyVersionId,
+        affiliateNameSnapshot: original.affiliateNameSnapshot,
+        affiliateCreditCodeSnapshot: original.affiliateCreditCodeSnapshot,
+        costBearingCompanySubjectKind: original.costBearingCompanySubjectKind,
+        costBearingCompanySubjectId: original.costBearingCompanySubjectId
+      },
+      voidedCents,
+      actorUserId: payment.closedShortByUserId,
+      reason: payment.closedShortReason?.trim() ?? "",
+      confirmedAt: payment.closedShortAt
+    });
+  }
+
+  private toVoidRemainingCorrectionFactInput(
+    snapshot: OperatingSourceSnapshot,
+    source: Record<string, Prisma.InputJsonValue>
+  ): OperatingSourceFactInput {
+    const affiliate = frozenAffiliateFromJson(source, "零星材料付款作废余款更正");
+    const confirmedAt = requiredJsonDate(source, "confirmedAt", "零星材料付款作废余款更正");
+    const effectiveDate = requiredJsonDate(
+      source,
+      "operatingLedgerEffectiveDate",
+      "零星材料付款作废余款更正"
+    );
+    const voidedCents = requiredJsonMoney(
+      source,
+      "voidedRemainingAmountCents",
+      "零星材料付款作废余款更正"
+    );
+    if (voidedCents <= 0n) {
+      throw new BadRequestException("零星材料付款作废余款更正金额必须大于 0");
+    }
+    const costBearingCompanyKind = requiredJsonText(
+      source,
+      "costBearingCompanyKind",
+      "零星材料付款作废余款更正"
+    );
+    if (
+      costBearingCompanyKind !== "participating_company" &&
+      costBearingCompanyKind !== "construction_enterprise"
+    ) {
+      throw new BadRequestException("零星材料付款作废余款更正成本承担主体类型不正确");
+    }
+    const costBearingCompany = {
+      kind: costBearingCompanyKind,
+      id: requiredJsonText(source, "costBearingCompanyId", "零星材料付款作废余款更正")
+    } as const;
+    return {
+      entryKind: "correction",
+      input: {
+        projectId: snapshot.projectId,
+        sourceType: snapshot.sourceType,
+        sourceBusinessId: snapshot.sourceBusinessId,
+        sourceBusinessCode: snapshot.sourceBusinessCode,
+        sourceVersion: snapshot.sourceVersion,
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}`,
+        adjustsFactId: requiredJsonText(
+          source,
+          "originalOperatingFactId",
+          "零星材料付款作废余款更正"
+        ),
+        occurredAt: confirmedAt,
+        confirmedAt,
+        confirmedByUserId: requiredJsonText(
+          source,
+          "confirmedByUserId",
+          "零星材料付款作废余款更正"
+        ),
+        factKind: "expense",
+        operatingLevel: "project",
+        evidenceLevel: "A",
+        amountCents: voidedCents,
+        currencyCode: "CNY",
+        direction: "inflow",
+        isBeforeOperatingLedgerEffectiveDate: occurredBeforeEffectiveDate(
+          confirmedAt,
+          effectiveDate
+        ),
+        affiliateAssignmentId: affiliate.assignmentId,
+        affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+        affiliateNameSnapshot: affiliate.name,
+        ...(affiliate.creditCode
+          ? { affiliateCreditCodeSnapshot: affiliate.creditCode }
+          : {}),
+        sourceSnapshot: snapshot.sourceSnapshot,
+        basisSnapshot: sourceJson({
+          authority: "spot_procurement_payment_void_remaining",
+          paymentId: requiredJsonText(source, "paymentId", "零星材料付款作废余款更正"),
+          procurementId: requiredJsonText(
+            source,
+            "procurementId",
+            "零星材料付款作废余款更正"
+          ),
+          voidedRemainingAmountCents: voidedCents.toString()
+        }),
+        subjects: { costBearingCompany },
+        impacts: [
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
+            sourceImpactKey: "confirmed_cost",
+            impactKind: "confirmed_cost",
+            amountCents: voidedCents,
+            direction: "decrease",
+            subjectRole: "cost_bearing_company",
+            subject: costBearingCompany,
+            costCategoryCode: "material",
+            description: "零星材料付款作废未付余额调减材料成本"
+          }
+        ]
+      }
     };
   }
 }

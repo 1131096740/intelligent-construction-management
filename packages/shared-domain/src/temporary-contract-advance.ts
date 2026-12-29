@@ -69,6 +69,9 @@ export interface TemporaryContractAdvanceListItemReadModel {
   requestedAmountCents: string;
   approvedAmountCents: string | null;
   paidAmountCents: string;
+  voidedRemainingAmountCents?: string;
+  closedShortAt?: string | null;
+  closedShortReason?: string | null;
   convertedAmountCents: string;
   refundedAmountCents: string;
   expenseConvertedAmountCents: string;
@@ -266,7 +269,10 @@ export interface TemporaryContractAdvanceDetailReadModel {
     canRevise: boolean;
     canAbandon: boolean;
     canVoidApproved?: boolean;
+    canVoidRemaining?: boolean;
     canExecute: boolean;
+    executionMode?: "cashier" | "director_proxy" | null;
+    requiresDirectorProxyReason?: boolean;
     canBindContract: boolean;
     canRefund: boolean;
     canRequestExpenseConversion: boolean;

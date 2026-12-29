@@ -13,7 +13,8 @@ export type FundsWorkbenchSort =
   | "updatedAt:desc"
   | "updatedAt:asc"
   | "amount:desc"
-  | "amount:asc";
+  | "amount:asc"
+  | "priority:asc";
 
 export interface FundsWorkbenchItem {
   id: string;
@@ -60,6 +61,21 @@ export interface FundsWorkbenchItem {
   paymentPlanTitle?: string | null;
   plannedFundAccountLabel?: string | null;
   plannedPayerAccountNameSnapshot?: string | null;
+  paymentPriority?: "urgent" | "normal" | "deferred";
+  paymentPriorityNote?: string | null;
+  paymentPriorityUpdatedByName?: string | null;
+  paymentPriorityUpdatedAt?: string | null;
+  canSetPaymentPriority?: boolean;
+  paymentPriorityBusinessType?:
+    | "payment_request"
+    | "expense_claim"
+    | "spot_procurement_payment"
+    | "temporary_contract_advance"
+    | "company_transfer"
+    | "registered_principal_return"
+    | "outbound_loan";
+  voidedRemainingAmountCents?: string | null;
+  closedShortReason?: string | null;
 }
 
 export interface FundsWorkbenchReadModel {

@@ -13,6 +13,7 @@ import JgDetailHeader, {
   type JgDetailHeaderPartyFact
 } from "../../components/JgDetailHeader.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import FundPrincipalReturns from "./FundPrincipalReturns.vue";
 
 const route = useRoute();
@@ -144,6 +145,19 @@ const headerNextStep = computed(() => {
   return "历史记录已保留完整留痕";
 });
 
+const headerShortClosedMessage = computed(() => {
+  const app = matchedEntry.value?.application;
+  if (!app || (!app.closedShortAt && !app.closedShortReason)) return "";
+  const parts = [
+    app.status === "withdrawn" || app.status === "abandoned"
+      ? "本归还申请已整单作废"
+      : "已按实结清并作废剩余未付本金"
+  ];
+  if (app.closedShortReason?.trim()) parts.push(`原因：${app.closedShortReason.trim()}`);
+  if (app.closedShortAt) parts.push(`时间：${formatBeijingDateTime(app.closedShortAt, { seconds: true })}`);
+  return parts.join(" · ");
+});
+
 watch(applicationId, () => {
   canReturnToPrevious.value = false;
   progressRefreshKey.value += 1;
@@ -201,6 +215,11 @@ onBeforeUnmount(() => {
         </template>
       </JgDetailHeader>
     </template>
+    <t-alert
+      v-if="headerShortClosedMessage"
+      theme="info"
+      :message="headerShortClosedMessage"
+    />
     <FundPrincipalReturns
       :key="applicationId"
       :application-id="applicationId"

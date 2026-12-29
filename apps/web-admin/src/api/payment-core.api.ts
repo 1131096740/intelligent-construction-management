@@ -548,6 +548,16 @@ export function withdrawPaymentRemainder(paymentId: string, body: {
   );
 }
 
+export function voidPaymentRequestRemaining(
+  paymentId: string,
+  body: { reason: string; confirmationPassword: string }
+) {
+  return postJson<unknown>(
+    `/payments/${encodeURIComponent(paymentId)}/void-remaining`,
+    body
+  );
+}
+
 
 export async function preparePaymentApprovalReviewAction(
   input: PreparePaymentApprovalReviewActionInput

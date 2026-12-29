@@ -416,6 +416,15 @@ export class DisburseOutboundLoanDto {
   @Type(() => AttachedBankFeeAllocationDto)
   feeSourceAllocations?: AttachedBankFeeAllocationDto[];
 
+  @IsOptional()
+  @IsBoolean({ message: "作废剩余未放款额度选项格式不正确" })
+  voidRemainingAfterPayment?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  voidRemainingReason?: string;
+
   @IsString()
   @MinLength(1)
   @MaxLength(128)

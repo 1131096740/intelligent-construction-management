@@ -90,6 +90,13 @@ import {
   paymentExecutionAuditMetadata,
   resolveCompanyExecutionCapability
 } from "../payment/payment-execution-authority";
+import type { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
+import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects,
+  validateVoidRemainingInputs
+} from "../payment/payment-remaining-void.helper";
 import {
   availableRegisteredBalance,
   RegisteredBalanceDecimal
@@ -1957,6 +1964,11 @@ export class OutboundLoanService {
     const voucherFileId = optionalTrimmedText(input.voucherFileId);
     const note = optionalTrimmedText(input.note);
     const trimmedProxyReason = optionalTrimmedText(input.directorProxyReason);
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = input.voidRemainingReason?.trim() ?? "";
+    if (voidRemainingAfterPayment && (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)) {
+      throw new BadRequestException("勾选作废剩余未放款额度时，请填写作废原因（2-500字）");
+    }
 
     const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
     assertAttachedBankFeeAccountEligible(scopeKey, bankFeeCents, input.feeSourceAllocations);
@@ -1984,6 +1996,7 @@ export class OutboundLoanService {
         }))
         .sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId)),
       ...(trimmedProxyReason ? { directorProxyReason: trimmedProxyReason } : {}),
+      ...(voidRemainingAfterPayment ? { voidRemainingAfterPayment: true, voidRemainingReason } : {}),
       ...(bankFeeCents > 0n ? { bankFeeCents: bankFeeCents.toString() } : {})
     });
 
@@ -2101,10 +2114,14 @@ export class OutboundLoanService {
             globalRoles: roles
           });
 
-          // Password confirmation mandatory for finance_director proxy; also verify whenever supplied
-          if (authority.mode === "director_proxy") {
+          // Password confirmation mandatory for finance_director proxy or voidRemainingAfterPayment; also verify whenever supplied
+          if (authority.mode === "director_proxy" || voidRemainingAfterPayment) {
             if (!input.confirmationPassword?.trim()) {
-              throw new BadRequestException("财务主管代办对公放款必须输入本人当前密码二次确认");
+              throw new BadRequestException(
+                voidRemainingAfterPayment
+                  ? "按本次金额结清并作废剩余未放款额度必须输入本人当前密码二次确认"
+                  : "财务主管代办对公放款必须输入本人当前密码二次确认"
+              );
             }
             await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
           } else if (input.confirmationPassword?.trim()) {
@@ -2243,19 +2260,51 @@ export class OutboundLoanService {
             });
           }
 
-          const nextLoanStatus: OutboundLoanStatus = nextDisbursedYuan.eq(
+          const remainingAfterThis = new RegisteredBalanceDecimal(
             loan.amountYuan.toFixed(4)
-          )
-            ? "disbursed"
-            : "partially_disbursed";
+          ).minus(nextDisbursedYuan);
+          const didVoidRemaining = voidRemainingAfterPayment && remainingAfterThis.gt(0);
+          const nextLoanStatus: OutboundLoanStatus =
+            didVoidRemaining || nextDisbursedYuan.eq(loan.amountYuan.toFixed(4))
+              ? "disbursed"
+              : "partially_disbursed";
 
           await tx.outboundLoan.update({
             where: { id: loan.id },
             data: {
               disbursedYuan: nextDisbursedYuan,
-              status: nextLoanStatus
+              status: nextLoanStatus,
+              ...(didVoidRemaining
+                ? {
+                    voidedRemainingYuan: remainingAfterThis,
+                    closedShortAt: now,
+                    closedShortByUserId: actorId,
+                    closedShortReason: voidRemainingReason
+                  }
+                : {})
             }
           });
+
+          if (didVoidRemaining) {
+            await finalizeVoidRemainingSideEffects(tx, {
+              audit: this.audit,
+              actorUserId: actorId,
+              domainAction: "outbound_loan.remaining_voided",
+              businessType: "outbound_loan",
+              businessId: loan.id,
+              code: loan.code,
+              projectId: loan.projectId,
+              originalApprovedCents: BigInt(loan.amountYuan.mul(100).toFixed(0)),
+              paidCents: BigInt(nextDisbursedYuan.mul(100).toFixed(0)),
+              voidedRemainingCents: BigInt(remainingAfterThis.mul(100).toFixed(0)),
+              reason: voidRemainingReason,
+              applicantUserId: loan.createdByUserId,
+              extraMetadata: {
+                triggeredByDisbursementId: disbursementId,
+                mode: "short_close_on_payment"
+              }
+            });
+          }
 
           await this.enforceDisbursementDeductConstraints(
             tx,
@@ -2370,13 +2419,134 @@ export class OutboundLoanService {
       );
 
     try {
-      return await run(false);
+      const res = await run(false);
+      if (voidRemainingAfterPayment) afterVoidRemainingCommitted();
+      return res;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         return run(true);
       }
       throw error;
     }
+  }
+
+  async voidRemaining(
+    actorId: string,
+    loanId: string,
+    input: VoidRemainingPaymentDto
+  ) {
+    const id = requiredTrimmedText(loanId, "请提供有效的对外出借单据编号");
+    const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
+
+    const view = await withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        const header = await tx.outboundLoan.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            entryMode: true,
+            counterpartyKey: true,
+            preferredFundingChannel: true
+          }
+        });
+        if (!header) throw new NotFoundException("对外出借单据不存在");
+        if (header.entryMode !== "approval") {
+          throw new ConflictException("仅事前审批型对外出借支持作废剩余未放款额度");
+        }
+
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId: actorId,
+          channel: header.preferredFundingChannel === "public_cash" ? "public_cash" : "company",
+          globalRoles: roles
+        });
+        await this.auth.confirmPassword(actorId, confirmationPassword, tx);
+
+        await acquireContributorLock(tx, header.counterpartyKey);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const loan = await tx.outboundLoan.findUniqueOrThrow({
+          where: { id }
+        });
+        if (
+          !loan.approvedAt ||
+          !["approved_pending_disbursement", "partially_disbursed"].includes(loan.status)
+        ) {
+          throw new ConflictException("仅已审批待放款或部分放款状态的对外出借允许作废未放款余额");
+        }
+        if ((loan.voidedRemainingYuan ?? new Prisma.Decimal(0)).gt(0) || loan.closedShortAt != null) {
+          throw new ConflictException("该对外出借单已作废过剩余未放款额度，无需重复操作");
+        }
+
+        const remainingYuan = new RegisteredBalanceDecimal(loan.amountYuan.toFixed(4)).minus(
+          loan.disbursedYuan.toFixed(4)
+        );
+        if (remainingYuan.lte(0)) {
+          throw new ConflictException("该对外出借单已全部放款，无剩余额度可作废");
+        }
+
+        const now = new Date();
+        const isZeroPaid = loan.disbursedYuan.eq(0);
+        const nextStatus: OutboundLoanStatus = isZeroPaid ? "abandoned" : "disbursed";
+
+        await tx.outboundLoan.update({
+          where: { id: loan.id },
+          data: {
+            status: nextStatus,
+            voidedRemainingYuan: remainingYuan,
+            closedShortAt: now,
+            closedShortByUserId: actorId,
+            closedShortReason: reason
+          }
+        });
+
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId: actorId,
+          domainAction: "outbound_loan.remaining_voided",
+          businessType: "outbound_loan",
+          businessId: loan.id,
+          code: loan.code,
+          projectId: loan.projectId,
+          originalApprovedCents: BigInt(loan.amountYuan.mul(100).toFixed(0)),
+          paidCents: BigInt(loan.disbursedYuan.mul(100).toFixed(0)),
+          voidedRemainingCents: BigInt(remainingYuan.mul(100).toFixed(0)),
+          reason,
+          applicantUserId: loan.createdByUserId,
+          extraMetadata: {
+            mode: isZeroPaid ? "full_unpaid_void" : "short_close_standalone"
+          }
+        });
+
+        const updatedLoan = await tx.outboundLoan.findUniqueOrThrow({
+          where: { id: loan.id },
+          include: LOAN_DETAIL_INCLUDE
+        });
+        const accountIds = [...new Set(updatedLoan.disbursements.map((d) => d.accountId))];
+        const [contexts, rollingData, attachedBankFees] = await Promise.all([
+          this.loadAccountReversalContexts(tx, accountIds, actorId, roles),
+          loadAllOutboundLoanRollingData(tx, { filterCounterpartyKey: updatedLoan.counterpartyKey }),
+          this.loadAttachedBankFeesByLoanRows(tx, [updatedLoan])
+        ]);
+
+        return this.formatLoanView(
+          tx,
+          updatedLoan,
+          actorId,
+          roles,
+          contexts,
+          rollingData,
+          attachedBankFees
+        );
+      },
+      { label: "outbound_loan.void_remaining", rethrowRawOnExhausted: true }
+    );
+
+    afterVoidRemainingCommitted();
+    return view;
   }
 
   async attachDisbursementVoucher(
@@ -2611,6 +2781,9 @@ export class OutboundLoanService {
 
           if (existing.status === "reversed" || existing.reversedAt !== null) {
             throw new ConflictException("该笔对外出借放款已冲销，请勿重复操作");
+          }
+          if (existing.outboundLoan.closedShortAt != null || (existing.outboundLoan.voidedRemainingYuan ?? new Prisma.Decimal(0)).gt(0)) {
+            throw new ConflictException("该对外出借单已按实结清并作废剩余额度，禁止冲销放款记录");
           }
 
           const fundingChannel = existing.fundingChannel as OutboundLoanFundingChannel;
@@ -5314,6 +5487,8 @@ export class OutboundLoanService {
       let reversalBlockedReason: string | null = null;
       if (
         disb.status === "confirmed" &&
+        row.closedShortAt == null &&
+        !(row.voidedRemainingYuan ?? new Prisma.Decimal(0)).gt(0) &&
         canActorReverseOutboundLoanRecord({
           channel,
           roles,
@@ -5400,10 +5575,12 @@ export class OutboundLoanService {
         ? await canWithdrawApprovalInstanceBeforeFirstApproval(tx, row.approvalInstance)
         : false;
 
+    const voidedRemainingDecimal = row.voidedRemainingYuan ?? new Prisma.Decimal(0);
     const remainingToDisburseYuan =
       row.entryMode === "approval"
         ? new RegisteredBalanceDecimal(row.amountYuan.toFixed(4))
             .minus(row.disbursedYuan.toFixed(4))
+            .minus(voidedRemainingDecimal.toFixed(4))
             .toFixed(4)
         : "0.0000";
 
@@ -5423,6 +5600,9 @@ export class OutboundLoanService {
       projectNameSnapshot: row.projectNameSnapshot,
       amountYuan: row.amountYuan.toFixed(4),
       disbursedYuan: row.disbursedYuan.toFixed(4),
+      voidedRemainingYuan: voidedRemainingDecimal.toFixed(4),
+      closedShortAt: row.closedShortAt ?? null,
+      closedShortReason: row.closedShortReason ?? null,
       remainingToDisburseYuan,
       expectedRepayOn: row.expectedRepayOn,
       preferredFundingChannel: row.preferredFundingChannel,
@@ -5514,6 +5694,14 @@ export class OutboundLoanService {
         row.entryMode === "approval" &&
         ["approved_pending_disbursement", "partially_disbursed"].includes(row.status) &&
         roles.some((r) => OUTBOUND_LOAN_DISBURSE_ROLES.includes(r)),
+      canVoidRemaining:
+        row.entryMode === "approval" &&
+        ["approved_pending_disbursement", "partially_disbursed"].includes(row.status) &&
+        row.closedShortAt == null &&
+        !voidedRemainingDecimal.gt(0) &&
+        (row.preferredFundingChannel === "public_cash"
+          ? roles.includes("comprehensive_director") || roles.includes("finance_director")
+          : roles.includes("finance_staff") || roles.includes("finance_director")),
       canConfirmBackfill:
         row.entryMode === "backfill" &&
         canSixStateReviewTransition(row.status, "confirm") &&

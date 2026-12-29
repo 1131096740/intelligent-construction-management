@@ -15,6 +15,7 @@ import {
   fetchOutboundLoanOptions,
   fetchOutboundLoanWriteOffs,
   reverseOutboundLoanDisbursement,
+  voidOutboundLoanRemaining,
   uploadOutboundLoanDisbursementVoucherFile,
   uploadOutboundLoanEvidenceFile,
   type OutboundLoanAccountOption,
@@ -39,6 +40,7 @@ import JgDetailHeader, {
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgVoidRemainingPaymentDialog from "../../components/JgVoidRemainingPaymentDialog.vue";
 import { useElementInViewport } from "../../composables/useElementInViewport";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatCentsDisplay } from "../../lib/money";
@@ -732,6 +734,67 @@ async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
   await load();
 }
 
+const voidLoanDialogVisible = ref(false);
+const voidLoanLoading = ref(false);
+const voidLoanError = ref<string | null>(null);
+
+const loanShortClosedNotice = computed(() => {
+  const row = detail.value;
+  if (!row) return null;
+  const hasVoidedAmount = isPositiveYuan(row.voidedRemainingYuan);
+  if (!hasVoidedAmount && !row.closedShortAt) return null;
+  const parts: string[] = [];
+  if (hasVoidedAmount) {
+    parts.push(`已作废未放款额度 ${formatLoanLedgerYuan(row.voidedRemainingYuan)}`);
+  }
+  if (row.closedShortReason?.trim()) {
+    parts.push(`原因：${row.closedShortReason.trim()}`);
+  }
+  if (row.closedShortAt) {
+    parts.push(`时间：${formatTime(row.closedShortAt)}`);
+  }
+  return {
+    title: row.status === "abandoned" ? "本对外出借单已整单作废" : "本对外出借单已按实结清（余款已作废）",
+    message: parts.join(" · ") || "已完成剩余未放款额度作废处理。"
+  };
+});
+
+function openVoidLoanDialog() {
+  voidLoanError.value = null;
+  voidLoanDialogVisible.value = true;
+}
+
+async function voidOutboundLoanRemainingWithCapability(
+  id: string,
+  payload: Parameters<typeof voidOutboundLoanRemaining>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canVoidRemaining;
+  if (!operationAllowed) throw new Error("当前对外出借单不可作废未放款金额或权限已变化，请刷新详情");
+  return voidOutboundLoanRemaining(id, payload);
+}
+
+async function confirmVoidLoanRemaining(payload: { reason: string; confirmationPassword: string }) {
+  if (!detail.value || voidLoanLoading.value) return;
+  voidLoanLoading.value = true;
+  voidLoanError.value = null;
+  try {
+    const updated = await voidOutboundLoanRemainingWithCapability(detail.value.id, payload);
+    detail.value = updated;
+    voidLoanDialogVisible.value = false;
+    toastSuccess(
+      isPositiveYuan(updated.disbursedYuan)
+        ? "已按实结清并作废剩余未放款额度"
+        : "已整单作废该未放款对外出借单"
+    );
+    accounts.value = [];
+  } catch (err) {
+    voidLoanError.value = formatUnknownApiError(err, "作废对外出借未放款额度失败");
+  } finally {
+    voidLoanLoading.value = false;
+  }
+}
+
 function resetTransientState() {
   loadRequestSeq += 1;
   detail.value = null;
@@ -757,6 +820,8 @@ function resetTransientState() {
   writeOffTarget.value = null;
   abandonDialogVisible.value = false;
   abandonReason.value = "";
+  voidLoanDialogVisible.value = false;
+  voidLoanError.value = null;
 }
 
 watch(recordId, () => {
@@ -841,8 +906,37 @@ onBeforeUnmount(() => {
           >
             放弃申请
           </t-button>
+          <t-button
+            v-if="detail.canVoidRemaining && isPositiveYuan(detail.remainingToDisburseYuan)"
+            theme="danger"
+            variant="outline"
+            size="small"
+            :disabled="actionBusy || voidLoanLoading"
+            @click="openVoidLoanDialog"
+          >
+            {{ isPositiveYuan(detail.disbursedYuan) ? "作废剩余未放款" : "作废待放款单" }}
+          </t-button>
         </template>
       </JgDetailHeader>
+      <JgVoidRemainingPaymentDialog
+        v-model:visible="voidLoanDialogVisible"
+        :loading="voidLoanLoading"
+        :code="detail.code"
+        title-label="对外出借单"
+        :approved-yuan-text="detail.amountYuan"
+        :paid-yuan-text="detail.disbursedYuan"
+        :remaining-yuan-text="detail.remainingToDisburseYuan"
+        :is-zero-paid="!isPositiveYuan(detail.disbursedYuan)"
+        :error-message="voidLoanError"
+        @update:visible="(v) => { if (!v) voidLoanError = null; }"
+        @confirm="confirmVoidLoanRemaining"
+      />
+      <t-alert
+        v-if="loanShortClosedNotice"
+        theme="info"
+        :title="loanShortClosedNotice.title"
+        :message="loanShortClosedNotice.message"
+      />
 
       <t-card :bordered="true">
         <dl class="outbound-loan-detail__kv">
@@ -864,6 +958,12 @@ onBeforeUnmount(() => {
             <dt>累计已放款 / 剩余可放款</dt>
             <dd class="jg-amount">
               {{ formatLoanLedgerYuan(detail.disbursedYuan) }} / {{ formatLoanLedgerYuan(detail.remainingToDisburseYuan) }}
+            </dd>
+          </div>
+          <div v-if="isPositiveYuan(detail.voidedRemainingYuan)">
+            <dt>已作废未放款额度</dt>
+            <dd class="jg-amount">
+              {{ formatLoanLedgerYuan(detail.voidedRemainingYuan) }}
             </dd>
           </div>
           <div>

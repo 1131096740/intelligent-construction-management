@@ -174,6 +174,15 @@ export class RecordExpenseClaimPaymentDto {
   @IsString({ message: "财务主管代办原因必须是文字" })
   @IsMaxUnicodeTextLength({ max: 500, message: "财务主管代办原因不能超过 500 个字" })
   directorProxyReason?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "作废剩余未付选项格式不正确" })
+  voidRemainingAfterPayment?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "作废剩余未付原因必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "作废剩余未付原因不能超过 500 个字" })
+  voidRemainingReason?: string;
 }
 
 export class ReverseEmployeeLoanRepaymentDto {

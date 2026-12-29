@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
 import { principalReturnPrimaryDutyScopeKeys, resolvePrincipalReturnReviewIdentity } from "../fund-account/fund-principal-return.service";
+import { workItemIsPublicCashPayable } from "./me.service";
 import { principalReturnWorkItems } from "./principal-return-work-items";
 
 jest.mock("../fund-account/fund-principal-return.service", () => ({
@@ -91,5 +92,60 @@ describe("principal return work items", () => {
     ]);
     expect(resolveReview).toHaveBeenCalledTimes(1);
     await expect(principalReturnWorkItems(prisma, "delegate", "delegated")).resolves.toEqual([]);
+  });
+
+  it("marks public-cash advance_receipt and payment_advance principal returns with payerName=公共现金 and structured public-cash flag", async () => {
+    const { prisma, tx } = database();
+    (tx as Record<string, unknown>).registeredFundAdvanceReceipt = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "rcpt-cash", account: { kind: "public_cash" } }
+      ])
+    };
+    (tx as Record<string, unknown>).registeredPaymentProjectAdvance = {
+      findMany: jest.fn().mockResolvedValue([
+        { executionId: "exec-cash", account: { kind: "public_cash" } },
+        { executionId: "exec-comp", account: { kind: "company" } }
+      ])
+    };
+    tx.registeredPrincipalReturnApplication.findMany.mockResolvedValueOnce([
+      {
+        ...queryRows[1],
+        id: "pr-rcpt-cash",
+        sourceKind: "advance_receipt",
+        sourceId: "rcpt-cash",
+        status: "approved",
+        approvedYuan: exact("100.0000"),
+        paidYuan: exact("0.0000")
+      },
+      {
+        ...queryRows[1],
+        id: "pr-pa-cash",
+        sourceKind: "payment_advance",
+        sourceId: "exec-cash",
+        status: "approved",
+        approvedYuan: exact("200.0000"),
+        paidYuan: exact("0.0000")
+      },
+      {
+        ...queryRows[1],
+        id: "pr-pa-comp",
+        sourceKind: "payment_advance",
+        sourceId: "exec-comp",
+        status: "approved",
+        approvedYuan: exact("300.0000"),
+        paidYuan: exact("0.0000")
+      }
+    ]);
+    payableScopes.mockResolvedValueOnce(["public_cash", "company:comp-1"]);
+
+    const items = await principalReturnWorkItems(prisma, "actor-both", "pending");
+    const byId = new Map(items.map((item) => [item.id, item]));
+
+    expect(byId.get("principal-return-pay:pr-rcpt-cash")?.payerName).toBe("公共现金");
+    expect(byId.get("principal-return-pay:pr-rcpt-cash")?.[workItemIsPublicCashPayable]).toBe(true);
+    expect(byId.get("principal-return-pay:pr-pa-cash")?.payerName).toBe("公共现金");
+    expect(byId.get("principal-return-pay:pr-pa-cash")?.[workItemIsPublicCashPayable]).toBe(true);
+    expect(byId.get("principal-return-pay:pr-pa-comp")?.payerName).toBeUndefined();
+    expect(byId.get("principal-return-pay:pr-pa-comp")?.[workItemIsPublicCashPayable]).toBe(false);
   });
 });

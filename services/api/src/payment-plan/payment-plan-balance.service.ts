@@ -310,6 +310,7 @@ export class PaymentPlanBalanceService {
             select: {
               sourceCompanyId: true,
               amountCents: true,
+              voidedRemainingAmountCents: true,
               registeredExecutions: {
                 where: { status: "confirmed", reversedAt: null },
                 select: { amountCents: true }
@@ -448,7 +449,8 @@ export class PaymentPlanBalanceService {
         (sum, ex) => sum + ex.amountCents,
         0n
       );
-      const remaining = transfer.amountCents - executed;
+      const voided = transfer.voidedRemainingAmountCents ?? 0n;
+      const remaining = transfer.amountCents - voided - executed;
       const scopeKey = transfer.sourceCompanyId ? `company:${transfer.sourceCompanyId}` : null;
       addNonContractPending(scopeKey, remaining);
     }

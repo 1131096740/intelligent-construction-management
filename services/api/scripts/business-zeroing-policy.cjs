@@ -211,7 +211,8 @@ const protectedTables = Object.freeze({
   UserFormDraft: "全站统一表单草稿",
   UserFormDraftAttachment: "全站统一表单草稿附件",
   PaymentPlan: "项目资金计划表主单",
-  PaymentPlanItem: "项目资金计划表明细行"
+  PaymentPlanItem: "项目资金计划表明细行",
+  PaymentQueuePriority: "待付队列优先级标记"
 });
 
 const reviewedFoundationTables = Object.freeze({

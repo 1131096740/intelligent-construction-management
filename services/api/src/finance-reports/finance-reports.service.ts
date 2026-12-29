@@ -1965,7 +1965,9 @@ export class FinanceReportsService {
                 status: true,
                 requestedAmountCents: true,
                 requestedAmountYuan: true,
-                fundedAmountCents: true
+                loanOffsetAmountCents: true,
+                fundedAmountCents: true,
+                voidedRemainingAmountCents: true
               }
             })
           : Promise.resolve([]),
@@ -2112,18 +2114,28 @@ export class FinanceReportsService {
         }
         for (const claim of linkedClaims) {
           const claimRefund = batchClaimRefundByClaimId.get(claim.id) ?? 0n;
-          if (claim.claimType === "reimbursement") {
-            const grossClaim =
-              claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
-                ? decimalOrStringToCents(claim.requestedAmountYuan)
-                : claim.requestedAmountCents;
+          const claimVoidedCents =
+            (claim as { voidedRemainingAmountCents?: bigint | null }).voidedRemainingAmountCents ?? 0n;
+          const grossClaim =
+            claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
+              ? decimalOrStringToCents(claim.requestedAmountYuan)
+              : claim.requestedAmountCents;
+          if (claimVoidedCents > 0n) {
+            // Short-closed claim: derive net settled directly from loanOffset + net cash paid
+            // (fundedAmountCents - claimRefund) so both pre- and post-short-close refunds stay exact.
+            const loanOffsetCents =
+              (claim as { loanOffsetAmountCents?: bigint | null }).loanOffsetAmountCents ?? 0n;
+            const fundedCents = (claim as { fundedAmountCents?: bigint | null }).fundedAmountCents;
+            settledAgainstBatchCents +=
+              typeof fundedCents === "bigint"
+                ? loanOffsetCents + maxZero(fundedCents - claimRefund)
+                : maxZero(grossClaim - claimVoidedCents);
+          } else if (claim.claimType === "reimbursement") {
             settledAgainstBatchCents += maxZero(grossClaim - claimRefund);
           } else {
             const paidClaim =
               claim.status === "paid" || claim.status === "offset_completed"
-                ? claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
-                  ? decimalOrStringToCents(claim.requestedAmountYuan)
-                  : claim.requestedAmountCents
+                ? grossClaim
                 : (claim.fundedAmountCents ?? 0n);
             settledAgainstBatchCents += maxZero(paidClaim - claimRefund);
           }
@@ -4132,6 +4144,9 @@ export class FinanceReportsService {
                 reason: true,
                 requestedAmountCents: true,
                 requestedAmountYuan: true,
+                loanOffsetAmountCents: true,
+                fundedAmountCents: true,
+                voidedRemainingAmountCents: true,
                 approvedAt: true,
                 updatedAt: true,
                 createdAt: true
@@ -4401,7 +4416,17 @@ export class FinanceReportsService {
           claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
             ? decimalOrStringToCents(claim.requestedAmountYuan)
             : claim.requestedAmountCents;
+        const voidedRemaining =
+          (claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n;
         const refunded = refundByClaimId.get(claim.id) ?? 0n;
+        if (voidedRemaining > 0n) {
+          const loanOffset =
+            (claim as { loanOffsetAmountCents?: bigint | null }).loanOffsetAmountCents ?? 0n;
+          const funded = (claim as { fundedAmountCents?: bigint | null }).fundedAmountCents;
+          return typeof funded === "bigint"
+            ? loanOffset + maxZero(funded - refunded)
+            : maxZero(gross - voidedRemaining);
+        }
         return maxZero(gross - refunded);
       };
 

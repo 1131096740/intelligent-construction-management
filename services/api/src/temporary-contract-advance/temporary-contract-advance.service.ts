@@ -64,6 +64,13 @@ import {
   paymentExecutionAuditMetadata,
   resolveCompanyExecutionCapability
 } from "../payment/payment-execution-authority";
+import type { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
+import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects,
+  validateVoidRemainingInputs
+} from "../payment/payment-remaining-void.helper";
 import {
   assertNoBlockingFundAccountCorrection,
   assertPaymentFinancialAccountAuthority
@@ -655,6 +662,11 @@ export class TemporaryContractAdvanceService {
         approvedAmountCents:
           row.approvedAmountCents !== null ? moneyCentsToApi(row.approvedAmountCents) : null,
         paidAmountCents: moneyCentsToApi(row.paidAmountCents),
+        voidedRemainingAmountCents: moneyCentsToApi(
+          (row as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n
+        ),
+        closedShortAt: (row as { closedShortAt?: Date | null }).closedShortAt?.toISOString() ?? null,
+        closedShortReason: (row as { closedShortReason?: string | null }).closedShortReason ?? null,
         convertedAmountCents: moneyCentsToApi(row.convertedAmountCents),
         refundedAmountCents: moneyCentsToApi(row.refundedAmountCents),
         expenseConvertedAmountCents: moneyCentsToApi(row.expenseConvertedAmountCents),
@@ -1103,11 +1115,19 @@ export class TemporaryContractAdvanceService {
       balances.availableForClosureCents > 0n &&
       canPerform("temporary_contract_advance.convert_expense", actorRoles);
     const approvedCents = row.approvedAmountCents ?? row.requestedAmountCents;
+    const voidedRemainingCents = (row as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n;
+    const effectiveApprovedCents = approvedCents > voidedRemainingCents ? approvedCents - voidedRemainingCents : 0n;
     const companyExecutionCapability = resolveCompanyExecutionCapability(actorRoles);
     const canExecute =
       (row.status === "approved_pending_payment" || row.status === "partially_paid") &&
-      row.paidAmountCents < approvedCents &&
+      row.paidAmountCents < effectiveApprovedCents &&
       companyExecutionCapability.canExecute;
+    const canVoidRemaining =
+      (row.status === "approved_pending_payment" || row.status === "partially_paid") &&
+      voidedRemainingCents === 0n &&
+      row.paidAmountCents < effectiveApprovedCents &&
+      !(actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0) &&
+      (actorRoles.includes("finance_staff") || actorRoles.includes("finance_director"));
 
     const bindableContracts = canBindContract
       ? await this.loadBindableContractsForAdvance(row.projectId, row.payerCompanyEntityId, {
@@ -1153,6 +1173,9 @@ export class TemporaryContractAdvanceService {
         approvedAmountCents:
           row.approvedAmountCents !== null ? moneyCentsToApi(row.approvedAmountCents) : null,
         paidAmountCents: moneyCentsToApi(row.paidAmountCents),
+        voidedRemainingAmountCents: moneyCentsToApi(voidedRemainingCents),
+        closedShortAt: (row as { closedShortAt?: Date | null }).closedShortAt?.toISOString() ?? null,
+        closedShortReason: (row as { closedShortReason?: string | null }).closedShortReason ?? null,
         convertedAmountCents: moneyCentsToApi(row.convertedAmountCents),
         refundedAmountCents: moneyCentsToApi(row.refundedAmountCents),
         expenseConvertedAmountCents: moneyCentsToApi(row.expenseConvertedAmountCents),
@@ -1305,6 +1328,7 @@ export class TemporaryContractAdvanceService {
           !(actorScopes.globalRoleKeys.includes("super_admin") && actorRoles.length === 0) &&
           (row.applicantUserId === actorUserId ||
             canPerform("temporary_contract_advance.void_approved", actorRoles)),
+        canVoidRemaining,
         canExecute,
         executionMode: canExecute ? companyExecutionCapability.executionMode : null,
         requiresDirectorProxyReason: canExecute
@@ -2607,6 +2631,14 @@ export class TemporaryContractAdvanceService {
     ) {
       throw new BadRequestException("实际付款资金账户格式不正确，请选择公司账户或公共现金");
     }
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = input.voidRemainingReason?.trim() ?? "";
+    if (
+      voidRemainingAfterPayment &&
+      (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)
+    ) {
+      throw new BadRequestException("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+    }
 
     const hasPreCheckExecution =
       typeof (this.prisma as unknown as { temporaryContractAdvanceExecution?: { findUnique?: unknown } })?.temporaryContractAdvanceExecution?.findUnique === "function" &&
@@ -2617,6 +2649,12 @@ export class TemporaryContractAdvanceService {
         if (existing.temporaryAdvanceId !== id || existing.amountCents !== amountCents) {
           throw new ConflictException("实付登记幂等键已用于其他请求");
         }
+        await this.assertSameExecutionVoidRemainingReplay(
+          this.prisma as unknown as Prisma.TransactionClient,
+          id,
+          existing.id,
+          { voidRemainingAfterPayment, voidRemainingReason }
+        );
         return {
           id: existing.id,
           temporaryAdvanceId: existing.temporaryAdvanceId,
@@ -2671,6 +2709,17 @@ export class TemporaryContractAdvanceService {
           effectiveRoles: actorRoles
         }
       );
+      if (voidRemainingAfterPayment) {
+        await assertVoidRemainingAuthority(
+          this.prisma as unknown as Prisma.TransactionClient,
+          {
+            actorUserId,
+            channel: "company",
+            globalRoles: actorScopes.globalRoleKeys,
+            projectRoles: actorScopes.projectRoleKeys
+          }
+        );
+      }
       if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
         throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
       }
@@ -2678,11 +2727,15 @@ export class TemporaryContractAdvanceService {
         throw new ConflictException("只有已批准待实付或部分实付状态的单据可以登记实付");
       }
       const approvedCents = current.approvedAmountCents ?? current.requestedAmountCents;
-      const remainingPayableCents = approvedCents - current.paidAmountCents;
+      const preVoidedCents = current.voidedRemainingAmountCents ?? 0n;
+      const remainingPayableCents = approvedCents - preVoidedCents - current.paidAmountCents;
       if (amountCents > remainingPayableCents) {
         throw new BadRequestException(
           `实付金额超过剩余可付额度，当前最多可实付 ${formatYuanFromCents(remainingPayableCents)} 元`
         );
+      }
+      if (voidRemainingAfterPayment && amountCents === remainingPayableCents) {
+        throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
       }
     }
 
@@ -2706,6 +2759,12 @@ export class TemporaryContractAdvanceService {
           if (existing.temporaryAdvanceId !== id || existing.amountCents !== amountCents) {
             throw new ConflictException("实付登记幂等键已用于其他请求");
           }
+          await this.assertSameExecutionVoidRemainingReplay(
+            tx,
+            id,
+            existing.id,
+            { voidRemainingAfterPayment, voidRemainingReason }
+          );
           return {
             id: existing.id,
             temporaryAdvanceId: existing.temporaryAdvanceId,
@@ -2757,6 +2816,14 @@ export class TemporaryContractAdvanceService {
           globalRoles: actorScopes.globalRoleKeys,
           effectiveRoles: actorRoles
         });
+        if (voidRemainingAfterPayment) {
+          await assertVoidRemainingAuthority(tx, {
+            actorUserId,
+            channel: "company",
+            globalRoles: actorScopes.globalRoleKeys,
+            projectRoles: actorScopes.projectRoleKeys
+          });
+        }
         if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
           throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
         }
@@ -2764,11 +2831,15 @@ export class TemporaryContractAdvanceService {
           throw new ConflictException("只有已批准待实付或部分实付状态的单据可以登记实付");
         }
         const approvedCents = current.approvedAmountCents ?? current.requestedAmountCents;
-        const remainingPayableCents = approvedCents - current.paidAmountCents;
+        const currentVoidedCents = current.voidedRemainingAmountCents ?? 0n;
+        const remainingPayableCents = approvedCents - currentVoidedCents - current.paidAmountCents;
         if (amountCents > remainingPayableCents) {
           throw new BadRequestException(
             `实付金额超过剩余可付额度，当前最多可实付 ${formatYuanFromCents(remainingPayableCents)} 元`
           );
+        }
+        if (voidRemainingAfterPayment && amountCents === remainingPayableCents) {
+          throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
         }
 
         if (!this.auth) {
@@ -2964,22 +3035,62 @@ export class TemporaryContractAdvanceService {
         });
 
         const nextPaidCents = current.paidAmountCents + amountCents;
+        const remainingAfterThisCents = approvedCents - currentVoidedCents - nextPaidCents;
+        const didVoidRemaining =
+          voidRemainingAfterPayment &&
+          remainingAfterThisCents > 0n &&
+          currentVoidedCents === 0n;
+        const nextVoidedCents = didVoidRemaining
+          ? remainingAfterThisCents
+          : currentVoidedCents;
         const nextStatus = deriveStatusAfterPaymentOrClosure({
           approvedAmountCents: current.approvedAmountCents,
           requestedAmountCents: current.requestedAmountCents,
           paidAmountCents: nextPaidCents,
+          voidedRemainingAmountCents: nextVoidedCents,
           convertedAmountCents: current.convertedAmountCents,
           refundedAmountCents: current.refundedAmountCents,
           expenseConvertedAmountCents: current.expenseConvertedAmountCents
         });
+        const voidedNow = didVoidRemaining ? new Date() : null;
 
         await tx.temporaryContractAdvance.update({
           where: { id: current.id },
           data: {
             paidAmountCents: nextPaidCents,
-            status: nextStatus
+            status: nextStatus,
+            ...(didVoidRemaining
+              ? {
+                  voidedRemainingAmountCents: nextVoidedCents,
+                  closedShortAt: voidedNow,
+                  closedShortByUserId: actorUserId,
+                  closedShortReason: voidRemainingReason
+                }
+              : {}),
+            ...(nextStatus === "closed" ? { closedAt: new Date() } : {})
           }
         });
+
+        if (didVoidRemaining) {
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
+            actorUserId,
+            domainAction: "temporary_contract_advance.remaining_voided",
+            businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+            businessId: current.id,
+            code: current.code,
+            projectId: current.projectId,
+            originalApprovedCents: approvedCents,
+            paidCents: nextPaidCents,
+            voidedRemainingCents: remainingAfterThisCents,
+            reason: voidRemainingReason,
+            applicantUserId: current.applicantUserId,
+            extraMetadata: {
+              triggeredByExecutionId: execution.id,
+              mode: "short_close_on_payment"
+            }
+          });
+        }
 
         await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
           tx,
@@ -3018,7 +3129,239 @@ export class TemporaryContractAdvanceService {
         };
       },
       { label: "temporary_contract_advance.record_execution" }
+    ).then((res) => {
+      if (voidRemainingAfterPayment) afterVoidRemainingCommitted();
+      return res;
+    });
+  }
+
+  async voidRemaining(
+    id: string,
+    actorUserId: string,
+    input: VoidRemainingPaymentDto
+  ) {
+    const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
+
+    const preRow = await this.prisma.temporaryContractAdvance.findUnique({ where: { id } });
+    if (!preRow) {
+      throw new NotFoundException("未找到对应的待补合同暂付款单据");
+    }
+    if (!["approved_pending_payment", "partially_paid"].includes(preRow.status)) {
+      throw new ConflictException("仅已审批待付或部分实付中的待补合同暂付款支持作废未付金额");
+    }
+    await this.assertProjectActive(
+      this.prisma,
+      preRow.projectId,
+      "所属项目已停用，不能作废待补合同暂付款未付余额"
     );
+    const preScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+      this.prisma as unknown as Prisma.TransactionClient,
+      actorUserId,
+      preRow.projectId
+    );
+    await assertVoidRemainingAuthority(this.prisma as unknown as Prisma.TransactionClient, {
+      actorUserId,
+      channel: "company",
+      globalRoles: preScopes.globalRoleKeys,
+      projectRoles: preScopes.projectRoleKeys
+    });
+    if (!this.auth) {
+      throw new BadRequestException("密码确认服务暂不可用");
+    }
+    const verifyPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth,
+      actorUserId,
+      confirmationPassword,
+      { passTxToLegacyMock: true }
+    );
+
+    const result = await withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        await verifyPasswordInTx(tx);
+        const current = await this.lockAdvanceForUpdate(tx, id);
+        if (!["approved_pending_payment", "partially_paid"].includes(current.status)) {
+          throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
+        }
+        await this.assertProjectActive(
+          tx,
+          current.projectId,
+          "所属项目已停用，不能作废待补合同暂付款未付余额"
+        );
+        const scopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
+          tx,
+          actorUserId,
+          current.projectId
+        );
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId,
+          channel: "company",
+          globalRoles: scopes.globalRoleKeys,
+          projectRoles: scopes.projectRoleKeys
+        });
+
+        const approvedCents = current.approvedAmountCents ?? current.requestedAmountCents;
+        const alreadyVoided = current.voidedRemainingAmountCents ?? 0n;
+        if (alreadyVoided > 0n || current.closedShortAt != null) {
+          throw new ConflictException("该待补合同暂付款已作废过剩余未付金额，无需重复操作");
+        }
+        const remainingCents = approvedCents - current.paidAmountCents;
+        if (remainingCents <= 0n) {
+          throw new ConflictException("该待补合同暂付款已全额实付，无剩余额度可作废");
+        }
+
+        const now = new Date();
+        const isZeroPaid = current.paidAmountCents === 0n;
+        let nextStatus: TemporaryContractAdvanceStatus;
+        if (isZeroPaid) {
+          const execCount = await tx.temporaryContractAdvanceExecution.count({
+            where: { temporaryAdvanceId: current.id }
+          });
+          if (execCount > 0) {
+            throw new ConflictException("该待补合同暂付款已存在实际付款记录，请刷新后重试");
+          }
+          if (current.approvedAmountCents === null) {
+            throw new ConflictException("待补合同暂付款缺少批准金额，不能整单作废");
+          }
+          nextStatus = "abandoned";
+          await tx.temporaryContractAdvance.update({
+            where: { id: current.id },
+            data: {
+              status: "abandoned",
+              voidedRemainingAmountCents: remainingCents,
+              closedShortAt: now,
+              closedShortByUserId: actorUserId,
+              closedShortReason: reason
+            }
+          });
+        } else {
+          nextStatus = deriveStatusAfterPaymentOrClosure({
+            approvedAmountCents: current.approvedAmountCents,
+            requestedAmountCents: current.requestedAmountCents,
+            paidAmountCents: current.paidAmountCents,
+            voidedRemainingAmountCents: remainingCents,
+            convertedAmountCents: current.convertedAmountCents,
+            refundedAmountCents: current.refundedAmountCents,
+            expenseConvertedAmountCents: current.expenseConvertedAmountCents
+          });
+          await tx.temporaryContractAdvance.update({
+            where: { id: current.id },
+            data: {
+              status: nextStatus,
+              voidedRemainingAmountCents: remainingCents,
+              closedShortAt: now,
+              closedShortByUserId: actorUserId,
+              closedShortReason: reason,
+              ...(nextStatus === "closed" ? { closedAt: now } : {})
+            }
+          });
+        }
+
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId,
+          domainAction: "temporary_contract_advance.remaining_voided",
+          businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+          businessId: current.id,
+          code: current.code,
+          projectId: current.projectId,
+          originalApprovedCents: approvedCents,
+          paidCents: current.paidAmountCents,
+          voidedRemainingCents: remainingCents,
+          reason,
+          applicantUserId: current.applicantUserId,
+          extraMetadata: {
+            mode: isZeroPaid ? "full_unpaid_void" : "short_close_standalone"
+          }
+        });
+
+        return {
+          id: current.id,
+          code: current.code,
+          status: nextStatus,
+          paidAmountCents: moneyCentsToApi(current.paidAmountCents),
+          voidedRemainingAmountCents: moneyCentsToApi(remainingCents),
+          closedShortAt: now.toISOString(),
+          closedShortReason: reason
+        };
+      },
+      { label: "temporary_contract_advance.void_remaining" }
+    );
+
+    await this.approvalForms?.tryRefreshLatestForBusiness(
+      TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+      id,
+      actorUserId,
+      "temporary_contract_advance.remaining_voided"
+    );
+    afterVoidRemainingCommitted();
+    return result;
+  }
+
+  private async assertSameExecutionVoidRemainingReplay(
+    tx: Prisma.TransactionClient,
+    advanceId: string,
+    executionId: string,
+    requested: { voidRemainingAfterPayment: boolean; voidRemainingReason: string }
+  ): Promise<void> {
+    const advance =
+      typeof tx.temporaryContractAdvance?.findUnique === "function"
+        ? await tx.temporaryContractAdvance.findUnique({
+            where: { id: advanceId },
+            select: {
+              voidedRemainingAmountCents: true,
+              closedShortAt: true,
+              closedShortReason: true
+            }
+          })
+        : null;
+    const advanceWasShortClosed = Boolean(
+      advance &&
+        (advance.closedShortAt != null || (advance.voidedRemainingAmountCents ?? 0n) > 0n)
+    );
+    let didVoidOnThisExecution = false;
+    if (advanceWasShortClosed) {
+      const auditClient = (tx as unknown as {
+        auditLog?: {
+          findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null>;
+        };
+      }).auditLog;
+      if (typeof auditClient?.findFirst === "function") {
+        const voidAudit = await auditClient.findFirst({
+          where: {
+            action: "temporary_contract_advance.remaining_voided",
+            businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+            businessId: advanceId
+          },
+          orderBy: { createdAt: "desc" },
+          select: { metadata: true }
+        });
+        if (voidAudit) {
+          const meta =
+            voidAudit.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+              ? (voidAudit.metadata as Record<string, unknown>)
+              : null;
+          if (meta && typeof meta.triggeredByExecutionId === "string") {
+            didVoidOnThisExecution = meta.triggeredByExecutionId === executionId;
+          } else {
+            didVoidOnThisExecution = false;
+          }
+        } else {
+          didVoidOnThisExecution = true;
+        }
+      } else {
+        didVoidOnThisExecution = true;
+      }
+    }
+    if (requested.voidRemainingAfterPayment !== didVoidOnThisExecution) {
+      throw new ConflictException("实付登记幂等键已用于其他请求");
+    }
+    if (
+      requested.voidRemainingAfterPayment &&
+      (advance?.closedShortReason ?? "").trim() !== requested.voidRemainingReason
+    ) {
+      throw new ConflictException("实付登记幂等键已用于其他请求");
+    }
   }
 
   /**
@@ -3209,6 +3552,7 @@ export class TemporaryContractAdvanceService {
           approvedAmountCents: current.approvedAmountCents,
           requestedAmountCents: current.requestedAmountCents,
           paidAmountCents: current.paidAmountCents,
+          voidedRemainingAmountCents: current.voidedRemainingAmountCents,
           convertedAmountCents: nextConvertedCents,
           refundedAmountCents: current.refundedAmountCents,
           expenseConvertedAmountCents: current.expenseConvertedAmountCents
@@ -3588,6 +3932,7 @@ export class TemporaryContractAdvanceService {
           approvedAmountCents: current.approvedAmountCents,
           requestedAmountCents: current.requestedAmountCents,
           paidAmountCents: current.paidAmountCents,
+          voidedRemainingAmountCents: current.voidedRemainingAmountCents,
           convertedAmountCents: current.convertedAmountCents,
           refundedAmountCents: nextRefundedCents,
           expenseConvertedAmountCents: current.expenseConvertedAmountCents
@@ -4027,6 +4372,7 @@ export class TemporaryContractAdvanceService {
               approvedAmountCents: current.approvedAmountCents,
               requestedAmountCents: current.requestedAmountCents,
               paidAmountCents: current.paidAmountCents,
+              voidedRemainingAmountCents: current.voidedRemainingAmountCents,
               convertedAmountCents: current.convertedAmountCents,
               refundedAmountCents: current.refundedAmountCents,
               expenseConvertedAmountCents: nextExpenseCents

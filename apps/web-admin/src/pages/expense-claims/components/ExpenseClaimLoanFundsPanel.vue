@@ -32,6 +32,7 @@ import {
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import JgVoidRemainingAfterPayField from "../../../components/JgVoidRemainingAfterPayField.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { planOperationalAutoAllocations } from "../../../lib/registered-operational-funding";
@@ -136,7 +137,10 @@ const canRepay = computed(() =>
   )
 );
 const remainingDisburseCents = computed(() => {
-  const remaining = BigInt(props.detail.requestedAmountCents) - BigInt(props.detail.fundedAmountCents);
+  const remaining =
+    BigInt(props.detail.requestedAmountCents) -
+    BigInt(props.detail.fundedAmountCents) -
+    BigInt(props.detail.voidedRemainingAmountCents ?? "0");
   return remaining > 0n ? remaining.toString() : "0";
 });
 const availableRepayCents = computed(() => {
@@ -493,8 +497,37 @@ async function submitChannelAdjustment() {
   }
 }
 
+const disburseVoidRemainingAfterPay = ref(false);
+const disburseVoidRemainingReason = ref("");
+
+const disburseRemainingAfterEnterCents = computed(() => {
+  const totalRem = BigInt(remainingDisburseCents.value || "0");
+  if (totalRem <= 0n) return 0n;
+  try {
+    const entered = BigInt(yuanTextToCentsText(disburseForm.value.amountYuan.trim()));
+    if (entered <= 0n || entered >= totalRem) return 0n;
+    return totalRem - entered;
+  } catch {
+    return 0n;
+  }
+});
+
+watch(disburseRemainingAfterEnterCents, (rem) => {
+  if (rem <= 0n) {
+    disburseVoidRemainingAfterPay.value = false;
+    disburseVoidRemainingReason.value = "";
+  }
+});
+
+function formatLoanPlainYuan(cents: bigint): string {
+  const abs = cents < 0n ? -cents : cents;
+  return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
 async function openDisburseDialog() {
   disburseError.value = "";
+  disburseVoidRemainingAfterPay.value = false;
+  disburseVoidRemainingReason.value = "";
   const remainingYuan = centsTextToYuanText(remainingDisburseCents.value).replaceAll(",", "");
   disburseForm.value = {
     scopeKey: "",
@@ -601,6 +634,13 @@ async function submitDisbursement() {
       }
     }
 
+    const shouldVoidLoanRemaining =
+      disburseVoidRemainingAfterPay.value && disburseRemainingAfterEnterCents.value > 0n;
+    const loanVoidReason = disburseVoidRemainingReason.value.trim();
+    if (shouldVoidLoanRemaining && (loanVoidReason.length < 2 || loanVoidReason.length > 500)) {
+      throw new Error("勾选作废剩余未放款额度时，请填写作废原因（2-500字）");
+    }
+
     disburseSubmitting.value = true;
     const scopeParam = account.kind === "public_cash" ? "public_cash" : undefined;
     const uploaded = await uploadLoanDisbursementVoucherWithCapability(
@@ -617,6 +657,9 @@ async function submitDisbursement() {
       ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
       ...(bankFeeCents ? { bankFeeCents } : {}),
       ...(disburseForm.value.note.trim() ? { note: disburseForm.value.note.trim() } : {}),
+      ...(shouldVoidLoanRemaining
+        ? { voidRemainingAfterPayment: true, voidRemainingReason: loanVoidReason }
+        : {}),
       registeredFunding: {
         scopeKey: account.scopeKey,
         expectedRegistrationId: account.currentRegistrationId,
@@ -1146,6 +1189,14 @@ async function generateFinalDisbursementPdf() {
         <BankFeeOptionalField
           v-model="disburseForm.bankFeeYuan"
           :visible="selectedDisburseAccount?.kind === 'company'"
+          :disabled="disburseSubmitting"
+        />
+
+        <JgVoidRemainingAfterPayField
+          v-if="disburseRemainingAfterEnterCents > 0n"
+          v-model:checked="disburseVoidRemainingAfterPay"
+          v-model:reason="disburseVoidRemainingReason"
+          :remaining-after-pay-yuan-text="formatLoanPlainYuan(disburseRemainingAfterEnterCents)"
           :disabled="disburseSubmitting"
         />
 

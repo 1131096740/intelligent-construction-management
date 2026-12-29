@@ -46,10 +46,14 @@ describe("company-transfer-filter.helpers", () => {
     expect(classifyCompanyTransferStatus("approved_pending_execution")).toBe("approved");
     expect(classifyCompanyTransferStatus("partially_executed")).toBe("in_progress");
     expect(classifyCompanyTransferStatus("completed")).toBe("completed");
+    expect(classifyCompanyTransferStatus("approved", "已按实结清（余款已作废）")).toBe("completed");
+    expect(classifyCompanyTransferStatus("abandoned", "已整单作废")).toBe("abandoned");
     expect(classifyCompanyTransferStatus("returned_for_revision")).toBe("rejected");
     expect(classifyCompanyTransferStatus("withdrawn")).toBe("abandoned");
 
     expect(resolveCompanyTransferStatusTone("completed")).toBe("success");
+    expect(resolveCompanyTransferStatusTone("approved", "已按实结清（余款已作废）")).toBe("success");
+    expect(resolveCompanyTransferStatusTone("abandoned", "已整单作废")).toBe("default");
     expect(resolveCompanyTransferStatusTone("approved_pending_payment")).toBe("primary");
     expect(resolveCompanyTransferStatusTone("pending_approval")).toBe("warning");
     expect(resolveCompanyTransferStatusTone("returned")).toBe("danger");

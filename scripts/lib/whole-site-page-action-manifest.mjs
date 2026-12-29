@@ -16923,7 +16923,7 @@ export async function proveReadOnlyPaymentRecovery(root) {
       recoveryProof: ["this.executions.recoveryProof"]
     }],
     ["payment/registered-payment-execution.service.ts", {
-      recoveryProof: ["this.prisma.$transaction", "this.canRegister", "tx.paymentExecution.findUnique", "input.idempotencyKey.trim().toLowerCase", "input.idempotencyKey.trim", "currentRegisteredPaymentDomain", "tx.registeredPaymentFunding.findUnique", "offsetClient.findUnique", "registeredPaymentFingerprint", "readRegisteredProjectAdvanceStatus", "new ForbiddenException"],
+      recoveryProof: ["this.prisma.$transaction", "this.canRegister", "tx.paymentExecution.findUnique", "input.idempotencyKey.trim().toLowerCase", "input.idempotencyKey.trim", "currentRegisteredPaymentDomain", "tx.registeredPaymentFunding.findUnique", "offsetClient.findUnique", "normalizeOutboundLoanOffsetInput", "outboundLoanOffsetFingerprint", "input.idempotencyKey.trim().toLowerCase", "input.idempotencyKey.trim", "?.trim", "registeredPaymentFingerprint", "readRegisteredProjectAdvanceStatus", "new ForbiddenException"],
       canRegister: ["this.roles.resolveActiveRoleScopesInTransaction", "roles.some", "[].includes"]
     }],
     ["payment/registered-payment-domain.ts", {
@@ -16945,8 +16945,24 @@ export async function proveReadOnlyPaymentRecovery(root) {
       resolveWithClient: ["client.user.findUnique", "new Error", "new Error", "client.userPosition.findMany", "new Error", "Array.from", "new Set", "assignments.map", "new Error", "client.position.findMany", "new Error", "new Map", "positions.map", "new Error", "positionIds.map", "positionsById.get", "roleKeys.some", "supportedRoleKeys.includes", "new Error", "Array.from().sort", "Array.from", "new Set"]
     }],
     ["payment/registered-payment-funding.ts", {
-      registeredPaymentFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "?.trim", "?.trim", "[].sort", "a.sourceBatchId.localeCompare", "input.contractHistoryConfirmation.reason.trim", "input.contractHistoryConfirmation.evidence.trim", "confirmedProjectAdvancePayload", "input.directorProxyReason.trim", "input.directorProxyReason.trim", "input.outboundLoanOffset.counterpartyKey.trim", "input.outboundLoanOffset.offsetAmountCents.trim", "input.outboundLoanOffset.offsetAmountYuan.trim", "input.outboundLoanOffset.offsetNote.trim", "input.outboundLoanOffset.crossPartyBasis.trim", "input.outboundLoanOffset.crossPartyBasis.trim", "input.outboundLoanOffset.crossPartyEvidenceFileId.trim", "input.outboundLoanOffset.crossPartyEvidenceFileId.trim"],
+      registeredPaymentFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "?.trim", "?.trim", "?.trim", "[].sort", "a.sourceBatchId.localeCompare", "input.contractHistoryConfirmation.reason.trim", "input.contractHistoryConfirmation.evidence.trim", "confirmedProjectAdvancePayload", "input.directorProxyReason.trim", "input.directorProxyReason.trim", "input.outboundLoanOffset.counterpartyKey.trim", "input.outboundLoanOffset.offsetAmountCents.trim", "input.outboundLoanOffset.offsetAmountYuan.trim", "input.outboundLoanOffset.offsetNote.trim", "input.outboundLoanOffset.crossPartyBasis.trim", "input.outboundLoanOffset.crossPartyBasis.trim", "input.outboundLoanOffset.crossPartyEvidenceFileId.trim", "input.outboundLoanOffset.crossPartyEvidenceFileId.trim"],
       readRegisteredProjectAdvanceStatus: ["tx.registeredPaymentProjectAdvance.findUnique", "registeredProjectAdvanceReceiptStatus"]
+    }],
+    ["payment/payment-outbound-loan-offset.ts", {
+      outboundLoanOffsetFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "params.totalAmountCents.toString", "params.cashPaidCents.toString", "params.offsetAmountCents.toString", "?.trim"],
+      normalizeOutboundLoanOffsetInput: [
+        "raw.counterpartyKey.trim", "new BadRequestException", "parseOutboundLoanCounterpartyKey", "new BadRequestException", "String().trim", "String", "parseMoneyCentsInput", "String().trim", "String", "new BadRequestException", "String().trim", "String", "normalizeBusinessAmount", "String().trim", "String", "new BadRequestException", "businessAmountToLegacyCents", "new BadRequestException", "BigInt", "new BadRequestException", "centsToExactYuan4", "new BadRequestException", "new BadRequestException", "new BadRequestException", "new BadRequestException", "raw.offsetNote.trim", "new BadRequestException", "raw.crossPartyBasis.trim", "raw.crossPartyBasis.trim", "new BadRequestException", "raw.crossPartyEvidenceFileId.trim", "raw.crossPartyEvidenceFileId.trim",
+        "raw.confirmationPassword.trim",
+        "centsToExactYuan4"
+      ],
+      centsToExactYuan4: ["?.toString().padStart", "?.toString"]
+    }],
+    ["money/decimal-money.ts", {
+      parseMoneyCentsInput: ["parseMoneyCents", "new BadRequestException"],
+      parseMoneyCents: ["NON_NEGATIVE_CENTS_TEXT.test", "new Error", "BigInt", "isWithinPostgresBigIntRange", "new Error"]
+    }],
+    ["money/money-storage-range.ts", {
+      isWithinPostgresBigIntRange: []
     }],
     ["payment/registered-payment-project-advance.ts", {
       confirmedProjectAdvancePayload: ["input.sourceAllocations.map().sort", "input.sourceAllocations.map", "left.sourceBatchId.localeCompare", "input.reason.trim", "input.evidence.trim"],
@@ -16988,8 +17004,12 @@ export async function proveReadOnlyPaymentRecovery(root) {
           calls.push((node.type === "NewExpression" ? "new " : "") + callPath(node.callee));
         }
         if (["ImportExpression", "TaggedTemplateExpression", "UpdateExpression"].includes(node.type) ||
-            node.type === "AssignmentExpression" && (relative !== "auth/company-role-resolver.service.ts" ||
-              node.left.type !== "Identifier" || !["user", "assignments", "positions"].includes(node.left.name))) safe = false;
+            node.type === "AssignmentExpression" && !(
+              (relative === "auth/company-role-resolver.service.ts" &&
+                node.left.type === "Identifier" && ["user", "assignments", "positions"].includes(node.left.name)) ||
+              (relative === "payment/payment-outbound-loan-offset.ts" &&
+                node.left.type === "Identifier" && ["centsFromCentsInput", "centsFromYuanInput"].includes(node.left.name))
+            )) safe = false;
       });
       if (!safe || JSON.stringify(calls.sort()) !== JSON.stringify(allowed.sort())) return false;
     }

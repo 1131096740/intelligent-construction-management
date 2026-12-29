@@ -43,6 +43,7 @@ import {
   WithdrawTemporaryContractAdvanceExpenseConversionDto
 } from "./dto/temporary-contract-advance.dto";
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
+import { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
 
 @Controller("temporary-contract-advances")
 @ServiceScopedAuth("服务层按登录人项目可见范围、有效角色与经办审批身份校验待补合同暂付款全流程")
@@ -209,6 +210,15 @@ export class TemporaryContractAdvanceController {
     @Body() body: RecordTemporaryContractAdvanceExecutionDto
   ) {
     return this.advances.recordExecution(advanceId, user.id, body);
+  }
+
+  @Post(":advanceId/void-remaining")
+  voidRemaining(
+    @Param("advanceId") advanceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidRemainingPaymentDto
+  ) {
+    return this.advances.voidRemaining(advanceId, user.id, body);
   }
 
   @Post(":advanceId/contract-bindings")

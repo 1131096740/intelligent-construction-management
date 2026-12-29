@@ -219,6 +219,17 @@
                   :options="filterOptions.businessType"
                 />
               </div>
+              <div
+                v-if="hasPayableItemsInActiveQueue"
+                class="home-filter-select"
+              >
+                <t-select
+                  v-model="filters.paymentPriority"
+                  size="medium"
+                  aria-label="按付款优先级筛选"
+                  :options="paymentPriorityFilterOptions"
+                />
+              </div>
             </template>
             <template #advanced>
               <label class="home-advanced-field">
@@ -329,6 +340,17 @@
               >
                 {{ row.businessTypeLabel }}
               </t-tag>
+              <JgPaymentPriorityControl
+                v-if="row.paymentPriorityBusinessType && row.businessId"
+                :business-type="row.paymentPriorityBusinessType"
+                :business-id="row.businessId"
+                :priority="row.paymentPriority"
+                :note="row.paymentPriorityNote"
+                :updated-by-name="row.paymentPriorityUpdatedByName"
+                :updated-at="row.paymentPriorityUpdatedAt"
+                :can-edit="Boolean(row.canSetPaymentPriority)"
+                @updated="handlePaymentPriorityUpdated"
+              />
             </template>
             <template #facts>
               <div
@@ -425,7 +447,20 @@
             </span>
           </template>
           <template #statusLabel="{ row }">
-            <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
+            <div class="home-table-person">
+              <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
+              <JgPaymentPriorityControl
+                v-if="row.paymentPriorityBusinessType && row.businessId"
+                :business-type="row.paymentPriorityBusinessType"
+                :business-id="row.businessId"
+                :priority="row.paymentPriority"
+                :note="row.paymentPriorityNote"
+                :updated-by-name="row.paymentPriorityUpdatedByName"
+                :updated-at="row.paymentPriorityUpdatedAt"
+                :can-edit="Boolean(row.canSetPaymentPriority)"
+                @updated="handlePaymentPriorityUpdated"
+              />
+            </div>
           </template>
           <template #summary="{ row }">
             <JgLedgerSummaryCell :text="row.summaryText" />
@@ -618,6 +653,8 @@ import {
   type UserFormDraftSyncMessage
 } from "../../api/user-form-draft.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
+import JgPaymentPriorityControl from "../../components/JgPaymentPriorityControl.vue";
+import type { PaymentQueuePriorityResponse } from "../../api/payment-queue-priority.api";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -827,7 +864,11 @@ const mobileSecondaryStats = computed(() =>
   }))
 );
 const mobileHeroPreviewRows = computed(() =>
-  allRows.value.filter((row) => row.queueId === "pending").slice(0, 3)
+  filterAndSortHomeWorkItemRows(
+    allRows.value.filter((row) => row.queueId === "pending"),
+    emptyHomeWorkItemFilters(),
+    "pending"
+  ).slice(0, 3)
 );
 const mobileShortcuts = computed(() => {
   const visiblePaths = new Set(
@@ -884,11 +925,50 @@ const activeAdvancedFilterCount = computed(() => {
   if (isCustomSort.value) count += 1;
   return count;
 });
+const paymentPriorityFilterOptions = [
+  { label: "全部付款优先级", value: "" },
+  { label: "只看优先付", value: "urgent" },
+  { label: "隐藏可暂缓", value: "hide_deferred" }
+];
+
+const hasPayableItemsInActiveQueue = computed(() =>
+  activeQueue.value === "pending" &&
+  allRows.value.some((row) => row.queueId === "pending" && Boolean(row.paymentPriorityBusinessType))
+);
+
+function handlePaymentPriorityUpdated(payload: PaymentQueuePriorityResponse) {
+  const current = workItems.value;
+  if (!current) return;
+  const updatedPending = current.queues.pending.map((item) => {
+    if (
+      item.paymentPriorityBusinessType === payload.businessType &&
+      item.businessId === payload.businessId
+    ) {
+      return {
+        ...item,
+        paymentPriority: payload.priority,
+        paymentPriorityNote: payload.note,
+        paymentPriorityUpdatedByName: payload.updatedByName,
+        paymentPriorityUpdatedAt: payload.updatedAt
+      };
+    }
+    return item;
+  });
+  workItems.value = {
+    ...current,
+    queues: {
+      ...current.queues,
+      pending: updatedPending
+    }
+  };
+}
+
 const hasActiveFilters = computed(() =>
   Boolean(
     filters.keyword.trim() ||
     filters.project ||
     filters.businessType ||
+    (activeQueue.value === "pending" && filters.paymentPriority) ||
     activeAdvancedFilterCount.value > 0
   )
 );
@@ -922,6 +1002,11 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     const label = sortOptions.find((o) => o.value === filters.sort)?.label ?? "自定义排序";
     chips.push({ key: "sort", label: "排序", valueLabel: label });
   }
+  if (activeQueue.value === "pending" && filters.paymentPriority) {
+    const label =
+      paymentPriorityFilterOptions.find((o) => o.value === filters.paymentPriority)?.label ?? "已选优先级";
+    chips.push({ key: "paymentPriority", label: "付款优先级", valueLabel: label });
+  }
   return chips;
 });
 
@@ -932,6 +1017,7 @@ function removeFilterChip(key: string) {
   else if (key === "group") filters.group = "";
   else if (key === "status") filters.status = "";
   else if (key === "sort") filters.sort = "default";
+  else if (key === "paymentPriority") filters.paymentPriority = "";
 }
 const activeQueueModel = computed(() =>
   queues.value.find((queue) => queue.id === activeQueue.value) ?? null
@@ -983,6 +1069,7 @@ watch(
     () => filters.status,
     () => filters.sort,
     () => filters.group,
+    () => filters.paymentPriority,
     showStaleDrafts
   ],
   () => {
