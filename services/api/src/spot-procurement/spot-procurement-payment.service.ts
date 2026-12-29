@@ -66,7 +66,6 @@ import {
 import { FileService } from "../file/file.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import {
   isPostgresSerializationFailure,
   postgresSqlState
@@ -269,7 +268,6 @@ export class SpotProcurementPaymentService {
     private readonly files: FileService,
     private readonly approvalForms: ApprovalFormService,
     private readonly closure: SpotProcurementClosureService,
-    private readonly projectFunding: ProjectFundingAvailabilityService,
     private readonly archives?: SpotProcurementPaymentArchiveService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
@@ -393,11 +391,12 @@ export class SpotProcurementPaymentService {
       input.amountCents
     );
     const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
-    if (bankFeeCents > 0n && !input.registeredFunding) {
-      throw new BadRequestException("仅使用公司对公资金账户付款时可登记随单银行手续费");
+    if (!input.registeredFunding) {
+      throw new BadRequestException("零星采购实际付款必须选择已登记资金账户");
     }
+    const registeredFundingInput = input.registeredFunding;
     assertAttachedBankFeeAccountEligible(
-      input.registeredFunding?.scopeKey,
+      registeredFundingInput.scopeKey,
       bankFeeCents,
       input.feeSourceAllocations
     );
@@ -605,8 +604,8 @@ export class SpotProcurementPaymentService {
           registeredOperation.originalDebtorCompanyId === null &&
           (payment.payerAccountKind === "public_cash" ||
             payment.payerAccountKind === "pending" ||
-            payment.payerCompanyEntityId === null);
-        if (input.registeredFunding && (!isRealFormPayment || (!registeredOperation.originalDebtorCompanyId && !projectWithoutDebtorCompany))) {
+            payment.payerCompanyEntityId == null);
+        if (!registeredOperation.originalDebtorCompanyId && !projectWithoutDebtorCompany) {
           throw new ConflictException("原付款首次批准的债务公司未明确，请先核对原单");
         }
         const existingByIdempotencyKey =
@@ -639,26 +638,19 @@ export class SpotProcurementPaymentService {
               voucherFileId
             });
           }
-          const funding = input.registeredFunding || existingByIdempotencyKey.registeredOperationalPayment
-            ? await readRegisteredOperationalPayment(tx, { ...registeredOperation, executionId: existingByIdempotencyKey.id,
-              funding: input.registeredFunding })
-            : null;
-          if (!funding) await this.projectFunding.allocateExecution(tx, {
-            projectId: version.projectId,
-            executionType:
-              "spot_procurement_payment_execution",
+          const funding = await readRegisteredOperationalPayment(tx, {
+            ...registeredOperation,
             executionId: existingByIdempotencyKey.id,
-            businessType:
-              SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
-            businessId: payment.id,
-            amountCents,
-            occurredAt: paidAt,
-            actorUserId
+            funding: registeredFundingInput
           });
+          if (!funding) {
+            throw new ConflictException("原实付记录缺少已登记资金账户资金明细，请核对原单后处理");
+          }
           return this.executionReadModel(
             existingByIdempotencyKey,
             payment,
-            isRealFormPayment ? voucherFileIds : undefined, funding
+            isRealFormPayment ? voucherFileIds : undefined,
+            funding
           );
         }
         const pendingDiscrepancy =
@@ -843,16 +835,14 @@ export class SpotProcurementPaymentService {
           });
         }
         let opMeta: OperationalPaymentSettledMeta | null = null;
-        const registeredFunding = input.registeredFunding
-          ? await appendRegisteredOperationalPayment(tx, {
-              ...registeredOperation,
-              executionId: execution.id,
-              funding: input.registeredFunding,
-              ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentSettledMeta) => { opMeta = meta; } } : {})
-            })
-          : null;
+        const registeredFunding = await appendRegisteredOperationalPayment(tx, {
+          ...registeredOperation,
+          executionId: execution.id,
+          funding: registeredFundingInput,
+          ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentSettledMeta) => { opMeta = meta; } } : {})
+        });
         let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
-        if (bankFeeCents > 0n && input.registeredFunding && opMeta) {
+        if (bankFeeCents > 0n && opMeta) {
           if (!this.bankFees) {
             throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
           }
@@ -866,7 +856,7 @@ export class SpotProcurementPaymentService {
             sourceBusinessCodeSnapshot: payment.code,
             bankFeeCents,
             openingTreatment:
-              input.registeredFunding.openingTreatment === "included_in_opening"
+              registeredFundingInput.openingTreatment === "included_in_opening"
                 ? "included_in_opening"
                 : "post_opening_deduct",
             occurredOn: chinaDateOnly(paidAt),
@@ -888,19 +878,6 @@ export class SpotProcurementPaymentService {
             };
           }
         }
-        const fundingAllocation = registeredFunding ? null :
-          await this.projectFunding.allocateExecution(tx, {
-            projectId: version.projectId,
-            executionType:
-              "spot_procurement_payment_execution",
-            executionId: execution.id,
-            businessType:
-              SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
-            businessId: payment.id,
-            amountCents,
-            occurredAt: paidAt,
-            actorUserId
-          });
         const updated =
           await tx.spotProcurementPayment.updateMany({
             where: {
@@ -922,7 +899,7 @@ export class SpotProcurementPaymentService {
             "付款状态或已付金额已变化，请刷新后重试"
           );
         }
-        if (input.registeredFunding?.openingTreatment !== "included_in_opening") {
+        if (registeredFundingInput.openingTreatment !== "included_in_opening") {
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
             tx,
             {
@@ -964,22 +941,8 @@ export class SpotProcurementPaymentService {
               newPaidAmountCents
             ).toString(),
             ...paymentExecutionAuditMetadata(authority),
-            ...(registeredFunding ? { registeredFunding } : {}),
-            ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
-            fundingAllocation: fundingAllocation ? {
-              kind: fundingAllocation.kind,
-              projectCashAmountCents:
-                fundingAllocation.projectCashAmountCents.toString(),
-              financingQuotaAmountCents:
-                fundingAllocation.financingQuotaAmountCents.toString(),
-              allocations:
-                fundingAllocation.allocations.map((allocation) => ({
-                  sourceType: allocation.sourceType,
-                  sourceId: allocation.sourceId,
-                  amountCents:
-                    allocation.amountCents.toString()
-                }))
-            } : null
+            registeredFunding,
+            ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {})
           }
         });
         // Later actual purchase batches or direct_v2 payments may still be entered for this request.

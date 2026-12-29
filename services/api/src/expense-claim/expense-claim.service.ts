@@ -100,7 +100,6 @@ import {
   type OperatingSourceAppendPort,
   OperatingSourceReplayService
 } from "../operating-ledger/operating-source-replay.service";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { translateProjectOperatingSerializationConflict } from "../project/project-operating-constraint";
 import {
   EMPLOYEE_PROJECT_LOAN_ENTRY_SOURCE_TYPE,
@@ -264,8 +263,6 @@ export class ExpenseClaimService {
     private readonly files?: FileService,
     @Optional()
     private readonly approvalForms?: ApprovalFormService,
-    @Optional()
-    private readonly projectFunding?: ProjectFundingAvailabilityService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
@@ -4233,11 +4230,12 @@ export class ExpenseClaimService {
     const paidAt = dateOnly(input.paidAt, "付款日期");
     const note = optionalText(input.note);
     const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
-    if (bankFeeCents > 0n && !input.registeredFunding) {
-      throw new BadRequestException("仅使用公司对公资金账户付款时可登记随单银行手续费");
+    if (!input.registeredFunding) {
+      throw new BadRequestException("报销及零星费用实付必须选择已登记资金账户");
     }
+    const funding = input.registeredFunding;
     assertAttachedBankFeeAccountEligible(
-      input.registeredFunding?.scopeKey,
+      funding.scopeKey,
       bankFeeCents,
       input.feeSourceAllocations
     );
@@ -4256,13 +4254,6 @@ export class ExpenseClaimService {
       });
       if (claim === null) throw new NotFoundException("费用申请不存在");
       if (claim) {
-        if (this.projectFunding && !input.registeredFunding && !claim.projectId) {
-          throw new BadRequestException(
-            claim.claimType === "incidental_expense"
-              ? "零星费用未关联项目，不能登记实际支付"
-              : "报销申请未关联项目，不能登记公司补付"
-          );
-        }
         if (
           typeof claim.claimType === "string" &&
           claim.claimType !== "reimbursement" &&
@@ -4286,7 +4277,7 @@ export class ExpenseClaimService {
           if (typeof claim.status === "string" && !["approved_pending_payment", "partially_paid"].includes(claim.status)) {
             throw new BadRequestException("当前费用申请不可登记实际支付");
           }
-          if (input.registeredFunding && claim.companyEntityId && typeof claim.companyEntityNameSnapshot === "string" && !claim.companyEntityNameSnapshot.trim()) {
+          if (claim.companyEntityId && typeof claim.companyEntityNameSnapshot === "string" && !claim.companyEntityNameSnapshot.trim()) {
             throw new ConflictException("当前费用归属待核对，不能使用登记公司资金付款");
           }
         }
@@ -4307,20 +4298,11 @@ export class ExpenseClaimService {
       if (preparedPassword) {
         await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
       }
-      const fundingScope = this.projectFunding && !input.registeredFunding
-        ? await tx.expenseClaim.findUnique({
-            where: { id: claimId },
-            select: { id: true, claimType: true, projectId: true }
-          })
-        : null;
-      if (this.projectFunding && !input.registeredFunding && !fundingScope?.projectId) {
-        throw new BadRequestException(
-          fundingScope?.claimType === "incidental_expense"
-            ? "零星费用未关联项目，不能登记实际支付"
-            : "报销申请未关联项目，不能登记公司补付"
-        );
-      }
-      if (this.projectFunding && fundingScope?.projectId) {
+      const fundingScope = await tx.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: { id: true, claimType: true, projectId: true }
+      });
+      if (fundingScope?.projectId) {
         await lockActiveProjectForUpdate(
           tx,
           fundingScope.projectId
@@ -4375,25 +4357,8 @@ export class ExpenseClaimService {
           );
         }
         const registered = await readRegisteredOperationalPayment(tx, registeredSource(existingExecution.id));
-        if (!registered && this.projectFunding) {
-          await this.projectFunding.allocateExecution(tx, {
-            projectId: claim.projectId!,
-            executionType: "expense_claim_payment_execution",
-            executionId: existingExecution.id,
-            businessType,
-            businessId: claim.id,
-            amountCents,
-            occurredAt: paidAt,
-            actorUserId
-          });
-        }
-        if (!registered && claim.projectId) {
-          await this.appendOperatingExpenseClaimPaymentExecution(
-            tx,
-            claim.projectId,
-            existingExecution.id,
-            actorUserId
-          );
+        if (!registered) {
+          throw new ConflictException("原实付记录缺少已登记资金账户资金明细，请核对原单后处理");
         }
         return {
           id: existingExecution.id,
@@ -4402,11 +4367,11 @@ export class ExpenseClaimService {
           status: claim.status,
           claimType: claim.claimType,
           replayed: true,
-          ...(registered ? { registeredFunding: registered } : {})
+          registeredFunding: registered
         };
       }
       if (!["approved_pending_payment", "partially_paid"].includes(claim.status)) throw new BadRequestException("当前费用申请不可登记实际支付");
-      if (input.registeredFunding && claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
+      if (claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
         throw new ConflictException("当前费用归属待核对，不能使用登记公司资金付款");
       }
       const refundedBefore = await tx.paymentExecutionRefund.aggregate({
@@ -4425,8 +4390,7 @@ export class ExpenseClaimService {
       const voucher = await tx.fileObject.findUnique({ where: { id: voucherFileId }, select: { id: true, uploadedByUserId: true } });
       if (!voucher) throw new NotFoundException("补付凭证不存在");
       if (voucher.uploadedByUserId !== actorUserId) throw new BadRequestException("补付凭证必须由登记人本人上传");
-      const funding = input.registeredFunding;
-      const isPublicCash = funding?.scopeKey === "public_cash";
+      const isPublicCash = funding.scopeKey === "public_cash";
       let paymentAuthority: PaymentExecutionAuthorityResult | null = null;
       let actorRolesForPayment: RoleKey[] | undefined;
       if (typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function") {
@@ -4441,13 +4405,7 @@ export class ExpenseClaimService {
         }
       }
       if (this.files && !isPublicCash) {
-        if (!funding && claim.claimType === "incidental_expense" && claim.generalProcurementId && claim.projectId) {
-          await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId, undefined, {
-            claimId: claim.id, projectId: claim.projectId, actorUserId
-          });
-        } else {
-          await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId);
-        }
+        await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId);
       }
       const execution = isPublicCash
         ? await recordExpensePublicCashVoucher(tx, { claimId: claim.id, actorUserId, amountCents, paidAt,
@@ -4456,15 +4414,13 @@ export class ExpenseClaimService {
             data: { expenseClaimId: claim.id, amountCents, paidAt, paymentMethod, voucherFileId, recordedByUserId: actorUserId, note }
           });
       let opMeta: OperationalPaymentSettledMeta | null = null;
-      const registered = funding
-        ? await appendRegisteredOperationalPayment(tx, {
-            ...registeredSource(execution.id, actorRolesForPayment),
-            funding,
-            ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentSettledMeta) => { opMeta = meta; } } : {})
-          })
-        : null;
+      const registered = await appendRegisteredOperationalPayment(tx, {
+        ...registeredSource(execution.id, actorRolesForPayment),
+        funding,
+        ...(bankFeeCents > 0n ? { onSettled: (meta: OperationalPaymentSettledMeta) => { opMeta = meta; } } : {})
+      });
       let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
-      if (bankFeeCents > 0n && funding && opMeta) {
+      if (bankFeeCents > 0n && opMeta) {
         if (!this.bankFees) {
           throw new ServiceUnavailableException("银行手续费记账服务暂不可用，请稍后重试");
         }
@@ -4500,20 +4456,6 @@ export class ExpenseClaimService {
           };
         }
       }
-      const fundingAllocation =
-        !registered && this.projectFunding && claim.projectId
-          ? await this.projectFunding.allocateExecution(tx, {
-              projectId: claim.projectId,
-              executionType:
-                "expense_claim_payment_execution",
-              executionId: execution.id,
-              businessType,
-              businessId: claim.id,
-              amountCents,
-              occurredAt: paidAt,
-              actorUserId
-            })
-          : null;
       const fundedAmountCents = claim.fundedAmountCents + amountCents;
       const status = projectClaimPaymentCapacity({
         payableCents: claim.companyPayableAmountCents,
@@ -4529,8 +4471,8 @@ export class ExpenseClaimService {
           actorUserId
         );
       }
-      await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...paymentExecutionAuditMetadata(paymentAuthority), ...(registered ? { registeredFunding: registered } : {}), ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}), fundingAllocation: fundingAllocation ? { kind: fundingAllocation.kind, projectCashAmountCents: fundingAllocation.projectCashAmountCents.toString(), financingQuotaAmountCents: fundingAllocation.financingQuotaAmountCents.toString(), allocations: fundingAllocation.allocations.map((allocation) => ({ sourceType: allocation.sourceType, sourceId: allocation.sourceId, amountCents: allocation.amountCents.toString() })) } : null } });
-        return { id: execution.id, expenseClaimId: claim.id, paidAmountCents: moneyCentsToApi(fundedAmountCents), status, claimType: claim.claimType, replayed: false, ...(registered ? { registeredFunding: registered } : {}) };
+      await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...paymentExecutionAuditMetadata(paymentAuthority), registeredFunding: registered, ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}) } });
+        return { id: execution.id, expenseClaimId: claim.id, paidAmountCents: moneyCentsToApi(fundedAmountCents), status, claimType: claim.claimType, replayed: false, registeredFunding: registered };
       }),
       "费用付款遇到参与公司并发变化，请刷新后重试"
     );

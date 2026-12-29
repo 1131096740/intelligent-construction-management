@@ -811,7 +811,6 @@ describe("Batch 2 core 8 business ledger fields and createdAt/header sorting", (
       {} as never,
       {} as never,
       visibility as never,
-      {} as never,
       {} as never
     );
 

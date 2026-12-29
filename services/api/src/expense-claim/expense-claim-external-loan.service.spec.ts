@@ -143,7 +143,6 @@ function createExternalLoanHarness(options?: {
     visibility as never,
     files as never,
     undefined,
-    undefined,
     operatingSources as never
   );
 

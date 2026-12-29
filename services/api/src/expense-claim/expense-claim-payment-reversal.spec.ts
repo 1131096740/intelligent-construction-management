@@ -384,7 +384,6 @@ function buildExpenseReversalFixture(options?: {
     undefined,
     undefined,
     undefined,
-    undefined,
     operatingLedger as never
   );
 

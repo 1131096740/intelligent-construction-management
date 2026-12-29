@@ -1,4 +1,4 @@
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { ConflictException } = require("@nestjs/common");
 const { Prisma, PrismaClient } = require("@prisma/client");
 const {
@@ -15,9 +15,6 @@ const {
 const {
   SpotProcurementClosureService
 } = require("../dist/spot-procurement/spot-procurement-closure.service");
-const {
-  ProjectFundingAvailabilityService
-} = require("../dist/project-funding/project-funding-availability.service");
 const {
   SpotProcurementPaymentService
 } = require("../dist/spot-procurement/spot-procurement-payment.service");
@@ -37,6 +34,10 @@ const verificationScope =
 const PROJECT_ID = "concurrency-project";
 const EXECUTION_PROJECT_ID = "concurrency-execution-project";
 const CASH_SHORT_PROJECT_ID = "concurrency-cash-short-project";
+const CONCURRENCY_COMPANY_ID = "concurrency-company";
+const CONCURRENCY_COMPANY_SCOPE_KEY = `company:${CONCURRENCY_COMPANY_ID}`;
+const CONCURRENCY_CASH_SHORT_COMPANY_ID = "concurrency-cash-short-company";
+const CONCURRENCY_CASH_SHORT_SCOPE_KEY = `company:${CONCURRENCY_CASH_SHORT_COMPANY_ID}`;
 const HANDLER_USER_ID = "concurrency-material-staff";
 const MATERIAL_DIRECTOR_USER_ID =
   "concurrency-material-director";
@@ -414,8 +415,6 @@ function paymentServicesFor(prisma, audit, dependencies = {}) {
     new SpotProcurementClosureService(audit);
   const pilot = dependencies.pilot ??
     new SpotProcurementPilotService();
-  const projectFunding = dependencies.projectFunding ??
-    new ProjectFundingAvailabilityService();
   const payment = new SpotProcurementPaymentService(
     prisma,
     audit,
@@ -431,8 +430,7 @@ function paymentServicesFor(prisma, audit, dependencies = {}) {
     {
       tryRefreshLatestForBusiness: async () => undefined
     },
-    closure,
-    projectFunding
+    closure
   );
   return { payment };
 }
@@ -441,11 +439,9 @@ function servicesFor(prisma) {
   const audit = new AuditService();
   const closure = new SpotProcurementClosureService(audit);
   const pilot = new SpotProcurementPilotService();
-  const projectFunding = new ProjectFundingAvailabilityService();
   const { payment } = paymentServicesFor(prisma, audit, {
     closure,
-    pilot,
-    projectFunding
+    pilot
   });
   return { payment };
 }
@@ -618,6 +614,18 @@ async function seedVerificationFacts() {
       mustChangePassword: false
     }
   });
+  const financeStaffPosition = await clientA.position.upsert({
+    where: { key: "finance_staff" },
+    create: { key: "finance_staff", name: "财务出纳" },
+    update: {}
+  });
+  await clientA.userPosition.create({
+    data: {
+      userId: FINANCE_USER_ID,
+      positionId: financeStaffPosition.id,
+      projectId: null
+    }
+  });
   await clientA.projectMember.createMany({
     data: [
       {
@@ -677,17 +685,70 @@ async function seedVerificationFacts() {
       storageStatus: "active"
     }
   });
-  await clientA.projectReceipt.create({
-    data: {
-      projectId: EXECUTION_PROJECT_ID,
-      receivedAt: new Date(),
-      amountCents: 100_000n,
-      payerName: "并发验收资金来源",
-      sourceType: "general_contractor_payment",
-      voucherFileId: SUPPORT_FILE_ID,
-      recordedByUserId: FINANCE_USER_ID
-    }
+  await clientA.companyEntity.createMany({
+    data: [
+      {
+        id: CONCURRENCY_COMPANY_ID,
+        name: "零星采购并发验收付款公司",
+        unifiedSocialCreditCode: deriveFixtureUnifiedSocialCreditCode("spot-execution-main-company"),
+        dataStatus: "complete",
+        currentVersionNo: 1,
+        isActive: true
+      },
+      {
+        id: CONCURRENCY_CASH_SHORT_COMPANY_ID,
+        name: "零星采购并发验收余额不足公司",
+        unifiedSocialCreditCode: deriveFixtureUnifiedSocialCreditCode("spot-execution-short-company"),
+        dataStatus: "complete",
+        currentVersionNo: 1,
+        isActive: true
+      }
+    ]
   });
+  for (const [companyId, scopeKey, balanceYuan] of [
+    [CONCURRENCY_COMPANY_ID, CONCURRENCY_COMPANY_SCOPE_KEY, "1000.0000"],
+    [CONCURRENCY_CASH_SHORT_COMPANY_ID, CONCURRENCY_CASH_SHORT_SCOPE_KEY, "0.0000"]
+  ]) {
+    const account = await clientA.registeredFundAccount.create({
+      data: {
+        scopeKey,
+        kind: "company",
+        companyEntityId: companyId
+      }
+    });
+    const openingReg = await clientA.fundAccountBalanceRegistration.create({
+      data: {
+        id: randomUUID(),
+        accountId: account.id,
+        version: 1,
+        kind: "opening",
+        status: "confirmed",
+        balanceYuan: new Prisma.Decimal(balanceYuan),
+        asOfDate: "2020-01-01",
+        evidenceReference: `SPOT-CONC-OPEN-${companyId}`,
+        reconciliationNote: "零星采购并发验收期初资金登记",
+        reason: "零星采购并发验收期初资金登记",
+        idempotencyKey: `spot-conc-open-${companyId}-${randomUUID()}`,
+        payloadFingerprint: "a".repeat(64),
+        createdByUserId: FINANCE_USER_ID,
+        confirmedByUserId: FINANCE_USER_ID,
+        confirmedAt: new Date("2020-01-01T00:00:00.000Z")
+      }
+    });
+    if (balanceYuan !== "0.0000") {
+      await clientA.fundAccountSourceBatch.create({
+        data: {
+          id: randomUUID(),
+          registrationId: openingReg.id,
+          lineNo: 1,
+          amountYuan: new Prisma.Decimal(balanceYuan),
+          sourceStatus: "known",
+          sourceName: "零星采购并发验收公司统筹期初",
+          projectStatus: "pending"
+        }
+      });
+    }
+  }
 }
 
 async function createApprovedProcurement(prisma, input) {
@@ -1284,10 +1345,24 @@ async function createExecutionReadyPayment(input) {
   });
 }
 
+async function latestFundRegistration(scopeKey) {
+  const account = await clientA.registeredFundAccount.findUniqueOrThrow({
+    where: { scopeKey },
+    select: { id: true }
+  });
+  return clientA.fundAccountBalanceRegistration.findFirstOrThrow({
+    where: { accountId: account.id, status: "confirmed" },
+    orderBy: { version: "desc" },
+    select: { id: true, balanceYuan: true }
+  });
+}
+
 function executionInput({
   amountCents,
   voucherFileId,
   idempotencyKey,
+  expectedRegistrationId,
+  scopeKey = CONCURRENCY_COMPANY_SCOPE_KEY,
   paidAt = new Date()
 }) {
   return {
@@ -1296,7 +1371,13 @@ function executionInput({
     paymentMethod: "bank_transfer",
     voucherFileId,
     idempotencyKey,
-    confirmationPassword: "current-password"
+    confirmationPassword: "current-password",
+    registeredFunding: {
+      scopeKey,
+      expectedRegistrationId,
+      openingTreatment: "not_included",
+      autoAllocateSources: true
+    }
   };
 }
 
@@ -3876,14 +3957,15 @@ async function verifyExecutionRemainingCompetition(
     "spot-execution-remaining-voucher-b"
   ];
   await Promise.all(voucherIds.map(createExecutionVoucher));
+  const latestReg = await latestFundRegistration(CONCURRENCY_COMPANY_SCOPE_KEY);
   const results = await runBehindDatabaseLock({
     blockerClient: clientA,
     observerClient: clientB,
     acquireLock: (tx) =>
       tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${EXECUTION_PROJECT_ID} FOR UPDATE`
+        Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "scopeKey" = ${CONCURRENCY_COMPANY_SCOPE_KEY} FOR UPDATE`
       ),
-    queryNeedle: "Project",
+    queryNeedle: "RegisteredFundAccount",
     start: () => [
       servicesA.payment.recordExecution(
         payment.id,
@@ -3891,7 +3973,8 @@ async function verifyExecutionRemainingCompetition(
         executionInput({
           amountCents: 6_000n,
           voucherFileId: voucherIds[0],
-          idempotencyKey: "spot-execution-remaining-key-a"
+          idempotencyKey: "spot-execution-remaining-key-a",
+          expectedRegistrationId: latestReg.id
         })
       ),
       servicesB.payment.recordExecution(
@@ -3900,7 +3983,8 @@ async function verifyExecutionRemainingCompetition(
         executionInput({
           amountCents: 6_000n,
           voucherFileId: voucherIds[1],
-          idempotencyKey: "spot-execution-remaining-key-b"
+          idempotencyKey: "spot-execution-remaining-key-b",
+          expectedRegistrationId: latestReg.id
         })
       )
     ]
@@ -3944,11 +4028,13 @@ async function verifyExecutionIdempotencyConcurrency(
   });
   const voucherFileId = "spot-execution-idempotency-voucher";
   await createExecutionVoucher(voucherFileId);
+  const latestReg = await latestFundRegistration(CONCURRENCY_COMPANY_SCOPE_KEY);
   const paidAt = new Date();
   const input = executionInput({
     amountCents: 2_000n,
     voucherFileId,
     idempotencyKey: "spot-execution-idempotency-key",
+    expectedRegistrationId: latestReg.id,
     paidAt
   });
   const results = await runBehindDatabaseLock({
@@ -3956,9 +4042,9 @@ async function verifyExecutionIdempotencyConcurrency(
     observerClient: clientB,
     acquireLock: (tx) =>
       tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${EXECUTION_PROJECT_ID} FOR UPDATE`
+        Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "scopeKey" = ${CONCURRENCY_COMPANY_SCOPE_KEY} FOR UPDATE`
       ),
-    queryNeedle: "Project",
+    queryNeedle: "RegisteredFundAccount",
     start: () => [
       servicesA.payment.recordExecution(
         payment.id,
@@ -4023,14 +4109,15 @@ async function verifyExecutionVoucherUniqueness(
       })
     );
   }
+  const latestReg = await latestFundRegistration(CONCURRENCY_COMPANY_SCOPE_KEY);
   const results = await runBehindDatabaseLock({
     blockerClient: clientA,
     observerClient: clientB,
     acquireLock: (tx) =>
       tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${EXECUTION_PROJECT_ID} FOR UPDATE`
+        Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "scopeKey" = ${CONCURRENCY_COMPANY_SCOPE_KEY} FOR UPDATE`
       ),
-    queryNeedle: 'FROM "Project"',
+    queryNeedle: "RegisteredFundAccount",
     start: () => [
       servicesA.payment.recordExecution(
         payments[0].id,
@@ -4038,7 +4125,8 @@ async function verifyExecutionVoucherUniqueness(
         executionInput({
           amountCents: 2_000n,
           voucherFileId,
-          idempotencyKey: "spot-execution-shared-voucher-key-a"
+          idempotencyKey: "spot-execution-shared-voucher-key-a",
+          expectedRegistrationId: latestReg.id
         })
       ),
       servicesB.payment.recordExecution(
@@ -4047,7 +4135,8 @@ async function verifyExecutionVoucherUniqueness(
         executionInput({
           amountCents: 2_000n,
           voucherFileId,
-          idempotencyKey: "spot-execution-shared-voucher-key-b"
+          idempotencyKey: "spot-execution-shared-voucher-key-b",
+          expectedRegistrationId: latestReg.id
         })
       )
     ]
@@ -4429,14 +4518,16 @@ async function verifyExecutionProjectSerialization(
     });
   }
   const before = await readProjectCash(EXECUTION_PROJECT_ID);
+  const beforeReg = await latestFundRegistration(CONCURRENCY_COMPANY_SCOPE_KEY);
+  const beforeAccountCents = BigInt(beforeReg.balanceYuan.mul(100).toFixed(0));
   const results = await runBehindDatabaseLock({
     blockerClient: clientA,
     observerClient: clientB,
     acquireLock: (tx) =>
       tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${EXECUTION_PROJECT_ID} FOR UPDATE`
+        Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "scopeKey" = ${CONCURRENCY_COMPANY_SCOPE_KEY} FOR UPDATE`
       ),
-    queryNeedle: 'FROM "Project"',
+    queryNeedle: "RegisteredFundAccount",
     start: () =>
       inputs.map((input, index) =>
         [servicesA, servicesB][index].payment.recordExecution(
@@ -4445,7 +4536,8 @@ async function verifyExecutionProjectSerialization(
           executionInput({
             amountCents: 3_000n,
             voucherFileId: input.voucherFileId,
-            idempotencyKey: input.idempotencyKey
+            idempotencyKey: input.idempotencyKey,
+            expectedRegistrationId: beforeReg.id
           })
         )
       )
@@ -4471,6 +4563,7 @@ async function verifyExecutionProjectSerialization(
       ).length === 1,
     "项目锁竞争失败方必须零 execution、零 audit 且付款状态不变"
   );
+  const retryReg = await latestFundRegistration(CONCURRENCY_COMPANY_SCOPE_KEY);
   await [servicesA, servicesB][
     loserIndex
   ].payment.recordExecution(
@@ -4479,10 +4572,13 @@ async function verifyExecutionProjectSerialization(
     executionInput({
       amountCents: 3_000n,
       voucherFileId: inputs[loserIndex].voucherFileId,
-      idempotencyKey: inputs[loserIndex].idempotencyKey
+      idempotencyKey: inputs[loserIndex].idempotencyKey,
+      expectedRegistrationId: retryReg.id
     })
   );
   const after = await readProjectCash(EXECUTION_PROJECT_ID);
+  const afterReg = await latestFundRegistration(CONCURRENCY_COMPANY_SCOPE_KEY);
+  const afterAccountCents = BigInt(afterReg.balanceYuan.mul(100).toFixed(0));
   assertBigint(
     after.actualPaidCents - before.actualPaidCents,
     6_000n,
@@ -4498,14 +4594,20 @@ async function verifyExecutionProjectSerialization(
     after.actualPaidCents + after.occupiedCents,
     "项目锁串行前后已付加占用守恒"
   );
-  assert(
-    after.availableCents >= before.availableCents,
-    "项目锁串行后可用资金不得下降"
+  assertBigint(
+    beforeAccountCents - afterAccountCents,
+    6_000n,
+    "已登记资金账户余额精确扣减两笔实付"
   );
   assert(
-    after.actualPaidCents + after.occupiedCents <=
-      after.actualReceiptsCents,
-    "项目锁串行后总承诺不得超过项目实收"
+    afterAccountCents >= 0n,
+    "已登记资金账户扣减后余额不得为负"
+  );
+  assert(
+    (await clientA.projectFundingAllocation.count({
+      where: { projectId: EXECUTION_PROJECT_ID }
+    })) === 0,
+    "收敛后不得再写入旧项目资金池分摊表"
   );
   const paymentIds = inputs.map((input) => input.payment.id);
   const [payments, executions, audits] =
@@ -4542,6 +4644,7 @@ async function verifyExecutionCashShortageZeroWrite(servicesA) {
   const voucherFileId = "spot-execution-cash-short-voucher";
   await createExecutionVoucher(voucherFileId);
   const before = await readExecutionFacts([payment.id]);
+  const shortReg = await latestFundRegistration(CONCURRENCY_CASH_SHORT_SCOPE_KEY);
   const error = await servicesA.payment
     .recordExecution(
       payment.id,
@@ -4549,7 +4652,9 @@ async function verifyExecutionCashShortageZeroWrite(servicesA) {
       executionInput({
         amountCents: 1_000n,
         voucherFileId,
-        idempotencyKey: "spot-execution-cash-short-key"
+        idempotencyKey: "spot-execution-cash-short-key",
+        scopeKey: CONCURRENCY_CASH_SHORT_SCOPE_KEY,
+        expectedRegistrationId: shortReg.id
       })
     )
     .then(
@@ -4558,7 +4663,7 @@ async function verifyExecutionCashShortageZeroWrite(servicesA) {
     );
   assert(
     error?.message ===
-      "项目可用资金不足，当前最多可实际支付 0 分",
+      "实际付款账户余额不足或待核对",
     `现金不足必须固定中文阻断，实际 ${errorText(error)}`
   );
   const after = await readExecutionFacts([payment.id]);

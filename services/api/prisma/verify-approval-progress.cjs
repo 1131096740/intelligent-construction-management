@@ -19,7 +19,7 @@ let outcome = "accepted";
 const sms = { available: () => true, send: async (phone) => { sent.push(phone); return { status: outcome, message: outcome === "accepted" ? "短信已提交发送" : "发送结果待确认" }; } };
 const independent = new IndependentApprovalProgressService(db, sms);
 const progress = new ApprovalProgressService(db, sms, independent);
-const claims = new ExpenseClaimService(db, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, progress);
+const claims = new ExpenseClaimService(db, undefined, undefined, undefined, undefined, undefined, undefined, undefined, progress);
 const nodes = [
   { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], candidateUserIdsByRole: { comprehensive_director: ["first"] } },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"], candidateUserIdsByRole: { project_manager: ["later"] } }

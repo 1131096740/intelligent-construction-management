@@ -65,7 +65,7 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
   const { db, probe, project, applicant, reviewer, secondReviewer, audit, expenses } = await databaseFixture();
   try {
     const service = new ExpenseClaimService(db, {} as never, audit, undefined, undefined, undefined,
-      undefined, undefined, undefined, undefined, expenses);
+      undefined, undefined, undefined, expenses);
     const company = await db.companyEntity.create({ data: { name: "合成费用公司" } });
     const createCase = () => db.$transaction(async tx => {
       const claim = await tx.expenseClaim.create({ data: {

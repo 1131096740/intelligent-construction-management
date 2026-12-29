@@ -108,7 +108,6 @@ describe("payment upward contract defense-in-depth guards (#682 Option A & v2 ta
           $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
         },
         files: { assertFileHasNoBusinessBinding: jest.fn() },
-        projectFunding: { lockFundingContext: jest.fn().mockResolvedValue(undefined) },
         audit: { record: jest.fn() },
         auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
         operatingSources: undefined,
@@ -127,11 +126,13 @@ describe("payment upward contract defense-in-depth guards (#682 Option A & v2 ta
         executePayment(deps as never, "pr-up-1", "cashier-1", {
           amountCents: "50000",
           paidAt: "2026-12-20T00:00:00.000Z",
-          voucherFileId: "file-1",
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-1",
+          openingTreatment: "not_included",
+          sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "50000" }],
           confirmationPassword: "test-password",
           idempotencyKey: "11111111-1111-4111-8111-111111111111",
-          expectedPaymentUpdatedAt: updatedAt.toISOString(),
-          bankReceiptReference: "BANK-REF-1"
+          expectedPaymentUpdatedAt: updatedAt.toISOString()
         })
       ).rejects.toThrow(DEFAULT_UPWARD_CONTRACT_FORBIDDEN_MESSAGE);
       expect(tx.paymentExecution.create).not.toHaveBeenCalled();
@@ -147,11 +148,13 @@ describe("payment upward contract defense-in-depth guards (#682 Option A & v2 ta
         executePayment(deps as never, "pr-up-1", "cashier-1", {
           amountCents: "50000",
           paidAt: "2026-12-20T00:00:00.000Z",
-          voucherFileId: "file-1",
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-1",
+          openingTreatment: "not_included",
+          sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "50000" }],
           confirmationPassword: "test-password",
           idempotencyKey: "22222222-2222-4222-8222-222222222222",
-          expectedPaymentUpdatedAt: updatedAt.toISOString(),
-          bankReceiptReference: "BANK-REF-2"
+          expectedPaymentUpdatedAt: updatedAt.toISOString()
         })
       ).rejects.toThrow(DEFAULT_UPWARD_CONTRACT_FORBIDDEN_MESSAGE);
       expect(tx.paymentExecution.create).not.toHaveBeenCalled();

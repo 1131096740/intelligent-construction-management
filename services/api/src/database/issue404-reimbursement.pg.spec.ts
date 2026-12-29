@@ -295,7 +295,6 @@ function buildExpenseClaimService(
     new ProjectVisibilityService(prisma as never),
     files as never,
     undefined,
-    undefined,
     operatingSources as never
   );
 }

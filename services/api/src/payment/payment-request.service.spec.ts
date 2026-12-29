@@ -1,11 +1,28 @@
 import * as signedSettlementPaymentCapacity from "./signed-settlement-payment-capacity";
 import { Test } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
-import { PaymentController } from "./payment.controller";
-import { PaymentReadService } from "./payment-read.service";
-import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { FileService } from "../file/file.service";
 import { attachApprovalSignatureFixture } from "../approval/approval-evidence-test-fixture";
+import { RegisteredPaymentExecutionController } from "./registered-payment-execution.controller";
+import { RegisteredPaymentExecutionService } from "./registered-payment-execution.service";
+import { RegisteredPaymentNotificationService } from "./registered-payment-notification.service";
+import { RecordRegisteredPaymentExecutionDto } from "./dto/record-registered-payment-execution.dto";
+import * as registeredPaymentFunding from "./registered-payment-funding";
+import { registeredPaymentFingerprint } from "./registered-payment-funding";
+jest.mock("./registered-payment-contract-history", () => ({
+  lockRegisteredContractHistoryRevision: jest.fn().mockResolvedValue(null),
+  confirmRegisteredContractHistory: jest.fn().mockResolvedValue(null),
+  registeredContractHistoryBasis: jest.fn().mockResolvedValue(null)
+}));
+jest.mock("./registered-payment-funding", () => {
+  const actual = jest.requireActual<typeof import("./registered-payment-funding")>("./registered-payment-funding");
+  return {
+    ...actual,
+    prepareRegisteredFunding: jest.fn(),
+    appendRegisteredFunding: jest.fn(),
+    appendRegisteredIntercompany: jest.fn(),
+    enforceRegisteredPaymentAdvanceConstraints: jest.fn()
+  };
+});
 jest.mock("../contract-ledger/contract-bank-event",()=>({requireContractBankEvent:jest.fn().mockResolvedValue({id:"verified-bank"}),claimContractBankEvent:jest.fn()}));
 jest.mock("../contract-ledger/contract-proxy-capacity", () => ({ contractProxyPaid: jest.fn().mockResolvedValue(0n), contractProxyPaidForContract: jest.fn().mockResolvedValue(0n) }));
 import { mockConfiguredApprovalAssignments } from "../../prisma/fixtures/project-approval-configuration";
@@ -17,7 +34,6 @@ import {
 import { validate } from "class-validator";
 import { AuditService } from "../audit/audit.service";
 import { PaymentAmountService } from "./payment-amount.service";
-import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import {
   assertDirectPaymentApplicationCapacity,
   assertGenericContractPaymentStage
@@ -38,10 +54,8 @@ describe("PaymentRequestService", () => {
     assertCanDownloadFile: jest.fn(),
     assertFileHasNoBusinessBinding: jest.fn()
   };
-  const projectFunding = {
-    lockFundingContext: jest.fn(),
-    allocateExecution: jest.fn()
-  };
+  const registeredReceiptStore = new Map<string, { accountId: string; actualPayerId: string; payloadFingerprint: string }>();
+  const createdExecutionStore = new Map<string, Record<string, unknown>>();
   const paymentApprovalNodes = [
     { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
     { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
@@ -57,7 +71,11 @@ describe("PaymentRequestService", () => {
   };
   const paymentExecutionCoordinates = {
     expectedPaymentUpdatedAt: "2026-07-31T02:00:00.000Z",
-    idempotencyKey: "a1111111-1111-4111-8111-111111111111"
+    idempotencyKey: "a1111111-1111-4111-8111-111111111111",
+    scopeKey: "company:company-1",
+    expectedRegistrationId: "reg-1",
+    openingTreatment: "not_included" as const,
+    sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "30000" }]
   };
   const paymentReviewPaymentVersion = {
     updatedAt: new Date(paymentReviewCoordinates.expectedPaymentUpdatedAt),
@@ -83,21 +101,58 @@ describe("PaymentRequestService", () => {
       uploadedByUserId: "cashier-1",
       storageStatus: "active"
     });
-    projectFunding.lockFundingContext.mockReset();
-    projectFunding.lockFundingContext.mockResolvedValue(undefined);
-    projectFunding.allocateExecution.mockReset();
-    projectFunding.allocateExecution.mockResolvedValue({
-      kind: "allocated",
-      projectCashAmountCents: 30_000n,
-      financingQuotaAmountCents: 0n,
-      allocations: [
-        {
-          sourceType: "project_cash",
-          sourceId: null,
-          amountCents: 30_000n
-        }
-      ]
-    });
+    registeredReceiptStore.clear();
+    createdExecutionStore.clear();
+    jest.mocked(registeredPaymentFunding.prepareRegisteredFunding).mockReset().mockImplementation(
+      async (_tx, _actorUserId, payment: { id: string; settlementId?: string | null; companyEntityIdSnapshot?: string | null; companyEntityNameSnapshot?: string | null; companyEntityCreditCodeSnapshot?: string | null }, _input, _historyRevision, options?: { cashPaidCents?: bigint }) => ({
+        paymentId: payment.id,
+        settlementId: payment.settlementId ?? null,
+        companyEntityIdSnapshot: payment.companyEntityIdSnapshot ?? "company-1",
+        companyEntityNameSnapshot: payment.companyEntityNameSnapshot ?? "建工智管建设有限公司",
+        companyEntityCreditCodeSnapshot: payment.companyEntityCreditCodeSnapshot ?? "91310000TEST000001",
+        account: {
+          id: "acc-1",
+          scopeKey: "company:company-1",
+          kind: "company",
+          companyEntityId: "company-1",
+          company: { id: "company-1", name: "建工智管建设有限公司" }
+        },
+        current: { id: "reg-1" },
+        allocations: [{ sourceBatchId: "src-1", amountCents: options?.cashPaidCents ?? 30_000n }],
+        bankFeeCents: 0n,
+        authority: { executedAsDirectorProxy: false, directorProxyReason: null }
+      }) as never
+    );
+    jest.mocked(registeredPaymentFunding.appendRegisteredFunding).mockReset().mockImplementation(
+      (async (_tx: unknown, executionId: string, funding: { paymentId?: string; settlementId?: string | null; companyEntityIdSnapshot?: string; companyEntityNameSnapshot?: string; companyEntityCreditCodeSnapshot?: string }, input: RecordRegisteredPaymentExecutionDto, actorUserId: string) => {
+        registeredReceiptStore.set(executionId, {
+          accountId: "acc-1",
+          actualPayerId: "company-1",
+          payloadFingerprint: registeredPaymentFingerprint(funding.paymentId ?? "payment-1", actorUserId, input)
+        });
+        const key = input.idempotencyKey.trim().toLowerCase();
+        const paidAt = /^\d{4}-\d{2}-\d{2}$/u.test(input.paidAt.trim())
+          ? new Date(`${input.paidAt.trim()}T00:00:00+08:00`)
+          : new Date(input.paidAt);
+        createdExecutionStore.set(key, {
+          id: executionId,
+          idempotencyKey: key,
+          paymentRequestId: funding.paymentId ?? "payment-1",
+          settlementId: funding.settlementId ?? null,
+          paymentSubjectType: "our_company",
+          companyEntityIdSnapshot: funding.companyEntityIdSnapshot ?? "company-1",
+          companyEntityNameSnapshot: funding.companyEntityNameSnapshot ?? "建工智管建设有限公司",
+          companyEntityCreditCodeSnapshot: funding.companyEntityCreditCodeSnapshot ?? "91310000TEST000001",
+          amountCents: BigInt(input.amountCents),
+          paidAt,
+          executedByUserId: actorUserId,
+          voucherFileId: null
+        });
+        return undefined as never;
+      }) as never
+    );
+    jest.mocked(registeredPaymentFunding.appendRegisteredIntercompany).mockReset().mockResolvedValue(undefined as never);
+    jest.mocked(registeredPaymentFunding.enforceRegisteredPaymentAdvanceConstraints).mockReset().mockResolvedValue(undefined as never);
   });
 
   it.each([
@@ -383,18 +438,41 @@ describe("PaymentRequestService", () => {
     const existingPaymentFindFirst = current.paymentRequest?.findFirst as
       | ((args: unknown) => Promise<Record<string, unknown> | null | undefined>)
       | undefined;
+    const existingFindUnique = (current.paymentExecution?.findUnique ?? current.paymentExecution?.findFirst) as jest.Mock | undefined;
     const stablePaymentIdentity = {
       id: "payment-1",
       projectId: "project-1",
+      contractId: "contract-1",
       settlementId: "settlement-1",
       contractVersionId: "contract-version-1",
+      sourceType: "settlement",
       paymentSubjectType: "our_company"
     };
+    const existingPaymentFindUnique = current.paymentRequest?.findUnique as
+      | ((args: unknown) => Promise<Record<string, unknown> | null | undefined>)
+      | undefined;
+    const wrappedFindUnique = jest.fn(async (args: { where?: { idempotencyKey?: string } }) => {
+      const fromMock = existingFindUnique ? await existingFindUnique(args) : null;
+      if (fromMock) return fromMock;
+      const key = args?.where?.idempotencyKey;
+      return key ? (createdExecutionStore.get(key) ?? null) : null;
+    });
     return Object.assign(tx, {
       $executeRaw:
         current.$executeRaw ?? jest.fn().mockResolvedValue(1),
       paymentRequest: {
         ...(current.paymentRequest ?? {}),
+        findUnique: jest.fn(async (args: unknown) => {
+          const existing = await existingPaymentFindUnique?.(args);
+          if (existing === null) return null;
+          if (existing === undefined) {
+            return stablePaymentIdentity;
+          }
+          return {
+            ...stablePaymentIdentity,
+            ...existing
+          };
+        }),
         findFirst: jest.fn(async (args: unknown) => {
           const existing = await existingPaymentFindFirst?.(args);
           if (existing === null) return null;
@@ -410,10 +488,28 @@ describe("PaymentRequestService", () => {
       },
       paymentExecution: {
         ...(current.paymentExecution ?? {}),
-        findUnique:
-          current.paymentExecution?.findUnique ??
-          current.paymentExecution?.findFirst ??
-          jest.fn().mockResolvedValue(null)
+        findUnique: wrappedFindUnique,
+        findMany: current.paymentExecution?.findMany ?? jest.fn().mockResolvedValue([])
+      },
+      registeredPaymentFunding: {
+        findUnique: jest.fn(async ({ where }: { where: { executionId: string } }) =>
+          registeredReceiptStore.get(where.executionId) ?? null
+        )
+      },
+      approvalInstance: {
+        ...((current as Record<string, unknown>).approvalInstance as Record<string, unknown> | undefined ?? {}),
+        findMany:
+          ((current as Record<string, unknown>).approvalInstance as { findMany?: jest.Mock } | undefined)?.findMany ??
+          jest.fn(async (args?: { where?: { businessId?: string } }) => [
+            {
+              id: "approval-1",
+              businessType: "payment_request",
+              businessId: args?.where?.businessId ?? "payment-1",
+              flowType: "payment.approve",
+              status: "approved",
+              createdAt: new Date("2026-06-06T00:00:00.000Z")
+            }
+          ])
       },
       contractVersion: {
         ...(current.contractVersion ?? {}),
@@ -436,7 +532,9 @@ describe("PaymentRequestService", () => {
       },
       userPosition: {
         ...(current.userPosition ?? {}),
-        findMany: current.userPosition?.findMany ?? jest.fn().mockResolvedValue([])
+        findMany:
+          current.userPosition?.findMany ??
+          jest.fn().mockResolvedValue([{ positionId: "pos-finance-1", projectId: null }])
       },
       projectMember: {
         ...(current.projectMember ?? {}),
@@ -446,7 +544,9 @@ describe("PaymentRequestService", () => {
       },
       position: {
         ...(current.position ?? {}),
-        findMany: current.position?.findMany ?? jest.fn().mockResolvedValue([])
+        findMany:
+          current.position?.findMany ??
+          jest.fn().mockResolvedValue([{ id: "pos-finance-1", key: "finance_staff" }])
       }
     });
   }
@@ -473,10 +573,8 @@ describe("PaymentRequestService", () => {
     const paymentService = new PaymentRequestService(...args);
     const dependencies = paymentService as unknown as {
       files?: typeof fileAccess;
-      projectFunding?: typeof projectFunding;
     };
     dependencies.files ??= fileAccess;
-    dependencies.projectFunding ??= projectFunding;
     return paymentService;
   }
 
@@ -498,7 +596,7 @@ describe("PaymentRequestService", () => {
       amountCents: 30_000n,
       paidAt: new Date("2026-06-22T00:00:00.000Z"),
       executedByUserId: "cashier-1",
-      voucherFileId: "file-1"
+      voucherFileId: null
     };
     const tx = paymentExecutionGuardTx({
       $queryRaw: jest
@@ -536,13 +634,13 @@ describe("PaymentRequestService", () => {
       },
       user: {
         findUnique: jest.fn().mockResolvedValue({
-name: "签批人甲",
+          name: "签批人甲",
           id: "cashier-1",
           isActive: true
         })
       },
       userPosition: {
-        findMany: jest.fn().mockResolvedValue([])
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-finance-1", projectId: null }])
       },
       projectMember: {
         findMany: jest.fn().mockResolvedValue([
@@ -550,7 +648,7 @@ name: "签批人甲",
         ])
       },
       position: {
-        findMany: jest.fn().mockResolvedValue([])
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-finance-1", key: "finance_staff" }])
       }
     });
     const prisma = {
@@ -563,13 +661,13 @@ name: "签批人甲",
     jest.useFakeTimers({ now: new Date("2026-11-04T16:30:00Z"), doNotFake: ["nextTick", "queueMicrotask", "setImmediate", "clearImmediate", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "hrtime", "performance"] });
     const { tx, prisma, createdExecution } = hardenedPaymentExecutionFixture();
     tx.paymentExecution.create.mockImplementation(async ({ data }) => ({ ...createdExecution, ...data }));
-    const actual = paymentExecutionService(new PaymentAmountService(), prisma as never, audit as never, fileAccess as never, auth as never, undefined, undefined, projectFunding as never);
+    const actual = paymentExecutionService(new PaymentAmountService(), prisma as never, audit as never, fileAccess as never, auth as never);
     Reflect.set(actual, "operatingSources", { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(null) });
-    const module = await Test.createTestingModule({ controllers: [PaymentController], providers: [{ provide: PaymentRequestService, useValue: actual }, { provide: PaymentReadService, useValue: {} }, { provide: ProjectVisibilityService, useValue: {} }, { provide: FileService, useValue: fileAccess }] }).compile();
+    const module = await Test.createTestingModule({ controllers: [RegisteredPaymentExecutionController], providers: [{ provide: PaymentRequestService, useValue: actual }, { provide: RegisteredPaymentExecutionService, useValue: {} }, { provide: RegisteredPaymentNotificationService, useValue: {} }] }).compile();
     const app = module.createNestApplication({ logger: false }); app.use((request: { user?: unknown }, _response: unknown, next: () => void) => { request.user = { id: "cashier-1" }; next(); });
     try {
-      await app.listen(0, "127.0.0.1"); const url = `${await app.getUrl()}/payments/FK-2026-012/executions`;
-      const body = { ...paymentExecutionCoordinates, amountCents: "30000", paidAt, voucherFileId: "file-1", confirmationPassword: "synthetic-password" };
+      await app.listen(0, "127.0.0.1"); const url = `${await app.getUrl()}/payment-executions/FK-2026-012/registrations`;
+      const body = { ...paymentExecutionCoordinates, amountCents: "30000", paidAt, confirmationPassword: "synthetic-password" };
       const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       expect(response.status).toBe(201); expect((await response.json()).paidAt).toBe(expected);
       expect(tx.paymentExecution.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ paidAt: new Date(expected) }) }));
@@ -601,20 +699,19 @@ name: "签批人甲",
     tx.$queryRaw.mockReset().mockResolvedValue([payment]);
     tx.paymentRequest.update.mockResolvedValue({ id: payment.id, status: "partially_paid", paidAmountCents: 50_000n });
     const service = paymentExecutionService(new PaymentAmountService(), prisma as never, audit as never,
-      fileAccess as never, auth as never, undefined, undefined, projectFunding as never);
+      fileAccess as never, auth as never);
     const append = jest.fn().mockResolvedValue(null);
     Reflect.set(service, "operatingSources", { appendConfirmedSourceIfEnabledInTransaction: append });
     const input = { ...paymentExecutionCoordinates, amountCents: "30000", paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1", confirmationPassword: "current-password", bankReceiptReference: undefined };
+      confirmationPassword: "current-password" };
 
-    const result = await service.recordExecution(payment.id, "cashier-1", input);
+    const result = await service.recordRegisteredExecution(payment.id, "cashier-1", input);
     expect(result).toMatchObject({ id: createdExecution.id, amountCents: "30000" });
     expect(tx.paymentRequest.update).toHaveBeenCalledWith({ where: { id: payment.id }, data: {
       status: "partially_paid", paidAmountCents: 50_000n
     } });
-    tx.paymentExecution.findUnique.mockResolvedValue(createdExecution);
-    await expect(service.recordExecution(payment.id, "cashier-1", input)).resolves.toEqual(result);
-    expect(projectFunding.allocateExecution).toHaveBeenCalledTimes(1);
+    await expect(service.recordRegisteredExecution(payment.id, "cashier-1", input)).resolves.toEqual(result);
+    expect(registeredPaymentFunding.appendRegisteredFunding).toHaveBeenCalledTimes(1);
     const appendAllocation = "SELECT public.jg_append_text_payment_allocation_v1(";
     expect(executeRaw.mock.calls.filter(([parts]) => parts[0] === appendAllocation)).toEqual([
       [[appendAllocation, "::text)"], createdExecution.id]
@@ -624,10 +721,13 @@ name: "签批人甲",
   });
 
   it("requires payment execution CAS and UUID v4 idempotency coordinates", async () => {
-    const dto = Object.assign(new RecordPaymentExecutionDto(), {
+    const dto = Object.assign(new RecordRegisteredPaymentExecutionDto(), {
       amountCents: "10000",
       paidAt: "2026-07-31T01:00:00.000Z",
-      voucherFileId: "voucher-1",
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      openingTreatment: "not_included",
+      sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "10000" }],
       confirmationPassword: "current-password"
     });
 
@@ -638,295 +738,6 @@ name: "签批人甲",
     );
   });
 
-  it("rejects an incomplete wage-creditor matrix before opening the payment transaction", async () => {
-    const prisma = { $transaction: jest.fn() };
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(paymentService.recordExecution("payment-1", "cashier-1", {
-      ...paymentExecutionCoordinates,
-      amountCents: "30000",
-      paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password",
-      wagePayableBindings: [{
-        payableRef: "00000000-0000-4000-8000-000000000031",
-        amountCents: "29999"
-      }]
-    })).rejects.toThrow("工资债权关联金额必须完整等于本次实付金额");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
-  });
-
-  it("fails closed before the transaction when a bank Claim lacks server-verifiable payer authority", async () => {
-    const prisma = { $transaction: jest.fn() };
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordExecution("payment-1", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "30000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password",
-        observationSelectionRef: "server-signed-observation-selection",
-        wagePayableBindings: [
-          {
-            payableRef: "00000000-0000-4000-8000-000000000031",
-            amountCents: "30000"
-          }
-        ]
-      })
-    ).rejects.toThrow("认领银行流水的付款执行必须提交服务端付款账户核验引用");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
-  });
-
-  it("fails closed before the transaction when the shared Claim allocator is unavailable", async () => {
-    const prisma = { $transaction: jest.fn() };
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordExecution("payment-1", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "30000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password",
-        observationSelectionRef: "server-signed-observation-selection",
-        payerAttestation: {
-          bankAccountReference: "server-payer-verification-reference"
-        },
-        wagePayableBindings: [
-          {
-            payableRef: "00000000-0000-4000-8000-000000000031",
-            amountCents: "30000"
-          }
-        ]
-      })
-    ).rejects.toThrow("付款执行共享分配服务暂不可用，请稍后重试");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
-  });
-
-  it("returns 410 for new wage bindings before creating ordinary payment facts", async () => {
-    const { tx, prisma, payment } = hardenedPaymentExecutionFixture();
-    tx.$queryRaw.mockReset().mockResolvedValue([payment]);
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(), prisma as never, audit as never, fileAccess as never, auth as never,
-      undefined, undefined, projectFunding as never
-    );
-    const module = await Test.createTestingModule({
-      controllers: [PaymentController],
-      providers: [
-        { provide: PaymentRequestService, useValue: paymentService },
-        { provide: PaymentReadService, useValue: {} },
-        { provide: ProjectVisibilityService, useValue: {} },
-        { provide: FileService, useValue: fileAccess }
-      ]
-    }).compile();
-    const app = module.createNestApplication({ logger: false });
-    app.use((request: { user?: unknown }, _response: unknown, next: () => void) => {
-      request.user = { id: "cashier-1" };
-      next();
-    });
-    try {
-      await app.listen(0, "127.0.0.1");
-      const body = {
-        ...paymentExecutionCoordinates, amountCents: "30000", paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1", confirmationPassword: "current-password",
-        wagePayableBindings: [
-          { payableRef: "00000000-0000-4000-8000-000000000032", amountCents: "20000" },
-          { payableRef: "00000000-0000-4000-8000-000000000033", amountCents: "10000" }
-        ]
-      };
-      const post = () => fetch(`${url}/payments/FK-2026-012/executions`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
-      });
-      const url = await app.getUrl();
-      expect((await post()).status).toBe(410);
-      tx.projectMember.findMany.mockResolvedValue([]);
-      expect((await post()).status).toBe(403);
-      expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-      expect(tx.paymentRequest.update).not.toHaveBeenCalled();
-      expect(tx.settlement.update).not.toHaveBeenCalled();
-      expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
-      expect(audit.record).not.toHaveBeenCalled();
-    } finally {
-      await app.close();
-    }
-  });
-
-  it.each([
-    { name: "原A停用实际B在用合法代付", directoryActive: false, fault: "active_proxy_", error: "" },
-    { name: "原A停用实际B在用仍拒缺冻结版本", directoryActive: false, fault: "active_proxy_missing", error: "冻结主体" },
-    { name: "原A停用实际B在用仍拒冻结冲突", directoryActive: false, fault: "active_proxy_mismatch", error: "冻结依据" },
-    { name: "原A停用实际B在用仍拒草稿合同", directoryActive: false, fault: "active_proxy_draft_source", error: "合同未生效" },
-    { name: "原A停用实际B在用仍拒作废合同", directoryActive: false, fault: "active_proxy_voided_source", error: "合同未生效" },
-    { name: "原A停用实际B在用仍拒项目冲突", directoryActive: false, fault: "active_proxy_project_source", error: "项目来源不一致" },
-    { name: "在用目录原路径", directoryActive: true, fault: "", error: "" },
-    { name: "停用目录可靠冻结原单及有效账户HTTP", directoryActive: false, fault: "", error: "" },
-    { name: "停用公司缺原版本", directoryActive: false, fault: "missing", error: "冻结主体" },
-    { name: "停用公司冻结身份冲突", directoryActive: false, fault: "mismatch", error: "冻结依据" },
-    { name: "旧单不得新选其它停用公司", directoryActive: false, fault: "foreign", error: "不能新选" },
-    { name: "账户核验已撤销", directoryActive: false, fault: "revoked", error: "已失效" },
-    { name: "失去本项目财务职责", directoryActive: false, fault: "scope", error: "当前项目财务" },
-    { name: "原合同仍是草稿", directoryActive: false, fault: "draft_source", error: "合同未生效" },
-    { name: "原合同项目冲突", directoryActive: false, fault: "project_source", error: "项目来源不一致" },
-    { name: "无可选签注也不得绕过原账户依据", directoryActive: false, fault: "no_attestation", error: "当前银行账户依据" },
-    { name: "原单尚未批准", directoryActive: false, fault: "request_pending", error: "审批" },
-    { name: "曾生效合同已被补充版本替代的已批准旧付款", directoryActive: false, fault: "superseded_source", error: "" },
-    { name: "作废版本不能充当曾生效来源", directoryActive: false, fault: "voided_source", error: "合同未生效" }
-  ])("存量公司付款公开路径 $name", async ({ directoryActive, fault: scenario, error }) => {
-    const activeProxy = scenario.startsWith("active_proxy_");
-    const fault = activeProxy ? scenario.slice("active_proxy_".length) : scenario;
-    const fixture = hardenedPaymentExecutionFixture();
-    const tx = fixture.tx as typeof fixture.tx & {
-      paymentExecutionPayerVerification: { findUnique: jest.Mock; findUniqueOrThrow: jest.Mock };
-      companyEntity: { findUnique: jest.Mock };
-      companyEntityVersion: { findUnique: jest.Mock };
-      fileObject: { findUnique: jest.Mock };
-      paymentExecutionPayerAttestation: { create: jest.Mock };
-    };
-    const verifiedAt = new Date("2026-06-20T00:00:00.000Z");
-    const verification = {
-        id: "payer-verification-1",
-        reference: "server-payer-verification-reference",
-        holderCompanyEntityId: activeProxy ? "company-active-proxy" : fault === "foreign" ? "company-new" : "company-1",
-        holderNameSnapshot: "建工智管建设有限公司",
-        holderCreditCodeSnapshot: "91310000TEST000001",
-        verificationReference: "verification-record-1",
-        verifiedByUserId: "finance-director-1",
-        verifiedAt,
-        verificationEvidenceFileId: "verification-evidence-1",
-        verificationEvidenceContentSha256: "a".repeat(64),
-        status: fault === "revoked" ? "revoked" : "verified",
-        sourceType: "bank_account_legal_holder",
-        sourceRecordId: "bank-source-record-1"
-    };
-    tx.paymentExecutionPayerVerification = {
-      findUnique: jest.fn().mockResolvedValue(verification),
-      findUniqueOrThrow: jest.fn().mockResolvedValue(verification)
-    };
-    tx.user.findUnique = jest.fn().mockResolvedValue({ id: "user", isActive: true, name: "签批人甲" });
-    tx.userPosition.findMany = jest.fn(
-      ({ where }: { where: { userId: string; projectId?: string | null } }) =>
-        Promise.resolve(
-          ["finance-director-1", "reauthorizer"].includes(where.userId) && where.projectId === null
-            ? [{ positionId: "finance-director-position" }]
-            : []
-        )
-    );
-    tx.position.findMany = jest.fn().mockResolvedValue([
-      { id: "finance-director-position", key: "finance_director" }
-    ]);
-    tx.companyEntity = {
-      findUnique: jest.fn().mockResolvedValue({ id: activeProxy ? "company-active-proxy" : fault === "foreign" ? "company-new" : "company-1", isActive: activeProxy || directoryActive, name: "签批人甲" })
-    };
-    tx.companyEntityVersion = { findUnique: jest.fn().mockResolvedValue({ id: "company-version-1", companyEntityId: fault === "mismatch" ? "conflicting-company" : "company-1", name: "建工智管建设有限公司", unifiedSocialCreditCode: "91310000TEST000001", isActive: true }) };
-    Object.assign(fixture.payment, { contractVersionStatus: fault === "draft_source" ? "draft" : fault === "superseded_source" ? "superseded" : fault === "voided_source" ? "voided" : "effective", contractProjectId: fault === "project_source" ? "other-project" : fixture.payment.projectId, companyDirectoryIsActive: directoryActive, companyEntityVersionId: fault === "missing" ? null : "company-version-1" });
-    if (fault === "scope") tx.projectMember.findMany.mockResolvedValue([]);
-    if (fault === "request_pending") fixture.payment.status = "approval_pending";
-    tx.fileObject = {
-      findUnique: jest.fn().mockResolvedValue({
-        id: "verification-evidence-1",
-        uploadedByUserId: "finance-director-1",
-        storageStatus: "active",
-        contentSha256: "a".repeat(64)
-      })
-    };
-    tx.paymentExecutionPayerAttestation = {
-      create: jest.fn().mockResolvedValue({})
-    };
-    if (activeProxy) {
-      Object.assign(tx, {
-        approvalActionLog: { findUnique: jest.fn().mockResolvedValue({ id: "reauth-action", approvalInstanceId: "reauth-round", action: "approve", actorUserId: "reauthorizer", approvedRoleKey: "finance_director", createdAt: new Date("2026-06-20T00:00:00Z"), metadata: { paymentRequestId: "payment-1", contractVersionId: "contract-version-1" } }) },
-        approvalInstance: { findUnique: jest.fn().mockResolvedValue({ id: "reauth-round", businessType: "payment_request", businessId: "payment-1", status: "approved" }) }
-      });
-      tx.fileObject.findUnique.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve({ id: where.id, uploadedByUserId: where.id === "authorization-evidence" ? "reauthorizer" : "finance-director-1", storageStatus: "active", contentSha256: "a".repeat(64) }));
-    }
-    const operatingSources = {
-      appendConfirmedSourceIfEnabledInTransaction: jest.fn()
-    };
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(),
-      fixture.prisma as never,
-      audit as never,
-      fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never,
-      undefined,
-      operatingSources as never
-    );
-
-    const payload = {
-      ...paymentExecutionCoordinates,
-      amountCents: "30000",
-      paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password",
-      bankReceiptReference: "server-bank-reference",
-      payerAttestation: fault === "no_attestation" ? undefined : {
-        bankAccountReference: "server-payer-verification-reference",
-        ...(activeProxy ? { authorization: { reason: "已有批准的跨主体代付", evidenceFileId: "authorization-evidence", reauthorizationReference: "reauth-action", reauthorizedByUserId: "reauthorizer", reauthorizedAt: "2026-06-20T00:00:00Z" } } : {})
-      }
-    };
-    if (error) {
-      await expect(paymentService.recordExecution("FK-2026-012", "cashier-1", payload)).rejects.toThrow(error);
-      expect(tx.paymentRequest.update).not.toHaveBeenCalled();
-      if (activeProxy) {
-        expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-        expect(tx.paymentExecutionPayerAttestation.create).not.toHaveBeenCalled();
-      }
-      return;
-    }
-    if (!directoryActive) {
-      const module = await Test.createTestingModule({ controllers: [PaymentController], providers: [{ provide: PaymentRequestService, useValue: paymentService }, { provide: PaymentReadService, useValue: {} }, { provide: ProjectVisibilityService, useValue: {} }, { provide: FileService, useValue: fileAccess }] }).compile();
-      const app = module.createNestApplication({ logger: false });
-      app.use((request: { user?: unknown }, _response: unknown, next: () => void) => { request.user = { id: "cashier-1" }; next(); });
-      try {
-        await app.listen(0,"127.0.0.1");
-        const response = await fetch(`${await app.getUrl()}/payments/FK-2026-012/executions`, {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
-        expect(response.status).toBe(201);expect(await response.json()).toMatchObject({amountCents:"30000",paymentSubjectType:"our_company"});
-      } finally { await app.close(); }
-    } else await paymentService.recordExecution("FK-2026-012", "cashier-1", payload);
-
-    expect(tx.paymentExecutionPayerAttestation.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        paymentExecutionId: "execution-hardened-1",
-        payerVerificationId: "payer-verification-1",
-        holderCompanyEntityId: activeProxy ? "company-active-proxy" : "company-1",
-        verifiedByUserId: "finance-director-1",
-        verificationEvidenceContentSha256: "a".repeat(64)
-      })
-    });
-    expect(projectFunding.allocateExecution).toHaveBeenCalledWith(tx, expect.objectContaining({
-      projectId: "project-1", executionId: "execution-hardened-1", amountCents: 30_000n
-    }));
-    expect(tx.paymentRequest.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "partially_paid", paidAmountCents: 30_000n })
-    }));
-  });
-
   it("rejects payment request creation when the service is unavailable", async () => {
     await expect(
       service.create({
@@ -935,145 +746,6 @@ name: "签批人甲",
         requestedAmountCents: "10000"
       })
     ).rejects.toThrow("付款申请创建服务暂不可用，请稍后重试或联系管理员");
-  });
-
-  it.each(["P2002", "P2034"])(
-    "redacts a wage-bound idempotent replay after %s",
-    async (code) => {
-      const existingExecution = {
-        id: "execution-wage-replay",
-        idempotencyKey: paymentExecutionCoordinates.idempotencyKey,
-        paymentRequestId: "payment-1",
-        settlementId: "settlement-1",
-        paymentSubjectType: "our_company",
-        companyEntityIdSnapshot: "company-1",
-        companyEntityNameSnapshot: "建工智管建设有限公司",
-        companyEntityCreditCodeSnapshot: "91310000TEST000001",
-        amountCents: 30_000n,
-        paidAt: new Date("2026-06-22T00:00:00.000Z"),
-        executedByUserId: "cashier-1",
-        voucherFileId: "file-1"
-      };
-      const prisma = concurrentPaymentExecutionPrisma(code, {
-        paymentExecution: {
-          findUnique: jest.fn().mockResolvedValue(existingExecution)
-        },
-        paymentRequest: {
-          findFirst: jest.fn().mockResolvedValue({
-            id: "payment-1",
-            settlementId: "settlement-1",
-            contractVersionId: "contract-version-1",
-            paymentSubjectType: "our_company"
-          })
-        },
-        contractVersion: {
-          findUnique: jest.fn().mockResolvedValue({
-            signingSubjectType: "our_company",
-            companyEntityIdSnapshot: "company-1",
-            companyEntityNameSnapshot: "建工智管建设有限公司",
-            companyEntityCreditCodeSnapshot: "91310000TEST000001"
-          })
-        },
-        contractBankEventClaim: { findUnique: jest.fn().mockResolvedValue(null) },
-        paymentExecutionWagePayableBinding: {
-          findMany: jest.fn().mockResolvedValue([{
-            wagePayableRefId: "00000000-0000-4000-8000-000000000031",
-            amountCents: 30_000n
-          }])
-        }
-      });
-      const paymentService = paymentExecutionService(
-        new PaymentAmountService(),
-        prisma as never,
-        audit as never,
-        fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
-      );
-
-      await expect(
-        paymentService.recordExecution("FK-2026-012", "cashier-1", {
-          ...paymentExecutionCoordinates,
-          amountCents: "30000",
-          paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
-          confirmationPassword: "current-password",
-          wagePayableBindings: [{
-            payableRef: "00000000-0000-4000-8000-000000000031",
-            amountCents: "30000"
-          }]
-        })
-      ).resolves.toEqual({
-        amountCents: "30000",
-        paidAt: new Date("2026-06-22T00:00:00.000Z"),
-        paymentSubjectType: "our_company"
-      });
-    }
-  );
-
-  it("replays only the frozen wage binding and bank reference for the original current project actor", async () => {
-    const { tx, createdExecution, prisma } = hardenedPaymentExecutionFixture();
-    tx.paymentExecution.findUnique.mockResolvedValue(createdExecution);
-    const payableRef = "00000000-0000-4000-8000-000000000031";
-    const bindings = [{ wagePayableRefId: payableRef, amountCents: 30_000n }];
-    const contractClaim = { observationId: "bank-observation-1" };
-    Object.assign(tx, {
-      paymentExecutionWagePayableBinding: { findMany: jest.fn().mockResolvedValue(bindings) },
-      contractBankEventClaim: { findUnique: jest.fn().mockResolvedValue(contractClaim) },
-      verifiedBankTransactionObservation: { findUnique: jest.fn().mockResolvedValue({ reference: "original-bank" }) }
-    });
-    const actual = paymentExecutionService(
-      new PaymentAmountService(), prisma as never, audit as never, fileAccess as never, auth as never,
-      undefined, undefined, projectFunding as never
-    );
-    const input = {
-      ...paymentExecutionCoordinates, amountCents: "30000", paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1", confirmationPassword: "current-password", bankReceiptReference: "original-bank",
-      wagePayableBindings: [{ payableRef, amountCents: "30000" }]
-    };
-
-    await expect(actual.recordExecution("FK-2026-012", "cashier-1", input)).resolves.toEqual({
-      amountCents: "30000", paidAt: createdExecution.paidAt, paymentSubjectType: "our_company"
-    });
-    await expect(actual.recordExecution("FK-2026-012", "cashier-1", {
-      ...input, wagePayableBindings: [{ payableRef: "00000000-0000-4000-8000-000000000032", amountCents: "30000" }]
-    })).rejects.toMatchObject({ status: 409 });
-    await expect(actual.recordExecution("FK-2026-012", "cashier-1", {
-      ...input, bankReceiptReference: undefined
-    })).rejects.toMatchObject({ status: 409 });
-
-    tx.projectMember.findMany.mockResolvedValue([]);
-    await expect(actual.recordExecution("FK-2026-012", "cashier-1", input)).rejects.toMatchObject({ status: 403 });
-    expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-    expect(tx.paymentRequest.update).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
-  });
-
-  it("replays an ordinary payment with its original bank reference and rejects a changed reference", async () => {
-    const { tx, createdExecution, prisma } = hardenedPaymentExecutionFixture();
-    tx.paymentExecution.findUnique.mockResolvedValue(createdExecution);
-    Object.assign(tx, {
-      contractBankEventClaim: { findUnique: jest.fn().mockResolvedValue({ observationId: "bank-observation-1" }) },
-      verifiedBankTransactionObservation: { findUnique: jest.fn().mockResolvedValue({ reference: "ordinary-bank-reference" }) }
-    });
-    const service = paymentExecutionService(
-      new PaymentAmountService(), prisma as never, audit as never, fileAccess as never, auth as never,
-      undefined, undefined, projectFunding as never
-    );
-
-    const input = {
-      ...paymentExecutionCoordinates, amountCents: "30000", paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1", confirmationPassword: "current-password", bankReceiptReference: "ordinary-bank-reference"
-    };
-    await expect(service.recordExecution("FK-2026-012", "cashier-1", input)).resolves.toMatchObject({
-      id: createdExecution.id, amountCents: "30000", paidAt: createdExecution.paidAt, paymentSubjectType: "our_company"
-    });
-    await expect(service.recordExecution("FK-2026-012", "cashier-1", {
-      ...input, bankReceiptReference: "changed-bank-reference"
-    })).rejects.toMatchObject({ status: 409 });
-    expect(tx.paymentExecution.create).not.toHaveBeenCalled();
   });
 
   it("maps explicit PostgreSQL 40001 but preserves 40P01 on payment execution", async () => {
@@ -1087,20 +759,16 @@ name: "签批人甲",
       serializationPrisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
     await expect(
-      serializationService.recordExecution("FK-2026-012", "cashier-1", {
+      serializationService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
-    ).rejects.toThrow("实际付款并发冲突，请刷新后重试");
+    ).rejects.toThrow("尚未确认实际付款登记结果");
 
     for (const deadlock of [
       {
@@ -1118,17 +786,13 @@ name: "签批人甲",
         deadlockPrisma as never,
         audit as never,
         fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
+        auth as never
       );
       await expect(
-        deadlockService.recordExecution("FK-2026-012", "cashier-1", {
+        deadlockService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
           ...paymentExecutionCoordinates,
           amountCents: "30000",
           paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
           confirmationPassword: "current-password"
         })
       ).rejects.toBe(deadlock);
@@ -1659,19 +1323,15 @@ name: "签批人甲",
         fixture.prisma as never,
         audit as never,
         fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
+        auth as never
       );
 
       // 合同累计 100 - 60 = 40 元；申请批复 50 元；实付 45 元超过累计可付。
       await expect(
-        paymentService.recordExecution("FK-2026-012", "cashier-1", {
+        paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
           ...paymentExecutionCoordinates,
           amountCents: "4500",
           paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
           confirmationPassword: "current-password"
         })
       ).rejects.toThrow("合同已签结算累计可付金额不足");
@@ -1730,17 +1390,13 @@ name: "签批人甲",
         fixture.prisma as never,
         audit as never,
         fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
+        auth as never
       );
 
-      const execution = await paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      const execution = await paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "3000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       });
 
@@ -2160,7 +1816,6 @@ name: "签批人甲",
       new PaymentAmountService(),
       prisma as never,
       audit as never,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -4867,7 +4522,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       afterCommit: jest.fn(async () => { expect(inTransaction).toBe(false); })
     };
     const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never, undefined, undefined,
-      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, notices as never);
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, notices as never);
 
     const approved = await paymentService.reviewApproval("FK-2026-012", "pm-1", {
       ...paymentReviewCoordinates,
@@ -5647,7 +5302,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const notifications = { queueCorrection: jest.fn(async () => { expect(depth).toBe(1); }),
       afterCommit: jest.fn(async () => { expect(depth).toBe(0); }) };
     const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never, undefined, undefined,
-      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, notifications as never);
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, notifications as never);
 
     const rejected = await paymentService.reviewApproval("FK-2026-012", "general-manager-1", {
       ...paymentReviewCoordinates, decision: "reject", comment: "付款条件尚未满足"
@@ -5682,7 +5337,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
     const notifications = { queueCorrection: jest.fn(), afterCommit: jest.fn() };
     const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never, undefined, undefined,
-      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, notifications as never);
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, notifications as never);
 
     await paymentService.reviewApproval("FK-2026-012", "general-manager-1", {
       ...paymentReviewCoordinates, decision: "return_to_applicant", comment: "请补充付款依据"
@@ -6941,15 +6596,13 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       undefined,
       undefined,
       undefined,
-      undefined,
       operatingSources as never
     );
 
-    const execution = await paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    const execution = await paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "30000",
       paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -6966,7 +6619,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       },
       "cashier-1"
     );
-    expect(auth.confirmPassword).toHaveBeenCalledWith("cashier-1", "current-password");
+    expect(auth.confirmPassword).toHaveBeenCalledWith("cashier-1", "current-password", expect.anything());
     expect(tx.$queryRaw).toHaveBeenCalled();
     expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(
       tx.settlement.findUnique.mock.invocationCallOrder[0]
@@ -6983,7 +6636,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         amountCents: 30_000n,
         paidAt: new Date("2026-06-22T00:00:00.000Z"),
         executedByUserId: "cashier-1",
-        voucherFileId: "file-1"
+        voucherFileId: null
       }
     });
     expect(tx.paymentRequest.update).toHaveBeenCalledWith({
@@ -7010,7 +6663,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     });
   });
 
-  it("allocates shared project funding only after the voucher-backed payment execution exists", async () => {
+  it("writes registered funding after payment execution exists and records audit metadata", async () => {
     const payment = paymentExecutionRow({
       paidAmountCents: 20_000n
     });
@@ -7051,7 +6704,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
           amountCents: 30_000n,
           paidAt: new Date("2026-06-22T00:00:00.000Z"),
           executedByUserId: "cashier-1",
-          voucherFileId: "file-1"
+          voucherFileId: null
         })
       },
       projectFinancingQuotaUsage: {
@@ -7066,31 +6719,17 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
-    await paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    await paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "30000",
       paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
-    expect(projectFunding.lockFundingContext).toHaveBeenCalledWith(tx, "project-1");
-    expect(projectFunding.allocateExecution).toHaveBeenCalledWith(tx, {
-      projectId: "project-1",
-      executionType: "payment_execution",
-      executionId: "execution-1",
-      businessType: "payment_request",
-      businessId: "payment-1",
-      amountCents: 30_000n,
-      occurredAt: new Date("2026-06-22T00:00:00.000Z"),
-      actorUserId: "cashier-1"
-    });
+    expect(registeredPaymentFunding.appendRegisteredFunding).toHaveBeenCalledTimes(1);
     expect(audit.record).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
@@ -7109,32 +6748,25 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
             companyEntityCreditCodeSnapshot: "91310000TEST000001"
           },
           funding: expect.objectContaining({
-            kind: "allocated",
-            projectCashAmountCents: "30000",
-            financingQuotaAmountCents: "0"
+            kind: "registered_fund_account",
+            accountId: "acc-1",
+            balanceRegistrationId: "reg-1",
+            openingTreatment: "not_included"
           })
         })
       })
     );
     expect(tx.paymentExecution.create.mock.invocationCallOrder[0]).toBeLessThan(
-      projectFunding.allocateExecution.mock.invocationCallOrder[0]
-    );
-    expect(tx.settlement.findUnique.mock.invocationCallOrder[0]).toBeLessThan(
-      fileAccess.assertFileHasNoBusinessBinding.mock.invocationCallOrder[0]
+      jest.mocked(registeredPaymentFunding.appendRegisteredFunding).mock.invocationCallOrder[0]
     );
     expect(
-      fileAccess.assertFileHasNoBusinessBinding.mock.invocationCallOrder[0]
-    ).toBeLessThan(
-      tx.paymentExecution.create.mock.invocationCallOrder[0]
-    );
-    expect(projectFunding.allocateExecution.mock.invocationCallOrder[0]).toBeLessThan(
-      audit.record.mock.invocationCallOrder[0]
-    );
+      jest.mocked(registeredPaymentFunding.appendRegisteredFunding).mock.invocationCallOrder[0]
+    ).toBeLessThan(audit.record.mock.invocationCallOrder[0]);
   });
 
-  it("does not update payment, settlement, or audit when shared project funding is insufficient", async () => {
-    projectFunding.allocateExecution.mockRejectedValue(
-      new BadRequestException("项目可用资金不足，当前最多可实际支付 20000 分")
+  it("does not update payment, settlement, or audit when registered fund account balance is insufficient", async () => {
+    jest.mocked(registeredPaymentFunding.prepareRegisteredFunding).mockRejectedValueOnce(
+      new BadRequestException("所选资金账户余额不足")
     );
     const payment = paymentExecutionRow();
     const tx = {
@@ -7165,7 +6797,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
           amountCents: 30_000n,
           paidAt: new Date("2026-06-22T00:00:00.000Z"),
           executedByUserId: "cashier-1",
-          voucherFileId: "file-1"
+          voucherFileId: null
         })
       }
     };
@@ -7177,41 +6809,25 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
-    ).rejects.toThrow("项目可用资金不足，当前最多可实际支付 20000 分");
+    ).rejects.toThrow("所选资金账户余额不足");
 
-    expect(tx.paymentExecution.create).toHaveBeenCalledTimes(1);
+    expect(tx.paymentExecution.create).not.toHaveBeenCalled();
     expect(tx.paymentRequest.update).not.toHaveBeenCalled();
     expect(tx.settlement.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it("returns an exact payment execution receipt before password confirmation or project funding locks", async () => {
-    projectFunding.allocateExecution.mockResolvedValue({
-      kind: "replayed",
-      projectCashAmountCents: 30_000n,
-      financingQuotaAmountCents: 0n,
-      allocations: [
-        {
-          sourceType: "project_cash",
-          sourceId: null,
-          amountCents: 30_000n
-        }
-      ]
-    });
+  it("returns an exact payment execution receipt before password confirmation", async () => {
     const payment = paymentExecutionRow({
       status: "paid",
       paidAmountCents: 50_000n,
@@ -7229,8 +6845,19 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       amountCents: 30_000n,
       paidAt: new Date("2026-06-22T00:00:00.000Z"),
       executedByUserId: "cashier-1",
-      voucherFileId: "file-1"
+      voucherFileId: null
     };
+    const input = {
+      ...paymentExecutionCoordinates,
+      amountCents: "30000",
+      paidAt: "2026-06-22T00:00:00.000Z",
+      confirmationPassword: "current-password"
+    };
+    registeredReceiptStore.set("execution-1", {
+      accountId: "acc-1",
+      actualPayerId: "company-1",
+      payloadFingerprint: registeredPaymentFingerprint("payment-1", "cashier-1", input)
+    });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValueOnce([payment]),
       paymentRequest: {
@@ -7254,27 +6881,17 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "30000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password"
-      })
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", input)
     ).resolves.toEqual({
       ...existingExecution,
       amountCents: "30000"
     });
 
     expect(auth.confirmPassword).not.toHaveBeenCalled();
-    expect(projectFunding.lockFundingContext).not.toHaveBeenCalled();
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
     expect(tx.paymentRequest.update).not.toHaveBeenCalled();
     expect(tx.settlement.update).not.toHaveBeenCalled();
@@ -7288,19 +6905,15 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
-    await paymentService.recordExecution("FK-2026-012", "cashier-1", {
+    await paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
       ...paymentExecutionCoordinates,
       idempotencyKey:
         paymentExecutionCoordinates.idempotencyKey.toUpperCase(),
       amountCents: "30000",
       paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -7329,7 +6942,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       amountCents: 29_999n,
       paidAt: new Date("2026-06-22T00:00:00.000Z"),
       executedByUserId: "cashier-1",
-      voucherFileId: "file-1"
+      voucherFileId: null
     };
     const { tx, prisma } = hardenedPaymentExecutionFixture(
       { updatedAt: new Date("2026-07-31T02:00:01.000Z") },
@@ -7340,27 +6953,22 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
-    ).rejects.toThrow("该付款实付登记幂等键已绑定不同的持久事实");
+    ).rejects.toThrow("原请求已绑定不同的实付登记内容");
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
     expect(tx.paymentRequest.update).not.toHaveBeenCalled();
-    expect(fileAccess.assertFileHasNoBusinessBinding).not.toHaveBeenCalled();
   });
 
-  it("rejects a stale payment execution CAS before binding the voucher or writing money", async () => {
+  it("rejects a stale payment execution CAS before writing money", async () => {
     const { tx, prisma } = hardenedPaymentExecutionFixture({
       updatedAt: new Date("2026-07-31T02:00:01.000Z")
     });
@@ -7369,62 +6977,56 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("付款申请已变化，请刷新后重试");
-    expect(fileAccess.assertFileHasNoBusinessBinding).not.toHaveBeenCalled();
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
+    expect(registeredPaymentFunding.appendRegisteredFunding).not.toHaveBeenCalled();
     expect(tx.paymentRequest.update).not.toHaveBeenCalled();
     expect(tx.settlement.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["inactive actor", false, ["finance_staff"], "当前付款登记账号不存在或已停用"],
-    ["non-project finance actor", true, [], "只有当前项目财务人员可以登记实际付款"]
+    ["inactive actor", false, ["finance_staff"], "当前付款登记账号或公司岗位不可用"],
+    ["non-finance global actor", true, ["contract_director"], "只有当前财务人员或综合部主管可以办理实际付款"]
   ])(
     "fails closed for %s",
-    async (_label, isActive, projectRoles, expectedMessage) => {
+    async (_label, isActive, globalRoles, expectedMessage) => {
       const { tx, prisma } = hardenedPaymentExecutionFixture();
       tx.user.findUnique.mockResolvedValue({ id: "cashier-1", isActive });
-      tx.projectMember.findMany.mockResolvedValue(
-        projectRoles.map((positionKey) => ({ positionKey }))
+      tx.userPosition.findMany.mockResolvedValue(
+        globalRoles.map((roleKey) => ({ positionId: `pos-${roleKey}`, projectId: null }))
+      );
+      tx.position.findMany.mockResolvedValue(
+        globalRoles.map((key) => ({ id: `pos-${key}`, key }))
       );
       const paymentService = paymentExecutionService(
         new PaymentAmountService(),
         prisma as never,
         audit as never,
         fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
+        auth as never
       );
 
       await expect(
-        paymentService.recordExecution("FK-2026-012", "cashier-1", {
+        paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
           ...paymentExecutionCoordinates,
           amountCents: "30000",
           paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
           confirmationPassword: "current-password"
         })
       ).rejects.toThrow(expectedMessage);
       expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-      expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
+      expect(registeredPaymentFunding.appendRegisteredFunding).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
     }
   );
@@ -7447,86 +7049,20 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       prisma as never,
       audit as never,
       fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
+      auth as never
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow(message);
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
+    expect(registeredPaymentFunding.appendRegisteredFunding).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
-  });
-
-  it("rejects a voucher uploaded by a different actor after taking the unbound-file lock", async () => {
-    const { tx, prisma } = hardenedPaymentExecutionFixture();
-    fileAccess.assertFileHasNoBusinessBinding.mockResolvedValueOnce({
-      id: "file-1",
-      uploadedByUserId: "other-user",
-      storageStatus: "active"
-    });
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(),
-      prisma as never,
-      audit as never,
-      fileAccess as never,
-      auth as never,
-      undefined,
-      undefined,
-      projectFunding as never
-    );
-
-    await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "30000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password"
-      })
-    ).rejects.toThrow("付款凭证必须由当前登记人上传");
-    expect(fileAccess.assertFileHasNoBusinessBinding).toHaveBeenCalledWith(
-      tx,
-      "file-1"
-    );
-    expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["file binding", undefined, projectFunding],
-    ["project funding", fileAccess, undefined]
-  ])("fails closed when the %s dependency is unavailable", async (_label, files, funding) => {
-    const prisma = { $transaction: jest.fn() };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      audit as never,
-      files as never,
-      auth as never,
-      undefined,
-      undefined,
-      funding as never
-    );
-
-    await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "30000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password"
-      })
-    ).rejects.toThrow("付款实付登记依赖服务暂不可用，请稍后重试或联系管理员");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it.each(["P2002", "P2034"])(
@@ -7544,8 +7080,19 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         amountCents: 30_000n,
         paidAt: new Date("2026-06-22T00:00:00.000Z"),
         executedByUserId: "cashier-1",
-        voucherFileId: "file-1"
+        voucherFileId: null
       };
+      const input = {
+        ...paymentExecutionCoordinates,
+        amountCents: "30000",
+        paidAt: "2026-06-22T00:00:00.000Z",
+        confirmationPassword: "current-password"
+      };
+      registeredReceiptStore.set("execution-winner-1", {
+        accountId: "acc-1",
+        actualPayerId: "company-1",
+        payloadFingerprint: registeredPaymentFingerprint("payment-1", "cashier-1", input)
+      });
       const prisma = concurrentPaymentExecutionPrisma(code, {
         paymentExecution: {
           findUnique: jest.fn().mockResolvedValue(existingExecution)
@@ -7572,20 +7119,11 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         prisma as never,
         audit as never,
         fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
+        auth as never
       );
 
       await expect(
-        paymentService.recordExecution("FK-2026-012", "cashier-1", {
-          ...paymentExecutionCoordinates,
-          amountCents: "30000",
-          paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
-          confirmationPassword: "current-password"
-        })
+        paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", input)
       ).resolves.toEqual({
         ...existingExecution,
         amountCents: "30000"
@@ -7610,7 +7148,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
             amountCents: 30_001n,
             paidAt: new Date("2026-06-22T00:00:00.000Z"),
             executedByUserId: "cashier-1",
-            voucherFileId: "file-1"
+            voucherFileId: null
           })
         },
         paymentRequest: {
@@ -7635,74 +7173,19 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         prisma as never,
         audit as never,
         fileAccess as never,
-        auth as never,
-        undefined,
-        undefined,
-        projectFunding as never
+        auth as never
       );
 
       await expect(
-        paymentService.recordExecution("FK-2026-012", "cashier-1", {
+        paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
           ...paymentExecutionCoordinates,
           amountCents: "30000",
           paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
           confirmationPassword: "current-password"
         })
       ).rejects.toBeInstanceOf(ConflictException);
     }
   );
-
-  it("rejects payment execution when the voucher cannot be bound", async () => {
-    const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([
-        paymentExecutionRow({ paidAmountCents: 20_000n })
-      ]),
-      settlement: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: "settlement-1",
-          contractId: "contract-1",
-          contractVersionId: "contract-version-1",
-          status: "effective",
-          payableAmountCents: 100_000n,
-          paidAmountCents: 70_000n
-        }),
-        update: jest.fn()
-      },
-      paymentExecution: {
-        create: jest.fn()
-      },
-      ...financingUsageUpdates()
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(paymentExecutionGuardTx(tx)))
-    };
-    fileAccess.assertFileHasNoBusinessBinding.mockRejectedValueOnce(
-      new Error("Voucher already has a business binding")
-    );
-    const paymentService = paymentExecutionService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      fileAccess as never,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "30000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-other",
-        confirmationPassword: "current-password"
-      })
-    ).rejects.toThrow("Voucher already has a business binding");
-    expect(fileAccess.assertFileHasNoBusinessBinding).toHaveBeenCalledWith(
-      tx,
-      "file-other"
-    );
-    expect(tx.paymentExecution.create).not.toHaveBeenCalled();
-  });
 
   it("rejects settlement execution when contract-level allocations consumed the settlement capacity", async () => {
     const tx = {
@@ -7750,11 +7233,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("实付金额超过结算剩余可付金额，当前最多可实付 200.00 元");
@@ -7827,11 +7309,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "80000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("历史合同接管尚未主管确认，不能登记实付");
@@ -7893,11 +7374,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "80000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow(
@@ -7963,11 +7443,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "80000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("请先完成接管分工登记");
@@ -8038,19 +7517,17 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never,
       undefined,
       undefined,
-      undefined,
       balances as never
     );
 
     await expect(
-      paymentService.recordExecution(
+      paymentService.recordRegisteredExecution(
         "FK-2026-012",
         "cashier-1",
         {
-        ...paymentExecutionCoordinates,
+          ...paymentExecutionCoordinates,
           amountCents: "80000",
           paidAt: "2026-06-22T00:00:00.000Z",
-          voucherFileId: "file-1",
           confirmationPassword: "current-password"
         }
       )
@@ -8129,11 +7606,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    const execution = await paymentService.recordExecution("FK-YF-2026-001", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    const execution = await paymentService.recordRegisteredExecution("FK-YF-2026-001", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "100000",
       paidAt: "2026-07-03T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -8156,7 +7632,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         amountCents: 100_000n,
         paidAt: new Date("2026-07-03T00:00:00.000Z"),
         executedByUserId: "cashier-1",
-        voucherFileId: "file-1"
+        voucherFileId: null
       }
     });
     expect(tx.paymentRequest.update).toHaveBeenCalledWith({
@@ -8290,11 +7766,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    const execution = await paymentService.recordExecution("FK-HT-2026-001", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    const execution = await paymentService.recordRegisteredExecution("FK-HT-2026-001", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "50000",
       paidAt: "2026-07-03T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -8374,6 +7849,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       contractVersion: {
         findUnique: jest.fn().mockResolvedValue({
           id: "contract-version-1",
+          signingSubjectType: "our_company",
           amountCents: 200_000n,
           effectiveAt
         })
@@ -8430,11 +7906,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    await paymentService.recordExecution("FK-TY-2026-001", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    await paymentService.recordRegisteredExecution("FK-TY-2026-001", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "50000",
       paidAt: "2026-07-03T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -8529,14 +8004,13 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    const result = paymentService.recordExecution(
+    const result = paymentService.recordRegisteredExecution(
       "FK-HT-2026-NO-SOURCE",
       "cashier-1",
       {
         ...paymentExecutionCoordinates,
         amountCents: "50000",
         paidAt: "2026-07-03T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       }
     );
@@ -8695,11 +8169,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    const execution = await paymentService.recordExecution("FK-HT-HIS-ALLOC-001", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    const execution = await paymentService.recordRegisteredExecution("FK-HT-HIS-ALLOC-001", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "50000",
       paidAt: "2026-07-03T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -8849,11 +8322,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    await paymentService.recordExecution("FK-HT-2026-002", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    await paymentService.recordRegisteredExecution("FK-HT-2026-002", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "30000",
       paidAt: "2026-07-03T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -9005,11 +8477,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    await paymentService.recordExecution("FK-HT-2026-003", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    await paymentService.recordRegisteredExecution("FK-HT-2026-003", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "30000",
       paidAt: "2026-07-03T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -9086,11 +8557,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       auth as never
     );
 
-    await paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
+    await paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
+      ...paymentExecutionCoordinates,
       amountCents: "20000",
       paidAt: "2026-06-22T00:00:00.000Z",
-      voucherFileId: "file-1",
       confirmationPassword: "current-password"
     });
 
@@ -9149,11 +8619,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "20000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("当前付款申请还未批准，不能登记实付；请先完成付款审批");
@@ -9179,11 +8648,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-MISSING", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-MISSING", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "20000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("未找到付款申请，请刷新付款台账后重试");
@@ -9203,11 +8671,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "20000",
         paidAt: "2999-07-04T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("实付日期不能晚于当前时间");
@@ -9228,11 +8695,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "20000",
         paidAt: "not-a-date",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("实付日期格式不正确，请重新选择实付日期");
@@ -9278,11 +8744,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "30001",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("实付金额超过付款申请剩余可实付金额，当前最多可实付 300.00 元");
@@ -9337,11 +8802,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "80000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("实付金额超过结算剩余可付金额，当前最多可实付 200.00 元");
@@ -9379,18 +8843,17 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "80000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("未找到关联结算，请先核对结算归档记录");
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
   });
 
-  it("rejects actual payment execution without positive amount and voucher file", async () => {
+  it("rejects actual payment execution without positive amount", async () => {
     const tx = {
       paymentRequest: {
         findFirst: jest.fn(),
@@ -9409,11 +8872,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const paymentService = paymentExecutionService(new PaymentAmountService(), prisma as never);
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "0",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "",
         confirmationPassword: ""
       })
     ).rejects.toThrow("实付金额必须大于 0");
@@ -9424,48 +8886,17 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const paymentService = paymentExecutionService(new PaymentAmountService());
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "10000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("付款实付登记服务暂不可用，请稍后重试或联系管理员");
     expect(auth.confirmPassword).not.toHaveBeenCalled();
   });
 
-  it("rejects actual payment execution without voucher file", async () => {
-    const tx = {
-      paymentRequest: {
-        findFirst: jest.fn(),
-        update: jest.fn()
-      },
-      settlement: {
-        findUnique: jest.fn()
-      },
-      paymentExecution: {
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(paymentExecutionGuardTx(tx)))
-    };
-    const paymentService = paymentExecutionService(new PaymentAmountService(), prisma as never);
-
-    await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "10000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "",
-        confirmationPassword: "current-password"
-      })
-    ).rejects.toThrow("登记实付必须上传付款凭证");
-    expect(tx.paymentRequest.findFirst).not.toHaveBeenCalled();
-  });
-
-  it("rejects actual payment execution with missing runtime fields", async () => {
+  it("rejects actual payment execution with missing runtime amount", async () => {
     const tx = {
       paymentRequest: {
         findFirst: jest.fn()
@@ -9477,23 +8908,13 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const paymentService = paymentExecutionService(new PaymentAmountService(), prisma as never);
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: undefined as never,
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("实付金额必须大于 0");
-    await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
-        ...paymentExecutionCoordinates,
-        amountCents: "10000",
-        paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: undefined as never,
-        confirmationPassword: "current-password"
-      })
-    ).rejects.toThrow("登记实付必须上传付款凭证");
     expect(tx.paymentRequest.findFirst).not.toHaveBeenCalled();
   });
 
@@ -9509,11 +8930,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const paymentService = paymentExecutionService(new PaymentAmountService(), prisma as never);
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "10000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: ""
       })
     ).rejects.toThrow("登记实付需要当前登录密码确认");
@@ -9535,11 +8955,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const paymentService = paymentExecutionService(new PaymentAmountService(), prisma as never);
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "10000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("登记实付确认服务暂不可用，请稍后重试或联系管理员");
@@ -9569,11 +8988,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     );
 
     await expect(
-      paymentService.recordExecution("FK-2026-012", "cashier-1", {
+      paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
         ...paymentExecutionCoordinates,
         amountCents: "10000",
         paidAt: "2026-06-22T00:00:00.000Z",
-        voucherFileId: "file-1",
         confirmationPassword: "wrong-password"
       })
     ).rejects.toThrow("当前密码不正确，请重新输入");

@@ -136,7 +136,6 @@ describe("Wave 2A (#661) me/ Cache, N+1 Elimination, NOT EXISTS Anti-Join & Shar
         undefined,
         undefined,
         undefined,
-        undefined,
         { list, listParticipantBusinessIds } as unknown as ApprovalProgressService
       );
 

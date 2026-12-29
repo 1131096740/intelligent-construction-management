@@ -250,7 +250,6 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
       visibility,
       files,
       undefined,
-      undefined,
       operatingSources,
       undefined,
       fundingNotifications

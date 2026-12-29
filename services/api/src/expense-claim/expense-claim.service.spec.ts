@@ -15,7 +15,7 @@ jest.mock("../fund-account/registered-operational-payment", () => ({
   readRegisteredOperationalPayment: jest.fn().mockResolvedValue(null)
 }));
 
-function createHarness(options?: { roles?: string[]; claim?: Record<string, unknown>; approvalAssignments?: Array<{ userId: string; positionId: string; role: string }>; auth?: { confirmPassword: jest.Mock }; files?: { assertFileHasNoBusinessBinding: jest.Mock }; approvalForms?: { generateForInstance: jest.Mock }; projectFunding?: { lockFundingContext: jest.Mock; allocateExecution: jest.Mock }; operatingSources?: { appendConfirmedSourceIfEnabledInTransaction: jest.Mock }; fundingNotifications?: { queue: jest.Mock; afterCommit: jest.Mock } }) {
+function createHarness(options?: { roles?: string[]; claim?: Record<string, unknown>; approvalAssignments?: Array<{ userId: string; positionId: string; role: string }>; auth?: { confirmPassword: jest.Mock }; files?: { assertFileHasNoBusinessBinding: jest.Mock }; approvalForms?: { generateForInstance: jest.Mock }; operatingSources?: { appendConfirmedSourceIfEnabledInTransaction: jest.Mock }; fundingNotifications?: { queue: jest.Mock; afterCommit: jest.Mock } }) {
   const approvalAssignments = options?.approvalAssignments ?? [];
   const tx = {
     companyEntity: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
@@ -65,7 +65,7 @@ function createHarness(options?: { roles?: string[]; claim?: Record<string, unkn
       channelsNotified: []
     })
   };
-  const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.projectFunding as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never, undefined, downloadAnomalyMonitor as never);
+  const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never, undefined, downloadAnomalyMonitor as never);
   return { service, tx, prisma, numbering, audit, visibility, downloadAnomalyMonitor };
 }
 
@@ -680,7 +680,12 @@ describe("ExpenseClaimService", () => {
         paidAt: "2026-07-23",
         paymentMethod: "银行转账",
         voucherFileId: "voucher-1",
-        confirmationPassword: "current-password"
+        confirmationPassword: "current-password",
+        registeredFunding: {
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-1",
+          sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "100" }]
+        }
       })
     );
   });
@@ -695,17 +700,19 @@ describe("ExpenseClaimService", () => {
   it("records a reimbursement company payment only within the frozen payable amount and advances the source status", async () => {
     const claim = {
       id: "claim-1", claimType: "reimbursement", status: "approved_pending_payment", projectId: "project-1",
+      companyEntityId: "company-1", companyEntityNameSnapshot: "测试公司",
       companyPayableAmountCents: 1200n, fundedAmountCents: 0n
     };
-    const projectFunding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn().mockResolvedValue({
-        kind: "allocated",
-        projectCashAmountCents: 1200n,
-        financingQuotaAmountCents: 0n,
-        allocations: [{ sourceType: "project_cash", sourceId: null, amountCents: 1200n }]
-      })
+    const registeredFunding = {
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "1200" }]
     };
+    const registeredReceipt = {
+      actualPayerCompanyId: "company-1",
+      relationshipEntryId: null
+    };
+    jest.mocked(appendRegisteredOperationalPayment).mockReset().mockResolvedValue(registeredReceipt as never);
     const files = {
       assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue({
         id: "voucher-1",
@@ -721,7 +728,6 @@ describe("ExpenseClaimService", () => {
       claim,
       auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
       files,
-      projectFunding,
       operatingSources
     });
     tx.expenseClaim.findUnique.mockResolvedValue({ id: "claim-1", projectId: "project-1" });
@@ -729,8 +735,8 @@ describe("ExpenseClaimService", () => {
     tx.expenseClaimPaymentExecution.create.mockResolvedValue({ id: "payment-1" });
 
     await expect(service.recordReimbursementPayment("claim-1", "finance-1", {
-      amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password"
-    })).resolves.toMatchObject({ id: "payment-1", status: "paid", paidAmountCents: "1200" });
+      amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password", registeredFunding
+    })).resolves.toMatchObject({ id: "payment-1", status: "paid", paidAmountCents: "1200", registeredFunding: registeredReceipt });
 
     expect(tx.expenseClaimPaymentExecution.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ expenseClaimId: "claim-1", amountCents: 1200n, voucherFileId: "voucher-1", recordedByUserId: "finance-1" })
@@ -745,18 +751,19 @@ describe("ExpenseClaimService", () => {
     expect(
       tx.project.findUnique.mock.invocationCallOrder[0]
     ).toBeLessThan(tx.$queryRaw.mock.invocationCallOrder[1]);
-    expect(projectFunding.allocateExecution).toHaveBeenCalledWith(tx, {
-      projectId: "project-1",
-      executionType: "expense_claim_payment_execution",
+    expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(tx, {
+      sourceType: "expense_claim_payment_execution",
       executionId: "payment-1",
-      businessType: "expense_claim",
-      businessId: "claim-1",
+      actorUserId: "finance-1",
+      projectId: "project-1",
+      originalDebtorCompanyId: "company-1",
       amountCents: 1200n,
-      occurredAt: new Date("2020-07-24"),
-      actorUserId: "finance-1"
+      paidAt: new Date("2020-07-24"),
+      effectiveRoles: ["finance_staff"],
+      funding: registeredFunding
     });
     expect(
-      projectFunding.allocateExecution.mock.invocationCallOrder[0]
+      jest.mocked(appendRegisteredOperationalPayment).mock.invocationCallOrder[0]
     ).toBeLessThan(tx.expenseClaim.update.mock.invocationCallOrder[0]);
     expect(files.assertFileHasNoBusinessBinding).toHaveBeenCalledWith(tx, "voucher-1");
     expect(tx.expenseClaim.update).toHaveBeenCalledWith(expect.objectContaining({ data: { fundedAmountCents: 1200n, status: "paid" } }));
@@ -774,46 +781,32 @@ describe("ExpenseClaimService", () => {
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
       action: "expense_claim.reimbursement.payment.record",
       metadata: expect.objectContaining({
-        fundingAllocation: {
-          kind: "allocated",
-          projectCashAmountCents: "1200",
-          financingQuotaAmountCents: "0",
-          allocations: [
-            {
-              sourceType: "project_cash",
-              sourceId: null,
-              amountCents: "1200"
-            }
-          ]
-        }
+        registeredFunding: registeredReceipt
       })
     }));
   });
 
-  it("records an incidental expense payment through the unified project funding transaction", async () => {
+  it("records an incidental expense payment through the registered fund account transaction", async () => {
     const claim = {
       id: "claim-incidental-1",
       claimType: "incidental_expense",
       status: "approved_pending_payment",
       projectId: "project-1",
+      companyEntityId: "company-1",
+      companyEntityNameSnapshot: "测试公司",
       companyPayableAmountCents: 500_000n,
       fundedAmountCents: 0n
     };
-    const projectFunding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn().mockResolvedValue({
-        kind: "allocated",
-        projectCashAmountCents: 500_000n,
-        financingQuotaAmountCents: 0n,
-        allocations: [
-          {
-            sourceType: "project_cash",
-            sourceId: null,
-            amountCents: 500_000n
-          }
-        ]
-      })
+    const registeredFunding = {
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "500000" }]
     };
+    const registeredReceipt = {
+      actualPayerCompanyId: "company-1",
+      relationshipEntryId: null
+    };
+    jest.mocked(appendRegisteredOperationalPayment).mockReset().mockResolvedValue(registeredReceipt as never);
     const files = {
       assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue({
         id: "voucher-incidental-1",
@@ -825,8 +818,7 @@ describe("ExpenseClaimService", () => {
       roles: ["finance_staff"],
       claim,
       auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
-      files,
-      projectFunding
+      files
     });
     const createReceipt = jest.fn();
     (tx as typeof tx & {
@@ -844,42 +836,29 @@ describe("ExpenseClaimService", () => {
       id: "payment-incidental-1"
     });
 
-    const recordPayment = (
-      service as unknown as {
-        recordPayment(
-          claimId: string,
-          actorUserId: string,
-          input: {
-            amountCents: string;
-            paidAt: string;
-            paymentMethod: string;
-            voucherFileId: string;
-            confirmationPassword: string;
-          }
-        ): Promise<unknown>;
-      }
-    ).recordPayment.bind(service);
     await expect(
-      recordPayment("claim-incidental-1", "finance-1", {
+      service.recordPayment("claim-incidental-1", "finance-1", {
         amountCents: "500000",
         paidAt: "2020-07-24",
         paymentMethod: "银行转账",
         voucherFileId: "voucher-incidental-1",
-        confirmationPassword: "current-password"
+        confirmationPassword: "current-password",
+        registeredFunding
       })
     ).resolves.toMatchObject({
       id: "payment-incidental-1",
       status: "paid",
-      paidAmountCents: "500000"
+      paidAmountCents: "500000",
+      registeredFunding: registeredReceipt
     });
-    expect(projectFunding.allocateExecution).toHaveBeenCalledWith(
+    expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
+        sourceType: "expense_claim_payment_execution",
+        executionId: "payment-incidental-1",
         projectId: "project-1",
-        executionType: "expense_claim_payment_execution",
-        businessType: "incidental_expense",
-        businessId: "claim-incidental-1",
-        amountCents: 500_000n
+        amountCents: 500_000n,
+        funding: registeredFunding
       })
     );
     expect(audit.record).toHaveBeenCalledWith(
@@ -892,56 +871,59 @@ describe("ExpenseClaimService", () => {
     expect(createReceipt).not.toHaveBeenCalled();
   });
 
-  it("rolls back reimbursement state and audit when unified project funding is insufficient", async () => {
+  it("rolls back reimbursement state and audit when registered fund account balance is insufficient", async () => {
     const claim = {
       id: "claim-1", claimType: "reimbursement", status: "approved_pending_payment", projectId: "project-1",
+      companyEntityId: "company-1", companyEntityNameSnapshot: "测试公司",
       companyPayableAmountCents: 1200n, fundedAmountCents: 0n
     };
-    const projectFunding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn().mockRejectedValue(
-        new BadRequestException("项目可用资金不足，当前最多可实际支付 1000 分")
-      )
+    const registeredFunding = {
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "1200" }]
     };
+    jest.mocked(appendRegisteredOperationalPayment).mockReset().mockRejectedValue(
+      new BadRequestException("所选资金账户余额不足")
+    );
     const { service, tx, audit } = createHarness({
       roles: ["finance_staff"],
       claim,
       auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
-      files: { assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue({}) },
-      projectFunding
+      files: { assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue({}) }
     });
     tx.expenseClaim.findUnique.mockResolvedValue({ id: "claim-1", projectId: "project-1" });
     tx.fileObject.findUnique.mockResolvedValue({ id: "voucher-1", uploadedByUserId: "finance-1" });
     tx.expenseClaimPaymentExecution.create.mockResolvedValue({ id: "payment-1" });
 
     await expect(service.recordReimbursementPayment("claim-1", "finance-1", {
-      amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password"
-    })).rejects.toThrow("项目可用资金不足，当前最多可实际支付 1000 分");
+      amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password", registeredFunding
+    })).rejects.toThrow("所选资金账户余额不足");
 
     expect(tx.expenseClaimPaymentExecution.create).toHaveBeenCalled();
     expect(tx.expenseClaim.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it("replays the same reimbursement execution and funding allocation for an exact voucher retry", async () => {
+  it("replays the same reimbursement execution and registered funding receipt for an exact voucher retry", async () => {
     const paidAt = new Date("2020-07-24");
     const claim = {
       id: "claim-1", claimType: "reimbursement", status: "paid", projectId: "project-1",
+      companyEntityId: "company-1",
       companyPayableAmountCents: 1200n, fundedAmountCents: 1200n
     };
-    const projectFunding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn().mockResolvedValue({
-        kind: "replayed",
-        projectCashAmountCents: 1200n,
-        financingQuotaAmountCents: 0n,
-        allocations: [{ sourceType: "project_cash", sourceId: null, amountCents: 1200n }]
-      })
+    const registeredFunding = {
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "1200" }]
     };
+    const registeredReceipt = {
+      actualPayerCompanyId: "company-1",
+      relationshipEntryId: null
+    };
+    jest.mocked(readRegisteredOperationalPayment).mockReset().mockResolvedValue(registeredReceipt as never);
     const { service, tx, audit } = createHarness({
       claim,
-      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
-      projectFunding
+      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) }
     });
     tx.expenseClaim.findUnique.mockResolvedValue({ id: "claim-1", projectId: "project-1" });
     tx.expenseClaimPaymentExecution.findUnique.mockResolvedValue({
@@ -956,41 +938,32 @@ describe("ExpenseClaimService", () => {
     });
 
     await expect(service.recordReimbursementPayment("claim-1", "finance-1", {
-      amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password"
+      amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password", registeredFunding
     })).resolves.toEqual({
       id: "payment-1",
       expenseClaimId: "claim-1",
       paidAmountCents: "1200",
-      status: "paid"
+      status: "paid",
+      registeredFunding: registeredReceipt
     });
-    expect(projectFunding.allocateExecution).toHaveBeenCalledWith(
+    expect(readRegisteredOperationalPayment).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ executionId: "payment-1" })
+      expect.objectContaining({ executionId: "payment-1", funding: registeredFunding })
     );
     expect(tx.expenseClaimPaymentExecution.create).not.toHaveBeenCalled();
     expect(tx.expenseClaim.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it("does not let a reimbursement without a project bypass unified funding", async () => {
-    const projectFunding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn()
-    };
+  it("rejects reimbursement payment without registeredFunding", async () => {
     const { service, tx } = createHarness({
-      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) },
-      projectFunding
-    });
-    tx.expenseClaim.findUnique.mockResolvedValue({
-      id: "claim-1",
-      projectId: null
+      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) }
     });
 
     await expect(service.recordReimbursementPayment("claim-1", "finance-1", {
       amountCents: "1200", paidAt: "2020-07-24", paymentMethod: "银行转账", voucherFileId: "voucher-1", confirmationPassword: "current-password"
-    })).rejects.toThrow("报销申请未关联项目，不能登记公司补付");
+    })).rejects.toThrow("报销及零星费用实付必须选择已登记资金账户");
     expect(tx.$queryRaw).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
     expect(tx.expenseClaimPaymentExecution.create).not.toHaveBeenCalled();
   });
 
@@ -1801,7 +1774,7 @@ it.each(["reimbursement", "incidental_expense"])(
       files: { assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue(undefined) },
       operatingSources: { appendConfirmedSourceIfEnabledInTransaction: appendSource }
     });
-    tx.expenseClaim.findUnique.mockResolvedValue({ projectId: claim.projectId });
+    tx.expenseClaim.findUnique.mockResolvedValue({ id: claim.id, projectId: claim.projectId });
     const source = { id: sourceBatchId, lineNo: 1, sourceStatus: "pending", sourceName: null,
       projectStatus: "pending", projectId: null, amountYuan: new Prisma.Decimal("100") };
     const previous = {
@@ -1974,23 +1947,22 @@ describe("登记资金报销补付", () => {
   function setup(existing: boolean, companyName = "原债务公司") {
     jest.mocked(appendRegisteredOperationalPayment).mockReset().mockResolvedValue(receipt);
     jest.mocked(readRegisteredOperationalPayment).mockReset().mockResolvedValue(existing ? receipt : null);
-    const projectFunding = { lockFundingContext: jest.fn(), allocateExecution: jest.fn() };
     const { service, tx, audit } = createHarness({
       roles: ["finance_staff"],
       claim: { id: "claim-1", claimType: "reimbursement", status: "partially_paid", projectId: "project-1",
         companyEntityId: "original-debtor", companyEntityNameSnapshot: companyName,
         paymentSubjectCompanyEntityId: "approved-payer", companyPayableAmountCents: 1800n,
         fundedAmountCents: existing ? 800n : 0n },
-      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) }, projectFunding
+      auth: { confirmPassword: jest.fn().mockResolvedValue(undefined) }
     });
     tx.expenseClaimPaymentExecution.findUnique.mockResolvedValue(existing ? first : null);
     tx.expenseClaimPaymentExecution.create.mockResolvedValue(first);
     tx.fileObject.findUnique.mockResolvedValue({ id: "voucher-1", uploadedByUserId: "finance-1" });
-    return { service, tx, audit, projectFunding };
+    return { service, tx, audit };
   }
 
   it("posts once by the execution and frozen original debtor, without a second project allocation", async () => {
-    const { service, tx, projectFunding, audit } = setup(false);
+    const { service, tx, audit } = setup(false);
     await expect(service.recordPayment("claim-1", "finance-1", body)).resolves.toEqual({
       id: "execution-1", expenseClaimId: "claim-1", paidAmountCents: "800", status: "partially_paid", registeredFunding: receipt
     });
@@ -1999,37 +1971,32 @@ describe("登记资金报销补付", () => {
       projectId: "project-1", originalDebtorCompanyId: "original-debtor", amountCents: 800n,
       paidAt: new Date(body.paidAt), effectiveRoles: ["finance_staff"], funding: registeredFunding
     });
-    expect(projectFunding.lockFundingContext).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
 
   it("returns the stored registered funding receipt for the same voucher without writing again", async () => {
-    const { service, tx, projectFunding, audit } = setup(true);
+    const { service, tx, audit } = setup(true);
     await expect(service.recordPayment("claim-1", "finance-1", body)).resolves.toMatchObject({ id: first.id, registeredFunding: receipt });
     expect(readRegisteredOperationalPayment).toHaveBeenCalledWith(tx, expect.objectContaining({ executionId: first.id, funding: registeredFunding }));
     expect(appendRegisteredOperationalPayment).not.toHaveBeenCalled();
     expect(tx.expenseClaimPaymentExecution.create).not.toHaveBeenCalled();
     expect(tx.expenseClaim.update).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
   it("does not add registered funding to an already recorded historical execution", async () => {
-    const { service, tx, projectFunding } = setup(true);
+    const { service, tx } = setup(true);
     jest.mocked(readRegisteredOperationalPayment).mockRejectedValueOnce(new ConflictException("资金凭据与本次提交不同"));
     await expect(service.recordPayment("claim-1", "finance-1", body)).rejects.toThrow("资金凭据与本次提交不同");
     expect(appendRegisteredOperationalPayment).not.toHaveBeenCalled();
     expect(tx.expenseClaim.update).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
   });
 
   it("does not write or fall back to legacy funding after a registered replay mismatch", async () => {
-    const { service, tx, projectFunding, audit } = setup(true);
+    const { service, tx, audit } = setup(true);
     jest.mocked(readRegisteredOperationalPayment).mockRejectedValueOnce(new ConflictException("资金凭据与本次提交不同"));
     await expect(service.recordPayment("claim-1", "finance-1", body)).rejects.toThrow("资金凭据与本次提交不同");
     expect(appendRegisteredOperationalPayment).not.toHaveBeenCalled();
-    expect(projectFunding.allocateExecution).not.toHaveBeenCalled();
     expect(tx.expenseClaim.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
@@ -2869,7 +2836,12 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         paidAt: "2026-12-01",
         paymentMethod: "银行转账",
         voucherFileId: "v-1",
-        confirmationPassword: "wrong"
+        confirmationPassword: "wrong",
+        registeredFunding: {
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-1",
+          sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "100" }]
+        }
       })
     ).rejects.toThrow("费用申请不存在");
 

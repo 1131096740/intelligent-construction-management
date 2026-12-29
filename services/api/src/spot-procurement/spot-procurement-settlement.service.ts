@@ -26,7 +26,6 @@ import {
 import { FileService } from "../file/file.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import type { CreateProcurementDiscrepancyDto } from "./dto/create-procurement-discrepancy.dto";
 import {
   PROCUREMENT_REFUND_METHODS,
@@ -190,7 +189,6 @@ export class SpotProcurementSettlementService {
     private readonly files: FileService,
     private readonly approvalForms: ApprovalFormService,
     private readonly closure: SpotProcurementClosureService,
-    private readonly funding: ProjectFundingAvailabilityService,
     private readonly archives?: SpotProcurementPaymentArchiveService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
@@ -804,14 +802,9 @@ export class SpotProcurementSettlementService {
             discrepancy,
             context
           );
-          await this.reverseRefundFunding(
-            tx,
-            context.procurement.projectId,
+          this.assertRefundFundingCapacity(
             executions,
-            existing.id,
-            existing.amountCents,
-            existing.receivedAt,
-            actorUserId
+            existing.amountCents
           );
           return this.refundResult(
             existing,
@@ -894,14 +887,9 @@ export class SpotProcurementSettlementService {
             "供应商退款无法定位对应付款单，请联系财务核对"
           );
         }
-        await this.reverseRefundFunding(
-          tx,
-          context.procurement.projectId,
+        this.assertRefundFundingCapacity(
           executions,
-          refund.id,
-          refund.amountCents,
-          refund.receivedAt,
-          actorUserId
+          refund.amountCents
         );
         const resolved =
           await tx.spotProcurementDiscrepancy.updateMany({
@@ -1305,40 +1293,15 @@ export class SpotProcurementSettlementService {
     return executions;
   }
 
-  private async reverseRefundFunding(
-    tx: Prisma.TransactionClient,
-    projectId: string,
+  private assertRefundFundingCapacity(
     executions: PaymentExecutionLockRow[],
-    refundId: string,
-    amountCents: bigint,
-    receivedAt: Date,
-    actorUserId: string
+    amountCents: bigint
   ) {
-    let remainingCents = amountCents;
-    const orderedExecutions = [...executions].sort(
-      (left, right) =>
-        right.paidAt.getTime() - left.paidAt.getTime() ||
-        right.id.localeCompare(left.id)
+    const totalExecutedCents = executions.reduce(
+      (total, execution) => total + execution.amountCents,
+      0n
     );
-    for (const execution of orderedExecutions) {
-      if (remainingCents === 0n) break;
-      const reversalAmountCents =
-        execution.amountCents >= remainingCents
-          ? remainingCents
-          : execution.amountCents;
-      await this.funding.reverseExecution(tx, {
-        projectId,
-        executionType: "spot_procurement_payment_execution",
-        executionId: execution.id,
-        amountCents: reversalAmountCents,
-        occurredAt: receivedAt,
-        reversalKey: `spot-refund:${refundId}`,
-        reason: "零星采购供应商退款到账",
-        actorUserId
-      });
-      remainingCents -= reversalAmountCents;
-    }
-    if (remainingCents > 0n) {
+    if (amountCents > totalExecutedCents) {
       throw new ConflictException(
         "供应商退款超过可反向的实际付款资金，请联系财务核对"
       );

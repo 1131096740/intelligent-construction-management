@@ -362,8 +362,7 @@ function createPaymentService(prisma, audit) {
     undefined,
     undefined,
     undefined,
-    approvalFormsNoop(),
-    undefined
+    approvalFormsNoop()
   );
 }
 

@@ -475,76 +475,6 @@
             class="action-grid"
           >
             <div
-              v-if="!isAffiliatePayment && !registeredExecutionCapability?.supportedDomain && isPaymentActionEnabled('record_execution')"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>出纳实付</strong>
-                <span>凭证与密码缺一不可</span>
-              </div>
-              <div class="action-fields">
-                <div class="action-field">
-                  <span>实付金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
-                  <JgMoneyInput
-                    v-model="paymentActionForm.executionAmountYuan"
-                    unit="yuan"
-                    aria-label="实付金额"
-                    required
-                  />
-                </div>
-                <label class="action-field">
-                  <span>付款时间 <b aria-hidden="true">*</b></span>
-                  <t-date-picker
-                    v-model="paymentActionForm.paidAt"
-                    enable-time-picker
-                    need-confirm
-                    format="YYYY-MM-DD HH:mm"
-                    value-type="YYYY-MM-DD HH:mm:ss"
-                  />
-                </label>
-                <div class="action-field action-field--wide">
-                  <span>付款凭证 <b aria-hidden="true">*</b></span>
-                  <t-upload
-                    v-model="paymentVoucherFiles"
-                    theme="file-input"
-                    :auto-upload="false"
-                    :max="1"
-                    :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-                    :size-limit="coreArchiveUploadSizeLimit"
-                    :disabled="actionBusy === 'execution'"
-                    placeholder="选择付款凭证文件"
-                    @change="handlePaymentVoucherChange"
-                  />
-                  <JgImageCompressToggle
-                    :disabled="actionBusy === 'execution'"
-                    :feedback="paymentVoucherCompressionFeedback"
-                  />
-                  <JgInlineFileGallery
-                    v-if="paymentVoucherPreviewItems.length"
-                    :items="paymentVoucherPreviewItems"
-                    :busy="actionBusy === 'execution'"
-                  />
-                  <small>{{ paymentVoucherFileSummary }}</small>
-                </div>
-              </div>
-              <DirectorProxyPaymentField
-                v-model="paymentActionForm.directorProxyReason"
-                :visible="isLegacyExecutionDirectorProxy"
-                :disabled="actionBusy === 'execution'"
-              />
-              <div class="action-buttons action-buttons--end">
-                <t-button
-                  :theme="buttonTheme('record_execution')"
-                  :variant="buttonVariant('record_execution')"
-                  :loading="actionBusy === 'execution'"
-                  @click="requestExecution"
-                >
-                  {{ legacyExecutionSubmitLabel }}
-                </t-button>
-              </div>
-            </div>
-
-            <div
               v-if="isPaymentActionEnabled('archive_pdf')"
               class="action-group"
             >
@@ -832,23 +762,6 @@
     </t-dialog>
 
     <SensitiveActionDialog
-      v-if="paymentExecutionActionEnabled() && sensitiveAction.kind === 'execution'"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-reason="sensitiveAction.requireReason"
-      :require-password="sensitiveAction.requirePassword"
-      :reason-label="sensitiveAction.reasonLabel"
-      :loading="actionBusy === 'execution'"
-      :error="sensitiveAction.error"
-      :error-code="sensitiveAction.errorCode"
-      @confirm="confirmPaymentExecution"
-      @cancel="cancelPaymentExecution"
-    />
-    <SensitiveActionDialog
-      v-if="sensitiveAction.kind !== 'execution'"
       v-model="sensitiveAction.visible"
       :title="sensitiveAction.title"
       :description="sensitiveAction.description"
@@ -891,10 +804,8 @@
 <script setup lang="ts">
 import {
   canPerform,
-  chinaDateTimeInput,
   hasNavigationEntryAccess,
-  PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
-  requiredPastChinaDate
+  PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE
 } from "@jiangkong/shared-domain";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -938,7 +849,6 @@ import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-d
 import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
 import {
   createPrivateFileDownloadTicket,
-  createPaymentExecutionRecordAttemptState,
   abandonPaymentRequest,
   delegatePaymentApproval,
   downloadApprovalForm as downloadApprovalFormRequest,
@@ -949,7 +859,6 @@ import {
   generatePaymentPdfArchive,
   getPrivateFileDownloadTicketCapability,
   preparePaymentApprovalReviewAction,
-  recordPaymentExecutionWithUpload,
   recordPaymentPdfArchive,
   reviseAndSubmitPaymentRequest,
   savePaymentRequestDraft,
@@ -960,7 +869,6 @@ import {
   withdrawPaymentRemainder,
   type PaymentApprovalReviewActionContext,
   type PaymentApprovalReviewActionDecision,
-  type PaymentExecutionRecordAttemptState,
   type PaymentLifecycleDetailReadModel,
   type PreparePaymentApprovalReviewActionResult
 } from "../../api/core-flow-read.api";
@@ -972,31 +880,16 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import { useAuthStore } from "../../auth/auth.store";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
-import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
-import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { resolveInvoiceRequirementLabel } from "../../components/JgInvoiceSlotCard.vue";
-import { smartCompressImage } from "../../lib/image-compression";
-import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
 import PaymentExecutionCorrectionRefundPanel from "./components/PaymentExecutionCorrectionRefundPanel.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
-import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
-import {
-  normalizeDirectorProxyReason,
-  requiresDirectorProxyReason,
-  resolveEffectiveRoleKeys,
-  resolvePaymentSubmitLabel,
-  validateDirectorProxyReason
-} from "../../lib/payment-execution-role";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
-import {
-  CORE_ARCHIVE_UPLOAD_POLICY,
-  PDF_ARCHIVE_UPLOAD_POLICY
-} from "../../components/file-upload-policy.config";
+import { PDF_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import {
   centsTextToInputYuanText,
@@ -1024,7 +917,6 @@ import {
 
 type SensitiveActionKind =
   | "approvalFormDownload"
-  | "execution"
   | "pdfArchive"
   | "pdfGenerate"
   | "abandon"
@@ -1061,24 +953,6 @@ interface PaymentReviewConfirmationState {
   approvedAmountCents?: string;
   amountText: string;
   payeeName: string;
-}
-
-interface PaymentExecutionSelection {
-  bankReceiptReference?:string;
-  directorProxyReason?: string;
-  ownerScope: string;
-  routeGeneration: number;
-  detailEpoch: number;
-  dialogGeneration: number;
-  capabilityGeneration: number;
-  paymentId: string;
-  expectedPaymentUpdatedAt: string;
-  amountCents: string;
-  paidAt: string;
-  idempotencyKey: string;
-  file: File;
-  fileName: string;
-  attemptState: PaymentExecutionRecordAttemptState;
 }
 
 const auth = useAuthStore();
@@ -1309,10 +1183,6 @@ const headerApprovalDocAvailable = ref(false);
 const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");
-const paymentVoucherFiles = ref<UploadFile[]>([]);
-const paymentVoucherOriginalFile = ref<File | null>(null);
-const paymentVoucherCompressionFeedback = ref("");
-let paymentVoucherCompressionToken = 0;
 const paymentPdfArchiveFiles = ref<UploadFile[]>([]);
 let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
@@ -1326,19 +1196,6 @@ const paymentReviewInlineError = ref("");
 const paymentReviewInlineErrorCode = ref<string | null>(null);
 const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
 let lastSyncedApprovalFlowKey = "";
-let paymentExecutionDialogGeneration = 0;
-let paymentExecutionOperationSequence = 0;
-let paymentExecutionBusyOwnerId = 0;
-let paymentExecutionComponentActive = true;
-let paymentExecutionDialogReady = false;
-let paymentExecutionSelection:
-  | Readonly<PaymentExecutionSelection>
-  | null = null;
-let paymentExecutionOperationPromise:
-  | Promise<unknown>
-  | null = null;
-const paymentExecutionOwnerScope =
-  globalThis.crypto.randomUUID();
 const sensitiveAction = reactive<SensitiveActionState>({
   visible: false,
   kind: null,
@@ -1372,14 +1229,10 @@ const inlineApprovalPanelRef = ref<{
   completeDecision: (outcome?: InlineApprovalDecisionOutcome) => void;
 } | null>(null);
 const paymentActionForm = reactive({
-  bankReceiptReference:"",
-  directorProxyReason: "",
   approvedAmountYuan: "",
   approvalComment: "",
   selfReviewReason: "",
   selfReviewPassword: "",
-  executionAmountYuan: "",
-  paidAt: toDatetimePickerValue(new Date()),
   assignmentUserId: "",
   delegationNodeIndex: undefined as number | undefined,
   delegationEndsAt: "",
@@ -1393,14 +1246,6 @@ const preparedRemainderWithdrawal = ref<{
   input: Parameters<typeof withdrawPaymentRemainder>[1];
 } | null>(null);
 const paymentRevisionForm = reactive({ amountYuan: "", paymentMatter: "", amountCalculationExplanation: "" });
-
-const paymentEffectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
-const isLegacyExecutionDirectorProxy = computed(() =>
-  requiresDirectorProxyReason("company", paymentEffectiveRoles.value)
-);
-const legacyExecutionSubmitLabel = computed(() =>
-  resolvePaymentSubmitLabel("确认登记实付", isLegacyExecutionDirectorProxy.value)
-);
 
 const paymentDetailMetaView = computed(() => paymentDetail.value?.meta ?? []);
 const paymentBaseInfoView = computed(() => paymentDetail.value?.baseInfo ?? []);
@@ -1856,77 +1701,12 @@ const paymentEvidenceFilesView = computed(() =>
     businessRef: paymentDetail.value?.id ?? "当前付款"
   }))
 );
-const selectedPaymentVoucherFile = computed(() => selectedUploadFile(paymentVoucherFiles.value));
-const paymentVoucherPreviewItems = computed<InlineFileGalleryItem[]>(() => {
-  const file = selectedPaymentVoucherFile.value;
-  if (!file) return [];
-  return [{
-    id: `local-payment-voucher-${file.name}-${file.size}`,
-    fileName: file.name,
-    mimeType: file.type,
-    sizeBytes: file.size,
-    localFile: file,
-    uploadState: "pending",
-    uploadProgressText: paymentVoucherCompressionFeedback.value || "待随实付登记上传",
-    canDownload: false
-  }];
-});
-
-async function applyPaymentVoucherCompression() {
-  const token = ++paymentVoucherCompressionToken;
-  const original = paymentVoucherOriginalFile.value;
-  const currentEntry = paymentVoucherFiles.value[0];
-  paymentVoucherCompressionFeedback.value = "";
-  if (!original || !currentEntry) return;
-  const result = await smartCompressImage(original);
-  if (token !== paymentVoucherCompressionToken || paymentVoucherOriginalFile.value !== original) {
-    return;
-  }
-  paymentVoucherCompressionFeedback.value = result.summaryText;
-  const latestEntry = paymentVoucherFiles.value[0];
-  if (!latestEntry) return;
-  paymentVoucherFiles.value = [
-    {
-      ...latestEntry,
-      name: result.file.name,
-      size: result.file.size,
-      type: result.file.type,
-      raw: result.file
-    }
-  ];
-}
-
-async function handlePaymentVoucherChange(files: UploadFile[]) {
-  paymentVoucherCompressionToken += 1;
-  paymentVoucherCompressionFeedback.value = "";
-  const first = files[0];
-  const raw = first?.raw;
-  if (!(raw instanceof File)) {
-    paymentVoucherOriginalFile.value = null;
-    return;
-  }
-  paymentVoucherOriginalFile.value = raw;
-  await applyPaymentVoucherCompression();
-}
 const selectedPaymentPdfArchiveFile = computed(() => selectedUploadFile(paymentPdfArchiveFiles.value));
-const coreArchiveUploadSizeLimit = {
-  size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
 const pdfArchiveUploadSizeLimit = {
   size: PDF_ARCHIVE_UPLOAD_POLICY.limitBytes,
   unit: "B" as const,
   message: `文件大小不能超过 ${PDF_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
 };
-const paymentVoucherFileSummary = computed(() =>
-  buildFileUploadSummary(
-    selectedPaymentVoucherFile.value,
-    actionBusy.value === "execution",
-    CORE_ARCHIVE_UPLOAD_POLICY.acceptText,
-    CORE_ARCHIVE_UPLOAD_POLICY.limitText
-  )
-);
 const paymentPdfArchiveFileSummary = computed(() =>
   buildFileUploadSummary(
     selectedPaymentPdfArchiveFile.value,
@@ -1955,14 +1735,6 @@ function paymentReviewActionEnabled(key: "review_approval") {
   return Boolean(
     paymentApprovalCapability.value?.availableActions.some(
       (action) => action.key === key && action.enabled
-    )
-  );
-}
-function paymentExecutionActionEnabled() {
-  return !isAffiliatePayment.value && !registeredExecutionCapability.value?.supportedDomain && Boolean(
-    paymentApprovalCapability.value?.availableActions.some(
-      (action) =>
-        action.key === "record_execution" && action.enabled
     )
   );
 }
@@ -2089,7 +1861,6 @@ const showPaymentAssistanceActions = computed(
 );
 const hasSecondaryActionGrid = computed(
   () =>
-    (!isAffiliatePayment.value && !registeredExecutionCapability.value?.supportedDomain && isPaymentActionEnabled("record_execution")) ||
     isPaymentActionEnabled("archive_pdf") ||
     showPaymentAssistanceActions.value
 );
@@ -2304,7 +2075,6 @@ async function reloadPaymentDetail() {
   const paymentId = routePaymentId();
   paymentDetailEpoch += 1;
   invalidatePaymentReviewDialog();
-  invalidatePaymentExecutionDialog(true);
   paymentApprovalCapabilityGeneration += 1;
   paymentApprovalCapability.value = null;
   if (!paymentId) {
@@ -2406,23 +2176,6 @@ function invalidatePaymentReviewDialog() {
   clearPaymentReviewInlineError();
 }
 
-function invalidatePaymentExecutionDialog(close: boolean) {
-  paymentExecutionDialogGeneration += 1;
-  paymentExecutionDialogReady = false;
-  paymentExecutionSelection = null;
-  paymentExecutionOperationPromise = null;
-  paymentExecutionBusyOwnerId = 0;
-  if (actionBusy.value === "execution") {
-    actionBusy.value = "";
-  }
-  if (close && sensitiveAction.kind === "execution") {
-    sensitiveAction.visible = false;
-    sensitiveAction.kind = null;
-    sensitiveAction.error = "";
-    sensitiveAction.errorCode = null;
-  }
-}
-
 function clearPaymentDetailTransientState() {
   const reviewOwnedBusy =
     paymentReviewBusyOwnerId !== 0 && actionBusy.value === "approval";
@@ -2431,7 +2184,6 @@ function clearPaymentDetailTransientState() {
   paymentDetailEpoch += 1;
   lastSyncedApprovalFlowKey = "";
   invalidatePaymentReviewDialog();
-  invalidatePaymentExecutionDialog(true);
   paymentReviewBusyOwnerId = 0;
   paymentActionForm.selfReviewPassword = "";
   inlineApprovalPanelRef.value?.reset();
@@ -2443,10 +2195,6 @@ function clearPaymentDetailTransientState() {
   selectedTab.value = null;
   actionMessage.value = "";
   registeredDetailRefreshWarning.value = "";
-  paymentVoucherFiles.value = [];
-  paymentVoucherOriginalFile.value = null;
-  paymentVoucherCompressionToken += 1;
-  paymentVoucherCompressionFeedback.value = "";
   paymentPdfArchiveFiles.value = [];
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
@@ -2457,21 +2205,11 @@ function clearPaymentDetailTransientState() {
   useRequestedApprovalAmount();
   paymentActionForm.approvalComment = "";
   paymentActionForm.selfReviewReason = "";
-  paymentActionForm.executionAmountYuan = "";
-  paymentActionForm.paidAt = toDatetimePickerValue(new Date());
   paymentActionForm.assignmentUserId = "";
   paymentActionForm.delegationNodeIndex = undefined;
   paymentActionForm.delegationEndsAt = "";
   paymentActionForm.downloadFileId = "";
   if (reviewOwnedBusy) actionBusy.value = "";
-}
-
-function toDatetimePickerValue(date: Date) {
-  return chinaDateTimeInput(date);
-}
-
-function toIsoDatetime(raw: string, label: string) {
-  return requiredPastChinaDate(raw, label).toISOString();
 }
 
 function parseYuanAmount(raw: string, label: string) {
@@ -2921,209 +2659,6 @@ async function requestApprovalFormDownload() {
     return;
   }
   await performApprovalFormDownload({});
-}
-
-function requestExecution() {
-  const capability = paymentApprovalCapability.value;
-  const executionContext = capability?.executionContext;
-  try {
-    if (
-      !capability ||
-      !executionContext ||
-      !paymentExecutionActionEnabled() ||
-      capability.id !== routePaymentId() ||
-      capability.lifecycleUpdatedAt !==
-        executionContext.expectedPaymentUpdatedAt
-    ) {
-      throw new Error(
-        "付款执行资格或版本未读取，请刷新详情后重试"
-      );
-    }
-    if (actionBusy.value || paymentExecutionBusyOwnerId !== 0) {
-      throw new Error(
-        "当前实际付款正在提交，请等待本次操作完成"
-      );
-    }
-    const file = selectedPaymentVoucherFile.value;
-    if (!file) throw new Error("付款凭证文件不能为空");
-    const amountCents = parseYuanAmount(
-      paymentActionForm.executionAmountYuan,
-      "实付金额"
-    );
-    const proxyError = validateDirectorProxyReason(
-      paymentActionForm.directorProxyReason,
-      isLegacyExecutionDirectorProxy.value
-    );
-    if (proxyError) throw new Error(proxyError);
-    const normalizedProxyReason = normalizeDirectorProxyReason(
-      paymentActionForm.directorProxyReason,
-      isLegacyExecutionDirectorProxy.value
-    );
-    const paidAt = toIsoDatetime(
-      paymentActionForm.paidAt,
-      "付款时间"
-    );
-    paymentExecutionDialogGeneration += 1;
-    paymentExecutionSelection = Object.freeze({
-      bankReceiptReference:paymentActionForm.bankReceiptReference,
-      directorProxyReason: normalizedProxyReason ?? undefined,
-      ownerScope: paymentExecutionOwnerScope,
-      routeGeneration: paymentDetailRouteGeneration,
-      detailEpoch: paymentDetailEpoch,
-      dialogGeneration: paymentExecutionDialogGeneration,
-      capabilityGeneration:
-        paymentApprovalCapabilityGeneration,
-      paymentId: capability.id,
-      expectedPaymentUpdatedAt:
-        executionContext.expectedPaymentUpdatedAt,
-      amountCents,
-      paidAt,
-      idempotencyKey: globalThis.crypto.randomUUID(),
-      file,
-      fileName: file.name,
-      attemptState:
-        createPaymentExecutionRecordAttemptState()
-    });
-    paymentExecutionDialogReady = true;
-  } catch (error) {
-    setActionError(error, "实付信息不完整，请修正后重试。");
-    return;
-  }
-  openSensitiveAction("execution", {
-    title: "确认登记实际付款？",
-    description: "提交后将记录实付金额、付款时间、凭证和经办人，并影响结算已付金额。",
-    confirmText: legacyExecutionSubmitLabel.value,
-    requirePassword: true
-  });
-}
-
-function paymentExecutionSelectionIsCurrent(
-  selection: Readonly<PaymentExecutionSelection>
-) {
-  const capability = paymentApprovalCapability.value;
-  return (
-    paymentExecutionComponentActive &&
-    !registeredExecutionCapability.value?.supportedDomain &&
-    selection.ownerScope === paymentExecutionOwnerScope &&
-    selection.routeGeneration === paymentDetailRouteGeneration &&
-    selection.detailEpoch === paymentDetailEpoch &&
-    selection.dialogGeneration ===
-      paymentExecutionDialogGeneration &&
-    selection.paymentId === currentPaymentRouteId.value &&
-    paymentExecutionSelection === selection &&
-    sensitiveAction.visible &&
-    sensitiveAction.kind === "execution" &&
-    selection.capabilityGeneration ===
-      paymentApprovalCapabilityGeneration &&
-    capability?.id === selection.paymentId &&
-    capability.lifecycleUpdatedAt ===
-      selection.expectedPaymentUpdatedAt &&
-    capability.executionContext?.expectedPaymentUpdatedAt ===
-      selection.expectedPaymentUpdatedAt
-  );
-}
-
-function confirmPaymentExecution(values: {
-  reason: string;
-  password: string;
-}) {
-  if (paymentExecutionOperationPromise) {
-    return paymentExecutionOperationPromise;
-  }
-  const selection = paymentExecutionSelection;
-  if (!selection || !paymentExecutionDialogReady) {
-    sensitiveAction.error =
-      "实际付款上下文已失效，请重新打开确认窗口";
-    return Promise.resolve({ status: "not_started" });
-  }
-  if (paymentExecutionBusyOwnerId !== 0) {
-    sensitiveAction.error =
-      "当前实际付款正在提交，请等待本次操作完成";
-    return Promise.resolve({ status: "not_started" });
-  }
-
-  const ownerId = ++paymentExecutionOperationSequence;
-  paymentExecutionBusyOwnerId = ownerId;
-  actionBusy.value = "execution";
-  actionMessage.value = "";
-  sensitiveAction.error = "";
-  sensitiveAction.errorCode = null;
-  const request = recordPaymentExecutionWithUpload(
-    selection.paymentId,
-    {
-      bankReceiptReference:selection.bankReceiptReference,
-      directorProxyReason: selection.directorProxyReason,
-      amountCents: selection.amountCents,
-      paidAt: selection.paidAt,
-      confirmationPassword: values.password,
-      expectedPaymentUpdatedAt:
-        selection.expectedPaymentUpdatedAt,
-      idempotencyKey: selection.idempotencyKey,
-      file: selection.file,
-      fileName: selection.fileName,
-      context: selection,
-      isCurrent:
-        paymentExecutionSelectionIsCurrent
-    },
-    selection.attemptState
-  );
-  let operation!: Promise<unknown>;
-  operation = request
-    .then(async (response) => {
-      if (!paymentExecutionSelectionIsCurrent(selection)) {
-        return { status: "stale" as const };
-      }
-      paymentVoucherFiles.value = [];
-      paymentVoucherOriginalFile.value = null;
-      paymentVoucherCompressionToken += 1;
-      paymentVoucherCompressionFeedback.value = "";
-      sensitiveAction.visible = false;
-      sensitiveAction.kind = null;
-      sensitiveAction.error = "";
-      sensitiveAction.errorCode = null;
-      actionMessageTone.value = "success";
-      actionMessage.value =
-        "实际付款已登记，付款详情已刷新。";
-      await reloadPaymentDetail();
-      return {
-        status: "completed" as const,
-        response
-      };
-    })
-    .catch((error) => {
-      if (paymentExecutionSelectionIsCurrent(selection)) {
-        const reason = formatUnknownApiError(error, "实际付款登记失败");
-        actionMessageTone.value = "danger";
-        actionMessage.value =
-          `操作未完成：${reason}。已保留当前凭证与防重复提交凭证，可直接重试。`;
-        sensitiveAction.error = reason;
-        sensitiveAction.errorCode = extractApiErrorCode(error);
-      }
-      return { status: "failed" as const };
-    })
-    .finally(() => {
-      if (paymentExecutionBusyOwnerId === ownerId) {
-        paymentExecutionBusyOwnerId = 0;
-        if (actionBusy.value === "execution") {
-          actionBusy.value = "";
-        }
-      }
-      if (paymentExecutionOperationPromise === operation) {
-        paymentExecutionOperationPromise = null;
-      }
-    });
-  paymentExecutionOperationPromise = operation;
-  return operation;
-}
-
-function cancelPaymentExecution() {
-  if (paymentExecutionBusyOwnerId !== 0) {
-    sensitiveAction.visible = true;
-    sensitiveAction.error =
-      "当前实际付款正在提交，请等待本次操作完成";
-    return;
-  }
-  invalidatePaymentExecutionDialog(true);
 }
 
 function requestPdfArchive() {
@@ -3582,7 +3117,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   teardownPaymentHeaderObserver();
   paymentReviewComponentActive = false;
-  paymentExecutionComponentActive = false;
   clearPaymentDetailTransientState();
 });
 </script>
