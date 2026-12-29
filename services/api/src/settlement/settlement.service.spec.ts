@@ -372,17 +372,6 @@ describe("SettlementService", () => {
       where: { id: "settlement-1" },
       data: { status: "effective" }
     });
-    expect(tx.projectSettlementExceptionQuotaUsage.updateMany).toHaveBeenCalledWith({
-      where: { settlementId: "settlement-1", status: "occupied" },
-      data: { status: "used" }
-    });
-    expect(audit.record).toHaveBeenCalledWith(tx, {
-      actorUserId: "user-contract-director",
-      action: "settlement.exception_quota.use",
-      businessType: "settlement",
-      businessId: "settlement-1",
-      metadata: { usedUsageCount: 1 }
-    });
     expect(audit.record).toHaveBeenCalledWith(tx, {
       actorUserId: "user-contract-director",
       action: "settlement.archive.confirm",

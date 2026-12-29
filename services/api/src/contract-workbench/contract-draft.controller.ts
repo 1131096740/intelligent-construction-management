@@ -21,7 +21,6 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ContractV2SubmissionService } from "../contract/contract-v2-submission.service";
 import { ContractDocumentService } from "../contract-document/contract-document.service";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
   type DiskOrMemoryUploadedFile,
@@ -40,7 +39,6 @@ import {
   UploadContractDraftFileDto
 } from "./dto/contract-workbench.dto";
 
-@ContractCutoverSurface()
 @Controller("contract-drafts")
 export class ContractDraftController {
   constructor(

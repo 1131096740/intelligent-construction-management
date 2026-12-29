@@ -53,9 +53,6 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
 
     const companyTransfer = readSrc("pages/fund-movements/CompanyTransferPage.vue");
     expect(companyTransfer).not.toContain("请填写当前密码后查看申请依据");
-
-    const bankVerification = readSrc("components/ContractBankVerificationPanel.vue");
-    expect(bankVerification).not.toContain("原交易依据下载失败，请填写当前密码");
   });
 
   it("strictly preserves password and second-confirmation protections on high-risk write and money mutations", () => {
@@ -64,8 +61,7 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(projectOverview).toContain("<SensitiveActionDialog");
 
     const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
-    expect(paymentDetail).toContain("recordPaymentFinanceWithCapability");
-    expect(paymentDetail).toContain("confirmationPassword: password");
+    expect(paymentDetail).toContain("confirmationPassword: values.password");
     expect(paymentDetail).toContain("<SensitiveActionDialog");
 
     const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
@@ -83,9 +79,6 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     const companyTransfer = readSrc("pages/fund-movements/CompanyTransferPage.vue");
     expect(companyTransfer).toContain("当前登录密码");
     expect(companyTransfer).toContain("confirmationPassword");
-
-    const bankVerification = readSrc("components/ContractBankVerificationPanel.vue");
-    expect(bankVerification).toContain("confirmationPassword:password.value");
   });
 
   it("integrates unified JgInlineFileGallery and smart image compression across shared attachment and upload components", () => {

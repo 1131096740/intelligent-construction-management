@@ -25,10 +25,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   ContractBillController: "contract",
   ContractEconomicReviewController: "contract",
   ContractInvoiceReceiptController: "finance",
-  ContractProxyExecutionController: "finance",
-  ContractBankVerificationController: "finance",
-  UpwardContractAmountController: "contract",
-  UpwardReceiptMatchController: "finance",
   ContractController: "contract",
   ContractDocumentController: "contract",
   ContractDraftBillExcelController: "contract",
@@ -128,18 +124,12 @@ export const PROJECT_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.confirmAffiliatePaymentFact",
   "ProjectController.supplementAffiliateBusinessEvidence",
   "ProjectController.uploadAffiliateBusinessEvidencePrivateFile",
-  "ProjectController.recordUpstreamSettlement",
-  "ProjectController.confirmUpstreamSettlement",
   "ProjectController.reviewProjectFinancingQuota",
   "ProjectController.terminateProjectFinancingQuota",
   "ProjectController.withdrawProjectFinancingQuota",
   "ProjectController.updateProjectFinancingQuotaDraft",
   "ProjectController.resubmitProjectFinancingQuota",
-  "ProjectController.abandonProjectFinancingQuota",
-  "ProjectController.withdrawSettlementExceptionQuota",
-  "ProjectController.updateSettlementExceptionQuotaDraft",
-  "ProjectController.resubmitSettlementExceptionQuota",
-  "ProjectController.abandonSettlementExceptionQuota"
+  "ProjectController.abandonProjectFinancingQuota"
 ]);
 
 /**

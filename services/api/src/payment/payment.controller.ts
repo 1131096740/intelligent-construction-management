@@ -42,7 +42,6 @@ import { AssignPaymentApprovalDto, DelegatePaymentApprovalDto } from "./dto/assi
 import { AbandonPaymentRequestDto } from "./dto/abandon-payment-request.dto";
 import { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
 import { GeneratePaymentPdfArchiveDto } from "./dto/generate-payment-pdf-archive.dto";
-import { RecordFinanceRecordDto } from "./dto/record-finance-record.dto";
 import { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
 import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
@@ -322,16 +321,6 @@ export class PaymentController {
       uploadedByUserId: user.id,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
-  }
-
-  @Post(":paymentId/finance-records")
-  @RequireProjectRole("payment.finance_record")
-  recordFinance(
-    @Param("paymentId") paymentId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RecordFinanceRecordDto
-  ) {
-    return this.payments.recordFinance(paymentId, user.id, body);
   }
 
   @Post(":paymentId/pdf-archive")

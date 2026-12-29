@@ -12,14 +12,12 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractBillExcelService } from "./contract-bill-excel.service";
 import { ContractDraftBillExcelImportPreviewBodyDto } from "./dto/contract-draft-bill-excel-import-preview.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-@ContractCutoverSurface()
 @Controller()
 export class ContractDraftBillExcelController {
   constructor(private readonly excel: ContractBillExcelService) {}

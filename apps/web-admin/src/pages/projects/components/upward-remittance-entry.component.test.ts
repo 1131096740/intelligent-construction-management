@@ -636,8 +636,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     const staffDialogNode = findNodes(staffRoot, (n) => n.tag === "TDialog")[0];
     expect((staffDialogNode?.props.confirmBtn as { content: string }).content).toBe("核实到账并一步确认");
 
-    // Default view must NOT mount CompanyBankEventSelect and hides optional invoice/description behind toggle
-    expect(findNodes(staffRoot, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(0);
+    // Default view hides optional invoice/description behind toggle
     expect(findNodes(staffRoot, (n) => n.tag === "TSelect")).toHaveLength(1);
     expect(collectText(staffRoot)).toContain("选择我方合同后自动识别最新累计结算");
     expect(collectText(staffRoot)).not.toContain("请先在「发票管理」录入");
@@ -885,7 +884,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
       { label: "我方一公司 · HT-SAND-01 · 砂石供应合同", value: "contract-takeover-sand" },
       { label: "我方二公司 · HT-CEMENT-02", value: "contract-no-settlement" }
     ]);
-    expect(findNodes(root, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(0);
     expect(collectText(root)).not.toContain("发票管理");
 
     // 1. Select takeover contract -> auto-binds latest settlement, optional invoice stays collapsed
@@ -972,7 +970,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
       if (name === "vue") return Vue;
       if (name === "./UpwardRemittanceFundLinkagePanel.vue") return { default: LinkagePanel };
       if (name === "../../../components/BusinessEntryForm.vue") return { default: defineComponent({ render: () => h("BusinessEntryForm") }) };
-      if (name === "../../../components/CompanyBankEventSelect.vue") return { default: defineComponent({ render: () => h("CompanyBankEventSelect") }) };
       if (name === "../../../components/DurableFilePicker.vue") return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
       if (name === "../../../components/JgBusinessRecordLink.vue") return { default: defineComponent({ render: () => h("JgBusinessRecordLink") }) };
       if (name === "../../../components/JgFilterBar.vue") return { default: defineComponent({ render: () => h("JgFilterBar") }) };
@@ -1155,15 +1152,6 @@ describe("upward remittance Phase A frontend components and composable", () => {
     expect(collectText(writeRoot)).toContain("核实到账并一步确认");
     expect(collectText(writeRoot)).toContain("回单附件（选填）");
     expect(findNodes(writeRoot, (n) => n.tag === "section" && n.props["aria-label"] === "收款公司资金账户联动校验")).toHaveLength(1);
-    // Default view must NOT mount CompanyBankEventSelect (prevents permission red alert on tab open)
-    expect(findNodes(writeRoot, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(0);
-    const bankToggleBtn = findNodes(
-      writeRoot,
-      (n) => n.tag === "TButton" && collectText(n).includes("展开关联已核验银行流水")
-    )[0]!;
-    (bankToggleBtn.props.onClick as () => void)();
-    await flush();
-    expect(findNodes(writeRoot, (n) => n.tag === "CompanyBankEventSelect")).toHaveLength(1);
     writeApp.unmount();
   });
 

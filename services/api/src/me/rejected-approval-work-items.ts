@@ -24,7 +24,6 @@ const SUPPORTED_BUSINESS_TYPES = [
   "temporary_contract_advance_expense_conversion",
   "contract_work_completion",
   "project_financing_quota",
-  "project_settlement_exception_quota",
   "registered_principal_return",
   "fund_account_balance_registration",
   "outbound_loan",
@@ -346,7 +345,6 @@ async function resolveUnresolvedBusinesses(
   const tempConversionIds = byType.get("temporary_contract_advance_expense_conversion") ?? [];
   const completionIds = byType.get("contract_work_completion") ?? [];
   const financingQuotaIds = byType.get("project_financing_quota") ?? [];
-  const settlementQuotaIds = byType.get("project_settlement_exception_quota") ?? [];
   const principalReturnIds = byType.get("registered_principal_return") ?? [];
   const fundBalanceRegIds = byType.get("fund_account_balance_registration") ?? [];
   const outboundLoanIds = byType.get("outbound_loan") ?? [];
@@ -367,7 +365,6 @@ async function resolveUnresolvedBusinesses(
     tempConversions,
     completions,
     financingQuotas,
-    settlementQuotas,
     principalReturns,
     fundBalanceRegs,
     outboundLoans,
@@ -609,21 +606,6 @@ async function resolveUnresolvedBusinesses(
       ? prisma.projectFinancingQuota.findMany({
           where: {
             id: { in: financingQuotaIds },
-            status: { in: ["draft", "rejected", "returned"] }
-          },
-          select: {
-            id: true,
-            projectId: true,
-            amountCents: true,
-            reason: true,
-            status: true
-          }
-        })
-      : Promise.resolve([]),
-    settlementQuotaIds.length && typeof prisma.projectSettlementExceptionQuota?.findMany === "function"
-      ? prisma.projectSettlementExceptionQuota.findMany({
-          where: {
-            id: { in: settlementQuotaIds },
             status: { in: ["draft", "rejected", "returned"] }
           },
           select: {
@@ -1020,19 +1002,6 @@ async function resolveUnresolvedBusinesses(
       businessId: quota.id,
       businessCode: "项目融资额度",
       title: `项目融资额度：${quota.reason || "临时融资额度申请"}`,
-      projectId: quota.projectId,
-      amountText: formatAmount(quota.amountCents),
-      targetPath: `/项目经营?projectId=${encodeURIComponent(quota.projectId)}`,
-      canResubmit: quota.status !== "rejected"
-    });
-  }
-
-  for (const quota of settlementQuotas) {
-    if (!["draft", "rejected", "returned"].includes(quota.status)) continue;
-    result.set(`project_settlement_exception_quota:${quota.id}`, {
-      businessId: quota.id,
-      businessCode: "超结算例外额度",
-      title: `超结算例外额度：${quota.reason || "超结算付款例外额度"}`,
       projectId: quota.projectId,
       amountText: formatAmount(quota.amountCents),
       targetPath: `/项目经营?projectId=${encodeURIComponent(quota.projectId)}`,

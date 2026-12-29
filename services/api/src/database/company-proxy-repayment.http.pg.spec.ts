@@ -14,6 +14,7 @@ import { AppModule } from "../app.module";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createCompanyTransferFixture } from "./company-transfer-fixture";
+import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import { PrismaService } from "./prisma.service";
 
 const run = process.env.RUN_COMPANY_PROXY_REPAYMENT_HTTP === "1" ? describe : describe.skip;
@@ -109,14 +110,14 @@ run("project company proxy repayment on real PostgreSQL", () => {
     } });
     const aAccount = "122233334444", bAccount = "222233334444";
     const verified = async (companyId: string, accountNumber: string, direction: "outflow" | "inflow", amountCents: string) => {
-      const bank = await call(reconciler, "/contract-bank-verifications", { projectId: a.projectId, companyEntityId: companyId,
-        accountNumber, bankReference: randomUUID(), direction, amountCents, occurredAt: "2026-08-20",
-        evidenceFileId: (await evidence(reconciler)).id, reason: "合成原代付款流水", idempotencyKey: randomUUID(), confirmationPassword: password,
+      const seeded = await seedVerifiedBankObservationForTest(db, {
+        projectId: a.projectId, companyEntityId: companyId, accountNumber, bankReference: randomUUID(),
+        direction, amountCents, occurredAt: "2026-08-20",
+        recordedByUserId: reconciler, confirmedByUserId: finance,
+        evidenceFileId: (await evidence(reconciler)).id, holderEvidenceFileId: (await evidence(finance)).id,
+        reason: "合成原代付款流水"
       });
-      await call(finance, `/contract-bank-verifications/${bank.id}/decision`, { decision: "confirm", accountNumber,
-        holderEvidenceFileId: (await evidence(finance)).id, confirmationPassword: password,
-      });
-      return (await db.contractBankVerificationRequest.findUniqueOrThrow({ where: { id: bank.id } })).observationId!;
+      return seeded.observationId;
     };
     const newDebt = async (amountCents: bigint) => {
       const observationId = await verified(b.companyId, bAccount, "outflow", amountCents.toString());
@@ -352,17 +353,16 @@ run("project company proxy repayment on real PostgreSQL", () => {
     }] });
     const director = await actor([{ role: "finance_director" }]);
     const accountNumber = "433333334444";
-    const inflow = await call(accountant, "/contract-bank-verifications", {
+    const inflow = await seedVerifiedBankObservationForTest(db, {
       projectId: null, companyEntityId: b.companyId, accountNumber, bankReference: randomUUID(),
-      direction: "inflow", amountCents: "300", occurredAt: "2026-08-19", evidenceFileId: (await evidence(accountant)).id,
-      reason: "合成公司自有入账", idempotencyKey: randomUUID(), confirmationPassword: password,
-    });
-    await call(director, `/contract-bank-verifications/${inflow.id}/decision`, {
-      decision: "confirm", accountNumber, holderEvidenceFileId: (await evidence(director)).id, confirmationPassword: password,
+      direction: "inflow", amountCents: "300", occurredAt: "2026-08-19",
+      recordedByUserId: accountant, confirmedByUserId: director,
+      evidenceFileId: (await evidence(accountant)).id, holderEvidenceFileId: (await evidence(director)).id,
+      reason: "合成公司自有入账"
     });
     const owned = await call(director, "/fund-account-advance-receipts/company-owned", {
       scopeKey, expectedRegistrationId: fact.registrationId, idempotencyKey: randomUUID(),
-      observationReference: `contract-bank:${inflow.id}`, ownershipEvidence: "隔离合成公司自有资金",
+      observationReference: inflow.reference, ownershipEvidence: "隔离合成公司自有资金",
     });
     const accountList = await call(accountant, "/fund-accounts?includeSourceOwnership=true");
     expect(accountList.accounts.find((row: { scopeKey: string }) => row.scopeKey === scopeKey).sources)
@@ -473,25 +473,36 @@ run("project company proxy repayment on real PostgreSQL", () => {
     expect(operational.relationshipEntryId).toBeTruthy();
     const sourceAccount = "122233334444", destinationAccount = "222233334444";
     async function verified(companyEntityId: string, accountNumber: string, direction: "inflow" | "outflow", amountCents = "200") {
-      const bank = await call(finance, "/contract-bank-verifications", { projectId, companyEntityId, accountNumber, direction,
-        bankReference: randomUUID(), amountCents, occurredAt: new Date().toISOString(), evidenceFileId: (await evidence(finance)).id,
-        reason: "合成银行流水", idempotencyKey: randomUUID(), confirmationPassword: password,
+      const seeded = await seedVerifiedBankObservationForTest(db, {
+        projectId, companyEntityId, accountNumber, direction, bankReference: randomUUID(),
+        amountCents, occurredAt: new Date().toISOString(),
+        recordedByUserId: finance, confirmedByUserId: director,
+        evidenceFileId: (await evidence(finance)).id, holderEvidenceFileId: (await evidence(director)).id,
+        reason: "合成银行流水"
       });
-      await call(director, `/contract-bank-verifications/${bank.id}/decision`, { decision: "confirm", accountNumber,
-        holderEvidenceFileId: (await evidence(director)).id, confirmationPassword: password,
-      });
-      return (await db.contractBankVerificationRequest.findUniqueOrThrow({ where: { id: bank.id } })).observationId!;
+      return seeded.observationId;
     }
     let canonicalProxyId: string | undefined;
     if (canonical !== "none") {
       const bankObservationId = await verified(companyB, destinationAccount, "outflow", "700");
-      const proxy = await call(finance, "/contract-proxy-executions", {
-        projectId, sourceRef: `settlement:${settlement}`, entryKind: "payment", amountCents: "700", occurredAt: new Date().toISOString(),
-        actualPayerKey: `participating_company:${companyB}`, bankReference: randomUUID(),
-        bankObservationId, evidenceFileId: (await evidence(finance)).id,
-        reason: "合成合同代付", idempotencyKey: randomUUID(), confirmationPassword: password,
+      const proxyEvidence = await evidence(finance);
+      const directorSig = await db.handwrittenSignatureVersion.findFirstOrThrow({ where: { userId: director } });
+      const proxy = await db.contractProxyExecution.create({
+        data: {
+          projectId, sourceRef: `settlement:${settlement}`, entryKind: "payment", amountCents: 700n,
+          occurredAt: new Date(), actualPayerKey: `participating_company:${companyB}`,
+          bankReference: randomUUID(), bankObservationId, evidenceFileId: proxyEvidence.id,
+          evidenceSha256: proxyEvidence.contentSha256!, reason: "合成合同代付", status: "pending_confirm",
+          recordedByUserId: finance,
+          frozenSource: { debtor: { kind: "participating_company", id: companyA }, actualPayer: { kind: "participating_company", id: companyB } },
+          idempotencyKey: randomUUID(), requestFingerprint: `isolated-proxy-${randomUUID()}`
+        }
       });
-      await call(director, `/contract-proxy-executions/${proxy.id}/decision`, { decision: "confirm", confirmationPassword: password });
+      await db.contractProxyBankClaim.create({ data: { observationId: bankObservationId, proxyExecutionId: proxy.id } });
+      await db.contractProxyExecution.update({
+        where: { id: proxy.id },
+        data: { status: "confirmed", confirmedByUserId: director, confirmedAt: new Date(), confirmationSignatureVersionId: directorSig.id }
+      });
       canonicalProxyId = proxy.id;
     }
     const transfer = await call(keeper, "/company-transfers", {

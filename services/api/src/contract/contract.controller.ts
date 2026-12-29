@@ -64,7 +64,6 @@ import { XLSX_MIME } from "../core-flow/ledger-excel";
 import { ContractNumberingService } from "../contract-workbench/contract-numbering.service";
 import { ContractWorkbenchService } from "../contract-workbench/contract-workbench.service";
 import { PristineDraftDeletionService } from "../contract-workbench/pristine-draft-deletion.service";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractReadService } from "./contract-read.service";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { ContractSignedChangeService } from "./contract-signed-change.service";
@@ -148,7 +147,6 @@ export class ContractController {
 
   // 创建合同草稿：合同员或合同部主管从已发布模板快照初始化工作台草稿。
   @Post()
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.create")
   create(
     @Body() body: CreateContractDraftDto,
@@ -173,14 +171,12 @@ export class ContractController {
 
   @Get(":contractVersionId/work-completions")
   @ServiceScopedAuth("服务层按合同经办人、项目审批岗位及冻结审批节点身份校验履约登记读取权限")
-  @ContractCutoverSurface()
   viewWorkCompletions(@Param("contractVersionId") versionId: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.workCompletionApproval) throw new InternalServerErrorException("履约确认服务尚未就绪");
     return this.workCompletionApproval.view(versionId, user.id);
   }
 
   @Post(":contractVersionId/work-completion-drafts")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.create")
   createWorkCompletionDraft(
     @Param("contractVersionId") versionId: string,
@@ -192,7 +188,6 @@ export class ContractController {
   }
 
   @Patch(":contractVersionId/work-completions/:completionId")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.create")
   reviseWorkCompletionDraft(
     @Param("contractVersionId") versionId: string, @Param("completionId") completionId: string,
@@ -203,7 +198,6 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/work-completions/:completionId/submission")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.create")
   submitWorkCompletion(
     @Param("contractVersionId") versionId: string, @Param("completionId") completionId: string,
@@ -215,7 +209,6 @@ export class ContractController {
 
   @Post(":contractVersionId/work-completions/:completionId/approval")
   @ServiceScopedAuth("服务层按当前冻结审批节点候选人及有效委托身份校验履约确认权限")
-  @ContractCutoverSurface()
   reviewWorkCompletion(
     @Param("contractVersionId") versionId: string, @Param("completionId") completionId: string,
     @Body() body: ReviewContractWorkCompletionDto, @CurrentUser() user: AuthenticatedUser
@@ -226,7 +219,6 @@ export class ContractController {
 
   @Post(":contractVersionId/work-completions/:completionId/withdrawal")
   @ServiceScopedAuth("服务层按履约确认发起人及首位审批同意前规则校验撤回权限")
-  @ContractCutoverSurface()
   withdrawWorkCompletion(
     @Param("contractVersionId") versionId: string,
     @Param("completionId") completionId: string,
@@ -343,7 +335,6 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/abandonment")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.draft.delete")
   @AllowSuperAdminCleanup()
   abandonDraft(
@@ -518,7 +509,6 @@ export class ContractController {
   }
 
   @Post(":contractVersionId/authorizations")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.submit")
   setAuthorization(
     @Param("contractVersionId") contractVersionId: string,

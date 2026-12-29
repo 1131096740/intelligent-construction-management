@@ -31,7 +31,6 @@ import type {
   PrivateFileReadModel,
   RecordPaymentExecutionPayload,
   RecordPaymentExecutionWithUploadInput,
-  RecordPaymentFinancePayload,
   RecordPaymentPdfArchivePayload,
   ReviewPaymentApprovalPayload
 } from "./core-flow-read.types";
@@ -1054,10 +1053,6 @@ export function recordPaymentExecution(
     `/payments/${encodeURIComponent(paymentId)}/executions`,
     body
   );
-}
-
-export function recordPaymentFinance(paymentId: string, body: RecordPaymentFinancePayload) {
-  return postJson<unknown>(`/payments/${paymentId}/finance-records`, body);
 }
 
 export function recordPaymentPdfArchive(paymentId: string, body: RecordPaymentPdfArchivePayload) {

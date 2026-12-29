@@ -10910,7 +10910,6 @@ test("duty SMS retry enforces server canRetry guard, route guard parity, and rea
   const procurement = "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue";
   const payment = "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue";
   const transfer = "apps/web-admin/src/pages/funds/FundAccountTransfers.vue";
-  const bank = "apps/web-admin/src/components/ContractBankVerificationPanel.vue";
   const balance = "apps/web-admin/src/pages/funds/FundAccountsPage.vue";
   const paymentDetail = "apps/web-admin/src/pages/payments/PaymentDetailPage.vue";
   const principal = "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue";
@@ -10918,20 +10917,16 @@ test("duty SMS retry enforces server canRetry guard, route guard parity, and rea
   const approvalCenter = "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue";
   const controller = "services/api/src/payment/registered-payment-execution.controller.ts";
   const transferController = "services/api/src/fund-account/fund-account-transfer.controller.ts";
-  const bankController = "services/api/src/contract-ledger/contract-bank-verification.controller.ts";
   const balanceController = "services/api/src/fund-account/fund-account.controller.ts";
   const approvalController = "services/api/src/payment/payment.controller.ts";
   const principalController = "services/api/src/fund-account/fund-principal-return.controller.ts";
   const progressController = "services/api/src/approval/approval-progress.controller.ts";
   const expenseController = "services/api/src/expense-claim/expense-claim.controller.ts";
   const reviewConsumers = [
-    ["contract-economic-reviews", "ContractEconomicReviewPanel", "contract-economic-review", "ContractEconomicReviewController", "/履约复核"],
-    ["contract-proxy-executions", "ContractProxyExecutionPanel", "contract-proxy-execution", "ContractProxyExecutionController", "/代付原件"],
-    ["upward-contract-amount-revisions", "UpwardContractAmountPanel", "upward-contract-amount", "UpwardContractAmountController", "/金额修订"],
-    ["upward-receipt-matches", "UpwardReceiptMatchPanel", "upward-receipt-match", "UpwardReceiptMatchController", "/对上核销"]
+    ["contract-economic-reviews", "ContractEconomicReviewPanel", "contract-economic-review", "ContractEconomicReviewController", "/履约复核"]
   ];
-  const domains = ["approval-progress", "contract-bank-verifications", "contract-economic-reviews", "contract-proxy-executions", "expense-claim-approvals", "expense-claims", "fund-account-transfers", "fund-accounts/principal-returns", "fund-accounts/registrations", "payment-executions", "payments", "settlements", "spot-procurement-payments", "upward-contract-amount-revisions", "upward-receipt-matches"];
-  const routePaths = ["/结算管理/:settlementId", "/费用与报销/:claimId", "/零星材料付款/:paymentId", "/付款管理", "/资金账户", "/统一资金办理工作台", "/资金余额复核/:registrationId", "/付款管理/:paymentId", "/垫资本金归还/:applicationId", ...reviewConsumers.map(consumer => consumer[4]), "/审批中心"];
+  const domains = ["approval-progress", "contract-economic-reviews", "expense-claim-approvals", "expense-claims", "fund-account-transfers", "fund-accounts/principal-returns", "fund-accounts/registrations", "payment-executions", "payments", "settlements", "spot-procurement-payments"];
+  const routePaths = ["/结算管理/:settlementId", "/费用与报销/:claimId", "/零星材料付款/:paymentId", "/付款管理", "/资金账户", "/资金余额复核/:registrationId", "/付款管理/:paymentId", "/垫资本金归还/:applicationId", ...reviewConsumers.map(consumer => consumer[4]), "/审批中心"];
   const parent = (domain, id, importPath = "../../components/DutySmsStatusPanel.vue") => `<script setup lang="ts">
     import DutySmsStatusPanel from "${importPath}";
     </script><template><DutySmsStatusPanel domain="${domain}" :business-id="${id}" /></template>`;
@@ -10993,12 +10988,7 @@ test("duty SMS retry enforces server canRetry guard, route guard parity, and rea
           sourceFile: transferController, guardAuthorization: "positions",
           requiredPositions: ["comprehensive_director", "finance_director", "finance_staff"]
         } : {}),
-        ...(key.includes("/contract-bank-verifications/") ? {
-          controller: "ContractBankVerificationController",
-          handler: key.startsWith("GET ") ? "dutySmsStatus" : "retryDutySms",
-          sourceFile: bankController, guardAuthorization: "authenticated_only"
-        } : {}),
-        requiredProjectAction: /\/(?:payment-executions|fund-account-transfers|contract-bank-verifications)\//u.test(key) ? null : key.includes("/expense-claims/") ? "expense_claim.payment.execute" :
+        requiredProjectAction: /\/(?:payment-executions|fund-account-transfers)\//u.test(key) ? null : key.includes("/expense-claims/") ? "expense_claim.payment.execute" :
           key.includes("/spot-procurement-payments/") ? "spot_procurement.payment.execute" : "settlement.archive.confirm"
       };
     }),
@@ -11008,10 +10998,9 @@ test("duty SMS retry enforces server canRetry guard, route guard parity, and rea
       { path: "${routePaths[2]}", component: () => import("../pages/spot-procurement/SpotProcurementPaymentDetailPage.vue") },
       { path: "${routePaths[3]}", component: () => import("../pages/payments/RegisteredPaymentExecutionPanel.vue") },
       { path: "${routePaths[4]}", component: () => import("../pages/funds/FundAccountTransfers.vue") },
-      { path: "${routePaths[5]}", component: () => import("../components/ContractBankVerificationPanel.vue") },
-      { path: "${routePaths[6]}", component: () => import("../pages/funds/FundAccountsPage.vue") },
-      { path: "${routePaths[7]}", component: () => import("../pages/payments/PaymentDetailPage.vue") },
-      { path: "${routePaths[8]}", component: () => import("../pages/funds/FundPrincipalReturns.vue") },
+      { path: "${routePaths[5]}", component: () => import("../pages/funds/FundAccountsPage.vue") },
+      { path: "${routePaths[6]}", component: () => import("../pages/payments/PaymentDetailPage.vue") },
+      { path: "${routePaths[7]}", component: () => import("../pages/funds/FundPrincipalReturns.vue") },
       { path: "/审批中心", component: () => import("../pages/approval-center/ApprovalCenterPage.vue") },
       ${reviewConsumers.map(([, component, , , path]) =>
         `{ path: "${path}", component: () => import("../components/${component}.vue") }`).join(",\n")}
@@ -11038,7 +11027,6 @@ test("duty SMS retry enforces server canRetry guard, route guard parity, and rea
       [procurement]: parent("spot-procurement-payments", "payment.id"),
       [payment]: parent("payment-executions", "selected.paymentId"),
       [transfer]: parent("fund-account-transfers", "transfer.id"),
-      [bank]: parent("contract-bank-verifications", "r.id", "./DutySmsStatusPanel.vue"),
       [balance]: parent("fund-accounts/registrations", "review.id"),
       [paymentDetail]: parent("payments", "paymentDetail.id"),
       [principal]: parent("fund-accounts/principal-returns", "application.id"),

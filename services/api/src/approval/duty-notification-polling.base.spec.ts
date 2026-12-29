@@ -7,11 +7,7 @@ import type { ApprovalSmsService } from "./approval-sms.service";
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
 import { IndependentRejectionNotificationService } from "./independent-rejection-notification.service";
 import { CompanyTransferNotificationService } from "../company-transfer/company-transfer-notification.service";
-import { ContractBankVerificationNotificationService } from "../contract-ledger/contract-bank-verification-notification.service";
-import { ContractProxyNotificationService } from "../contract-ledger/contract-proxy-notification.service";
 import { EconomicFinanceNotificationService } from "../contract-ledger/economic-finance-notification.service";
-import { UpwardAmountNotificationService } from "../contract-ledger/upward-amount-notification.service";
-import { UpwardReceiptMatchNotificationService } from "../contract-ledger/upward-receipt-match-notification.service";
 import { ContractDutyNotificationService } from "../contract/contract-duty-notification.service";
 import { ContractSignedChangeNotificationService } from "../contract/contract-signed-change-notification.service";
 import { ContractWorkCompletionNotificationService } from "../contract/contract-work-completion-notification.service";
@@ -325,11 +321,7 @@ describe("DutyNotificationPollingBase (unified DutyNotificationOutbox)", () => {
     }> = [
       { name: "ApprovalTransitionNotificationService", instance: new ApprovalTransitionNotificationService(prisma, sms, progress) },
       { name: "IndependentRejectionNotificationService", instance: new IndependentRejectionNotificationService(prisma, sms) },
-      { name: "ContractBankVerificationNotificationService", instance: new ContractBankVerificationNotificationService(prisma, sms, visibility) },
-      { name: "UpwardReceiptMatchNotificationService", instance: new UpwardReceiptMatchNotificationService(prisma, sms, visibility) },
       { name: "EconomicFinanceNotificationService", instance: new EconomicFinanceNotificationService(prisma, sms, visibility) },
-      { name: "UpwardAmountNotificationService", instance: new UpwardAmountNotificationService(prisma, sms, visibility) },
-      { name: "ContractProxyNotificationService", instance: new ContractProxyNotificationService(prisma, sms, visibility) },
       { name: "RegisteredPaymentNotificationService", instance: new RegisteredPaymentNotificationService(prisma, sms) },
       { name: "CompanyTransferNotificationService", instance: new CompanyTransferNotificationService(prisma, sms, visibility) },
       { name: "PaymentApprovalNotificationService", instance: new PaymentApprovalNotificationService(prisma, sms, visibility) },

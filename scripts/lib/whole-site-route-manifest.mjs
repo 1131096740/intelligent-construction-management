@@ -88,7 +88,39 @@ function booleanMetadata(value) {
   return value;
 }
 
+const CONTRACT_MUTATION_SURFACE_CONTROLLERS = new Set([
+  "ContractBillController",
+  "ContractBillExcelController",
+  "ContractBillTransitionController",
+  "ContractDraftBillExcelController",
+  "ContractDraftController",
+  "ContractHtmlDocumentController",
+  "ContractSimpleWorkbenchController",
+  "ContractWorkbenchController"
+]);
+
+const CONTRACT_MUTATION_SURFACE_HANDLERS = new Map([
+  ["ContractController", new Set([
+    "create",
+    "abandonDraft",
+    "setAuthorization",
+    "viewWorkCompletions",
+    "createWorkCompletionDraft",
+    "reviseWorkCompletionDraft",
+    "submitWorkCompletion",
+    "withdrawWorkCompletion",
+    "reviewWorkCompletion"
+  ])],
+  ["ContractDocumentController", new Set(["queue", "retry"])]
+]);
+
+function isStaticContractMutationSurface(controllerName, handlerName) {
+  if (CONTRACT_MUTATION_SURFACE_CONTROLLERS.has(controllerName)) return true;
+  return CONTRACT_MUTATION_SURFACE_HANDLERS.get(controllerName)?.has(handlerName) === true;
+}
+
 function overriddenMetadata(reflector, key, handler, controllerClass) {
+  if (!key) return undefined;
   return reflector.getAllAndOverride(key, [handler, controllerClass]);
 }
 
@@ -409,14 +441,16 @@ export function collectControllerRouteManifest({
         ) {
           throw manifestError("ROUTE_MANIFEST_CONFLICTING_GUARD_METADATA");
         }
-        const contractCutoverSurface = booleanMetadata(
-          overriddenMetadata(
-            reflector,
-            metadataKeys.contractCutoverSurface,
-            handler,
-            controllerClass
-          )
-        );
+        const contractCutoverSurface = metadataKeys.contractCutoverSurface
+          ? booleanMetadata(
+              overriddenMetadata(
+                reflector,
+                metadataKeys.contractCutoverSurface,
+                handler,
+                controllerClass
+              )
+            )
+          : isStaticContractMutationSurface(controllerName, handlerName);
         const contractCutoverLegacyWrite = booleanMetadata(
           overriddenMetadata(
             reflector,
@@ -702,16 +736,6 @@ export async function inspectBuiltNestRouteManifest({ root }) {
         "services/api/dist/auth/decorators/require-project-role.decorator.js"
       )
     );
-    const {
-      CONTRACT_CUTOVER_LEGACY_WRITE_KEY,
-      CONTRACT_CUTOVER_SURFACE_KEY,
-      CONTRACT_CUTOVER_TOMBSTONE_WRITE_KEY
-    } = apiRequire(
-      join(
-        resolvedRoot,
-        "services/api/dist/contract-cutover/contract-cutover.decorators.js"
-      )
-    );
     const { ContractDocumentProcessor } = apiRequire(
       join(
         resolvedRoot,
@@ -748,9 +772,9 @@ export async function inspectBuiltNestRouteManifest({ root }) {
         isPublic: IS_PUBLIC_KEY,
         requiredPositions: REQUIRED_POSITIONS_KEY,
         requiredProjectAction: REQUIRED_PROJECT_ACTION_KEY,
-        contractCutoverSurface: CONTRACT_CUTOVER_SURFACE_KEY,
-        contractCutoverLegacyWrite: CONTRACT_CUTOVER_LEGACY_WRITE_KEY,
-        contractCutoverTombstoneWrite: CONTRACT_CUTOVER_TOMBSTONE_WRITE_KEY
+        contractCutoverSurface: null,
+        contractCutoverLegacyWrite: null,
+        contractCutoverTombstoneWrite: null
       },
       requestMethodNames: requestMethodNameMap(RequestMethod),
       roleKeys: ROLE_KEYS,

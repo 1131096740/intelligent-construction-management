@@ -3664,18 +3664,6 @@ describe("MeService takeover handover continuation", () => {
               createdAt: now,
               updatedAt: now,
               frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
-            },
-            {
-              id: "ap-pseq",
-              businessType: "project_settlement_exception_quota",
-              businessId: "pseq-1",
-              flowType: "project_settlement_exception_quota.approve",
-              status: "in_progress",
-              currentNodeIndex: 0,
-              applicantUserId: "u-staff",
-              createdAt: now,
-              updatedAt: now,
-              frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
             }
           ];
         })
@@ -3693,7 +3681,6 @@ describe("MeService takeover handover continuation", () => {
       "approval:ap-ec-direct",
       "approval:ap-fec",
       "approval:ap-pfq",
-      "approval:ap-pseq",
       "contract-archive:cv-v1"
     ]) {
       expect(pendingIds).toContain(expectedId);
@@ -3721,9 +3708,9 @@ describe("MeService takeover handover continuation", () => {
 
     const summary = await service.getWorkbenchSummary("u-exec");
     const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
-    expect(approvalCard?.count).toBe(4);
+    expect(approvalCard?.count).toBe(3);
     expect(approvalCard?.description).toContain("资金执行 1");
-    expect(approvalCard?.description).toContain("额度审批 2");
+    expect(approvalCard?.description).toContain("额度审批 1");
   });
 
   it("returns untruncated >30 pending/approval items with accurate approvalCenterMeta and navBadgeCounts, and includes review items while excluding payment_execution from pendingApproval", async () => {

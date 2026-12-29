@@ -671,7 +671,7 @@ it('费用流程不支持全局委托时，不向没有审批权的受托人泄�
   expect((await service.detail('flow', 'later')).pendingRecipients.map(p => p.id)).toEqual(['first']);
 });
 
-it.each(['contract_version', 'settlement', 'payment_request', 'expense_claim', 'spot_procurement_version', 'spot_procurement_payment', 'project_financing_quota', 'project_settlement_exception_quota'])('%s 使用同一参与人查看与催办规则', async businessType => {
+it.each(['contract_version', 'settlement', 'payment_request', 'expense_claim', 'spot_procurement_version', 'spot_procurement_payment', 'project_financing_quota'])('%s 使用同一参与人查看与催办规则', async businessType => {
   const { service, db, instance } = fixture();
   instance.businessType = businessType;
   const business = { findUnique: jest.fn(async () => ({ projectId: 'project', code: 'LOCAL-001' })) };

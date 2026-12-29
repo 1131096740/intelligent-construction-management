@@ -64,7 +64,7 @@ describe("POL-05 formal operating sources PostgreSQL", () => {
         for (const [sourceType, sourceBusinessId] of [
           ["contract_version", fixture.contractVersionId],
           ["contract_version", fixture.affiliateContractVersionId],
-          ["project_upstream_settlement", fixture.upstreamSettlementId],
+          ["project_owner_settlement_entry", fixture.upstreamSettlementId],
           ["settlement", fixture.settlement2Id],
           ["payment_execution", fixture.paymentExecutionId],
           ["payment_execution", fixture.sameCompanyPaymentExecutionId],
@@ -869,27 +869,22 @@ async function seedFixture(
       payableAmountCents: 10_000n
     }
   });
-  await client.projectUpstreamSettlement.create({
+  await client.projectOwnerSettlementEntry.create({
     data: {
       id: fixture.upstreamSettlementId,
       projectId: fixture.projectId,
+      ownerName: "POL-05 建设单位",
+      ownerSubjectId: "owner:POL-05 建设单位",
       settledAt: new Date("2026-08-12T00:00:00.000Z"),
-      reportedAmountCents: 420_000n,
-      approvedAmountCents: 400_000n,
-      approvingPartyName: "POL-05 建设单位",
+      amountYuan: "4000.0000",
       periodLabel: "2026年8月",
       affiliateAssignmentId: fixture.affiliateAssignmentId,
       affiliateBusinessPartyVersionId: fixture.affiliateVersionId,
-      affiliateNameSnapshot: fixture.affiliateName,
       voucherFileId: fileIds[2]!,
-      fileContentSha256Snapshot: "a".repeat(64),
+      voucherSha256: "a".repeat(64),
       recordedByUserId: fixture.financeUserId,
-      status: "confirmed",
-      confirmedByUserId: fixture.financeUserId,
-      confirmedAt: new Date("2026-08-13T00:00:00.000Z"),
-      confirmationSignatureVersionId: `${fixture.prefix}_signature_version`,
-      confirmationSignatureFileId: fileIds[2]!,
-      confirmationSignatureSha256: "b".repeat(64)
+      recordedAt: new Date("2026-08-13T00:00:00.000Z"),
+      idempotencyKey: `${fixture.prefix}_owner_settlement_entry`
     }
   });
   await client.paymentRequest.create({

@@ -67,13 +67,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       findMany?: (args: Record<string, unknown>) => Promise<Array<{ status: string; amountCents: bigint }>>;
     };
   }).registeredCompanyTransferExecution;
-  const ownBankVerifications = roles.includes("finance_director")
-    ? await tx.contractBankVerificationRequest.findMany({ where: { projectId: null, status: "pending_confirm", recordedByUserId: { not: actor } } })
-    : [];
-  const userNameById = await loadUserNames(tx, [
-    ...rows.map(r => r.applicantUserId),
-    ...ownBankVerifications.map(r => r.recordedByUserId)
-  ]);
+  const userNameById = await loadUserNames(tx, rows.map(r => r.applicantUserId));
   const items: WorkItem[] = [];
   for (const r of rows) {
     const isV2 = (r.protocolVersion ?? 1) === 2;
@@ -224,6 +218,5 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       }
     }
   }
-  for (const r of ownBankVerifications) items.push({ [workItemNoticeAt]: r.createdAt, id: `contract_bank_verification:${r.id}`, type: "approval", actionGroup: "review", businessType: "contract_bank_verification", businessId: r.id, businessCode: r.bankReference, businessStatus: r.status, dutyStepKey: `contract_bank_verification:${r.id}:${r.status}`, title: "自有资金银行流水独立核验", projectName: "公司自有资金", amountText: "详见核验依据", currentNode: "财务负责人核验", stayedText: `登记于 ${chinaDateOnly(r.createdAt)}`, nextAction: "核验真实开户公司和完整账号", targetPath: "/公司互转台账", tone: "warning", applicantName: userNameById.get(r.recordedByUserId) ?? "经办人", canHandle: true });
   return items;
 }

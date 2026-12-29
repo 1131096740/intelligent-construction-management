@@ -102,7 +102,6 @@ import {
   recordPaymentExecution,
   createPaymentExecutionRecordAttemptState,
   recordPaymentExecutionWithUpload,
-  recordPaymentFinance,
   recordPaymentPdfArchive,
   executePaymentApprovalReviewAction,
   preparePaymentApprovalReviewAction,
@@ -1465,11 +1464,6 @@ describe("core flow read API client", () => {
       idempotencyKey:
         "f26e8632-5a5d-47a8-9f91-4f60591cbfa1"
     });
-    await recordPaymentFinance("FK-2026-006", {
-      amountCents: "5000000",
-      occurredAt: "2026-06-22T01:00:00.000Z",
-      confirmationPassword: "current-password"
-    });
     await recordPaymentPdfArchive("FK-2026-006", {
       fileId: "file-2"
     });
@@ -1480,18 +1474,10 @@ describe("core flow read API client", () => {
       "/api/payments/FK-2026-006/approval-transfer",
       "/api/payments/FK-2026-006/approval-delegation",
       "/api/payments/FK-2026-006/executions",
-      "/api/payments/FK-2026-006/finance-records",
       "/api/payments/FK-2026-006/pdf-archive",
       "/api/payments/FK-2026-006/pdf-generation"
     ]);
     expect(fetchMock.mock.calls.every((call) => call[1]?.method === "POST")).toBe(true);
-    expect(fetchMock.mock.calls[4][1]?.body).toBe(
-      JSON.stringify({
-        amountCents: "5000000",
-        occurredAt: "2026-06-22T01:00:00.000Z",
-        confirmationPassword: "current-password"
-      })
-    );
     expect(fetchMock.mock.calls[0][1]?.body).toBe("{}");
     await withdrawPaymentApproval("FK/并联", "approval-shown-in-dialog");
     expect(fetchMock.mock.lastCall?.[0]).toBe("/api/payments/FK%2F%E5%B9%B6%E8%81%94/approval-withdrawal");

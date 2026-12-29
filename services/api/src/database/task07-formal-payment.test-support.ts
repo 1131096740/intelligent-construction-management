@@ -6,6 +6,7 @@ import { PDFDocument } from "pdf-lib";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
+import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import type { Task07PaymentFixture } from "./payment-execution-concurrency.spec";
 
 type Identity = { id: string; token: string };
@@ -132,16 +133,13 @@ export async function prepareTask07FormalPayment(db: PrismaClient, fixture: Task
       }
       for (const [voucherId, amountCents] of checks) {
         const accountNumber = "6222000011111111";
-        const request = await json<{ id: string }>("POST", "/contract-bank-verifications", finance.token, {
+        const seeded = await seedVerifiedBankObservationForTest(db, {
           projectId: scenario.projectId, companyEntityId: fixture.companyId, accountNumber, bankReference: randomUUID(),
           direction: "outflow", amountCents: String(amountCents), occurredAt: new Date(Date.now() - 60_000).toISOString(),
-          evidenceFileId: (await evidence(finance)).id, reason: "付款并发合成银行证据",
-          idempotencyKey: randomUUID(), confirmationPassword: password
+          evidenceFileId: (await evidence(finance)).id, holderEvidenceFileId: (await evidence(verifier)).id,
+          recordedByUserId: finance.id, confirmedByUserId: verifier.id, reason: "付款并发合成银行证据"
         });
-        await json("POST", `/contract-bank-verifications/${request.id}/decision`, verifier.token, {
-          decision: "confirm", accountNumber, holderEvidenceFileId: (await evidence(verifier)).id, confirmationPassword: password
-        });
-        fixture.bankReferences.set(voucherId, `contract-bank:${request.id}`);
+        fixture.bankReferences.set(voucherId, seeded.reference);
       }
     }
   } finally {

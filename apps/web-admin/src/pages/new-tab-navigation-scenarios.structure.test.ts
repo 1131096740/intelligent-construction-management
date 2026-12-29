@@ -94,9 +94,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/general-procurement/GeneralProcurementDetailPage.vue",
       "pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
       "pages/funds/OfflinePaidBackfillDetailPage.vue",
-      "components/ContractFinancialBalances.vue",
-      "components/UpwardReceiptMatchPanel.vue",
-      "components/CompanyBankEventSelect.vue"
+      "components/ContractFinancialBalances.vue"
     ];
 
     for (const file of detailAndCrossLinkFiles) {
@@ -107,7 +105,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       ).toBe(true);
     }
 
-    expect(readSrc("components/ContractProxyExecutionPanel.vue")).toContain("openRouteInNewTab");
     expect(readSrc("components/PublicCashCustodianSetupAlert.vue")).toContain("openRouteInNewTab");
   });
 

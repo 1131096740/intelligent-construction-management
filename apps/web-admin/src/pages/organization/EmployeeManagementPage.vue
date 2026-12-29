@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { organizationAdminRoleKeys } from "../../routes/route-records";
@@ -11,6 +11,12 @@ const auth = useAuthStore();
 const route = useRoute();
 const canReadDirectory = computed(() => organizationAdminRoleKeys.some((role) => auth.user?.globalRoleKeys.includes(role)));
 const view = ref(route.query.view === "projects" ? "projects" : "people");
+watch(
+  () => route.query.view,
+  (next) => {
+    view.value = next === "projects" ? "projects" : "people";
+  }
+);
 const entries = [
   { view: "people", name: "员工目录", description: "查看员工和入职申请，办理人员调整。" },
   { view: "projects", name: "项目花名册", description: "查看可访问项目的人员及岗位。" }

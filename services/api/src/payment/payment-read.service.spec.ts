@@ -1755,18 +1755,11 @@ describe("PaymentReadService", () => {
 
     const detail = await service.getDetail("FK-2026-013", undefined, "user-finance");
 
-    expect(detail.availableActions).toContainEqual(
-      expect.objectContaining({
-        key: "record_finance",
-        label: "财务入账",
-        enabled: true,
-        disabledReason: null,
-        requiredAction: "payment.finance_record"
-      })
-    );
+    expect(detail.availableActions.some((a) => a.key === "record_finance")).toBe(false);
+    expect(detail.availableActions.some((a) => a.key === "archive_pdf")).toBe(false);
   });
 
-  it("keeps payment pdf archive disabled until finance records cover paid amount", async () => {
+  it("enables payment pdf archive once actual payment execution is recorded", async () => {
     const prisma = {
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
@@ -1818,18 +1811,12 @@ describe("PaymentReadService", () => {
 
     const detail = await service.getDetail("FK-2026-014", undefined, "user-finance");
 
-    expect(detail.availableActions).toContainEqual(
-      expect.objectContaining({
-        key: "record_finance",
-        enabled: true,
-        disabledReason: null
-      })
-    );
+    expect(detail.availableActions.some((a) => a.key === "record_finance")).toBe(false);
     expect(detail.availableActions).toContainEqual(
       expect.objectContaining({
         key: "archive_pdf",
-        enabled: false,
-        disabledReason: "财务入账未完成"
+        enabled: true,
+        disabledReason: null
       })
     );
   });

@@ -30,7 +30,6 @@ const GUARDED_FORM_PAGES = [
   "pages/funds/FundAccountsPage.vue",
   "pages/contracts/SignedContractChanges.vue",
   "pages/contracts/workbench/ContractWordEditor.vue",
-  "pages/payments/PaymentFinanceEntryForm.vue",
   "pages/contract-templates/ContractRichTemplateStudioPanel.vue",
   "pages/settings/SettingsPage.vue",
   "pages/organization/components/OrganizationDetailsDrawer.vue",

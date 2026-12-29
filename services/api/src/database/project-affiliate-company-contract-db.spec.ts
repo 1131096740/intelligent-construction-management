@@ -1,22 +1,14 @@
 import { requireLegacyOperatingCents } from "../operating-ledger/operating-money-protocol";
 import {assertContractBankProject,contractBankProjectWhere} from "../contract-ledger/contract-bank-project";
-import {ContractBankVerificationService} from "../contract-ledger/contract-bank-verification.service";
 import {ContractEconomicReviewOperatingSourceAdapter} from "../contract-ledger/contract-economic-review-operating-source.adapter";
 import { VerifiedBankTransactionObservationService } from "../fund-execution/verified-bank-transaction-observation.service";
 import { FundExecutionService } from "../fund-execution/fund-execution.service";
 import { FundExecutionSelectionOptionsService } from "../fund-execution/fund-execution-selection-options.service";
 import { FundExecutionSelectionRefService } from "../fund-execution/fund-execution-selection-ref.service";
 import { FundExecutionCanonicalAdapterService } from "../fund-execution/fund-execution-canonical-adapter.service";
-import { UpwardReceiptMatchService } from "../contract-ledger/upward-receipt-match.service";
-import { UpwardReceiptMatchOperatingSourceAdapter } from "../contract-ledger/upward-receipt-match-operating-source.adapter";
-import { UpwardContractAmountService } from "../contract-ledger/upward-contract-amount.service";
 import { ContractRelationshipLedgerService } from "../contract-ledger/contract-relationship-ledger.service";
 import { ProjectService } from "../project/project.service";
 import { ProjectUpstreamFundBusinessEntryService } from "../project/project-upstream-fund-business-entry.service";
-import { Test } from "@nestjs/testing";
-import { ContractProxyExecutionService } from "../contract-ledger/contract-proxy-execution.service";
-import { ContractProxyExecutionController } from "../contract-ledger/contract-proxy-execution.controller";
-import { ContractProxyOperatingSourceAdapter } from "../contract-ledger/contract-proxy-operating-source.adapter";
 import { ProjectAffiliateBusinessService } from "../project/project-affiliate-business.service";
 import { ProjectUpstreamFundFactOperatingSourceAdapter,ProjectAffiliateContractFactOperatingSourceAdapter,ProjectAffiliateSettlementFactOperatingSourceAdapter } from "../project/project-operating-source.adapter";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
@@ -33,6 +25,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { ProjectAffiliateCompanyContractService } from "../project/project-affiliate-company-contract.service";
+import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 
 const TEST_DATABASE = "jiangkong_project_affiliate_company_contract_test";
 const { renderContractFinanceFileGuardGrant } = createRequire(__filename)("../../prisma/contract-bank-runtime-fixture.cjs") as {
@@ -164,10 +157,10 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
     })).rejects.toThrow("permission denied for function");
     expect(await counts()).toEqual(beforeDenied);
     const audit=new AuditService(),visibility=new ProjectVisibilityService(financeRuntime as never),auth={confirmPassword:async(_a:string,p:string)=>{if(p!=="test-password")throw new BadRequestException("密码错误");}},ledger=new OperatingLedgerService(financeRuntime as never),replay=new OperatingSourceReplayService(financeRuntime as never,ledger,new OperatingSourceAdapterRegistry([new CompanyTransferOperatingSourceAdapter()]));
-    const service=new CompanyTransferService(financeRuntime as never,visibility,auth as never,audit,new ProjectFundingAvailabilityService(),replay),reader=new CompanyTransferReadService(financeRuntime as never,visibility),bankService=new ContractBankVerificationService(financeRuntime as never,visibility,auth as never,audit);
+    const service=new CompanyTransferService(financeRuntime as never,visibility,auth as never,audit,new ProjectFundingAvailabilityService(),replay),reader=new CompanyTransferReadService(financeRuntime as never,visibility);
     const decision={action:"approve" as const,confirmationPassword:"test-password"};
     const request=async(kind:"storage"|"loan"|"repayment",amountCents:string,source=f.companyId,destination=b.companyId,projectId:string|null=f.projectId,originalTransferId?:string)=>service.create(f.recorderId,{kind,sourceCompanyId:source,destinationCompanyId:destination,sourceProjectId:projectId,destinationProjectId:projectId,sourceAccount:source===f.companyId?"6222000011111111":"6222000022222222",destinationAccount:destination===b.companyId?"6222000022222222":"6222000011111111",amountCents,reason:"隔离互转用途",evidenceFileId:await file(),confirmationPassword:"test-password",idempotencyKey:randomUUID(),originalTransferId});
-    const bank=async(companyEntityId:string,direction:"inflow"|"outflow",amountCents:string,projectId:string|null=f.projectId,occurredAt="2026-08-20")=>{const accountNumber=companyEntityId===f.companyId?"6222000011111111":"6222000022222222";const r=await bankService.prepare(f.recorderId,{projectId,companyEntityId,accountNumber,bankReference:randomUUID(),direction,amountCents,occurredAt,evidenceFileId:await file(),reason:"隔离银行回单",idempotencyKey:randomUUID(),confirmationPassword:"test-password"});await bankService.decide(f.directorId,r.id,{decision:"confirm",accountNumber,holderEvidenceFileId:await file(f.directorId),confirmationPassword:"test-password"});return (await prisma.contractBankVerificationRequest.findUniqueOrThrow({where:{id:r.id}})).observationId!;};
+    const bank=async(companyEntityId:string,direction:"inflow"|"outflow",amountCents:string,projectId:string|null=f.projectId,occurredAt="2026-08-20")=>{const accountNumber=companyEntityId===f.companyId?"6222000011111111":"6222000022222222";const seeded=await seedVerifiedBankObservationForTest(financeRuntime,{projectId,companyEntityId,accountNumber,bankReference:randomUUID(),direction,amountCents,occurredAt,recordedByUserId:f.recorderId,confirmedByUserId:f.directorId,evidenceFileId:await file(),holderEvidenceFileId:await file(f.directorId),reason:"隔离银行回单"});return seeded.observationId;};
     const execute=async(id:string,kind:"outgoing"|"incoming"|"returned",company:string,amount:string,outgoingEventId?:string,projectId:string|null=f.projectId,occurredAt="2026-08-20")=>service.execute(kind==="outgoing"?f.recorderId:f.directorId,id,{kind,observationId:await bank(company,kind==="outgoing"?"outflow":"inflow",amount,projectId,occurredAt),outgoingEventId,idempotencyKey:randomUUID(),confirmationPassword:"test-password"});
     const storage=await request("storage","10000");
     await expect(service.decide(f.recorderId,storage.id,decision)).rejects.toThrow("独立");
@@ -223,9 +216,6 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
     const sourceAdapter=new CompanyTransferOperatingSourceAdapter();
     for (const eventId of [exitPay.id,exitReceive.id]) await prisma.$transaction(async tx=>{const snapshot=await sourceAdapter.readSourceSnapshot(tx,{projectId:f.projectId,sourceType:"company_transfer_event",sourceBusinessId:eventId});const input=sourceAdapter.toOperatingFactInput(snapshot!).input;const materialized=await ledger.materializeSourceForComparisonInTransaction(tx,input);expect(materialized.input.occurredAt.toISOString().slice(0,10)).toBe("2026-10-15");});
     const repaid=(await reader.list(f.recorderId,{projectId:f.projectId})).rows.find(r=>r.id===exitedRepayment.id)!;expect(repaid).toMatchObject({receivedCents:"1000",inTransitCents:"0"});
-    for (const verified of await prisma.contractBankVerificationRequest.findMany({where: {recordedByUserId: f.recorderId, status: "confirmed"}})) {
-      expect(await prisma.auditLog.count({where: {businessId: verified.id, action: "contract.bank_verification.confirm", actorUserId: f.directorId}})).toBe(1);
-    }
     for (const event of await prisma.companyTransferEvent.findMany({where: {recordedByUserId: {in: [f.recorderId, f.directorId]}}})) {
       expect(await prisma.auditLog.count({where: {businessId: event.transferId, action: `company_transfer.${event.kind}`, actorUserId: event.recordedByUserId, metadata: {path: ["eventId"], equals: event.id}}})).toBe(1);
     }
@@ -241,7 +231,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
     const secret=process.env.OPERATING_LEDGER_DB_WRITE_SECRET!;
     await prisma.$executeRaw`INSERT INTO "OperatingLedgerWriteSecret" ("id","secretHash") VALUES (1,crypt(${secret},gen_salt('bf'))) ON CONFLICT("id") DO UPDATE SET "secretHash"=EXCLUDED."secretHash"`;
     const audit=new AuditService(),ledger=new OperatingLedgerService(prisma as never);
-    const registry=new OperatingSourceAdapterRegistry([new ProjectAffiliateContractFactOperatingSourceAdapter(),new ProjectAffiliateSettlementFactOperatingSourceAdapter(),new ProjectUpstreamFundFactOperatingSourceAdapter(),new ContractProxyOperatingSourceAdapter(),new UpwardReceiptMatchOperatingSourceAdapter()]);
+    const registry=new OperatingSourceAdapterRegistry([new ProjectAffiliateContractFactOperatingSourceAdapter(),new ProjectAffiliateSettlementFactOperatingSourceAdapter(),new ProjectUpstreamFundFactOperatingSourceAdapter()]);
     const replay=new OperatingSourceReplayService(prisma as never,ledger,registry);
     const auth={confirmPassword:async(_actor:string,password:string)=>{if(password!=="test-password")throw new BadRequestException("密码错误");}};
     const business=new ProjectAffiliateBusinessService(prisma as never,audit,auth as never,replay);
@@ -257,15 +247,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
     const receiptFile=randomUUID();
     await prisma.fileObject.create({data:{id:receiptFile,bucket:"private-local",objectKey:`tests/${receiptFile}.pdf`,originalName:"合成资金凭证.pdf",mimeType:"application/pdf",sizeBytes:100,uploadedByUserId:f.recorderId,contentSha256:"d".repeat(64),storageStatus:"active"}});
     await prisma.projectReceipt.create({data:{projectId:f.projectId,receivedAt:new Date("2026-08-01"),amountCents:100000n,payerName:"隔离测试",sourceType:"other",voucherFileId:receiptFile,recordedByUserId:f.recorderId}});
-    const service=new ContractProxyExecutionService(prisma as never,new ProjectVisibilityService(prisma as never),auth as never,audit,replay,new ProjectFundingAvailabilityService());
-    const module=await Test.createTestingModule({controllers:[ContractProxyExecutionController],providers:[{provide:ContractProxyExecutionService,useValue:service}]}).compile();
-    const app=module.createNestApplication();
-    app.use((req:{headers:Record<string,string>;user?:{id:string}},_res:unknown,next:()=>void)=>{req.user={id:req.headers["x-test-actor"]??"unknown"};next();});
-    await app.listen(0,"127.0.0.1");
-    const base=await app.getUrl();
-    const post=async(path:string,body:unknown,actor=f.recorderId)=>{const response=await fetch(`${base}/contract-proxy-executions${path}`,{method:"POST",headers:{"content-type":"application/json","x-test-actor":actor},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as {id:string;status:string;message?:string}};};
     const newFile=async(actor=f.recorderId)=>{const id=randomUUID();await prisma.fileObject.create({data:{id,bucket:"private-local",objectKey:`tests/${id}.pdf`,originalName:"银行凭证.pdf",mimeType:"application/pdf",sizeBytes:100,uploadedByUserId:actor,contentSha256:"e".repeat(64),storageStatus:"active"}});return id;};
-    try {
     for(const [userId,roleKey] of [[f.recorderId,"finance_staff"],[f.directorId,"finance_director"]]){const position=await prisma.position.upsert({where:{key:roleKey},create:{key:roleKey,name:roleKey},update:{}});await prisma.userPosition.create({data:{userId,positionId:position.id}});}
     const unrelatedProject=await createFixture(prisma);
     const runtimeUrl = process.env.CONTRACT_BANK_RUNTIME_DATABASE_URL;
@@ -288,19 +270,10 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       await tx.$executeRaw`SELECT set_config('app.fund_execution_action',${"observe"},true)`;
       await tx.$executeRaw`SELECT public.assert_fund_execution_server_context(${f.directorId},${"retained-context-check"},${"observe"})`;
     });
-    const bankVerification=new ContractBankVerificationService(bankRuntime as never,new ProjectVisibilityService(bankRuntime as never),auth as never,audit);
     const bankObservation=async(amountCents:string,direction:"inflow"|"outflow",date="2026-08-20")=>{
-      const bankInput={projectId:f.projectId,companyEntityId:f.companyId,accountNumber:"6222000012345678",bankReference:randomUUID(),direction,amountCents,occurredAt:date,evidenceFileId:await newFile(),reason:"真实开户公司和银行交易人工独立核验",idempotencyKey:randomUUID(),confirmationPassword:"test-password"};
-      const row=await bankVerification.prepare(f.recorderId,bankInput);
-      expect((await bankVerification.prepare(f.recorderId,bankInput)).id).toBe(row.id);
-      await expect(bankVerification.prepare(f.recorderId,{...bankInput,accountNumber:"6222-0000 12345678",idempotencyKey:randomUUID()})).rejects.toThrow("已提交核验");
-      await expect(bankVerification.decide(f.recorderId,row.id,{decision:"confirm",holderEvidenceFileId:await newFile(),confirmationPassword:"test-password"})).rejects.toThrow("独立");
-      await expect(bankRuntime.$queryRaw`SELECT public.issue_contract_bank_holder(${row.id},${f.directorId},${await newFile(f.directorId)},${"not-a-signature"},${"a".repeat(64)},${process.env.OPERATING_LEDGER_DB_WRITE_SECRET!})`).rejects.toThrow();
-      const decision={decision:"confirm" as const,accountNumber:"6222-0000 12345678",holderEvidenceFileId:await newFile(f.directorId),confirmationPassword:"test-password"};
-      await expect(bankVerification.decide(f.directorId,row.id,{...decision,accountNumber:"9999000012345678"})).rejects.toThrow("完整银行账号");
-      await bankVerification.decide(f.directorId,row.id,decision);await bankVerification.decide(f.directorId,row.id,decision);
-      const confirmed=await prisma.contractBankVerificationRequest.findUniqueOrThrow({where:{id:row.id}});expect(confirmed.status).toBe("confirmed");expect(confirmed.accountLast4).toBe("5678");expect(JSON.stringify(confirmed,(_k,v)=>typeof v==="bigint"?v.toString():v)).not.toContain("6222000012345678");
-      const observation=await prisma.verifiedBankTransactionObservation.findUniqueOrThrow({where:{id:confirmed.observationId!}});
+      const seeded=await seedVerifiedBankObservationForTest(bankRuntime,{projectId:f.projectId,companyEntityId:f.companyId,accountNumber:"6222000012345678",bankReference:randomUUID(),direction,amountCents,occurredAt:date,recordedByUserId:f.recorderId,confirmedByUserId:f.directorId,evidenceFileId:await newFile(),holderEvidenceFileId:await newFile(f.directorId),reason:"真实开户公司和银行交易人工独立核验"});
+      const confirmed=await prisma.contractBankVerificationRequest.findUniqueOrThrow({where:{id:seeded.verificationId}});expect(confirmed.status).toBe("confirmed");expect(confirmed.accountLast4).toBe("5678");expect(JSON.stringify(confirmed,(_k,v)=>typeof v==="bigint"?v.toString():v)).not.toContain("6222000012345678");
+      const observation=await prisma.verifiedBankTransactionObservation.findUniqueOrThrow({where:{id:seeded.observationId}});
       await expect(assertContractBankProject(prisma as never,observation,"other-project")).rejects.toThrow("跨项目");
       expect(await prisma.verifiedBankTransactionObservation.count({where:{id:observation.id,...await contractBankProjectWhere(prisma as never,"other-project")}})).toBe(0);
       expect(await prisma.verifiedBankTransactionObservation.count({where:{id:observation.id,...await contractBankProjectWhere(prisma as never,f.projectId)}})).toBe(1);
@@ -309,31 +282,9 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
        await expect(prisma.contractProxyBankClaim.create({data:{observationId:observation.id,proxyExecutionId:wrong.id}})).rejects.toThrow("bank_transaction_project_mismatch");
        expect(await prisma.contractProxyBankClaim.count({where:{observationId:observation.id}})).toBe(0);
       }
-      return confirmed.observationId!;
+      return seeded.observationId;
     };
-      const input={bankObservationId:await bankObservation("50000","outflow","2026-08-15"),projectId:f.projectId,sourceRef:`affiliate_settlement:${settlement.ledgerId}`,entryKind:"payment",allocations:[{sourceRef:`affiliate_settlement:${settlement.ledgerId}`,amountCents:"40000"},{sourceRef:`affiliate_settlement:${second.ledgerId}`,amountCents:"10000"}],amountCents:"50000",occurredAt:"2026-08-15",actualPayerKey:`participating_company:${f.companyId}`,bankReference:randomUUID(),evidenceFileId:await newFile(),reason:"真实已付的合成事后登记",idempotencyKey:randomUUID(),confirmationPassword:"test-password"};
-      const prepared=await post("",input);expect(prepared.status).toBe(201);
-      expect((await post("",input)).body.id).toBe(prepared.body.id);
-      expect((await post(`/${prepared.body.id}/decision`,{decision:"confirm",confirmationPassword:"test-password"})).status).toBe(403);
-      const confirmed=await post(`/${prepared.body.id}/decision`,{decision:"confirm",confirmationPassword:"test-password"},f.directorId);expect(confirmed).toMatchObject({status:201,body:{status:"confirmed"}});
-      for(const [entryKind,amountCents] of [["refund","10000"],["repayment","20000"]]){
-        const next=await post("",{...input,bankObservationId:await bankObservation(amountCents,"inflow"),entryKind,amountCents,allocations:entryKind==="refund"?[{sourceRef:`affiliate_settlement:${settlement.ledgerId}`,amountCents:"5000"},{sourceRef:`affiliate_settlement:${second.ledgerId}`,amountCents:"5000"}]:[{sourceRef:`affiliate_settlement:${settlement.ledgerId}`,amountCents:"20000"}],originalId:prepared.body.id,occurredAt:"2026-08-20",bankReference:randomUUID(),evidenceFileId:await newFile(),idempotencyKey:randomUUID()});expect(next.status).toBe(201);
-        expect((await post(`/${next.body.id}/decision`,{decision:"confirm",confirmationPassword:"test-password"},f.directorId)).status).toBe(201);
-      }
-      expect(await prisma.contractProxyBankClaim.count({where:{observationId:input.bankObservationId}})).toBe(1);
-      const duplicate=await post("",{...input,evidenceFileId:await newFile(),idempotencyKey:randomUUID(),bankReference:randomUUID()});expect(duplicate.status).toBe(409);
-      const early=await post("",{...input,entryKind:"refund",originalId:prepared.body.id,allocations:[{sourceRef:input.sourceRef,amountCents:"1000"}],amountCents:"1000",occurredAt:"2026-08-14",evidenceFileId:await newFile(),idempotencyKey:randomUUID(),bankReference:randomUUID()});expect(early.status).toBe(400);
-      const impacts=await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId}});
-      const sum=(kinds:string[])=>impacts.filter(i=>kinds.includes(i.impactKind)).reduce((sum,i)=>sum+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
-      expect(sum(["confirmed_cost"])).toBe(100000n);
-      expect(sum(["payable_increase","payable_decrease"])).toBe(60000n);
-      expect(sum(["inter_subject_balance_increase","inter_subject_balance_decrease"])).toBe(20000n);
-      expect(await prisma.operatingFact.count({where:{projectId:f.projectId,sourceType:"contract_proxy_execution"}})).toBe(3);
-      const coverage=await prisma.$transaction(tx=>new ProjectFundingAvailabilityService().assertPersistedProjectFundingLedgerCoverage(tx,f.projectId));
-      expect(coverage.projectCashSourceAmountCents).toBe(120000n);
-      expect((await post(`/${prepared.body.id}/decision`,{decision:"confirm",confirmationPassword:"test-password"},f.directorId)).status).toBe(201);
-      expect((await post("",{...input,allocations:undefined,amountCents:"45001",evidenceFileId:await newFile(),idempotencyKey:randomUUID(),bankReference:randomUUID()})).status).toBe(409);
-      const excessRefund=await post("",{...input,entryKind:"refund",originalId:prepared.body.id,amountCents:"6000",allocations:[{sourceRef:`affiliate_settlement:${second.ledgerId}`,amountCents:"6000"}],evidenceFileId:await newFile(),idempotencyKey:randomUUID(),bankReference:randomUUID()});expect(excessRefund.status).toBe(409);
+      await bankObservation("50000","outflow","2026-08-15");
       // 尚无对上合同/结算时，银行到账先走原资金办理完整审批与确认。
       const chairman=randomUUID(),cashConfirmer=randomUUID();
       await prisma.user.createMany({data:[{id:chairman,name:"合成最终审批人",isActive:true},{id:cashConfirmer,name:"合成到账确认人",isActive:true}]});
@@ -355,20 +306,11 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       await fundService.reviewApproval(chairman,{caseId:draft.caseId,action:"approve",comment:"同意归入项目"});
       await fundService.confirmCase(cashConfirmer,{caseId:draft.caseId,expectedRevision:submitted.revision,idempotencyKey:randomUUID()});
       expect(await prisma.bankTransactionClaim.count({where:{observationId:incoming}})).toBe(1);
-      const receiptFact=await prisma.operatingFact.findFirstOrThrow({where:{projectId:f.projectId,sourceType:"fund_execution",direction:"inflow"}});
       const cashBefore=(await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId,impactKind:{in:["company_project_funds_increase","company_project_funds_decrease"]}}})).reduce((n,i)=>n+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
-      // 对上合同未定额 -> 追加确定金额 -> 对上结算 -> 真实拨款，收入成本均不得复制。
+      // 对上合同未定额 -> 对上结算 -> 真实拨款，收入成本均不得复制。
       const upperService=new ProjectAffiliateCompanyContractService(prisma as never,audit,auth as never);
       const upper=await upperService.record(f.projectId,f.recorderId,{contractReference:`UP-${randomUUID()}`,contractName:"合成对上合同",companyEntityId:f.companyId,signedAt:"2026-08-01",rightsObligationsSummary:"合成上游履约往来",amountNature:"uncapped",fileId:f.contractFileId,idempotencyKey:randomUUID()});
       await upperService.confirm(f.projectId,upper.id,f.directorId,{confirmationPassword:"test-password",confirmationActionId:randomUUID()});
-      const revisionService=new UpwardContractAmountService(prisma as never,new ProjectVisibilityService(prisma as never),auth as never,audit);
-      const revisionInput={projectId:f.projectId,contractId:upper.id,amountNature:"fixed" as const,amountCents:"700000",effectiveAt:"2026-08-02T00:00:00Z",evidenceFileId:await newFile(),reason:"双方补定对上完整总额",idempotencyKey:randomUUID(),confirmationPassword:"test-password"};
-      const revision=await revisionService.prepare(f.recorderId,revisionInput);
-      expect((await revisionService.prepare(f.recorderId,revisionInput)).id).toBe(revision.id);
-      await expect(revisionService.decide(f.recorderId,revision.id,{decision:"confirm",confirmationPassword:"test-password"})).rejects.toThrow();
-      await revisionService.decide(f.directorId,revision.id,{decision:"confirm",confirmationPassword:"test-password"});
-      expect((await prisma.projectAffiliateCompanyContract.findUniqueOrThrow({where:{id:upper.id}})).amountCents).toBeNull();
-      await expect(prisma.upwardContractAmountRevision.update({where:{id:revision.id},data:{amountCents:700001n}})).rejects.toThrow("immutable");
       const upperSettlement=await business.recordSettlementFact(f.projectId,f.recorderId,{contractLedgerId:upper.id,affiliateCompanyContractId:upper.id,counterpartyName:"我方建设有限公司",settledAt:"2026-08-10",periodLabel:"对上第一期",amountCents:"60000",basisType:"oral",description:"对上已确认履约",idempotencyKey:randomUUID()});
       await business.confirmSettlementFact(f.projectId,upperSettlement.id,f.directorId,{confirmationPassword:"test-password",confirmationActionId:randomUUID()});
       const invoice=await prisma.invoiceRecord.create({data:{projectId:f.projectId,identityKey:randomUUID(),invoiceType:"vat_general",invoiceCode:"123456789012",invoiceNumber:randomUUID(),issueDate:new Date("2026-08-11"),sellerName:"我方建设有限公司",buyerName:"挂靠建设集团",totalAmountCents:60000n,allocatableAmountCents:60000n,fileId:await newFile(),uploadedByUserId:f.recorderId,sourceBusinessType:"project_upstream_fund_fact",sourceBusinessId:upperSettlement.id}});
@@ -414,38 +356,12 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       expect(finalSum(["confirmed_cost"])).toBe(100000n);
       expect(finalSum(["confirmed_income"])).toBe(0n);
       expect(finalSum(["receivable_increase","receivable_decrease"])).toBe(30000n);
-      const matching=new UpwardReceiptMatchService(prisma as never,new ProjectVisibilityService(prisma as never),auth as never,audit,replay);
-      const matchInput={projectId:f.projectId,receiptFactId:receiptFact.id,settlementLedgerId:upperSettlement.ledgerId,amountCents:"20000",occurredAt:"2026-08-23",reason:"原8月5日到账匹配对上结算",idempotencyKey:randomUUID(),confirmationPassword:"test-password"};
-      const match=await matching.prepare(f.recorderId,matchInput);
-      await matching.decide(f.directorId,match.id,{decision:"confirm",confirmationPassword:"test-password"});
-      await matching.decide(f.directorId,match.id,{decision:"confirm",confirmationPassword:"test-password"});
-      await expect(matching.prepare(f.recorderId,{...matchInput,amountCents:"1",idempotencyKey:randomUUID()})).rejects.toThrow("未匹配");
-      const matchImpacts=await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId}});
-      const afterMatch=(k:string[])=>matchImpacts.filter(i=>k.includes(i.impactKind)).reduce((n,i)=>n+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
-      expect(afterMatch(["receivable_increase","receivable_decrease"])).toBe(10000n);
-      expect(afterMatch(["company_project_funds_increase","company_project_funds_decrease"])).toBe(cashBefore+30000n);
-      expect(afterMatch(["confirmed_cost"])).toBe(100000n);
-      expect(afterMatch(["construction_enterprise_funds_increase","construction_enterprise_funds_decrease"])).toBe(-70000n);
-      const unmatched=await matching.prepare(f.recorderId,{...matchInput,originalId:match.id,occurredAt:"2026-08-24",idempotencyKey:randomUUID()});
-      await matching.decide(f.directorId,unmatched.id,{decision:"confirm",confirmationPassword:"test-password"});
-      const afterUnmatch=await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId}});
-      const unmatchSum=(k:string[])=>afterUnmatch.filter(i=>k.includes(i.impactKind)).reduce((n,i)=>n+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
-      expect(unmatchSum(["receivable_increase","receivable_decrease"])).toBe(30000n);
-      expect(unmatchSum(["construction_enterprise_funds_increase","construction_enterprise_funds_decrease"])).toBe(-70000n);
-      expect(unmatchSum(["company_project_funds_increase","company_project_funds_decrease"])).toBe(cashBefore+30000n);
-      await expect(matching.prepare(f.recorderId,{...matchInput,originalId:match.id,amountCents:"1",occurredAt:"2026-08-24",idempotencyKey:randomUUID()})).rejects.toThrow("解除金额");
-      const rematch=await matching.prepare(f.recorderId,{...matchInput,occurredAt:"2026-08-25",idempotencyKey:randomUUID()});
-      await matching.decide(f.directorId,rematch.id,{decision:"confirm",confirmationPassword:"test-password"});
-      await expect(prisma.upwardReceiptMatch.update({where:{id:match.id},data:{amountCents:1n}})).rejects.toThrow("immutable");
       const relationshipService=new ContractRelationshipLedgerService(prisma as never,new ProjectVisibilityService(prisma as never));
       const view=await relationshipService.list(f.directorId,{projectId:f.projectId,relationship:"upward",asOf:"2026-08-31"});
-      expect(view.totals[0].knownAmountCents).toBe("700000");
-      const cashView=await relationshipService.list(f.directorId,{projectId:f.projectId,section:"receipts",relationship:"upward",asOf:"2026-08-31"});expect(cashView.totals[0].knownAmountCents).toBe("50000");
-      const before=await relationshipService.list(f.directorId,{projectId:f.projectId,relationship:"upward",asOf:"2026-08-01"});
-      expect(before.totals[0].unknownAmountCount).toBe(1);
+      expect(view.totals[0].unknownAmountCount).toBe(1);
+      const cashView=await relationshipService.list(f.directorId,{projectId:f.projectId,section:"receipts",relationship:"upward",asOf:"2026-08-31"});expect(cashView.totals[0].knownAmountCents).toBe("30000");
 
-      // 解除匹配后走真实反向银行事件，才冲回原现金双方视角。
-      const releaseMatch=await matching.prepare(f.recorderId,{...matchInput,originalId:rematch.id,occurredAt:"2026-08-26",idempotencyKey:randomUUID()});await matching.decide(f.directorId,releaseMatch.id,{decision:"confirm",confirmationPassword:"test-password"});
+      // 走真实反向银行事件冲回原现金双方视角。
       await bankObservation("20000","outflow","2026-08-27");
       const target=(await options.listReversalTargets(f.recorderId))[0];
       const reverseObservation=(await options.listObservationCandidates(f.recorderId,new Date(),"fund_execution_reversal")).find(c=>c.summary.includes("200.00"));expect(reverseObservation).toBeDefined();
@@ -454,7 +370,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       await fundService.reviewApproval(f.directorId,{caseId:reverse.caseId,action:"approve",comment:"已核对退款流水"});await fundService.reviewApproval(chairman,{caseId:reverse.caseId,action:"approve",comment:"同意退回"});
       await fundService.confirmCase(cashConfirmer,{caseId:reverse.caseId,expectedRevision:reverseSubmitted.revision,idempotencyKey:randomUUID()});
       const reversed=await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId}}),net=(k:string[])=>reversed.filter(i=>k.includes(i.impactKind)).reduce((n,i)=>n+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
-      expect(net(["receivable_increase","receivable_decrease"])).toBe(30000n);expect(net(["company_project_funds_increase","company_project_funds_decrease"])).toBe(cashBefore+10000n);expect(net(["construction_enterprise_funds_increase","construction_enterprise_funds_decrease"])).toBe(-50000n);
+      expect(net(["receivable_increase","receivable_decrease"])).toBe(30000n);expect(net(["company_project_funds_increase","company_project_funds_decrease"])).toBe(cashBefore+10000n);
       expect(net(["confirmed_cost"])).toBe(100000n);
 
       const verifiedReceiptId = await bankObservation("1000", "inflow", "2026-08-28");
@@ -495,7 +411,6 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
 
 
     } finally { await bankRuntime.$disconnect(); }
-    } finally { await app.close(); }
   },60000);
 
   it("PG16：全额重复排除后减额仍为零承诺，必须复核目标更正版本且不能变成负合同额",async()=>{

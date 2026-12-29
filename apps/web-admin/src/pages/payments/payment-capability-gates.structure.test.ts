@@ -34,7 +34,6 @@ describe("payment capability gates", () => {
     ["delegate_approval", "delegatePaymentApprovalWithCapability"],
     ["download_approval_form", "downloadPaymentApprovalFormWithCapability"],
     ["archive_pdf", "generatePaymentPdfArchiveWithCapability"],
-    ["record_finance", "recordPaymentFinanceWithCapability"],
     ["archive_pdf", "recordPaymentPdfArchiveWithCapability"],
     ["transfer_approval", "transferPaymentApprovalWithCapability"],
     ["withdraw_approval", "withdrawPaymentApprovalWithCapability"]

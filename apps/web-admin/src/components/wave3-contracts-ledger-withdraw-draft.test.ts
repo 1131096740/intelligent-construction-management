@@ -13,30 +13,6 @@ import {
   updateEconomicReviewDraft,
   withdrawEconomicReview
 } from "../api/contract-economic-review.api";
-import {
-  abandonBankVerificationDraft,
-  resubmitBankVerificationDraft,
-  updateBankVerificationDraft,
-  withdrawBankVerification
-} from "../api/contract-bank-verification.api";
-import {
-  abandonContractProxyExecutionDraft,
-  resubmitContractProxyExecutionDraft,
-  updateContractProxyExecutionDraft,
-  withdrawContractProxyExecution
-} from "../api/contract-proxy-execution.api";
-import {
-  abandonUpwardAmountDraft,
-  resubmitUpwardAmountDraft,
-  updateUpwardAmountDraft,
-  withdrawUpwardAmount
-} from "../api/upward-contract-amount.api";
-import {
-  abandonReceiptMatchDraft,
-  resubmitReceiptMatchDraft,
-  updateReceiptMatchDraft,
-  withdrawReceiptMatch
-} from "../api/upward-receipt-match.api";
 
 const fetchMock = vi.fn();
 vi.mock("../api/api-fetch", () => ({
@@ -81,53 +57,17 @@ describe("Wave 3 E1/E2 & F5 frontend API clients", () => {
     );
   });
 
-  it("wires all 5 F5 ledger review withdraw, draft PATCH, resubmit, and abandon endpoints", async () => {
+  it("wires F5 economic review withdraw, draft PATCH, resubmit, and abandon endpoints", async () => {
     await withdrawEconomicReview("er/1", { reason: "调整" });
     await updateEconomicReviewDraft("er/1", { reason: "新说明" });
     await resubmitEconomicReviewDraft("er/1", {});
     await abandonEconomicReviewDraft("er/1", {});
 
-    await withdrawBankVerification("bv/1", {});
-    await updateBankVerificationDraft("bv/1", { bankReference: "NEW-REF" });
-    await resubmitBankVerificationDraft("bv/1", {});
-    await abandonBankVerificationDraft("bv/1", {});
-
-    await withdrawContractProxyExecution("px/1", {});
-    await updateContractProxyExecutionDraft("px/1", { reason: "调整" });
-    await resubmitContractProxyExecutionDraft("px/1", {});
-    await abandonContractProxyExecutionDraft("px/1", {});
-
-    await withdrawUpwardAmount("ua/1", {});
-    await updateUpwardAmountDraft("ua/1", { reason: "调整" });
-    await resubmitUpwardAmountDraft("ua/1", {});
-    await abandonUpwardAmountDraft("ua/1", {});
-
-    await withdrawReceiptMatch("rm/1", {});
-    await updateReceiptMatchDraft("rm/1", { reason: "调整" });
-    await resubmitReceiptMatchDraft("rm/1", {});
-    await abandonReceiptMatchDraft("rm/1", {});
-
     expect(fetchMock.mock.calls.map(([path, init]) => [path, (init as RequestInit | undefined)?.method])).toEqual([
       ["/contract-economic-reviews/er%2F1/withdraw", "POST"],
       ["/contract-economic-reviews/er%2F1/draft", "PATCH"],
       ["/contract-economic-reviews/er%2F1/resubmit", "POST"],
-      ["/contract-economic-reviews/er%2F1/abandon", "POST"],
-      ["/contract-bank-verifications/bv%2F1/withdraw", "POST"],
-      ["/contract-bank-verifications/bv%2F1/draft", "PATCH"],
-      ["/contract-bank-verifications/bv%2F1/resubmit", "POST"],
-      ["/contract-bank-verifications/bv%2F1/abandon", "POST"],
-      ["/contract-proxy-executions/px%2F1/withdraw", "POST"],
-      ["/contract-proxy-executions/px%2F1/draft", "PATCH"],
-      ["/contract-proxy-executions/px%2F1/resubmit", "POST"],
-      ["/contract-proxy-executions/px%2F1/abandon", "POST"],
-      ["/upward-contract-amount-revisions/ua%2F1/withdraw", "POST"],
-      ["/upward-contract-amount-revisions/ua%2F1/draft", "PATCH"],
-      ["/upward-contract-amount-revisions/ua%2F1/resubmit", "POST"],
-      ["/upward-contract-amount-revisions/ua%2F1/abandon", "POST"],
-      ["/upward-receipt-matches/rm%2F1/withdraw", "POST"],
-      ["/upward-receipt-matches/rm%2F1/draft", "PATCH"],
-      ["/upward-receipt-matches/rm%2F1/resubmit", "POST"],
-      ["/upward-receipt-matches/rm%2F1/abandon", "POST"]
+      ["/contract-economic-reviews/er%2F1/abandon", "POST"]
     ]);
   });
 });
@@ -138,11 +78,7 @@ describe("Wave 3 E1/E2 & F5 UI components integration", () => {
   it("integrates ApprovalWithdrawDialog and draft edit/resubmit/abandon across all 7 UI surfaces", () => {
     const panelsWithDraftLifecycle = [
       "../pages/contracts/SignedContractChanges.vue",
-      "./ContractEconomicReviewPanel.vue",
-      "./ContractBankVerificationPanel.vue",
-      "./ContractProxyExecutionPanel.vue",
-      "./UpwardContractAmountPanel.vue",
-      "./UpwardReceiptMatchPanel.vue"
+      "./ContractEconomicReviewPanel.vue"
     ];
     for (const file of panelsWithDraftLifecycle) {
       const src = readRelative(file);

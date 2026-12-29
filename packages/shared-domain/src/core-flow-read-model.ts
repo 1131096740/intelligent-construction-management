@@ -493,10 +493,6 @@ export interface PaymentDetailReadModel {
   };
   projectId?:string;
   businessEntryHistory?: import("./business-entry-definition").BusinessEntryFrozenSnapshot[];
-  financeEntry?: {
-    definition: import("./business-entry-definition").BusinessEntrySceneDefinition;
-    history: import("./business-entry-definition").BusinessEntryFrozenSnapshot[];
-  };
   id: string;
   paymentId?: string;
   /** True only when payment execution is construction-enterprise affiliate direct payment (`paymentSubjectType === "affiliate"`). */

@@ -61,34 +61,3 @@ export class ResubmitProjectFinancingQuotaDto {
   @MaxLength(128, { message: "项目垫资额度附件编号过长" })
   attachmentFileId?: string;
 }
-
-export class UpdateSettlementExceptionQuotaDraftDto {
-  @IsOptional()
-  @IsString({ message: "关联合同格式不正确" })
-  @MaxLength(128, { message: "关联合同编号过长" })
-  contractId?: string;
-
-  @IsOptional()
-  @IsCanonicalMoneyText({
-    typeMessage: "结算例外额度金额格式不正确",
-    formatMessage: "结算例外额度金额必须是正整数分"
-  })
-  amountCents?: string;
-
-  @IsOptional()
-  @IsString({ message: "结算例外额度申请原因必须是文本" })
-  @MaxLength(500, { message: "结算例外额度申请原因不能超过 500 个字符" })
-  reason?: string;
-
-  @IsOptional()
-  @IsString({ message: "结算例外额度有效期格式不正确" })
-  @MaxLength(64, { message: "结算例外额度有效期格式不正确" })
-  validUntil?: string;
-
-  @IsOptional()
-  @IsString({ message: "结算例外额度附件格式不正确" })
-  @MaxLength(128, { message: "结算例外额度附件编号过长" })
-  attachmentFileId?: string;
-}
-
-export class ResubmitSettlementExceptionQuotaDto extends UpdateSettlementExceptionQuotaDraftDto {}

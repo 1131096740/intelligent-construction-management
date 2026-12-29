@@ -317,11 +317,10 @@ export async function abandonReturnedRequest(
         FOR UPDATE
       `);
 
-    const [executionCount, allocationCount, financeRecordCount, pdfArchiveCount, archiveCount] =
+    const [executionCount, allocationCount, pdfArchiveCount, archiveCount] =
       await Promise.all([
         tx.paymentExecution.count({ where: { paymentRequestId: payment.id } }),
         tx.paymentExecutionAllocation.count({ where: { paymentRequestId: payment.id } }),
-        tx.financeRecord.count({ where: { paymentRequestId: payment.id } }),
         tx.pdfDocument.count({
           where: { businessType: "payment_request", businessId: payment.id }
         }),
@@ -334,9 +333,6 @@ export async function abandonReturnedRequest(
     }
     if (allocationCount > 0) {
       throw new ConflictException("付款申请已有实付分摊记录，不能放弃申请");
-    }
-    if (financeRecordCount > 0) {
-      throw new ConflictException("付款申请已有财务入账记录，不能放弃申请");
     }
     if (pdfArchiveCount > 0) {
       throw new ConflictException("付款申请已有 PDF 归档，不能放弃申请");

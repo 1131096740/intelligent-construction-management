@@ -15,13 +15,7 @@ import {
   ForbiddenException
 } from "@nestjs/common";
 import { validate } from "class-validator";
-import { createBusinessEntryDefinitionRegistry } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
-import type { PrismaService } from "../database/prisma.service";
-import { BusinessEntryTransactionService } from "../business-entry-definition/business-entry-transaction.service";
-import { BUSINESS_ENTRY_TRANSACTION_REGISTRY } from "../business-entry-definition/business-entry-transaction-scene-registry";
-import { PrismaBusinessEntrySnapshotStore } from "../business-entry-definition/business-entry-definition.snapshot-store";
-import { PAYMENT_FINANCE_ENTRY_DEFINITION } from "./payment-business-entry-definition";
 import { PaymentAmountService } from "./payment-amount.service";
 import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import {
@@ -9587,286 +9581,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     expect(tx.paymentExecution.create).not.toHaveBeenCalled();
   });
 
-  it("records finance outflow after actual payment execution", async () => {
-    const createdRecord = {
-      id: "finance-record-1", projectId: "project-1", createdByUserId: "finance-1",
-      direction: "outflow", amountCents: 30_000n, occurredAt: new Date("2026-06-22T00:00:00.000Z")
-    };
-    const tx = {
-      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "finance-position", projectId: "project-1" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_accountant" }]) },
-      businessEntrySubmissionSnapshot: {
-        findMany: jest.fn().mockResolvedValue([]),
-        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: "snapshot-1", ...data }))
-      },
-      $queryRaw: jest.fn().mockResolvedValue([
-        {
-          id: "payment-1",
-          projectId: "project-1",
-          settlementId: "settlement-1",
-          status: "paid",
-          paidAmountCents: 50_000n
-        }
-      ]),
-      financeRecord: {
-        findMany: jest.fn().mockResolvedValue([
-          { amountCents: 20_000n, projectId: "project-1" }
-        ]),
-        findUnique: jest.fn().mockResolvedValue(createdRecord),
-        create: jest.fn().mockResolvedValue(createdRecord)
-      },
-      auditLog: {
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(tx))
-    };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    Reflect.set(paymentService, "businessEntry", new BusinessEntryTransactionService(
-      createBusinessEntryDefinitionRegistry([PAYMENT_FINANCE_ENTRY_DEFINITION]),
-      BUSINESS_ENTRY_TRANSACTION_REGISTRY,
-      new PrismaBusinessEntrySnapshotStore({} as PrismaService, new AuditService())
-    ));
-    const record = await paymentService.recordFinance("FK-2026-012", "finance-1", {
-      amountCents: "30000",
-      occurredAt: "2026-06-22T00:00:00.000Z",
-      confirmationPassword: "Current@123"
-    });
-
-    expect(record.id).toBe("finance-record-1");
-    expect(record.amountCents).toBe("30000");
-    expect(auth.confirmPassword).toHaveBeenCalledWith("finance-1", "Current@123");
-    expect(tx.$queryRaw).toHaveBeenCalled();
-    expect(tx.financeRecord.create).toHaveBeenCalledWith({
-      data: {
-        projectId: "project-1",
-        paymentRequestId: "payment-1",
-        settlementId: "settlement-1",
-        direction: "outflow",
-        amountCents: 30_000n,
-        occurredAt: new Date("2026-06-22T00:00:00.000Z"),
-        createdByUserId: "finance-1"
-      }
-    });
-    expect(tx.auditLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        actorUserId: "finance-1",
-        action: "payment.finance.record",
-        businessType: "payment_request",
-        businessId: "payment-1"
-      })
-    });
-  });
-
-  it("rejects finance record without current password confirmation", async () => {
-    const tx = {
-      $queryRaw: jest.fn(),
-      financeRecord: {
-        findMany: jest.fn(),
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(tx))
-    };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "10000",
-        occurredAt: "2026-06-22T00:00:00.000Z"
-      } as never)
-    ).rejects.toThrow("财务入账需要当前登录密码确认");
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(tx.financeRecord.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects finance record when finance record service is unavailable", async () => {
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      undefined,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "10000",
-        occurredAt: "2026-06-22T00:00:00.000Z",
-        confirmationPassword: "Current@123"
-      })
-    ).rejects.toThrow("财务入账记录服务暂不可用，请稍后重试或联系管理员");
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
-  });
-
-  it("rejects finance record when confirmation service is unavailable", async () => {
-    const tx = {
-      $queryRaw: jest.fn(),
-      financeRecord: {
-        findMany: jest.fn(),
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(tx))
-    };
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "10000",
-        occurredAt: "2026-06-22T00:00:00.000Z",
-        confirmationPassword: "Current@123"
-      })
-    ).rejects.toThrow("财务入账确认服务暂不可用，请稍后重试或联系管理员");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(tx.financeRecord.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects finance record without positive amount", async () => {
-    const prisma = {
-      $transaction: jest.fn()
-    };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "0",
-        occurredAt: "2026-06-22T00:00:00.000Z",
-        confirmationPassword: "Current@123"
-      })
-    ).rejects.toThrow("财务入账金额必须大于 0");
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
-
-  it("rejects finance record when payment request cannot be found", async () => {
-    const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([]),
-      financeRecord: {
-        findMany: jest.fn(),
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(tx))
-    };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "10000",
-        occurredAt: "2026-06-22T00:00:00.000Z",
-        confirmationPassword: "Current@123"
-      })
-    ).rejects.toThrow("未找到付款申请，请刷新付款台账后重试");
-    expect(tx.financeRecord.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects finance record before actual payment execution", async () => {
-    const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([
-        {
-          id: "payment-1",
-          status: "approved_pending_payment",
-          paidAmountCents: 0n
-        }
-      ]),
-      financeRecord: {
-        findMany: jest.fn(),
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(tx))
-    };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "10000",
-        occurredAt: "2026-06-22T00:00:00.000Z",
-        confirmationPassword: "Current@123"
-      })
-    ).rejects.toThrow("付款尚未登记实付，不能做财务入账");
-    expect(tx.financeRecord.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects finance record above unrecorded paid amount", async () => {
-    const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([
-        {
-          id: "payment-1",
-          projectId: "project-1",
-          settlementId: "settlement-1",
-          status: "partially_paid",
-          paidAmountCents: 50_000n
-        }
-      ]),
-      financeRecord: {
-        findMany: jest.fn().mockResolvedValue([
-          { amountCents: 40_000n }
-        ]),
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback) => callback(tx))
-    };
-    const paymentService = new PaymentRequestService(
-      new PaymentAmountService(),
-      prisma as never,
-      undefined,
-      undefined,
-      auth as never
-    );
-
-    await expect(
-      paymentService.recordFinance("FK-2026-012", "finance-1", {
-        amountCents: "10001",
-        occurredAt: "2026-06-22T00:00:00.000Z",
-        confirmationPassword: "Current@123"
-      })
-    ).rejects.toThrow("财务入账金额超过未入账实付金额，当前最多可入账 100.00 元");
-    expect(tx.financeRecord.create).not.toHaveBeenCalled();
-  });
-
-  it("records payment pdf document and archive after finance entry is complete", async () => {
+  it("records payment pdf document and archive after actual payment execution", async () => {
     const tx = {
       $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
         const sql = query.strings?.join("?") ?? "";
@@ -10032,7 +9747,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     expect(pdfText).toContain(pdfHexText("财务入账凭证单"));
     expect(pdfText).toContain(pdfHexText("凭证类型：财务入账凭证"));
     expect(pdfText).not.toContain(pdfHexText("payment_finance_archive"));
-    expect(pdfText).toContain(pdfHexText("财务入账金额：500.00 元"));
+    expect(pdfText).toContain(pdfHexText("已实付金额：500.00 元"));
     expect(pdfText).not.toContain("Payment Finance Archive");
     expect(pdfText).not.toContain("Finance Recorded Amount");
     expect(tx.pdfDocument.create).toHaveBeenCalledWith({
@@ -10130,17 +9845,14 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
 
-  it("rejects payment PDF generation before finance entry covers paid amount", async () => {
+  it("rejects payment PDF generation before actual payment execution", async () => {
     const tx = {
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-1",
           code: "FK-2026-012",
-          paidAmountCents: 50_000n
+          paidAmountCents: 0n
         })
-      },
-      financeRecord: {
-        findMany: jest.fn().mockResolvedValue([{ amountCents: 20_000n }])
       }
     };
     const prisma = {
@@ -10158,23 +9870,18 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
     await expect(
       paymentService.generatePdfArchive("FK-2026-012", "finance-1")
-    ).rejects.toThrow("财务入账尚未覆盖全部实付金额，不能生成付款 PDF");
+    ).rejects.toThrow("付款尚未登记实付金额，不能生成付款 PDF");
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
 
-  it("rejects payment pdf archive before finance entry covers paid amount", async () => {
+  it("rejects payment pdf archive before actual payment execution", async () => {
     const tx = {
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-1",
           code: "FK-2026-012",
-          paidAmountCents: 50_000n
+          paidAmountCents: 0n
         })
-      },
-      financeRecord: {
-        findMany: jest.fn().mockResolvedValue([
-          { amountCents: 20_000n }
-        ])
       },
       fileObject: {
         findUnique: jest.fn()
@@ -10195,7 +9902,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       paymentService.recordPdfArchive("FK-2026-012", "finance-1", {
         fileId: "file-1"
       })
-    ).rejects.toThrow("财务入账尚未覆盖全部实付金额，不能登记入账凭证 PDF");
+    ).rejects.toThrow("付款尚未登记实付金额，不能登记入账凭证 PDF");
     expect(tx.pdfDocument.create).not.toHaveBeenCalled();
     expect(tx.archiveRecord.create).not.toHaveBeenCalled();
   });
@@ -10918,7 +10625,6 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
   it.each([
     ["实际付款或付款凭证", { executionCount: 1 }],
     ["实付分摊记录", { allocationCount: 1 }],
-    ["财务入账记录", { financeRecordCount: 1 }],
     ["PDF 归档", { pdfArchiveCount: 1 }],
     ["业务归档记录", { archiveCount: 1 }]
   ] as const)("blocks abandonment when the payment has %s", async (message, blocker) => {

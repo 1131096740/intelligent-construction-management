@@ -8,12 +8,10 @@ import {
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractBillExcelService } from "./contract-bill-excel.service";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-@ContractCutoverSurface()
 @Controller()
 export class ContractBillExcelController {
   constructor(private readonly excel: ContractBillExcelService) {}

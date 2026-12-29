@@ -2,8 +2,6 @@ import { CONTRACT_WORK_COMPLETION_SOURCE, ContractWorkCompletionOperatingSourceA
 import { CompanyTransferCanonicalCorrectionSource, COMPANY_TRANSFER_DEBT_CORRECTION_SOURCE } from "../company-transfer/company-transfer-canonical-correction";
 import {CompanyTransferOperatingSourceAdapter} from "../company-transfer/company-transfer-operating-source.adapter";
 import {FundCounterpartyCashAdapter} from "../contract-ledger/fund-counterparty-cash.adapter";
-import { UpwardReceiptMatchOperatingSourceAdapter } from "../contract-ledger/upward-receipt-match-operating-source.adapter";
-import { ContractProxyOperatingSourceAdapter } from "../contract-ledger/contract-proxy-operating-source.adapter";
 import { ContractEconomicReviewOperatingSourceAdapter } from "../contract-ledger/contract-economic-review-operating-source.adapter";
 import { ContractOperatingSourceAdapter } from "../contract/contract-operating-source.adapter";
 import { Module } from "@nestjs/common";
@@ -32,9 +30,7 @@ import {
   ProjectUpstreamFundFactOperatingSourceAdapter,
   PROJECT_UPSTREAM_FUND_SOURCE_TYPE,
   ProjectOwnerSettlementEntryOperatingSourceAdapter,
-  PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE,
-  ProjectUpstreamSettlementOperatingSourceAdapter,
-  PROJECT_UPSTREAM_SETTLEMENT_SOURCE_TYPE
+  PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE
 } from "../project/project-operating-source.adapter";
 import {
   CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE,
@@ -98,13 +94,10 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   CONTRACT_SIGNED_CHANGE_SOURCE_TYPE,
   "contract_economic_review",
   CONTRACT_WORK_COMPLETION_SOURCE,
-  "contract_proxy_execution",
   "company_transfer_event",
   COMPANY_TRANSFER_DEBT_CORRECTION_SOURCE,
-  "upward_receipt_match",
   "fund_execution_counterparty",
   PROJECT_OWNER_SETTLEMENT_ENTRY_SOURCE_TYPE,
-  PROJECT_UPSTREAM_SETTLEMENT_SOURCE_TYPE,
   PROJECT_UPSTREAM_FUND_SOURCE_TYPE,
   CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE,
   PROJECT_AFFILIATE_CONTRACT_FACT_SOURCE_TYPE,
@@ -137,12 +130,10 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
       new ContractSignedChangeOperatingSourceAdapter(),
       new ContractEconomicReviewOperatingSourceAdapter(),
       new ContractWorkCompletionOperatingSourceAdapter(),
-  new ContractProxyOperatingSourceAdapter(),
-  new CompanyTransferOperatingSourceAdapter(),
+      new CompanyTransferOperatingSourceAdapter(),
       new CompanyTransferCanonicalCorrectionSource(),
-      new UpwardReceiptMatchOperatingSourceAdapter(),new FundCounterpartyCashAdapter(),
+      new FundCounterpartyCashAdapter(),
       new ProjectOwnerSettlementEntryOperatingSourceAdapter(),
-      new ProjectUpstreamSettlementOperatingSourceAdapter(),
       new ProjectUpstreamFundFactOperatingSourceAdapter(),
       new ConstructionEnterpriseFeeOperatingSourceAdapter(),
       new ProjectAffiliateContractFactOperatingSourceAdapter(),

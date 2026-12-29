@@ -52,13 +52,6 @@ describe("Project domain password verification order", () => {
     ).rejects.toThrow(BadRequestException);
 
     await expect(
-      projectService.reviewSettlementExceptionQuota("project-1", "q-1", "outsider-1", {
-        decision: "approve",
-        confirmationPassword: "wrong"
-      })
-    ).rejects.toThrow(BadRequestException);
-
-    await expect(
       projectService.reviewProjectFinancingQuota("project-1", "fq-1", "outsider-1", {
         actionId: "11111111-1111-4111-8111-111111111111",
         expectedLifecycleToken: "a".repeat(64),

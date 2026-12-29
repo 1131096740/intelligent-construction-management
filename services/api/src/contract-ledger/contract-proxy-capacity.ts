@@ -31,5 +31,5 @@ export async function proxyRepaymentCompanyCash(tx:Prisma.TransactionClient,proj
    return row?.amount ?? 0n;
  }
  const rows=await tx.contractProxyExecution.findMany({where:{projectId,status:"confirmed",entryKind:"repayment"},select:{amountCents:true,frozenSource:true}});
- return rows.reduce((sum,row)=>{const source=row.frozenSource as unknown as import("./contract-proxy-source").ProxySource;return sum+(source.debtor.kind==="construction_enterprise"&&source.actualPayer.kind==="participating_company"?row.amountCents:0n);},0n);
+ return rows.reduce((sum,row)=>{const source=row.frozenSource as unknown as {debtor:{kind:string};actualPayer:{kind:string}};return sum+(source.debtor.kind==="construction_enterprise"&&source.actualPayer.kind==="participating_company"?row.amountCents:0n);},0n);
 }

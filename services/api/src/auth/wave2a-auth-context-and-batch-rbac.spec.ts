@@ -262,14 +262,13 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
   });
 
   describe("PermissionGuard single-JOIN extractProjectId & AuthRateLimitService low-frequency prune", () => {
-    it("resolves contractVersionId, billId, and differenceId in 1 SQL JOIN instead of 2-5 serial queries", async () => {
+    it("resolves contractVersionId and billId in 1 SQL JOIN instead of 2-5 serial queries", async () => {
       const $queryRaw = jest.fn().mockResolvedValue([{ projectId: "proj-join" }]);
       const prisma = Object.assign(Object.create(PrismaClient.prototype), {
         $queryRaw,
         contractVersion: { findUnique: jest.fn() },
         contract: { findUnique: jest.fn() },
         contractBill: { findUnique: jest.fn() },
-        contractDocumentDifference: { findUnique: jest.fn() },
         userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "p1" }]) },
         projectMember: { findMany: jest.fn().mockResolvedValue([]) },
         position: { findMany: jest.fn().mockResolvedValue([{ id: "p1", key: "contract_director" }]) }
@@ -285,8 +284,7 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
 
       for (const params of [
         { contractVersionId: "cv-1" },
-        { billId: "bill-1" },
-        { differenceId: "diff-1" }
+        { billId: "bill-1" }
       ]) {
         $queryRaw.mockClear();
         await runWithRequestAuthContext(async () => {
@@ -298,7 +296,6 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
       expect(prisma.contractVersion.findUnique).not.toHaveBeenCalled();
       expect(prisma.contract.findUnique).not.toHaveBeenCalled();
       expect(prisma.contractBill.findUnique).not.toHaveBeenCalled();
-      expect(prisma.contractDocumentDifference.findUnique).not.toHaveBeenCalled();
     });
 
     it("prunes expired AuthRateLimit rows once per interval instead of on every login transaction", async () => {
@@ -556,28 +553,6 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
       expect(prisma.position.findMany).toHaveBeenCalledTimes(3);
       expect(await loadPositionsByIdsCached(prisma as never, ["pos-missing"])).toEqual([]);
       expect(prisma.position.findMany).toHaveBeenCalledTimes(3);
-    });
-
-    it("PermissionGuard uses fail-closed CASE WHEN offlineRevisionId IS NOT NULL for document differences", async () => {
-      const rawQueries: string[] = [];
-      const prisma = {
-        $queryRaw: jest.fn(async (sql: { strings: readonly string[] }) => {
-          rawQueries.push(sql.strings.join(" ? "));
-          return [];
-        })
-      };
-      const guard = new PermissionGuard(
-        { getAllAndOverride: jest.fn() } as never,
-        prisma as never
-      );
-      await expect(
-        (guard as unknown as { extractProjectIdFromContractDocumentDifference(id: string): Promise<string> })
-          .extractProjectIdFromContractDocumentDifference("diff-orphaned")
-      ).rejects.toThrow("合同文档资源不存在或当前账号无权访问");
-
-      expect(rawQueries).toHaveLength(1);
-      expect(rawQueries[0]).toContain('CASE WHEN cmp."offlineRevisionId" IS NOT NULL THEN rev."contractVersionId" ELSE rnd."contractVersionId" END');
-      expect(rawQueries[0]).not.toContain("COALESCE(");
     });
   });
 });

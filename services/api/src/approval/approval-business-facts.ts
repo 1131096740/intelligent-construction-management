@@ -115,10 +115,8 @@ export async function additionalApprovalFacts(
         summary.push({ label: `采购清单第 ${index + 1} 项`, value: parts.join(" · ") });
       }
     }
-  } else if (businessType === "project_financing_quota" || businessType === "project_settlement_exception_quota") {
-    const row = businessType === "project_financing_quota"
-      ? await tx.projectFinancingQuota.findUniqueOrThrow({ where: { id: businessId } })
-      : await tx.projectSettlementExceptionQuota.findUniqueOrThrow({ where: { id: businessId } });
+  } else if (businessType === "project_financing_quota") {
+    const row = await tx.projectFinancingQuota.findUniqueOrThrow({ where: { id: businessId } });
     projectId = row.projectId;
     summary.push({ label: "申请事由", value: row.reason }, { label: "批准额度", value: money(row.amountCents) },
       { label: "有效期至", value: row.validUntil ? approvalDate(row.validUntil) : "未设置" });

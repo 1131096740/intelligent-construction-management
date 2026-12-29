@@ -3,19 +3,14 @@ import { getMetadataStorage, validate } from "class-validator";
 import { AssignPaymentApprovalDto } from "../payment/dto/assign-payment-approval.dto";
 import { CreatePaymentRequestDto } from "../payment/dto/create-payment-request.dto";
 import { GeneratePaymentPdfArchiveDto } from "../payment/dto/generate-payment-pdf-archive.dto";
-import { RecordFinanceRecordDto } from "../payment/dto/record-finance-record.dto";
 import { RecordPaymentExecutionDto } from "../payment/dto/record-payment-execution.dto";
 import { RecordPaymentPdfArchiveDto } from "../payment/dto/record-payment-pdf-archive.dto";
 import { ReviewPaymentApprovalDto } from "../payment/dto/review-payment-approval.dto";
 import { ConfirmProjectOwnerContractDto } from "../project/dto/confirm-project-owner-contract.dto";
 import { RecordProjectOwnerContractDto } from "../project/dto/record-project-owner-contract.dto";
 import { RecordProjectProxyPaymentDto } from "../project/dto/record-project-proxy-payment.dto";
-import { RecordProjectReceiptDto } from "../project/dto/record-project-receipt.dto";
-import { RecordProjectUpstreamSettlementDto } from "../project/dto/record-project-upstream-settlement.dto";
 import { RequestProjectFinancingQuotaDto } from "../project/dto/request-project-financing-quota.dto";
-import { RequestSettlementExceptionQuotaDto } from "../project/dto/request-settlement-exception-quota.dto";
 import { ReviewProjectFinancingQuotaDto } from "../project/dto/review-project-financing-quota.dto";
-import { ReviewSettlementExceptionQuotaDto } from "../project/dto/review-settlement-exception-quota.dto";
 import { TerminateProjectFinancingQuotaDto } from "../project/dto/terminate-project-financing-quota.dto";
 
 type DtoConstructor = new () => object;
@@ -28,19 +23,14 @@ const task3DtoTypes: DtoConstructor[] = [
   AssignPaymentApprovalDto,
   CreatePaymentRequestDto,
   GeneratePaymentPdfArchiveDto,
-  RecordFinanceRecordDto,
   RecordPaymentExecutionDto,
   RecordPaymentPdfArchiveDto,
   ReviewPaymentApprovalDto,
   ConfirmProjectOwnerContractDto,
   RecordProjectOwnerContractDto,
   RecordProjectProxyPaymentDto,
-  RecordProjectReceiptDto,
-  RecordProjectUpstreamSettlementDto,
   RequestProjectFinancingQuotaDto,
-  RequestSettlementExceptionQuotaDto,
   ReviewProjectFinancingQuotaDto,
-  ReviewSettlementExceptionQuotaDto,
   TerminateProjectFinancingQuotaDto
 ];
 
@@ -96,8 +86,8 @@ async function staticErrors(group: StaticFieldGroup, value: unknown) {
 }
 
 describe("Task 3 DTO static field validation coverage", () => {
-  it("scans all 17 Task 3 runtime DTO classes and only fixed safe messages", () => {
-    expect(task3DtoTypes).toHaveLength(17);
+  it("scans all 12 Task 3 runtime DTO classes and only fixed safe messages", () => {
+    expect(task3DtoTypes).toHaveLength(12);
     expect(staticFieldGroups.length).toBeGreaterThan(0);
     for (const group of staticFieldGroups) {
       for (const entry of group.metadata) {
@@ -107,9 +97,9 @@ describe("Task 3 DTO static field validation coverage", () => {
     }
   });
 
-  it("covers all 12 money fields with one precise type or format error", async () => {
+  it("covers all 7 money fields with one precise type or format error", async () => {
     const groups = groupsWithRule("staticCanonicalMoneyText");
-    expect(groups).toHaveLength(12);
+    expect(groups).toHaveLength(7);
 
     for (const group of groups) {
       await expect(staticErrors(group, null)).resolves.toEqual([

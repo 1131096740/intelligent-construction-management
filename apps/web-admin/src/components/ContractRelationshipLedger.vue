@@ -20,10 +20,6 @@ import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import JgLedgerTable from "./JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "./jg-ledger-table.config";
-import ContractBankVerificationPanel from "./ContractBankVerificationPanel.vue";
-import UpwardReceiptMatchPanel from "./UpwardReceiptMatchPanel.vue";
-import UpwardContractAmountPanel from "./UpwardContractAmountPanel.vue";
-import ContractProxyExecutionPanel from "./ContractProxyExecutionPanel.vue";
 import ContractFinancialBalances from "./ContractFinancialBalances.vue";
 import ContractEconomicReviewPanel from "./ContractEconomicReviewPanel.vue";
 import AffiliateCompanyContractPanel from "../pages/projects/components/AffiliateCompanyContractPanel.vue";
@@ -339,21 +335,6 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         </t-button>
       </div>
     </div>
-    <UpwardReceiptMatchPanel
-      v-if="selectedProject && !effectiveSelfOperated && section==='receipts' && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_accountant','finance_director'].includes(r))"
-      :project-id="selectedProject"
-      @changed="load"
-    />
-    <ContractBankVerificationPanel
-      v-if="selectedProject && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_accountant','finance_director'].includes(r))"
-      :project-id="selectedProject"
-      @changed="load"
-    />
-    <ContractProxyExecutionPanel
-      v-if="selectedProject && (auth.user?.roleKeys ?? []).some(role=>['finance_accountant','finance_director'].includes(role))"
-      :project-id="selectedProject"
-      @changed="load"
-    />
     <ContractFinancialBalances
       v-if="canReadReceipts"
       ref="financialBalances"
@@ -381,11 +362,6 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         </article>
       </template>
     </section>
-    <UpwardContractAmountPanel
-      v-if="selectedProject && !effectiveSelfOperated && section==='contracts' && canReadEconomicAndUpwardPanels"
-      :project-id="selectedProject"
-      @changed="load"
-    />
     <ContractEconomicReviewPanel
       v-if="selectedProject && section === 'contracts' && canReadEconomicAndUpwardPanels"
       :project-id="selectedProject"

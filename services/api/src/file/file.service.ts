@@ -390,14 +390,6 @@ const AFFILIATE_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "budget_director",
   "budget_staff"
 ];
-const SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
-  "project_manager",
-  "contract_director",
-  "budget_director",
-  "chairman",
-  "general_manager",
-  "deputy_general_manager"
-];
 const PROJECT_FINANCING_QUOTA_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "project_manager",
   "finance_director",
@@ -6077,34 +6069,6 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该上游资金资料");
     }
 
-    const projectSettlementExceptionQuotaClient = (tx as unknown as {
-      projectSettlementExceptionQuota?: {
-        findFirst: (args: {
-          where: { attachmentFileId: string };
-          select: { projectId: true };
-        }) => Promise<{ projectId: string } | null>;
-      };
-    }).projectSettlementExceptionQuota;
-    const projectSettlementExceptionQuota = projectSettlementExceptionQuotaClient
-      ? await projectSettlementExceptionQuotaClient.findFirst({
-          where: { attachmentFileId: file.id },
-          select: { projectId: true }
-        })
-      : null;
-    if (projectSettlementExceptionQuota) {
-      if (
-        await this.hasProjectRole(
-          tx,
-          actorUserId,
-          projectSettlementExceptionQuota.projectId,
-          SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES
-        )
-      ) {
-        return;
-      }
-      throw new ForbiddenException("当前账号无权下载该资料");
-    }
-
     const projectFinancingQuotaClient = (tx as unknown as {
       projectFinancingQuota?: {
         findFirst: (args: {
@@ -8176,14 +8140,6 @@ export class FileService {
       if (row?.status === "draft" || row?.status === "abandoned") return row.requestedByUserId === actorUserId;
       return hasActor(row, ["requestedByUserId", "approvedByUserId"]);
     }
-    if (businessType === "project_settlement_exception_quota" && typeof db.projectSettlementExceptionQuota?.findUnique === "function") {
-      const row = await db.projectSettlementExceptionQuota.findUnique({
-        where: { id: businessId },
-        select: { status: true, requestedByUserId: true, approvedByUserId: true }
-      });
-      if (row?.status === "draft" || row?.status === "abandoned") return row.requestedByUserId === actorUserId;
-      return hasActor(row, ["requestedByUserId", "approvedByUserId"]);
-    }
     if (businessType === "spot_procurement_version" && typeof db.spotProcurementVersion?.findUnique === "function") {
       const version = await db.spotProcurementVersion.findUnique({
         where: { id: businessId },
@@ -8371,13 +8327,6 @@ export class FileService {
     }
     if (businessType === "project_financing_quota" && typeof tx.projectFinancingQuota?.findUnique === "function") {
       const quota = await tx.projectFinancingQuota.findUnique({
-        where: { id: businessId },
-        select: { projectId: true }
-      });
-      return quota?.projectId ?? null;
-    }
-    if (businessType === "project_settlement_exception_quota" && typeof tx.projectSettlementExceptionQuota?.findUnique === "function") {
-      const quota = await tx.projectSettlementExceptionQuota.findUnique({
         where: { id: businessId },
         select: { projectId: true }
       });

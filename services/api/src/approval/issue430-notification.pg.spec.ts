@@ -197,36 +197,25 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
   } finally { await db.$disconnect(); }
 }, 30_000);
 
-pg.each(["project_financing_quota", "project_settlement_exception_quota"] as const)(
+pg.each(["project_financing_quota"] as const)(
   "%s 实际审批事务撤销、职责去重和驳回短信",
   async businessType => {
     const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, makeFile } = await databaseFixture();
     try {
       const projects = new ProjectService(db, audit, auth, undefined, undefined, undefined, undefined, undefined, notifications);
       const seed = async () => {
-        if (businessType === "project_financing_quota") {
-          const attachment = await makeFile(applicant.id);
-          await projects.requestProjectFinancingQuota(project.id, applicant.id, {
-            amountCents: "100", reason: "合成额度事由", attachmentFileId: attachment.id, idempotencyKey: randomUUID()
-          });
-          return db.projectFinancingQuota.findUniqueOrThrow({ where: { attachmentFileId: attachment.id } });
-        }
         const attachment = await makeFile(applicant.id);
-        const contract = await db.contract.create({ data: { code: randomUUID(), name: "合成额度合同",
-          counterparty: "合成相对方", projectId: project.id, ownerUserId: applicant.id } });
-        await projects.requestSettlementExceptionQuota(project.id, applicant.id, {
-          amountCents: "100", reason: "合成例外事由", attachmentFileId: attachment.id,
-          contractId: contract.id, validUntil: new Date(Date.now() + 86_400_000).toISOString()
+        await projects.requestProjectFinancingQuota(project.id, applicant.id, {
+          amountCents: "100", reason: "合成额度事由", attachmentFileId: attachment.id, idempotencyKey: randomUUID()
         });
-        return db.projectSettlementExceptionQuota.findFirstOrThrow({ where: { attachmentFileId: attachment.id } });
+        return db.projectFinancingQuota.findUniqueOrThrow({ where: { attachmentFileId: attachment.id } });
       };
       const roundFor = (businessId: string) => db.approvalInstance.findFirstOrThrow({ where: { businessId, businessType } });
       const first = await seed();
       const round = await roundFor(first.id);
       const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
       const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
-      const eligible = await db.$transaction(tx => issue430EligibleRoleUsers(tx,
-        businessType === "project_financing_quota" ? "finance_director" : "project_manager", project.id, "both"));
+      const eligible = await db.$transaction(tx => issue430EligibleRoleUsers(tx, "finance_director", project.id, "both"));
       const expected = eligible.map(id => `0:${id}`).sort();
       const keys = (items: typeof initialRows) => items.map(({ metadata }) => {
         const data = metadata as Prisma.JsonObject;
@@ -242,19 +231,13 @@ pg.each(["project_financing_quota", "project_settlement_exception_quota"] as con
       expect(approvalRows.map(row => row.metadata)).toContainEqual({ duty: 0, recipientId: reviewer.id });
 
       const reject = async (record: typeof first) => {
-        if (businessType === "project_settlement_exception_quota") {
-          await projects.reviewSettlementExceptionQuota(project.id, record.id, reviewer.id, {
-            decision: "reject", confirmationPassword: "synthetic", comment: "合成驳回"
-          });
-        } else {
-          const signatureFile = await makeFile(reviewer.id);
-          await db.handwrittenSignatureVersion.create({ data: { userId: reviewer.id, fileId: signatureFile.id, contentSha256: "a".repeat(64) } });
-          const proof = await projects.getProjectFinancingQuotaReviewCapability(project.id, record.id, reviewer.id);
-          await projects.reviewProjectFinancingQuota(project.id, record.id, reviewer.id, {
-            decision: "reject", confirmationPassword: "synthetic", comment: "合成驳回",
-            actionId: randomUUID(), expectedLifecycleToken: proof.lifecycleToken
-          });
-        }
+        const signatureFile = await makeFile(reviewer.id);
+        await db.handwrittenSignatureVersion.create({ data: { userId: reviewer.id, fileId: signatureFile.id, contentSha256: "a".repeat(64) } });
+        const proof = await projects.getProjectFinancingQuotaReviewCapability(project.id, record.id, reviewer.id);
+        await projects.reviewProjectFinancingQuota(project.id, record.id, reviewer.id, {
+          decision: "reject", confirmationPassword: "synthetic", comment: "合成驳回",
+          actionId: randomUUID(), expectedLifecycleToken: proof.lifecycleToken
+        });
       };
       const originalQueue = notifications.queue.bind(notifications);
       jest.spyOn(notifications, "queue").mockImplementationOnce(async (...args) => {

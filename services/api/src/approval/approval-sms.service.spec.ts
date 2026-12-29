@@ -305,7 +305,6 @@ describe("短信服务边界（不连接真实短信服务）", () => {
       ["contract_economic_review", "contract"],
       ["settlement", "settlement"],
       ["signed_settlement", "settlement"],
-      ["project_settlement_exception_quota", "settlement"],
       ["payment_request", "payment"],
       ["spot_procurement_payment", "payment"],
       ["spot_procurement_version", "procurement"],

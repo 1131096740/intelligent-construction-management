@@ -30,13 +30,6 @@ export interface ProjectDependencies {
 
 export const EFFECTIVE_SETTLEMENT_STATUSES = new Set(["effective", "partially_paid", "paid"]);
 
-export interface SettlementExceptionQuotaApprovalNode {
-  name: string;
-  mode: "any";
-  roleKeys: RoleKey[];
-  approvedRoleKeys?: RoleKey[];
-}
-
 export function unique(values: string[]): string[] {
   return Array.from(new Set(values));
 }

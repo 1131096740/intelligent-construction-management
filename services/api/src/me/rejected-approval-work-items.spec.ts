@@ -247,7 +247,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       mkRound("r-tcc", "temporary_contract_advance_expense_conversion", "tcc-1", 30),
       mkRound("r-cwc", "contract_work_completion", "cwc-1", 40),
       mkRound("r-pfq", "project_financing_quota", "pfq-1", 50),
-      mkRound("r-pseq", "project_settlement_exception_quota", "pseq-1", 60),
       mkRound("r-rpr", "registered_principal_return", "rpr-1", 70),
       mkRound("r-fbr", "fund_account_balance_registration", "fbr-1", 80),
       mkRound("r-ol", "outbound_loan", "ol-1", 100)
@@ -343,7 +342,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       "temporary_contract_advance_expense_conversion",
       "contract_work_completion",
       "project_financing_quota",
-      "project_settlement_exception_quota",
       "registered_principal_return",
       "fund_account_balance_registration",
       "outbound_loan"

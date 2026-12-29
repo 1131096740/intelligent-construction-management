@@ -63,15 +63,10 @@ export async function runFrozenPendingLoCase(kind: "legacy" | "offline") {
         const round=await server.store.prisma.contractNegotiationRound.create({data:{contractVersionId:draft.version.id,roundNo:1,status:"open",sourceGeneratedDocumentId:legacy.id,sourceRevision:wb.version.draftRevision}});
         const pending=await server.store.prisma.contractOfflineRevision.create({data:{contractVersionId:draft.version.id,negotiationRoundId:round.id,sourceGeneratedDocumentId:legacy.id,sourceRevision:wb.version.draftRevision,fileId:inputFileId,label:"合成既存历史待处理线下稿",status:"queued",previewPdfFileId:null,confirmedByUserId:"staff",confirmationStatement:"合成历史已确认原件",note:null}});jobId=pending.id;
         await server.store.prisma.contractDocumentComparison.create({data:{negotiationRoundId:round.id,offlineRevisionId:pending.id,sourceRevision:wb.version.draftRevision,status:"queued"}});
-        const oldMode=process.env.CONTRACT_CUTOVER_MODE, tombstones: unknown[]=[];
-        try {
-          for(const mode of ["release-a","release-b-maintenance"]) {
-            process.env.CONTRACT_CUTOVER_MODE=mode;
-            for(const path of ["/contract-workbench/"+draft.version.id+"/negotiation-rounds","/contract-workbench/"+draft.version.id+"/offline-revisions","/contract-offline-revisions/"+jobId+"/retry","/contract-offline-revisions/"+jobId+"/preview-download-ticket"]) {
-              const response=await fetch(base+path,{method:"POST",headers:draft.headers,body:JSON.stringify({fileId:inputFileId,confirmationStatementAccepted:true,confirmationPassword:server.password,downloadReason:"核对退役入口仍关闭"})});const body=await response.json();expect(response.status).toBe(410);expect(body).toMatchObject({code:"OLD_WRITE_ENTRY_RETIRED"});tombstones.push({mode,path,status:response.status,body});
-            }
-          }
-        } finally {if(oldMode===undefined)delete process.env.CONTRACT_CUTOVER_MODE;else process.env.CONTRACT_CUTOVER_MODE=oldMode;}
+        const tombstones: unknown[]=[];
+        for(const path of ["/contract-workbench/"+draft.version.id+"/negotiation-rounds","/contract-workbench/"+draft.version.id+"/offline-revisions","/contract-offline-revisions/"+jobId+"/retry","/contract-offline-revisions/"+jobId+"/preview-download-ticket"]) {
+          const response=await fetch(base+path,{method:"POST",headers:draft.headers,body:JSON.stringify({fileId:inputFileId,confirmationStatementAccepted:true,confirmationPassword:server.password,downloadReason:"核对退役入口仍关闭"})});const body=await response.json();expect(response.status).toBe(410);expect(body).toMatchObject({code:"OLD_WRITE_ENTRY_RETIRED"});tombstones.push({path,status:response.status,body});
+        }
         await writeFile(join(directory,"public-retired-tombstones.json"),JSON.stringify(tombstones,null,2));
       }
       const path="/contract-workbench/"+draft.version.id+(kind==="legacy"?"/documents":"/offline-revisions");

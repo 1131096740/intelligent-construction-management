@@ -1411,8 +1411,6 @@ describe("PermissionGuard", () => {
 
   it.each([
     ["toContractVersionId", "contract-version-1"],
-    ["roundId", "round-1"],
-    ["differenceId", "difference-1"],
     ["revisionId", "revision-1"],
     ["documentId", "document-1"]
   ] as const)(

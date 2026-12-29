@@ -17609,7 +17609,6 @@ const EXPENSE_APPROVAL_SMS_CONTROLLER = "services/api/src/expense-claim/expense-
 const PAYMENT_SMS_CONTROLLER = "services/api/src/payment/registered-payment-execution.controller.ts";
 const FUND_TRANSFER_SMS_CONTROLLER = "services/api/src/fund-account/fund-account-transfer.controller.ts";
 const FUND_TRANSFER_SMS_POSITIONS = ["comprehensive_director", "finance_director", "finance_staff"];
-const BANK_SMS_CONTROLLER = "services/api/src/contract-ledger/contract-bank-verification.controller.ts";
 const BALANCE_SMS_CONTROLLER = "services/api/src/fund-account/fund-account.controller.ts";
 const PAYMENT_APPROVAL_SMS_CONTROLLER = "services/api/src/payment/payment.controller.ts";
 const PRINCIPAL_SMS_DOMAIN = "fund-accounts/principal-returns";
@@ -17621,19 +17620,14 @@ const APPROVAL_SMS_AUTHORITIES = {
 };
 
 const LEDGER_SMS_AUTHORITIES = {
-  "contract-economic-reviews": ["contract-economic-review", "ContractEconomicReviewController"],
-  "contract-proxy-executions": ["contract-proxy-execution", "ContractProxyExecutionController"],
-  "upward-contract-amount-revisions": ["upward-contract-amount", "UpwardContractAmountController"],
-  "upward-receipt-matches": ["upward-receipt-match", "UpwardReceiptMatchController"]
+  "contract-economic-reviews": ["contract-economic-review", "ContractEconomicReviewController"]
 };
 const ledgerSmsController = name => `services/api/src/contract-ledger/${name}.controller.ts`;
 
 // Domains wired to DutySmsStatusPanel. [domain, optional routeScope]
 const DUTY_SMS_DOMAINS = [
   ["approval-progress"],
-  ["contract-bank-verifications"],
   ["contract-economic-reviews"],
-  ["contract-proxy-executions"],
   ["expense-claim-approvals"],
   ["expense-claims"],
   ["fund-account-transfers"],
@@ -17642,9 +17636,7 @@ const DUTY_SMS_DOMAINS = [
   ["payment-executions"],
   ["payments", "/approval"],
   ["settlements"],
-  ["spot-procurement-payments"],
-  ["upward-contract-amount-revisions"],
-  ["upward-receipt-matches"]
+  ["spot-procurement-payments"]
 ];
 
 function dutySmsRoute(method, [domain, scope = ""], suffix = "") {
@@ -17832,14 +17824,6 @@ function dutySmsReadAndWriteAuthoritiesMatch({ mutationBindings, webManifest, ne
           route?.sourceFile === BALANCE_SMS_CONTROLLER && route.handler === handler &&
           route.controller === "FundAccountController" && route.authentication === "authenticated" && !route.isPublic &&
           route.guardAuthorization === "project_action" && route.requiredProjectAction === "fund_account.balance.review" &&
-          route.authorizationCombination === null && !route.requiredPositions.length);
-    }
-    if (key === "GET /contract-bank-verifications/:param/duty-sms") {
-      return Boolean(binding?.causalVerified) && nestRouteAssociationIsTrusted(nestManifest, key) &&
-        [[read, "dutySmsStatus"], [write, "retryDutySms"]].every(([route, handler]) =>
-          route?.sourceFile === BANK_SMS_CONTROLLER && route.handler === handler &&
-          route.controller === "ContractBankVerificationController" && route.authentication === "authenticated" && !route.isPublic &&
-          route.guardAuthorization === "authenticated_only" && route.requiredProjectAction === null &&
           route.authorizationCombination === null && !route.requiredPositions.length);
     }
     if (key === "GET /fund-account-transfers/:param/duty-sms") {

@@ -449,7 +449,6 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       expect(await svc.resolveApprovalProjectId(tx, "spot_procurement_payment", "id-1")).toBe("p-spot-pay");
       expect(await svc.resolveApprovalProjectId(tx, "temporary_contract_advance_expense_conversion", "id-1")).toBe("p-tca-conv");
       expect(await svc.resolveApprovalProjectId(tx, "project_financing_quota", "id-1")).toBe("p-pfq");
-      expect(await svc.resolveApprovalProjectId(tx, "project_settlement_exception_quota", "id-1")).toBe("p-pseq");
       expect(await svc.resolveApprovalProjectId(tx, "contract_seal", "id-1")).toBe("p-seal");
     });
 
@@ -469,7 +468,6 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
 
       expect(await svc.isBusinessRecordStakeholder(tx, "project_expense_request", "id-1", "u-per")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "project_financing_quota", "id-1", "u-pfq")).toBe(true);
-      expect(await svc.isBusinessRecordStakeholder(tx, "project_settlement_exception_quota", "id-1", "u-pseq")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "spot_procurement_version", "id-1", "u-spv")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "spot_procurement_version", "id-1", "u-sp-app")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "spot_procurement_payment", "id-1", "u-spp")).toBe(true);

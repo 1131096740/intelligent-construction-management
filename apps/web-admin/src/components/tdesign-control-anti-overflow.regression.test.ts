@@ -74,12 +74,7 @@ describe("TDesign control anti-overflow & JgFilterBar layout regression", () => 
     expect(batchBar).toMatch(/\.jg-batch-selection-bar__actions\s*\{[^}]*flex-wrap:\s*wrap/u);
 
     for (const panelPath of [
-      "components/ContractBankVerificationPanel.vue",
-      "components/ContractProxyExecutionPanel.vue",
-      "components/ContractEconomicReviewPanel.vue",
-      "components/UpwardContractAmountPanel.vue",
-      "components/UpwardReceiptMatchPanel.vue",
-      "components/CompanyBankEventSelect.vue"
+      "components/ContractEconomicReviewPanel.vue"
     ]) {
       const content = readSrc(panelPath);
       expect(content, `${panelPath} must define flex-wrap gap action containers`).toContain(
