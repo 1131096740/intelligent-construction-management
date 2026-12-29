@@ -305,12 +305,18 @@ function makeSqlAndJsParityHarness(
             fact.sourceType === "temporary_contract_advance_event" &&
             (srcSnap.eventKind === "refund" || (fact.sourceBusinessId ?? "").startsWith("refund:"));
           const effectiveDir = isReversal ? (direction === "in" ? "out" : "in") : direction;
+          const upstreamFactType =
+            fact.sourceType === "project_upstream_fund_fact" && typeof srcSnap.factType === "string"
+              ? srcSnap.factType
+              : null;
           let flowType: "receipt" | "payment" | "transfer_in" | "transfer_out" | "refund";
           if (fact.sourceType.includes("refund") || fact.factKind.includes("refund") || isTempAdvanceRefund) {
             flowType = "refund";
           } else if (
             fact.factKind === "fund_movement" ||
-            ["company_transfer_event", "fund_movement", "project_upstream_fund_fact"].includes(fact.sourceType)
+            ["company_transfer_event", "fund_movement"].includes(fact.sourceType) ||
+            (fact.sourceType === "project_upstream_fund_fact" &&
+              upstreamFactType === "affiliate_remittance_to_company")
           ) {
             flowType = effectiveDir === "in" ? "transfer_in" : "transfer_out";
           } else {
@@ -1330,7 +1336,7 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
       "fe-2": "/零星材料付款/spot-pay-real-1",
       "fe-3": "/待补合同暂付款/tca-real-1",
       "fe-4": null,
-      "fe-5": "/项目经营?projectId=p1&tab=upstream",
+      "fe-5": "/业主结算与收款?projectId=p1",
       "fe-6": null
     });
     expect(sqlAll.rows.find((r) => r.factId === "fe-1")).toMatchObject({
@@ -2741,5 +2747,95 @@ describe("Wave 3B: 资金流水明细账 4 项 P0 口径与导出修复", () => 
     await sqlService.list(null, "u-1", {});
     expect(capturedSql.some((s) => s.includes('LEFT JOIN "PaymentExecutionOutboundLoanOffset" olo'))).toBe(true);
     expect(capturedSql.some((s) => s.includes('GREATEST(') && s.includes('olo."offsetAmountCents"'))).toBe(true);
+  });
+
+  it("B5 & B19: classifies owner_payment_to_company and owner_payment_to_affiliate as receipt (到账) while keeping affiliate_remittance_to_company as transfer_in and fixing project deep-links", async () => {
+    const facts = [
+      {
+        id: "f-owner-direct",
+        projectId: "p1",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "up-owner-co",
+        sourceBusinessCode: "YZ-DIRECT-1",
+        factKind: "owner_payment",
+        entryKind: "original",
+        occurredAt: new Date("2026-12-12T01:00:00.000Z"),
+        affiliateNameSnapshot: "总包公司",
+        subjectSnapshot: { actualPayer: { id: "owner-1", name: "建设单位甲" }, payee: { id: "co1", name: "甲公司" } },
+        sourceSnapshot: { factType: "owner_payment_to_company" },
+        impacts: [
+          {
+            id: "i-owner-co",
+            impactKind: "company_project_funds_increase",
+            amountCents: 500_000n,
+            direction: "increase" as const,
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "业主直接向我方总包公司付款"
+          }
+        ]
+      },
+      {
+        id: "f-owner-aff",
+        projectId: "p1",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "up-owner-aff",
+        sourceBusinessCode: "YZ-AFF-1",
+        factKind: "owner_payment",
+        entryKind: "original",
+        occurredAt: new Date("2026-12-12T02:00:00.000Z"),
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: { actualPayer: { id: "owner-1", name: "建设单位甲" }, payee: { id: "aff-1", name: "施工企业A" } },
+        sourceSnapshot: { factType: "owner_payment_to_affiliate" },
+        impacts: [
+          {
+            id: "i-owner-aff",
+            impactKind: "construction_enterprise_funds_increase",
+            amountCents: 300_000n,
+            direction: "increase" as const,
+            subjectKind: "construction_enterprise",
+            subjectId: "aff-1",
+            description: "业主向施工企业付款"
+          }
+        ]
+      },
+      {
+        id: "f-remit",
+        projectId: "p1",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "up-remit",
+        sourceBusinessCode: "SG-REMIT-1",
+        factKind: "fund_movement",
+        entryKind: "original",
+        occurredAt: new Date("2026-12-12T03:00:00.000Z"),
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: { actualPayer: { id: "aff-1", name: "施工企业A" }, payee: { id: "co1", name: "甲公司" } },
+        sourceSnapshot: { factType: "affiliate_remittance_to_company" },
+        impacts: [
+          {
+            id: "i-remit",
+            impactKind: "company_project_funds_increase",
+            amountCents: 200_000n,
+            direction: "increase" as const,
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "施工企业向我方拨款"
+          }
+        ]
+      }
+    ];
+
+    const harness = makeSqlAndJsParityHarness(facts);
+    const receiptSql = await harness.sqlService.list(null, "u-1", { type: "receipt" });
+    const receiptJs = await harness.jsService.list(null, "u-1", { type: "receipt" });
+    expect(receiptSql).toEqual(receiptJs);
+    expect(receiptSql.rows.map((r) => r.factId).sort()).toEqual(["f-owner-aff", "f-owner-direct"]);
+    expect(receiptSql.rows.every((r) => r.targetPath === "/业主结算与收款?projectId=p1")).toBe(true);
+
+    const transferSql = await harness.sqlService.list(null, "u-1", { type: "transfer_in" });
+    const transferJs = await harness.jsService.list(null, "u-1", { type: "transfer_in" });
+    expect(transferSql).toEqual(transferJs);
+    expect(transferSql.rows.map((r) => r.factId)).toEqual(["f-remit"]);
+    expect(transferSql.rows[0]?.targetPath).toBe("/项目经营?projectId=p1&tab=affiliate-business");
   });
 });

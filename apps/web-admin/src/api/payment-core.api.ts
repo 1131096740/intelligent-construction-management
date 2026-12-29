@@ -2,8 +2,6 @@ import type {
   ContractBusinessOptionReadModel,
   ContractPaymentApplicationPreviewReadModel,
   DraftLedgerView,
-  LifecycleLedgerPageMeta,
-  LifecycleLedgerViewCount,
   PaymentDetailReadModel
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
@@ -389,95 +387,250 @@ export function fetchPaymentLedger() {
   return readJson<PaymentLedgerListReadModel>("/payments");
 }
 
-export type PaymentLifecycleLedgerRow = PaymentLedgerListReadModel["rows"][number] & {
-  lifecycleKind: "approval_draft" | "formal_record";
-  ledgerView: DraftLedgerView;
-  lifecycleUpdatedAt: string | null;
-  projectId: string;
-  contractId: string;
+export type PaymentWorkbenchUnifiedView =
+  | "in_progress"
+  | "my_drafts"
+  | "returned_for_revision"
+  | "ended";
+
+export type PaymentWorkbenchUnifiedRelationship =
+  | "inside"
+  | "outside"
+  | "non_contract"
+  | "unclassified";
+
+export type PaymentWorkbenchUnifiedStage =
+  | "in_approval"
+  | "approved_pending_payment"
+  | "partially_paid"
+  | "pending_confirm"
+  | "paused"
+  | "draft"
+  | "returned"
+  | "ended";
+
+export type PaymentWorkbenchUnifiedStageFilter =
+  | "in_approval"
+  | "approved_pending_payment"
+  | "partially_paid"
+  | "pending_confirm"
+  | "returned_for_revision";
+
+export type PaymentWorkbenchUnifiedRecordKind =
+  | "payment_request"
+  | "user_form_draft"
+  | "affiliate_payment_fact"
+  | "contract_proxy_execution"
+  | "payment_execution_correction";
+
+export type PaymentWorkbenchUnifiedSourceMode =
+  | "payment_request"
+  | "fund_plan_payment"
+  | "form_draft"
+  | "affiliate_payment_record"
+  | "proxy_execution"
+  | "execution_correction";
+
+export type PaymentWorkbenchUnifiedClosureKind =
+  | "paid_full"
+  | "short_closed_void"
+  | "short_closed_withdrawn"
+  | "full_unpaid_void"
+  | "full_unpaid_withdrawn"
+  | "terminal_status";
+
+export interface PaymentWorkbenchUnifiedQuery {
+  view?: PaymentWorkbenchUnifiedView;
+  relationship?: "" | PaymentWorkbenchUnifiedRelationship;
+  stage?: "" | PaymentWorkbenchUnifiedStageFilter;
+  projectId?: string;
+  keyword?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PaymentWorkbenchUnifiedExportQuery
+  extends Omit<PaymentWorkbenchUnifiedQuery, "page" | "pageSize"> {
+  columns?: string[];
+}
+
+export interface PaymentWorkbenchUnifiedRow {
+  rowKey: string;
+  recordKind: PaymentWorkbenchUnifiedRecordKind | string;
+  entityId: string;
+  paymentRequestId: string | null;
+  draftId: string | null;
+  code: string;
+  title: string;
+  relationship: PaymentWorkbenchUnifiedRelationship;
+  relationshipLabel?: string;
+  sourceMode: PaymentWorkbenchUnifiedSourceMode | string;
+  sourceModeLabel?: string;
+  projectId: string | null;
+  projectName: string;
+  projectContractingMode?: string | null;
+  contractId?: string | null;
+  contractNo?: string | null;
+  contractName?: string | null;
   signingParty: string;
-  counterparty: string;
-  contractTypeLabel?: string;
-  paymentSourceLabel?: string;
-  requestedAmountCents: string;
-  paidAmountCents: string;
-  availableActions: string[];
-  blockedReasons: string[];
+  payeeName: string;
   paymentPlanId?: string | null;
   paymentPlanCode?: string | null;
   paymentPlanTitle?: string | null;
-  plannedFundAccountLabel?: string | null;
-  plannedPayerAccountNameSnapshot?: string | null;
+  paymentSubjectType?: string | null;
+  requestedAmountCents: string | null;
+  approvedAmountCents: string | null;
+  payableAmountCents: string | null;
+  paidAmountCents: string;
+  remainingAmountCents: string;
+  voidedRemainingAmountCents: string | null;
+  isRemainingVoided: boolean;
+  amountDisplay: string;
+  paymentProgressSummary: string | null;
+  status: string;
+  statusLabel: string;
+  bucket: PaymentWorkbenchUnifiedView;
+  stage: PaymentWorkbenchUnifiedStage;
+  stageLabel?: string;
+  closureKind?: PaymentWorkbenchUnifiedClosureKind | null;
+  capacitySuspended?: boolean;
+  currentHandlerLabel?: string | null;
+  currentHandlerNames?: string[];
+  currentHandlerMode?: "single" | "any" | "all";
+  currentHandlerSubtitle?: string | null;
   myApprovalTurnState?: "current" | "upcoming" | "none" | null;
   nodesAheadCount?: number | null;
   myUpcomingNodeName?: string | null;
-};
+  isMyTurn?: boolean;
+  returnReason?: string | null;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  targetPath: string;
+  primaryActionLabel: string;
+  canDeleteDraft?: boolean;
+  canAbandonReturned?: boolean;
+}
 
-export interface PaymentLifecycleLedgerPage {
-  rows: PaymentLifecycleLedgerRow[];
-  view: DraftLedgerView;
-  hasPersistentDraft: false;
-  pagination: LifecycleLedgerPageMeta;
-  viewCounts: LifecycleLedgerViewCount;
-  statistics: {
-    formalRequestedAmountCents: string;
-    formalPaidAmountCents: string;
-    pendingApproval: number;
-    pendingPayment: number;
-    paid: number;
+export interface PaymentWorkbenchViewCounts {
+  in_progress: number;
+  my_drafts: number;
+  returned_for_revision: number;
+  ended: number;
+}
+
+export interface PaymentWorkbenchStageCounts {
+  in_approval: number;
+  approved_pending_payment: number;
+  partially_paid: number;
+  pending_confirm: number;
+  returned_for_revision: number;
+}
+
+export interface PaymentCategoryCounts {
+  inside: number;
+  outside: number;
+  non_contract: number;
+}
+
+export interface PaymentPaidLedgerCrossCount {
+  canReadLedger: boolean;
+  paidTotal: number;
+  paidByCategory: PaymentCategoryCounts;
+  unclassifiedCount: number;
+}
+
+export interface PaymentWorkbenchUnifiedResponse {
+  items: PaymentWorkbenchUnifiedRow[];
+  meta: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
   };
-  filters?: {
-    projectId: string | null;
-    dateFrom: string | null;
-    dateTo: string | null;
-    status: string | null;
-    keyword: string | null;
-    sort: string | null;
+  viewCounts: PaymentWorkbenchViewCounts;
+  stageCounts: PaymentWorkbenchStageCounts;
+  paidLedgerCrossCount: PaymentPaidLedgerCrossCount;
+}
+
+export interface PaymentLedgerCrossCountsResponse {
+  paidTotal: number;
+  paidByCategory: PaymentCategoryCounts;
+  unclassifiedCount: number;
+  inProgressTotal: number;
+  inProgressByStage: {
+    in_approval: number;
+    approved_pending_payment: number;
+    partially_paid: number;
+    pending_confirm: number;
   };
-  columns?: Array<{ key: string; header: string; required: boolean }>;
 }
 
-export interface PaymentLedgerQueryParams {
-  projectId?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  status?: string;
-  keyword?: string;
-  sort?: string;
-  columns?: string;
-}
-
-export function fetchPaymentLifecycleLedger(
-  view: DraftLedgerView,
-  page: number,
-  pageSize: number,
-  extra: PaymentLedgerQueryParams = {}
-) {
-  const query = new URLSearchParams({
-    view,
-    page: String(page),
-    pageSize: String(pageSize)
-  });
-  for (const [key, value] of Object.entries(extra)) {
-    if (value === undefined || value.trim() === "") continue;
-    query.set(key, value);
+function buildPaymentWorkbenchUnifiedParams(
+  query?: PaymentWorkbenchUnifiedQuery & { columns?: string[] }
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (!query) return params;
+  if (query.view) params.set("view", query.view);
+  if (query.relationship) params.set("relationship", query.relationship);
+  if (query.stage) params.set("stage", query.stage);
+  const projectId = query.projectId?.trim();
+  const keyword = query.keyword?.trim();
+  const dateFrom = query.dateFrom?.trim();
+  const dateTo = query.dateTo?.trim();
+  const sort = query.sort?.trim();
+  if (projectId) params.set("projectId", projectId);
+  if (keyword) params.set("keyword", keyword);
+  if (dateFrom) params.set("dateFrom", dateFrom);
+  if (dateTo) params.set("dateTo", dateTo);
+  if (sort) params.set("sort", sort);
+  if (typeof query.page === "number" && Number.isFinite(query.page) && query.page > 0) {
+    params.set("page", String(Math.floor(query.page)));
   }
-  return readJson<PaymentLifecycleLedgerPage>(`/payments?${query.toString()}`);
+  if (typeof query.pageSize === "number" && Number.isFinite(query.pageSize) && query.pageSize > 0) {
+    params.set("pageSize", String(Math.floor(query.pageSize)));
+  }
+  if (query.columns?.length) {
+    params.set("columns", query.columns.join(","));
+  }
+  return params;
 }
 
-export function downloadPaymentLedgerExport(
-  view: DraftLedgerView,
-  extra: PaymentLedgerQueryParams = {}
-) {
-  const query = new URLSearchParams({ view });
-  for (const [key, value] of Object.entries(extra)) {
-    if (value === undefined || value.trim() === "") continue;
-    query.set(key, value);
-  }
+export function fetchPaymentWorkbenchUnified(
+  query?: PaymentWorkbenchUnifiedQuery
+): Promise<PaymentWorkbenchUnifiedResponse> {
+  const params = buildPaymentWorkbenchUnifiedParams(query);
+  const suffix = params.toString();
+  return readJson<PaymentWorkbenchUnifiedResponse>(
+    suffix ? `/payments/workbench-unified?${suffix}` : "/payments/workbench-unified"
+  );
+}
+
+export function fetchPaymentLedgerCrossCounts(
+  query?: { projectId?: string }
+): Promise<PaymentLedgerCrossCountsResponse> {
+  const params = new URLSearchParams();
+  const projectId = query?.projectId?.trim();
+  if (projectId) params.set("projectId", projectId);
+  const suffix = params.toString();
+  return readJson<PaymentLedgerCrossCountsResponse>(
+    suffix ? `/payments/ledger-cross-counts?${suffix}` : "/payments/ledger-cross-counts"
+  );
+}
+
+export function exportPaymentWorkbenchUnified(
+  query?: PaymentWorkbenchUnifiedExportQuery
+): Promise<void> {
+  const params = buildPaymentWorkbenchUnifiedParams(query);
+  const suffix = params.toString();
   return downloadWorkbook(
-    `/payments/ledger-export?${query.toString()}`,
-    "付款台账.xlsx",
-    "导出付款台账失败"
+    suffix ? `/payments/workbench-unified/export?${suffix}` : "/payments/workbench-unified/export",
+    "付款工作台办理清单.xlsx",
+    "导出付款工作台失败"
   );
 }
 

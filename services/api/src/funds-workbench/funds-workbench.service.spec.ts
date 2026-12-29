@@ -488,7 +488,7 @@ describe("FundsWorkbenchService", () => {
       project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]) },
       paymentRequest: {
         findMany: jest.fn().mockImplementation(async ({ where }) =>
-          where.status?.in ? [payment] : Array.from(
+          where.status?.in || Array.isArray(where.OR) ? [payment] : Array.from(
             { length: 10_001 },
             (_, index) => ({ id: `unfiltered-payment-${index}` })
           ))
@@ -525,7 +525,16 @@ describe("FundsWorkbenchService", () => {
     });
     expect(tx.paymentRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        status: { in: ["paid", "settled", "disbursed", "offset_completed"] }
+        OR: expect.arrayContaining([
+          expect.objectContaining({
+            status: { in: ["paid", "settled", "disbursed", "offset_completed"] },
+            remainingWithdrawnCents: null
+          }),
+          expect.objectContaining({
+            status: { in: ["approved_pending_payment", "partially_paid", "paid"] },
+            remainingWithdrawnCents: { not: null }
+          })
+        ])
       })
     }));
   });
@@ -2233,7 +2242,7 @@ describe("FundsWorkbenchService", () => {
       pending_funds: 1,
       partial_payment: 1,
       pending_evidence: 1,
-      completed: 0
+      completed: 2
     });
 
     const pendingFunds = await service.list("finance-1", { view: "pending_funds", source: "contract_payment" });
@@ -2710,7 +2719,7 @@ describe("FundsWorkbenchService", () => {
     }
   });
 
-  it("keeps JS completed view and viewCounts symmetric with SQL by excluding remainderWithdrawn contract payments even on synthetic paid status", async () => {
+  it("B2: keeps JS completed view and viewCounts symmetric with SQL by placing closed-short/voided contract payments into completed so all === sum of disjoint tabs", async () => {
     const now = new Date("2026-12-28T08:00:00.000Z");
     const tx = {
       ...prisma,
@@ -2726,11 +2735,29 @@ describe("FundsWorkbenchService", () => {
             projectId: "project-1",
             settlementId: null,
             sourceType: "settlement",
-            status: "paid",
+            status: "partially_paid",
             requestedAmountCents: 100_000n,
             approvedAmountCents: 100_000n,
             paidAmountCents: 60_000n,
             remainingWithdrawnCents: 40_000n,
+            remainingVoidedAt: now,
+            remainingVoidReason: "按实短结作废余款",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-void-zero",
+            code: "FK-VOID-ZERO",
+            projectId: "project-1",
+            settlementId: null,
+            sourceType: "settlement",
+            status: "approved_pending_payment",
+            requestedAmountCents: 50_000n,
+            approvedAmountCents: 50_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: 50_000n,
+            remainingVoidedAt: now,
+            remainingVoidReason: "整单作废",
             createdAt: now,
             updatedAt: now
           },
@@ -2745,6 +2772,7 @@ describe("FundsWorkbenchService", () => {
             approvedAmountCents: 100_000n,
             paidAmountCents: 100_000n,
             remainingWithdrawnCents: null,
+            remainingVoidedAt: null,
             createdAt: now,
             updatedAt: now
           }
@@ -2792,18 +2820,74 @@ describe("FundsWorkbenchService", () => {
     });
 
     const all = await service.list("finance-1", { view: "all", source: "contract_payment" });
-    expect(all.viewCounts).toMatchObject({ all: 2, completed: 1, pending_funds: 0, partial_payment: 0 });
+    expect(all.viewCounts).toMatchObject({ all: 3, completed: 3, pending_funds: 0, partial_payment: 0 });
     expect(all.items.find((item) => item.code === "FK-WD-PAID")).toMatchObject({
       remainingAmountCents: "0",
-      statusLabel: "余款已撤回",
+      statusLabel: "已作废未付余款",
+      canRecordPayment: false
+    });
+    expect(all.items.find((item) => item.code === "FK-VOID-ZERO")).toMatchObject({
+      remainingAmountCents: "0",
+      statusLabel: "已整单作废",
       canRecordPayment: false
     });
 
     const completed = await service.list("finance-1", { view: "completed", source: "contract_payment" });
-    expect(completed.items.map((item) => item.code)).toEqual(["FK-NORMAL-PAID"]);
-    expect(tx.paymentRequest.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ remainingWithdrawnCents: null })
-    }));
+    expect(completed.items.map((item) => item.code).sort()).toEqual([
+      "FK-NORMAL-PAID",
+      "FK-VOID-ZERO",
+      "FK-WD-PAID"
+    ]);
+  });
+
+  it("B3: retains loan-offset reimbursements whose remaining cash payable was voided to 0 (offset_completed) in all & completed views (JS + SQL)", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]);
+    prisma.paymentRequest.findMany.mockResolvedValue([]);
+    prisma.spotProcurementPayment.findMany.mockResolvedValue([]);
+    prisma.spotProcurementDiscrepancy.findMany.mockResolvedValue([]);
+    prisma.spotProcurementPaymentExecution.findMany.mockResolvedValue([]);
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "bx-offset-void-1",
+        code: "BX-OFFSET-VOID-001",
+        claimType: "reimbursement",
+        loanFundingChannel: null,
+        paymentSubject: "company",
+        status: "offset_completed",
+        projectId: null,
+        reason: "报销1000冲借款400作废未付600",
+        companyEntityNameSnapshot: "建工主体",
+        paymentSubjectNameSnapshot: "建工主体",
+        payeeNameSnapshot: "赵报销",
+        requestedAmountCents: 100_000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 60_000n,
+        closedShortReason: "未付600元差额作废",
+        createdAt: now,
+        updatedAt: now
+      }
+    ]);
+
+    const completed = await service.list("finance-1", { view: "completed" });
+    expect(completed.viewCounts.all).toBe(1);
+    expect(completed.viewCounts.completed).toBe(1);
+    expect(completed.items).toEqual([
+      expect.objectContaining({
+        id: "bx-offset-void-1",
+        code: "BX-OFFSET-VOID-001",
+        status: "offset_completed",
+        remainingAmountCents: "0",
+        voidedRemainingAmountCents: "60000"
+      })
+    ]);
+
+    const countSql = prisma.$queryRaw.mock.calls
+      .map(([query]) => (query as { strings?: readonly string[] })?.strings?.join(" ") ?? "")
+      .find((sql) => sql.includes('FROM "ExpenseClaim" AS claim'));
+    expect(countSql).toContain("claim.status = 'offset_completed'");
+    expect(countSql).toContain('claim."voidedRemainingAmountCents"');
   });
 
   it("includes short-closed loans in completed view with 0 remaining and populates voidedRemainingAmountCents/closedShortReason", async () => {

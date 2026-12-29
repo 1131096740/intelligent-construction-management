@@ -134,6 +134,9 @@ ol > li::marker {
 .jg-business-help-content { max-width: min(340px, calc(100vw - 32px)); white-space: normal; padding: var(--jg-space-md) var(--jg-space-lg); font-size: var(--jg-font-size-body); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }
 .jg-core-business-nav { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .jg-core-business-nav .t-button { min-height: 36px; }
+.jg-scope-cross-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-bg-surface); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); font-size: var(--jg-font-size-compact); line-height: var(--jg-line-height-compact); }
+.jg-scope-cross-bar__text { color: var(--jg-color-text-secondary); }
+.jg-subtotal-card.is-active { border-color: var(--jg-color-brand); }
 .jg-file-trigger { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); max-width: 100%; min-width: 0; }
 .jg-file-trigger__hint { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
 .jg-mobile-record-list { display: none; }

@@ -102,6 +102,18 @@ const canOpenCompanyTransferLedger = computed(() =>
     auth.user?.globalRoleKeys
   )
 );
+const canOpenFundFlow = computed(() =>
+  hasNavigationEntryAccess(
+    "fund_flow",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+const fundFlowRouteLocation = computed(() =>
+  selectedProjectId.value
+    ? { path: "/资金流水", query: { projectId: selectedProjectId.value } }
+    : "/资金流水"
+);
 const VALID_FUNDS_VIEWS: readonly FundsWorkbenchView[] = [
   "all",
   "pending_action",
@@ -838,6 +850,24 @@ onMounted(() => {
       :visible="publicCashCustodySetupRequired"
       action-context="登记公共现金实付"
     />
+
+    <div
+      class="jg-scope-cross-bar"
+      role="status"
+      data-testid="funds-workbench-scope-tip"
+    >
+      <span class="jg-scope-cross-bar__text">
+        本页按全站待付支出申请单集中排队、登记实付、补传凭证与短结作废；查看全站已入账收/付/互转/退款现金流明细 →
+      </span>
+      <JgBusinessRecordLink
+        v-if="canOpenFundFlow"
+        :to="fundFlowRouteLocation"
+        size="small"
+        label="前往资金流水明细账"
+        :new-tab="false"
+        data-testid="funds-workbench-to-flow-link"
+      />
+    </div>
 
     <JgLedgerCard
       v-model:active-tab="view"

@@ -4,6 +4,7 @@ import {
   CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
   EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS,
   NAVIGATION_ENTRY_ACCESS,
+  PAYMENT_WORKBENCH_READ_ROLE_KEYS,
   SENSITIVE_LEDGER_READ_ROLE_KEYS,
   navigationEntryRoleKeys,
   visibleNavigationEntryKeys,
@@ -200,7 +201,7 @@ describe("navigation entry access matrix", () => {
       expect(chairman.has(allowed), `chairman 应可见 ${allowed}`).toBe(true);
     }
     expect(chairman.has("ledger_payment"), "chairman 应可见 ledger_payment").toBe(true);
-    expect(chairman.has("payment_workbench"), "chairman 不应可见新建付款工作台").toBe(false);
+    expect(chairman.has("payment_workbench"), "chairman 应可见付款工作台（方案 B 第 2 期）").toBe(true);
     const superAdmin = visible("super_admin");
     for (const allowed of [
       "home",
@@ -407,18 +408,25 @@ describe("navigation entry access matrix", () => {
     }
   });
 
-  it("付款工作台向全部 8 个付款发起岗开放，但新增物资/工程岗不获得敏感付款台账权限", () => {
-    const paymentCreators: readonly RoleKey[] = [
-      "contract_staff",
-      "contract_director",
-      "project_manager",
+  it("付款工作台向全部 8 个发起岗 + 敏感 10 岗（共 14 岗）开放，且无台账权的 4 个发起岗严守 ledger_payment 隔离红线", () => {
+    expect(PAYMENT_WORKBENCH_READ_ROLE_KEYS).toHaveLength(14);
+    expect([...PAYMENT_WORKBENCH_READ_ROLE_KEYS].sort()).toEqual([
+      "chairman",
       "comprehensive_director",
       "comprehensive_staff",
-      "material_staff",
+      "contract_director",
+      "contract_staff",
+      "deputy_general_manager",
+      "engineering_director",
+      "finance_accountant",
+      "finance_director",
+      "finance_staff",
+      "general_manager",
       "material_director",
-      "engineering_director"
-    ];
-    for (const role of paymentCreators) {
+      "material_staff",
+      "project_manager"
+    ]);
+    for (const role of PAYMENT_WORKBENCH_READ_ROLE_KEYS) {
       expect(visible(role).has("payment_workbench"), `${role} 应可见 payment_workbench`).toBe(true);
     }
     for (const nonLedgerCreator of [
@@ -440,6 +448,8 @@ describe("navigation entry access matrix", () => {
       "employee",
       "budget_staff",
       "budget_director",
+      "engineering_department_director",
+      "engineering_department_member",
       "engineering_tech",
       "engineering_foreman",
       "super_admin"

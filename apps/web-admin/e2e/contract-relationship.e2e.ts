@@ -21,6 +21,7 @@ async function login(page:Page,writes:Array<{path:string;body:Record<string,unkn
     if (path.endsWith("/auth/login")) data = { user: { id: "local-classification-test", name: "分类测试", phone: "13900000000", mustChangePassword: false, globalRoleKeys: ["finance_director", "contract_director"], roleKeys: ["finance_director", "contract_director", "project_manager"] }, tokens: { accessToken: "local-synthetic-token", refreshToken: "local-synthetic-refresh", expiresIn: 900 } };
     else if (path.endsWith("/projects")) data = [{ id: "p", name: "合成验收项目", code: "TEST" }];
     else if (path.endsWith("/contracts/ledger-cross-counts")) data = { effectiveTotal: 3, effectiveByCategory: { inside: 1, outside: 1, upward: 1, owner: 0 }, unclassifiedCount: 0, inProgressTotal: 0, inProgressByCategory: { inside: 0, outside: 0, upward: 0, owner: 0 } };
+    else if (path.endsWith("/payments/ledger-cross-counts")) data = { paidTotal: 2, paidByCategory: { inside: 1, outside: 1, non_contract: 0 }, unclassifiedCount: 0, inProgressTotal: 0, inProgressByStage: { in_approval: 0, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0 } };
     else if (path.endsWith("/contract-relationship-ledger")) {
       const selected = classes.filter(([type]) => !url.searchParams.get("relationship") || type === url.searchParams.get("relationship"));
       data = { readAt: "2026-10-19T00:00:00Z", companies: [{ id: "company", name: "我方建设公司" }], notice: "合成数据：三类金额分别列示。", rows: selected.map(([relationship, relationshipLabel, amountCents], id) => ({ id: String(id), projectId: "p", projectName: "合成验收项目", section: url.searchParams.get("section"), relationship, relationshipLabel, reference: `合同-${id + 1}`, name: "验收合同", signingParty: relationship === "inside" ? "我方建设公司" : "施工企业", counterparty: relationship === "upward" ? "我方建设公司" : "供应商甲", companyEntityId: relationship === "outside" ? null : "company", actualPayer: null, amountCents, amountLabel: "合同承诺", statusLabel: "已确认", accountingEffect: relationship === "upward" ? "主体往来，不计项目成本" : "确认结算后计成本", detailPath: "/合同工作台" })), totals: selected.map(([relationship, label, knownAmountCents]) => ({ relationship, label, knownAmountCents, count: 1, unknownAmountCount: 0 })) };
@@ -47,10 +48,21 @@ test("三类合同在原台账、财务和项目页使用相同分类；手机�
     const mobileCard = page.locator(".full-contract-mobile-cards .jg-mobile-record-card").first();
     await expect(mobileCard).toContainText("我方建设公司");
   }
-  for (const path of ["/结算工作台", "/付款管理", "/统一资金办理工作台", "/项目经营"]) {
+  await page.goto("/付款管理");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { name: "合同付款台账" })).toBeVisible();
+  for (const label of ["表内合同", "表外合同"]) {
+    await expect(page.getByText(label, { exact: false }).first()).toBeVisible();
+  }
+  await expect(page.getByRole("button", { name: "导出当前筛选" })).toBeEnabled();
+  if (info.project.name === "mobile") {
+    const mobileCard = page.locator(".full-payment-mobile-cards .jg-mobile-record-card").first();
+    await expect(mobileCard).toContainText("我方建设公司");
+  }
+  for (const path of ["/结算工作台", "/统一资金办理工作台", "/项目经营"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
-    if (path === "/付款管理" || path === "/项目经营") {
+    if (path === "/项目经营") {
       await page.locator(".t-tabs__nav-item").filter({ hasText: /^签约关系对账$/ }).click();
     }
     const ledger = page.getByRole("region", { name: "签约关系分类台账" });
@@ -84,9 +96,14 @@ test("项目办理入口、经济复核提交、财务余额、待匹配到账�
  expect(writes[0].body).toMatchObject({projectId:"p",leftSourceRef:"contract:c1",rightSourceRef:"affiliate:c2",relation:"independent",coverage:[]});
  await page.getByRole("button",{name:"运行历史口径只读预检",exact:true}).click();
  await expect(page.getByText("尚未形成经营事实的正式来源 2 条",{exact:false})).toBeVisible();
- await page.goto("/付款管理?projectId=p&ledgerSection=contracts");
+ await page.goto("/项目经营?projectId=p&ledgerSection=contracts");
+ const projRelTabContracts = page.locator(".t-tabs__nav-item").filter({ hasText: /^签约关系对账$/ });
+ if (await projRelTabContracts.isVisible()) {
+   const className = (await projRelTabContracts.getAttribute("class")) ?? "";
+   if (!className.includes("t-is-active")) await projRelTabContracts.click();
+ }
  await expect(page.getByRole("heading",{name:"项目应收应付与内部往来"})).toBeVisible();
- await page.goto("/付款管理?projectId=p&ledgerSection=receipts");
+ await page.goto("/项目经营?projectId=p&ledgerSection=receipts");
  const paymentRelTab = page.locator(".t-tabs__nav-item").filter({ hasText: /^签约关系对账$/ });
  if (await paymentRelTab.isVisible()) {
    const className = (await paymentRelTab.getAttribute("class")) ?? "";

@@ -910,7 +910,7 @@ describe("Project fund plan routes, navigation, approval center, and cashier sou
     const formSrc = readLocalSource("./PaymentPlanFormPage.vue");
     const detailSrc = readLocalSource("./PaymentPlanDetailPage.vue");
     const fundsSrc = readLocalSource("../funds/FundsWorkbenchPage.vue");
-    const paymentListSrc = readLocalSource("../payments/PaymentListPage.vue");
+    const paymentWorkbenchListSrc = readLocalSource("../payments/PaymentWorkbenchListPage.vue");
     const paymentDetailSrc = readLocalSource("../payments/PaymentDetailPage.vue");
 
     for (const src of [listSrc, formSrc, detailSrc]) {
@@ -929,8 +929,7 @@ describe("Project fund plan routes, navigation, approval center, and cashier sou
     expect(fundsSrc).toContain("来自资金计划：");
     expect(fundsSrc).toContain("原计划拟出款账户（参考）");
     expect(fundsSrc).toContain("打包报批不等于必须合并打款");
-    expect(paymentListSrc).toContain("来自资金计划：");
-    expect(paymentListSrc).toContain("原计划拟出款账户（参考）");
+    expect(paymentWorkbenchListSrc).toContain("来自资金计划：");
     expect(paymentDetailSrc).toContain("来自资金计划：");
     expect(paymentDetailSrc).toContain("downloadParentPlanApprovalPdf");
     expect(paymentDetailSrc).toContain("查看父计划审批单 PDF");
@@ -939,7 +938,7 @@ describe("Project fund plan routes, navigation, approval center, and cashier sou
     const paymentWorkbenchSrc = readLocalSource("../payments/PaymentWorkbenchPage.vue");
     const projectOperatingSrc = readLocalSource("../projects/ProjectOperatingOverviewPage.vue");
     expect(paymentWorkbenchSrc).toContain("打包报批：项目资金计划");
-    expect(paymentListSrc).toContain("项目资金计划");
+    expect(paymentWorkbenchListSrc).toContain("项目资金计划");
     expect(projectOperatingSrc).toContain("发起资金计划");
 
     // Wave 2: edit mode unlocks projectId with TDesign confirmation dialog & detail withdraw uses optional-reason dialog (no password)

@@ -441,7 +441,7 @@ describe("JgPendingHandlerCell", () => {
       "../pages/contracts/ContractListPage.vue",
       "../pages/contracts/ContractTakeoverPage.vue",
       "../pages/settlements/SettlementListPage.vue",
-      "../pages/payments/PaymentListPage.vue",
+      "../pages/payments/PaymentWorkbenchListPage.vue",
       "../pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
       "../pages/fund-movements/CompanyTransferPage.vue",
       "../pages/loan-ledger/LoanLedgerPage.vue",

@@ -469,7 +469,7 @@ run("issue 421b four ledger filters and exports on real PostgreSQL and HTTP", ()
     expect(sheet.getRow(2).getCell(index("申请金额（元）")).value).toBe(1000);
     expect(sheet.getRow(2).getCell(index("申请金额（元）")).numFmt).toBe("#,##0.0000");
     expect(sheet.getRow(2).getCell(index("更新时间")).value).toBeInstanceOf(Date);
-    expect(sheet.getRow(2).getCell(index("相对方（乙方）")).value).toBe(
+    expect(sheet.getRow(2).getCell(index("收款方（相对方）")).value).toBe(
       "'=HYPERLINK(\"http://evil.example\")"
     );
     expect(sheet.getRow(2).getCell(index("项目")).value).toBe("总部综合楼");
@@ -625,10 +625,10 @@ run("issue 421b four ledger filters and exports on real PostgreSQL and HTTP", ()
     await owner.expenseClaim.update({
       where: { id: ids.claimA },
       data: {
-        requestedAmountCents: 9_007_199_254_740_999n,
+        requestedAmountCents: 18_014_398_509_481_992n,
         fundedAmountCents: 9_007_199_254_740_901n,
         loanOffsetAmountCents: 92n,
-        companyPayableAmountCents: 9_007_199_254_740_907n
+        companyPayableAmountCents: 18_014_398_509_481_900n
       }
     });
     const cases = [
@@ -640,9 +640,9 @@ run("issue 421b four ledger filters and exports on real PostgreSQL and HTTP", ()
         { "预计金额（元）": generalEstimate }],
       ["manager", "/expense-claims/ledger-export?keyword=差旅",
         {
-          "申请金额（元）": "90071992547409.99",
+          "申请金额（元）": "180143985094819.92",
           "已付款/冲销（元）": "90071992547409.93",
-          "待付金额（元）": "90071992547409.07"
+          "待付金额（元）": "90071992547409.99"
         }]
     ] as const;
     for (const [actor, endpoint, amounts] of cases) {

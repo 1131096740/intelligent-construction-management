@@ -100,7 +100,6 @@ import {
   CONTRACT_RELATIONSHIP_LABELS,
   canPerform,
   downstreamContractRelationship,
-  hasNavigationEntryAccess,
   isApprovalOverdue,
   resolveEffectiveRoleKeys,
   type BusinessAction,
@@ -1309,7 +1308,7 @@ export class MeService {
         title: "已批待付款",
         count: paymentExecution.total,
         description: "财务人员和综合部主管共同办理，实际付款后登记，凭证可后补。",
-        targetPath: "/付款管理",
+        targetPath: "/付款工作台",
         actionText: "登记实付",
         tone: "warning"
       });
@@ -1328,24 +1327,12 @@ export class MeService {
     }
 
     if (paymentBlockedCount !== null) {
-      const globalRoleKeys = this.globalRoleKeysFromScopes(scopes);
-      const effectiveRoles = Array.from(
-        new Set<RoleKey>([
-          ...resolveEffectiveRoleKeys(globalRoleKeys, []),
-          ...scopes.flatMap((scope) => scope.roleKeys)
-        ])
-      );
-      const canOpenPaymentLedger = hasNavigationEntryAccess(
-        "ledger_payment",
-        effectiveRoles,
-        globalRoleKeys
-      );
       cards.push({
         id: "payment_blocked",
         title: "付款阻断风险",
         count: paymentBlockedCount,
         description: "历史接管或余额未确认的合同暂无法发起付款，请先完成核对确认。",
-        targetPath: canOpenPaymentLedger ? "/付款管理" : "/付款工作台",
+        targetPath: "/付款工作台",
         actionText: "看付款",
         tone: "danger"
       });
@@ -8321,7 +8308,7 @@ export class MeService {
     ) {
       return "/审批中心";
     }
-    if (counts.payment > 0) return "/付款管理";
+    if (counts.payment > 0) return "/付款工作台";
     if (counts.settlement > 0) return "/结算管理";
     if (counts.spotPayment > 0) return "/零星材料付款工作台";
     if (counts.spotProcurement > 0) return "/零星采购工作台";

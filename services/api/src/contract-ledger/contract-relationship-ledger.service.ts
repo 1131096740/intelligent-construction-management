@@ -11,10 +11,10 @@ import { BadRequestException, ForbiddenException, Injectable, ServiceUnavailable
 import { Prisma } from "@prisma/client";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
-  CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship, normalizeBusinessAmount, operatingContractRelationship,
+  CONTRACT_RELATIONSHIP_LABELS, SENSITIVE_LEDGER_READ_ROLE_KEYS, downstreamContractRelationship, isContractRelationship, normalizeBusinessAmount, operatingContractRelationship,
   type ContractRelationship, type ContractRelationshipLedger, type ContractRelationshipLedgerRow,
   type ContractRelationshipLedgerSourceMode,
-  type ContractLedgerSection, type RoleKey
+  type ContractLedgerSection, type PaymentLedgerVoucherStatus, type RoleKey
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -30,6 +30,7 @@ function readHistoricalUpwardAffiliateName(draftData: unknown): string | null {
 }
 
 const FULL_ROLES = new Set<RoleKey>([...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS]);
+const SENSITIVE_PAYMENT_ROLES = new Set<RoleKey>(SENSITIVE_LEDGER_READ_ROLE_KEYS);
 const FORMAL_SETTLEMENT = ["effective", "partially_paid", "paid"];
 const MAX_ROWS = 10000;
 interface SignedSettlementLedgerRow {
@@ -69,7 +70,20 @@ export class ContractRelationshipLedgerService {
     if (Number.isNaN(cutoff.getTime()) || new Date(`${businessDate}T00:00:00Z`).toISOString().slice(0,10) !== businessDate) throw new BadRequestException("统计基准日无效");
     if (!["contracts", "settlements", "payments", "receipts"].includes(section)) throw new BadRequestException("台账种类不正确");
     if (query.relationship && !isContractRelationship(query.relationship)) throw new BadRequestException("合同分类不正确");
-    if (query.sourceMode && !["approved_new_contract", "post_sign_record", "legacy_takeover", "signed_settlement", "legacy_system_settlement"].includes(query.sourceMode)) {
+    if (
+      query.sourceMode &&
+      ![
+        "approved_new_contract",
+        "post_sign_record",
+        "legacy_takeover",
+        "signed_settlement",
+        "legacy_system_settlement",
+        "company_execution",
+        "affiliate_payment",
+        "proxy_execution",
+        "temp_advance_conversion"
+      ].includes(query.sourceMode)
+    ) {
       throw new BadRequestException("入账来源筛选参数不正确");
     }
     let fromBoundary: Date | null = null;
@@ -90,8 +104,16 @@ export class ContractRelationshipLedgerService {
       if (query.projectId && !visible.includes(query.projectId)) throw new ForbiddenException("当前账号无权查看该项目台账");
       const selected = query.projectId ? [query.projectId] : visible;
       const roles = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, selected);
-      const projectIds = selected.filter((id) => roles.get(id)?.some((role) => FULL_ROLES.has(role)));
-      if (query.projectId && !projectIds.length) throw new ForbiddenException("当前岗位仅可查看合同摘要，不能读取金额台账");
+      const projectIds = section === "payments"
+        ? selected.filter((id) => roles.get(id)?.some((role) => SENSITIVE_PAYMENT_ROLES.has(role)))
+        : selected.filter((id) => roles.get(id)?.some((role) => FULL_ROLES.has(role)));
+      if ((query.projectId || (section === "payments" && selected.length > 0)) && !projectIds.length) {
+        throw new ForbiddenException(
+          section === "payments"
+            ? "当前岗位无权读取合同付款台账"
+            : "当前岗位仅可查看合同摘要，不能读取金额台账"
+        );
+      }
       // A management receipt is not granted by contract handling authority.
       if (section === "receipts" && projectIds.some((id) => !roles.get(id)?.some((role) =>
         ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)))) {
@@ -509,11 +531,16 @@ export class ContractRelationshipLedgerService {
         for (const p of proxyPayments) {
           const frozen = frozenBySource.get(`project_proxy_payment:${p.id}`);
           const relationship = frozen ? operatingContractRelationship(frozen.sourceType, frozen.sourceSnapshot) : "unclassified";
+          const hasVoucher = Boolean(p.voucherFileId);
           pushRow({ ...base(p.projectId, p.id, relationship), reference: "施工企业付款登记", name: p.description ?? "施工企业实际付款",
             signingParty: relationship === "outside" ? p.affiliateNameSnapshot ?? "待核对施工企业" : "待核对原债务主体",
             counterparty: p.paidTargetName, actualPayer: p.affiliateNameSnapshot ?? frozen?.affiliateNameSnapshot ?? "待核对实际付款方",
+            sourceMode: "affiliate_payment",
+            voucherStatus: hasVoucher ? "uploaded" : "pending",
+            voucherStatusLabel: hasVoucher ? "已传凭证" : "待补凭证",
             amountCents: p.amountCents.toString(), occurredAt: p.paidAt.toISOString(),
             createdAt: toIsoTimestamp(p.createdAt) ?? p.paidAt.toISOString(),
+            detailPath: `/项目经营?projectId=${encodeURIComponent(p.projectId)}&tab=affiliate-business`,
             accountingEffect: relationship === "unclassified" ? "真实实付保留；签约关系待核对，不凭付款方判定分类" : "施工企业实际付款及核销；不再次确认成本" }, p.recordedByUserId);
         }
         const requests = await tx.paymentRequest.findMany({ where: scope, take: MAX_ROWS + 1 }); assertBounded(requests);
@@ -541,15 +568,16 @@ export class ContractRelationshipLedgerService {
         for (const payment of historicalPayments) {
           const takeover = takeoverById.get(payment.takeoverId); if (!takeover) continue;
           const row = normal(takeover.contractId, takeover.contractVersionId, payment.id); if (!row) continue;
-          pushRow({ ...row, actualPayer: payment.payerName ?? "待核对实际付款方", amountCents: payment.amountCents.toString(), occurredAt: payment.paidAt.toISOString(),
+          pushRow({ ...row, sourceMode: "legacy_takeover", voucherStatus: "not_applicable", voucherStatusLabel: "历史接管留存", actualPayer: payment.payerName ?? "待核对实际付款方", amountCents: payment.amountCents.toString(), occurredAt: payment.paidAt.toISOString(),
             createdAt: toIsoTimestamp(payment.createdAt) ?? payment.paidAt.toISOString(),
             accountingEffect: "已激活历史实付；不重复确认成本", detailPath: `/历史合同接管?projectId=${encodeURIComponent(row.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}` }, contractById.get(takeover.contractId)?.ownerUserId);
         }
+        // B8：同时放开老历史接管与极简接管无逐笔明细时的汇总期初实付（已通过 takeoverIdsWithDetailedPayments 去重防双算）。
         for (const takeover of takeovers) {
           if (takeoverIdsWithDetailedPayments.has(takeover.id)) continue;
           if (takeover.takeoverStatus !== "confirmed") continue;
           const version = versionById.get(takeover.contractVersionId);
-          if (!version || !isSimpleTakeoverDraft(version.draftData)) continue;
+          if (!version) continue;
           const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
           const proxyPaidCents = BigInt(takeover.historicalProxyPaidCents ?? 0n);
           const advanceOutsidePaidCents = historicalAdvancePaymentBasis({
@@ -559,10 +587,16 @@ export class ContractRelationshipLedgerService {
           }).advanceOutsidePaidTotalCents;
           const totalPaidCents = paidCents + advanceOutsidePaidCents + proxyPaidCents;
           if (totalPaidCents <= 0n || !takeover.activatedAt) continue;
-          const row = normal(takeover.contractId, takeover.contractVersionId, `simple-opening-paid:${takeover.id}`);
+          const rowId = isSimpleTakeoverDraft(version.draftData)
+            ? `simple-opening-paid:${takeover.id}`
+            : `historical-opening-paid:${takeover.id}`;
+          const row = normal(takeover.contractId, takeover.contractVersionId, rowId);
           if (!row || row.relationship === "upward") continue;
           pushRow({
             ...row,
+            sourceMode: "legacy_takeover",
+            voucherStatus: "not_applicable",
+            voucherStatusLabel: "历史接管留存",
             actualPayer: row.signingParty,
             amountCents: totalPaidCents.toString(),
             occurredAt: takeover.activatedAt.toISOString(),
@@ -604,7 +638,7 @@ export class ContractRelationshipLedgerService {
             : Promise.resolve([])
         ]); assertBounded(executions, payments, convertedTempAdvances);
         const executionIds = executions.map((e) => e.id).filter((id): id is string => typeof id === "string" && id.length > 0);
-        const [executionRefunds, executionCorrections] = await Promise.all([
+        const [executionRefunds, executionCorrections, supplementaryVouchers, outboundLoanOffsets] = await Promise.all([
           executionIds.length &&
           typeof (tx as unknown as { paymentExecutionRefund?: { findMany?: unknown } })
             .paymentExecutionRefund?.findMany === "function"
@@ -626,7 +660,30 @@ export class ContractRelationshipLedgerService {
                   status: "confirmed",
                   confirmedAt: { lte: cutoff }
                 },
-                select: { paymentExecutionId: true, amountDeltaCents: true }
+                select: {
+                  id: true,
+                  paymentExecutionId: true,
+                  amountDeltaCents: true,
+                  correctedPaidAt: true,
+                  confirmedAt: true,
+                  createdAt: true
+                }
+              })
+            : Promise.resolve([]),
+          executionIds.length &&
+          typeof (tx as unknown as { registeredPaymentVoucher?: { findMany?: unknown } })
+            .registeredPaymentVoucher?.findMany === "function"
+            ? tx.registeredPaymentVoucher.findMany({
+                where: { executionId: { in: executionIds } },
+                select: { executionId: true, fileId: true }
+              })
+            : Promise.resolve([]),
+          executionIds.length &&
+          typeof (tx as unknown as { paymentExecutionOutboundLoanOffset?: { findMany?: unknown } })
+            .paymentExecutionOutboundLoanOffset?.findMany === "function"
+            ? tx.paymentExecutionOutboundLoanOffset.findMany({
+                where: { paymentExecutionId: { in: executionIds } },
+                select: { paymentExecutionId: true, cashPaidCents: true }
               })
             : Promise.resolve([])
         ]);
@@ -639,23 +696,67 @@ export class ContractRelationshipLedgerService {
           );
         }
         const correctionDeltaByExecutionId = new Map<string, bigint>();
+        const latestCorrectedPaidAtByExecutionId = new Map<string, { paidAt: Date; sortKey: number }>();
         for (const correction of executionCorrections) {
           correctionDeltaByExecutionId.set(
             correction.paymentExecutionId,
             (correctionDeltaByExecutionId.get(correction.paymentExecutionId) ?? 0n) + correction.amountDeltaCents
           );
+          const correctedPaidAt = (correction as { correctedPaidAt?: Date | null }).correctedPaidAt;
+          if (correctedPaidAt instanceof Date && !Number.isNaN(correctedPaidAt.getTime())) {
+            const confirmedAt = (correction as { confirmedAt?: Date | null }).confirmedAt;
+            const createdAt = (correction as { createdAt?: Date | null }).createdAt;
+            const sortKey =
+              confirmedAt instanceof Date
+                ? confirmedAt.getTime()
+                : createdAt instanceof Date
+                  ? createdAt.getTime()
+                  : 0;
+            const prev = latestCorrectedPaidAtByExecutionId.get(correction.paymentExecutionId);
+            if (!prev || sortKey >= prev.sortKey) {
+              latestCorrectedPaidAtByExecutionId.set(correction.paymentExecutionId, {
+                paidAt: correctedPaidAt,
+                sortKey
+              });
+            }
+          }
         }
+        const supplementaryVoucherExecutionIds = new Set(
+          supplementaryVouchers
+            .filter((v) => Boolean(v.fileId))
+            .map((v) => v.executionId)
+        );
+        const zeroCashOffsetExecutionIds = new Set(
+          outboundLoanOffsets
+            .filter((offset) => offset.cashPaidCents === 0n)
+            .map((offset) => offset.paymentExecutionId)
+        );
         for (const e of executions) { const r = requestById.get(e.paymentRequestId); if (!r || !r.contractId || !r.contractVersionId) continue;
           const row = normal(r.contractId, r.contractVersionId, e.id); if (!row) continue;
           const netCents =
             e.amountCents +
             (correctionDeltaByExecutionId.get(e.id) ?? 0n) -
             (refundByExecutionId.get(e.id) ?? 0n);
-          const effectiveAmountCents = netCents > 0n ? netCents : 0n;
+          // B8：100% 全额退款或负向冲减至净实付 <= 0 的执行行不再输出 ¥0.00 行虚增实付笔数。
+          if (netCents <= 0n) continue;
+          // B6：若存在已确认的实付日期更正，以最新已确认 correctedPaidAt 作为实际付款日期参与基准日/区间筛选与展示。
+          const effectivePaidAt = latestCorrectedPaidAtByExecutionId.get(e.id)?.paidAt ?? e.paidAt;
+          const isZeroCashOffset = zeroCashOffsetExecutionIds.has(e.id);
+          const hasVoucher = Boolean(e.voucherFileId) || supplementaryVoucherExecutionIds.has(e.id);
+          const voucherStatus: PaymentLedgerVoucherStatus = isZeroCashOffset
+            ? "exempt"
+            : hasVoucher
+              ? "uploaded"
+              : "pending";
+          const voucherStatusLabel = isZeroCashOffset
+            ? "抵扣免凭证"
+            : hasVoucher
+              ? "已传凭证"
+              : "待补凭证";
           const payerCompanyId=e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot,payerCompanyName=e.payerAttestation?.holderNameSnapshot??e.companyEntityNameSnapshot;
           if(payerCompanyId&&payerCompanyName)involvedCompanies.set(payerCompanyId,payerCompanyName);
-          pushRow({ ...row, reference: r.code, involvedCompanyIds:[row.companyEntityId,e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot].filter((id):id is string=>!!id), actualPayer: e.payerAttestation?.holderNameSnapshot ?? (e.paymentSubjectType === "affiliate" ? frozenBySource.get(`payment_execution:${e.id}`)?.affiliateNameSnapshot ?? versionById.get(r.contractVersionId)?.affiliateNameSnapshot ?? "待核对施工企业" : e.companyEntityNameSnapshot), amountCents: effectiveAmountCents.toString(),
-            occurredAt: e.paidAt.toISOString(), createdAt: toIsoTimestamp(e.createdAt) ?? e.paidAt.toISOString(), accountingEffect: "实际资金流出及核销；不再次确认成本", detailPath: `/付款管理/${encodeURIComponent(r.id)}` }, e.executedByUserId); }
+          pushRow({ ...row, paymentRequestId: r.id, sourceMode: "company_execution", voucherStatus, voucherStatusLabel, reference: r.code, involvedCompanyIds:[row.companyEntityId,e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot].filter((id):id is string=>!!id), actualPayer: e.payerAttestation?.holderNameSnapshot ?? (e.paymentSubjectType === "affiliate" ? frozenBySource.get(`payment_execution:${e.id}`)?.affiliateNameSnapshot ?? versionById.get(r.contractVersionId)?.affiliateNameSnapshot ?? "待核对施工企业" : e.companyEntityNameSnapshot), amountCents: netCents.toString(),
+            occurredAt: effectivePaidAt.toISOString(), createdAt: toIsoTimestamp(e.createdAt) ?? effectivePaidAt.toISOString(), accountingEffect: "实际资金流出及核销；不再次确认成本", detailPath: `/付款管理/${encodeURIComponent(r.id)}` }, e.executedByUserId); }
         for (const conversion of convertedTempAdvances) {
           const row = normal(conversion.contractId, conversion.contractVersionId, `temp-advance-conversion:${conversion.id}`);
           if (!row) continue;
@@ -665,6 +766,9 @@ export class ContractRelationshipLedgerService {
           const paidAt = conversion.advance.executions[0]?.paidAt ?? conversion.convertedAt;
           pushRow({
             ...row,
+            sourceMode: "temp_advance_conversion",
+            voucherStatus: "uploaded",
+            voucherStatusLabel: "暂付转挂留存",
             reference: conversion.advance.code,
             involvedCompanyIds: [row.companyEntityId, payerCompanyId].filter((id): id is string => !!id),
             actualPayer: payerCompanyName || row.signingParty,
@@ -675,10 +779,22 @@ export class ContractRelationshipLedgerService {
             detailPath: `/待补合同暂付款/${encodeURIComponent(conversion.temporaryAdvanceId)}`
           }, conversion.advance.applicantUserId ?? conversion.convertedByUserId);
         }
-        for (const s of payments) pushRow({ ...base(s.projectId, s.id, legacyInternal.has(s.contractLedgerId) ? "unclassified" : "outside"),
-          reference: s.externalPaymentReference ?? externalByLedger.get(s.contractLedgerId)?.externalContractReference ?? "施工企业付款",
-          signingParty: s.affiliateNameSnapshot, counterparty: s.counterpartyName, actualPayer: s.affiliateNameSnapshot,
-          amountCents: signed(s.amountCents, s.effectDirection), occurredAt: s.paidAt.toISOString(), createdAt: toIsoTimestamp(s.createdAt) ?? s.paidAt.toISOString(), accountingEffect: "施工企业实际付款及核销；不再次确认成本" }, s.recordedByUserId);
+        for (const s of payments) {
+          const hasEvidence = Boolean(s.evidenceFileId);
+          pushRow({ ...base(s.projectId, s.id, legacyInternal.has(s.contractLedgerId) ? "unclassified" : "outside"),
+            paymentRequestId: s.paymentRequestId ?? null,
+            sourceMode: "affiliate_payment",
+            voucherStatus: hasEvidence ? "uploaded" : "not_applicable",
+            voucherStatusLabel: hasEvidence ? "已传凭证" : "按登记依据",
+            reference: s.externalPaymentReference ?? externalByLedger.get(s.contractLedgerId)?.externalContractReference ?? "施工企业付款",
+            name: s.description?.trim() || externalByLedger.get(s.contractLedgerId)?.externalContractReference || "施工企业实际付款",
+            signingParty: s.affiliateNameSnapshot, counterparty: s.counterpartyName, actualPayer: s.affiliateNameSnapshot,
+            amountCents: signed(s.amountCents, s.effectDirection), occurredAt: s.paidAt.toISOString(), createdAt: toIsoTimestamp(s.createdAt) ?? s.paidAt.toISOString(),
+            detailPath: s.paymentRequestId
+              ? `/付款管理/${encodeURIComponent(s.paymentRequestId)}`
+              : `/项目经营?projectId=${encodeURIComponent(s.projectId)}&tab=affiliate-business`,
+            accountingEffect: "施工企业实际付款及核销；不再次确认成本" }, s.recordedByUserId);
+        }
       } else {
         const [bankReceipts, matches, receipts] = await Promise.all([
           tx.operatingFact.findMany({where:{...scope,sourceType:"fund_execution",direction:"inflow",status:"confirmed",occurredAt:{lte:cutoff},impacts:{some:{impactKind:"company_project_funds_increase",direction:"increase"}}},include:{impacts:true},take:MAX_ROWS+1}),
@@ -729,7 +845,8 @@ export class ContractRelationshipLedgerService {
         for(const p of proxy){
           const frozen=p.frozenSource as unknown as {contractRelationship:"inside"|"outside";reference:string;counterparty:string;companyEntityId:string|null;debtor:{kind:string;id:string;name:string};actualPayer:{kind:string;id:string;name:string};payee:{kind:string;id:string;name:string}};
           const involved=[frozen.debtor,frozen.actualPayer].filter(p=>p.kind==="participating_company");for(const party of involved)involvedCompanies.set(party.id,party.name);
-          const row={...base(p.projectId,p.id,frozen.contractRelationship),involvedCompanyIds:involved.map(p=>p.id),reference:frozen.reference,name:frozen.reference,signingParty:frozen.debtor.name,counterparty:frozen.counterparty,companyEntityId:frozen.companyEntityId,actualPayer:p.entryKind==="repayment"?frozen.debtor.name:p.entryKind==="refund"?frozen.payee.name:frozen.actualPayer.name,amountCents:(p.entryKind==="refund"?-p.amountCents:p.amountCents).toString(),occurredAt:p.occurredAt.toISOString(),createdAt:toIsoTimestamp(p.createdAt)??p.occurredAt.toISOString(),accountingEffect:p.entryKind==="repayment"?"归还代付往来；不再核销下游欠款、不增加成本":p.entryKind==="refund"?"退款恢复应付和资金，冲回代付往来；不是收入":"代付核销原下游应付一次，形成主体往来；不改变原合同分类",detailPath:`/项目经营?projectId=${encodeURIComponent(p.projectId)}`};
+          const hasEvidence = Boolean(p.evidenceFileId);
+          const row: ContractRelationshipLedgerRow={...base(p.projectId,p.id,frozen.contractRelationship),paymentRequestId:p.paymentRequestId??null,sourceMode:"proxy_execution",voucherStatus:hasEvidence?"uploaded":"pending",voucherStatusLabel:hasEvidence?"已传凭证":"待补凭证",involvedCompanyIds:involved.map(p=>p.id),reference:frozen.reference,name:frozen.reference,signingParty:frozen.debtor.name,counterparty:frozen.counterparty,companyEntityId:frozen.companyEntityId,actualPayer:p.entryKind==="repayment"?frozen.debtor.name:p.entryKind==="refund"?frozen.payee.name:frozen.actualPayer.name,amountCents:(p.entryKind==="refund"?-p.amountCents:p.amountCents).toString(),occurredAt:p.occurredAt.toISOString(),createdAt:toIsoTimestamp(p.createdAt)??p.occurredAt.toISOString(),accountingEffect:p.entryKind==="repayment"?"归还代付往来；不再核销下游欠款、不增加成本":p.entryKind==="refund"?"退款恢复应付和资金，冲回代付往来；不是收入":"代付核销原下游应付一次，形成主体往来；不改变原合同分类",detailPath:p.paymentRequestId?`/付款管理/${encodeURIComponent(p.paymentRequestId)}`:`/项目经营?projectId=${encodeURIComponent(p.projectId)}&tab=affiliate-business`};
           // 主体间归还单列说明，不加进对外下游实付小计。
           if(p.entryKind==="repayment") {row.amountLabel="主体间归还（不计对外付款）";row.amountCents="0";row.documentAmountCents=p.amountCents.toString();}
           pushRow(row, p.recordedByUserId);

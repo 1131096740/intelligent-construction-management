@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const workbench = readFileSync(new URL("./PaymentWorkbenchPage.vue", import.meta.url), "utf8");
+const workbenchList = readFileSync(new URL("./PaymentWorkbenchListPage.vue", import.meta.url), "utf8");
 const ledger = readFileSync(new URL("./PaymentListPage.vue", import.meta.url), "utf8");
+const fullLedger = readFileSync(new URL("./components/FullPaymentLedgerPanel.vue", import.meta.url), "utf8");
 const detail = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
 const coreFlowApi = readFileSync(
   new URL("../../api/core-flow-read.api.ts", import.meta.url),
@@ -10,15 +12,19 @@ const coreFlowApi = readFileSync(
 );
 
 describe("payment workbench structure", () => {
-  it("keeps creation in an independent workbench and the management page as a ledger", () => {
-    expect(workbench).toContain('title="付款工作台"');
+  it("keeps creation in /付款工作台/新建, in-progress workbench in PaymentWorkbenchListPage, and /付款管理 as a pure paid ledger", () => {
+    expect(workbench).toContain(":title=\"editingPayment ? '编辑付款申请' : '新建付款申请'\"");
     expect(workbench).toContain('id="create-payment-title"');
     expect(workbench).toContain("新建付款申请");
-    expect(ledger).toContain('title="合同付款台账"');
-    expect(ledger).toContain('title="付款记录"');
-    expect(ledger).toContain('path: "/付款工作台/新建"');
+    expect(workbenchList).toContain('title="付款工作台"');
+    expect(workbenchList).toContain('path: "/付款工作台/新建"');
+    expect(ledger).toContain("<FullPaymentLedgerPanel");
+    expect(ledger).not.toContain("<RegisteredPaymentExecutionPanel");
+    expect(ledger).not.toContain("<ContractRelationshipLedger");
     expect(ledger).not.toContain("createPaymentRequest");
     expect(ledger).not.toContain("createForm");
+    expect(fullLedger).toContain('title="合同付款台账"');
+    expect(fullLedger).toContain("已实付合同付款总台账");
   });
 
   it("uses TDesign selections for the project, contract, source and settlement chain without a legacy stage picker", () => {
@@ -104,25 +110,20 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("<SensitiveActionDialog");
   });
 
-  it("uses the server-owned payment lifecycle views, unified top-level tabs, and detail CAS action", () => {
-    expect(ledger).toContain("fetchPaymentLifecycleLedger");
-    expect(ledger).toContain('value: "formal_ledger"');
-    expect(ledger).not.toContain('value: "my_drafts"');
-    expect(ledger).toContain('value: "returned_for_revision"');
-    expect(ledger).toContain('value: "ended"');
-    expect(ledger).toContain('label="付款记录"');
-    expect(ledger).toContain("实付登记与已付");
-    expect(ledger).toContain('label="签约关系对账"');
-    expect(ledger).toContain("canViewRegisteredExecutions");
-    expect(ledger).toContain("legacyDraftViewNoticeVisible");
-    expect(ledger).toContain("付款申请草稿已统一保存在付款工作台草稿箱，当前已自动切回正式台账。");
-    expect(ledger).toContain("/付款工作台");
-    expect(ledger).toContain("ledgerSection");
-    expect(ledger).toContain("contractHandling");
-    expect(ledger).toContain("reviewId");
-    expect(ledger.indexOf("<BusinessStatusSummary")).toBeGreaterThan(-1);
-    expect(ledger.indexOf("<BusinessStatusSummary")).toBeLessThan(ledger.indexOf("<JgLedgerCard"));
-    expect(ledger).toContain("<t-pagination");
+  it("uses unified server-owned workbench views, single-table paid ledger without triple-stacking, and detail CAS action", () => {
+    expect(workbenchList).toContain("fetchPaymentWorkbenchUnified");
+    expect(workbenchList).toContain('value: "in_progress"');
+    expect(workbenchList).toContain('value: "my_drafts"');
+    expect(workbenchList).toContain('value: "returned_for_revision"');
+    expect(workbenchList).toContain('value: "ended"');
+    expect(workbenchList).toContain("<JgLedgerCard");
+    expect(workbenchList).toContain("<t-pagination");
+    expect(ledger).not.toContain("fetchPaymentLifecycleLedger");
+    expect(fullLedger).toContain("fetchContractRelationshipLedger");
+    expect(fullLedger).toContain("fetchPaymentLedgerCrossCounts");
+    expect(fullLedger).not.toContain("<RegisteredPaymentExecutionPanel");
+    expect(fullLedger).not.toContain("ContractRelationshipLedger.vue");
+    expect(fullLedger).not.toMatch(/<ContractRelationshipLedger(?:\s+initial-section|\s*\/?>)/);
     expect(detail).not.toContain("<BusinessDraftAction");
     expect(detail).not.toContain("<BusinessActionPanel");
     expect(detail).not.toContain("<BusinessEntryReadonlySnapshot");
@@ -216,12 +217,19 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("formDraft.saveDraftAndStartNext(");
   });
 
-  it("gates payment ledger return actions by ledger_payment access in workbench and detail pages", () => {
+  it("gates payment ledger and workbench navigation actions by access rights across workbench, create form, and detail pages", () => {
+    expect(workbench).toContain("const canOpenPaymentWorkbench = computed(");
     expect(workbench).toContain("const canOpenPaymentLedger = computed(");
+    expect(workbench).toContain('"payment_workbench"');
     expect(workbench).toContain('"ledger_payment"');
-    expect(workbench).toContain('v-if="canOpenPaymentLedger"');
-    expect(workbench).toContain(":action-label=\"canOpenPaymentLedger ? '前往付款台账' : undefined\"");
-    expect(workbench).toContain('router.push(canOpenPaymentLedger.value ? "/付款管理" : "/首页")');
+    expect(workbench).toContain('v-if="canOpenPaymentWorkbench"');
+    expect(workbench).toContain('router.push("/付款工作台")');
+    expect(workbench).not.toContain("shouldRedirectToPaymentLedger");
+    expect(workbench).not.toContain('router.replace("/付款管理")');
+
+    expect(workbenchList).toContain('"ledger_payment"');
+    expect(workbenchList).toContain("showPaidLedgerCrossLink");
+    expect(workbenchList).toContain("查看与跟进本人发起的合同付款申请与草稿。");
 
     expect(detail).toContain("const canOpenPaymentLedger = computed(");
     expect(detail).toContain("const canOpenPaymentWorkbench = computed(");
@@ -230,9 +238,9 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("← 返回付款工作台");
   });
 
-  it("auto-redirects non-creator ledger roles on /付款工作台, merges duplicate recorded payment list on detail, and passes audit query params", () => {
-    expect(workbench).toContain("const shouldRedirectToPaymentLedger = computed");
-    expect(workbench).toContain('router.replace("/付款管理")');
+  it("keeps detail page recorded payment merge and audit query params untouched while removing legacy auto-redirect from create form", () => {
+    expect(workbench).toContain("当前岗位无需新建付款申请");
+    expect(workbench).not.toContain('router.replace("/付款管理")');
 
     expect(detail).toContain(':hide-recorded-list="true"');
     expect(detail).toContain("查看登记结果");

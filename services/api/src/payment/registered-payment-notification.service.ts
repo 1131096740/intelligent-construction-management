@@ -525,7 +525,7 @@ export class RegisteredPaymentNotificationService extends DutyNotificationPollin
         if (!source) continue;
         const {payment}=source;
         const {status}=this.currentAttempt(byId,row);
-        items.push({ businessCode: payment.code, status, summary: `付款申请${payment.code}已批准，请查看当前实际付款待办`, targetPath: `/付款管理?payment=${encodeURIComponent(payment.code)}` });
+        items.push({ businessCode: payment.code, status, summary: `付款申请${payment.code}已批准，请查看当前实际付款待办`, targetPath: `/付款管理/${encodeURIComponent(payment.code)}?openPayment=1` });
       }
       return { items, total: items.length };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

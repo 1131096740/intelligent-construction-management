@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 602,
+    "registeredActionCount": 603,
     "pageActionCount": 97,
-    "backgroundActionCount": 505,
-    "reachableVueFileCount": 307,
-    "routeRootCount": 108,
-    "totalVueFileCount": 311,
-    "parsedVueFileCount": 311,
-    "reachableProductionModuleCount": 556,
-    "templateEventDirectiveCount": 3026,
+    "backgroundActionCount": 506,
+    "reachableVueFileCount": 309,
+    "routeRootCount": 109,
+    "totalVueFileCount": 313,
+    "parsedVueFileCount": 313,
+    "reachableProductionModuleCount": 558,
+    "templateEventDirectiveCount": 3049,
     "propCallbackDirectiveCount": 0,
-    "coveredProductionMutationConsumerCount": 603,
-    "candidateProductionMutationConsumerCount": 603,
-    "acceptedProductionMutationConsumerCount": 603,
-    "productionMutationConsumerPairCount": 603,
+    "coveredProductionMutationConsumerCount": 604,
+    "candidateProductionMutationConsumerCount": 604,
+    "acceptedProductionMutationConsumerCount": 604,
+    "productionMutationConsumerPairCount": 604,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 563,
-    "reachableProductionModuleCount": 556,
-    "totalVueFileCount": 311,
-    "parsedVueFileCount": 311
+    "totalProductionModuleCount": 565,
+    "reachableProductionModuleCount": 558,
+    "totalVueFileCount": 313,
+    "parsedVueFileCount": 313
   },
   "actions": [
     {
@@ -39,7 +39,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -106,7 +105,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -6019,7 +6017,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -6085,7 +6082,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -6151,7 +6147,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -6217,7 +6212,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -6283,7 +6277,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -6349,7 +6342,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -6415,7 +6407,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/专项核对",
         "/项目经营"
       ],
@@ -11753,7 +11744,6 @@
       "id": "duty-sms.retry",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId",
         "/公司互转台账",
         "/垫资本金归还/:applicationId",
@@ -11765,7 +11755,6 @@
         "/零星材料付款/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId",
         "/借款总台账/双向互抵/:id",
         "/借款总台账/坏账核销/:id",
@@ -31140,10 +31129,10 @@
       "id": "payment-basis.download-signed-attachment",
       "usage": "page_action",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
       "trigger": {
@@ -33131,10 +33120,10 @@
       "id": "payment-request.create-local-form",
       "usage": "background",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
       "trigger": {
@@ -33142,7 +33131,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 1994,
+        "sourceLine": 1990,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33261,10 +33250,10 @@
       "id": "payment-request.workbench.revise-and-submit",
       "usage": "background",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
       "trigger": {
@@ -33272,7 +33261,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2179,
+        "sourceLine": 2175,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33326,10 +33315,10 @@
       "id": "payment-request.workbench.save-draft",
       "usage": "background",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
       "trigger": {
@@ -33337,7 +33326,7 @@
         "event": "call",
         "handler": "savePaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 2167,
+        "sourceLine": 2163,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33381,6 +33370,71 @@
             "localCallChain": [
               "savePaymentDraftWithCapability",
               "savePaymentRequestDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-workbench.user-form-draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deletePaymentWorkbenchUserFormDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1193,
+        "sourceColumn": 0
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "wrapper": "deleteUserFormDraft",
+          "method": "DELETE",
+          "path": "/user-form-drafts/:param",
+          "normalizedKey": "DELETE /user-form-drafts/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/user-form-drafts/:id",
+            "normalizedKey": "DELETE /user-form-drafts/:param",
+            "controller": "UserFormDraftController",
+            "handler": "remove",
+            "sourceFile": "services/api/src/user-form-draft/user-form-draft.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deletePaymentWorkbenchUserFormDraftWithCapability",
+              "deleteUserFormDraft"
             ]
           },
           "ticketFollowups": []
@@ -34471,7 +34525,6 @@
       ],
       "ownerRoutePaths": [
         "/业主结算与收款",
-        "/付款管理",
         "/付款管理/:paymentId",
         "/借款总台账/双向互抵/:id/修改",
         "/借款总台账/双向互抵/新建",
@@ -35348,7 +35401,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35415,7 +35467,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35482,7 +35533,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35549,7 +35599,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35616,7 +35665,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35719,7 +35767,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35786,7 +35833,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35853,7 +35899,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35920,7 +35965,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35987,7 +36031,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -36054,7 +36097,6 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -38392,11 +38434,9 @@
       "id": "registered-payment.lookup-original",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -38492,11 +38532,9 @@
       "id": "registered-payment.outbound-loan-offset.evidence.download",
       "usage": "background",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -38615,11 +38653,9 @@
       "id": "registered-payment.outbound-loan-offset.evidence.upload",
       "usage": "background",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -38685,11 +38721,9 @@
       "id": "registered-payment.register",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -38751,11 +38785,9 @@
       "id": "registered-payment.supplement-voucher",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -38817,11 +38849,9 @@
       "id": "registered-payment.upload-voucher",
       "usage": "background",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -44345,12 +44375,12 @@
       "id": "user-form-draft-panel.delete",
       "usage": "background",
       "routePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款",
         "/资金账户"
       ],
       "ownerRoutePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/借款总台账",
         "/合同管理/老项目旧欠抵扣",
         "/垫资本金归还/:applicationId",
@@ -44420,7 +44450,7 @@
       "id": "user-form-draft.create",
       "usage": "background",
       "routePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款",
         "/线下已付补录/新建",
         "/资金账户/垫资借款/新建",
@@ -44428,7 +44458,7 @@
         "/资金账户/项目现金回流/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/借款总台账/双向互抵/:id/修改",
         "/借款总台账/双向互抵/新建",
         "/借款总台账/对外出借/:id/修改",
@@ -44517,7 +44547,7 @@
       "id": "user-form-draft.delete",
       "usage": "background",
       "routePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款",
         "/线下已付补录/新建",
         "/资金账户/垫资借款/新建",
@@ -44525,7 +44555,7 @@
         "/资金账户/项目现金回流/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/借款总台账/双向互抵/:id/修改",
         "/借款总台账/双向互抵/新建",
         "/借款总台账/对外出借/:id/修改",
@@ -44614,7 +44644,7 @@
       "id": "user-form-draft.update",
       "usage": "background",
       "routePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款",
         "/线下已付补录/新建",
         "/资金账户/垫资借款/新建",
@@ -44622,7 +44652,7 @@
         "/资金账户/项目现金回流/新建"
       ],
       "ownerRoutePaths": [
-        "/付款工作台",
+        "/付款工作台/新建",
         "/借款总台账/双向互抵/:id/修改",
         "/借款总台账/双向互抵/新建",
         "/借款总台账/对外出借/:id/修改",
