@@ -246,7 +246,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       mkRound("r-tca", "temporary_contract_advance", "tca-1", 20),
       mkRound("r-tcc", "temporary_contract_advance_expense_conversion", "tcc-1", 30),
       mkRound("r-cwc", "contract_work_completion", "cwc-1", 40),
-      mkRound("r-pfq", "project_financing_quota", "pfq-1", 50),
       mkRound("r-rpr", "registered_principal_return", "rpr-1", 70),
       mkRound("r-fbr", "fund_account_balance_registration", "fbr-1", 80),
       mkRound("r-ol", "outbound_loan", "ol-1", 100)
@@ -302,11 +301,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
           { id: "c-1", projectId: "proj-1", code: "HT-1", temporaryCode: null, name: "主合同" }
         ])
       },
-      projectFinancingQuota: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "pfq-1", projectId: "proj-1", amountCents: 300000n, reason: "融资额度申请", status: "rejected" }
-        ])
-      },
       projectSettlementExceptionQuota: {
         findMany: jest.fn().mockResolvedValue([
           { id: "pseq-1", projectId: "proj-1", amountCents: 120000n, reason: "例外额度申请", status: "rejected" }
@@ -341,7 +335,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       "temporary_contract_advance",
       "temporary_contract_advance_expense_conversion",
       "contract_work_completion",
-      "project_financing_quota",
       "registered_principal_return",
       "fund_account_balance_registration",
       "outbound_loan"

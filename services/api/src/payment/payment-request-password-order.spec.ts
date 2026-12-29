@@ -39,19 +39,21 @@ describe("PaymentRequest password verification order", () => {
       {} as never,
       auth as never,
       undefined,
-      undefined,
-      { lockFundingContext: jest.fn(), allocateExecution: jest.fn() } as never
+      undefined
     );
 
     await expect(
-      service.recordExecution("payment-1", "unauthorized-user", {
+      service.recordRegisteredExecution("payment-1", "unauthorized-user", {
         amountCents: "1000",
         paidAt: "2026-11-01",
         expectedPaymentUpdatedAt: "2026-11-01T00:00:00.000Z",
         idempotencyKey: "11111111-1111-4111-8111-111111111111",
-        voucherFileId: "file-1",
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "not_included",
+        sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "1000" }],
         confirmationPassword: "wrong"
-      } as never)
+      })
     ).rejects.toThrow(ForbiddenException);
 
     expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();

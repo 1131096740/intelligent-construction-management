@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { verifyApprovedPdf } from "./approval-pdf-acceptance.test-support";
 import { verifyLayoutPreviewHttp } from "./layout-preview-http.acceptance";
 import { INestApplication } from "@nestjs/common";
@@ -13,12 +14,10 @@ import * as ExcelJS from "exceljs";
 import { createRequire } from "node:module";
 import type { BusinessEntryFrozenSnapshot, BusinessEntrySceneDefinition, ContractDetailReadModel, ContractPaymentApplicationPreviewReadModel, PaymentDetailReadModel } from "@jiangkong/shared-domain";
 import { AppModule } from "../app.module";
-import { ProjectService } from "../project/project.service";
 import { SEED_LAYOUT_FONT } from "../contract-document/seed-layout-docx-source";
 import { PrismaService } from "./prisma.service";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
-import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import { openSignedSettlementQualification } from "./signed-settlement-qualification.test-support";
 
 const enabled = process.env.RUN_POL114_HTTP_PG16 === "1";
@@ -716,64 +715,76 @@ if (enabled) {
       await verifyApprovedPdf({ db: prisma, baseUrl, token, password: paymentPdfActor.password,
         businessType: "payment_request", businessId: payment.id,
         roles: ["comprehensive_director", "project_manager", "finance_director", "contract_director", "chairman"], label: settlementFinance ? "结算付款" : "直接付款" });
-      const quotaEvidence = await upload("synthetic-quota.pdf", "application/pdf", await pdf.save());
-      const quota = await app.get(ProjectService).requestProjectFinancingQuota(project.id, projectFinanceUserId, {
-        idempotencyKey: randomUUID(), amountCents: "10000", reason: "合成公开付款链额度", attachmentFileId: quotaEvidence.id
-      });
-      for (const reviewerId of [projectFinanceUserId, actorUserId]) {
-        const identity = await loginAs(reviewerId);
-        const signature = new FormData();
-        signature.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "synthetic-quota-signature.png");
-        const signedResponse = await fetch(`${baseUrl}/me/signature/canvas`, {
-          method: "POST", headers: { authorization: `Bearer ${token}` }, body: signature
+      const financeIdentity = await loginAs(roleUsers.get("finance_staff")!);
+      const fundScopeKey = `company:${company.id}`;
+      let fundAccount = await prisma.registeredFundAccount.findUnique({ where: { scopeKey: fundScopeKey } });
+      if (!fundAccount) {
+        fundAccount = await prisma.registeredFundAccount.create({
+          data: { scopeKey: fundScopeKey, kind: "company", companyEntityId: company.id }
         });
-        if (!signedResponse.ok) throw new Error(`合成签名上传失败：${signedResponse.status}`);
-        const quotaCapability = await request<{ lifecycleToken: string }>("GET", `/projects/${project.id}/financing-quotas/${quota.quotaId}/review-capability`);
-        await request("POST", `/projects/${project.id}/financing-quotas/${quota.quotaId}/approval`, {
-          actionId: randomUUID(), expectedLifecycleToken: quotaCapability.lifecycleToken,
-          decision: "approve", confirmationPassword: identity.password,
-          selfReviewReason: "合成公开链由财务主管独立复核本人额度申请"
+        const openingReg = await prisma.fundAccountBalanceRegistration.create({
+          data: {
+            id: randomUUID(),
+            accountId: fundAccount.id,
+            version: 1,
+            kind: "opening",
+            status: "confirmed",
+            balanceYuan: new Prisma.Decimal("5000000.0000"),
+            asOfDate: "2026-01-01",
+            evidenceReference: "POL114-OPEN-001",
+            reconciliationNote: "合成公开合同链期初余额登记",
+            reason: "合成公开合同链期初余额登记",
+            idempotencyKey: `pol114-open-${randomUUID()}`,
+            payloadFingerprint: "a".repeat(64),
+            createdByUserId: roleUsers.get("finance_staff")!,
+            confirmedByUserId: projectFinanceUserId,
+            confirmedAt: new Date("2026-01-01T00:00:00.000Z")
+          }
+        });
+        await prisma.fundAccountSourceBatch.create({
+          data: {
+            id: randomUUID(),
+            registrationId: openingReg.id,
+            lineNo: 1,
+            amountYuan: new Prisma.Decimal("5000000.0000"),
+            sourceStatus: "known",
+            sourceName: "合成公司统筹资金期初",
+            projectStatus: "pending"
+          }
         });
       }
-      await verifyApprovedPdf({ db: prisma, baseUrl, token, password: actorPassword,
-        businessType: "project_financing_quota", businessId: quota.quotaId,
-        roles: ["finance_director", "chairman"], label: "融资额度" });
-      const financeIdentity = await loginAs(roleUsers.get("finance_staff")!);
-      const voucher = await upload("synthetic-payment-voucher.pdf", "application/pdf", await pdf.save());
       const executionAmounts = settlementFinance
         ? [BigInt(expectedApprovedAmountCents)]
         : [BigInt(expectedApprovedAmountCents) / 2n, BigInt(expectedApprovedAmountCents) - BigInt(expectedApprovedAmountCents) / 2n];
       const executionIds: string[] = [];
       for (const [index, amount] of executionAmounts.entries()) {
-        const executionVoucher = index === 0 ? voucher : await upload("synthetic-second-voucher.pdf", "application/pdf", await pdf.save());
         const actualPaidAt = new Date().toISOString();
-        const bankProof = await upload("synthetic-bank-proof.pdf", "application/pdf", await pdf.save());
-        await loginAs(projectFinanceUserId);
-        const holder = await upload("synthetic-holder.pdf", "application/pdf", await pdf.save());
-        const seededBank = await seedVerifiedBankObservationForTest(prisma, {
-          projectId: project.id, companyEntityId: company.id, accountNumber: "6222000011111111",
-          bankReference: randomUUID(), direction: "outflow", amountCents: amount.toString(), occurredAt: actualPaidAt,
-          recordedByUserId: roleUsers.get("finance_staff")!, confirmedByUserId: projectFinanceUserId,
-          evidenceFileId: bankProof.id, holderEvidenceFileId: holder.id, reason: "合成实付银行回单"
+        const latestReg = await prisma.fundAccountBalanceRegistration.findFirstOrThrow({
+          where: { accountId: fundAccount.id, status: "confirmed" },
+          orderBy: { version: "desc" }
         });
-        const bankReceiptReference = seededBank.reference;
-        await loginAs(roleUsers.get("finance_staff")!);
-
         const executable = await request<PaymentDetailReadModel & { executionContext: { expectedPaymentUpdatedAt: string } }>("GET", `/payments/${payment.id}`);
         expect(executable.executionContext).toMatchObject({ expectedPaymentUpdatedAt: expect.any(String) });
         if (process.env.COMPANY_TRANSFER_CORE_RECEIPT) {
           expect(executable.registeredExecutionCapability).toMatchObject({
-            supportedDomain: false, workflowReady: false, canSupplementVoucher: false
+            supportedDomain: true, allowedActor: true, workflowReady: true
           });
         }
         const executionBody = {
-          ...executable.executionContext, idempotencyKey: randomUUID(), amountCents: amount.toString(),
-          paidAt: actualPaidAt, bankReceiptReference, voucherFileId: executionVoucher.id, confirmationPassword: financeIdentity.password
+          ...executable.executionContext,
+          idempotencyKey: randomUUID(),
+          amountCents: amount.toString(),
+          paidAt: actualPaidAt,
+          scopeKey: fundScopeKey,
+          expectedRegistrationId: latestReg.id,
+          openingTreatment: "not_included",
+          autoAllocateSources: true,
+          confirmationPassword: financeIdentity.password
         };
-        const execution = await request<Identified>("POST", `/payments/${payment.id}/executions`, executionBody);
+        const execution = await request<Identified>("POST", `/payment-executions/${payment.id}/registrations`, executionBody);
         executionIds.push(execution.id);
         if (!settlementFinance) {
-          const replay = await request<Identified>("POST", `/payments/${payment.id}/executions`, executionBody);
+          const replay = await request<Identified>("POST", `/payment-executions/${payment.id}/registrations`, executionBody);
           expect(replay.id).toBe(execution.id);
           const persisted = await prisma.paymentRequest.findUniqueOrThrow({ where: { id: payment.id } });
           expect(persisted.paidAmountCents).toBe(executionAmounts.slice(0, index + 1).reduce((sum, value) => sum + value, 0n));
@@ -846,8 +857,11 @@ if (enabled) {
         expect(await prisma.paymentExecutionAllocation.count({ where: { paymentRequestId: payment.id } })).toBe(2);
         expect(await prisma.paymentExecution.count({ where: { paymentRequestId: payment.id } })).toBe(2);
         expect(await prisma.auditLog.count({ where: { action: "payment.execution.record", businessId: payment.id } })).toBe(2);
-        const funding = await prisma.projectFundingAllocation.findMany({ where: { executionId: { in: executionIds } } });
-        expect(funding.reduce((sum, row) => sum + row.amountCents, 0n)).toBe(BigInt(expectedApprovedAmountCents));
+        const registeredFundings = await prisma.registeredPaymentFunding.findMany({ where: { executionId: { in: executionIds } } });
+        expect(registeredFundings).toHaveLength(2);
+        const registeredAllocations = await prisma.registeredFundPaymentAllocation.findMany({ where: { executionId: { in: executionIds } } });
+        expect(registeredAllocations.reduce((sum, row) => sum + row.amountCents, 0n)).toBe(BigInt(expectedApprovedAmountCents));
+        expect(await prisma.projectFundingAllocation.count({ where: { executionId: { in: executionIds } } })).toBe(0);
       }
       if (settlementFinance) {
         const reviewer = roleUsers.get("contract_director")!;

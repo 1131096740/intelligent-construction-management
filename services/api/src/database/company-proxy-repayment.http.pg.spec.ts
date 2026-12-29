@@ -14,6 +14,7 @@ import { AppModule } from "../app.module";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createCompanyTransferFixture } from "./company-transfer-fixture";
+import { seedConfirmedProjectOwnCashForTest } from "./project-own-cash-fixture.test-support";
 import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import { PrismaService } from "./prisma.service";
 
@@ -104,10 +105,10 @@ run("project company proxy repayment on real PostgreSQL", () => {
         effectiveFrom: new Date("2026-07-01"), changeReason: "隔离合成", addedByUserId: a.recorderId,
       } });
     }
-    await db.projectReceipt.create({ data: {
-      projectId: a.projectId, receivedAt: new Date("2026-08-01"), amountCents: 100000n,
-      payerName: "隔离合成期初资金", sourceType: "other", voucherFileId: (await evidence(reconciler)).id, recordedByUserId: reconciler,
-    } });
+    await seedConfirmedProjectOwnCashForTest(db, {
+      projectId: a.projectId, occurredAt: new Date("2026-08-01"), amountCents: 100000n,
+      counterpartyName: "隔离合成期初资金", recordedByUserId: reconciler, confirmedByUserId: finance,
+    });
     const aAccount = "122233334444", bAccount = "222233334444";
     const verified = async (companyId: string, accountNumber: string, direction: "outflow" | "inflow", amountCents: string) => {
       const seeded = await seedVerifiedBankObservationForTest(db, {
@@ -428,8 +429,8 @@ run("project company proxy repayment on real PostgreSQL", () => {
       companyNameSnapshot: payerCompany.name, companyCreditCodeSnapshot: payerCompany.unifiedSocialCreditCode!,
       effectiveFrom: new Date(plan.openingDate), changeReason: "隔离合成", addedByUserId: finance,
     } });
-    await db.projectReceipt.create({ data: { projectId, receivedAt: new Date(plan.openingDate), amountCents: 100000n,
-      payerName: "合成期初资金", sourceType: "other", voucherFileId: (await evidence(finance)).id, recordedByUserId: finance } });
+    await seedConfirmedProjectOwnCashForTest(db, { projectId, occurredAt: new Date(plan.openingDate), amountCents: 100000n,
+      counterpartyName: "合成期初资金", recordedByUserId: finance, confirmedByUserId: director });
     const request = await db.paymentRequest.findUniqueOrThrow({ where: { id: paymentId } });
     const round = await db.approvalInstance.findUniqueOrThrow({ where: { id: approvedRound } });
     await call(director, `/payments/${paymentId}/approval`, {

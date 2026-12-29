@@ -15,7 +15,6 @@ import { AuditService } from "../audit/audit.service";
 import { FileService } from "../file/file.service";
 import { PaymentAmountService } from "../payment/payment-amount.service";
 import { PaymentRequestService } from "../payment/payment-request.service";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 
 const DATABASE_NAME = "jiangkong_payment_execution_concurrency";
 const localRequire = createRequire(__filename);
@@ -106,10 +105,11 @@ describe("payment execution PostgreSQL concurrency", () => {
       await assertTask07BankClaimNegatives(clients[0]!, fixture);
       await verifyRemainingCompetition(clients,fixture,gates,pending);
       const originalExecution = await clients[0]!.paymentExecution.findFirstOrThrow({ where: { paymentRequestId: fixture.scenarios.remaining.paymentId } });
-      const originalClaim = await clients[0]!.contractBankEventClaim.findUniqueOrThrow({
-        where: { sourceType_sourceId: { sourceType: "payment_execution", sourceId: originalExecution.id } }
+      const originalFunding = await clients[0]!.registeredPaymentFunding.findUniqueOrThrow({
+        where: { executionId: originalExecution.id }
       });
-      await expect(clients[0]!.contractBankEventClaim.delete({ where: { observationId: originalClaim.observationId } })).rejects.toThrow("contract_bank_event_immutable");
+      expect(originalFunding.actualPayerId).toBe(fixture.companyId);
+      await assertPaymentExecutionImmutable(clients[0]!, fixture.scenarios.remaining);
       await verifyIdempotentReplay(clients,fixture,gates,pending);
       await verifyFundingShortageZeroWrite(clients[0]!,fixture);
     } finally {
@@ -154,6 +154,9 @@ function fixtureIds() {
     companyId: `${prefix}_company`,
     companyVersionId: `${prefix}_company_version`,
     companyCreditCode: `PE${prefix.slice(4, 20).toUpperCase()}`,
+    shortageCompanyId: `${prefix}_shortage_company`,
+    shortageCompanyVersionId: `${prefix}_shortage_company_version`,
+    shortageCompanyCreditCode: `PS${prefix.slice(4, 20).toUpperCase()}`,
     verifierUserId: `${prefix}_verifier`,
     actorUserId: `${prefix}_finance`,
     scenarios: {
@@ -373,6 +376,18 @@ async function seedFixture(client: PrismaClientType, fixture: Fixture, formalPay
       mustChangePassword: false
     }
   });
+  const financeStaffPosition = await client.position.upsert({
+    where: { key: "finance_staff" },
+    create: { key: "finance_staff", name: "财务出纳" },
+    update: {}
+  });
+  await client.userPosition.create({
+    data: {
+      userId: fixture.actorUserId,
+      positionId: financeStaffPosition.id,
+      projectId: null
+    }
+  });
   await client.companyEntity.create({
     data: {
       id: fixture.companyId,
@@ -385,16 +400,80 @@ async function seedFixture(client: PrismaClientType, fixture: Fixture, formalPay
   });
 
   await client.companyEntityVersion.create({ data: { id: fixture.companyVersionId, companyEntityId: fixture.companyId, versionNo: 1, name: COMPANY_ENTITY_NAME, unifiedSocialCreditCode: fixture.companyCreditCode, isActive: true, action: "test_fixture", actorUserId: fixture.actorUserId } });
+  await client.companyEntity.create({
+    data: {
+      id: fixture.shortageCompanyId,
+      name: `${COMPANY_ENTITY_NAME}不足专户`,
+      unifiedSocialCreditCode: fixture.shortageCompanyCreditCode,
+      dataStatus: "complete",
+      currentVersionNo: 1,
+      isActive: true
+    }
+  });
+  await client.companyEntityVersion.create({
+    data: {
+      id: fixture.shortageCompanyVersionId,
+      companyEntityId: fixture.shortageCompanyId,
+      versionNo: 1,
+      name: `${COMPANY_ENTITY_NAME}不足专户`,
+      unifiedSocialCreditCode: fixture.shortageCompanyCreditCode,
+      isActive: true,
+      action: "test_fixture",
+      actorUserId: fixture.actorUserId
+    }
+  });
+
+  const seedCompanyFundAccount = async (companyId: string, balanceYuan: string) => {
+    const account = await client.registeredFundAccount.create({
+      data: {
+        scopeKey: `company:${companyId}`,
+        kind: "company",
+        companyEntityId: companyId
+      }
+    });
+    const registration = await client.fundAccountBalanceRegistration.create({
+      data: {
+        id: randomUUID(),
+        accountId: account.id,
+        version: 1,
+        kind: "opening",
+        status: "confirmed",
+        balanceYuan: new Prisma.Decimal(balanceYuan),
+        asOfDate: "2026-01-01",
+        evidenceReference: `PEC-OPEN-${companyId}`,
+        reconciliationNote: "付款实付并发验收期初资金登记",
+        reason: "付款实付并发验收期初资金登记",
+        idempotencyKey: `pec-open-${companyId}-${randomUUID()}`,
+        payloadFingerprint: "a".repeat(64),
+        createdByUserId: fixture.actorUserId,
+        confirmedByUserId: fixture.actorUserId,
+        confirmedAt: new Date("2026-01-01T00:00:00.000Z")
+      }
+    });
+    await client.fundAccountSourceBatch.create({
+      data: {
+        id: randomUUID(),
+        registrationId: registration.id,
+        lineNo: 1,
+        amountYuan: new Prisma.Decimal(balanceYuan),
+        sourceStatus: "known",
+        sourceName: "付款实付并发验收公司统筹期初",
+        projectStatus: "pending"
+      }
+    });
+  };
+  await seedCompanyFundAccount(fixture.companyId, "100.0000");
+  await seedCompanyFundAccount(fixture.shortageCompanyId, "2.0000");
+
   for (const scenario of Object.values(fixture.scenarios)) {
-    const cashAmountCents = scenario.label === "shortage" ? 200n : 1_000n;
+    const isShortage = scenario.label === "shortage";
     await seedScenario(
       client,
       fixture.actorUserId,
       scenario,
-      cashAmountCents,
-      fixture.companyId,
-      fixture.companyVersionId,
-      fixture.companyCreditCode,
+      isShortage ? fixture.shortageCompanyId : fixture.companyId,
+      isShortage ? fixture.shortageCompanyVersionId : fixture.companyVersionId,
+      isShortage ? fixture.shortageCompanyCreditCode : fixture.companyCreditCode,
       formalPayment
     );
   }
@@ -428,7 +507,6 @@ async function seedScenario(
   client: PrismaClientType,
   actorUserId: string,
   scenario: Scenario,
-  cashAmountCents: bigint,
   companyId: string,
   companyVersionId: string,
   companyCreditCode: string,
@@ -517,36 +595,60 @@ async function seedScenario(
       paidAmountCents: 0n
     }
   });
-  if (!formalPayment) await client.paymentRequest.create({
-    data: {
-      id: scenario.paymentId,
-      projectId: scenario.projectId,
-      settlementId: scenario.settlementId,
-      sourceType: "settlement",
-      contractId: scenario.contractId,
-      contractVersionId: scenario.contractVersionId,
-      paymentTermsVersionId: scenario.paymentTermsVersionId,
-      paymentTermsStageId: null,
-      code: `${scenario.paymentId}_code`,
-      status: "approved_pending_payment",
-      requestedAmountCents: 1_000n,
-      approvedAmountCents: 1_000n,
-      paidAmountCents: 0n,
-      paymentSubjectType: "our_company"
-    }
+  if (!formalPayment) {
+    await client.paymentRequest.create({
+      data: {
+        id: scenario.paymentId,
+        projectId: scenario.projectId,
+        settlementId: scenario.settlementId,
+        sourceType: "settlement",
+        contractId: scenario.contractId,
+        contractVersionId: scenario.contractVersionId,
+        paymentTermsVersionId: scenario.paymentTermsVersionId,
+        paymentTermsStageId: null,
+        code: `${scenario.paymentId}_code`,
+        status: "approved_pending_payment",
+        requestedAmountCents: 1_000n,
+        approvedAmountCents: 1_000n,
+        paidAmountCents: 0n,
+        paymentSubjectType: "our_company"
+      }
+    });
+    await client.approvalInstance.create({
+      data: {
+        businessType: "payment_request",
+        businessId: scenario.paymentId,
+        flowType: "payment.approve",
+        status: "approved",
+        applicantUserId: actorUserId,
+        currentNodeIndex: 0,
+        frozenNodes: [
+          {
+            name: "董事长",
+            mode: "any",
+            roleKeys: ["chairman"],
+            candidateUserIds: [actorUserId]
+          }
+        ]
+      }
+    });
+  }
+}
+
+async function latestCompanyRegistrationId(
+  client: PrismaClientType,
+  companyId: string
+) {
+  const account = await client.registeredFundAccount.findUniqueOrThrow({
+    where: { scopeKey: `company:${companyId}` },
+    select: { id: true }
   });
-  await client.projectReceipt.create({
-    data: {
-      id: scenario.receiptId,
-      projectId: scenario.projectId,
-      receivedAt: new Date("2026-07-01T00:00:00.000Z"),
-      amountCents: cashAmountCents,
-      payerName: "付款实付并发验收建设单位",
-      sourceType: "general_contractor_payment",
-      voucherFileId: `${scenario.receiptId}_voucher`,
-      recordedByUserId: actorUserId
-    }
+  const reg = await client.fundAccountBalanceRegistration.findFirstOrThrow({
+    where: { accountId: account.id, status: "confirmed" },
+    orderBy: { version: "desc" },
+    select: { id: true }
   });
+  return reg.id;
 }
 
 async function verifyRemainingCompetition(
@@ -557,6 +659,10 @@ async function verifyRemainingCompetition(
 ) {
   const scenario = fixture.scenarios.remaining;
   const payment = await paymentCoordinates(clients[0]!, scenario.paymentId);
+  const expectedRegistrationId = await latestCompanyRegistrationId(
+    clients[0]!,
+    fixture.companyId
+  );
   const firstPid = deferred<number>();
   const secondPid = deferred<number>();
   const firstAuditEntered = deferred();
@@ -573,30 +679,30 @@ async function verifyRemainingCompetition(
     new AuditService()
   );
   const paidAt = new Date(Date.now() - 60_000).toISOString();
-  const firstOperation = firstService.recordExecution(
+  const firstOperation = firstService.recordRegisteredExecution(
     scenario.paymentId,
     fixture.actorUserId,
     executionInput(
-      fixture.bankReferences,
+      fixture.companyId,
+      expectedRegistrationId,
       payment.updatedAt,
       randomUUID(),
       "700",
-      paidAt,
-      fixture.vouchers.remainingA
+      paidAt
     )
   );
   pendingOperations.push(firstOperation);
   await within(firstAuditEntered.promise, "remaining winner 未进入审计暂停点");
-  const secondOperation = secondService.recordExecution(
+  const secondOperation = secondService.recordRegisteredExecution(
     scenario.paymentId,
     fixture.actorUserId,
     executionInput(
-      fixture.bankReferences,
+      fixture.companyId,
+      expectedRegistrationId,
       payment.updatedAt,
       randomUUID(),
       "700",
-      paidAt,
-      fixture.vouchers.remainingB
+      paidAt
     )
   );
   pendingOperations.push(secondOperation);
@@ -639,6 +745,10 @@ async function verifyIdempotentReplay(
 ) {
   const scenario = fixture.scenarios.replay;
   const payment = await paymentCoordinates(clients[0]!, scenario.paymentId);
+  const expectedRegistrationId = await latestCompanyRegistrationId(
+    clients[0]!,
+    fixture.companyId
+  );
   const firstPid = deferred<number>();
   const secondPid = deferred<number>();
   const firstAuditEntered = deferred();
@@ -655,21 +765,21 @@ async function verifyIdempotentReplay(
     new AuditService()
   );
   const input = executionInput(
-    fixture.bankReferences,
+    fixture.companyId,
+    expectedRegistrationId,
     payment.updatedAt,
     randomUUID(),
     "400",
-    new Date(Date.now() - 60_000).toISOString(),
-    fixture.vouchers.replay
+    new Date(Date.now() - 60_000).toISOString()
   );
-  const firstOperation = firstService.recordExecution(
+  const firstOperation = firstService.recordRegisteredExecution(
     scenario.paymentId,
     fixture.actorUserId,
     input
   );
   pendingOperations.push(firstOperation);
   await within(firstAuditEntered.promise, "same-key winner 未进入审计暂停点");
-  const secondOperation = secondService.recordExecution(
+  const secondOperation = secondService.recordRegisteredExecution(
     scenario.paymentId,
     fixture.actorUserId,
     input
@@ -723,6 +833,40 @@ async function verifyCrossProjectVoucherUniqueness(
     paymentCoordinates(clients[0]!, firstScenario.paymentId),
     paymentCoordinates(clients[0]!, secondScenario.paymentId)
   ]);
+  const expectedRegistrationId = await latestCompanyRegistrationId(
+    clients[0]!,
+    fixture.companyId
+  );
+  const setupService = paymentService(
+    clients[0]!,
+    deferred<number>(),
+    new AuditService()
+  );
+  const paidAt = new Date(Date.now() - 60_000).toISOString();
+  const firstExecution = await setupService.recordRegisteredExecution(
+    firstScenario.paymentId,
+    fixture.actorUserId,
+    executionInput(
+      fixture.companyId,
+      expectedRegistrationId,
+      firstPayment.updatedAt,
+      randomUUID(),
+      "300",
+      paidAt
+    )
+  );
+  const secondExecution = await setupService.recordRegisteredExecution(
+    secondScenario.paymentId,
+    fixture.actorUserId,
+    executionInput(
+      fixture.companyId,
+      expectedRegistrationId,
+      secondPayment.updatedAt,
+      randomUUID(),
+      "300",
+      paidAt
+    )
+  );
   const firstPid = deferred<number>();
   const secondPid = deferred<number>();
   const firstAuditEntered = deferred();
@@ -731,39 +875,28 @@ async function verifyCrossProjectVoucherUniqueness(
   const firstService = paymentService(
     clients[0]!,
     firstPid,
-    pausingAudit(firstAuditEntered, releaseFirstAudit)
+    pausingAudit(
+      firstAuditEntered,
+      releaseFirstAudit,
+      "payment.execution.voucher.attach"
+    )
   );
   const secondService = paymentService(
     clients[1]!,
     secondPid,
     new AuditService()
   );
-  const paidAt = new Date(Date.now() - 60_000).toISOString();
-  const firstOperation = firstService.recordExecution(
-    firstScenario.paymentId,
+  const firstOperation = firstService.attachRegisteredVoucher(
+    firstExecution.id,
     fixture.actorUserId,
-    executionInput(
-      fixture.bankReferences,
-      firstPayment.updatedAt,
-      randomUUID(),
-      "300",
-      paidAt,
-      fixture.vouchers.crossShared
-    )
+    fixture.vouchers.crossShared
   );
   pendingOperations.push(firstOperation);
   await within(firstAuditEntered.promise, "cross-project winner 未进入审计暂停点");
-  const secondOperation = secondService.recordExecution(
-    secondScenario.paymentId,
+  const secondOperation = secondService.attachRegisteredVoucher(
+    secondExecution.id,
     fixture.actorUserId,
-    executionInput(
-      fixture.bankReferences,
-      secondPayment.updatedAt,
-      randomUUID(),
-      "300",
-      paidAt,
-      fixture.vouchers.crossShared
-    )
+    fixture.vouchers.crossShared
   );
   pendingOperations.push(secondOperation);
   await observeDirectBlock(
@@ -783,15 +916,17 @@ async function verifyCrossProjectVoucherUniqueness(
       conflictStatus(results[1]) === 409,
     `cross-project same voucher loser 必须返回 409，实际 ${resultError(results[1])}`
   );
-  const firstFacts = await paymentFacts(clients[0]!, firstScenario);
-  const secondFacts = await paymentFacts(clients[0]!, secondScenario);
-  assertSingleWriteFacts(firstFacts, "cross-project winner");
-  assertZeroWriteFacts(secondFacts, "cross-project loser");
   assert(
-    await clients[0]!.paymentExecution.count({
-      where: { voucherFileId: fixture.vouchers.crossShared }
+    await clients[0]!.registeredPaymentVoucher.count({
+      where: { fileId: fixture.vouchers.crossShared }
     }) === 1,
     "跨项目同一付款凭证全库只能绑定一条实付事实"
+  );
+  assert(
+    await clients[0]!.registeredPaymentVoucher.count({
+      where: { executionId: secondExecution.id }
+    }) === 0,
+    "cross-project same voucher loser 不得绑定凭证"
   );
 }
 
@@ -801,22 +936,26 @@ async function verifyFundingShortageZeroWrite(
 ) {
   const scenario = fixture.scenarios.shortage;
   const payment = await paymentCoordinates(client, scenario.paymentId);
+  const expectedRegistrationId = await latestCompanyRegistrationId(
+    client,
+    fixture.shortageCompanyId
+  );
   const service = paymentService(
     client,
     deferred<number>(),
     new AuditService()
   );
   const error = await service
-    .recordExecution(
+    .recordRegisteredExecution(
       scenario.paymentId,
       fixture.actorUserId,
       executionInput(
-        fixture.bankReferences,
+        fixture.shortageCompanyId,
+        expectedRegistrationId,
         payment.updatedAt,
         randomUUID(),
         "500",
-        new Date(Date.now() - 60_000).toISOString(),
-        fixture.vouchers.shortage
+        new Date(Date.now() - 60_000).toISOString()
       )
     )
     .then(
@@ -825,7 +964,7 @@ async function verifyFundingShortageZeroWrite(
     );
   assert(
     errorText(error).includes(
-      "项目可用资金不足，当前最多可实际支付 200 分"
+      "登记资金余额不足，请核对实际资金"
     ),
     `资金不足必须返回稳定业务错误，实际 ${errorText(error)}`
   );
@@ -840,38 +979,39 @@ function paymentService(
   backendPid: Deferred<number>,
   audit: AuditRecorder
 ) {
-  const transactionPrisma = {
-    paymentExecution: client.paymentExecution,
-    paymentRequest: client.paymentRequest,
-    contractVersion: client.contractVersion,
-    $transaction: <T>(
-      operation: (tx: Prisma.TransactionClient) => Promise<T>,
-      options?: {
-        isolationLevel?: Prisma.TransactionIsolationLevel;
-        maxWait?: number;
-        timeout?: number;
-      }
-    ) =>
-      client.$transaction(
-        async (tx) => {
-          const [connection] = await tx.$queryRaw<Array<{ pid: number }>>(
-            Prisma.sql`SELECT pg_backend_pid()::int AS pid`
+  const transactionPrisma = new Proxy(client, {
+    get(target, prop, receiver) {
+      if (prop === "$transaction") {
+        return <T>(
+          operation: (tx: Prisma.TransactionClient) => Promise<T>,
+          options?: {
+            isolationLevel?: Prisma.TransactionIsolationLevel;
+            maxWait?: number;
+            timeout?: number;
+          }
+        ) =>
+          target.$transaction(
+            async (tx) => {
+              const [connection] = await tx.$queryRaw<Array<{ pid: number }>>(
+                Prisma.sql`SELECT pg_backend_pid()::int AS pid`
+              );
+              if (connection) backendPid.resolve(connection.pid);
+              return operation(tx);
+            },
+            {
+              ...(options ?? {}),
+              maxWait: 10_000,
+              timeout: 20_000
+            }
           );
-          if (connection) backendPid.resolve(connection.pid);
-          return operation(tx);
-        },
-        {
-          ...(options ?? {}),
-          maxWait: 10_000,
-          timeout: 20_000
-        }
-      )
-  };
+      }
+      return Reflect.get(target, prop, receiver);
+    }
+  });
   const files = new FileService(
     client as never,
     audit as never
   );
-  const projectFunding = new ProjectFundingAvailabilityService();
   return new PaymentRequestService(
     new PaymentAmountService(),
     transactionPrisma as never,
@@ -879,16 +1019,14 @@ function paymentService(
     files,
     {
       confirmPassword: async () => undefined
-    } as never,
-    undefined,
-    undefined,
-    projectFunding
+    } as never
   );
 }
 
 function pausingAudit(
   entered: Deferred<void>,
-  release: Deferred<void>
+  release: Deferred<void>,
+  targetAction = "payment.execution.record"
 ): AuditRecorder {
   const persistedAudit = new AuditService();
   let paused = false;
@@ -896,7 +1034,7 @@ function pausingAudit(
     record: async (tx, input) => {
       const result = await persistedAudit.record(tx, input);
       if (
-        input.action === "payment.execution.record" &&
+        input.action === targetAction &&
         !paused
       ) {
         paused = true;
@@ -909,20 +1047,22 @@ function pausingAudit(
 }
 
 function executionInput(
-  bankReferences: Map<string, string>,
+  companyId: string,
+  expectedRegistrationId: string,
   expectedPaymentUpdatedAt: string,
   idempotencyKey: string,
   amountCents: string,
-  paidAt: string,
-  voucherFileId: string
+  paidAt: string
 ) {
   return {
     expectedPaymentUpdatedAt,
     idempotencyKey,
     amountCents,
     paidAt,
-    voucherFileId,
-    bankReceiptReference: bankReferences.get(voucherFileId) ?? `bank-${voucherFileId}`,
+    scopeKey: `company:${companyId}`,
+    expectedRegistrationId,
+    openingTreatment: "not_included" as const,
+    autoAllocateSources: true,
     confirmationPassword: "local-concurrency-confirmation"
   };
 }
@@ -988,7 +1128,7 @@ async function paymentFacts(
   const [
     payment,
     settlement,
-    paymentExecutionCount,
+    executions,
     projectFundingAllocationCount,
     auditCount
   ] = await Promise.all([
@@ -1006,8 +1146,9 @@ async function paymentFacts(
         paidAmountCents: true
       }
     }),
-    client.paymentExecution.count({
-      where: { paymentRequestId: scenario.paymentId }
+    client.paymentExecution.findMany({
+      where: { paymentRequestId: scenario.paymentId },
+      select: { id: true }
     }),
     client.projectFundingAllocation.count({
       where: {
@@ -1022,10 +1163,16 @@ async function paymentFacts(
       }
     })
   ]);
+  const registeredPaymentFundingCount = executions.length
+    ? await client.registeredPaymentFunding.count({
+        where: { executionId: { in: executions.map((row) => row.id) } }
+      })
+    : 0;
   return {
     payment,
     settlement,
-    paymentExecutionCount,
+    paymentExecutionCount: executions.length,
+    registeredPaymentFundingCount,
     projectFundingAllocationCount,
     auditCount
   };
@@ -1040,8 +1187,9 @@ function assertSingleWriteFacts(
     `${label} 必须只有一条 PaymentExecution`
   );
   assert(
-    facts.projectFundingAllocationCount === 1,
-    `${label} 必须只有一条项目资金扣减`
+    facts.registeredPaymentFundingCount === 1 &&
+      facts.projectFundingAllocationCount === 0,
+    `${label} 必须只有一条已登记资金账户资金明细且零旧池扣减`
   );
   assert(
     facts.auditCount === 1,
@@ -1065,6 +1213,7 @@ function assertZeroWriteFacts(
   );
   assert(
     facts.paymentExecutionCount === 0 &&
+      facts.registeredPaymentFundingCount === 0 &&
       facts.projectFundingAllocationCount === 0 &&
       facts.auditCount === 0,
     `${label} 必须保持 PaymentExecution/资金扣减/审计全为 0`
@@ -1076,14 +1225,42 @@ async function cleanupFixture(
   fixture: Fixture
 ) {
   const startsWith = fixture.prefix;
+  const companyIds = [fixture.companyId, fixture.shortageCompanyId];
+  const accounts = await client.registeredFundAccount.findMany({
+    where: { companyEntityId: { in: companyIds } },
+    select: { id: true }
+  });
+  const accountIds = accounts.map((a) => a.id);
+  const executions = await client.paymentExecution.findMany({
+    where: { paymentRequestId: { startsWith } },
+    select: { id: true }
+  });
+  const executionIds = executions.map((e) => e.id);
   await client.auditLog.deleteMany({
     where: { businessId: { startsWith } }
   });
+  if (executionIds.length) {
+    await client.registeredPaymentVoucher.deleteMany({
+      where: { executionId: { in: executionIds } }
+    });
+    await client.registeredPaymentEvent.deleteMany({
+      where: { executionId: { in: executionIds } }
+    });
+    await client.registeredFundPaymentAllocation.deleteMany({
+      where: { executionId: { in: executionIds } }
+    });
+    await client.registeredPaymentFunding.deleteMany({
+      where: { executionId: { in: executionIds } }
+    });
+  }
   await client.projectFundingAllocation.deleteMany({
     where: { projectId: { startsWith } }
   });
   await client.paymentExecution.deleteMany({
     where: { paymentRequestId: { startsWith } }
+  });
+  await client.approvalInstance.deleteMany({
+    where: { businessId: { startsWith } }
   });
   await client.paymentRequest.deleteMany({
     where: { id: { startsWith } }
@@ -1094,6 +1271,23 @@ async function cleanupFixture(
   await client.projectReceipt.deleteMany({
     where: { id: { startsWith } }
   });
+  if (accountIds.length) {
+    const regs = await client.fundAccountBalanceRegistration.findMany({
+      where: { accountId: { in: accountIds } },
+      select: { id: true }
+    });
+    if (regs.length) {
+      await client.fundAccountSourceBatch.deleteMany({
+        where: { registrationId: { in: regs.map((r) => r.id) } }
+      });
+    }
+    await client.fundAccountBalanceRegistration.deleteMany({
+      where: { accountId: { in: accountIds } }
+    });
+    await client.registeredFundAccount.deleteMany({
+      where: { id: { in: accountIds } }
+    });
+  }
   await client.fileObject.deleteMany({
     where: { id: { startsWith } }
   });
@@ -1112,11 +1306,17 @@ async function cleanupFixture(
   await client.project.deleteMany({
     where: { id: { startsWith } }
   });
+  await client.userPosition.deleteMany({
+    where: { userId: { startsWith } }
+  });
   await client.user.deleteMany({
     where: { id: { startsWith } }
   });
+  await client.companyEntityVersion.deleteMany({
+    where: { companyEntityId: { in: companyIds } }
+  });
   await client.companyEntity.deleteMany({
-    where: { id: fixture.companyId }
+    where: { id: { in: companyIds } }
   });
 }
 

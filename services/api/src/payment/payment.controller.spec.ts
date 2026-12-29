@@ -13,7 +13,6 @@ type PaymentBodyMethod =
   | "reviewApproval"
   | "transferApproval"
   | "delegateApproval"
-  | "recordExecution"
   | "recordPdfArchive"
   | "generatePdfArchive";
 
@@ -67,10 +66,6 @@ const validPaymentReviewCoordinates = {
   expectedApprovalInstanceId: "approval-instance-1",
   expectedNodeIndex: 0,
   expectedApprovalUpdatedAt: "2026-07-31T01:01:00.000Z"
-};
-const validPaymentExecutionCoordinates = {
-  expectedPaymentUpdatedAt: "2026-07-31T02:00:00.000Z",
-  idempotencyKey: "11111111-1111-4111-8111-111111111111"
 };
 
 describe("PaymentController authorization wiring", () => {
@@ -212,16 +207,6 @@ describe("PaymentController authorization wiring", () => {
     ],
     ["transferApproval", { toUserId: "user-2" }],
     ["delegateApproval", { toUserId: "user-2" }],
-    [
-      "recordExecution",
-      {
-        ...validPaymentExecutionCoordinates,
-        amountCents: "10000",
-        paidAt: "2026-07-11",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password"
-      }
-    ],
     ["recordPdfArchive", { fileId: "file-1", templateKey: "payment", departmentScope: "finance" }],
     ["generatePdfArchive", {}]
   ] as const)("accepts a valid %s body through its runtime DTO", async (method, value) => {
@@ -278,63 +263,8 @@ describe("PaymentController authorization wiring", () => {
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
   });
 
-  it.each(["not-a-date", "2026-13-40"])("rejects an invalid execution date: %s", async (paidAt) => {
-    const response = await getPaymentValidationResponse("recordExecution", 2, {
-      ...validPaymentExecutionCoordinates,
-      amountCents: "10000",
-      paidAt,
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password"
-    });
-
-    expect(response.errors).toContain("付款日期格式不正确");
-  });
-
-  it.each([
-    [
-      "recordExecution",
-      {
-        ...validPaymentExecutionCoordinates,
-        amountCents: "100",
-        paidAt: "2026-02-30",
-        voucherFileId: "file-1",
-        confirmationPassword: "pwd"
-      },
-      "付款日期格式不正确"
-    ]
-  ] as const)("rejects a non-existent calendar date for %s", async (method, value, message) => {
-    const response = await getPaymentValidationResponse(method, 2, value);
-
-    expect(response.errors).toContain(message);
-  });
-
-  it.each(["2026-07-11", "2026-07-11T10:00:00.000Z"])(
-    "accepts a supported execution date: %s",
-    async (paidAt) => {
-      await expect(
-        validatePaymentBody("recordExecution", 2, {
-          ...validPaymentExecutionCoordinates,
-          amountCents: "10000",
-          paidAt,
-          voucherFileId: "file-1",
-          confirmationPassword: "current-password"
-        })
-      ).resolves.toBeDefined();
-    }
-  );
-
   it.each([
     ["transferApproval", { toUserId: "" }],
-    [
-      "recordExecution",
-      {
-        ...validPaymentExecutionCoordinates,
-        amountCents: "100",
-        paidAt: "2026-07-11",
-        voucherFileId: "",
-        confirmationPassword: "pwd"
-      }
-    ],
     ["recordPdfArchive", { fileId: "" }]
   ] as const)("rejects empty required fields for %s", async (method, value) => {
     const response = await getPaymentValidationResponse(method, 2, value);
@@ -377,7 +307,7 @@ describe("PaymentController authorization wiring", () => {
     expect((result as { sourceType?: string }).sourceType).toBeUndefined();
   });
 
-  it("rejects whitespace-only payment business identifiers and passwords", async () => {
+  it("rejects whitespace-only payment business identifiers", async () => {
     const createResponse = await getPaymentValidationResponse("create", 0, {
       ...validPaymentCreateBody,
       code: "   ",
@@ -386,17 +316,9 @@ describe("PaymentController authorization wiring", () => {
     const assignResponse = await getPaymentValidationResponse("transferApproval", 2, {
       toUserId: "   "
     });
-    const executionResponse = await getPaymentValidationResponse("recordExecution", 2, {
-      ...validPaymentExecutionCoordinates,
-      amountCents: "100",
-      paidAt: "2026-07-11",
-      voucherFileId: "   ",
-      confirmationPassword: "   "
-    });
 
     expect(createResponse.errors).toEqual(expect.arrayContaining([expect.any(String)]));
     expect(assignResponse.errors).toEqual(expect.arrayContaining([expect.any(String)]));
-    expect(executionResponse.errors).toEqual(expect.arrayContaining([expect.any(String)]));
   });
 
   it.each([
@@ -471,7 +393,6 @@ describe("PaymentController authorization wiring", () => {
     ["reviewApproval", "payment.approve"],
     ["transferApproval", "payment.approve"],
     ["delegateApproval", "payment.approve"],
-    ["recordExecution", "payment.execution"],
     ["recordPdfArchive", "payment.pdf_archive"],
     ["uploadPdfArchivePrivateFile", "payment.pdf_archive"],
     ["generatePdfArchive", "payment.pdf_archive"]
@@ -490,8 +411,10 @@ describe("PaymentController authorization wiring", () => {
     }
   );
 
-  it("permanently removed retired remindApproval route", () => {
+  it("permanently removed retired remindApproval and legacy execution routes", () => {
     expect(PaymentController.prototype).not.toHaveProperty("remindApproval");
+    expect(PaymentController.prototype).not.toHaveProperty("recordExecution");
+    expect(PaymentController.prototype).not.toHaveProperty("uploadExecutionVoucherPrivateFile");
   });
 
   it("guards the payment list with the shared ledger policy and lets detail enforce ledger-or-review access", () => {

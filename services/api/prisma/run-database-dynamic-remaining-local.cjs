@@ -64,16 +64,6 @@ const GROUPS = [
     pendingTests: 22
   },
   {
-    id: "project_funding_availability",
-    database: "jiangkong_project_funding_integration_test",
-    files: ["src/database/project-funding-availability-concurrency.spec.ts"],
-    flags: {
-      RUN_PROJECT_FUNDING_DATABASE: "1",
-      PROJECT_FUNDING_DATABASE_URL: "databaseUrl"
-    },
-    pendingTests: 1
-  },
-  {
     id: "takeover_task1",
     database: "jiangkong_contract_takeover_task1_20260729",
     files: [

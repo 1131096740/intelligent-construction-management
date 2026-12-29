@@ -9,7 +9,6 @@ import { SettlementController } from "../settlement/settlement.controller";
 import { SpotProcurementPaymentController } from "../spot-procurement/spot-procurement-payment.controller";
 
 const cases: Array<{ controller: Type<unknown>; route: string; fields?: Record<string, string> }> = [
-  { controller: PaymentController, route: "/payments/:paymentId/execution-voucher-file-uploads" },
   { controller: PaymentController, route: "/payments/:paymentId/pdf-archive-file-uploads" },
   { controller: ProjectController, route: "/projects/:projectId/affiliate-company-contracts/file-uploads" },
   { controller: ProjectController, route: "/projects/:projectId/upstream-fund-facts/file-uploads" },

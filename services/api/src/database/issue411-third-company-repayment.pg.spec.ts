@@ -4,7 +4,6 @@ import { PrismaClient } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { CompanyTransferCorrectionService } from "../company-transfer/company-transfer-correction.service";
 import { CompanyTransferService } from "../company-transfer/company-transfer.service";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -287,7 +286,7 @@ run("issue 411 third-company repayment on real PostgreSQL", () => {
       new OperatingSourceAdapterRegistry([new CompanyTransferOperatingSourceAdapter()]));
     const audit = new AuditService(prisma as never);
     const service = new CompanyTransferService(prisma as never, visibility,
-      { confirmPassword: async () => {} } as never, audit, new ProjectFundingAvailabilityService(), replay);
+      { confirmPassword: async () => {} } as never, audit, replay);
     const reader = new CompanyTransferReadService(prisma as never, visibility);
 
     const verifyReturn = (amountCents: bigint, date: string) => prisma.$transaction(tx => observation(tx, {
@@ -428,11 +427,10 @@ run("issue 411 third-company repayment on real PostgreSQL", () => {
     const visibility = new ProjectVisibilityService(db);
     const reader = new CompanyTransferReadService(db, visibility);
     const audit = new AuditService(db);
-    const funding = new ProjectFundingAvailabilityService();
     const auth = { confirmPassword: async () => {} } as never;
     const replay = new OperatingSourceReplayService(db, ledger, new OperatingSourceAdapterRegistry([new CompanyTransferOperatingSourceAdapter()]));
-    const service = new CompanyTransferService(db, visibility, auth, audit, funding, replay);
-    const corrections = new CompanyTransferCorrectionService(db, auth, audit, funding, reader, ledger);
+    const service = new CompanyTransferService(db, visibility, auth, audit, replay);
+    const corrections = new CompanyTransferCorrectionService(db, auth, audit, reader, ledger);
     await prisma.$transaction(tx => replay.appendConfirmedSourceIfEnabledInTransaction(tx, {
       sourceType: "company_transfer_event", sourceBusinessId: incoming, projectId,
     }, financeDirector));

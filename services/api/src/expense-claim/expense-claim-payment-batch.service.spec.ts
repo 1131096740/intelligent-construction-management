@@ -1111,4 +1111,81 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
     roleSpy.mockResolvedValue(["comprehensive_staff"]);
     await expect(canRead(makeTx(["comprehensive_staff"]), batchStub, "comp-staff-1")).resolves.toBe(false);
   });
+
+  it("locks sorted Projects FOR UPDATE before ExpenseClaims FOR UPDATE and rejects project-scope drift", async () => {
+    const claims = makeBaseClaims();
+    const dto = {
+      idempotencyKey: "idem-lock-order",
+      voucherFileId: "file-1",
+      paymentMethod: "bank_transfer",
+      paidAt: "2026-12-10",
+      confirmationPassword: "pw",
+      registeredFunding: {
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-base",
+        openingTreatment: "not_included" as const
+      },
+      items: [
+        { expenseClaimId: "claim-1", amountCents: "10000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "10000" }] },
+        { expenseClaimId: "claim-2", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-2", amountCents: "5000" }] }
+      ]
+    };
+
+    const queryLog: string[] = [];
+    const tx = {
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "claim-1", projectId: "proj-2" },
+          { id: "claim-2", projectId: "proj-1" }
+        ])
+      },
+      $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; values?: unknown[] }) => {
+        const sql = String(query?.sql ?? "");
+        queryLog.push(sql);
+        if (sql.includes('FROM public."Project"')) {
+          expect(query.values).toEqual([["proj-1", "proj-2"]]);
+          return [{ id: "proj-1" }, { id: "proj-2" }];
+        }
+        if (sql.includes('FROM public."ExpenseClaim"')) {
+          return claims.map((c, idx) => ({ ...c, projectId: idx === 0 ? "proj-2" : "proj-1" }));
+        }
+        return [];
+      }),
+      expenseClaimPaymentBatch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "batch-lock",
+          code: "HBFK-LOCK-1",
+          payloadFingerprint: "mismatch-to-stop-early-after-locks"
+        })
+      }
+    };
+    const prisma = {
+      ...makeRolePrisma("finance_staff"),
+      $transaction: jest.fn().mockImplementation(async (fn) => fn(tx))
+    };
+    const svc = new ExpenseClaimPaymentBatchService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    await expect(svc.recordBatchPayment("cashier-1", dto)).rejects.toThrow(ConflictException);
+    expect(queryLog).toHaveLength(2);
+    expect(queryLog[0]).toContain('FROM public."Project"');
+    expect(queryLog[1]).toContain('FROM public."ExpenseClaim"');
+
+    // If a claim's projectId drifted between pre-read and FOR UPDATE lock, reject cleanly with ConflictException
+    tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      if (sql.includes('FROM public."Project"')) return [{ id: "proj-1" }, { id: "proj-2" }];
+      if (sql.includes('FROM public."ExpenseClaim"')) {
+        return claims.map((c, idx) => ({ ...c, projectId: idx === 0 ? "proj-3" : "proj-1" }));
+      }
+      return [];
+    });
+    await expect(svc.recordBatchPayment("cashier-1", dto)).rejects.toThrow("报销单所属项目范围已变化，请刷新后重试");
+  });
 });

@@ -19,9 +19,6 @@ describe("Project domain password verification order", () => {
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([{ id: "app-1", currentNodeIndex: 0, frozenNodes: [{ roleKeys: ["finance_director"] }] }])
       },
-      projectFinancingQuota: {
-        findFirst: jest.fn().mockResolvedValue({ id: "fq-1", projectId: "project-1", status: "approval_pending" })
-      },
       approvalActionLog: { findUnique: jest.fn().mockResolvedValue(null) },
       projectAffiliateContractFact: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -50,15 +47,6 @@ describe("Project domain password verification order", () => {
     await expect(
       projectService.confirmOwnerContract("project-1", "owner-contract-1", "outsider-1", { confirmationPassword: "wrong" })
     ).rejects.toThrow(BadRequestException);
-
-    await expect(
-      projectService.reviewProjectFinancingQuota("project-1", "fq-1", "outsider-1", {
-        actionId: "11111111-1111-4111-8111-111111111111",
-        expectedLifecycleToken: "a".repeat(64),
-        decision: "approve",
-        confirmationPassword: "wrong"
-      } as never)
-    ).rejects.toThrow(ForbiddenException);
 
     await expect(
       ownerContractService.voidOwnerContract("project-1", "owner-contract-1", "outsider-1", {

@@ -338,7 +338,6 @@
       "src/pages/projects/components/ProjectContractDrilldownTable.vue": 3,
       "src/pages/projects/components/ProjectContractsTabPanel.vue": 4,
       "src/pages/projects/components/ProjectExecutiveSummaryPanel.vue": 1,
-      "src/pages/projects/components/ProjectFinancingQuotaPanel.vue": 5,
       "src/pages/projects/components/ProjectOperatingProfilePanel.vue": 2,
       "src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue": 4,
       "src/pages/projects/components/ProjectUpstreamAndExpenseTab.vue": 5,
@@ -368,7 +367,6 @@
       "src/pages/payment-plans/PaymentPlanDetailPage.vue": 1,
       "src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue": 1,
       "src/pages/projects/HistoryExpensePage.vue": 1,
-      "src/pages/projects/components/ProjectFinancingQuotaPanel.vue": 5,
       "src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue": 2,
       "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue": 1
     },

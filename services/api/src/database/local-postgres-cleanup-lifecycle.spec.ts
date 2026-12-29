@@ -85,7 +85,7 @@ function loadRunner(file: string, mode: "start-failure" | "cleanup-failure" | "s
   });
   return {
     main: () => file === "run-database-dynamic-remaining-local.cjs"
-      ? (moduleFixture.exports.main as (...args: unknown[]) => Promise<unknown>)(fakeProcess.env, ["--group", "project_funding_availability"])
+      ? (moduleFixture.exports.main as (...args: unknown[]) => Promise<unknown>)(fakeProcess.env, ["--group", "takeover_task1"])
       : moduleFixture.exports.main(),
     command, stopAll, removeRoot, fakeProcess
   };

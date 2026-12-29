@@ -272,7 +272,7 @@ describe("POL-05 formal operating sources PostgreSQL", () => {
     const second = new PrismaClient({ datasources: { db: { url: runtimeUrl ?? url } } });
     const fixture = fixtureIds();
     const service = (client: PrismaClient) =>
-      new ProjectService(client as never, new AuditService(), undefined, undefined, replayService(client));
+      new ProjectService(client as never, new AuditService(), undefined, replayService(client));
     try {
       await seedFixture(owner, fixture);
       const voucher = await owner.fileObject.create({
@@ -412,7 +412,7 @@ async function assertDirectOwnerReceipt(
     const auth = new AuthService(client as never, undefined as never, audit);
     return {
       auth,
-      project: new ProjectService(client as never, audit, auth, undefined,
+      project: new ProjectService(client as never, audit, auth,
         replayService(client), undefined, new ProjectUpstreamFundBusinessEntryService(audit))
     };
   };

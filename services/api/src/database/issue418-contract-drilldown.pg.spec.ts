@@ -211,7 +211,7 @@ run("issue #418 contract drill-down on the ordered operating ledger", () => {
     const projection = new OperatingProjectionService(
       prisma, new ProjectVisibilityService(prisma), audit, auth
     );
-    const projects = new ProjectService(prisma, audit, auth, undefined, replay, projection);
+    const projects = new ProjectService(prisma, audit, auth, replay, projection);
     const overview = await projects.getOperatingFundsOverview(project.id, reader.id);
     expect(overview.contractDrilldown).toHaveLength(2);
     expect(overview.contractDrilldown).toEqual(expect.arrayContaining([

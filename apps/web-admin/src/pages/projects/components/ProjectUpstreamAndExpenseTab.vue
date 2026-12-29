@@ -287,8 +287,6 @@ defineExpose({ clearReceiptVoucherPicker });
 
 <template>
   <div class="operations-tab-stack">
-    <slot name="financing-quota" />
-
     <slot name="cost-attribution" />
 
     <section

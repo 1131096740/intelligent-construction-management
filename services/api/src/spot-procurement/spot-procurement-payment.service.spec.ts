@@ -19,9 +19,18 @@ import { AbandonSpotProcurementPaymentDraftDto } from "./dto/abandon-spot-procur
 import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-payment.dto";
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
+import {
+  appendRegisteredOperationalPayment,
+  readRegisteredOperationalPayment
+} from "../fund-account/registered-operational-payment";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
 import { SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE } from "./spot-procurement-operating-source.adapter";
 import { paymentApprovalNodes } from "./spot-procurement-approval-nodes";
+
+jest.mock("../fund-account/registered-operational-payment", () => ({
+  appendRegisteredOperationalPayment: jest.fn(),
+  readRegisteredOperationalPayment: jest.fn().mockResolvedValue(null)
+}));
 
 const version = {
   id: "version-1",
@@ -80,6 +89,7 @@ const draftPayment = {
 function transactionDelegate() {
   return {
     $queryRaw: jest.fn(),
+    project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
     userPosition: { findMany: jest.fn() },
     projectMember: { findMany: jest.fn().mockResolvedValue([]) },
     position: { findMany: jest.fn() },
@@ -187,23 +197,15 @@ function roles(
 ) {
   const global = input.global ?? [];
   const project = input.project ?? [];
-  tx.userPosition.findMany
-    .mockResolvedValueOnce(
-      global.map((roleKey) => ({
-        positionId: `position-global-${roleKey}`,
-        projectId: null
-      }))
-    )
-    .mockResolvedValueOnce(
-      project.map((roleKey) => ({
-        positionId: `position-project-${roleKey}`,
-        projectId: "project-1"
-      }))
-    );
-  tx.projectMember.findMany.mockResolvedValue(
-    (input.member ?? []).map((positionKey) => ({ positionKey }))
-  );
-  tx.position.findMany.mockResolvedValue([
+  const globalRows = global.map((roleKey) => ({
+    positionId: `position-global-${roleKey}`,
+    projectId: null
+  }));
+  const projectRows = project.map((roleKey) => ({
+    positionId: `position-project-${roleKey}`,
+    projectId: "project-1"
+  }));
+  const allPositions = [
     ...global.map((key) => ({
       id: `position-global-${key}`,
       key
@@ -212,7 +214,28 @@ function roles(
       id: `position-project-${key}`,
       key
     }))
-  ]);
+  ];
+  tx.userPosition.findMany.mockImplementation(
+    ({ where }: { where?: { projectId?: string | null } } = {}) =>
+      Promise.resolve(
+        where && "projectId" in where
+          ? where.projectId === null
+            ? globalRows
+            : projectRows
+          : [...globalRows, ...projectRows]
+      )
+  );
+  tx.projectMember.findMany.mockResolvedValue(
+    (input.member ?? []).map((positionKey) => ({ positionKey }))
+  );
+  tx.position.findMany.mockImplementation(
+    ({ where }: { where?: { id?: { in?: string[] } } } = {}) =>
+      Promise.resolve(
+        where?.id?.in
+          ? allPositions.filter((pos) => where.id!.in!.includes(pos.id))
+          : allPositions
+      )
+  );
 }
 
 function role(tx: ReturnType<typeof transactionDelegate>, roleKey: string) {
@@ -240,7 +263,11 @@ function harness() {
     },
     spotProcurementPayment: {
       findUnique: jest.fn()
-    }
+    },
+    user: tx.user,
+    userPosition: tx.userPosition,
+    projectMember: tx.projectMember,
+    position: tx.position
   };
   const audit = {
     record: jest.fn((client: typeof tx, input: object) =>
@@ -292,21 +319,6 @@ function harness() {
   const closure = {
     recalculateAndClose: jest.fn().mockResolvedValue({ closed: false })
   };
-  const projectFunding = {
-    lockFundingContext: jest.fn().mockResolvedValue(undefined),
-    allocateExecution: jest.fn().mockResolvedValue({
-      kind: "allocated",
-      projectCashAmountCents: 4_000n,
-      financingQuotaAmountCents: 0n,
-      allocations: [
-        {
-          sourceType: "project_cash",
-          sourceId: null,
-          amountCents: 4_000n
-        }
-      ]
-    })
-  };
   const service = Reflect.construct(SpotProcurementPaymentService, [
     prisma,
     audit,
@@ -314,8 +326,7 @@ function harness() {
     auth,
     files,
     approvalForms,
-    closure,
-    projectFunding
+    closure
   ]) as SpotProcurementPaymentService;
   return {
     service,
@@ -327,8 +338,7 @@ function harness() {
     auth,
     files,
     approvalForms,
-    closure,
-    projectFunding
+    closure
   };
 }
 
@@ -505,6 +515,11 @@ function validExecutionInput(
     voucherFileId: "file-voucher",
     idempotencyKey: "spot-execution-key-1",
     confirmationPassword: "Current@123",
+    registeredFunding: {
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "4000" }]
+    },
     ...overrides
   };
 }
@@ -519,11 +534,19 @@ function executionHarness(
     globalRoles?: string[];
   } = {}
 ) {
+  const registeredReceipt = {
+    actualPayerCompanyId: "company-1",
+    relationshipEntryId: null
+  };
+  jest.mocked(appendRegisteredOperationalPayment).mockReset().mockResolvedValue(registeredReceipt as never);
+  jest.mocked(readRegisteredOperationalPayment).mockReset().mockResolvedValue(registeredReceipt as never);
   const current = harness();
   const payment =
     options.payment ?? approvedExecutionPayment();
   const activeExecutions = options.activeExecutions ?? [];
   current.tx.$queryRaw
+    .mockResolvedValueOnce([{ id: payment.projectId }])
+    .mockResolvedValueOnce([{ id: "fund-company-1" }])
     .mockResolvedValueOnce([{ ...version, requestProtocolVersion: options.requestProtocolVersion ?? 1 }])
     .mockResolvedValueOnce([payment])
     .mockResolvedValueOnce(activeExecutions);
@@ -533,7 +556,7 @@ function executionHarness(
   });
   roles(current.tx, {
     project: options.projectRoles ?? ["finance_staff"],
-    global: options.globalRoles ?? []
+    global: options.globalRoles ?? options.projectRoles ?? ["finance_staff"]
   });
   current.tx.fileObject.findUnique.mockResolvedValue({
     id: "file-voucher",
@@ -3265,30 +3288,43 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         idempotencyKey: "spot-execution-key-1"
       }
     });
-    expect(current.projectFunding.lockFundingContext).toHaveBeenCalledWith(
-      current.tx,
-      "project-1"
-    );
+    expect(current.tx.project.findUnique).toHaveBeenCalledWith({
+      where: { id: "project-1" },
+      select: { id: true, isActive: true }
+    });
     expect(
-      current.projectFunding.lockFundingContext.mock.invocationCallOrder[0]
-    ).toBeLessThan(
       current.tx.$queryRaw.mock.invocationCallOrder[0]
-    );
-    expect(current.projectFunding.allocateExecution).toHaveBeenCalledWith(
-      current.tx,
-      {
-        projectId: "project-1",
-        executionType: "spot_procurement_payment_execution",
-        executionId: "execution-1",
-        businessType: "spot_procurement_payment",
-        businessId: "payment-1",
-        amountCents: 4_000n,
-        occurredAt: new Date(input.paidAt),
-        actorUserId: "finance-1"
-      }
+    ).toBeLessThan(
+      current.tx.project.findUnique.mock.invocationCallOrder[0]
     );
     expect(
-      current.projectFunding.allocateExecution.mock.invocationCallOrder[0]
+      current.tx.project.findUnique.mock.invocationCallOrder[0]
+    ).toBeLessThan(
+      current.tx.$queryRaw.mock.invocationCallOrder[1]
+    );
+    expect(
+      current.tx.$queryRaw.mock.invocationCallOrder[1]
+    ).toBeLessThan(
+      current.tx.$queryRaw.mock.invocationCallOrder[2]
+    );
+    const rawSqlText = (arg: unknown) =>
+      Array.isArray(arg) ? arg.join("") : String((arg as { sql?: string } | undefined)?.sql ?? "");
+    expect(rawSqlText(current.tx.$queryRaw.mock.calls[0]?.[0])).toContain('"Project"');
+    expect(rawSqlText(current.tx.$queryRaw.mock.calls[1]?.[0])).toContain('"RegisteredFundAccount"');
+    expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(
+      current.tx,
+      expect.objectContaining({
+        sourceType: "spot_procurement_payment_execution",
+        executionId: "execution-1",
+        actorUserId: "finance-1",
+        projectId: "project-1",
+        amountCents: 4_000n,
+        paidAt: new Date(input.paidAt),
+        funding: input.registeredFunding
+      })
+    );
+    expect(
+      jest.mocked(appendRegisteredOperationalPayment).mock.invocationCallOrder[0]
     ).toBeLessThan(
       current.tx.spotProcurementPayment.updateMany.mock.invocationCallOrder[0]
     );
@@ -3353,7 +3389,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         voucherFileId: "file-voucher",
         paidAmountCents: "4000",
         remainingCompanyPaymentAmountCents: "6000",
-        fundingAllocation: expect.any(Object)
+        registeredFunding: expect.any(Object)
       })
     );
     expect(JSON.stringify(auditInput)).not.toContain("Current@123");
@@ -3378,6 +3414,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     const payment = approvedExecutionPayment({
       paymentType: "company_direct",
       payerCompanyEntityId: "company-1",
+      originalDebtorCompanyId: "company-1",
       payerCompanyNameSnapshot: "云南建工集团",
       payeeNameSnapshot: "昆明建材商行"
     });
@@ -3447,6 +3484,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       draftOrigin: "direct_v2",
       paymentType: "company_direct",
       payerCompanyEntityId: "company-1",
+      originalDebtorCompanyId: "company-1",
       payerCompanyNameSnapshot: "云南建工集团",
       payeeNameSnapshot: "昆明建材商行"
     });
@@ -3659,11 +3697,11 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     );
   });
 
-  it("rolls back payment state and audit when unified project funding is insufficient", async () => {
+  it("rolls back payment state and audit when registered fund account balance is insufficient", async () => {
     const current = executionHarness();
-    current.projectFunding.allocateExecution.mockRejectedValue(
+    jest.mocked(appendRegisteredOperationalPayment).mockRejectedValueOnce(
       new BadRequestException(
-        "项目可用资金不足，当前最多可实际支付 9000 分"
+        "所选资金账户余额不足"
       )
     );
 
@@ -3674,7 +3712,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         validExecutionInput({ amountCents: "10000" })
       )
     ).rejects.toThrow(
-      "项目可用资金不足，当前最多可实际支付 9000 分"
+      "所选资金账户余额不足"
     );
     expect(
       current.tx.spotProcurementPaymentExecution.create
@@ -3705,7 +3743,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       current.tx.spotProcurementPaymentExecution.create
     ).not.toHaveBeenCalled();
     expect(
-      current.projectFunding.allocateExecution
+      appendRegisteredOperationalPayment
     ).not.toHaveBeenCalled();
   });
 
@@ -3866,18 +3904,15 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       exact.tx.spotProcurementPayment.updateMany
     ).not.toHaveBeenCalled();
     expect(exact.audit.record).not.toHaveBeenCalled();
-    expect(exact.projectFunding.allocateExecution).toHaveBeenCalledWith(
+    expect(readRegisteredOperationalPayment).toHaveBeenCalledWith(
       exact.tx,
-      {
-        projectId: "project-1",
-        executionType: "spot_procurement_payment_execution",
+      expect.objectContaining({
+        sourceType: "spot_procurement_payment_execution",
         executionId: "execution-existing",
-        businessType: "spot_procurement_payment",
-        businessId: "payment-1",
+        projectId: "project-1",
         amountCents: 4_000n,
-        occurredAt: paidAt,
-        actorUserId: "finance-1"
-      }
+        paidAt
+      })
     );
 
     const changed = executionHarness();
@@ -4108,13 +4143,25 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     expect(current.audit.record).not.toHaveBeenCalled();
   });
 
-  it("safely reads back an exact concurrent idempotent winner and distinguishes voucher uniqueness", async () => {
+  it("fails closed on P2002 ambiguity and safely reads back an exact P2034 concurrent idempotent winner", async () => {
+    const p2002 = executionHarness();
+    p2002.prisma.$transaction.mockRejectedValueOnce({
+      code: "P2002"
+    });
+    await expect(
+      p2002.service.recordExecution(
+        "payment-1",
+        "finance-1",
+        validExecutionInput()
+      )
+    ).rejects.toThrow("实付请求可能已受理，请用原凭据查询并重试");
+
     const exact = executionHarness();
     const paidAt = new Date(
       validExecutionInput().paidAt
     );
     exact.prisma.$transaction.mockRejectedValueOnce({
-      code: "P2002"
+      code: "P2034"
     });
     exact.prisma.spotProcurementPaymentExecution.findUnique.mockResolvedValue(
       {
@@ -4159,7 +4206,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
 
     const voucher = executionHarness();
     voucher.prisma.$transaction.mockRejectedValueOnce({
-      code: "P2002"
+      code: "P2034"
     });
     voucher.prisma.spotProcurementPaymentExecution.findFirst.mockResolvedValue(
       { id: "execution-other" }
@@ -4614,6 +4661,7 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
     });
     publicCashDual.tx.$queryRaw.mockReset();
     publicCashDual.tx.$queryRaw
+      .mockResolvedValueOnce([{ id: "project-1" }])
       .mockResolvedValueOnce([{ id: "fund-public-cash" }])
       .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
       .mockResolvedValueOnce([
@@ -4917,7 +4965,6 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
       authWithCrypto as never,
       { assertCanDownloadFileById: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
-      {} as never,
       {} as never
     );
 
@@ -4928,7 +4975,12 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
         paymentMethod: "bank_transfer",
         voucherFileIds: ["file-1"],
         idempotencyKey: "idem-stranger-1",
-        confirmationPassword: "wrong"
+        confirmationPassword: "wrong",
+        registeredFunding: {
+          scopeKey: "company:company-1",
+          expectedRegistrationId: "reg-1",
+          sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "100" }]
+        }
       } as never)
     ).rejects.toThrow(ForbiddenException);
     expect(authWithCrypto.preparePasswordConfirmation).not.toHaveBeenCalled();

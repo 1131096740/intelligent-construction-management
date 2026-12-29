@@ -43,7 +43,6 @@ import { AbandonPaymentRequestDto } from "./dto/abandon-payment-request.dto";
 import { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
 import { GeneratePaymentPdfArchiveDto } from "./dto/generate-payment-pdf-archive.dto";
 import { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
-import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
 import {
   RevisePaymentRequestDto,
@@ -278,49 +277,6 @@ export class PaymentController {
     @Body() body: AbandonPaymentRequestDto
   ) {
     return this.payments.abandonReturnedRequest(paymentId, user.id, body);
-  }
-
-  @Post(":paymentId/executions")
-  @RequireProjectRole("payment.execution")
-  recordExecution(
-    @Param("paymentId") paymentId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RecordPaymentExecutionDto
-  ) {
-    return this.payments.recordExecution(paymentId, user.id, body);
-  }
-
-  @Post(":paymentId/execution-voucher-file-uploads")
-  @RequireProjectRole("payment.execution")
-  @UseInterceptors(
-    FileInterceptor("file", {
-      limits: {
-        fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)
-      }
-    })
-  )
-  async uploadExecutionVoucherPrivateFile(
-    @Param("paymentId") paymentId: string,
-    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
-  ) {
-    const detail = await this.paymentRead.getDetail(
-      paymentId,
-      await this.projectVisibility.visibleProjectIds(user.id),
-      user.id
-    );
-    if (!detail.availableActionKeys.includes("record_execution")) {
-      throw new ForbiddenException("当前付款不可上传执行凭证");
-    }
-    if (!file) throw new BadRequestException("请选择付款执行凭证");
-    if (!this.files) {
-      throw new BadRequestException("付款文件服务暂不可用，请稍后重试");
-    }
-    return uploadMultipartPrivateFile(this.files, file, {
-      uploadedByUserId: user.id,
-      ...(idempotencyKey === undefined ? {} : { idempotencyKey })
-    });
   }
 
   @Post(":paymentId/pdf-archive")

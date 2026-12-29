@@ -61,11 +61,6 @@ import {
   assertContractNotUpward,
   loadTakeoverRootDraftDataForContract
 } from "../contract/contract-subject-guard";
-import {
-  financingUsageTotals,
-  releaseFinancingQuotaUsage,
-  shrinkFinancingQuotaUsageToApprovedAmount
-} from "./payment-request-financing-usage";
 
 type MigrateLegacyApprovalRoundDependencies = Pick<
   PaymentRequestDependencies,
@@ -203,14 +198,6 @@ export async function withdrawApproval(
       }
     });
 
-    await releaseFinancingQuotaUsage(
-      deps,
-      tx,
-      payment.id,
-      actorUserId,
-      "payment.financing_quota.release.withdraw"
-    );
-
     await deps.audit.record(tx, {
       actorUserId,
       action: "payment.approval.withdraw",
@@ -311,11 +298,6 @@ export async function abandonReturnedRequest(
         WHERE "paymentRequestId" = ${payment.id}
         FOR UPDATE
       `);
-    await tx.$queryRaw(Prisma.sql`
-        SELECT "id" FROM "ProjectFinancingQuotaUsage"
-        WHERE "paymentRequestId" = ${payment.id}
-        FOR UPDATE
-      `);
 
     const [executionCount, allocationCount, pdfArchiveCount, archiveCount] =
       await Promise.all([
@@ -343,10 +325,6 @@ export async function abandonReturnedRequest(
     if (dbMoneyToBigInt(payment.paidAmountCents, "付款实付金额") > 0n) {
       throw new ConflictException("付款申请已有实付金额，不能放弃申请");
     }
-    const occupiedBefore = await financingUsageTotals(tx, payment.id);
-    if (occupiedBefore.used > 0n) {
-      throw new ConflictException("付款申请已有融资额度转为实付使用，不能放弃申请");
-    }
 
     const updated = await tx.paymentRequest.updateMany({
       where: {
@@ -364,16 +342,6 @@ export async function abandonReturnedRequest(
     });
     if (updated.count !== 1) {
       throw new ConflictException("付款申请已被更新，请刷新后重试");
-    }
-
-    if (occupiedBefore.occupied > 0n) {
-      await releaseFinancingQuotaUsage(
-        deps,
-        tx,
-        payment.id,
-        actorUserId,
-        "payment.financing_quota.release.abandonment"
-      );
     }
 
     await tx.approvalActionLog.create({
@@ -395,7 +363,7 @@ export async function abandonReturnedRequest(
         toStatus: "abandoned",
         approvalInstanceId: latestApproval.id,
         reason,
-        residualOccupiedAmountCents: occupiedBefore.occupied.toString()
+        residualOccupiedAmountCents: "0"
       }
     });
 
@@ -894,14 +862,6 @@ export async function reviewApproval(
         }
       });
 
-      await releaseFinancingQuotaUsage(
-        deps,
-        tx,
-        payment.id,
-        actorUserId,
-        "payment.financing_quota.release.return_to_applicant"
-      );
-
       await deps.audit.record(tx, {
         actorUserId,
         action: "payment.approval.return_to_applicant",
@@ -950,13 +910,6 @@ export async function reviewApproval(
           ...(selfReview.isSelfReview ? { metadata: selfReview.metadata } : {})
         }
       });
-      await releaseFinancingQuotaUsage(
-        deps,
-        tx,
-        payment.id,
-        actorUserId,
-        "payment.financing_quota.release.reject"
-      );
       await deps.audit.record(tx, {
         actorUserId,
         action: "payment.approval.reject",
@@ -1157,13 +1110,6 @@ export async function reviewApproval(
       await queueApprovedRegisteredPaymentNotifications(tx, payment.id, instance.id, finalApprovalAction);
     }
     if (flowCompleted) {
-      await shrinkFinancingQuotaUsageToApprovedAmount(
-        deps,
-        tx,
-        payment,
-        approvedAmountCents,
-        actorUserId
-      );
       if (deps.businessEntry) {
         const businessEntrySnapshot = parallel
           ? await deps.businessEntry.freezeFinalOrdinaryPaymentAmountInTransaction(

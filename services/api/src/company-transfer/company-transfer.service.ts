@@ -11,7 +11,8 @@ import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/app
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
 import { chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import { acquireFileBusinessBindingTransactionLock } from "../file/file-business-binding";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
+import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
+import { assertPersistedProjectOwnCashNonNegative } from "../project/project-own-cash-coverage";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { companyTransferCashAccess, companyTransferRoles } from "./company-transfer.access";
 import {
@@ -33,7 +34,7 @@ export interface CreateCompanyTransfer { kind: "storage" | "loan" | "repayment";
 const hash = (s: unknown) => createHash("sha256").update(JSON.stringify(s)).digest("hex");
 @Injectable()
 export class CompanyTransferService {
-  constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService, private readonly auth: AuthService, private readonly audit: AuditService, private readonly funding: ProjectFundingAvailabilityService, private readonly replay: OperatingSourceReplayService,
+  constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService, private readonly auth: AuthService, private readonly audit: AuditService, private readonly replay: OperatingSourceReplayService,
     @Optional() private readonly notifications?: CompanyTransferNotificationService,
     @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { }
   private async access(tx: Prisma.TransactionClient, actor: string, projects: Array<string | null>, write = false) {
@@ -48,7 +49,7 @@ export class CompanyTransferService {
     const byProject = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actor, projects as string[]);
     if (projects.some(p => !(byProject.get(p!) ?? []).some(r => ["finance_staff", "finance_director", "project_manager"].includes(r)))) throw new ForbiddenException("公司互转须由财务办理，项目负责人可查询所属项目"); return roles;
   }
-  private async lock(tx: Prisma.TransactionClient, projects: Array<string | null>) { for (const p of [...new Set(projects.filter((p): p is string => !!p))].sort()) await this.funding.lockFundingContext(tx, p); await lockCompanyTransfers(tx); }
+  private async lock(tx: Prisma.TransactionClient, projects: Array<string | null>) { for (const p of [...new Set(projects.filter((p): p is string => !!p))].sort()) await lockActiveProjectForUpdate(tx, p); await lockCompanyTransfers(tx); }
   private async company(tx: Prisma.TransactionClient, id: string, projectId: string | null, date = new Date(), existingDebt = false, requireParticipant = true) {
     const c = await tx.companyEntity.findUnique({ where: { id } }); if (!c || (!existingDebt && !c.isActive) || !c.unifiedSocialCreditCode) throw new BadRequestException("请选择有完整法人档案的启用公司");
     if (projectId && requireParticipant && !existingDebt && !await tx.projectParticipatingCompany.findFirst({ where: { projectId, companyEntityId: id, effectiveFrom: { lte: date }, OR: [{ endedAt: null }, { endedAt: { gt: date } }] } })) throw new BadRequestException("公司在资金发生日不属于该项目的有效参与公司"); return { id: c.id, name: c.name, creditCode: c.unifiedSocialCreditCode };
@@ -887,9 +888,9 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
         recordedByUserId: actor,
         payloadFingerprint: fingerprint,
       } }) : null;
-      if (project) { await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, project); await this.replay.appendConfirmedSourceIfEnabledInTransaction(tx, { projectId: project, sourceType: "company_transfer_event", sourceBusinessId: event.id }, actor); }
+      if (project) { await assertPersistedProjectOwnCashNonNegative(tx, project); await this.replay.appendConfirmedSourceIfEnabledInTransaction(tx, { projectId: project, sourceType: "company_transfer_event", sourceBusinessId: event.id }, actor); }
       if (refund && row.destinationProjectId) {
-        if (row.destinationProjectId !== project) await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, row.destinationProjectId);
+        if (row.destinationProjectId !== project) await assertPersistedProjectOwnCashNonNegative(tx, row.destinationProjectId);
         await this.replay.appendConfirmedSourceIfEnabledInTransaction(tx, {
           projectId: row.destinationProjectId, sourceType: "company_transfer_event",
           sourceBusinessId: `${event.id}:refund_destination`,

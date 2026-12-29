@@ -282,7 +282,7 @@ run("issue #418 paired payment metrics on the ordered operating ledger", () => {
     const projections = new OperatingProjectionService(
       prisma, visibility, audit, auth
     );
-    const projects = new ProjectService(prisma, audit, auth, undefined, replay, projections,
+    const projects = new ProjectService(prisma, audit, auth, replay, projections,
       new ProjectUpstreamFundBusinessEntryService(audit));
     const password = randomUUID();
     await prisma.user.update({ where: { id: reader.id }, data: { passwordHash: await auth.hashPassword(password) } });

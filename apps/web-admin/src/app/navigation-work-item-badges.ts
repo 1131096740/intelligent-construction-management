@@ -124,7 +124,6 @@ const BUSINESS_TYPE_TO_NAV_PATH: Readonly<Record<string, string>> = {
   loan_bilateral_offset: "/借款总台账",
   company_transfer: "/公司互转台账",
   company_transfer_correction: "/公司互转台账",
-  project_financing_quota: "/项目经营",
   operating_cost_attribution_confirmation: "/项目经营",
   project_upstream_fund_fact: "/项目经营",
   project_affiliate_contract_fact: "/项目经营",

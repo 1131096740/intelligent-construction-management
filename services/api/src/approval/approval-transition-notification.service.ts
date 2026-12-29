@@ -117,9 +117,6 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
     if (!round) return;
     const businessId = round.businessId;
     switch (round.businessType) {
-      case "project_financing_quota":
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ProjectFinancingQuota" WHERE "id" = ${businessId} FOR UPDATE`);
-        break;
       case "external_contract_application":
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExternalContractApplication" WHERE "id" = ${businessId} FOR UPDATE`);
         break;

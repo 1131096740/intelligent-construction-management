@@ -13,7 +13,6 @@ import { RegisteredPaymentExecutionController } from "../payment/registered-paym
 import { REGISTERED_PAYMENT_IMPACT_READER } from "../payment/registered-payment-impact-reader";
 import { RegisteredPaymentExecutionService } from "../payment/registered-payment-execution.service";
 import { RegisteredPaymentNotificationService } from "../payment/registered-payment-notification.service";
-import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import {
   Task16RegistrationErrorFilter as RegistrationErrorFilter,
   armTask16RegistrationError as armRegistrationError,
@@ -36,7 +35,7 @@ function missingTask16ImpactReader(): never {
  * metadata is not evidence of successful Nest DI or actual HTTP acceptance. */
 @Module({
   imports: [DatabaseModule, AuthModule, AuditModule, FileModule, FundAccountModule,
-    OperatingLedgerModule, ProjectFundingModule, BusinessEntryTransactionModule],
+    OperatingLedgerModule, BusinessEntryTransactionModule],
   controllers: [RegisteredPaymentExecutionController],
   providers: [PaymentAmountService, PaymentRequestService, RegisteredPaymentExecutionService,
     RegisteredPaymentNotificationService, ApprovalSmsService,

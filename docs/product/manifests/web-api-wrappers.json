@@ -7,23 +7,23 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 63,
-    "exportedFunctionCount": 795,
-    "transportWrapperCount": 775,
-    "pureExportCount": 20,
-    "mainRequestBindingCount": 844,
+    "apiModuleCount": 62,
+    "exportedFunctionCount": 775,
+    "transportWrapperCount": 763,
+    "pureExportCount": 12,
+    "mainRequestBindingCount": 826,
     "ticketFollowupCount": 3,
-    "requestEdgeCount": 793,
-    "productionConsumerCount": 769,
+    "requestEdgeCount": 775,
+    "productionConsumerCount": 759,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
-    "duplicateNormalizedRouteGroupCount": 15,
+    "duplicateNormalizedRouteGroupCount": 13,
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 558,
-    "reachableProductionModuleCount": 551
+    "productionModuleCount": 556,
+    "reachableProductionModuleCount": 549
   },
   "wrappers": [
     {
@@ -13976,7 +13976,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/abandonment",
           "normalizedPath": "/payments/:param/abandonment",
@@ -13999,20 +13999,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "createPaymentExecutionRecordAttemptState",
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "createPaymentRequest",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -14020,7 +14006,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments",
           "normalizedPath": "/payments",
@@ -14050,7 +14036,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/approval-delegation",
           "normalizedPath": "/payments/:param/approval-delegation",
@@ -14080,7 +14066,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 121,
+          "sourceLine": 117,
           "method": "GET",
           "path": "/payments/ledger-export?:param",
           "normalizedPath": "/payments/ledger-export",
@@ -14108,7 +14094,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/approval",
           "normalizedPath": "/payments/:param/approval",
@@ -14138,7 +14124,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/affiliate-contract-application?:param",
           "normalizedPath": "/payments/affiliate-contract-application",
@@ -14166,7 +14152,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/contract-application?contractVersionId=:param",
           "normalizedPath": "/payments/contract-application",
@@ -14196,7 +14182,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/:param/capability",
           "normalizedPath": "/payments/:param/capability",
@@ -14225,7 +14211,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/contracts/payment-create-options?projectId=:param",
           "normalizedPath": "/contracts/payment-create-options",
@@ -14255,7 +14241,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/create-capability?projectId=:param",
           "normalizedPath": "/payments/create-capability",
@@ -14283,7 +14269,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -14314,7 +14300,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments",
           "normalizedPath": "/payments",
@@ -14345,7 +14331,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments?:param",
           "normalizedPath": "/payments",
@@ -14375,7 +14361,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/:param/outbound-loan-offset-options",
           "normalizedPath": "/payments/:param/outbound-loan-offset-options",
@@ -14405,7 +14391,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/pdf-generation",
           "normalizedPath": "/payments/:param/pdf-generation",
@@ -14435,7 +14421,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 71,
+          "sourceLine": 67,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -14459,101 +14445,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "recordPaymentExecution",
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 77,
-          "method": "POST",
-          "path": "/payments/:param/executions",
-          "normalizedPath": "/payments/:param/executions",
-          "normalizedKey": "POST /payments/:param/executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordPaymentExecutionWithUpload",
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 71,
-          "method": "GET",
-          "path": "/payments/:param",
-          "normalizedPath": "/payments/:param",
-          "normalizedKey": "GET /payments/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "recordPaymentExecutionWithUpload",
-              "executePaymentExecutionRecord",
-              "verifyPaymentExecutionPreflight",
-              "fetchPaymentDetail",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 99,
-          "method": "POST",
-          "path": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "recordPaymentExecutionWithUpload",
-              "executePaymentExecutionRecord",
-              "uploadPaymentExecutionPrivateFile",
-              "postForm"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 77,
-          "method": "POST",
-          "path": "/payments/:param/executions",
-          "normalizedPath": "/payments/:param/executions",
-          "normalizedKey": "POST /payments/:param/executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentExecutionWithUpload",
-              "executePaymentExecutionRecord",
-              "recordPaymentExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "recordPaymentPdfArchive",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -14561,7 +14452,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/pdf-archive",
           "normalizedPath": "/payments/:param/pdf-archive",
@@ -14591,7 +14482,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/revision-submission",
           "normalizedPath": "/payments/:param/revision-submission",
@@ -14620,7 +14511,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 88,
+          "sourceLine": 84,
           "method": "PATCH",
           "path": "/payments/:param/draft",
           "normalizedPath": "/payments/:param/draft",
@@ -14649,7 +14540,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/approval-transfer",
           "normalizedPath": "/payments/:param/approval-transfer",
@@ -14672,32 +14563,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "uploadPaymentExecutionPrivateFile",
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 99,
-          "method": "POST",
-          "path": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadPaymentExecutionPrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "uploadPaymentPdfArchivePrivateFile",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -14705,7 +14570,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 99,
+          "sourceLine": 95,
           "method": "POST",
           "path": "/payments/:param/pdf-archive-file-uploads",
           "normalizedPath": "/payments/:param/pdf-archive-file-uploads",
@@ -14733,7 +14598,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/approval-withdrawal",
           "normalizedPath": "/payments/:param/approval-withdrawal",
@@ -14763,7 +14628,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 77,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/payments/:param/remainder-withdrawal",
           "normalizedPath": "/payments/:param/remainder-withdrawal",
@@ -16334,446 +16199,6 @@
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
         "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
         "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "abandonProjectFinancingQuota",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 1427,
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/abandonment",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/abandonment",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/abandonment",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonProjectFinancingQuota"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectFinancingQuotaReviewAttemptState",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectFinancingQuotaReviewExecutionState",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectFinancingQuotaTerminationAttemptState",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectFinancingQuotaTerminationExecutionState",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createProjectOverviewRequestOwner",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeProjectFinancingQuotaReviewAction",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 532,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas",
-          "normalizedPath": "/projects/:param/financing-quotas",
-          "normalizedKey": "GET /projects/:param/financing-quotas",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "executeProjectFinancingQuotaReviewAction",
-              "executeCapturedProjectFinancingQuotaReview",
-              "reviewProjectFinancingQuotaWithPreflight",
-              "executeProjectFinancingQuotaReview",
-              "refreshReviewedQuota",
-              "fetchProjectFinancingQuotaWorkbench"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 602,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/review-capability",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/review-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/review-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "executeProjectFinancingQuotaReviewAction",
-              "executeCapturedProjectFinancingQuotaReview",
-              "reviewProjectFinancingQuotaWithPreflight",
-              "executeProjectFinancingQuotaReview",
-              "verifyReviewAction",
-              "fetchProjectFinancingQuotaReviewCapability"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 890,
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/approval",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/approval",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeProjectFinancingQuotaReviewAction",
-              "executeCapturedProjectFinancingQuotaReview",
-              "reviewProjectFinancingQuotaWithPreflight",
-              "executeProjectFinancingQuotaReview",
-              "postProjectFinancingQuotaReview"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeProjectFinancingQuotaTerminationAction",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 532,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas",
-          "normalizedPath": "/projects/:param/financing-quotas",
-          "normalizedKey": "GET /projects/:param/financing-quotas",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "executeProjectFinancingQuotaTerminationAction",
-              "executeCapturedProjectFinancingQuotaTermination",
-              "terminateProjectFinancingQuotaWithPreflight",
-              "executeProjectFinancingQuotaTermination",
-              "refreshTerminatedQuota",
-              "fetchProjectFinancingQuotaWorkbench"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 989,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/termination-capability",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/termination-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/termination-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "executeProjectFinancingQuotaTerminationAction",
-              "executeCapturedProjectFinancingQuotaTermination",
-              "terminateProjectFinancingQuotaWithPreflight",
-              "executeProjectFinancingQuotaTermination",
-              "verifyTerminationAction",
-              "fetchProjectFinancingQuotaTerminationCapability"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 1263,
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/termination",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/termination",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/termination",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeProjectFinancingQuotaTerminationAction",
-              "executeCapturedProjectFinancingQuotaTermination",
-              "terminateProjectFinancingQuotaWithPreflight",
-              "executeProjectFinancingQuotaTermination",
-              "postProjectFinancingQuotaTermination"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectFinancingQuotaReviewCapability",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 602,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/review-capability",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/review-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/review-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectFinancingQuotaReviewCapability"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectFinancingQuotaTerminationCapability",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 989,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/termination-capability",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/termination-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/termination-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectFinancingQuotaTerminationCapability"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectFinancingQuotaWorkbench",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 532,
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas",
-          "normalizedPath": "/projects/:param/financing-quotas",
-          "normalizedKey": "GET /projects/:param/financing-quotas",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectFinancingQuotaWorkbench"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resubmitProjectFinancingQuota",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 1408,
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/resubmission",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/resubmission",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/resubmission",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resubmitProjectFinancingQuota"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviewActionEnabled",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "terminateActionEnabled",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateProjectFinancingQuotaDraft",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 1389,
-          "method": "PATCH",
-          "path": "/projects/:param/financing-quotas/:param/draft",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/draft",
-          "normalizedKey": "PATCH /projects/:param/financing-quotas/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateProjectFinancingQuotaDraft"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawProjectFinancingQuota",
-      "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 1370,
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/withdrawal",
-          "normalizedPath": "/projects/:param/financing-quotas/:param/withdrawal",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/withdrawal",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawProjectFinancingQuota"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-financing-quota.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -24092,22 +23517,10 @@
   ],
   "retiredWrappers": [
     {
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "wrapper": "recordPaymentExecution",
-      "classification": "test_only",
-      "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13."
-    },
-    {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "wrapper": "recordProjectAffiliateCompanyContract",
       "classification": "test_only",
       "reason": "Internal helper called by active recordProjectAffiliateCompanyContractWithUpload in project-operating.api.ts."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "wrapper": "uploadPaymentExecutionPrivateFile",
-      "classification": "unreferenced",
-      "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13."
     },
     {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
@@ -24366,40 +23779,6 @@
         {
           "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "fetchPaymentLifecycleLedger"
-        }
-      ]
-    },
-    {
-      "normalizedKey": "GET /payments/:param",
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "fetchPaymentDetail"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "preparePaymentApprovalReviewAction"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "recordPaymentExecutionWithUpload"
-        }
-      ]
-    },
-    {
-      "normalizedKey": "GET /projects/:param/financing-quotas",
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaTerminationAction"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "fetchProjectFinancingQuotaWorkbench"
         }
       ]
     },

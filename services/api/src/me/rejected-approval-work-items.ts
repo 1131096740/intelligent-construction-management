@@ -22,7 +22,6 @@ const SUPPORTED_BUSINESS_TYPES = [
   "temporary_contract_advance",
   "temporary_contract_advance_expense_conversion",
   "contract_work_completion",
-  "project_financing_quota",
   "registered_principal_return",
   "fund_account_balance_registration",
   "outbound_loan",
@@ -342,7 +341,6 @@ async function resolveUnresolvedBusinesses(
   const tempAdvanceIds = byType.get("temporary_contract_advance") ?? [];
   const tempConversionIds = byType.get("temporary_contract_advance_expense_conversion") ?? [];
   const completionIds = byType.get("contract_work_completion") ?? [];
-  const financingQuotaIds = byType.get("project_financing_quota") ?? [];
   const principalReturnIds = byType.get("registered_principal_return") ?? [];
   const fundBalanceRegIds = byType.get("fund_account_balance_registration") ?? [];
   const outboundLoanIds = byType.get("outbound_loan") ?? [];
@@ -361,7 +359,6 @@ async function resolveUnresolvedBusinesses(
     tempAdvances,
     tempConversions,
     completions,
-    financingQuotas,
     principalReturns,
     fundBalanceRegs,
     outboundLoans,
@@ -583,21 +580,6 @@ async function resolveUnresolvedBusinesses(
             contractVersionId: true,
             work: true,
             amountYuan: true,
-            status: true
-          }
-        })
-      : Promise.resolve([]),
-    financingQuotaIds.length && typeof prisma.projectFinancingQuota?.findMany === "function"
-      ? prisma.projectFinancingQuota.findMany({
-          where: {
-            id: { in: financingQuotaIds },
-            status: { in: ["draft", "rejected", "returned"] }
-          },
-          select: {
-            id: true,
-            projectId: true,
-            amountCents: true,
-            reason: true,
             status: true
           }
         })
@@ -958,19 +940,6 @@ async function resolveUnresolvedBusinesses(
       amountText: `${completion.amountYuan.toFixed(2)} 元`,
       targetPath: contract?.code ? `/合同管理/${encodeURIComponent(contract.code)}` : "/合同工作台",
       canResubmit: completion.status !== "rejected"
-    });
-  }
-
-  for (const quota of financingQuotas) {
-    if (!["draft", "rejected", "returned"].includes(quota.status)) continue;
-    result.set(`project_financing_quota:${quota.id}`, {
-      businessId: quota.id,
-      businessCode: "项目融资额度",
-      title: `项目融资额度：${quota.reason || "临时融资额度申请"}`,
-      projectId: quota.projectId,
-      amountText: formatAmount(quota.amountCents),
-      targetPath: `/项目经营?projectId=${encodeURIComponent(quota.projectId)}`,
-      canResubmit: quota.status !== "rejected"
     });
   }
 

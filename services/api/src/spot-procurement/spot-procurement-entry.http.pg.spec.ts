@@ -15,11 +15,11 @@ import { HttpAdapterHost } from "@nestjs/core";
 import { Prisma } from "@prisma/client";
 import { projectTask16RegistrationError } from "../database/task16-registration-error-diagnostic";
 import { ProjectOperatingConstraintFilter } from "../project/project-operating-constraint.filter";
-import { ProjectService } from "../project/project.service";
 import { AuditService } from "../audit/audit.service";
 import { Test } from "@nestjs/testing";
 import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import { seedConfirmedProjectOwnCashForTest } from "../database/project-own-cash-fixture.test-support";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import sharpModule = require("sharp");
@@ -508,16 +508,76 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     return review.id;
   }
 
+  async function ensureRegisteredSpotFunding(executor: { user: unknown }) {
+    const prisma = app.get(PrismaService);
+    const actorId = (executor.user as { id: string }).id;
+    const pos = await prisma.position.upsert({
+      where: { key: "finance_staff" },
+      create: { key: "finance_staff", name: "财务出纳" },
+      update: {}
+    });
+    const hasGlobal = await prisma.userPosition.findFirst({
+      where: { userId: actorId, positionId: pos.id, projectId: null }
+    });
+    if (!hasGlobal) {
+      await prisma.userPosition.create({
+        data: { userId: actorId, positionId: pos.id, projectId: null }
+      });
+    }
+    const scopeKey = `company:${payerCompanyEntityId}`;
+    let account = await prisma.registeredFundAccount.findUnique({ where: { scopeKey } });
+    if (!account) {
+      account = await prisma.registeredFundAccount.create({
+        data: { scopeKey, kind: "company", companyEntityId: payerCompanyEntityId }
+      });
+      const opening = await prisma.fundAccountBalanceRegistration.create({
+        data: {
+          id: randomUUID(),
+          accountId: account.id,
+          version: 1,
+          kind: "opening",
+          status: "confirmed",
+          balanceYuan: new Prisma.Decimal("500000.0000"),
+          asOfDate: "2026-09-16",
+          evidenceReference: "SPOT-ENTRY-OPEN-001",
+          reconciliationNote: "零采验收期初资金",
+          reason: "零采验收期初资金",
+          idempotencyKey: `spot-entry-open-${randomUUID()}`,
+          payloadFingerprint: "a".repeat(64),
+          createdByUserId: actorId,
+          confirmedByUserId: actorId,
+          confirmedAt: new Date("2026-09-16T00:00:00.000Z")
+        }
+      });
+      await prisma.fundAccountSourceBatch.create({
+        data: {
+          id: randomUUID(),
+          registrationId: opening.id,
+          lineNo: 1,
+          amountYuan: new Prisma.Decimal("500000.0000"),
+          sourceStatus: "known",
+          sourceName: "零采验收公司统筹资金",
+          projectStatus: "pending"
+        }
+      });
+    }
+    const latestReg = await prisma.fundAccountBalanceRegistration.findFirstOrThrow({
+      where: { accountId: account.id, status: "confirmed" },
+      orderBy: { version: "desc" }
+    });
+    return {
+      scopeKey,
+      expectedRegistrationId: latestReg.id,
+      openingTreatment: "not_included" as const,
+      autoAllocateSources: true
+    };
+  }
+
   async function prepareAwaitingRefund(projectId: string, label: string) {
     const { id, approved, paymentId, channelId, voucherId } = await prepareApprovedPayment(projectId, label);
     const executor = sessions.get("finance_staff")!;
-    const quotaFile = await uploadGenericFile(executor, `${label}垫资依据.png`);
-    const quota = await app.get(ProjectService).requestProjectFinancingQuota(projectId, (executor.user as { id: string }).id, { idempotencyKey: randomUUID(), amountCents: "100000", reason: `${label}测试垫资`, attachmentFileId: quotaFile.id });
-    for (const role of ["finance_director", "chairman"] as const) {
-      const capability = expectHttpStatus(`${label}垫资坐标`, await json(`/projects/${projectId}/financing-quotas/${quota.quotaId}/review-capability`, sessions.get(role)!), 200).body as unknown as { lifecycleToken: string };
-      expectHttpStatus(`${label}垫资审批`, await json(`/projects/${projectId}/financing-quotas/${quota.quotaId}/approval`, sessions.get(role)!, "POST", { actionId: randomUUID(), expectedLifecycleToken: capability.lifecycleToken, decision: "approve", confirmationPassword: accountPassword }), 201);
-    }
-    expectHttpStatus(`${label}实付`, await json(`/spot-procurement-payments/${paymentId}/executions`, executor, "POST", { amountCents: "100000", paidAt: "2026-09-17", paymentMethod: "bank_transfer", voucherFileId: voucherId, paymentChannelId: channelId, idempotencyKey: randomUUID(), confirmationPassword: accountPassword }), 201);
+    const registeredFunding = await ensureRegisteredSpotFunding(executor);
+    expectHttpStatus(`${label}实付`, await json(`/spot-procurement-payments/${paymentId}/executions`, executor, "POST", { amountCents: "100000", paidAt: "2026-09-17", paymentMethod: "bank_transfer", voucherFileId: voucherId, paymentChannelId: channelId, idempotencyKey: randomUUID(), confirmationPassword: accountPassword, registeredFunding }), 201);
     await prepareHistoricalDiscrepancy(projectId, approved, label);
     return { procurementId: id, paymentId };
   }
@@ -613,10 +673,10 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       objectKey: `task410-spot/${randomUUID()}`, storageStatus: "active", uploadedByUserId: (session.user as {id: string}).id,
       contentSha256: "a".repeat(64),
     }});
-    await prisma.projectReceipt.create({data: {
-      projectId, receivedAt: new Date("2026-09-16"), amountCents: 10000n, payerName: "合成归还前项目资金",
-      sourceType: "other", voucherFileId: (await evidence(executor)).id, recordedByUserId: actor,
-    }});
+    await seedConfirmedProjectOwnCashForTest(prisma, {
+      projectId, occurredAt: new Date("2026-09-16"), amountCents: 10000n, counterpartyName: "合成归还前项目资金",
+      recordedByUserId: actor, confirmedByUserId: (reviewer.user as {id: string}).id,
+    });
     const sourceAccount = "122233334444", destinationAccount = "222233334444";
     const amountCents = "2000";
     async function verified(companyEntityId: string, accountNumber: string, direction: "outflow" | "inflow") {
@@ -890,34 +950,11 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const paymentVoucher = await uploadFile(`/spot-procurement-payments/${paymentId}/execution-voucher-file-uploads`, finance, "实付凭证.png", executionVoucherKey);
     if (paymentVoucher.status !== 201) throw new Error(`实付凭证上传失败: ${safeResponseBody(paymentVoucher)}`);
     expect(await uploadFile(`/spot-procurement-payments/${paymentId}/execution-voucher-file-uploads`, finance, "实付凭证.png", executionVoucherKey)).toEqual(paymentVoucher);
-    const quotaAttachment = await uploadGenericFile(finance, "垫资依据.png");
-    if (quotaAttachment.status !== 201) throw new Error(`垫资依据上传失败: ${safeResponseBody(quotaAttachment)}`);
-    expect((await json(`/projects/${projectIds.api}/financing-quotas`, finance, "POST", {
-      idempotencyKey: randomUUID(),
-      amountCents: "100000",
-      reason: "#115 零采退款合成项目垫资额度",
-      attachmentFileId: quotaAttachment.id
-    })).status).toBe(404);
-    const quotaRequest = await app.get(ProjectService).requestProjectFinancingQuota(projectIds.api, (finance.user as { id: string }).id, {
-      idempotencyKey: randomUUID(),
-      amountCents: "100000",
-      reason: "#115 零采退款合成项目垫资额度",
-      attachmentFileId: quotaAttachment.id
-    });
-    const quotaId = quotaRequest.quotaId;
-    expect(quotaId).toEqual(expect.any(String));
-    for (const role of ["finance_director", "chairman"] as const) {
-      const capability = expectHttpStatus("垫资审批坐标读取", await json(`/projects/${projectIds.api}/financing-quotas/${quotaId}/review-capability`, sessions.get(role)!), 200);
-      const lifecycleToken = (capability.body as unknown as { lifecycleToken: string }).lifecycleToken;
-      expectHttpStatus(`垫资审批 ${role}`, await json(`/projects/${projectIds.api}/financing-quotas/${quotaId}/approval`, sessions.get(role)!, "POST", {
-        actionId: randomUUID(), expectedLifecycleToken: lifecycleToken, decision: "approve", confirmationPassword: accountPassword
-      }), 201);
-    }
-    const quotaWorkbench = expectHttpStatus("垫资额度公开回读", await json(`/projects/${projectIds.api}/financing-quotas`, finance), 200);
-    expect(quotaWorkbench.body).toMatchObject({ rows: [expect.objectContaining({ id: quotaId, status: "approved", availableAmountCents: "100000" })] });
+    expect((await json(`/projects/${projectIds.api}/financing-quotas`, finance, "GET")).status).toBe(404);
+    const registeredFunding = await ensureRegisteredSpotFunding(finance);
     expectHttpStatus("实际付款登记", await json(`/spot-procurement-payments/${paymentId}/executions`, finance, "POST", {
       amountCents: "100000", paidAt: "2026-09-17", paymentMethod: "bank_transfer", voucherFileId: paymentVoucher.id,
-      paymentChannelId, idempotencyKey: randomUUID(), confirmationPassword: accountPassword
+      paymentChannelId, idempotencyKey: randomUUID(), confirmationPassword: accountPassword, registeredFunding
     }), 201);
 
     expect((await uploadFile(`/spot-procurements/${id}/receipt-photo-file-uploads`, applicant, "退役收货现场.png")).status).toBe(404);
@@ -965,14 +1002,6 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     form.append("file", new Blob([buffer], { type: "image/png" }), fileName);
     form.append("idempotencyKey", idempotencyKey);
     const response = await fetch(`${baseUrl}${path}`, { method: "POST", headers: { authorization: `Bearer ${session.tokens.accessToken}` }, body: form });
-    const text = await response.text();
-    return { status: response.status, ...(text ? JSON.parse(text) as { id: string } : { id: "" }) };
-  }
-
-  async function uploadGenericFile(session: Session, fileName: string) {
-    const form = new FormData();
-    form.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), fileName);
-    const response = await fetch(`${baseUrl}/files`, { method: "POST", headers: { authorization: `Bearer ${session.tokens.accessToken}` }, body: form });
     const text = await response.text();
     return { status: response.status, ...(text ? JSON.parse(text) as { id: string } : { id: "" }) };
   }

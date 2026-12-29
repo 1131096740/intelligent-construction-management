@@ -39,7 +39,9 @@ describe("PaymentRequestService execution subject", () => {
         })
       },
       userPosition: {
-        findMany: jest.fn().mockResolvedValue([])
+        findMany: jest.fn().mockResolvedValue([
+          { positionId: "pos-finance-1", projectId: null }
+        ])
       },
       projectMember: {
         findMany: jest.fn().mockResolvedValue([
@@ -47,7 +49,9 @@ describe("PaymentRequestService execution subject", () => {
         ])
       },
       position: {
-        findMany: jest.fn().mockResolvedValue([])
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-finance-1", key: "finance_staff" }
+        ])
       },
       paymentExecution: {
         findUnique: jest.fn(),
@@ -63,10 +67,6 @@ describe("PaymentRequestService execution subject", () => {
     const files = {
       assertFileHasNoBusinessBinding: jest.fn()
     };
-    const funding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn()
-    };
     const service = new PaymentRequestService(
       { assertCanRequest: jest.fn() } as never,
       prisma as never,
@@ -74,17 +74,19 @@ describe("PaymentRequestService execution subject", () => {
       files as never,
       auth as never,
       undefined,
-      undefined,
-      funding as never
+      undefined
     );
 
     await expect(
-      service.recordExecution("payment-1", "finance-1", {
+      service.recordRegisteredExecution("payment-1", "finance-1", {
         expectedPaymentUpdatedAt: "2026-07-31T02:00:00.000Z",
         idempotencyKey: "11111111-1111-4111-8111-111111111111",
         amountCents: "10000",
         paidAt: "2026-07-28T00:00:00.000Z",
-        voucherFileId: "voucher-1",
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "not_included",
+        sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "10000" }],
         confirmationPassword: "current-password"
       })
     ).rejects.toThrow("施工企业付款申请不得登记我方实际付款，请登记施工企业外部付款事实");

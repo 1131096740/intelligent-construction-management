@@ -22,7 +22,7 @@ it.each(["committed","aborted"] as const)("公司互转 V2 并联审批意图随
  const notifications={queueParallelReview:jest.fn().mockImplementation(async()=>{phases.push("queue");}),
   afterCommit:jest.fn().mockImplementation(async()=>{phases.push("dispatch");})};
  const service=new CompanyTransferService(prisma as never,{} as never,{confirmPassword:async()=>undefined} as never,
-  {record:async()=>undefined} as never,{} as never,{} as never,notifications as never);
+  {record:async()=>undefined} as never,{} as never,notifications as never);
  const create=()=>service.create("applicant",{kind:"storage",sourceCompanyId:"a",destinationCompanyId:"b",
   amountCents:"125",reason:"合成用途",confirmationPassword:"fixture",idempotencyKey:"key"});
  if(outcome==="aborted")await expect(create()).rejects.toThrow("合成提交失败");

@@ -672,7 +672,36 @@ export class ExpenseClaimPaymentBatchService {
         }
         const sortedClaimIds = parsedItems.map((item) => item.expenseClaimId);
 
-        // 1. Canonical deadlock-free lock order: ExpenseClaim ORDER BY id ASC FOR UPDATE
+        // 1a. Canonical repo-wide top-down lock order: Project ORDER BY id ASC FOR UPDATE
+        //     BEFORE ExpenseClaim ORDER BY id ASC FOR UPDATE, matching single-payment
+        //     ExpenseClaimService.recordPayment (Project -> ExpenseClaim -> RegisteredFundAccount)
+        //     so concurrent single + batch payments on overlapping claims cannot deadlock (40P01).
+        const hasTxClaimFindMany =
+          typeof (tx as { expenseClaim?: { findMany?: unknown } }).expenseClaim?.findMany === "function";
+        const preReadClaims = hasTxClaimFindMany
+          ? await tx.expenseClaim.findMany({
+              where: { id: { in: sortedClaimIds } },
+              select: { id: true, projectId: true }
+            })
+          : [];
+        const preReadProjectIds = [
+          ...new Set(
+            preReadClaims
+              .map((claim) => claim.projectId)
+              .filter((projectId): projectId is string => Boolean(projectId))
+          )
+        ].sort((a, b) => a.localeCompare(b));
+        if (preReadProjectIds.length > 0) {
+          await tx.$queryRaw(Prisma.sql`
+            SELECT "id"
+            FROM public."Project"
+            WHERE "id"::text = ANY(${preReadProjectIds}::text[])
+            ORDER BY "id" ASC
+            FOR UPDATE
+          `);
+        }
+
+        // 1b. Canonical deadlock-free lock order: ExpenseClaim ORDER BY id ASC FOR UPDATE
         const lockedClaims = await tx.$queryRaw<LockedClaimRow[]>(Prisma.sql`
           SELECT
             "id", "code", "claimType", "status", "projectId",
@@ -688,23 +717,21 @@ export class ExpenseClaimPaymentBatchService {
           FOR UPDATE
         `);
 
-        // 1b. Pre-lock all involved Projects in canonical ID order BEFORE file advisory lock
-        // so Step 5 ExpenseClaim triggers (which lock Project FOR UPDATE) and Step 6 cannot deadlock (40P01).
-        const sortedProjectIds = [
-          ...new Set(
-            lockedClaims
-              .map((claim) => claim.projectId)
-              .filter((projectId): projectId is string => Boolean(projectId))
-          )
-        ].sort((a, b) => a.localeCompare(b));
-        if (sortedProjectIds.length > 0) {
-          await tx.$queryRaw(Prisma.sql`
-            SELECT "id"
-            FROM public."Project"
-            WHERE "id"::text = ANY(${sortedProjectIds}::text[])
-            ORDER BY "id" ASC
-            FOR UPDATE
-          `);
+        // 1c. Verify the locked claims' projectId set did not drift after pre-locking Projects
+        if (hasTxClaimFindMany) {
+          const lockedProjectIds = [
+            ...new Set(
+              lockedClaims
+                .map((claim) => claim.projectId)
+                .filter((projectId): projectId is string => Boolean(projectId))
+            )
+          ].sort((a, b) => a.localeCompare(b));
+          if (
+            lockedProjectIds.length !== preReadProjectIds.length ||
+            lockedProjectIds.some((projectId, idx) => projectId !== preReadProjectIds[idx])
+          ) {
+            throw new ConflictException("报销单所属项目范围已变化，请刷新后重试");
+          }
         }
 
         // 2. Idempotency replay check immediately after locking ExpenseClaim (before file exclusivity!)

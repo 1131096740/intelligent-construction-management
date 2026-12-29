@@ -40,7 +40,6 @@ describe("navigation-badge-counts & pending priority sorting", () => {
       makeItem({ id: "11", actionGroup: "review", businessType: "payment_execution_correction", targetPath: "/更正中心" }),
       makeItem({ id: "16", actionGroup: "approval", businessType: "fund_execution_case", targetPath: "/资金执行案件" }),
       makeItem({ id: "18", actionGroup: "payment", type: "payment_execution", businessType: "company_transfer", targetPath: "/公司互转台账?transferId=ct-1" }),
-      makeItem({ id: "19", actionGroup: "approval", businessType: "project_financing_quota", targetPath: "/项目经营?projectId=p1" }),
       makeItem({ id: "20", actionGroup: "review", businessType: "spot_procurement_receipt", targetPath: "/零星采购/sp-1" })
     ];
     const pendingApproval = pending.filter(
@@ -50,7 +49,7 @@ describe("navigation-badge-counts & pending priority sorting", () => {
     const counts = computeNavBadgeCounts(pending, pendingApproval);
     expect(counts).toEqual({
       "/首页": 2,
-      "/审批中心": 13
+      "/审批中心": 12
     });
     expect(computeNavBadgeCounts([], [])).toEqual({});
     expect(

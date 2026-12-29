@@ -29,11 +29,10 @@ describe("Wave 3B remaining 8 pages money inputs converged to <JgMoneyInput>", (
     { path: "spot-procurement/components/PaymentApplicationStepper.vue", count: 1, maxDecimals: 2 },
     { path: "funds/FundAccountAdvanceReceipt.vue", count: 1, maxDecimals: 4 },
     { path: "projects/components/AffiliateCompanyContractPanel.vue", count: 1, maxDecimals: 2 },
-    { path: "projects/components/ConstructionEnterprisePaidDrawer.vue", count: 1, maxDecimals: 2 },
-    { path: "projects/components/ProjectFinancingQuotaPanel.vue", count: 1, maxDecimals: 2 }
+    { path: "projects/components/ConstructionEnterprisePaidDrawer.vue", count: 1, maxDecimals: 2 }
   ] as const;
 
-  it("uses <JgMoneyInput> with explicit unit and decimal precision across all 8 files (9 fields)", () => {
+  it("uses <JgMoneyInput> with explicit unit and decimal precision across all 7 files (8 fields)", () => {
     let totalCount = 0;
     for (const item of migratedFiles) {
       const source = readPage(item.path);
@@ -50,7 +49,7 @@ describe("Wave 3B remaining 8 pages money inputs converged to <JgMoneyInput>", (
       );
       expect(source, `${item.path} has zero half-width (元)`).not.toContain("(元)");
     }
-    expect(totalCount).toBe(9);
+    expect(totalCount).toBe(8);
   });
 
   it("keeps non-money inputs (quantity, receipt count, tax rate) and readonly refund display untouched", () => {

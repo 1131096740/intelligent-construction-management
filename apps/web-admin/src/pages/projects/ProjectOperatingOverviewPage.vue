@@ -94,7 +94,7 @@
     />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
+      v-if="overview || canViewExecutiveOverview || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs jg-surface-panel"
@@ -372,7 +372,7 @@
       </t-tab-panel>
 
       <t-tab-panel
-        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
+        v-if="canRecordUpstreamFunds || ((canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
         value="operations"
         label="资金办理"
       >
@@ -425,21 +425,6 @@
           @open-upstream-fund-confirmation="openUpstreamFundConfirmation"
           @load-more-upstream-fund-facts="loadMoreUpstreamFundFacts"
         >
-          <template #financing-quota>
-            <ProjectFinancingQuotaPanel
-              v-if="financingQuotaWorkbench"
-              :project-id="selectedProjectId"
-              :workbench="financingQuotaWorkbench"
-              @updated="handleFinancingQuotaUpdated"
-            />
-            <t-alert
-              v-else-if="financingQuotaError"
-              theme="error"
-              title="项目垫资额度读取失败"
-              :message="financingQuotaError"
-            />
-          </template>
-
           <template #cost-attribution>
             <ProjectPublicCashCostAttributionPanel
               v-if="canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution"
@@ -960,12 +945,6 @@ import {
   type CostAttributionPage
 } from "../../api/cost-attribution.api";
 import {
-  createProjectOverviewRequestOwner,
-  fetchProjectFinancingQuotaWorkbench,
-  ProjectFinancingQuotaApiError,
-  type ProjectFinancingQuotaWorkbenchReadModel
-} from "../../api/project-financing-quota.api";
-import {
   fetchProjectOperatingProfile,
   fetchProjectParticipatingCompanyOptions,
   type ProjectParticipatingCompanyOption
@@ -999,7 +978,6 @@ import ProjectContractDrilldownTable from "./components/ProjectContractDrilldown
 import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
 import ProjectCreateForm from "./components/ProjectCreateForm.vue";
 import ProjectExecutiveSummaryPanel from "./components/ProjectExecutiveSummaryPanel.vue";
-import ProjectFinancingQuotaPanel from "./components/ProjectFinancingQuotaPanel.vue";
 import ProjectLifecyclePanel from "./components/ProjectLifecyclePanel.vue";
 import ProjectOperatingProfilePanel from "./components/ProjectOperatingProfilePanel.vue";
 import ProjectPersonnelPanel from "./components/ProjectPersonnelPanel.vue";
@@ -1007,7 +985,10 @@ import ProjectPublicCashCostAttributionPanel from "./components/ProjectPublicCas
 import ProjectRenameForm from "./components/ProjectRenameForm.vue";
 import ProjectUpstreamAndExpenseTab from "./components/ProjectUpstreamAndExpenseTab.vue";
 import { useUpwardRemittanceFundLinkage } from "./components/useUpwardRemittanceFundLinkage";
-import { loadOptionalProjectUpstreamFundFacts } from "./project-operating-overview.loader";
+import {
+  createProjectOverviewRequestOwner,
+  loadOptionalProjectUpstreamFundFacts
+} from "./project-operating-overview.loader";
 import {
   buildExecutiveProjectOverview,
   buildProjectBusinessEntries,
@@ -1080,8 +1061,6 @@ const costAttributionReviewDecision = ref<"confirm" | "return">("confirm");
 const costAttributionReviewReason = ref("");
 const costAttributionReviewPassword = ref("");
 const executiveOverview = ref<ExecutiveProjectOverview | null>(null);
-const financingQuotaWorkbench = ref<ProjectFinancingQuotaWorkbenchReadModel | null>(null);
-const financingQuotaError = ref("");
 const overviewRequestOwner = createProjectOverviewRequestOwner();
 const selectedProjectId = ref("");
 const loadedProjectId = ref("");
@@ -2523,7 +2502,6 @@ async function prepareProjectStatusChange() {
 async function refreshProjectStatus() {
   overviewRequestOwner.invalidate();
   overview.value = null;
-  financingQuotaWorkbench.value = null;
   await loadProjects();
 }
 
@@ -2637,7 +2615,6 @@ async function loadOperationsTabData(projectId: string) {
   try {
     const [
       nextUpstreamFundFacts,
-      nextFinancingQuota,
       nextParticipatingCompanies,
       nextUpstreamFundReferenceOptions,
       nextReceiptEntryDefinition
@@ -2647,17 +2624,6 @@ async function loadOperationsTabData(projectId: string) {
         canRecordUpstreamFunds.value,
         fetchProjectUpstreamFundFacts
       ),
-      canReadProjectOverview.value
-        ? fetchProjectFinancingQuotaWorkbench(projectId)
-            .then((workbench) => ({ workbench, error: "" }))
-            .catch((error: unknown) => ({
-              workbench: null,
-              error:
-                error instanceof ProjectFinancingQuotaApiError && error.status === 403
-                  ? ""
-                  : formatUnknownApiError(error, "读取项目垫资额度失败")
-            }))
-        : Promise.resolve({ workbench: null, error: "" }),
       loadParticipatingCompanyOptionsForProject(projectId),
       canRecordUpstreamFunds.value
         ? fetchProjectUpstreamFundReferenceOptions(projectId)
@@ -2699,8 +2665,6 @@ async function loadOperationsTabData(projectId: string) {
     receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
     receiptEntryForbidden.value = nextReceiptEntryDefinition.forbidden;
     normalizeReceiptReferenceSelections();
-    financingQuotaWorkbench.value = nextFinancingQuota.workbench;
-    financingQuotaError.value = nextFinancingQuota.error;
   } catch {
     // Individual companion requests capture their own error states above.
   }
@@ -2891,8 +2855,6 @@ async function loadOverview() {
   upstreamFundFactsLoadingMore.value = false;
   participatingCompanyOptions.value = [];
   upstreamFundReferenceOptions.value = null;
-  financingQuotaWorkbench.value = null;
-  financingQuotaError.value = "";
   const shouldLoadOperations = activeTab.value === "operations" || !canReadProjectOverview.value;
   receiptMessage.value = "";
   receiptOpeningRequiredError.value = false;
@@ -2926,17 +2888,6 @@ async function loadOverview() {
             canRecordUpstreamFunds.value,
             fetchProjectUpstreamFundFacts
           ),
-          canReadProjectOverview.value
-            ? fetchProjectFinancingQuotaWorkbench(projectId)
-                .then((workbench) => ({ workbench, error: "" }))
-                .catch((error: unknown) => ({
-                  workbench: null,
-                  error:
-                    error instanceof ProjectFinancingQuotaApiError && error.status === 403
-                      ? ""
-                      : formatUnknownApiError(error, "读取项目垫资额度失败")
-                }))
-            : Promise.resolve({ workbench: null, error: "" }),
           loadParticipatingCompanyOptionsForProject(projectId),
           canRecordUpstreamFunds.value
             ? fetchProjectUpstreamFundReferenceOptions(projectId)
@@ -2967,7 +2918,6 @@ async function loadOverview() {
         ])
       : Promise.resolve([
           { facts: [] as ProjectUpstreamFundFactReadModel[], nextCursor: null as string | null, error: "" },
-          { workbench: null, error: "" },
           { options: [] as ProjectParticipatingCompanyOption[], error: "" },
           { options: null, error: "" },
           { definition: null, error: "", forbidden: false }
@@ -2983,7 +2933,6 @@ async function loadOverview() {
     }
     const [
       nextUpstreamFundFacts,
-      nextFinancingQuota,
       nextParticipatingCompanies,
       nextUpstreamFundReferenceOptions,
       nextReceiptEntryDefinition
@@ -3009,11 +2958,6 @@ async function loadOverview() {
         receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
         receiptEntryForbidden.value = nextReceiptEntryDefinition.forbidden;
         normalizeReceiptReferenceSelections();
-        financingQuotaWorkbench.value = nextFinancingQuota.workbench;
-        financingQuotaError.value = nextFinancingQuota.error;
-      }
-      if (!nextOverview && nextFinancingQuota.workbench && activeTab.value === "overview") {
-        activeTab.value = "operations";
       }
     }
   } catch (error) {
@@ -3024,8 +2968,6 @@ async function loadOverview() {
       overview.value = null;
       upstreamFundFacts.value = [];
       upstreamFundFactsNextCursor.value = null;
-      financingQuotaWorkbench.value = null;
-      financingQuotaError.value = "";
       message.value = formatUnknownApiError(error, "加载项目经营数据失败");
     }
   } finally {
@@ -3067,12 +3009,6 @@ async function loadMoreUpstreamFundFacts() {
       upstreamFundFactsLoadingMore.value = false;
     }
   }
-}
-
-function handleFinancingQuotaUpdated(nextWorkbench: ProjectFinancingQuotaWorkbenchReadModel) {
-  if (nextWorkbench.project.id !== selectedProjectId.value) return;
-  financingQuotaWorkbench.value = nextWorkbench;
-  financingQuotaError.value = "";
 }
 
 const directUpstreamReceipt = computed(

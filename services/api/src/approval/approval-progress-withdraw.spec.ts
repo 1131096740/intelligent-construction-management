@@ -12,7 +12,6 @@ import { OutboundLoanWriteOffService } from "../outbound-loan/outbound-loan-writ
 import { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
 import { PaymentRequestService } from "../payment/payment-request.service";
 import { PaymentPlanService } from "../payment-plan/payment-plan.service";
-import { ProjectService } from "../project/project.service";
 import { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
@@ -277,33 +276,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       "handler-1"
     );
     expect(convDetail.canWithdraw).toBe(true);
-
-    // 3) project_financing_quota
-    const fqPrisma = {
-      ...createDetailPrisma({
-        instance: makeInstance({
-          businessType: "project_financing_quota",
-          flowType: "project_financing_quota.approve",
-          applicantUserId: "handler-1"
-        })
-      }),
-      projectFinancingQuota: {
-        findUnique: jest.fn().mockResolvedValue({
-          projectId: "proj-1",
-          requestedByRoleKey: "project_manager",
-          requestedByUserId: "handler-1",
-          status: "approval_pending",
-          amountCents: 200000n,
-          reason: "临时垫资",
-          createdAt: UPDATED_AT
-        })
-      }
-    };
-    const fqDetail = await new ApprovalProgressService(fqPrisma as never, sms as never).detail(
-      "inst-1",
-      "handler-1"
-    );
-    expect(fqDetail.canWithdraw).toBe(true);
   });
 
   it("blocks non-initiator with 403 and post-first-approval with 409 without calling domain service", async () => {
@@ -373,14 +345,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       [
         ContractWorkCompletionApprovalService,
         { withdrawByCompletionId: jest.fn().mockResolvedValue({ ok: "contract_work_completion" }) }
-      ],
-      [
-        ProjectService,
-        {
-          withdrawProjectFinancingQuotaById: jest
-            .fn()
-            .mockResolvedValue({ ok: "project_financing_quota" })
-        }
       ]
     ]);
 
@@ -423,12 +387,11 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
         "temporary_contract_advance_expense_conversion",
         TemporaryContractAdvanceService,
         "withdrawExpenseConversionById"
-      ],
-      ["project_financing_quota", ProjectService, "withdrawProjectFinancingQuotaById"]
+      ]
     ];
 
-    expect(cases).toHaveLength(17);
-    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(17);
+    expect(cases).toHaveLength(16);
+    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(16);
 
     for (const [businessType, token, method] of cases) {
       expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(businessType)).toBe(true);

@@ -79,7 +79,6 @@ import {
   supportsRemainderWithdrawal
 } from "./payment-request-common";
 import { loadTakeoverRootDraftDataForContract } from "../contract/contract-subject-guard";
-import { financingUsageTotals } from "./payment-request-financing-usage";
 
 type SubmissionDependencies = Pick<
   PaymentRequestDependencies,
@@ -388,10 +387,6 @@ async function executePaymentDraftMutation(
     }
     if (await tx.paymentExecution.findFirst({ where: { paymentRequestId: draft.id }, select: { id: true } })) {
       throw new ConflictException("付款申请已有实付记录，不能作为草稿修改或重提");
-    }
-    const holds = await financingUsageTotals(tx, draft.id);
-    if (holds.occupied > 0n || holds.used > 0n) {
-      throw new ConflictException("原付款申请仍有垫资额度占用或实付，请核对后再修改");
     }
 
     const nextSourceType = (input.sourceType ?? draft.sourceType) as CreatePaymentRequestDto["sourceType"];
