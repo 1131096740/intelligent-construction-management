@@ -46,7 +46,10 @@ import {
 } from "../approval/pending-handler-display";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { sensitiveBusinessReadAllowedBatch } from "../auth/sensitive-business-read";
+import {
+  hasSensitiveLedgerReadRole,
+  sensitiveBusinessReadAllowedBatch
+} from "../auth/sensitive-business-read";
 import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import { ContractRelationshipLedgerService } from "../contract-ledger/contract-relationship-ledger.service";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
@@ -723,25 +726,34 @@ export class SettlementWorkbenchUnifiedService {
       );
     });
 
-    // 4. Visibility filter for legacy Settlement (14-role ledger OR participant/preparer via sensitiveBusinessReadAllowedBatch).
+    // 4. Visibility filter for legacy Settlement:
+    // - All 14 SETTLEMENT_LEDGER_READ_ROLE_KEYS roles can see the row in the unified workbench table;
+    // - Only 10 SENSITIVE_LEDGER_READ_ROLE_KEYS roles, the preparer, or approval participants can open
+    //   `/结算管理/:id` (GET /settlements/:id enforces sensitiveBusinessReadAllowed); others get targetPath=""
+    //   so the frontend opens the in-page readonly summary dialog instead of hitting 404.
     const candidateLegacy = legacySettlements.filter((row) =>
       classifyLegacySettlementForWorkbench({ status: row.status }).includeInWorkbench
     );
-    const nonLedgerLegacyCandidates = candidateLegacy.filter((row) => !hasLedgerRead(row.projectId));
-    const allowedNonLedgerLegacyIds = nonLedgerLegacyCandidates.length
+    const nonSensitiveLegacyCandidates = candidateLegacy.filter(
+      (row) => !hasSensitiveLedgerReadRole("settlement", rolesFor(row.projectId))
+    );
+    const allowedLegacyDetailIds = nonSensitiveLegacyCandidates.length
       ? await sensitiveBusinessReadAllowedBatch(
           this.prisma,
           "settlement",
           actorUserId,
-          nonLedgerLegacyCandidates.map((row) => ({
+          nonSensitiveLegacyCandidates.map((row) => ({
             businessId: row.id,
             roleKeys: rolesFor(row.projectId),
             preparedByUserId: row.preparedByUserId
           }))
         )
       : new Set<string>();
+    const canOpenLegacyDetail = (row: { id: string; projectId: string }): boolean =>
+      hasSensitiveLedgerReadRole("settlement", rolesFor(row.projectId)) ||
+      allowedLegacyDetailIds.has(row.id);
     const visibleLegacy = candidateLegacy.filter(
-      (row) => hasLedgerRead(row.projectId) || allowedNonLedgerLegacyIds.has(row.id)
+      (row) => hasLedgerRead(row.projectId) || allowedLegacyDetailIds.has(row.id)
     );
 
     // Batch-load referenced contracts, contract versions, outside contract facts, upward contracts, users, approvals, and role holders.
@@ -1421,16 +1433,19 @@ export class SettlementWorkbenchUnifiedService {
         isMyTurn = false;
       }
 
-      let primaryActionLabel = "查看详情";
-      if (isMyTurn && isSettlementInApprovalStatus(row.status)) {
-        primaryActionLabel = "去审批";
-      } else if (isMyTurn && row.status === "approved_pending_archive") {
-        primaryActionLabel = "上传签认件";
-      } else if (
-        isMyTurn &&
-        (row.status === "pending_archive_confirm" || row.status === "archive_pending")
-      ) {
-        primaryActionLabel = "确认归档";
+      const hasLegacyDetailAccess = canOpenLegacyDetail(row);
+      let primaryActionLabel = hasLegacyDetailAccess ? "查看详情" : "查看摘要";
+      if (hasLegacyDetailAccess) {
+        if (isMyTurn && isSettlementInApprovalStatus(row.status)) {
+          primaryActionLabel = "去审批";
+        } else if (isMyTurn && row.status === "approved_pending_archive") {
+          primaryActionLabel = "上传签认件";
+        } else if (
+          isMyTurn &&
+          (row.status === "pending_archive_confirm" || row.status === "archive_pending")
+        ) {
+          primaryActionLabel = "确认归档";
+        }
       }
 
       const payableCents =
@@ -1489,7 +1504,7 @@ export class SettlementWorkbenchUnifiedService {
         ownerName,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
-        targetPath: `/结算管理/${encodeURIComponent(row.id)}`,
+        targetPath: hasLegacyDetailAccess ? `/结算管理/${encodeURIComponent(row.id)}` : "",
         primaryActionLabel,
         canDeleteDraft: false,
         draftRevision: null,

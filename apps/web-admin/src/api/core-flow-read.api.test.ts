@@ -25,7 +25,8 @@ import {
   fetchPaymentContractOptions,
   fetchSettlementDetail,
   fetchSettlementLedger,
-  fetchSettlementWorkbenchLedger,
+  fetchSettlementWorkbenchUnified,
+  exportSettlementWorkbenchUnified,
   fetchContractPaymentApplication,
   fetchArchives,
   createArchiveDownloadPackage,
@@ -72,7 +73,6 @@ import {
   submitWorkCompletion,
   reviewWorkCompletion,
   exportContractWorkbenchUnified,
-  downloadSettlementLedgerExport,
   createPaymentRequest,
   createPrivateFileDownloadTicket,
   getPrivateFileDownloadTicketCapability,
@@ -148,12 +148,12 @@ describe("core flow read API client", () => {
     } as Response);
 
     await fetchContractLifecycleLedger("returned_for_revision", 2, 20);
-    await fetchSettlementWorkbenchLedger("pending_action", 1, 20);
+    await fetchSettlementWorkbenchUnified({ view: "in_progress", page: 1, pageSize: 20 });
     await fetchPaymentWorkbenchUnified({ view: "my_drafts", page: 1, pageSize: 20 });
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/contracts/lifecycle-ledger?view=returned_for_revision&page=2&pageSize=20",
-      "/api/settlements/workbench?view=pending_action&page=1&pageSize=20",
+      "/api/settlements/workbench-unified?view=in_progress&page=1&pageSize=20",
       "/api/payments/workbench-unified?view=my_drafts&page=1&pageSize=20"
     ]);
   });
@@ -168,11 +168,14 @@ describe("core flow read API client", () => {
       })
     } as Response);
 
-    await fetchSettlementWorkbenchLedger("all", 1, 20, {
+    await fetchSettlementWorkbenchUnified({
+      view: "in_progress",
+      page: 1,
+      pageSize: 20,
       keyword: " HT-2026 ",
       projectId: "proj-1",
-      status: "effective",
-      archiveStatus: "pending_archive"
+      relationship: "inside",
+      direction: "positive"
     });
     await fetchContractLifecycleLedger("formal_ledger", 1, 20, {
       keyword: "钢材",
@@ -189,7 +192,7 @@ describe("core flow read API client", () => {
     });
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/settlements/workbench?view=all&page=1&pageSize=20&keyword=HT-2026&projectId=proj-1&status=effective&archiveStatus=pending_archive",
+      "/api/settlements/workbench-unified?view=in_progress&relationship=inside&direction=positive&projectId=proj-1&keyword=HT-2026&page=1&pageSize=20",
       "/api/contracts/lifecycle-ledger?view=formal_ledger&page=1&pageSize=20&scope=formal_ledger&projectId=proj-1&dateFrom=2026-01-01&dateTo=2026-12-31&status=effective&keyword=%E9%92%A2%E6%9D%90&sort=amountYuan%3Adesc",
       "/api/contracts/lifecycle-ledger?view=my_drafts&page=1&pageSize=20&projectId=proj-2&status=draft&keyword=%E8%8D%89%E7%A8%BF"
     ]);
@@ -1372,11 +1375,11 @@ describe("core flow read API client", () => {
     } as Response);
 
     await exportContractWorkbenchUnified();
-    await downloadSettlementLedgerExport();
+    await exportSettlementWorkbenchUnified();
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/contracts/workbench-unified/export",
-      "/api/settlements/ledger-export"
+      "/api/settlements/workbench-unified/export"
     ]);
     expect(click).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();

@@ -662,6 +662,9 @@ import {
 } from "../../api/project-operating-profile.api";
 import {
   deleteSignedSettlement,
+  fetchSignedSettlementOverview,
+  type SignedContractKind,
+  type SignedContractOption,
   type SignedSettlementRow
 } from "../../api/signed-contract-settlement.api";
 import { useTablePreferences } from "../../app/use-table-preferences";
@@ -1112,6 +1115,10 @@ function canDeleteDraftRow(row: SettlementWorkbenchUnifiedRow): boolean {
     row.recordKind === "signed_contract_settlement" &&
     Boolean(row.projectId?.trim()) &&
     Boolean(row.entityId?.trim()) &&
+    Boolean(row.contractId?.trim()) &&
+    (row.contractKind === "downstream" ||
+      row.contractKind === "outside_fact" ||
+      row.contractKind === "upward") &&
     typeof row.draftRevision === "number"
   );
 }
@@ -1139,15 +1146,36 @@ function requestDeleteDraft(row: SettlementWorkbenchUnifiedRow) {
   deleteDraftDialogVisible.value = true;
 }
 
+async function deleteSignedSettlementDraftWithCapability(
+  projectId: string,
+  contractOption: SignedContractOption,
+  draftRow: SignedSettlementRow
+) {
+  const capability = await fetchSignedSettlementOverview(projectId, contractOption);
+  const operationAllowed = capability.canRegister;
+  if (!operationAllowed) throw new Error("当前账号无权删除该已签结算草稿");
+  return deleteSignedSettlement(projectId, draftRow);
+}
+
 async function confirmDeleteDraft() {
   const target = pendingDeleteDraftRow.value;
   if (!target || !canDeleteDraftRow(target) || deletingDraft.value) return;
   deletingDraft.value = true;
   try {
-    await deleteSignedSettlement(target.projectId, {
+    const contractOption: SignedContractOption = {
+      kind: target.contractKind as SignedContractKind,
+      id: target.contractId as string,
+      label: target.contractName ?? target.title,
+      relationship:
+        target.relationship === "outside" || target.relationship === "upward"
+          ? target.relationship
+          : "inside"
+    };
+    const draftRow = {
       id: target.entityId,
       revision: target.draftRevision as number
-    } as SignedSettlementRow);
+    } as SignedSettlementRow;
+    await deleteSignedSettlementDraftWithCapability(target.projectId, contractOption, draftRow);
     deleteDraftDialogVisible.value = false;
     pendingDeleteDraftRow.value = null;
     toastSuccess("结算草稿已删除。");

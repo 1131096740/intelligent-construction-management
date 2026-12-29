@@ -19,6 +19,7 @@ const runtime = vi.hoisted(() => ({
   fetchActiveCompanyEntities: vi.fn(),
   fetchProjectOperatingProfile: vi.fn(),
   deleteSignedSettlement: vi.fn(),
+  fetchSignedSettlementOverview: vi.fn(),
   routerPush: vi.fn(),
   routerReplace: vi.fn()
 }));
@@ -86,7 +87,8 @@ vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
 });
 
 vi.mock("../../api/signed-contract-settlement.api", () => ({
-  deleteSignedSettlement: runtime.deleteSignedSettlement
+  deleteSignedSettlement: runtime.deleteSignedSettlement,
+  fetchSignedSettlementOverview: runtime.fetchSignedSettlementOverview
 }));
 
 vi.mock("tdesign-vue-next", () => ({
@@ -512,6 +514,13 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
 
   it("preserves initial URL ?sort= and deletes signed settlement drafts from 我的草稿", async () => {
     routeState.query = { view: "my_drafts", sort: "amount:desc" };
+    runtime.fetchSignedSettlementOverview.mockResolvedValue({
+      name: "钢材采购合同",
+      party: "建工公司",
+      counterparty: "甲供应商",
+      confirmedYuan: "0.0000",
+      canRegister: true
+    });
     runtime.deleteSignedSettlement.mockResolvedValue({ id: "scs-draft-1", deleted: true, state: "draft" });
 
     setupAuth(["contract_staff"], []);
@@ -698,5 +707,27 @@ describe("Plan B Phase 3 — Settlement Workbench & Pure Read-only Ledger", () =
       )
     ).toBeNull();
     budgetSetup.scope.stop();
+
+    // 4. Finance director (has ledger access but NOT contract_staff/contract_director) must also NOT jump to /结算工作台/已签登记 (403 on SignedContractSettlementService.authorize)
+    setupAuth(["finance_director"], ["finance_director"]);
+    const financeSetup = runSetup<{
+      rowDetailTarget: (row: ContractRelationshipLedgerRow) => string | null;
+    }>(FullSettlementLedgerPanel, { canExportLedger: true });
+    expect(
+      financeSetup.vm.rowDetailTarget(
+        makeLedgerRow({
+          relationship: "inside",
+          sourceMode: "signed_settlement",
+          detailPath: "/结算工作台/已签登记?projectId=proj-1&settlementId=set-row-1"
+        })
+      )
+    ).toBeNull();
+    expect(
+      financeSetup.vm.rowDetailTarget({
+        ...makeLedgerRow({ relationship: "inside", sourceMode: "signed_settlement" }),
+        detailPath: undefined as unknown as string
+      })
+    ).toBeNull();
+    financeSetup.scope.stop();
   });
 });

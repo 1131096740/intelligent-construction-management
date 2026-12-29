@@ -1514,10 +1514,14 @@ describe("web admin routes", () => {
         )
       ).toBe(false);
     }
-    expect(visibleAdminNavigationItems(["budget_staff"]).map((item) => item.path)).not.toContain("/结算台账");
-    expect(visibleAdminNavigationItems(["budget_staff"]).map((item) => item.path)).not.toContain("/付款管理");
-    expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/结算台账");
-    expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/付款管理");
+    for (const expandedSettlementRole of ["budget_staff", "contract_staff", "material_director", "budget_director"] as const) {
+      expect(visibleAdminNavigationItems([expandedSettlementRole]).map((item) => item.path)).toContain("/结算台账");
+      expect(visibleAdminNavigationItems([expandedSettlementRole]).map((item) => item.path)).not.toContain("/付款管理");
+    }
+    for (const deniedSettlementRole of ["material_staff", "engineering_director"] as const) {
+      expect(visibleAdminNavigationItems([deniedSettlementRole]).map((item) => item.path)).not.toContain("/结算台账");
+      expect(visibleAdminNavigationItems([deniedSettlementRole]).map((item) => item.path)).not.toContain("/付款管理");
+    }
   });
 
   it("keeps the mobile drawer and sidebar on one derived matrix, so dual positions union without duplicates", () => {
@@ -1606,7 +1610,7 @@ describe("web admin routes", () => {
       visibleAdminNavigationGroups(["contract_staff"])
         .find((group) => group.label === "合同与结算")
         ?.items.map((item) => item.label)
-    ).toEqual(["合同工作台", "结算工作台", "已签合同补录", "历史合同接管", "合同台账"]);
+    ).toEqual(["合同工作台", "结算工作台", "已签合同补录", "历史合同接管", "合同台账", "结算台账"]);
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).toContain("/合同工作台/已签补录");
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/项目经营");
     expect(visibleAdminNavigationItems(["finance_staff"]).map((item) => item.path)).not.toContain("/合同工作台/已签补录");

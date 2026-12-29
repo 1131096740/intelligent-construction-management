@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 603,
+    "registeredActionCount": 604,
     "pageActionCount": 97,
-    "backgroundActionCount": 506,
+    "backgroundActionCount": 507,
     "reachableVueFileCount": 309,
     "routeRootCount": 109,
     "totalVueFileCount": 313,
     "parsedVueFileCount": 313,
     "reachableProductionModuleCount": 558,
-    "templateEventDirectiveCount": 3048,
+    "templateEventDirectiveCount": 3065,
     "propCallbackDirectiveCount": 0,
-    "coveredProductionMutationConsumerCount": 604,
-    "candidateProductionMutationConsumerCount": 604,
-    "acceptedProductionMutationConsumerCount": 604,
-    "productionMutationConsumerPairCount": 604,
+    "coveredProductionMutationConsumerCount": 605,
+    "candidateProductionMutationConsumerCount": 605,
+    "acceptedProductionMutationConsumerCount": 605,
+    "productionMutationConsumerPairCount": 605,
     "blockerCount": 0
   },
   "evidence": {
@@ -39199,6 +39199,70 @@
             "localCallChain": [
               "generateSettlementPdfArchiveWithCapability",
               "generateSettlementPdfArchive"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "settlement-workbench.delete-signed-draft",
+      "usage": "background",
+      "routePaths": [
+        "/结算工作台"
+      ],
+      "ownerRoutePaths": [
+        "/结算工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteSignedSettlementDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1149,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
+          "wrapper": "deleteSignedSettlement",
+          "method": "DELETE",
+          "path": "/projects/:param/signed-contract-settlements/:param?revision=:param",
+          "normalizedKey": "DELETE /projects/:param/signed-contract-settlements/:param",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/projects/:projectId/signed-contract-settlements/:id",
+            "normalizedKey": "DELETE /projects/:param/signed-contract-settlements/:param",
+            "controller": "SignedContractSettlementController",
+            "handler": "remove",
+            "sourceFile": "services/api/src/settlement/signed-contract-settlement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteSignedSettlementDraftWithCapability",
+              "deleteSignedSettlement"
             ]
           },
           "ticketFollowups": []

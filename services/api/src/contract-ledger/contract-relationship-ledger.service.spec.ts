@@ -15,9 +15,17 @@ function harness() {
     projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
     projectOwnerContract: { findMany: jest.fn().mockResolvedValue([]) },
     settlement: { findMany: jest.fn().mockResolvedValue([]) },
-    $queryRaw: jest.fn((sql: TemplateStringsArray): Promise<unknown[]> => Promise.resolve(sql.join("").includes("pg_current_xact_id")
-      ? [{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]
-      : [{ rows: [] }])),
+    $queryRaw: jest.fn((sql: TemplateStringsArray | { strings?: readonly string[]; sql?: string }): Promise<unknown[]> => {
+      const raw = sql as { strings?: readonly string[]; sql?: string };
+      const text = Array.isArray(sql) ? sql.join("") : (raw?.strings?.join("") ?? raw?.sql ?? "");
+      if (text.includes("pg_current_xact_id")) {
+        return Promise.resolve([{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]);
+      }
+      if (text.includes("ApprovalInstance")) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([{ rows: [] }]);
+    }),
     projectUpstreamSettlement: { findMany: jest.fn().mockResolvedValue([]) },
     paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
     paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
@@ -1206,7 +1214,33 @@ describe("跨页面统一签约关系台账", () => {
           ]
     );
 
-    // budget_staff lacks /项目经营 and /结算工作台/已签登记 => empty detailPath for in-page summary modal
+    // budget_staff lacks /项目经营, /结算工作台/已签登记, and unrelated legacy /结算管理/:id => empty detailPath for in-page summary modal
+    tx.settlement.findMany.mockResolvedValue([
+      {
+        id: "leg-eff-other",
+        code: "JS-LEG-OTHER",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v",
+        amountCents: 50_000n,
+        status: "effective",
+        preparedByUserId: "u-someone-else",
+        periodEnd: date,
+        createdAt: date
+      },
+      {
+        id: "leg-eff-mine",
+        code: "JS-LEG-MINE",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v",
+        amountCents: 60_000n,
+        status: "effective",
+        preparedByUserId: "actor",
+        periodEnd: date,
+        createdAt: date
+      }
+    ]);
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
       new Map([["p", ["budget_staff"]]])
     );
@@ -1244,6 +1278,8 @@ describe("跨页面统一签约关系台账", () => {
     const budgetView = await service.list("actor", { section: "settlements" });
     expect(budgetView.rows.find((r) => r.id === "ext-s-1")?.detailPath).toBe("");
     expect(budgetView.rows.find((r) => r.id === "signed-ro-1")?.detailPath).toBe("");
+    expect(budgetView.rows.find((r) => r.id === "leg-eff-other")?.detailPath).toBe("");
+    expect(budgetView.rows.find((r) => r.id === "leg-eff-mine")?.detailPath).toBe("/结算管理/leg-eff-mine");
 
     // material_director HAS /项目经营 => gets affiliate-business settlement path (never /合同工作台/已签补录!)
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(

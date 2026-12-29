@@ -481,7 +481,6 @@
 
 <script setup lang="ts">
 import {
-  CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
   hasNavigationEntryAccess,
   OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
   PROJECT_OVERVIEW_READ_ROLE_KEYS,
@@ -552,7 +551,7 @@ const OPERATING_PROFILE_READ_ROLES = new Set<string>([
   ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
   "contract_staff"
 ]);
-const SIGNED_SETTLEMENT_PAGE_ROLES = new Set<string>(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS);
+const SIGNED_SETTLEMENT_PAGE_ROLES = new Set<string>(["contract_staff", "contract_director"]);
 
 const canReadOperatingProfile = computed(() =>
   allActorRoleKeys.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))

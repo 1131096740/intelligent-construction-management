@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 787,
-    "transportWrapperCount": 775,
+    "exportedFunctionCount": 788,
+    "transportWrapperCount": 776,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 837,
+    "mainRequestBindingCount": 838,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 787,
-    "productionConsumerCount": 770,
+    "requestEdgeCount": 788,
+    "productionConsumerCount": 771,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -1481,6 +1481,7 @@
         "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
         "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue"
       ],
@@ -16781,6 +16782,7 @@
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
         "apps/web-admin/src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue",
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "unreachableConsumers": []
@@ -16874,6 +16876,7 @@
         "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "unreachableConsumers": []
@@ -19487,7 +19490,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 62,
+          "sourceLine": 61,
           "method": "POST",
           "path": "/settlements/:param/archive-confirmation",
           "normalizedPath": "/settlements/:param/archive-confirmation",
@@ -19517,7 +19520,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 289,
+          "sourceLine": 230,
           "method": "GET",
           "path": "/settlements/:param/attachment-templates/:param/download",
           "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
@@ -19546,7 +19549,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 276,
+          "sourceLine": 217,
           "method": "GET",
           "path": "/settlements/:param/draft-excel",
           "normalizedPath": "/settlements/:param/draft-excel",
@@ -19575,7 +19578,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 309,
+          "sourceLine": 250,
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
           "normalizedPath": "/settlements/:param/approval-pdf/latest",
@@ -19595,22 +19598,22 @@
       "unreachableConsumers": []
     },
     {
-      "name": "downloadSettlementLedgerExport",
+      "name": "exportSettlementWorkbenchUnified",
       "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "kind": "transport",
       "returnProvenance": "none",
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 94,
           "method": "GET",
-          "path": "/settlements/ledger-export",
-          "normalizedPath": "/settlements/ledger-export",
-          "normalizedKey": "GET /settlements/ledger-export",
+          "path": "/settlements/workbench-unified/export",
+          "normalizedPath": "/settlements/workbench-unified/export",
+          "normalizedKey": "GET /settlements/workbench-unified/export",
           "bodyKind": "none",
           "localCallChains": [
             [
-              "downloadSettlementLedgerExport",
+              "exportSettlementWorkbenchUnified",
               "downloadWorkbook"
             ]
           ]
@@ -19618,6 +19621,7 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts",
+        "apps/web-admin/src/api/settlement-workbench-unified.api.test.ts",
         "apps/web-admin/src/pages/settlements/settlement-totals-and-export.test.ts"
       ],
       "productionConsumers": [
@@ -19633,7 +19637,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 56,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/settlements/:param/capability",
           "normalizedPath": "/settlements/:param/capability",
@@ -19661,7 +19665,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 56,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/settlements/:param",
           "normalizedPath": "/settlements/:param",
@@ -19691,7 +19695,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 56,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/settlements",
           "normalizedPath": "/settlements",
@@ -19715,29 +19719,60 @@
       "unreachableConsumers": []
     },
     {
-      "name": "fetchSettlementWorkbenchLedger",
+      "name": "fetchSettlementLedgerCrossCounts",
       "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "kind": "transport",
-      "returnProvenance": "transparent_main_response",
+      "returnProvenance": "unverified",
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 56,
+          "sourceLine": 55,
           "method": "GET",
-          "path": "/settlements/workbench?:param",
-          "normalizedPath": "/settlements/workbench",
-          "normalizedKey": "GET /settlements/workbench",
+          "path": "/settlements/ledger-cross-counts",
+          "normalizedPath": "/settlements/ledger-cross-counts",
+          "normalizedKey": "GET /settlements/ledger-cross-counts",
           "bodyKind": "none",
           "localCallChains": [
             [
-              "fetchSettlementWorkbenchLedger",
+              "fetchSettlementLedgerCrossCounts",
               "readJson"
             ]
           ]
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+        "apps/web-admin/src/api/settlement-workbench-unified.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementWorkbenchUnified",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 55,
+          "method": "GET",
+          "path": "/settlements/workbench-unified",
+          "normalizedPath": "/settlements/workbench-unified",
+          "normalizedKey": "GET /settlements/workbench-unified",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementWorkbenchUnified",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts",
+        "apps/web-admin/src/api/settlement-workbench-unified.api.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
@@ -19752,7 +19787,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 62,
+          "sourceLine": 61,
           "method": "POST",
           "path": "/settlements/:param/pdf-generation",
           "normalizedPath": "/settlements/:param/pdf-generation",
@@ -19782,7 +19817,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 62,
+          "sourceLine": 61,
           "method": "POST",
           "path": "/settlements/:param/archive-files",
           "normalizedPath": "/settlements/:param/archive-files",
@@ -19812,7 +19847,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/settlements/:param/archive-file-uploads",
           "normalizedPath": "/settlements/:param/archive-file-uploads",
@@ -19856,6 +19891,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
       ],
       "testConsumers": [],
@@ -19912,6 +19948,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
       ],
       "testConsumers": [],

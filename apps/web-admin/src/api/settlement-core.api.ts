@@ -1,8 +1,6 @@
 import type {
   ContractRelationship,
-  SettlementDetailReadModel,
-  SettlementWorkbenchLedgerPage,
-  SettlementWorkbenchView
+  SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
@@ -170,64 +168,6 @@ export interface SettlementWorkbenchQueryParams {
   archiveStatus?: SettlementWorkbenchArchiveStatusFilter | "";
   sort?: string;
 }
-
-export function fetchSettlementWorkbenchLedger(
-  view: SettlementWorkbenchView,
-  page: number,
-  pageSize: number,
-  filters?: SettlementWorkbenchQueryParams
-) {
-  const query = new URLSearchParams({
-    view,
-    page: String(page),
-    pageSize: String(pageSize)
-  });
-  if (filters) {
-    const keyword = filters.keyword?.trim();
-    const projectId = filters.projectId?.trim();
-    const status = filters.status?.trim();
-    const archiveStatus = filters.archiveStatus?.trim();
-    const sort = filters.sort?.trim();
-    if (keyword) query.set("keyword", keyword);
-    if (projectId) query.set("projectId", projectId);
-    if (status) query.set("status", status);
-    if (archiveStatus) query.set("archiveStatus", archiveStatus);
-    if (sort) query.set("sort", sort);
-  }
-  return readJson<SettlementWorkbenchLedgerPage<SettlementWorkbenchLedgerRow>>(
-    `/settlements/workbench?${query.toString()}`
-  );
-}
-
-/**
- * 结算工作台台账导出。
- */
-export function downloadSettlementLedgerExport(
-  filters?: SettlementWorkbenchQueryParams & { view?: SettlementWorkbenchView }
-) {
-  const query = new URLSearchParams();
-  if (filters) {
-    const view = filters.view?.trim();
-    const keyword = filters.keyword?.trim();
-    const projectId = filters.projectId?.trim();
-    const status = filters.status?.trim();
-    const archiveStatus = filters.archiveStatus?.trim();
-    const sort = filters.sort?.trim();
-    if (view) query.set("view", view);
-    if (keyword) query.set("keyword", keyword);
-    if (projectId) query.set("projectId", projectId);
-    if (status) query.set("status", status);
-    if (archiveStatus) query.set("archiveStatus", archiveStatus);
-    if (sort) query.set("sort", sort);
-  }
-  const search = query.toString();
-  return downloadWorkbook(
-    search ? `/settlements/ledger-export?${search}` : "/settlements/ledger-export",
-    "结算台账.xlsx",
-    "导出结算台账失败"
-  );
-}
-
 
 function uploadSettlementPrivateFile(
   path: string,

@@ -676,4 +676,54 @@ describe("SettlementWorkbenchUnifiedService (Plan B Phase 3)", () => {
       expect.objectContaining({ source: "ledger_export" })
     );
   });
+
+  it("gates legacy_settlement targetPath by sensitiveBusinessReadAllowed so 4 newly granted settlement ledger roles get readonly summary instead of 404 on unrelated legacy rows", async () => {
+    const legacyRow = {
+      id: "leg-other-1",
+      code: "JS-OLD-OTHER-1",
+      projectId: "p-1",
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      periodLabel: "2026-08",
+      amountCents: 120_000n,
+      payableAmountCents: 120_000n,
+      status: "in_approval",
+      isFinal: false,
+      preparedByUserId: "u-other",
+      createdAt: makeDate("2026-08-10T08:00:00.000Z"),
+      updatedAt: makeDate("2026-08-11T08:00:00.000Z")
+    };
+    const legacyMineRow = {
+      ...legacyRow,
+      id: "leg-mine-1",
+      code: "JS-OLD-MINE-1",
+      preparedByUserId: "u-budget"
+    };
+
+    const budgetHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["budget_staff"]]]),
+      legacySettlements: [legacyRow, legacyMineRow]
+    });
+    const budgetRes = await budgetHarness.service.listUnified("u-budget", { view: "in_progress" });
+    expect(budgetRes.items).toHaveLength(2);
+    expect(budgetRes.items.find((r) => r.entityId === "leg-other-1")).toMatchObject({
+      targetPath: "",
+      primaryActionLabel: "查看摘要"
+    });
+    expect(budgetRes.items.find((r) => r.entityId === "leg-mine-1")).toMatchObject({
+      targetPath: "/结算管理/leg-mine-1"
+    });
+
+    const directorHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_director"]]]),
+      legacySettlements: [legacyRow]
+    });
+    const directorRes = await directorHarness.service.listUnified("u-director", { view: "in_progress" });
+    expect(directorRes.items[0]).toMatchObject({
+      entityId: "leg-other-1",
+      targetPath: "/结算管理/leg-other-1"
+    });
+  });
 });

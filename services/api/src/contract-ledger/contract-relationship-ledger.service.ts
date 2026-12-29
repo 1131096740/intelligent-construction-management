@@ -20,6 +20,10 @@ import {
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import {
+  hasSensitiveLedgerReadRole,
+  sensitiveBusinessReadAllowedBatch
+} from "../auth/sensitive-business-read";
 
 function readHistoricalUpwardAffiliateName(draftData: unknown): string | null {
   if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) return null;
@@ -388,6 +392,26 @@ export class ContractRelationshipLedgerService {
               })
             : Promise.resolve([])
         ]); assertBounded(settlements, externalSettlements, ownerSettlements, ownerSettlementEntries, signedSettlements, confirmedTakeovers);
+        const nonSensitiveLegacySettlements = settlements.filter(
+          (s) =>
+            !(s.sourceType === "historical_takeover" || Boolean(s.sourceTakeoverId)) &&
+            !hasSensitiveLedgerReadRole("settlement", roles.get(s.projectId) ?? [])
+        );
+        const allowedLegacySettlementDetailIds = nonSensitiveLegacySettlements.length
+          ? await sensitiveBusinessReadAllowedBatch(
+              tx,
+              "settlement",
+              actorUserId,
+              nonSensitiveLegacySettlements.map((s) => ({
+                businessId: s.id,
+                roleKeys: roles.get(s.projectId) ?? [],
+                preparedByUserId: s.preparedByUserId
+              }))
+            )
+          : new Set<string>();
+        const canOpenLegacySettlementDetail = (s: { id: string; projectId: string }) =>
+          hasSensitiveLedgerReadRole("settlement", roles.get(s.projectId) ?? []) ||
+          allowedLegacySettlementDetailIds.has(s.id);
         const takeoverById = new Map(confirmedTakeovers.map((takeover) => [takeover.id, takeover]));
         const takeoverByInitialSettlementId = new Map(
           confirmedTakeovers
@@ -454,7 +478,7 @@ export class ContractRelationshipLedgerService {
               occurredAt: occurredAtIso,
               createdAt: toIsoTimestamp(s.createdAt) ?? occurredAtIso,
               accountingEffect: row.relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : "确认下游成本；付款不再次计成本",
-              detailPath: `/结算管理/${encodeURIComponent(s.id)}`
+              detailPath: canOpenLegacySettlementDetail(s) ? `/结算管理/${encodeURIComponent(s.id)}` : ""
             }, s.preparedByUserId ?? contractById.get(s.contractId)?.ownerUserId);
           }
         }
