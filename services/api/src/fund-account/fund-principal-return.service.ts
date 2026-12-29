@@ -1172,9 +1172,17 @@ export class FundPrincipalReturnService {
                 originChannel === "public_cash"
                   ? globalRoles.includes("comprehensive_director") || globalRoles.includes("finance_director")
                   : globalRoles.includes("finance_staff") || globalRoles.includes("finance_director");
-              const isClosedShort = (row as { closedShortAt?: Date | null }).closedShortAt != null;
+              const closedShortAt = (row as { closedShortAt?: Date | null }).closedShortAt ?? null;
+              const closedShortByUserId =
+                (row as { closedShortByUserId?: string | null }).closedShortByUserId ?? null;
+              const closedShortReason =
+                (row as { closedShortReason?: string | null }).closedShortReason ?? null;
+              const isClosedShort = closedShortAt != null;
               return {id:row.id,status:row.status,requestedYuan:row.requestedYuan.toFixed(4),approvedYuan:row.approvedYuan?.toFixed(4) ?? null,
                 paidYuan:row.paidYuan.toFixed(4),reason:row.reason,revision:row.revision,approvalInstanceId:isDraftOrAbandoned ? null : row.approvalInstanceId,approvalDuties,
+                closedShortAt: closedShortAt ? closedShortAt.toISOString() : null,
+                closedShortByUserId,
+                closedShortReason,
                 canApprove:approvalDuties.length>0,canWithdraw:row.status === "pending" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director") && Boolean(round && ["in_progress", "approval_pending"].includes(round.status)) && !approvedRoundIds.has(row.approvalInstanceId),
                 canEditDraft:row.status === "draft" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),
                 canResubmit:row.status === "draft" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),

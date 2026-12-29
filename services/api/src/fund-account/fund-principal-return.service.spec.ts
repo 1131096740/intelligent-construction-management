@@ -345,6 +345,8 @@ describe("FundPrincipalReturnService - Option A channel authority, reason guard 
             approvalInstanceId: "apr-1",
             createdByUserId: "u-cd",
             closedShortAt: null,
+            closedShortByUserId: null,
+            closedShortReason: null,
             payments: []
           },
           {
@@ -361,7 +363,9 @@ describe("FundPrincipalReturnService - Option A channel authority, reason guard 
             revision: 4,
             approvalInstanceId: "apr-2",
             createdByUserId: "u-cd",
-            closedShortAt: new Date("2026-12-28T00:00:00Z"),
+            closedShortAt: new Date("2026-12-28T00:00:00.000Z"),
+            closedShortByUserId: "u-cashier",
+            closedShortReason: "按实结清并作废余款",
             payments: [
               {
                 id: "pay-short-1",
@@ -458,7 +462,27 @@ describe("FundPrincipalReturnService - Option A channel authority, reason guard 
     );
     const fdRes = await fdSvc.list("u-fd");
     const fdCompanyItem = fdRes.items.find((i) => i.sourceId === "rec-company");
-    const shortApp = fdCompanyItem?.applications.find((a) => a.id === "app-company-short");
+    const openApp = fdCompanyItem?.applications.find((a) => a.id === "app-company-open") as
+      | { closedShortAt?: string | null; closedShortByUserId?: string | null; closedShortReason?: string | null }
+      | undefined;
+    expect(openApp).toMatchObject({
+      closedShortAt: null,
+      closedShortByUserId: null,
+      closedShortReason: null
+    });
+    const shortApp = fdCompanyItem?.applications.find((a) => a.id === "app-company-short") as
+      | {
+          closedShortAt?: string | null;
+          closedShortByUserId?: string | null;
+          closedShortReason?: string | null;
+          payments: Array<{ canReverse?: boolean; reverseBlockedReason?: string | null }>;
+        }
+      | undefined;
+    expect(shortApp).toMatchObject({
+      closedShortAt: "2026-12-28T00:00:00.000Z",
+      closedShortByUserId: "u-cashier",
+      closedShortReason: "按实结清并作废余款"
+    });
     expect(shortApp?.payments[0]?.canReverse).toBe(false);
     expect(shortApp?.payments[0]?.reverseBlockedReason).toContain("按实结清");
   });
