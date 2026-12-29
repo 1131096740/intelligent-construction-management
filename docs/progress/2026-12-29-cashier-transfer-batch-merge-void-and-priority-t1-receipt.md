@@ -1,14 +1,14 @@
 # 出纳三项高频工作流升级（互转按项目合并批次、作废未付余额/整单作废、待付款优先级排序）（T1 主回执）
 
 - **日期**：2026-12-29
-- **分支**：`feat/cashier-transfer-batch-void-priority`（基线 `origin/main` = `c02e24866a459b2cf025c2db51adad4e06c481aa`）
-- **实测代码候选 SHA**：`0ea6e7ec9a5522dcd29916aca1a01e0d43eaffca`（本回执提交紧随该候选 SHA，无代码改动）
+- **分支**：`feat/cashier-transfer-batch-void-priority`（已合并同步最新 `origin/main` = `4c4af7b079cf6e380f3770eac1737fb969c02608`，含 PR #1006 `PR-S13` 与 PR #1008）
+- **实测代码候选 SHA**：`cb5907eedb614b86f8302d46d650e4ef4a8e012d`（本回执提交紧随该候选 SHA，无代码改动）
 - **自动计算分档**：`T1`（`pnpm verify:verification-tier:local` 触发数据库迁移、Schema 与资金/付款核心路径）
 - **数据库迁移**：新增 **1 个迁移（#425）** `services/api/prisma/migrations/20261229010000_cashier_transfer_batch_merge_void_and_priority/migration.sql`
   - 终端迁移 SHA256：`2044f808f1ea317047e023063016215fdc6ab2cd682b5104df8f2e0838490f8c`
   - `CANDIDATE425` 账本哈希：`787e91b5d4c19734b7fb2b5a1dc9eb2201c826145f2769d02ceafa87ea5db97f`
-  - 已同步全部迁移基线清单（`database-dynamic-gate-manifest.json`、`dynamic-gate-353.cjs`、`local-staged-tail-qualification.cjs`；`425` 目录 0 漂移，`manifestValid: true, remainingFiles: 0`）及最小权限角色授权（`jiangkong_runtime` / `jiangkong_backup_reader`）。
-- **生产触碰**：**0 次**（仅本地功能分支与一次性隔离 PostgreSQL 16 容器验证，未推远端、未建 PR、未触碰 `jgzg-prod`、生产库或腾讯云 COS）
+  - 已同步全部迁移基线清单（`database-dynamic-gate-manifest.json`、`dynamic-gate-353.cjs`、`local-staged-tail-qualification.cjs`；完整保留 PR #1006 下线的旧融资额度动态门规格并兼容 #425 基线：`425` 目录 0 漂移，`manifestValid: true, pendingFiles: 85, pendingTests: 464, remainingFiles: 0`）及最小权限角色授权（`jiangkong_runtime` / `jiangkong_backup_reader`）。
+- **生产触碰**：**0 次**（仅功能分支与一次性隔离 PostgreSQL 16 容器验证，未合入 `main`、未触碰 `jgzg-prod`、生产库或腾讯云 COS）
 
 ## 一、三项业务需求交付清单
 
@@ -52,30 +52,31 @@
    - **后端运行时循环依赖**：将 `workItemIsPublicCashPayable` 迁移至 `services/api/src/me/work-item-notice-order.ts`（并由 `me.service.ts` 兼容再导出），消除 `me.service.ts <-> principal-return-work-items.ts` 循环依赖。
    - **全站页面动作只读证明**：在 `scripts/lib/whole-site-page-action-manifest.mjs` 的 `proveReadOnlyPaymentRecovery` 中补全 `recoveryProof` / `registeredPaymentFingerprint` 新增纯函数调用闭包（`payment-outbound-loan-offset.ts`、`decimal-money.ts`、`money-storage-range.ts`），同步刷新 `web-api-wrappers.json` 与 `web-page-actions.json`。
    - **真实 PG16 触发器 PL/pgSQL 字段绑定缺陷**：真实 PG16 实测捕获 `jg_registered_principal_return_immutable()` 将 `TG_TABLE_NAME = 'RegisteredPrincipalReturnApplication'` 与 `NEW."revision" = OLD."revision" + 1` 并列在同一 `IF` 条件导致更新 `RegisteredPrincipalReturnPayment`（无 `revision` 列）直接报错 `record "new" has no field "revision"`；改为按 `TG_TABLE_NAME` 分层嵌套 `IF / ELSIF`，并在真实 PG16 同时实测未结清正常冲销通过 + 结清后冲销被 `principal_return_reversal_blocked_after_short_close` 拦截。
+6. **合并同步最新 `origin/main`（PR #1006 `PR-S13` + PR #1008，`cb5907eed`）**：
+   - 干净合入 `origin/main` (`4c4af7b07`)：100% 保留 PR #1006 对 `project-funding` / `ProjectFinancingQuota` / 旧非实名 `/payments/:id/executions` 的下线收敛、统一锁序（`Project -> ExpenseClaim -> RegisteredFundAccount`）及动态门基线调整，同时 100% 保留本次 3 项出纳升级（互转按项目合并批次、7 域作废未付余额/整单作废、待付款优先级）与全部复审修复；刷新全站 4 份发布清单与对应单测夹具，并完成全量门禁复验。
 
-## 三、验证命令与实测结果（候选 SHA `0ea6e7ec9a5522dcd29916aca1a01e0d43eaffca`）
+## 三、验证命令与实测结果（候选 SHA `cb5907eedb614b86f8302d46d650e4ef4a8e012d`）
 
 | 门禁类别 | 执行命令 | 实测结果 |
 | --- | --- | --- |
-| 变更分档 | `pnpm verify:verification-tier:local` | 自动判定 **T1**（121 文件变更，含数据库迁移 + 资金核心链路） |
-| 迁移基线与动态门清单 | `pnpm check:migration-baseline && node services/api/prisma/run-database-dynamic-gate-local.cjs --validate-manifest` | 基线 **425** 零漂移（`2044f808...`），**`manifestValid: true`, 87/87 文件、479/479 用例、`remainingFiles: 0`** |
-| CI 编排与架构单测 | `pnpm test:ci-orchestration` | **267/267 通过**（含 `check-architecture-boundaries.test.mjs`） |
-| 只读恢复证明单测 | `node --test --test-name-pattern="payment recovery POST closes" scripts/inspect-whole-site-page-action-manifest.test.mjs` | **1/1 通过**（147ms） |
+| 变更分档 | `pnpm verify:verification-tier:local` | 自动判定 **T1**（124 文件变更，含数据库迁移 + 资金核心链路） |
+| 迁移基线与动态门清单 | `pnpm check:migration-baseline && node services/api/prisma/run-database-dynamic-gate-local.cjs --validate-manifest` | 基线 **425** 零漂移（`2044f808...`），**`manifestValid: true`, 85/85 文件、464/464 用例（`ciEligible: 31 组 / 83 文件 / 462 用例`）、`remainingFiles: 0`** |
+| CI 编排与架构单测 | `pnpm test:ci-orchestration` | **268/268 通过**（含 `check-architecture-boundaries.test.mjs` 与 `run-database-dynamic-gate-local.test.cjs`） |
 | 业务归零工具自检 | `node services/api/scripts/business-zeroing-tool.test.cjs` | **75/75 通过**（含新增 `PaymentQueuePriority` 保护策略） |
-| 架构边界与中文语言 | `pnpm check:architecture-boundaries && node scripts/check-business-language.mjs` | **1,668 文件 0 新增违规**，中文业务语言检查通过 |
-| 后端 Schema 与静态构建 | `pnpm --dir services/api exec prisma validate && prisma generate && NODE_OPTIONS=--max-old-space-size=8192 pnpm --filter @jiangkong/api build && typecheck && lint && check:business-errors` | **0 错 0 告警**，1,101 文件业务错误规范通过，生产构建通过 |
-| 后端 14 域全量单测 | `services/api` 下 `payment / expense-claim / spot-procurement / temporary-contract-advance / company-transfer / fund-account / outbound-loan / loan-ledger / finance-reports / funds-workbench / me / payment-queue-priority / payment-plan / operating-ledger` 非 `.pg.` 单测 | **208 passed, 1 skipped (209 suites), 2,705 passed, 1 skipped (2,706 tests)**（11.27s） |
-| 前端静态质量与构建 | `pnpm --dir apps/web-admin run typecheck && typecheck:e2e && lint && check:ui && build` | **0 错 0 告警**，318 文件 UI 治理 0 违规 0 棘轮超限，Vite 生产包构建成功 |
-| 前端全站单测 | `pnpm --dir apps/web-admin exec vitest run` | **496/496 文件通过，3,417/3,417 用例通过**（25.48s） |
-| 全站发布清单 | `pnpm inspect:release-manifests --skip-build` | **900 路由、783 包装（852 绑定）、610 页面动作（0 阻塞）、POL-21 15/15、POL-23 ready、能力矩阵 900/0 阻塞、0 漂移** |
-| 浏览器 P0 冒烟门 | `CI=true pnpm --filter @jiangkong/web-admin test:e2e:p0`（结束后已清理 report/results） | **20 passed, 2 skipped, 0 failed（22.9s）** |
-| 真实隔离 PG16 #1（最小权限角色） | `node services/api/prisma/run-runtime-role-grants-local.cjs` | **PASSED（6.84s，`candidateSha: 0ea6e7ec9...`，`runtimeSuperuser: false`，89 函数 0 漏授，34 活调全过，`cleanupVerified: true`）** |
-| 真实隔离 PG16 #2（审批中心与首页 HTTP） | `node services/api/prisma/run-issue420-approval-center-local.cjs` | **PASSED（3/3，10.70s，`candidateSha: 0ea6e7ec9...`，`worktreeClean: true`）** |
-| 真实隔离 PG16 #3（迁移 #425 升级路径 + 触发器/约束/列级 ACL） | 一次性 `postgres:16` 容器先显式还原真实 pre-#425 结构、约束与触发器（#397 内联 `UNIQUE(receivedSourceBatchId)`、`20261106010000` `FundAccountSourceBatch` CHECK、#399 `jg_outbound_loan_disb_cap_check`、#419 `OutboundLoan_mode_tuple_chk`、#342/#348/#367 `validateOperatingFactReferences`、#420 `guard_general_procurement_payment`、#418 `jg_registered_principal_return_immutable` 与列级授权、`20261118211500` `guard_company_transfer_original_reservation`、`DutyNotificationOutbox_status_check`），再两遍幂等执行迁移 #425 原文，并以非超管 `jiangkong_runtime` 与 `jiangkong_backup_reader` 活测全部 14 项约束/触发器/列级权限与正反向冲销场景 | **PASSED（14/14 项全过，5.46s，`runtimeSuperuser: false`，`cleanupVerified: true`）** |
+| 架构边界与中文语言 | `pnpm check:architecture-boundaries && node scripts/check-business-language.mjs` | **1,656 文件 0 新增违规**，中文业务语言检查通过 |
+| 后端 Schema 与静态构建 | `pnpm --dir services/api exec prisma validate && prisma generate && NODE_OPTIONS=--max-old-space-size=8192 pnpm --filter @jiangkong/api build && typecheck && lint && check:business-errors` | **0 错 0 告警**，1,092 文件业务错误规范通过，生产构建通过 |
+| 后端 14 域全量单测 | `services/api` 下 `payment / expense-claim / spot-procurement / temporary-contract-advance / company-transfer / fund-account / outbound-loan / loan-ledger / finance-reports / funds-workbench / me / payment-queue-priority / payment-plan / operating-ledger` 非 `.pg.` 单测 | **209 passed, 2 skipped (211 suites), 2,667 passed, 2 skipped (2,669 tests)**（14.62s） |
+| 前端静态质量与构建 | `pnpm --dir apps/web-admin run typecheck && typecheck:e2e && lint && check:ui && build` | **0 错 0 告警**，317 文件 UI 治理 0 违规 0 棘轮超限，Vite 生产包构建成功 |
+| 前端全站单测 | `pnpm --dir apps/web-admin exec vitest run` | **491/491 文件通过，3,324/3,324 用例通过**（26.94s） |
+| 全站发布清单 | `pnpm inspect:release-manifests --skip-build` | **889 路由、771 包装（834 绑定）、602 页面动作（0 阻塞）、路由用途 889/0 未分类、用户可填入口 ready（587 业务/12 技术/0 阻塞）、POL-21 15/15、POL-23 ready、合同变更权限 34/19、全站能力矩阵 889/0 阻塞、0 漂移** |
+| 浏览器 P0 冒烟门 | `CI=true pnpm --filter @jiangkong/web-admin test:e2e:p0`（结束后已清理 report/results） | **20 passed, 2 skipped, 0 failed（22.2s）** |
+| 真实隔离 PG16 #1（最小权限角色） | `node services/api/prisma/run-runtime-role-grants-local.cjs` | **PASSED（7.49s，`candidateSha: cb5907eed...`，`runtimeSuperuser: false`，89 函数 0 漏授，34 活调全过，`cleanupVerified: true`）** |
+| 真实隔离 PG16 #2（审批中心与首页 HTTP） | `node services/api/prisma/run-issue420-approval-center-local.cjs` | **PASSED（3/3，11.77s，`candidateSha: cb5907eed...`，`worktreeClean: true`，387 表）** |
+| 真实隔离 PG16 #3（迁移 #425 升级路径 + 触发器/约束/列级 ACL） | 一次性 `postgres:16` 容器先显式还原真实 pre-#425 结构、约束与触发器（#397 内联 `UNIQUE(receivedSourceBatchId)`、`20261106010000` `FundAccountSourceBatch` CHECK、#399 `jg_outbound_loan_disb_cap_check`、#419 `OutboundLoan_mode_tuple_chk`、#342/#348/#367 `validateOperatingFactReferences`、#420 `guard_general_procurement_payment`、#418 `jg_registered_principal_return_immutable` 与列级授权、`20261118211500` `guard_company_transfer_original_reservation`、`DutyNotificationOutbox_status_check`），再两遍幂等执行迁移 #425 原文，并以非超管 `jiangkong_runtime` 与 `jiangkong_backup_reader` 活测全部 14 项约束/触发器/列级权限与正反向冲销场景 | **PASSED（14/14 项全过，5.92s，`runtimeSuperuser: false`，`cleanupVerified: true`）** |
 | Docker 清理核验 | `docker ps -a` | 本轮新建全部一次性容器及匿名卷 **0 残留**（未触碰既有无关容器） |
 
 ## 四、未覆盖边界与下一步
 
-1. **尚未推送 / 建 PR / 上线**：所有改动均在本地功能分支 `feat/cashier-transfer-batch-void-priority`，待业务所有者确认后推送远端并创建带 `验证分档: T1` 声明的 PR。
+1. **推送与建 PR（暂不合并、不碰生产）**：获业务所有者确认后推送 `feat/cashier-transfer-batch-void-priority` 并创建面向 `main` 的 PR（声明 `验证分档: T1`），等待 PR CI 门禁与业务所有者审查确认合并。
 2. **合并后门禁**：PR 合入 `main` 后，须按 `AGENTS.md` 持续盯绿 `main` 全量 CI（含远端完整 425 迁移重放、PostgreSQL 16 核心门禁与全量后端分片单测）。
 3. **生产上线**：涉及 `jgzg-prod` 数据库执行迁移 #425 与前后端发布时，须先完成上线前全库备份并获业务所有者单独确认后再实施。
