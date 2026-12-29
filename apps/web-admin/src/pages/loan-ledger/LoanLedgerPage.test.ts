@@ -435,6 +435,13 @@ describe("LoanLedgerPage", () => {
     expect(source).toContain(
       '{ colKey: "progress", title: "已收净额 / 在途 / 剩余未还", minWidth: 210, align: "right" as const }'
     );
+    // PR 6B: KPI 卡片可点击切页签、去掉 Tab 内重复合计摘要条、统一折叠 4 个草稿盒入口
+    expect(source).toContain("@click=\"handleTabChange('outbound')\"");
+    expect(source).toContain("@click=\"handleTabChange('inbound')\"");
+    expect(source).toContain("@click=\"handleTabChange('company_transfers')\"");
+    expect(source).not.toContain("loan-ledger__tab-totals");
+    expect(source).toContain("我的借款草稿箱");
+    expect(source).toContain("draftBoxExpanded");
   });
 
   it("移动端 6 张台账视图全面接入 JgMobileRecordCard 并准确构造双相对方/余额/状态/项目卡片事实", () => {

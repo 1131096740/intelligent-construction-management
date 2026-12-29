@@ -273,8 +273,13 @@ const scopeOptions = [
 const quickViewTabs = [
   { label: "全部有效", value: "all" },
   { label: "草稿／待修改", value: "drafts" },
+  { label: "审批中", value: "approval_pending" },
+  { label: "待综合部采购", value: "approved_pending_procurement" },
+  { label: "已完成", value: "closed" },
   { label: "已结束", value: "abandoned" }
 ] as const;
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 
 const DEFAULT_GP_SORT: PersonalTableSort = {
   key: "createdAt",
@@ -622,7 +627,6 @@ onMounted(() => {
             {{ tab.label }}
           </t-button>
         </div>
-        <span class="gp-ledger-card__count">共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
       </div>
 
       <div class="jg-ledger-card__toolbar gp-ledger-toolbar">
@@ -688,14 +692,6 @@ onMounted(() => {
                 v-model="scopeFilter"
                 :options="scopeOptions"
                 aria-label="采购范围"
-              />
-            </label>
-            <label>
-              <span>状态</span>
-              <t-select
-                v-model="statusFilter"
-                :options="statusOptions"
-                aria-label="申请状态"
               />
             </label>
             <label>
@@ -772,9 +768,6 @@ onMounted(() => {
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="gp-table-count">共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
-            </template>
             <template #selection="{ row }">
               <t-checkbox
                 :checked="selectedMap.has(row.id)"
@@ -864,7 +857,7 @@ onMounted(() => {
       </div>
 
       <footer class="jg-ledger-card__footer gp-ledger-footer">
-        <span>共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
+        <span>共 {{ total }} 条 · 第 {{ currentPage }} / {{ totalPages }} 页</span>
         <t-space
           v-if="total > pageSize"
           size="small"
@@ -974,12 +967,6 @@ onMounted(() => {
   background: var(--jg-color-brand);
 }
 
-.gp-ledger-card__count {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
-}
-
 .gp-ledger-card :deep(.t-table th) {
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
@@ -999,12 +986,6 @@ onMounted(() => {
 .gp-amount--strong {
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
-}
-
-.gp-table-count {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
 }
 
 .procurement-filters,

@@ -573,11 +573,6 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           @sort-change="onSortChange"
           @reset-preferences="onResetPreferences"
         >
-          <template #toolbar-left>
-            <span class="payment-table-count">
-              共 {{ rows.length }} 条 · 第 {{ currentPage }} / {{ totalPages }} 页
-            </span>
-          </template>
           <template #code="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
@@ -776,12 +771,6 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 .payment-amount--strong {
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
-}
-
-.payment-table-count {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
 }
 
 .payment-progress {

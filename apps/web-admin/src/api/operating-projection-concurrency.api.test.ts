@@ -5,8 +5,7 @@ import {
   downloadOperatingProjectionExport,
   fetchContractFinancialBalances,
   fetchProjectOperatingOverview,
-  fetchProjectUpstreamFundFacts,
-  fetchProjectSetOperatingProjection
+  fetchProjectUpstreamFundFacts
 } from "./core-flow-read.api";
 
 import { fetchFundsWorkbench } from "./funds-workbench.api";
@@ -31,10 +30,10 @@ describe("operating projection page request concurrency", () => {
       return response();
     });
     const results = await Promise.allSettled([
-      fetchProjectSetOperatingProjection(),
       fetchContractFinancialBalances({}),
       fetchContractFinancialBalances({ projectId: "project-a" }),
       fetchProjectOperatingOverview("project-a"),
+      fetchProjectOperatingOverview("project-b"),
       fetchProjectUpstreamFundFacts("project-a"),
       fetchFundsWorkbench()
     ]);
@@ -80,7 +79,7 @@ describe("operating projection page request concurrency", () => {
     const results = await Promise.allSettled([
       fetchProjectOperatingOverview("project-a"),
       fetchContractFinancialBalances({ projectId: "project-a" }),
-      fetchProjectSetOperatingProjection()
+      fetchContractFinancialBalances({ companyEntityId: "company-a" })
     ]);
     expect(results.map((result) => result.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
@@ -100,7 +99,7 @@ describe("operating projection page request concurrency", () => {
     const settled = Promise.allSettled([
       fetchProjectOperatingOverview("project-a"),
       fetchContractFinancialBalances({ projectId: "project-a" }),
-      fetchProjectSetOperatingProjection()
+      fetchContractFinancialBalances({ companyEntityId: "company-a" })
     ]);
     try { await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1)); }
     catch (error) { release.forEach((complete) => complete()); await settled; throw error; }

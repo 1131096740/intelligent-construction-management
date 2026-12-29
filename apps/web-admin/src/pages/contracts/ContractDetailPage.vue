@@ -790,33 +790,6 @@
                 </t-button>
               </div>
             </div>
-
-            <div
-              v-if="isContractActionEnabled('download_archive')"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>敏感文件下载</strong>
-                <span>校验文件访问权限并记录审计</span>
-              </div>
-              <label class="action-field action-field--wide">
-                <span>合同归档文件</span>
-                <t-select
-                  v-model="contractArchiveForm.downloadFileId"
-                  :options="contractArchiveFileOptions"
-                  placeholder="选择合同归档文件"
-                />
-              </label>
-              <div class="action-buttons action-buttons--end">
-                <t-button
-                  variant="outline"
-                  :loading="archiveActionBusy === 'download'"
-                  @click="requestContractFileDownload"
-                >
-                  下载文件
-                </t-button>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -845,6 +818,9 @@
         :business-id="contractDetail.contractVersionId"
         :post-approval-business-type="contractPostApprovalBusinessType"
         :post-approval-preset="contractPostApprovalPreset"
+        :collapsible="showContractSealProgress || showContractArchiveProgress"
+        :default-collapsed="showContractSealProgress || showContractArchiveProgress"
+        :section-title="(showContractSealProgress || showContractArchiveProgress) ? '合同审批进度（历史阶段）' : '完整审批进度'"
         :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}:${contractDetailVersionStatus ?? ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? contractDetail.v2Lifecycle.state : ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? (contractDetail.v2Lifecycle.pendingArchiveReview?.submittedAt ?? '') : ''}`"
         @loaded="handleContractApprovalFlowLoaded"
       />
@@ -853,12 +829,16 @@
         business-type="contract_seal"
         :business-id="contractDetail.contractVersionId"
         :document-business-id="contractDetail.sealTask?.id"
+        :collapsible="showContractArchiveProgress"
+        :default-collapsed="showContractArchiveProgress"
+        :section-title="showContractArchiveProgress ? '用印审批进度（历史阶段）' : '用印审批进度'"
         :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetail.sealTask?.id ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
       <ApprovalProgressPanel
         v-if="showContractArchiveProgress"
         business-type="contract_archive"
         :business-id="contractDetail.contractVersionId"
+        section-title="归档复核进度"
         :refresh-key="`archive:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
     </template>
@@ -1773,7 +1753,6 @@ const sensitiveAction = reactive<SensitiveActionState>({
 const contractArchiveForm = reactive({
   archiveFileId: "",
   assignmentUserId: "",
-  downloadFileId: "",
   approvalComment: "",
   selfReviewReason: "",
   selfReviewPassword: "",
@@ -2084,14 +2063,6 @@ const pendingArchiveEffect = computed(() => {
     ? { versionNo: version.versionNo, effect: version.archiveEffect }
     : null;
 });
-const contractArchiveFileOptions = computed(() =>
-  (contractDetail.value?.archiveFiles ?? [])
-    .filter((file) => file.canDownload)
-    .map((file) => ({
-      label: `${file.fileName}（${file.statusLabel}）`,
-      value: file.fileId
-    }))
-);
 const contractArchiveRecordOptions = computed(() =>
   [...new Map((contractDetail.value?.archiveFiles ?? []).filter(file => file.archiveProtocolVersion !== 2).map(file => [file.archiveRecordId, file])).values()].map((file) => ({
     label: `${file.fileName}（${file.statusLabel}）`, value: file.archiveRecordId
@@ -2380,8 +2351,7 @@ const showContractEvidenceActions = computed(
     isContractActionEnabled("return_final_contract") ||
     isContractActionEnabled("confirm_final_contract") ||
     isContractActionEnabled("upload_archive") ||
-    isContractActionEnabled("confirm_archive") ||
-    isContractActionEnabled("download_archive")
+    isContractActionEnabled("confirm_archive")
 );
 const assignmentUserOptions = computed(() =>
   assignmentUsers.value.map((user) => ({ label: user.name, value: user.id }))
@@ -2739,15 +2709,9 @@ async function reloadContractDetail() {
     contractReviewCapability.value = structuredClone(serverDetail);
     contractDetail.value = detail;
     normalizedChangeVersions.value = versions;
-    const archiveFileIds = detail.archiveFiles
-      .filter((file) => file.canDownload)
-      .map((file) => file.fileId);
     const archiveRecordIds = detail.archiveFiles.map((file) => file.archiveRecordId);
     if (!archiveRecordIds.includes(contractArchiveForm.archiveFileId)) {
       contractArchiveForm.archiveFileId = archiveRecordIds[0] ?? "";
-    }
-    if (!archiveFileIds.includes(contractArchiveForm.downloadFileId)) {
-      contractArchiveForm.downloadFileId = archiveFileIds[0] ?? "";
     }
     return true;
   } catch (error) {
@@ -3416,22 +3380,6 @@ function requirePreparedContractFileDownload(fileId: string) {
   }
 }
 
-async function requestContractFileDownload() {
-  let fileId = "";
-  try {
-    fileId = requiredText(contractArchiveForm.downloadFileId, "合同归档文件");
-  } catch (error) {
-    setActionError(error, "请选择合同归档文件后重试。");
-    return;
-  }
-  if (!(await prepareContractFileDownloadCapability(fileId))) return;
-  sensitiveAction.kind = "fileDownload";
-  sensitiveAction.targetFileId = fileId;
-  sensitiveAction.targetContractVersionId = currentContractVersionId();
-  sensitiveAction.targetRouteContractId = routeContractId();
-  await confirmContractFileAccess();
-}
-
 async function requestFormalFileDownload(fileId: string) {
   try {
     requiredText(fileId, "合同正式文件");
@@ -3793,9 +3741,7 @@ async function confirmContractFileAccess() {
       : "download";
   beginContractLifecycleAction(key);
   try {
-    const fileId = actionKind === "fileDownload"
-      ? requiredText(contractArchiveForm.downloadFileId, "合同归档文件")
-      : requiredText(sensitiveAction.targetFileId, "合同正式文件");
+    const fileId = requiredText(sensitiveAction.targetFileId, "合同正式文件");
     requirePreparedContractFileDownload(fileId);
     if (actionKind === "formalFilePreview") {
       const preview = await downloadContractPrivateFileByTicket(fileId, {

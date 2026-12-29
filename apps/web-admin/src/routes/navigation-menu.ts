@@ -61,8 +61,8 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
   {
     label: "资金与财务",
     items: [
-      { label: "财务报表中心", path: "/财务报表中心", access: "loan_ledger" },
-      { label: "内部银行总表", path: "/资金账户/内部银行总表", access: "loan_ledger" },
+      { label: "财务报表中心", path: "/财务报表中心", access: "finance_reports" },
+      { label: "内部银行总表", path: "/资金账户/内部银行总表", access: "finance_reports" },
       { label: "资金办理工作台", path: "/统一资金办理工作台", access: "fund_handling_workbench" },
       { label: "项目资金计划", path: "/项目资金计划", access: "project_fund_plan" },
       { label: "资金账户", path: "/资金账户", access: "fund_account" },

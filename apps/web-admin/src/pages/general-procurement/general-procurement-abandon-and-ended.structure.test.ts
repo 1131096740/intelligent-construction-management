@@ -17,5 +17,8 @@ describe("general procurement returned abandonment and ended ledger view", () =>
   it("exposes ended quick view tab and abandoned status option on workbench", () => {
     expect(workbench).toContain('{ label: "已结束", value: "abandoned" }');
     expect(workbench).toContain('{ label: "已结束（已放弃）", value: "abandoned" }');
+    expect(workbench).not.toContain('aria-label="申请状态"');
+    expect(workbench).not.toContain("gp-ledger-card__count");
+    expect(workbench).not.toContain("gp-table-count");
   });
 });

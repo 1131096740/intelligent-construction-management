@@ -29,14 +29,6 @@
             aria-label="按项目筛选"
             @change="loadList"
           />
-          <t-select
-            v-model="filterStatus"
-            class="filter-select"
-            :options="statusFilterOptions"
-            placeholder="筛选状态"
-            aria-label="按接管状态筛选"
-            @change="loadList"
-          />
           <t-button
             v-if="canCreate"
             theme="primary"
@@ -1968,20 +1960,14 @@ const steps = [
   { value: 2, label: "财务核对期初与主管归档" }
 ];
 
-const statusFilterOptions = [
-  { label: "进行中与已归档", value: "" },
-  { label: "草稿", value: "draft" },
-  { label: "待出纳填期初已付", value: "pending_cashier" },
-  { label: "待财务主管复核", value: "pending_finance_review" },
-  { label: "待合同部主管复核", value: "pending_review" },
-  { label: "已退回修改", value: "returned" },
-  { label: "已归档生效", value: "confirmed" },
-  { label: "已结束（已放弃）", value: "ended" }
-];
-
 const quickViewTabs = [
   { label: "进行中与已归档", value: "" },
+  { label: "草稿", value: "draft" },
+  { label: "待出纳填期初", value: "pending_cashier" },
+  { label: "待财务复核", value: "pending_finance_review" },
+  { label: "待主管复核", value: "pending_review" },
   { label: "已退回修改", value: "returned" },
+  { label: "已归档生效", value: "confirmed" },
   { label: "已结束", value: "ended" }
 ] as const;
 

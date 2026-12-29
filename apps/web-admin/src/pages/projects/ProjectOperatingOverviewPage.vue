@@ -41,6 +41,14 @@
           :label="canCreatePaymentPlan ? '发起资金计划' : '项目资金计划'"
         />
         <JgBusinessRecordLink
+          v-if="!isCompact && canOpenFinanceReports"
+          :to="{ path: '/财务报表中心', query: { tab: 'projects' } }"
+          appearance="button-outline"
+          theme="default"
+          size="medium"
+          label="多项目经营对比总表"
+        />
+        <JgBusinessRecordLink
           v-if="selectedProjectId"
           :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
           appearance="button-outline"
@@ -94,7 +102,7 @@
     />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
+      v-if="overview || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs jg-surface-panel"
@@ -107,7 +115,7 @@
           <JgStatusBar
             v-if="overview && cashWaterfall.total > 0"
             title="项目资金水位拆解"
-            :meta="`${cashWaterfall.baseTitle} ${cashWaterfall.baseLabel} · 按现金算最多可分 ${cashWaterfall.freeLabel}`"
+            :meta="`${cashWaterfall.baseTitle} ${cashWaterfall.baseLabel}`"
             :segments="cashWaterfallSegments"
             :reconciled="cashWaterfall.reconciled"
             :reconcile-warning="cashWaterfall.reconcileWarning"
@@ -169,35 +177,7 @@
             </JgAccountingTable>
           </div>
 
-          <ProjectExecutiveSummaryPanel
-            v-if="canViewExecutiveOverview"
-            :executive-overview="executiveOverview"
-            :summary-items="executiveSummaryItems"
-            :loading="loadingExecutiveOverview"
-            :error="executiveMessage"
-            :project-switching="projectSwitching"
-            :can-open-finance-reports="canOpenFinanceReports"
-            @select-project="selectExecutiveProject"
-          />
-
           <template v-if="overview">
-            <div class="summary-strip">
-              <div
-                v-for="item in summaryItems"
-                :key="item.label"
-                class="summary-item jg-surface-inset"
-              >
-                <span>
-                  {{ item.label }}
-                  <JgBusinessHelp
-                    v-if="glossaryTermForOperatingLabel(item.label)"
-                    :term="glossaryTermForOperatingLabel(item.label)"
-                  />
-                </span>
-                <strong class="jg-money">{{ item.value }}</strong>
-              </div>
-            </div>
-
             <section class="panel project-entry-panel jg-surface-inset">
               <div class="panel-head">
                 <h2>项目业务入口</h2>
@@ -279,31 +259,38 @@
               </div>
             </section>
 
-            <div class="overview-grid projection-grid">
-              <OperatingMetricPanel
-                title="项目应收应付"
-                :items="receivablePayableItems"
-                :show-zero-items="showZeroMetrics"
-              />
+            <t-collapse v-model="expandedProjectionPanels">
+              <t-collapse-panel
+                value="projection-details"
+                header="专业核算与证据拆解（项目应收应付 / 各主体资金 / 四层盈亏 / 历史接管完整性）"
+              >
+                <div class="overview-grid projection-grid">
+                  <OperatingMetricPanel
+                    title="项目应收应付"
+                    :items="receivablePayableItems"
+                    :show-zero-items="showZeroMetrics"
+                  />
 
-              <OperatingMetricPanel
-                title="各主体项目资金"
-                :items="subjectFundsItems"
-                :show-zero-items="showZeroMetrics"
-              />
+                  <OperatingMetricPanel
+                    title="各主体项目资金"
+                    :items="subjectFundsItems"
+                    :show-zero-items="showZeroMetrics"
+                  />
 
-              <OperatingMetricPanel
-                title="四层盈亏与可分配上限"
-                :items="profitAndLossItems"
-                :show-zero-items="showZeroMetrics"
-              />
+                  <OperatingMetricPanel
+                    title="四层盈亏与可分配上限"
+                    :items="profitAndLossItems"
+                    :show-zero-items="showZeroMetrics"
+                  />
 
-              <OperatingMetricPanel
-                title="历史接管与证据完整性"
-                :items="evidenceItems"
-                :show-zero-items="showZeroMetrics"
-              />
-            </div>
+                  <OperatingMetricPanel
+                    title="历史接管与证据完整性"
+                    :items="evidenceItems"
+                    :show-zero-items="showZeroMetrics"
+                  />
+                </div>
+              </t-collapse-panel>
+            </t-collapse>
 
             <ProjectContractDrilldownTable
               :rows="overview.contractDrilldown ?? []"
@@ -358,6 +345,7 @@
           :is-self-operated="isSelfOperatedProject"
           :focus-record-id="routeFocusRecordId"
           @changed="loadOverview"
+          @open-affiliate-business="openAffiliateBusinessTab"
         />
       </t-tab-panel>
 
@@ -544,6 +532,8 @@
           v-if="visitedTabs.has('relationship-ledger')"
           :project-id="selectedProjectId"
           :is-self-operated="isSelfOperatedProject"
+          :delegate-affiliate-handling="true"
+          @open-affiliate-handling="openAffiliateBusinessTab"
         />
       </t-tab-panel>
 
@@ -931,7 +921,6 @@ import {
   fetchProjectCreateCapability,
   fetchProjectOperatingOverview,
   fetchProjectOwnerSettlementCapability,
-  fetchProjectSetOperatingProjection,
   fetchProjectUpstreamFundConfirmationCapability,
   fetchProjectUpstreamFundFacts,
   fetchProjectUpstreamFundRecordCapability,
@@ -976,7 +965,6 @@ import JgAccountingTable, {
   type JgAccountingRowEmphasis,
   type JgAccountingTableItem
 } from "../../components/JgAccountingTable.vue";
-import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMetricStrip from "../../components/JgMetricStrip.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -998,7 +986,6 @@ import OperatingMetricPanel from "./components/OperatingMetricPanel.vue";
 import ProjectContractDrilldownTable from "./components/ProjectContractDrilldownTable.vue";
 import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
 import ProjectCreateForm from "./components/ProjectCreateForm.vue";
-import ProjectExecutiveSummaryPanel from "./components/ProjectExecutiveSummaryPanel.vue";
 import ProjectLifecyclePanel from "./components/ProjectLifecyclePanel.vue";
 import ProjectOperatingProfilePanel from "./components/ProjectOperatingProfilePanel.vue";
 import ProjectPersonnelPanel from "./components/ProjectPersonnelPanel.vue";
@@ -1010,25 +997,18 @@ import {
   createProjectOverviewRequestOwner,
   loadOptionalProjectUpstreamFundFacts
 } from "./project-operating-overview.loader";
+import { buildProjectBusinessEntries } from "./project-operating.config";
 import {
-  buildExecutiveProjectOverview,
-  buildProjectBusinessEntries,
-  type ExecutiveProjectOverview
-} from "./project-operating.config";
-import {
-  GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS,
   VALID_OPERATING_TABS,
   buildBusinessItems,
   buildCashItems,
   buildCashWaterfall,
   buildCockpitHeroKpis,
   buildEvidenceItems,
-  buildExecutiveSummaryItems,
   buildOperatingProjectionExportOptions,
   buildProfitAndLossItems,
   buildReceivablePayableItems,
   buildSubjectFundsItems,
-  buildSummaryItems,
   createReceiptForm,
   filterOperatingMetricItems,
   isCollapsibleZeroOperatingMetricItem,
@@ -1078,7 +1058,7 @@ const costAttributionReview = ref<CostAttributionConfirmation | null>(null);
 const costAttributionReviewDecision = ref<"confirm" | "return">("confirm");
 const costAttributionReviewReason = ref("");
 const costAttributionReviewPassword = ref("");
-const executiveOverview = ref<ExecutiveProjectOverview | null>(null);
+const expandedProjectionPanels = ref<string[]>([]);
 const overviewRequestOwner = createProjectOverviewRequestOwner();
 const selectedProjectId = ref("");
 const loadedProjectId = ref("");
@@ -1105,7 +1085,9 @@ const routeHasRelationshipLedgerHint = computed(() =>
   Boolean(route.query.ledgerSection || route.query.contractHandling || route.query.reviewId)
 );
 const activeTab = ref(
-  routeAffiliatePaymentRequestId.value
+  routeAffiliatePaymentRequestId.value ||
+  routeContractsQuickAction.value === "outside" ||
+  routeContractsQuickAction.value === "upward"
     ? "affiliate-business"
     : routeRequestedTab.value
       ? routeRequestedTab.value
@@ -1118,9 +1100,7 @@ const activeTab = ref(
 
 const loadingProjects = ref(false);
 const loadingOverview = ref(false);
-const loadingExecutiveOverview = ref(false);
 const message = ref("");
-const executiveMessage = ref("");
 const projectSubmitting = ref(false);
 const projectUpdating = ref(false);
 const projectMessage = ref("");
@@ -1223,7 +1203,6 @@ const metricsOverview = computed(() => {
 });
 
 const isCompact = useCompactViewport();
-const summaryItems = computed(() => buildSummaryItems(metricsOverview.value));
 const cockpitHeroKpis = computed(() => {
   const rawKpis = buildCockpitHeroKpis(metricsOverview.value);
   const pid = selectedProjectId.value.trim();
@@ -1237,7 +1216,7 @@ const cockpitHeroKpis = computed(() => {
     },
     {
       to: canOpenFinanceReports.value
-        ? { path: "/财务报表中心", query: { tab: "projects", ...projectQuery } }
+        ? { path: "/财务报表中心", query: { tab: "projects" } }
         : { path: route.path, query: { ...projectQuery, tab: "overview" } },
       hint: canOpenFinanceReports.value ? "对比多项目盈亏" : "查看经营总览"
     },
@@ -1450,7 +1429,6 @@ const totalZeroDetailMetricCount = computed(() =>
 const visibleNonZeroDetailMetricCount = computed(
   () => allDetailMetricItems.value.length - totalZeroDetailMetricCount.value
 );
-const executiveSummaryItems = computed(() => buildExecutiveSummaryItems(executiveOverview.value));
 
 const projectSelectOptions = computed(() =>
   projects.value.map((project) => ({
@@ -1845,23 +1823,12 @@ const canManageProjectEntities = computed(
     ) ?? false
 );
 
-const canViewExecutiveOverview = computed(
-  () => auth.user?.globalRoleKeys.some((role) => GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS.has(role)) ?? false
-);
-
-const FINANCE_REPORTS_ROLE_KEYS = new Set([
-  "chairman",
-  "general_manager",
-  "deputy_general_manager",
-  "finance_director",
-  "finance_staff",
-  "finance_accountant",
-  "comprehensive_director",
-  "super_admin"
-]);
-
-const canOpenFinanceReports = computed(
-  () => auth.user?.globalRoleKeys.some((role) => FINANCE_REPORTS_ROLE_KEYS.has(role)) ?? false
+const canOpenFinanceReports = computed(() =>
+  hasNavigationEntryAccess(
+    "finance_reports",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
 );
 
 const canOpenPaymentPlans = computed(() =>
@@ -1918,7 +1885,9 @@ const headerMoreActionOptions = computed<DropdownOption[]>(() => {
     options.push({ content: "登记项目垫资", value: "project-advance" });
   }
   if (canOpenFinanceReports.value) {
-    options.push({ content: "多项目经营对比总表", value: "finance-projects" });
+    if (isCompact.value) {
+      options.push({ content: "多项目经营对比总表", value: "finance-projects" });
+    }
     options.push({ content: "项目内部银行总表", value: "finance-internal-bank" });
   }
   return options;
@@ -2495,6 +2464,23 @@ const visitedTabs = ref<Set<string>>(new Set(["overview", activeTab.value]));
 const operationsLoadedForProject = ref("");
 let overviewAbortController: AbortController | null = null;
 
+let suppressNextTabQuerySync = false;
+
+function resolveRouteOperatingTab(): string {
+  const quickAction = routeContractsQuickAction.value;
+  if (
+    !isSelfOperatedProject.value &&
+    (quickAction === "outside" || quickAction === "upward")
+  ) {
+    return "affiliate-business";
+  }
+  if (routeAffiliatePaymentRequestId.value) return "affiliate-business";
+  if (routeRequestedTab.value) return routeRequestedTab.value;
+  if (routeHasRelationshipLedgerHint.value) return "relationship-ledger";
+  if (quickAction === "owner") return "contracts";
+  return "overview";
+}
+
 watch(
   activeTab,
   (tab) => {
@@ -2503,7 +2489,9 @@ watch(
     }
     const projectId = selectedProjectId.value;
     if (!projectId) return;
-    if (!projectSwitching.value) {
+    if (suppressNextTabQuerySync) {
+      suppressNextTabQuerySync = false;
+    } else if (!projectSwitching.value) {
       syncOperatingRouteQuery(projectId, tab);
     }
     if (tab === "operations" && operationsLoadedForProject.value !== projectId) {
@@ -2514,20 +2502,16 @@ watch(
 );
 
 watch(
-  () => [route.query.projectId, route.query.project, route.query.tab, route.query.reviewId] as const,
-  ([rawProjectId, rawLegacyProject, rawTab]) => {
+  () => [
+    route.query.projectId,
+    route.query.project,
+    route.query.tab,
+    route.query.quickAction,
+    route.query.reviewId
+  ] as const,
+  ([rawProjectId, rawLegacyProject]) => {
     if (loadingProjects.value || projectSwitching.value) return;
-    const requestedTab = typeof rawTab === "string" ? rawTab.trim() : "";
-    const resolvedTab =
-      requestedTab && LOCAL_OPERATING_TABS.has(requestedTab)
-        ? requestedTab
-        : routeAffiliatePaymentRequestId.value
-          ? "affiliate-business"
-          : routeHasRelationshipLedgerHint.value
-            ? "relationship-ledger"
-            : routeContractsQuickAction.value
-              ? "contracts"
-              : "overview";
+    const resolvedTab = resolveRouteOperatingTab();
     if (resolvedTab !== activeTab.value) {
       activeTab.value = resolvedTab;
     }
@@ -2571,14 +2555,7 @@ async function loadProjects() {
             project.name === requestedProject
         )?.id ?? ""
       : projects.value[0]?.id ?? "";
-    const requestedTab = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
-    if (requestedTab && LOCAL_OPERATING_TABS.has(requestedTab)) {
-      activeTab.value = requestedTab;
-    } else if (routeAffiliatePaymentRequestId.value) {
-      activeTab.value = "affiliate-business";
-    } else if (routeHasRelationshipLedgerHint.value) {
-      activeTab.value = "relationship-ledger";
-    }
+    activeTab.value = resolveRouteOperatingTab();
     if (
       route.query.registerConstructionPayment === "1" &&
       selectedProjectId.value &&
@@ -2596,9 +2573,8 @@ async function loadProjects() {
     loadedProjectId.value = selectedProjectId.value;
     syncSelectedProjectName();
     if (selectedProjectId.value) {
-      await Promise.all([loadExecutiveOverview(), loadOverview()]);
+      await loadOverview();
     } else {
-      await loadExecutiveOverview();
       message.value = requestedProject ? "指定项目已停用或无权查看，请重新选择项目" : "暂无可用项目";
     }
   } catch (error) {
@@ -2637,7 +2613,6 @@ async function submitProject(values: Parameters<typeof createProject>[0]) {
     syncSelectedProjectName();
     projectMessageTone.value = "success";
     projectMessage.value = "项目已新增";
-    await loadExecutiveOverview();
     await loadOverview();
   } catch (error) {
     projectMessageTone.value = "danger";
@@ -2660,7 +2635,6 @@ async function submitProjectName(name: string) {
     projectRenameDialogVisible.value = false;
     projectMessageTone.value = "success";
     projectMessage.value = "项目名称已保存";
-    await loadExecutiveOverview();
     await loadOverview();
   } catch (error) {
     projectMessageTone.value = "danger";
@@ -2693,8 +2667,28 @@ async function handleProjectChange(value: string | number) {
   await requestProjectChange(String(value));
 }
 
-async function selectExecutiveProject(projectId: string) {
-  await requestProjectChange(projectId);
+function openAffiliateBusinessTab(target: "outside" | "upward" | "upward_settlement") {
+  if (isSelfOperatedProject.value) return;
+  const nextQuery = { ...route.query } as Record<string, unknown>;
+  delete nextQuery.project;
+  delete nextQuery.quickAction;
+  if (selectedProjectId.value) {
+    nextQuery.projectId = selectedProjectId.value;
+  }
+  nextQuery.tab = "affiliate-business";
+  nextQuery.subTab = target === "upward_settlement" ? "settlement" : "contract";
+  if (activeTab.value !== "affiliate-business") {
+    suppressNextTabQuerySync = true;
+    activeTab.value = "affiliate-business";
+  }
+  if (!visitedTabs.value.has("affiliate-business")) {
+    visitedTabs.value = new Set([...visitedTabs.value, "affiliate-business"]);
+  }
+  void router.replace({
+    path: route.path,
+    query: nextQuery as Record<string, string>,
+    hash: route.hash
+  });
 }
 
 async function requestProjectChange(projectId: string) {
@@ -2790,26 +2784,6 @@ function go(path: string) {
 function syncSelectedProjectName() {
   selectedProjectName.value =
     projects.value.find((project) => project.id === selectedProjectId.value)?.name ?? "";
-}
-
-async function loadExecutiveOverview() {
-  if (!canViewExecutiveOverview.value || !projects.value.length) {
-    executiveOverview.value = null;
-    executiveMessage.value = "";
-    return;
-  }
-
-  loadingExecutiveOverview.value = true;
-  executiveMessage.value = "";
-  try {
-    const projection = await fetchProjectSetOperatingProjection(undefined, 2);
-    executiveOverview.value = buildExecutiveProjectOverview(projection, projects.value);
-  } catch (error) {
-    executiveOverview.value = null;
-    executiveMessage.value = formatUnknownApiError(error, "加载跨项目经营总览失败");
-  } finally {
-    loadingExecutiveOverview.value = false;
-  }
 }
 
 function openOperatingProjectionExport() {
@@ -3631,38 +3605,15 @@ dt,
   padding: 0 var(--jg-space-lg) var(--jg-space-lg);
 }
 
-.summary-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--jg-space-md);
-}
-
 .overview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-md);
 }
 
-.summary-item,
 .panel,
 .gap-panel {
   padding: var(--jg-space-md);
-}
-
-.summary-item {
-  display: grid;
-  gap: var(--jg-space-xs);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-}
-
-.summary-item span {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.summary-item strong {
-  font-size: var(--jg-font-size-stat);
-  color: var(--jg-color-text-primary);
 }
 
 .panel-head {
@@ -3833,7 +3784,6 @@ dt,
 }
 
 @container jg-page (max-width: 1100px) {
-  .summary-strip,
   .project-entry-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3856,7 +3806,6 @@ dt,
 }
 
 @container jg-page (max-width: 620px) {
-  .summary-strip,
   .project-entry-grid,
   .overview-metrics {
     grid-template-columns: minmax(0, 1fr);
@@ -3883,7 +3832,6 @@ dt,
   }
 
   .overview-grid:not(.overview-metrics),
-  .summary-strip,
   .project-entry-grid,
   .overview-metrics {
     grid-template-columns: minmax(0, 1fr);

@@ -6,7 +6,6 @@ import ProjectOperatingOverviewPage from "./ProjectOperatingOverviewPage.vue";
 const runtime = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchProjectOperatingOverview: vi.fn(),
-  fetchProjectSetOperatingProjection: vi.fn(),
   fetchProjectParticipatingCompanies: vi.fn(),
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
   fetchProjectUpstreamFundFacts: vi.fn(),
@@ -78,7 +77,6 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     ...original,
     fetchProjects: runtime.fetchProjects,
     fetchProjectOperatingOverview: runtime.fetchProjectOperatingOverview,
-    fetchProjectSetOperatingProjection: runtime.fetchProjectSetOperatingProjection,
     fetchProjectParticipatingCompanies: runtime.fetchProjectParticipatingCompanies,
     fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
     fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
@@ -123,7 +121,6 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
       { id: "project-2", code: "PRJ-02", name: "二期项目" }
     ]);
     runtime.fetchProjectOperatingOverview.mockResolvedValue(null);
-    runtime.fetchProjectSetOperatingProjection.mockResolvedValue(null);
     runtime.fetchProjectParticipatingCompanies.mockResolvedValue([]);
     runtime.fetchProjectUpstreamFundReferenceOptions.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundFacts.mockResolvedValue({ facts: [], nextCursor: null });
@@ -244,5 +241,65 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
     expect(metricStripSource).toContain("<RouterLink");
     expect(source).toContain("path: '/结算台账', query: { projectId: selectedProjectId }");
     expect(source).not.toContain("path: '/结算工作台', query: { project: selectedProjectId }");
+  });
+
+  it("routes ?quickAction=outside to affiliate-business and maps upward_settlement to subTab='settlement' without losing subTab", async () => {
+    runtime.route.query.projectId = "project-2";
+    runtime.route.query.tab = "contracts";
+    runtime.route.query.quickAction = "outside";
+
+    const { scope, state } = setupOverviewPage();
+    try {
+      const activeTab = state.activeTab as { value: string };
+      const visitedTabs = state.visitedTabs as { value: Set<string> };
+      const loadProjects = state.loadProjects as () => Promise<void>;
+      const openAffiliateBusinessTab = state.openAffiliateBusinessTab as (
+        target: "outside" | "upward" | "upward_settlement"
+      ) => void;
+
+      expect(activeTab.value).toBe("affiliate-business");
+      await loadProjects();
+      await nextTick();
+      expect(activeTab.value).toBe("affiliate-business");
+      expect(visitedTabs.value.has("affiliate-business")).toBe(true);
+
+      // Switching from relationship-ledger via upward_settlement writes canonical subTab='settlement' in one replace without quickAction
+      activeTab.value = "relationship-ledger";
+      await nextTick();
+      runtime.routerReplace.mockClear();
+
+      openAffiliateBusinessTab("upward_settlement");
+      await nextTick();
+      expect(activeTab.value).toBe("affiliate-business");
+      expect(runtime.routerReplace).toHaveBeenCalledTimes(1);
+      expect(runtime.routerReplace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({
+            projectId: "project-2",
+            tab: "affiliate-business",
+            subTab: "settlement"
+          })
+        })
+      );
+      expect(
+        (runtime.routerReplace.mock.calls[0]?.[0] as { query: Record<string, unknown> }).query
+          .quickAction
+      ).toBeUndefined();
+
+      // Calling openAffiliateBusinessTab('outside') resets subTab back to 'contract'
+      runtime.routerReplace.mockClear();
+      openAffiliateBusinessTab("outside");
+      await nextTick();
+      expect(runtime.routerReplace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({
+            tab: "affiliate-business",
+            subTab: "contract"
+          })
+        })
+      );
+    } finally {
+      scope.stop();
+    }
   });
 });

@@ -251,7 +251,7 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
       viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }>;
       statusOptions: ReadonlyArray<{ label: string; value: string }>;
       filteredOfflineRows: Ref<Array<{ code: string; status: string; applicantName: string; handledByName: string; payeeName: string }>>;
-      summaryItems: Ref<Array<{ label: string; value: string }>>;
+      viewCountByKey: Ref<Record<ExpenseClaimWorkbenchView, number>>;
       statusTone: (value: string, hasRejection?: boolean) => string;
       loadWorkbench: (page?: number) => Promise<void>;
     };
@@ -291,16 +291,16 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-RET-OTHER");
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-DRAFT-OTHER");
 
-    // Summary chips: online(4 active, 1 draft, 1 inProgress, 2 pendingFunds, 3 completed, 1 ended)
+    // Tab counts merged into view tabs: online(4 active, 1 draft, 1 inProgress, 2 pendingFunds, 3 completed, 1 ended)
     // + offline(3 active [excluding other user's returned/draft], 1 own returned, 1 pending_review, 1 open loan, 2 completed, 1 reversed)
-    expect(vm.summaryItems.value).toEqual([
-      { label: "当前记录", value: "7 条" },
-      { label: "草稿", value: "2 条" },
-      { label: "审批中", value: "2 条" },
-      { label: "待付款 / 待冲销", value: "3 条", tone: "primary" },
-      { label: "已完成", value: "5 条" },
-      { label: "已放弃", value: "2 条" }
-    ]);
+    expect(vm.viewCountByKey.value).toEqual({
+      all: 7,
+      drafts: 2,
+      in_progress: 2,
+      pending_funds: 3,
+      completed: 5,
+      ended: 2
+    });
 
     vm.view.value = "drafts";
     await flushAll();
@@ -436,11 +436,8 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
     ]);
     expect(vm.filteredOfflineRows.value[0]?.status).toBe("voided");
 
-    // Summary chip 已放弃 includes online ended (1) + offline cancelled & reversed (2) = 3
-    expect(vm.summaryItems.value.find((chip) => chip.label === "已放弃")).toEqual({
-      label: "已放弃",
-      value: "3 条"
-    });
+    // View tab count for 已放弃 includes online ended (1) + offline cancelled & reversed (2) = 3
+    expect(vm.viewCountByKey.value.ended).toBe(3);
     scope.stop();
   });
 

@@ -32,9 +32,19 @@ const props = withDefaults(
     initialSection?: ContractLedgerSection;
     embedded?: boolean;
     isSelfOperated?: boolean;
+    delegateAffiliateHandling?: boolean;
   }>(),
-  { projectId: "", initialSection: "contracts", embedded: false, isSelfOperated: false }
+  {
+    projectId: "",
+    initialSection: "contracts",
+    embedded: false,
+    isSelfOperated: false,
+    delegateAffiliateHandling: false
+  }
 );
+const emit = defineEmits<{
+  "open-affiliate-handling": [type: "outside" | "upward" | "upward_settlement"];
+}>();
 const auth = useAuthStore();
 const route=useRoute();
 const routeSection=String(route.query.ledgerSection??"");
@@ -260,6 +270,10 @@ function onPageChange(info: unknown) {
 }
 function handle(type: "outside" | "upward" | "upward_settlement") {
   if (effectiveSelfOperated.value) return;
+  if (props.delegateAffiliateHandling) {
+    emit("open-affiliate-handling", type);
+    return;
+  }
   handling.value = type;
   showHandling.value = true;
 }
@@ -525,6 +539,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       </p>
     </template>
     <JgFullscreenActionPage
+      v-if="!props.delegateAffiliateHandling"
       v-model:visible="showHandling"
       :title="`${handling === 'outside' ? '表外' : '对上'}${route.query.entryMode === 'takeover' ? '合同历史接管' : '业务办理'}`"
       back-label="返回合同关系台账"

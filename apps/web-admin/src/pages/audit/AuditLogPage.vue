@@ -100,13 +100,6 @@
           role="group"
           aria-label="近期审计筛选"
         >
-          <t-select
-            v-model="recentFilters.actionCategory"
-            size="small"
-            aria-label="动作分类"
-            placeholder="全部类别"
-            :options="auditActionCategoryOptions"
-          />
           <t-auto-complete
             v-model="recentFilters.actor"
             size="small"
@@ -255,9 +248,6 @@
             @sort-change="handleRecentSortChange"
             @reset-preferences="handleRecentResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="audit-table-count">共 {{ recentTotal }} 条日志</span>
-            </template>
             <template #occurredAt="{ row }">
               <div
                 class="audit-time"
@@ -331,7 +321,7 @@
           v-if="recentTotal > 0"
           class="jg-ledger-card__footer audit-pagination"
         >
-          <span class="audit-pagination__summary">共 {{ recentTotal }} 条</span>
+          <span class="audit-pagination__summary">共 {{ recentTotal }} 条 · 第 {{ recentPage }} / {{ recentTotalPages }} 页</span>
           <t-pagination
             v-model:current="recentPage"
             v-model:page-size="recentPageSize"
@@ -495,9 +485,6 @@
             @sort-change="handleDownloadSortChange"
             @reset-preferences="handleDownloadResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="audit-table-count">共 {{ downloadTotal }} 条下载记录</span>
-            </template>
             <template #occurredAt="{ row }">
               <div
                 class="audit-time"
@@ -551,7 +538,7 @@
           v-if="downloadTotal > 0"
           class="jg-ledger-card__footer audit-pagination"
         >
-          <span class="audit-pagination__summary">共 {{ downloadTotal }} 条</span>
+          <span class="audit-pagination__summary">共 {{ downloadTotal }} 条 · 第 {{ downloadPage }} / {{ downloadTotalPages }} 页</span>
           <t-pagination
             v-model:current="downloadPage"
             v-model:page-size="downloadPageSize"
@@ -699,7 +686,6 @@ import type {
 import {
   AUDIT_LEDGER_COLUMN_DEFINITIONS,
   AUDIT_LEDGER_DEFAULT_SORT,
-  auditActionCategoryOptions,
   auditRequiredActions,
   auditSummaryItems,
   emptyAuditLogClientFilters,
@@ -743,6 +729,9 @@ const recentFilters = reactive<AuditLogClientFilters>({
 const recentPage = ref(1);
 const recentPageSize = ref(20);
 const recentTotal = ref(0);
+const recentTotalPages = computed(() =>
+  Math.max(1, Math.ceil(recentTotal.value / Math.max(1, recentPageSize.value)))
+);
 
 const fileDownloadFilters = reactive<FileDownloadAuditFilters>({
   ...emptyFileDownloadAuditFilters(),
@@ -752,6 +741,9 @@ const fileDownloadFilters = reactive<FileDownloadAuditFilters>({
 const downloadPage = ref(1);
 const downloadPageSize = ref(20);
 const downloadTotal = ref(0);
+const downloadTotalPages = computed(() =>
+  Math.max(1, Math.ceil(downloadTotal.value / Math.max(1, downloadPageSize.value)))
+);
 
 const summary = ref({
   total: 0,
@@ -1406,12 +1398,6 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
   flex: 0 0 auto;
   min-width: auto;
   margin-left: auto;
-}
-
-.audit-table-count {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .audit-pagination {

@@ -8,14 +8,12 @@ const readLocal = (relativePath: string) =>
 
 const source = readLocal("./ProjectOperatingOverviewPage.vue");
 const metricsSource = readLocal("./project-operating-metrics.ts");
-const executivePanelSource = readLocal("./components/ProjectExecutiveSummaryPanel.vue");
 const drilldownPanelSource = readLocal("./components/ProjectContractDrilldownTable.vue");
 const costAttributionPanelSource = readLocal("./components/ProjectPublicCashCostAttributionPanel.vue");
 const operationsTabSource = readLocal("./components/ProjectUpstreamAndExpenseTab.vue");
 
 const allOperatingVueSources = [
   { name: "ProjectOperatingOverviewPage.vue", content: source },
-  { name: "ProjectExecutiveSummaryPanel.vue", content: executivePanelSource },
   { name: "ProjectContractDrilldownTable.vue", content: drilldownPanelSource },
   { name: "ProjectPublicCashCostAttributionPanel.vue", content: costAttributionPanelSource },
   { name: "ProjectUpstreamAndExpenseTab.vue", content: operationsTabSource }
@@ -55,7 +53,7 @@ describe("project operating overview structure", () => {
     expect(source).toContain('label="项目概览"');
     expect(source).toContain('label="资金办理"');
     expect(source).toContain('v-model="activeTab"');
-    expect(source).toContain("<ProjectExecutiveSummaryPanel");
+    expect(source).not.toContain("<ProjectExecutiveSummaryPanel");
     expect(source).toContain("<ProjectContractDrilldownTable");
     expect(source).toContain("<ProjectPublicCashCostAttributionPanel");
     expect(source).toContain("<ProjectUpstreamAndExpenseTab");
@@ -83,12 +81,14 @@ describe("project operating overview structure", () => {
     expect(source).toContain(':can-confirm-oral="canConfirmConstructionDeductionOral"');
   });
 
-  it("loads the cross-project executive total through one project-set projection", () => {
-    expect(source).toContain("await fetchProjectSetOperatingProjection(undefined, 2)");
-    expect(source).not.toContain("fetchProjectSetOperatingProjection(\n      projects.value.map");
-    expect(source).toContain("buildExecutiveProjectOverview(projection, projects.value)");
-    expect(source).not.toContain("projects.value.map((project) => fetchProjectOperatingOverview(project.id))");
-    expect(executivePanelSource).toContain("<t-table");
+  it("removes cross-project executive summary from project operating overview and gates multi-project report link by shared-domain finance_reports", () => {
+    expect(source).not.toContain("fetchProjectSetOperatingProjection");
+    expect(source).not.toContain("ProjectExecutiveSummaryPanel");
+    expect(source).not.toContain("FINANCE_REPORTS_ROLE_KEYS");
+    expect(source).toContain('hasNavigationEntryAccess(\n    "finance_reports"');
+    expect(source).toContain('{ path: "/财务报表中心", query: { tab: "projects" } }');
+    expect(source).not.toContain('query: { tab: "projects", ...projectQuery }');
+    expect(source).not.toContain('class="summary-strip"');
   });
 
   it("offers all five finance-only detailed exports with password confirmation", () => {
@@ -343,11 +343,10 @@ describe("project operating overview structure", () => {
   });
 
   it("exposes direct navigation shortcuts to multi-project comparison and internal bank reports", () => {
-    expect(executivePanelSource).toContain("多项目经营对比总表");
-    expect(executivePanelSource).toContain("/财务报表中心");
-    expect(executivePanelSource).toContain("/资金账户/内部银行总表");
     expect(source).toContain("多项目经营对比总表");
+    expect(source).toContain("/财务报表中心");
     expect(source).toContain("/资金账户/内部银行总表");
+    expect(source).toContain(':delegate-affiliate-handling="true"');
   });
 
   it("guards integrityBadge against load errors, unconfigured empty projects, suspect incomplete paid data, and waterfall mismatches", () => {
@@ -369,7 +368,7 @@ describe("project operating overview structure", () => {
     expect(source).toContain("<JgStatusBar");
     expect(source.match(/<JgAccountingTable\b/g)).toHaveLength(2);
     expect(source).toContain('class="project-operating-tabs jg-surface-panel"');
-    expect(source).toContain('class="summary-item jg-surface-inset"');
+    expect(source).not.toContain('class="summary-item jg-surface-inset"');
     expect(source).toContain('class="panel project-entry-panel jg-surface-inset"');
     expect(source).toContain('class="gap-panel overview-gap-panel jg-surface-inset"');
     expect(source).toContain('class="project-entry jg-elevation-tile"');

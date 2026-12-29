@@ -6,8 +6,7 @@ import {
   CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
-  navigationEntryRoleKeys,
-  type RoleKey
+  navigationEntryRoleKeys
 } from "@jiangkong/shared-domain";
 export {
   adminNavigationGroups,
@@ -47,15 +46,7 @@ export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
 export type RouteAccessMode = "public" | "authenticated_any" | "role_scoped";
 
-export const financeReportsRoleKeys = [
-  "chairman",
-  "general_manager",
-  "deputy_general_manager",
-  "finance_director",
-  "finance_staff",
-  "finance_accountant",
-  "comprehensive_director"
-] as const satisfies readonly RoleKey[];
+export const financeReportsRoleKeys = navigationEntryRoleKeys("finance_reports") ?? [];
 
 interface RedirectTarget {
   params: Record<string, unknown>;

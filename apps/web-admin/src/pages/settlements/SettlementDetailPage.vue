@@ -497,32 +497,6 @@
                   </t-button>
                 </div>
               </div>
-
-              <div
-                v-if="isSettlementActionEnabled('download_archive')"
-                class="action-group"
-              >
-                <div class="action-title">
-                  <strong>结算归档文件下载</strong>
-                </div>
-                <label class="action-field action-field--wide">
-                  <span>结算归档文件</span>
-                  <t-select
-                    v-model="settlementArchiveForm.downloadFileId"
-                    :options="settlementArchiveFileOptions"
-                    placeholder="选择结算归档文件"
-                  />
-                </label>
-                <div class="action-buttons action-buttons--end">
-                  <t-button
-                    variant="outline"
-                    :loading="archiveActionBusy === 'download'"
-                    @click="requestSettlementFileDownload"
-                  >
-                    下载文件
-                  </t-button>
-                </div>
-              </div>
             </div>
           </section>
 
@@ -637,6 +611,9 @@
       <ApprovalProgressPanel
         business-type="settlement"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
+        :collapsible="showSettlementArchiveProgress"
+        :default-collapsed="showSettlementArchiveProgress"
+        :section-title="showSettlementArchiveProgress ? '结算审批进度（历史阶段）' : '完整审批进度'"
         :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${progressRefreshCounter}`"
         :fallback-to-viewable="true"
         @loaded="latestApprovalFlow = $event"
@@ -645,6 +622,7 @@
         v-if="showSettlementArchiveProgress"
         business-type="settlement_archive"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
+        section-title="归档复核进度"
         :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:archive:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${progressRefreshCounter}`"
         :fallback-to-viewable="true"
       />
@@ -851,8 +829,7 @@ const sensitiveAction = reactive<SensitiveActionState>({
   errorCode: null
 });
 const settlementArchiveForm = reactive({
-  archiveFileId: "",
-  downloadFileId: ""
+  archiveFileId: ""
 });
 
 const settlementDetailMetaView = computed(() => settlementDetail.value?.meta ?? []);
@@ -1136,18 +1113,13 @@ const showSettlementArchiveProgress = computed(() => {
 const hasSettlementArchiveActions = computed(() =>
   showSettlementFileActions.value ||
   isSettlementActionEnabled("upload_archive") ||
-  isSettlementActionEnabled("confirm_archive") ||
-  isSettlementActionEnabled("download_archive")
+  isSettlementActionEnabled("confirm_archive")
 );
 const settlementArchiveFilesView = computed(() =>
   (settlementDetail.value?.archiveFiles ?? []).map((file) => ({
     ...file,
     businessRef: settlementDetail.value?.id ?? "当前结算"
   }))
-);
-const settlementArchiveFileOptions = computed(() => settlementArchiveFilesView.value
-  .filter((file) => file.canDownload)
-  .map((file) => ({ label: `${file.fileName}（${file.statusLabel}）`, value: file.fileId }))
 );
 const settlementArchiveRecordOptions = computed(() => settlementArchiveFilesView.value.map((file) => ({
   label: `${file.fileName}（${file.statusLabel}）`,
@@ -1282,14 +1254,10 @@ async function reloadSettlementDetail() {
     const governedFinalRecordId = detail.archiveFiles.find(
       (file) => file.purposeKey === "final_internal_signed_copy" && file.canDownload
     )?.recordId;
-    const archiveFileIds = detail.archiveFiles.map((file) => file.fileId);
     if (!archiveRecordIds.includes(settlementArchiveForm.archiveFileId)) {
       settlementArchiveForm.archiveFileId = governedFinalRecordId ?? archiveRecordIds[0] ?? "";
     } else if (governedFinalRecordId) {
       settlementArchiveForm.archiveFileId = governedFinalRecordId;
-    }
-    if (!archiveFileIds.includes(settlementArchiveForm.downloadFileId)) {
-      settlementArchiveForm.downloadFileId = archiveFileIds[0] ?? "";
     }
     return true;
   } catch (error) {
@@ -1340,7 +1308,6 @@ function clearSettlementDetailTransientState() {
   sensitiveAction.error = "";
   sensitiveAction.errorCode = null;
   settlementArchiveForm.archiveFileId = "";
-  settlementArchiveForm.downloadFileId = "";
 }
 
 function requiredText(raw: string, label: string) {
@@ -1542,16 +1509,6 @@ function requestSettlementArchiveConfirmation() {
   });
 }
 
-async function requestSettlementFileDownload() {
-  try {
-    requiredText(settlementArchiveForm.downloadFileId, "结算归档文件");
-  } catch (error) {
-    setActionError(error, "请选择结算归档文件后重试。");
-    return;
-  }
-  await performSettlementFileDownload();
-}
-
 async function executeSensitiveAction(values: { reason: string; password: string }) {
   sensitiveAction.error = "";
   sensitiveAction.errorCode = null;
@@ -1611,16 +1568,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
   }
   sensitiveAction.error = archiveActionMessage.value || "操作未完成，请核对信息后重试。";
   sensitiveAction.errorCode = caughtErrorCode ?? result.errorCode;
-}
-
-async function performSettlementFileDownload() {
-  const fileId = requiredText(settlementArchiveForm.downloadFileId, "结算归档文件");
-  return runReadOnlyDownloadAction("download", async () => {
-    const ticket = await downloadSettlementPrivateFileWithCapability(fileId, {
-      downloadReason: "结算归档资料下载"
-    });
-    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
-  });
 }
 
 async function submitSettlementPdfGeneration() {

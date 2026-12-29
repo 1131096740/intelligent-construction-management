@@ -315,6 +315,34 @@ describe("navigation entry access matrix", () => {
     }
   });
 
+  it("财务报表中心严格收口至 7 个全局岗位，不含 super_admin、项目经理与非财务业务岗", () => {
+    const allowedRoles: readonly RoleKey[] = [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_staff",
+      "finance_accountant",
+      "comprehensive_director"
+    ];
+    for (const role of allowedRoles) {
+      expect(visible(role).has("finance_reports"), `${role} 应可见财务报表中心`).toBe(true);
+    }
+    const deniedRoles: readonly RoleKey[] = [
+      "project_manager",
+      "employee",
+      "comprehensive_staff",
+      "contract_staff",
+      "contract_director",
+      "budget_director",
+      "material_director",
+      "super_admin"
+    ];
+    for (const role of deniedRoles) {
+      expect(visible(role).has("finance_reports"), `${role} 不应可见财务报表中心`).toBe(false);
+    }
+  });
+
   it("业主结算与收款入口覆盖四部门九岗位及管理只读岗位，严禁 super_admin 与普通员工", () => {
     const nineRecordRoles: readonly RoleKey[] = [
       "contract_director",
@@ -436,6 +464,7 @@ describe("navigation entry access matrix", () => {
       "organization_governance",
       "fund_account",
       "loan_ledger",
+      "finance_reports",
       "contract_legacy_debt_offset",
       "audit_logs",
       "company_entity"

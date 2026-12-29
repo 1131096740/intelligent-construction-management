@@ -187,17 +187,6 @@ export type ProjectSetOperatingProjectionV2 = Pick<OperatingProjectionAggregateR
   commitments: { contractCommitmentCents: string | null; contractCommitmentYuan: string | null };
 };
 
-export function fetchProjectSetOperatingProjection(projectIds?: string[]): Promise<OperatingProjectionAggregateReadModel>;
-export function fetchProjectSetOperatingProjection(projectIds: string[] | undefined, numericProtocolVersion: 2): Promise<ProjectSetOperatingProjectionV2>;
-export function fetchProjectSetOperatingProjection(projectIds?: string[], numericProtocolVersion?: 2) {
-  const query = new URLSearchParams({ scopeKind: "projects" });
-  if (projectIds) query.set("projectIds", projectIds.join(","));
-  if (numericProtocolVersion === 2) query.set("numericProtocolVersion", "2");
-  return readJson<OperatingProjectionAggregateReadModel | ProjectSetOperatingProjectionV2>(
-    `/operating-projections/as-of?${query.toString()}`
-  );
-}
-
 export { OPERATING_PROJECTION_EXPORT_KINDS, type OperatingProjectionExportKind } from "@jiangkong/shared-domain";
 
 export async function downloadOperatingProjectionExport(body: {
