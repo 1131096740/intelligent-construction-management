@@ -714,6 +714,7 @@ export async function voidPaymentRemaining(
       voidedRemainingCents: voidedCents,
       reason,
       applicantUserId: round?.applicantUserId ?? null,
+      outboxBusinessId: round?.id ?? null,
       extraMetadata: {
         sourceType: payment.sourceType,
         paymentSubjectType: payment.paymentSubjectType,

@@ -1965,6 +1965,7 @@ export class FinanceReportsService {
                 status: true,
                 requestedAmountCents: true,
                 requestedAmountYuan: true,
+                loanOffsetAmountCents: true,
                 fundedAmountCents: true,
                 voidedRemainingAmountCents: true
               }
@@ -2120,9 +2121,15 @@ export class FinanceReportsService {
               ? decimalOrStringToCents(claim.requestedAmountYuan)
               : claim.requestedAmountCents;
           if (claimVoidedCents > 0n) {
-            // Short-closed claim: voidedRemainingAmountCents already equals (payable - netPaid),
-            // so (grossClaim - claimVoidedCents) equals (loanOffset + netPaid) without double-subtracting refunds.
-            settledAgainstBatchCents += maxZero(grossClaim - claimVoidedCents);
+            // Short-closed claim: derive net settled directly from loanOffset + net cash paid
+            // (fundedAmountCents - claimRefund) so both pre- and post-short-close refunds stay exact.
+            const loanOffsetCents =
+              (claim as { loanOffsetAmountCents?: bigint | null }).loanOffsetAmountCents ?? 0n;
+            const fundedCents = (claim as { fundedAmountCents?: bigint | null }).fundedAmountCents;
+            settledAgainstBatchCents +=
+              typeof fundedCents === "bigint"
+                ? loanOffsetCents + maxZero(fundedCents - claimRefund)
+                : maxZero(grossClaim - claimVoidedCents);
           } else if (claim.claimType === "reimbursement") {
             settledAgainstBatchCents += maxZero(grossClaim - claimRefund);
           } else {
@@ -4137,6 +4144,8 @@ export class FinanceReportsService {
                 reason: true,
                 requestedAmountCents: true,
                 requestedAmountYuan: true,
+                loanOffsetAmountCents: true,
+                fundedAmountCents: true,
                 voidedRemainingAmountCents: true,
                 approvedAt: true,
                 updatedAt: true,
@@ -4410,7 +4419,15 @@ export class FinanceReportsService {
         const voidedRemaining =
           (claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n;
         const refunded = refundByClaimId.get(claim.id) ?? 0n;
-        return maxZero(gross - voidedRemaining - refunded);
+        if (voidedRemaining > 0n) {
+          const loanOffset =
+            (claim as { loanOffsetAmountCents?: bigint | null }).loanOffsetAmountCents ?? 0n;
+          const funded = (claim as { fundedAmountCents?: bigint | null }).fundedAmountCents;
+          return typeof funded === "bigint"
+            ? loanOffset + maxZero(funded - refunded)
+            : maxZero(gross - voidedRemaining);
+        }
+        return maxZero(gross - refunded);
       };
 
       // Initialize monthly buckets (12 months for full year, or 1 month if filtered)

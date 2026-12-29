@@ -621,7 +621,7 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
         factKind: "expense",
         direction: "inflow",
         adjustsFactId: originalOperatingFactId,
-        subjects: { ...(company ? { costBearingCompany: company } : {}), payee },
+        subjects: { ...(company ? { costBearingCompany: company, debtor: company } : {}), payee },
         impacts,
         basisSnapshot: sourceJson({
           authority: "expense_claim_void_remaining",

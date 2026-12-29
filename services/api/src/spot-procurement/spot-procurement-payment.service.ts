@@ -3080,12 +3080,16 @@ export class SpotProcurementPaymentService {
           orderBy: { createdAt: "desc" },
           select: { metadata: true }
         });
-        const meta =
-          voidAudit?.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
-            ? (voidAudit.metadata as Record<string, unknown>)
-            : null;
-        if (meta && typeof meta.triggeredByExecutionId === "string") {
-          didVoidOnThisExecution = meta.triggeredByExecutionId === executionId;
+        if (voidAudit) {
+          const meta =
+            voidAudit.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+              ? (voidAudit.metadata as Record<string, unknown>)
+              : null;
+          if (meta && typeof meta.triggeredByExecutionId === "string") {
+            didVoidOnThisExecution = meta.triggeredByExecutionId === executionId;
+          } else {
+            didVoidOnThisExecution = false;
+          }
         } else {
           didVoidOnThisExecution = true;
         }

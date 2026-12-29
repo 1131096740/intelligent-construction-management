@@ -316,12 +316,16 @@ export async function assertPaymentExecutionReceiptReplay(
         orderBy: { createdAt: "desc" },
         select: { metadata: true }
       });
-      const meta =
-        voidAudit?.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
-          ? (voidAudit.metadata as Record<string, unknown>)
-          : null;
-      if (meta && typeof meta.triggeredByExecutionId === "string") {
-        didVoidOnThisExecution = meta.triggeredByExecutionId === existing.id;
+      if (voidAudit) {
+        const meta =
+          voidAudit.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+            ? (voidAudit.metadata as Record<string, unknown>)
+            : null;
+        if (meta && typeof meta.triggeredByExecutionId === "string") {
+          didVoidOnThisExecution = meta.triggeredByExecutionId === existing.id;
+        } else {
+          didVoidOnThisExecution = false;
+        }
       } else {
         didVoidOnThisExecution = true;
       }

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { requiredPastChinaDate } from "@jiangkong/shared-domain";
 import {
   assertVoidRemainingAuthority,
   finalizeVoidRemainingSideEffects,
@@ -19,6 +20,7 @@ import { OperatingLedgerService } from "../operating-ledger/operating-ledger.ser
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
 import { LoanLedgerService } from "../loan-ledger/loan-ledger.service";
+import { FinanceReportsService } from "../finance-reports/finance-reports.service";
 import { CompanyTransferRegisteredExecutionService } from "../company-transfer/company-transfer-registered-execution.service";
 import { MeService } from "../me/me.service";
 
@@ -2026,5 +2028,533 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         voidRemainingReason: "重放时新增作废剩余"
       })
     ).rejects.toThrow(ConflictException);
+  });
+
+  it("#31 P1-2: replay of partial pay (voidRemainingAfterPayment=false) succeeds after a later standalone voidRemaining across all 4 domains while mutated true replay 409s", async () => {
+    const idempotencyKey = "77777777-7777-4777-8777-777777777777";
+    const paidAt = new Date("2026-12-29T00:00:00.000Z");
+    const chinaPaidAt = requiredPastChinaDate("2026-12-29", "实付日期");
+    const closedShortAt = new Date("2026-12-29T05:00:00.000Z");
+    const standaloneReason = "事后独立作废剩余未付";
+
+    // 1. PaymentRequest
+    const payTx = {
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "pay-s1",
+          projectId: "proj-1",
+          contractId: "con-1",
+          settlementId: null,
+          contractVersionId: "cv-1",
+          paymentSubjectType: "our_company",
+          remainingWithdrawnCents: 6000n,
+          remainingVoidedAt: closedShortAt,
+          remainingVoidReason: standaloneReason
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          contractId: "con-1",
+          signingSubjectType: "our_company",
+          draftData: null,
+          companyEntityIdSnapshot: "co-1",
+          companyEntityNameSnapshot: "测试公司",
+          companyEntityCreditCodeSnapshot: "91530000TEST"
+        })
+      },
+      contract: { findUnique: jest.fn().mockResolvedValue(null) },
+      auditLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          metadata: { mode: "short_close_standalone", reason: standaloneReason }
+        })
+      }
+    };
+    const payExec = {
+      id: "exec-s1",
+      idempotencyKey,
+      paymentRequestId: "pay-s1",
+      settlementId: null,
+      paymentSubjectType: "our_company",
+      companyEntityIdSnapshot: "co-1",
+      companyEntityNameSnapshot: "测试公司",
+      companyEntityCreditCodeSnapshot: "91530000TEST",
+      amountCents: 4000n,
+      paidAt,
+      executedByUserId: "u-cashier",
+      voucherFileId: "v-s1",
+      payerAttestationFingerprint: null
+    };
+    await expect(
+      assertPaymentExecutionReceiptReplay({ sharedAllocations: undefined }, payTx as never, payExec, {
+        paymentId: "pay-s1",
+        actorUserId: "u-cashier",
+        idempotencyKey,
+        amountCents: 4000n,
+        paidAt,
+        voucherFileId: "v-s1",
+        wagePayableBindings: [],
+        payerAttestation: null,
+        observationSelectionRef: null,
+        voidRemainingAfterPayment: false,
+        voidRemainingReason: ""
+      })
+    ).resolves.toBeUndefined();
+    await expect(
+      assertPaymentExecutionReceiptReplay({ sharedAllocations: undefined }, payTx as never, payExec, {
+        paymentId: "pay-s1",
+        actorUserId: "u-cashier",
+        idempotencyKey,
+        amountCents: 4000n,
+        paidAt,
+        voucherFileId: "v-s1",
+        wagePayableBindings: [],
+        payerAttestation: null,
+        observationSelectionRef: null,
+        voidRemainingAfterPayment: true,
+        voidRemainingReason: standaloneReason
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 2. ExpenseClaim (reimbursement payment)
+    const ecRow = {
+      id: "ec-s1",
+      claimType: "reimbursement",
+      status: "paid",
+      projectId: null,
+      companyEntityId: "co-1",
+      companyEntityNameSnapshot: "测试公司",
+      fundedAmountCents: 4000n,
+      companyPayableAmountCents: 4000n,
+      voidedRemainingAmountCents: 6000n,
+      closedShortAt,
+      closedShortReason: standaloneReason
+    };
+    const ecTx = {
+      $queryRaw: jest.fn().mockResolvedValue([ecRow]),
+      expenseClaim: { findUnique: jest.fn().mockResolvedValue(ecRow) },
+      expenseClaimPaymentExecution: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "ec-exec-s1",
+          expenseClaimId: "ec-s1",
+          amountCents: 4000n,
+          paidAt,
+          paymentMethod: "bank_transfer",
+          recordedByUserId: "u-cashier",
+          note: null
+        })
+      },
+      registeredOperationalPayment: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      auditLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          metadata: { mode: "short_close_standalone", reason: standaloneReason }
+        })
+      }
+    };
+    const ecPrisma = { ...ecTx, $transaction: async (fn: (c: typeof ecTx) => Promise<unknown>) => fn(ecTx) };
+    const ecSvc = new ExpenseClaimService(
+      ecPrisma as never,
+      {} as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+    await expect(
+      ecSvc.recordPayment("ec-s1", "u-cashier", {
+        amountCents: "4000",
+        paidAt: "2026-12-29",
+        paymentMethod: "bank_transfer",
+        voucherFileId: "v-ec-s1",
+        confirmationPassword: "pwd",
+        voidRemainingAfterPayment: false
+      })
+    ).resolves.toMatchObject({ id: "ec-exec-s1", status: "paid" });
+    await expect(
+      ecSvc.recordPayment("ec-s1", "u-cashier", {
+        amountCents: "4000",
+        paidAt: "2026-12-29",
+        paymentMethod: "bank_transfer",
+        voucherFileId: "v-ec-s1",
+        confirmationPassword: "pwd",
+        voidRemainingAfterPayment: true,
+        voidRemainingReason: standaloneReason
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 3. SpotProcurementPayment
+    const spRow = {
+      id: "sp-s1",
+      projectId: "proj-1",
+      procurementId: "proc-1",
+      procurementVersionId: "ver-1",
+      code: "LC-S1",
+      status: "paid",
+      settlementAmountCents: 10000n,
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 10000n,
+      paidAmountCents: 4000n,
+      executedSupplierBalanceAmountCents: 0n,
+      canceledAmountCents: 6000n,
+      canceledCompanyPaymentAmountCents: 6000n,
+      canceledSupplierBalanceAmountCents: 0n,
+      handlerUserId: "u-material",
+      invalidatedAt: null,
+      paymentType: null,
+      payerAccountKind: "company",
+      approvalAmountCents: 10000n,
+      draftOrigin: "direct_v2",
+      actualPurchaseBatchId: null,
+      closedShortAt,
+      closedShortReason: standaloneReason
+    };
+    const makeSpotTx = () => ({
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "u-cashier", isActive: true }) },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "p-cashier", position: { key: "finance_staff" } }])
+      },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "p-cashier", key: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findUnique: jest.fn().mockResolvedValue({ id: "sp-s1", projectId: "proj-1" }) },
+      spotProcurementPaymentExecution: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sp-exec-s1",
+          paymentId: "sp-s1",
+          amountCents: 4000n,
+          paidAt: chinaPaidAt,
+          paymentMethod: "bank_transfer",
+          executedByUserId: "u-cashier",
+          voucherFileId: "v-sp-s1",
+          idempotencyKey,
+          registeredOperationalPayment: null
+        })
+      },
+      auditLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          metadata: { mode: "short_close_standalone", reason: standaloneReason }
+        })
+      },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: "ver-1",
+            currentVersionId: "ver-1",
+            versionStatus: "approved",
+            rootStatus: "approved_in_progress",
+            procurementId: "proc-1",
+            projectId: "proj-1",
+            requestProtocolVersion: 2
+          }
+        ])
+        .mockResolvedValueOnce([spRow])
+    });
+    const buildSpotSvc = () => {
+      const tx = makeSpotTx();
+      const prisma = { ...tx, $transaction: async (fn: (c: typeof tx) => Promise<unknown>) => fn(tx) };
+      return new SpotProcurementPaymentService(
+        prisma as never,
+        { record: jest.fn() } as never,
+        { assertEnabled: jest.fn() } as never,
+        { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+        {
+          assertCanDownloadFileById: jest.fn().mockResolvedValue(undefined),
+          assertCanDownloadFile: jest.fn().mockResolvedValue(undefined)
+        } as never,
+        { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
+        {} as never,
+        {
+          lockFundingContext: jest.fn().mockResolvedValue(undefined),
+          allocateExecution: jest.fn().mockResolvedValue(undefined)
+        } as never
+      );
+    };
+    await expect(
+      buildSpotSvc().recordExecution("sp-s1", "u-cashier", {
+        amountCents: "4000",
+        paidAt: "2026-12-29",
+        paymentMethod: "bank_transfer",
+        voucherFileId: "v-sp-s1",
+        idempotencyKey,
+        confirmationPassword: "pwd",
+        voidRemainingAfterPayment: false
+      })
+    ).resolves.toMatchObject({ execution: expect.objectContaining({ id: "sp-exec-s1" }) });
+    await expect(
+      buildSpotSvc().recordExecution("sp-s1", "u-cashier", {
+        amountCents: "4000",
+        paidAt: "2026-12-29",
+        paymentMethod: "bank_transfer",
+        voucherFileId: "v-sp-s1",
+        idempotencyKey,
+        confirmationPassword: "pwd",
+        voidRemainingAfterPayment: true,
+        voidRemainingReason: standaloneReason
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 4. TemporaryContractAdvance
+    const tcaPrisma = {
+      temporaryContractAdvanceExecution: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "tca-exec-s1",
+          temporaryAdvanceId: "tca-s1",
+          amountCents: 4000n,
+          paidAt
+        })
+      },
+      temporaryContractAdvance: {
+        findUnique: jest.fn().mockResolvedValue({
+          voidedRemainingAmountCents: 6000n,
+          closedShortAt,
+          closedShortReason: standaloneReason
+        })
+      },
+      auditLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          metadata: { mode: "short_close_standalone", reason: standaloneReason }
+        })
+      }
+    };
+    const tcaSvc = new TemporaryContractAdvanceService(
+      tcaPrisma as never,
+      { record: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { confirmPassword: jest.fn() } as never
+    );
+    await expect(
+      tcaSvc.recordExecution("tca-s1", "u-cashier", {
+        expectedUpdatedAt: "2026-12-29T00:00:00.000Z",
+        idempotencyKey,
+        amountCents: "4000",
+        paidAt: "2026-12-29",
+        voucherFileId: "v-tca-s1",
+        confirmationPassword: "pwd",
+        voidRemainingAfterPayment: false
+      })
+    ).resolves.toMatchObject({ id: "tca-exec-s1", idempotent: true });
+    await expect(
+      tcaSvc.recordExecution("tca-s1", "u-cashier", {
+        expectedUpdatedAt: "2026-12-29T00:00:00.000Z",
+        idempotencyKey,
+        amountCents: "4000",
+        paidAt: "2026-12-29",
+        voucherFileId: "v-tca-s1",
+        confirmationPassword: "pwd",
+        voidRemainingAfterPayment: true,
+        voidRemainingReason: standaloneReason
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it("#31 P1-3: FinanceReportsService computes exact net settled on refunded short-closed batch claims and overhead without double-subtraction", async () => {
+    const fixedNow = new Date("2026-12-29T08:00:00.000Z");
+    const emptyFindMany = () => jest.fn().mockResolvedValue([]);
+    const baseTx = () => ({
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_director" }]),
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "u-fd", isActive: true }), findMany: emptyFindMany() },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd", projectId: null, position: { key: "finance_director" } }])
+      },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", code: "XM-01", name: "测试项目" }]) },
+      companyEntity: { findMany: emptyFindMany() },
+      businessParty: { findMany: emptyFindMany() },
+      contract: { findMany: emptyFindMany() },
+      contractVersion: { findMany: emptyFindMany() },
+      settlement: { findMany: emptyFindMany() },
+      signedContractSettlement: { findMany: emptyFindMany() },
+      paymentRequest: { findMany: emptyFindMany() },
+      paymentExecution: { findMany: emptyFindMany() },
+      contractInvoiceReceipt: { findMany: emptyFindMany() },
+      invoiceRecord: { findMany: emptyFindMany() },
+      contractLegacyDebtOffset: { findMany: emptyFindMany() },
+      contractTakeoverFinancialItem: { findMany: emptyFindMany() },
+      contractTakeoverBatch: { findMany: emptyFindMany() },
+      projectProxyPayment: { findMany: emptyFindMany() },
+      projectAffiliateContractFact: { findMany: emptyFindMany() },
+      projectAffiliateSettlementFact: { findMany: emptyFindMany() },
+      projectAffiliatePaymentFact: { findMany: emptyFindMany() },
+      temporaryContractAdvance: { findMany: emptyFindMany() },
+      temporaryContractAdvanceExecution: { findMany: emptyFindMany() },
+      outboundLoan: { findMany: emptyFindMany() },
+      outboundLoanDisbursement: { findMany: emptyFindMany() },
+      outboundLoanRepayment: { findMany: emptyFindMany() },
+      outboundLoanWriteOff: { findMany: emptyFindMany() },
+      paymentExecutionOutboundLoanOffset: { findMany: emptyFindMany() },
+      loanBilateralOffset: { findMany: emptyFindMany() },
+      registeredFundAdvanceReceipt: { findMany: emptyFindMany() },
+      registeredPrincipalReturnApplication: { findMany: emptyFindMany() },
+      registeredPrincipalReturnPayment: { findMany: emptyFindMany() },
+      spotProcurement: { findMany: emptyFindMany() },
+      spotProcurementPayment: { findMany: emptyFindMany() },
+      spotProcurementPaymentExecution: { findMany: emptyFindMany() },
+      spotProcurementRefund: { findMany: emptyFindMany() },
+      generalProcurement: { findMany: emptyFindMany() },
+      actualPurchaseBatch: { findMany: emptyFindMany() },
+      expenseClaim: { findMany: emptyFindMany() },
+      expenseClaimPaymentExecution: { findMany: emptyFindMany() },
+      paymentExecutionRefund: { findMany: emptyFindMany() },
+      companyHistoryExpenseBatch: { findMany: emptyFindMany() },
+      companyHistoryExpenseLine: { findMany: emptyFindMany() },
+      bankFeeRegistration: { findMany: emptyFindMany() },
+      projectCashReturn: { findMany: emptyFindMany() },
+      nonOperatingIncome: { findMany: emptyFindMany() }
+    });
+
+    // 1. Batch-linked incidental_expense 1000, paid 600, short-closed 400, then post-short-close bank refund 200 -> settled = 400, supplier unpaid = 600
+    const batchTx = baseTx();
+    batchTx.actualPurchaseBatch.findMany.mockResolvedValue([
+      {
+        id: "batch-1",
+        kind: "general",
+        procurementId: "gp-1",
+        projectId: "p-1",
+        supplierName: "测试供应商甲",
+        status: "cost_confirmed",
+        effectiveTotalAmountCents: 100000n,
+        note: "实采批次"
+      }
+    ]);
+    batchTx.generalProcurement.findMany.mockResolvedValue([{ id: "gp-1", code: "ZHCG-01", status: "approved_pending_procurement" }]);
+    batchTx.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "ec-batch-1",
+        actualPurchaseBatchId: "batch-1",
+        claimType: "incidental_expense",
+        status: "paid",
+        requestedAmountCents: 100000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        fundedAmountCents: 60000n,
+        voidedRemainingAmountCents: 40000n
+      }
+    ]);
+    batchTx.expenseClaimPaymentExecution.findMany.mockResolvedValue([
+      { id: "ec-exec-b1", expenseClaimId: "ec-batch-1" }
+    ]);
+    batchTx.paymentExecutionRefund.findMany.mockResolvedValue([
+      { expenseClaimPaymentExecutionId: "ec-exec-b1", amountCents: 20000n }
+    ]);
+    const batchPrisma = { ...batchTx, $transaction: async (fn: (c: typeof batchTx) => Promise<unknown>) => fn(batchTx) };
+    const reportSvc1 = new FinanceReportsService(
+      batchPrisma as never,
+      { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+      { getSummary: jest.fn() } as never
+    );
+    const cpReport = await reportSvc1.getCounterpartiesReport("u-fd", {}, fixedNow);
+    expect(cpReport.rows).toHaveLength(1);
+    expect(cpReport.rows[0]!.procurementUnpaidYuan).toBe("600.00");
+
+    // 2. Company overhead claimNetCents: pre-short-close refund (gross=1000, funded=600, refund=400, voided=800 -> net=200, NO double subtraction)
+    //    AND post-short-close refund (gross=1000, funded=600, voided=400, refund=200 -> net=400)
+    const overheadTx = baseTx();
+    const dt = new Date("2026-06-15T00:00:00.000Z");
+    overheadTx.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "ec-ov-pre",
+        code: "FY-OV-PRE",
+        claimType: "reimbursement",
+        actualPurchaseBatchId: null,
+        generalProcurementId: null,
+        spotProcurementId: null,
+        linkedProcurementKind: null,
+        companyEntityId: "co-1",
+        companyEntityNameSnapshot: "甲公司",
+        paymentSubjectNameSnapshot: "甲公司",
+        applicantNameSnapshot: "张三",
+        reason: "短结前退款测试",
+        requestedAmountCents: 100000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        fundedAmountCents: 60000n,
+        voidedRemainingAmountCents: 80000n,
+        approvedAt: dt,
+        updatedAt: dt,
+        createdAt: dt
+      },
+      {
+        id: "ec-ov-post",
+        code: "FY-OV-POST",
+        claimType: "incidental_expense",
+        actualPurchaseBatchId: null,
+        generalProcurementId: null,
+        spotProcurementId: null,
+        linkedProcurementKind: null,
+        companyEntityId: "co-1",
+        companyEntityNameSnapshot: "甲公司",
+        paymentSubjectNameSnapshot: "甲公司",
+        applicantNameSnapshot: "李四",
+        reason: "短结后退款测试",
+        requestedAmountCents: 100000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        fundedAmountCents: 60000n,
+        voidedRemainingAmountCents: 40000n,
+        approvedAt: dt,
+        updatedAt: dt,
+        createdAt: dt
+      }
+    ]);
+    overheadTx.expenseClaimPaymentExecution.findMany.mockResolvedValue([
+      { id: "ov-exec-pre", expenseClaimId: "ec-ov-pre" },
+      { id: "ov-exec-post", expenseClaimId: "ec-ov-post" }
+    ]);
+    overheadTx.paymentExecutionRefund.findMany.mockResolvedValue([
+      { expenseClaimPaymentExecutionId: "ov-exec-pre", amountCents: 40000n },
+      { expenseClaimPaymentExecutionId: "ov-exec-post", amountCents: 20000n }
+    ]);
+    const overheadPrisma = { ...overheadTx, $transaction: async (fn: (c: typeof overheadTx) => Promise<unknown>) => fn(overheadTx) };
+    const reportSvc2 = new FinanceReportsService(
+      overheadPrisma as never,
+      { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+      { getSummary: jest.fn() } as never
+    );
+    const ovReport = await reportSvc2.getCompanyOverheadReport("u-fd", { year: "2026", month: "6" }, fixedNow);
+    // 200.00 + 400.00 = 600.00
+    expect(ovReport.summary.reimbursementExpenseYuan).toBe("600.00");
+  });
+
+  it("#31 P2-4: finalizeVoidRemainingSideEffects cancels DutyNotificationOutbox by both payment.id and approval round.id when outboxBusinessId is provided", async () => {
+    const outboxUpdate = jest.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentQueuePriority: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      dutyNotificationOutbox: { updateMany: outboxUpdate }
+    } as never;
+
+    await finalizeVoidRemainingSideEffects(tx, {
+      audit: { record: jest.fn().mockResolvedValue(undefined) } as never,
+      actorUserId: "u-cashier",
+      domainAction: "payment.request.remaining_voided",
+      businessType: "payment_request",
+      businessId: "pay-1",
+      outboxBusinessId: "round-1",
+      code: "FK-20261229-001",
+      projectId: "proj-1",
+      originalApprovedCents: 10000n,
+      paidCents: 4000n,
+      voidedRemainingCents: 6000n,
+      reason: "余款作废",
+      applicantUserId: "u-applicant"
+    });
+
+    expect(outboxUpdate).toHaveBeenCalledWith({
+      where: {
+        businessId: { in: ["pay-1", "round-1"] },
+        noticeKind: { in: ["registered_payment_execution_notification_v1"] },
+        status: "pending"
+      },
+      data: {
+        status: "dead",
+        lastError: "payment_remaining_voided"
+      }
+    });
   });
 });

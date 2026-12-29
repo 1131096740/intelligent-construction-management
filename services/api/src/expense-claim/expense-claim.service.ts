@@ -5056,14 +5056,18 @@ export class ExpenseClaimService {
           orderBy: { createdAt: "desc" },
           select: { metadata: true }
         });
-        const meta =
-          voidAudit?.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
-            ? (voidAudit.metadata as Record<string, unknown>)
-            : null;
-        if (target.executionId && meta && typeof meta.triggeredByExecutionId === "string") {
-          didVoidOnThisOperation = meta.triggeredByExecutionId === target.executionId;
-        } else if (target.loanEntryId && meta && typeof meta.triggeredByLoanEntryId === "string") {
-          didVoidOnThisOperation = meta.triggeredByLoanEntryId === target.loanEntryId;
+        if (voidAudit) {
+          const meta =
+            voidAudit.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+              ? (voidAudit.metadata as Record<string, unknown>)
+              : null;
+          if (target.executionId && meta && typeof meta.triggeredByExecutionId === "string") {
+            didVoidOnThisOperation = meta.triggeredByExecutionId === target.executionId;
+          } else if (target.loanEntryId && meta && typeof meta.triggeredByLoanEntryId === "string") {
+            didVoidOnThisOperation = meta.triggeredByLoanEntryId === target.loanEntryId;
+          } else {
+            didVoidOnThisOperation = false;
+          }
         } else {
           didVoidOnThisOperation = true;
         }

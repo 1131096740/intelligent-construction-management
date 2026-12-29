@@ -1033,6 +1033,64 @@ describe("POL-06 expense operating source adapters", () => {
     });
     expect(singleCorrection?.sourceBusinessId).toBe("claim-voided-1:void_remaining");
   });
+
+  it("includes debtor: company on company-borne :void_remaining operating correction for company subledger payable conservation", async () => {
+    const adapter = new ExpenseClaimApprovalOperatingSourceAdapter();
+    const closedShortAt = new Date("2026-12-29T02:00:00.000Z");
+    const effectiveDate = new Date("2026-01-01T00:00:00.000Z");
+    const claimRow = {
+      id: "claim-company-void-1",
+      code: "FY-20261229-CV1",
+      claimType: "reimbursement",
+      incidentalExpenseCategory: null,
+      actualPurchaseBatchId: null,
+      projectId: "project-1",
+      companyEntityId: "company-1",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: "company-1",
+      applicantUserId: "employee-1",
+      applicantNameSnapshot: "张三",
+      applicantPhoneSnapshot: "13800000001",
+      payeeNameSnapshot: "张三",
+      requestedAmountCents: 10000n,
+      requestedAmountYuan: null,
+      companyPayableAmountCents: 6000n,
+      voidedRemainingAmountCents: 4000n,
+      closedShortAt,
+      closedShortByUserId: "u-cashier",
+      closedShortReason: "按实结清余款作废",
+      approvedAt: new Date("2026-12-20T01:00:00.000Z"),
+      status: "paid"
+    };
+    const tx = {
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue(claimRow)
+      },
+      operatingFact: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "fact-orig-cv1",
+          operatingLedgerEffectiveDateSnapshot: effectiveDate,
+          affiliateAssignmentId: "aff-1",
+          affiliateBusinessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null
+        })
+      }
+    };
+    const correctionSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "expense_claim_approval",
+      sourceBusinessId: "claim-company-void-1:void_remaining"
+    });
+    expect(correctionSnapshot).not.toBeNull();
+    const mapped = adapter.toOperatingFactInput(correctionSnapshot!);
+    expect(mapped.entryKind).toBe("correction");
+    expect(mapped.input.subjects).toEqual({
+      costBearingCompany: { kind: "participating_company", id: "company-1" },
+      debtor: { kind: "participating_company", id: "company-1" },
+      payee: { kind: "employee", id: "employee-1" }
+    });
+  });
 })
 
 function snapshot(

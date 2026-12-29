@@ -112,6 +112,7 @@ export async function finalizeVoidRemainingSideEffects(
     voidedRemainingCents: bigint;
     reason: string;
     applicantUserId?: string | null;
+    outboxBusinessId?: string | null;
     extraMetadata?: Record<string, unknown>;
   }
 ): Promise<void> {
@@ -233,10 +234,20 @@ export async function finalizeVoidRemainingSideEffects(
   ).dutyNotificationOutbox;
   const paymentDutyNoticeKinds =
     PAYMENT_DUTY_OUTBOX_NOTICE_KINDS_BY_BUSINESS_TYPE[params.businessType];
+  const outboxBusinessIds = [
+    ...new Set(
+      [params.businessId, params.outboxBusinessId].filter(
+        (id): id is string => typeof id === "string" && id.length > 0
+      )
+    )
+  ];
   if (typeof outboxDelegate?.updateMany === "function" && paymentDutyNoticeKinds?.length) {
     await outboxDelegate.updateMany({
       where: {
-        businessId: params.businessId,
+        businessId:
+          outboxBusinessIds.length > 1
+            ? { in: outboxBusinessIds }
+            : params.businessId,
         noticeKind: { in: [...paymentDutyNoticeKinds] },
         status: "pending"
       },
