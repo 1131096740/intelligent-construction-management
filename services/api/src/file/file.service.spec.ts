@@ -10747,5 +10747,140 @@ describe("FileService", () => {
         inactivePm.svc.assertCanDownloadFile(inactivePm.tx as never, "offset-file-1", "pm-user-1")
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
+
+    it.each([
+      {
+        label: "spot refund voucher",
+        kind: "refund" as const,
+        archiveRole: "refund_voucher",
+        wrongRole: "payment_invoice"
+      },
+      {
+        label: "spot payment invoice (active)",
+        kind: "invoice" as const,
+        archiveRole: "payment_invoice",
+        wrongRole: "refund_voucher"
+      },
+      {
+        label: "spot payment invoice (invalidated)",
+        kind: "invoice" as const,
+        archiveRole: "invalidated_payment_invoice",
+        wrongRole: "refund_voucher"
+      }
+    ])(
+      "allows same-payment SpotProcurementPaymentArchiveFile snapshot for $label and blocks cross-payment or mismatched-role archive conflicts with 409",
+      async ({ kind, archiveRole, wrongRole }) => {
+        const makeSpotArchiveTx = (options: {
+          archivePaymentId: string;
+          fileRole: string;
+          otherNonReceiptConflict?: boolean;
+        }) => {
+          const tx: Record<string, unknown> = {
+            fileObject: {
+              findUnique: jest.fn().mockResolvedValue({
+                id: "spot-archived-file-1",
+                bucket: "private-local",
+                objectKey: "uploads/spot-archived-file-1.pdf",
+                originalName: "零采证据.pdf",
+                mimeType: "application/pdf",
+                sizeBytes: 256,
+                uploadedByUserId: "finance-uploader",
+                storageStatus: "active",
+                contentSha256: "c".repeat(64)
+              })
+            },
+            user: {
+              findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false })
+            },
+            spotProcurementReceiptPhoto: {
+              findFirst: jest.fn().mockResolvedValue(null)
+            },
+            spotProcurementRefund: {
+              findMany: jest.fn().mockResolvedValue(
+                kind === "refund" ? [{ id: "refund-1", paymentId: "spot-pay-1" }] : []
+              )
+            },
+            spotProcurementPaymentInvoice: {
+              findMany: jest.fn().mockResolvedValue(
+                kind === "invoice" ? [{ id: "inv-1", paymentId: "spot-pay-1" }] : []
+              )
+            },
+            invoiceRecord: {
+              findMany: jest.fn().mockResolvedValue([])
+            },
+            noInvoiceConfirmation: {
+              findMany: jest.fn().mockResolvedValue([])
+            },
+            invoiceExceptionConfirmation: {
+              findMany: jest.fn().mockResolvedValue([])
+            },
+            spotProcurementPaymentArchiveFile: {
+              findMany: jest.fn().mockResolvedValue([
+                { archiveId: "archive-1", fileRole: options.fileRole }
+              ])
+            },
+            spotProcurementPaymentArchive: {
+              findMany: jest.fn().mockResolvedValue([
+                { id: "archive-1", paymentId: options.archivePaymentId }
+              ])
+            },
+            contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+            $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
+              const sql = typeof query?.sql === "string"
+                ? query.sql
+                : Array.isArray(query?.strings)
+                  ? query.strings.join("?")
+                  : "";
+              // Simulate real PG: SpotProcurementPaymentArchiveFile table is populated;
+              // if the query forgot to exclude it, return a conflict row!
+              if (sql.includes("SpotProcurementPaymentArchiveFile")) {
+                return [{ exists: 1 }];
+              }
+              return options.otherNonReceiptConflict ? [{ exists: 1 }] : [];
+            })
+          };
+          const spotAccess = {
+            resolveFileDownloadAccess: jest.fn().mockResolvedValue("allowed")
+          };
+          const prisma = {
+            $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx)))
+          } as unknown as PrismaService;
+          const svc = new FileService(
+            prisma,
+            audit as unknown as AuditService,
+            storage as unknown as PrivateFileStorage,
+            spotAccess as unknown as SpotProcurementAccessService
+          );
+          return { svc, tx: legacyFileTransaction(tx) };
+        };
+
+        // 1) Same-payment archive with matching fileRole -> ALLOWED
+        const samePayment = makeSpotArchiveTx({
+          archivePaymentId: "spot-pay-1",
+          fileRole: archiveRole
+        });
+        await expect(
+          samePayment.svc.assertCanDownloadFile(samePayment.tx as never, "spot-archived-file-1", "finance-1")
+        ).resolves.toMatchObject({ id: "spot-archived-file-1" });
+
+        // 2) Cross-payment archive -> 409 ConflictException
+        const crossPayment = makeSpotArchiveTx({
+          archivePaymentId: "spot-pay-other",
+          fileRole: archiveRole
+        });
+        await expect(
+          crossPayment.svc.assertCanDownloadFile(crossPayment.tx as never, "spot-archived-file-1", "finance-1")
+        ).rejects.toBeInstanceOf(ConflictException);
+
+        // 3) Same-payment archive with wrong fileRole -> 409 ConflictException
+        const mismatchedRole = makeSpotArchiveTx({
+          archivePaymentId: "spot-pay-1",
+          fileRole: wrongRole
+        });
+        await expect(
+          mismatchedRole.svc.assertCanDownloadFile(mismatchedRole.tx as never, "spot-archived-file-1", "finance-1")
+        ).rejects.toBeInstanceOf(ConflictException);
+      }
+    );
   });
 });

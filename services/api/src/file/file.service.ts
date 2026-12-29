@@ -276,8 +276,13 @@ type LockedUnboundFileRow = Pick<
 >;
 
 const FILE_ALREADY_BOUND_MESSAGE = "该文件已绑定其他业务记录，不能重复使用";
+const SPOT_PAYMENT_ARCHIVE_FILE_BINDING = {
+  table: "SpotProcurementPaymentArchiveFile",
+  column: "fileId"
+} as const;
 const REFUND_VOUCHER_BINDING = [
-  { table: "SpotProcurementRefund", column: "voucherFileId" }
+  { table: "SpotProcurementRefund", column: "voucherFileId" },
+  SPOT_PAYMENT_ARCHIVE_FILE_BINDING
 ] as const;
 const INVOICE_RECORD_FILE_BINDING = [
   { table: "InvoiceRecord", column: "fileId" }
@@ -290,7 +295,8 @@ const GLOBAL_INVOICE_REPAIR_FILE_BINDINGS = [
   }
 ] as const;
 const SPOT_PAYMENT_INVOICE_FILE_BINDING = [
-  { table: "SpotProcurementPaymentInvoice", column: "fileId" }
+  { table: "SpotProcurementPaymentInvoice", column: "fileId" },
+  SPOT_PAYMENT_ARCHIVE_FILE_BINDING
 ] as const;
 const NO_INVOICE_PROOF_BINDING = [
   { table: "NoInvoiceConfirmation", column: "proofFileId" }
@@ -5232,12 +5238,12 @@ export class FileService {
         }),
         tx.spotProcurementRefund.findMany({
           where: { voucherFileId: file.id },
-          select: { id: true },
+          select: { id: true, paymentId: true },
           take: 2
         }),
         tx.spotProcurementPaymentInvoice.findMany({
           where: { fileId: file.id },
-          select: { id: true },
+          select: { id: true, paymentId: true },
           take: 2
         }),
         tx.invoiceRecord.findMany({
@@ -5278,7 +5284,14 @@ export class FileService {
               tx,
               [file.id],
               evidenceBindingExclusions[0]
-            ))))
+            )) ||
+            (spotPaymentInvoiceBindings.length === 1 &&
+              (await this.hasCrossPaymentSpotArchiveFileBinding(
+                tx,
+                file.id,
+                spotPaymentInvoiceBindings[0]!.paymentId,
+                ["payment_invoice", "invalidated_payment_invoice"]
+              )))))
       ) {
         throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
@@ -5299,6 +5312,12 @@ export class FileService {
               tx,
               [file.id],
               REFUND_VOUCHER_BINDING
+            )) ||
+            (await this.hasCrossPaymentSpotArchiveFileBinding(
+              tx,
+              file.id,
+              refundBindings[0]!.paymentId,
+              ["refund_voucher"]
             ))))
       ) {
         throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
@@ -8327,6 +8346,48 @@ export class FileService {
       }
       throw error;
     }
+  }
+
+  private async hasCrossPaymentSpotArchiveFileBinding(
+    tx: Prisma.TransactionClient,
+    fileId: string,
+    expectedPaymentId: string | null | undefined,
+    allowedRoles: readonly string[]
+  ): Promise<boolean> {
+    const clients = tx as unknown as {
+      spotProcurementPaymentArchiveFile?: {
+        findMany?: Prisma.TransactionClient["spotProcurementPaymentArchiveFile"]["findMany"];
+      };
+      spotProcurementPaymentArchive?: {
+        findMany?: Prisma.TransactionClient["spotProcurementPaymentArchive"]["findMany"];
+      };
+    };
+    if (typeof clients.spotProcurementPaymentArchiveFile?.findMany !== "function") {
+      return false;
+    }
+    const archiveFiles = await clients.spotProcurementPaymentArchiveFile.findMany({
+      where: { fileId },
+      select: { archiveId: true, fileRole: true }
+    });
+    if (!archiveFiles.length) {
+      return false;
+    }
+    if (!expectedPaymentId) {
+      return true;
+    }
+    if (archiveFiles.some((row) => !allowedRoles.includes(row.fileRole))) {
+      return true;
+    }
+    if (typeof clients.spotProcurementPaymentArchive?.findMany !== "function") {
+      return true;
+    }
+    const archiveIds = [...new Set(archiveFiles.map((row) => row.archiveId))];
+    const archives = await clients.spotProcurementPaymentArchive.findMany({
+      where: { id: { in: archiveIds } },
+      select: { id: true, paymentId: true }
+    });
+    const paymentIdByArchiveId = new Map(archives.map((row) => [row.id, row.paymentId]));
+    return archiveIds.some((archiveId) => paymentIdByArchiveId.get(archiveId) !== expectedPaymentId);
   }
 
   private async resolveActiveCompanyRoleScopesOrEmpty(
