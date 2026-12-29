@@ -66,7 +66,7 @@ import {
   fingerprint,
   parseAmountCents,
   textValue
-} from "../operating-takeover/operating-takeover.utils";
+} from "../common/takeover-record.utils";
 
 type Tx = Prisma.TransactionClient;
 

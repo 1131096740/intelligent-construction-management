@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 68,
-    "exportedFunctionCount": 857,
-    "transportWrapperCount": 837,
+    "apiModuleCount": 65,
+    "exportedFunctionCount": 827,
+    "transportWrapperCount": 807,
     "pureExportCount": 20,
-    "mainRequestBindingCount": 907,
+    "mainRequestBindingCount": 876,
     "ticketFollowupCount": 3,
-    "requestEdgeCount": 856,
-    "productionConsumerCount": 831,
+    "requestEdgeCount": 825,
+    "productionConsumerCount": 801,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 578,
-    "reachableProductionModuleCount": 571
+    "productionModuleCount": 567,
+    "reachableProductionModuleCount": 560
   },
   "wrappers": [
     {
@@ -5434,7 +5434,6 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
       ],
@@ -11915,209 +11914,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonNecessaryExpenseReserveEntry",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 198,
-          "method": "POST",
-          "path": "/necessary-expense-reserves/entries/:param/abandon",
-          "normalizedPath": "/necessary-expense-reserves/entries/:param/abandon",
-          "normalizedKey": "POST /necessary-expense-reserves/entries/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonNecessaryExpenseReserveEntry"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/necessary-expense-reserve.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "deleteNecessaryExpenseReserveDraft",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 154,
-          "method": "POST",
-          "path": "/necessary-expense-reserves/entries/:param/draft-deletion",
-          "normalizedPath": "/necessary-expense-reserves/entries/:param/draft-deletion",
-          "normalizedKey": "POST /necessary-expense-reserves/entries/:param/draft-deletion",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "deleteNecessaryExpenseReserveDraft"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchNecessaryExpenseReserveCapabilities",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "GET",
-          "path": "/necessary-expense-reserves/capabilities?:param",
-          "normalizedPath": "/necessary-expense-reserves/capabilities",
-          "normalizedKey": "GET /necessary-expense-reserves/capabilities",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchNecessaryExpenseReserveCapabilities",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/necessary-expense-reserve.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchNecessaryExpenseReserveWorkbench",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "GET",
-          "path": "/necessary-expense-reserves/workbench?:param",
-          "normalizedPath": "/necessary-expense-reserves/workbench",
-          "normalizedKey": "GET /necessary-expense-reserves/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchNecessaryExpenseReserveWorkbench",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/necessary-expense-reserve.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "saveNecessaryExpenseReserveDraft",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 120,
-          "method": "POST",
-          "path": "/necessary-expense-reserves/drafts",
-          "normalizedPath": "/necessary-expense-reserves/drafts",
-          "normalizedKey": "POST /necessary-expense-reserves/drafts",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "saveNecessaryExpenseReserveDraft"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/necessary-expense-reserve.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "transitionNecessaryExpenseReserve",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 140,
-          "method": "POST",
-          "path": "/necessary-expense-reserves/entries/:param/transition",
-          "normalizedPath": "/necessary-expense-reserves/entries/:param/transition",
-          "normalizedKey": "POST /necessary-expense-reserves/entries/:param/transition",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "transitionNecessaryExpenseReserve"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/necessary-expense-reserve.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawNecessaryExpenseReserveEntry",
-      "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 176,
-          "method": "POST",
-          "path": "/necessary-expense-reserves/entries/:param/withdraw",
-          "normalizedPath": "/necessary-expense-reserves/entries/:param/withdraw",
-          "normalizedKey": "POST /necessary-expense-reserves/entries/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawNecessaryExpenseReserveEntry"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/necessary-expense-reserve.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "cancelNonOperatingIncome",
       "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
       "kind": "transport",
@@ -12783,491 +12579,6 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/pages/funds/offline-paid-backfill-wave3.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "activateOperatingTakeover",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/:param/activation",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/activation",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/:param/activation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "activateOperatingTakeover",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "addOperatingTakeoverAttachmentGroup",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/:param/attachments",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/attachments",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/:param/attachments",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "addOperatingTakeoverAttachmentGroup",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmOperatingTakeover",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/:param/confirmations",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/confirmations",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/:param/confirmations",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmOperatingTakeover",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createOperatingTakeoverBatch",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers",
-          "normalizedPath": "/projects/:param/operating-takeovers",
-          "normalizedKey": "POST /projects/:param/operating-takeovers",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createOperatingTakeoverBatch",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "deleteOperatingTakeoverDraft",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 127,
-          "method": "GET",
-          "path": "/projects/:param/operating-takeovers/:param",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param",
-          "normalizedKey": "GET /projects/:param/operating-takeovers/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "deleteOperatingTakeoverDraft",
-              "fetchOperatingTakeoverDetail",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/:param/draft-deletion",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/draft-deletion",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/:param/draft-deletion",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "deleteOperatingTakeoverDraft",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadOperatingTakeoverTemplate",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 221,
-          "method": "GET",
-          "path": "/projects/:param/operating-takeovers/workbook-template",
-          "normalizedPath": "/projects/:param/operating-takeovers/workbook-template",
-          "normalizedKey": "GET /projects/:param/operating-takeovers/workbook-template",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadOperatingTakeoverTemplate"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchHistoricalFinancialTakeoverBatches",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 127,
-          "method": "GET",
-          "path": "/projects/:param/operating-takeovers/historical-financial/manifests",
-          "normalizedPath": "/projects/:param/operating-takeovers/historical-financial/manifests",
-          "normalizedKey": "GET /projects/:param/operating-takeovers/historical-financial/manifests",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchHistoricalFinancialTakeoverBatches",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchOperatingTakeoverBatches",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 127,
-          "method": "GET",
-          "path": "/projects/:param/operating-takeovers",
-          "normalizedPath": "/projects/:param/operating-takeovers",
-          "normalizedKey": "GET /projects/:param/operating-takeovers",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchOperatingTakeoverBatches",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchOperatingTakeoverCapability",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 127,
-          "method": "GET",
-          "path": "/projects/:param/operating-takeovers/capability",
-          "normalizedPath": "/projects/:param/operating-takeovers/capability",
-          "normalizedKey": "GET /projects/:param/operating-takeovers/capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchOperatingTakeoverCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchOperatingTakeoverDetail",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 127,
-          "method": "GET",
-          "path": "/projects/:param/operating-takeovers/:param",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param",
-          "normalizedKey": "GET /projects/:param/operating-takeovers/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchOperatingTakeoverDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "precheckOperatingTakeover",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/precheck",
-          "normalizedPath": "/projects/:param/operating-takeovers/precheck",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/precheck",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "precheckOperatingTakeover",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "precheckOperatingTakeoverXlsx",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 153,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/precheck-xlsx",
-          "normalizedPath": "/projects/:param/operating-takeovers/precheck-xlsx",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/precheck-xlsx",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "precheckOperatingTakeoverXlsx",
-              "postFormData"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitOperatingTakeoverBatch",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/:param/submit",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/submit",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/:param/submit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitOperatingTakeoverBatch",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wave3-nomig-withdraw.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateOperatingTakeoverRow",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 143,
-          "method": "PATCH",
-          "path": "/projects/:param/operating-takeovers/:param/rows/:param",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/rows/:param",
-          "normalizedKey": "PATCH /projects/:param/operating-takeovers/:param/rows/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateOperatingTakeoverRow",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadOperatingTakeoverSourceFile",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 153,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/files",
-          "normalizedPath": "/projects/:param/operating-takeovers/files",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/files",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadOperatingTakeoverSourceFile",
-              "postFormData"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/operating-takeover.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawOperatingTakeoverBatch",
-      "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 133,
-          "method": "POST",
-          "path": "/projects/:param/operating-takeovers/:param/withdraw",
-          "normalizedPath": "/projects/:param/operating-takeovers/:param/withdraw",
-          "normalizedKey": "POST /projects/:param/operating-takeovers/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawOperatingTakeoverBatch",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wave3-nomig-withdraw.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -17727,10 +17038,8 @@
         "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
@@ -17879,10 +17188,8 @@
         "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/loan-ledger/outbound-loan-file-download.ts",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
@@ -17983,9 +17290,7 @@
         "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
         "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
-        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
+        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -18430,208 +17735,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonProjectFundDisputeEntry",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 179,
-          "method": "POST",
-          "path": "/project-fund-disputes/entries/:param/abandon",
-          "normalizedPath": "/project-fund-disputes/entries/:param/abandon",
-          "normalizedKey": "POST /project-fund-disputes/entries/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonProjectFundDisputeEntry"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-fund-dispute.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "deleteProjectFundDisputeDraft",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 135,
-          "method": "POST",
-          "path": "/project-fund-disputes/entries/:param/draft-deletion",
-          "normalizedPath": "/project-fund-disputes/entries/:param/draft-deletion",
-          "normalizedKey": "POST /project-fund-disputes/entries/:param/draft-deletion",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "deleteProjectFundDisputeDraft"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectFundDisputeCapabilities",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 81,
-          "method": "GET",
-          "path": "/project-fund-disputes/workbench?:param",
-          "normalizedPath": "/project-fund-disputes/workbench",
-          "normalizedKey": "GET /project-fund-disputes/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectFundDisputeCapabilities",
-              "fetchProjectFundDisputeWorkbench",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectFundDisputeWorkbench",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 81,
-          "method": "GET",
-          "path": "/project-fund-disputes/workbench?:param",
-          "normalizedPath": "/project-fund-disputes/workbench",
-          "normalizedKey": "GET /project-fund-disputes/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectFundDisputeWorkbench",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-fund-dispute.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "saveProjectFundDisputeDraft",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 101,
-          "method": "POST",
-          "path": "/project-fund-disputes/drafts",
-          "normalizedPath": "/project-fund-disputes/drafts",
-          "normalizedKey": "POST /project-fund-disputes/drafts",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "saveProjectFundDisputeDraft"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-fund-dispute.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "transitionProjectFundDispute",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 121,
-          "method": "POST",
-          "path": "/project-fund-disputes/entries/:param/transition",
-          "normalizedPath": "/project-fund-disputes/entries/:param/transition",
-          "normalizedKey": "POST /project-fund-disputes/entries/:param/transition",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "transitionProjectFundDispute"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-fund-dispute.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawProjectFundDisputeEntry",
-      "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 157,
-          "method": "POST",
-          "path": "/project-fund-disputes/entries/:param/withdraw",
-          "normalizedPath": "/project-fund-disputes/entries/:param/withdraw",
-          "normalizedKey": "POST /project-fund-disputes/entries/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawProjectFundDisputeEntry"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/project-fund-dispute.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "addProjectParticipatingCompany",
       "apiFile": "apps/web-admin/src/api/project-operating-profile.api.ts",
       "kind": "transport",
@@ -18889,11 +17992,8 @@
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
         "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
         "apps/web-admin/src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
@@ -18986,8 +18086,6 @@
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
         "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
@@ -20010,16 +19108,13 @@
         "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
         "apps/web-admin/src/pages/home/HomePage.vue",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
         "apps/web-admin/src/pages/payment-plans/PaymentPlanListPage.vue",
         "apps/web-admin/src/pages/payments/PaymentListPage.vue",
         "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
         "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
-        "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
         "apps/web-admin/src/pages/projects/ProjectRosterPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",

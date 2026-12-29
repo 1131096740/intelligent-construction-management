@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
-import { fingerprint } from "../operating-takeover/operating-takeover.utils";
+import { fingerprint } from "../common/takeover-record.utils";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
 
 const NOW = new Date("2026-12-14T10:00:00Z");
@@ -420,7 +420,7 @@ describe("independentPendingWorkItems", () => {
       },
       operatingTakeoverBatch: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "otb-1", projectId: "p-1", batchNo: "OP-01", status: "under_review", revision: 1, totalRows: 3, createdByUserId: "u-staff", updatedAt: T1, confirmations: [] }
+          { id: "otb-1", projectId: "p-1", batchNo: "OP-01", sceneKeys: ["historical_expense"], status: "under_review", revision: 1, totalRows: 3, createdByUserId: "u-staff", updatedAt: T1, confirmations: [] }
         ])
       },
       companyHistoryExpenseBatch: {
@@ -546,8 +546,6 @@ describe("independentPendingWorkItems", () => {
       "project_upstream_settlement",
       "project_owner_contract",
       "project_owner_contract_supplement",
-      "necessary_expense_reserve",
-      "project_fund_dispute",
       "clearing_event",
       "affiliate_clearing_authority",
       "contract_tax_fact_revision",
@@ -564,6 +562,8 @@ describe("independentPendingWorkItems", () => {
     }
     for (const retiredType of [
       "fund_movement",
+      "necessary_expense_reserve",
+      "project_fund_dispute",
       "spot_procurement_receipt",
       "no_invoice_confirmation",
       "invoice_exception_confirmation",
@@ -585,12 +585,6 @@ describe("independentPendingWorkItems", () => {
     expect(allItems.find((i) => i.businessType === "affiliate_clearing_authority")?.targetPath).toBe(
       "/清分工作台?projectId=p-1&authorityId=acav-1"
     );
-    expect(allItems.find((i) => i.businessType === "necessary_expense_reserve")?.targetPath).toBe(
-      "/必要费用准备?projectId=p-1&recordId=ner-1"
-    );
-    expect(allItems.find((i) => i.businessType === "project_fund_dispute")?.targetPath).toBe(
-      "/一般争议资金?projectId=p-1&recordId=pfd-1"
-    );
     expect(allItems.every((i) => i.canHandle === true && Boolean(i.applicantName))).toBe(true);
     expect(allItems.some((i) => i.id.includes("uff-rev"))).toBe(false);
     for (const affiliateType of [
@@ -604,7 +598,7 @@ describe("independentPendingWorkItems", () => {
       );
     }
     expect(allItems.find((i) => i.businessType === "operating_takeover_batch")?.targetPath).toBe(
-      "/历史经营接管?projectId=p-1&batchId=otb-1"
+      "/历史费用核实入账?projectId=p-1&recordId=otb-1"
     );
 
     // 4. Started mode emits canHandle: false items for originator
@@ -621,26 +615,14 @@ describe("independentPendingWorkItems", () => {
     expect(startedItems.every((i) => i.canHandle === false && i.applicantName === "经办人甲")).toBe(true);
   });
 
-  it("tracks operating_takeover_batch confirmations by snapshot fingerprint, scene requirements, and activation readiness", async () => {
-    const ownerRow = {
-      id: "row-1",
-      rowNo: 1,
-      sceneKey: "owner_settlement",
-      revision: 1,
-      valuesSnapshot: { businessRef: "第1期", amountYuan: "5000.00" }
-    };
-    const snapV1 = fingerprint({
-      rows: [{ id: ownerRow.id, revision: ownerRow.revision, values: ownerRow.valuesSnapshot }]
-    });
-    const editedOwnerRow = { ...ownerRow, revision: 2 };
-
+  it("tracks active historical_expense operating_takeover_batch confirmations and skips retired multi-scene batches", async () => {
     const runWithBatch = async (
       batch: Record<string, unknown>,
       roleKeys: Array<"contract_director" | "finance_director">
     ) => {
       const prisma = {
         user: {
-          findMany: jest.fn().mockResolvedValue([{ id: "u-creator", name: "合同部创建人" }])
+          findMany: jest.fn().mockResolvedValue([{ id: "u-creator", name: "财务部创建人" }])
         },
         operatingTakeoverBatch: {
           findMany: jest.fn().mockResolvedValue([batch])
@@ -657,9 +639,8 @@ describe("independentPendingWorkItems", () => {
       });
     };
 
-    // 1. After contract_director confirms (batch.revision incremented to 2, confirmation.revision is 1 with matching snapshot),
-    // batch disappears from contract_director pending list while staying on finance_director pending list.
-    const batchAfterContractConfirm = {
+    // Retired multi-scene batches do not emit pending todos.
+    const legacyMultiScene = {
       id: "otb-dual",
       projectId: "p-1",
       batchNo: "OP-DUAL-01",
@@ -669,57 +650,13 @@ describe("independentPendingWorkItems", () => {
       totalRows: 1,
       createdByUserId: "u-creator",
       updatedAt: T1,
-      rows: [ownerRow],
-      confirmations: [
-        { profession: "contract", revision: 1, snapshot: { fingerprint: snapV1, rowCount: 1 } }
-      ]
+      rows: [{ id: "row-1", rowNo: 1, sceneKey: "owner_settlement", revision: 1, valuesSnapshot: { businessRef: "第1期", amountYuan: "5000.00" } }],
+      confirmations: []
     };
-    expect(await runWithBatch(batchAfterContractConfirm, ["contract_director"])).toEqual([]);
-    const financePending = await runWithBatch(batchAfterContractConfirm, ["finance_director"]);
-    expect(financePending).toHaveLength(1);
-    expect(financePending[0]).toMatchObject({
-      businessType: "operating_takeover_batch",
-      currentNode: "财务主管专业确认",
-      nextAction: "核对导入台账并完成专业确认",
-      targetPath: "/历史经营接管?projectId=p-1&batchId=otb-dual"
-    });
+    expect(await runWithBatch(legacyMultiScene, ["contract_director"])).toEqual([]);
+    expect(await runWithBatch(legacyMultiScene, ["finance_director"])).toEqual([]);
 
-    // 2. After a row edit increments row.revision (invalidating snapshot), confirmation resets and contract_director sees it again.
-    const batchAfterRowEdit = {
-      ...batchAfterContractConfirm,
-      revision: 3,
-      rows: [editedOwnerRow]
-    };
-    const contractAfterEdit = await runWithBatch(batchAfterRowEdit, ["contract_director"]);
-    expect(contractAfterEdit).toHaveLength(1);
-    expect(contractAfterEdit[0]).toMatchObject({
-      currentNode: "合同/财务双专业确认",
-      nextAction: "核对导入台账并完成专业确认"
-    });
-
-    // 3. After BOTH professions confirm the current snapshot (batch still under_review), both directors see activation todo.
-    const batchReadyToActivate = {
-      ...batchAfterContractConfirm,
-      revision: 3,
-      confirmations: [
-        { profession: "finance", revision: 2, snapshot: { fingerprint: snapV1, rowCount: 1 } },
-        { profession: "contract", revision: 1, snapshot: { fingerprint: snapV1, rowCount: 1 } }
-      ]
-    };
-    const contractActivateTodo = await runWithBatch(batchReadyToActivate, ["contract_director"]);
-    const financeActivateTodo = await runWithBatch(batchReadyToActivate, ["finance_director"]);
-    expect(contractActivateTodo[0]).toMatchObject({
-      currentNode: "待激活历史经营接管批次",
-      nextAction: "双专业已确认，去激活批次",
-      targetPath: "/历史经营接管?projectId=p-1&batchId=otb-dual"
-    });
-    expect(financeActivateTodo[0]).toMatchObject({
-      currentNode: "待激活历史经营接管批次",
-      nextAction: "双专业已确认，去激活批次"
-    });
-
-    // 4. Finance-only scene (historical_expense) does NOT appear for contract_director before confirmation,
-    // and moves straight to activation todo once finance_director confirms.
+    // Active project historical_expense batches route to /历史费用核实入账 and target finance_director.
     const expenseRow = {
       id: "row-exp",
       rowNo: 1,
@@ -745,7 +682,10 @@ describe("independentPendingWorkItems", () => {
     };
     expect(await runWithBatch(expenseUnconfirmed, ["contract_director"])).toEqual([]);
     expect(await runWithBatch(expenseUnconfirmed, ["finance_director"])).toMatchObject([
-      { currentNode: "财务主管专业确认" }
+      {
+        currentNode: "财务主管专业确认",
+        targetPath: "/历史费用核实入账?projectId=p-1&recordId=otb-exp"
+      }
     ]);
 
     const expenseConfirmed = {
@@ -757,8 +697,9 @@ describe("independentPendingWorkItems", () => {
     };
     expect(await runWithBatch(expenseConfirmed, ["finance_director"])).toMatchObject([
       {
-        currentNode: "待激活历史经营接管批次",
-        nextAction: "专业确认已完成，去激活批次"
+        currentNode: "待激活项目历史费用批次",
+        nextAction: "专业确认已完成，去激活入账",
+        targetPath: "/历史费用核实入账?projectId=p-1&recordId=otb-exp"
       }
     ]);
   });

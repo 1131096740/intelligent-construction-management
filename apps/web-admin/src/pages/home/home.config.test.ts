@@ -691,8 +691,6 @@ describe("untruncated pending queue display, truncation titles, and business typ
       "project_owner_contract",
       "project_owner_contract_supplement",
       "project_construction_payment_correction",
-      "necessary_expense_reserve",
-      "project_fund_dispute",
       "clearing_event",
       "affiliate_clearing_authority",
       "contract_tax_fact_revision",

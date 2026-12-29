@@ -57,7 +57,7 @@ import {
   readPersistedProjectSnapshot,
   type PersistProjectSnapshotInput
 } from "./projection-persisted-snapshot";
-import { fingerprint } from "../operating-takeover/operating-takeover.utils";
+import { fingerprint } from "../common/takeover-record.utils";
 import { buildExpenseClaimRefundSnapshot, buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
   loadActiveProjectCashReturns,
@@ -2065,110 +2065,6 @@ export class OperatingProjectionService {
               ];
             })
           : [];
-      const reserveEntryIds = new Set(
-        streamed.integrityFacts
-          .filter((fact) => fact.sourceType === "project_necessary_expense_reserve_entry")
-          .map((fact) => fact.sourceBusinessId)
-      );
-      const disputeEntryIds = new Set(
-        streamed.integrityFacts
-          .filter((fact) => fact.sourceType === "project_fund_dispute_entry")
-          .map((fact) => fact.sourceBusinessId)
-      );
-      const [reserveSources, disputeSources] = await Promise.all([
-        collectInBatches([...reserveEntryIds], DATABASE_IN_BATCH_SIZE, (ids) =>
-          tx.projectNecessaryExpenseReserveEntry.findMany({
-                  where: { id: { in: ids } },
-                  select: {
-                    id: true,
-                    draftRevision: true,
-                    entryKind: true,
-                    adjustsEntryId: true,
-                    amountCents: true,
-                    evidenceLevel: true,
-                    status: true,
-                    fingerprint: true,
-                    confirmedAt: true,
-                    reserve: {
-                      select: {
-                        id: true,
-                        projectId: true,
-                        businessCode: true,
-                        economicIdentityKey: true,
-                        sourceIdentityKey: true,
-                        fundHolderKind: true,
-                        fundHolderId: true
-                      }
-                    }
-                  }
-                })
-        ),
-        collectInBatches([...disputeEntryIds], DATABASE_IN_BATCH_SIZE, (ids) =>
-          tx.projectFundDisputeEntry.findMany({
-                  where: { id: { in: ids } },
-                  select: {
-                    id: true,
-                    draftRevision: true,
-                    entryKind: true,
-                    adjustsEntryId: true,
-                    amountCents: true,
-                    evidenceLevel: true,
-                    status: true,
-                    fingerprint: true,
-                    confirmedAt: true,
-                    dispute: {
-                      select: {
-                        id: true,
-                        projectId: true,
-                        businessCode: true,
-                        economicIdentityKey: true,
-                        sourceIdentityKey: true,
-                        fundHolderKind: true,
-                        fundHolderId: true
-                      }
-                    }
-                  }
-                })
-        )
-      ]);
-      const reserveReplacements = await collectInBatchesWithBudget(
-        [...reserveEntryIds],
-        DATABASE_IN_BATCH_SIZE,
-        MAX_RESTRICTION_INTEGRITY_IMPACTS,
-        (ids, remaining) => tx.projectNecessaryExpenseReserveReplacement.findMany({
-          where: { reserveEntryId: { in: ids } },
-          select: {
-            reserveEntryId: true,
-            operatingImpactEntryId: true,
-            amountCents: true
-          },
-          orderBy: { id: "asc" },
-          take: remaining + 1
-        })
-      );
-      const disputeReplacements = await collectInBatchesWithBudget(
-        [...disputeEntryIds],
-        DATABASE_IN_BATCH_SIZE,
-        MAX_RESTRICTION_INTEGRITY_IMPACTS - reserveReplacements.length,
-        (ids, remaining) => tx.projectFundDisputeReplacement.findMany({
-          where: { disputeEntryId: { in: ids } },
-          select: {
-            disputeEntryId: true,
-            operatingImpactEntryId: true,
-            amountCents: true
-          },
-          orderBy: { id: "asc" },
-          take: remaining + 1
-        })
-      );
-      const reserveReplacementsByEntryId = groupReplacementRows(
-        reserveReplacements,
-        "reserveEntryId"
-      );
-      const disputeReplacementsByEntryId = groupReplacementRows(
-        disputeReplacements,
-        "disputeEntryId"
-      );
       const riskByProject = (await this.readRiskByProjectInBatches(
         tx,
         projectIds,
@@ -2181,66 +2077,9 @@ export class OperatingProjectionService {
         projectCode: projectById.get(risk.projectId)?.code ?? "未知项目",
         projectName: projectById.get(risk.projectId)?.name ?? "未知项目"
       }));
-      const restrictionSources: ProjectionRestrictionSourceInput[] = [
-        ...reserveSources.map((entry) => ({
-          sourceType: "project_necessary_expense_reserve_entry" as const,
-          entryId: entry.id,
-          projectId: entry.reserve.projectId,
-          status: entry.status,
-          sourceVersion: entry.draftRevision,
-          entryKind: entry.entryKind,
-          adjustsEntryId: entry.adjustsEntryId,
-          amountCents: entry.amountCents,
-          evidenceLevel: entry.evidenceLevel,
-          fingerprint: entry.fingerprint,
-          confirmedAt: entry.confirmedAt?.toISOString() ?? null,
-          rootId: entry.reserve.id,
-          businessCode: entry.reserve.businessCode,
-          economicIdentityKey: entry.reserve.economicIdentityKey,
-          sourceIdentityKey: entry.reserve.sourceIdentityKey,
-          fundHolderKind: entry.reserve.fundHolderKind,
-          fundHolderId: entry.reserve.fundHolderId,
-          replacements: reserveReplacementsByEntryId.get(entry.id) ?? []
-        })),
-        ...disputeSources.map((entry) => ({
-          sourceType: "project_fund_dispute_entry" as const,
-          entryId: entry.id,
-          projectId: entry.dispute.projectId,
-          status: entry.status,
-          sourceVersion: entry.draftRevision,
-          entryKind: entry.entryKind,
-          adjustsEntryId: entry.adjustsEntryId,
-          amountCents: entry.amountCents,
-          evidenceLevel: entry.evidenceLevel,
-          fingerprint: entry.fingerprint,
-          confirmedAt: entry.confirmedAt?.toISOString() ?? null,
-          rootId: entry.dispute.id,
-          businessCode: entry.dispute.businessCode,
-          economicIdentityKey: entry.dispute.economicIdentityKey,
-          sourceIdentityKey: entry.dispute.sourceIdentityKey,
-          fundHolderKind: entry.dispute.fundHolderKind,
-          fundHolderId: entry.dispute.fundHolderId,
-          replacements: disputeReplacementsByEntryId.get(entry.id) ?? []
-        }))
-      ];
-      const replacementImpactIds = Array.from(new Set(
-        restrictionSources.flatMap((source) =>
-          source.replacements.map((replacement) => replacement.operatingImpactEntryId)
-        )
-      ));
-      if (replacementImpactIds.length > MAX_RESTRICTION_INTEGRITY_IMPACTS) {
-        throw new ProjectionResourceBudgetExceededError();
-      }
-      const replacementImpacts = await collectInBatches(
-        replacementImpactIds,
-        DATABASE_IN_BATCH_SIZE,
-        (ids) => tx.operatingImpactEntry.findMany({ where: { id: { in: ids } } })
-      );
-      const replacementFacts = await collectInBatches(
-        Array.from(new Set(replacementImpacts.map((impact) => impact.factId))),
-        DATABASE_IN_BATCH_SIZE,
-        (ids) => tx.operatingFact.findMany({ where: { id: { in: ids } } })
-      );
+      const restrictionSources: ProjectionRestrictionSourceInput[] = [];
+      const replacementImpacts: StoredOperatingImpact[] = [];
+      const replacementFacts: StoredOperatingFact[] = [];
       const replacementImpactsByFactId = new Map<string, StoredOperatingImpact[]>();
       for (const impact of replacementImpacts) {
         const values = replacementImpactsByFactId.get(impact.factId) ?? [];
@@ -2938,27 +2777,6 @@ type ProjectionDetailPageResult = {
 };
 type ProjectionStoredFact = Omit<DetailStoredFact, "sourceSnapshot" | "subjectSnapshot"> &
   Pick<StoredOperatingFact, "sourceSnapshot" | "subjectSnapshot">;
-
-type ReplacementCoordinate = {
-  operatingImpactEntryId: string;
-  amountCents: bigint;
-};
-
-function groupReplacementRows<
-  K extends "reserveEntryId" | "disputeEntryId",
-  T extends ReplacementCoordinate & Record<K, string>
->(rows: T[], key: K): Map<string, ReplacementCoordinate[]> {
-  const result = new Map<string, ReplacementCoordinate[]>();
-  for (const row of rows) {
-    const values = result.get(row[key]) ?? [];
-    values.push({
-      operatingImpactEntryId: row.operatingImpactEntryId,
-      amountCents: row.amountCents
-    });
-    result.set(row[key], values);
-  }
-  return result;
-}
 
 async function preflightRestrictionResources(
   tx: Prisma.TransactionClient,

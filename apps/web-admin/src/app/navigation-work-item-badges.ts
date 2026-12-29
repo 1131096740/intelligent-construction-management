@@ -48,11 +48,8 @@ const TARGET_PATH_PREFIX_TO_NAV_PATH: ReadonlyArray<readonly [prefix: string, na
   ["/资金流水", "/资金流水"],
   ["/项目经营", "/项目经营"],
   ["/项目花名册", "/项目经营"],
-  ["/历史经营接管", "/历史经营接管"],
   ["/历史费用核实入账", "/历史费用核实入账"],
   ["/清分工作台", "/清分工作台"],
-  ["/必要费用准备", "/必要费用准备"],
-  ["/一般争议资金", "/一般争议资金"],
   ["/资料库", "/资料库"],
   ["/archives", "/资料库"],
   ["/审批单留存", "/审批单留存"],
@@ -141,12 +138,10 @@ const BUSINESS_TYPE_TO_NAV_PATH: Readonly<Record<string, string>> = {
   project_owner_contract: "/项目经营",
   project_owner_contract_supplement: "/项目经营",
   project_construction_payment_correction: "/项目经营",
-  operating_takeover_batch: "/历史经营接管",
+  operating_takeover_batch: "/历史费用核实入账",
   company_history_expense_batch: "/历史费用核实入账",
   clearing_event: "/清分工作台",
   affiliate_clearing_authority: "/清分工作台",
-  necessary_expense_reserve: "/必要费用准备",
-  project_fund_dispute: "/一般争议资金",
   employee_registration: "/员工管理"
 };
 

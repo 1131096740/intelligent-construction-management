@@ -1,12 +1,13 @@
 import {
   canPerform,
-  OPERATING_TAKEOVER_PROFESSIONS,
-  type OperatingTakeoverProfession,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import type { PrismaService } from "../database/prisma.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
-import { fingerprint, sceneDefinition } from "../operating-takeover/operating-takeover.utils";
+import {
+  fingerprint,
+  isHistoricalExpenseTakeoverBatch
+} from "../common/takeover-record.utils";
 import type { WorkItem, WorkbenchCardTone } from "./me.service";
 import type { WorkItemActionGroupKey } from "./work-item-action-group";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -97,32 +98,6 @@ function takeoverSnapshotFingerprint(value: unknown): string | undefined {
   return typeof fp === "string" ? fp : undefined;
 }
 
-function takeoverRequiredProfessions(
-  rows: ReadonlyArray<{ sceneKey: string }> | undefined,
-  sceneKeys: unknown
-): OperatingTakeoverProfession[] {
-  const keys: string[] = [];
-  if (Array.isArray(rows) && rows.length > 0) {
-    for (const row of rows) {
-      if (typeof row.sceneKey === "string") keys.push(row.sceneKey);
-    }
-  } else if (Array.isArray(sceneKeys) && sceneKeys.length > 0) {
-    for (const key of sceneKeys) {
-      if (typeof key === "string") keys.push(key);
-    }
-  }
-  if (!keys.length) return [...OPERATING_TAKEOVER_PROFESSIONS];
-  const required = new Set<OperatingTakeoverProfession>();
-  for (const key of keys) {
-    for (const profession of sceneDefinition(key)?.requiredProfessions ?? []) {
-      required.add(profession);
-    }
-  }
-  return required.size > 0
-    ? OPERATING_TAKEOVER_PROFESSIONS.filter((profession) => required.has(profession))
-    : [...OPERATING_TAKEOVER_PROFESSIONS];
-}
-
 /**
  * 统一聚合独立复核 / 确认 / 签证 / 签收 / 发布审核待办（及本人发起的进行中独立流程）：
  * - 全部 Prisma Model 访问均带防御性检测，避免局部 mock 测试报错；
@@ -153,15 +128,6 @@ export async function independentPendingWorkItems(
   const financeDirectorProjectSet = new Set(financeDirectorProjects);
   const contractDirectorProjectSet = new Set(contractDirectorProjects);
   const budgetStaffProjects = projectIdsWithAnyRole(scopes, ["contract_director"]);
-  const projectManagerProjects = projectIdsWithAnyRole(scopes, ["project_manager"]);
-  const disputeAttestProjects = projectIdsWithAnyRole(scopes, [
-    "project_manager",
-    "contract_director"
-  ]);
-  const operatingTakeoverConfirmProjects = projectIdsWithAnyRole(scopes, [
-    "contract_director",
-    "finance_director"
-  ]);
 
   const drafts: PendingDraftItem[] = [];
   const pushItem = (
@@ -1074,164 +1040,6 @@ export async function independentPendingWorkItems(
       }
     },
 
-    // 10. ProjectNecessaryExpenseReserveEntry (submitted -> project_manager attest; attested -> finance_director confirm)
-    async () => {
-      if (!hasFindMany(prisma, "projectNecessaryExpenseReserveEntry")) return;
-      if (mode === "pending" && !projectManagerProjects.length && !financeDirectorProjects.length) return;
-      if (mode === "started" && !visibleProjectIds.length) return;
-      const pmSet = new Set(projectManagerProjects);
-      const pendingOr: Array<Record<string, unknown>> = [];
-      if (projectManagerProjects.length) {
-        pendingOr.push({ status: "submitted", reserve: { projectId: { in: projectManagerProjects } } });
-      }
-      if (financeDirectorProjects.length) {
-        pendingOr.push({ status: "attested", reserve: { projectId: { in: financeDirectorProjects } } });
-      }
-      const rows = await prisma.projectNecessaryExpenseReserveEntry.findMany({
-        where:
-          mode === "pending"
-            ? { OR: pendingOr }
-            : {
-                status: { in: ["submitted", "attested"] },
-                reserve: { projectId: { in: visibleProjectIds } },
-                OR: [{ preparedByUserId: userId }, { submittedByUserId: userId }]
-              },
-        orderBy: { updatedAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          amountCents: true,
-          reason: true,
-          preparedByUserId: true,
-          submittedByUserId: true,
-          attestedByUserId: true,
-          submittedAt: true,
-          attestedAt: true,
-          updatedAt: true,
-          reserve: { select: { id: true, projectId: true, businessCode: true, title: true } }
-        }
-      });
-      for (const row of rows) {
-        if (!row.reserve || !visibleProjectSet.has(row.reserve.projectId)) continue;
-        if (row.status !== "submitted" && row.status !== "attested") continue;
-        if (mode === "pending") {
-          if (row.status === "submitted") {
-            if (!pmSet.has(row.reserve.projectId)) continue;
-            if (row.preparedByUserId === userId || row.submittedByUserId === userId) continue;
-          } else {
-            if (!financeDirectorProjectSet.has(row.reserve.projectId)) continue;
-            if (
-              row.preparedByUserId === userId ||
-              row.submittedByUserId === userId ||
-              row.attestedByUserId === userId
-            ) {
-              continue;
-            }
-          }
-        }
-        const isAttest = row.status === "submitted";
-        pushItem(
-          {
-            id: `${mode === "started" ? "started:" : ""}necessary-expense-reserve:${row.id}`,
-            type: "approval",
-            actionGroup: "review",
-            businessType: "necessary_expense_reserve",
-            businessId: row.id,
-            businessCode: row.reserve.businessCode || "必要费用准备",
-            businessStatus: row.status,
-            title: `必要费用准备${isAttest ? "签证" : "复核确认"}：${row.reserve.title || row.reason}`,
-            projectId: row.reserve.projectId,
-            projectName: projectName(row.reserve.projectId),
-            amountText: formatCents(row.amountCents),
-            currentNode: isAttest ? "项目经理签证" : "财务主管确认",
-            nextAction: mode === "started" ? "查看必要费用准备进度" : isAttest ? "核对依据并完成签证" : "核对签证并确认入账",
-            targetPath: `/必要费用准备?projectId=${encodeURIComponent(row.reserve.projectId)}&recordId=${encodeURIComponent(row.id)}`,
-            stayedAt: (isAttest ? row.submittedAt : row.attestedAt) ?? row.updatedAt
-          },
-          row.submittedByUserId ?? row.preparedByUserId
-        );
-      }
-    },
-
-    // 11. ProjectFundDisputeEntry (submitted -> project_manager/contract_director attest; attested -> finance_director confirm)
-    async () => {
-      if (!hasFindMany(prisma, "projectFundDisputeEntry")) return;
-      if (mode === "pending" && !disputeAttestProjects.length && !financeDirectorProjects.length) return;
-      if (mode === "started" && !visibleProjectIds.length) return;
-      const attestSet = new Set(disputeAttestProjects);
-      const pendingOr: Array<Record<string, unknown>> = [];
-      if (disputeAttestProjects.length) {
-        pendingOr.push({ status: "submitted", dispute: { projectId: { in: disputeAttestProjects } } });
-      }
-      if (financeDirectorProjects.length) {
-        pendingOr.push({ status: "attested", dispute: { projectId: { in: financeDirectorProjects } } });
-      }
-      const rows = await prisma.projectFundDisputeEntry.findMany({
-        where:
-          mode === "pending"
-            ? { OR: pendingOr }
-            : {
-                status: { in: ["submitted", "attested"] },
-                dispute: { projectId: { in: visibleProjectIds } },
-                OR: [{ preparedByUserId: userId }, { submittedByUserId: userId }]
-              },
-        orderBy: { updatedAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          amountCents: true,
-          disputeSummary: true,
-          preparedByUserId: true,
-          submittedByUserId: true,
-          attestedByUserId: true,
-          submittedAt: true,
-          attestedAt: true,
-          updatedAt: true,
-          dispute: { select: { id: true, projectId: true, businessCode: true, counterpartyNameSnapshot: true } }
-        }
-      });
-      for (const row of rows) {
-        if (!row.dispute || !visibleProjectSet.has(row.dispute.projectId)) continue;
-        if (row.status !== "submitted" && row.status !== "attested") continue;
-        if (mode === "pending") {
-          if (row.status === "submitted") {
-            if (!attestSet.has(row.dispute.projectId)) continue;
-            if (row.preparedByUserId === userId || row.submittedByUserId === userId) continue;
-          } else {
-            if (!financeDirectorProjectSet.has(row.dispute.projectId)) continue;
-            if (
-              row.preparedByUserId === userId ||
-              row.submittedByUserId === userId ||
-              row.attestedByUserId === userId
-            ) {
-              continue;
-            }
-          }
-        }
-        const isAttest = row.status === "submitted";
-        pushItem(
-          {
-            id: `${mode === "started" ? "started:" : ""}project-fund-dispute:${row.id}`,
-            type: "approval",
-            actionGroup: "review",
-            businessType: "project_fund_dispute",
-            businessId: row.id,
-            businessCode: row.dispute.businessCode || "一般争议资金",
-            businessStatus: row.status,
-            title: `一般争议资金${isAttest ? "签证" : "复核确认"}：${row.dispute.counterpartyNameSnapshot || row.disputeSummary}`,
-            projectId: row.dispute.projectId,
-            projectName: projectName(row.dispute.projectId),
-            amountText: formatCents(row.amountCents),
-            currentNode: isAttest ? "项目经理/合同主管签证" : "财务主管确认",
-            nextAction: mode === "started" ? "查看争议资金处理进度" : isAttest ? "核对争议依据并完成签证" : "核对签证并确认争议资金",
-            targetPath: `/一般争议资金?projectId=${encodeURIComponent(row.dispute.projectId)}&recordId=${encodeURIComponent(row.id)}`,
-            stayedAt: (isAttest ? row.submittedAt : row.attestedAt) ?? row.updatedAt
-          },
-          row.submittedByUserId ?? row.preparedByUserId
-        );
-      }
-    },
-
     // 13a. ClearingEvent (workflowStatus: "submitted" -> global finance_director)
     async () => {
       if (!hasFindMany(prisma, "clearingEvent")) return;
@@ -1663,15 +1471,15 @@ export async function independentPendingWorkItems(
       }
     },
 
-    // 16a. OperatingTakeoverBatch (status: "under_review" -> contract_director / finance_director)
+    // 16a. OperatingTakeoverBatch (active project historical_expense batches -> finance_director)
     async () => {
       if (!hasFindMany(prisma, "operatingTakeoverBatch")) return;
-      if (mode === "pending" && !operatingTakeoverConfirmProjects.length) return;
+      if (mode === "pending" && !financeDirectorProjects.length) return;
       if (mode === "started" && !visibleProjectIds.length) return;
       const rows = await prisma.operatingTakeoverBatch.findMany({
         where:
           mode === "pending"
-            ? { projectId: { in: operatingTakeoverConfirmProjects }, status: "under_review" }
+            ? { projectId: { in: financeDirectorProjects }, status: "under_review" }
             : { projectId: { in: visibleProjectIds }, createdByUserId: userId, status: "under_review" },
         orderBy: { updatedAt: "desc" },
         select: {
@@ -1703,49 +1511,23 @@ export async function independentPendingWorkItems(
       for (const row of rows) {
         if (row.status !== "under_review") continue;
         const batchRows = Array.isArray(row.rows) ? row.rows : undefined;
-        const requiredProfessions = takeoverRequiredProfessions(batchRows, row.sceneKeys);
+        if (!isHistoricalExpenseTakeoverBatch(batchRows, row.sceneKeys)) continue;
         const currentSnapshot = batchRows ? takeoverRowsSnapshot(batchRows) : null;
-        const confirmedProfessions = new Set(
-          currentSnapshot
-            ? (row.confirmations ?? [])
-                .filter((c) => takeoverSnapshotFingerprint(c.snapshot) === currentSnapshot)
-                .map((c) => c.profession)
-            : []
+        const financeConfirmed = Boolean(
+          currentSnapshot &&
+            (row.confirmations ?? []).some(
+              (c) => c.profession === "finance" && takeoverSnapshotFingerprint(c.snapshot) === currentSnapshot
+            )
         );
-        const missingProfessions = requiredProfessions.filter(
-          (profession) => !confirmedProfessions.has(profession)
-        );
-        const needsContract = missingProfessions.includes("contract");
-        const needsFinance = missingProfessions.includes("finance");
-        const readyToActivate = missingProfessions.length === 0;
-        if (mode === "pending") {
-          if (readyToActivate) {
-            const canActivate =
-              contractDirectorProjectSet.has(row.projectId) ||
-              financeDirectorProjectSet.has(row.projectId);
-            if (!canActivate) continue;
-          } else {
-            const canConfirmContract = needsContract && contractDirectorProjectSet.has(row.projectId);
-            const canConfirmFinance = needsFinance && financeDirectorProjectSet.has(row.projectId);
-            if (!canConfirmContract && !canConfirmFinance) continue;
-          }
-        }
-        const currentNode = readyToActivate
-          ? "待激活历史经营接管批次"
-          : needsContract && needsFinance
-            ? "合同/财务双专业确认"
-            : needsContract
-              ? "合同主管专业确认"
-              : "财务主管专业确认";
-        const nextAction = readyToActivate
+        if (mode === "pending" && !financeDirectorProjectSet.has(row.projectId)) continue;
+        const currentNode = financeConfirmed ? "待激活项目历史费用批次" : "财务主管专业确认";
+        const nextAction = financeConfirmed
           ? mode === "started"
-            ? "等待激活历史经营接管批次"
-            : requiredProfessions.length > 1
-              ? "双专业已确认，去激活批次"
-              : "专业确认已完成，去激活批次"
+            ? "等待激活历史费用批次"
+            : "专业确认已完成，去激活入账"
           : mode === "started"
-            ? "等待专业复核确认"
-            : "核对导入台账并完成专业确认";
+            ? "等待财务主管复核确认"
+            : "核对历史费用明细并完成确认";
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}operating-takeover-batch:${row.id}`,
@@ -1753,15 +1535,15 @@ export async function independentPendingWorkItems(
             actionGroup: "review",
             businessType: "operating_takeover_batch",
             businessId: row.id,
-            businessCode: row.batchNo || "经营接管批次",
+            businessCode: row.batchNo || "历史费用批次",
             businessStatus: row.status,
-            title: `历史经营接管批次复核（${row.batchNo}）`,
+            title: `项目历史费用批次复核（${row.batchNo}）`,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: `共 ${row.totalRows} 条`,
             currentNode,
             nextAction,
-            targetPath: `/历史经营接管?projectId=${encodeURIComponent(row.projectId)}&batchId=${encodeURIComponent(row.id)}`,
+            targetPath: `/历史费用核实入账?projectId=${encodeURIComponent(row.projectId)}&recordId=${encodeURIComponent(row.id)}`,
             stayedAt: row.updatedAt
           },
           row.createdByUserId

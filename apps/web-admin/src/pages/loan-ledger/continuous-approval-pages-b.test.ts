@@ -433,13 +433,11 @@ describe("Wave 2B continuous approval integration (14 detail pages + 8 workbench
     expect(principalReturns).toContain("handleActionErrorAndCheckStolen");
   });
 
-  it("all 8 workbench pages (+ transfer & handover panels) watch deep-link route params and report completion", () => {
+  it("all 6 workbench pages (+ transfer & handover panels) watch deep-link route params and report completion", () => {
     const workbenches = [
       { file: "fund-executions/FundExecutionWorkbenchPage.vue", businessType: "fund_execution_case" },
       { file: "projects/HistoryExpensePage.vue", businessType: "company_history_expense_batch" },
       { file: "clearing/ClearingWorkbenchPage.vue", businessType: "clearing_event" },
-      { file: "necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue", businessType: "necessary_expense_reserve" },
-      { file: "project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue", businessType: "project_fund_dispute" },
       { file: "fund-movements/CompanyTransferPage.vue", businessType: "company_transfer" },
       { file: "settlements/SignedContractSettlementPage.vue", businessType: "signed_contract_settlement" },
       { file: "funds/FundAccountsPage.vue", businessType: "fund_account_balance_registration" },

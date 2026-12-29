@@ -324,8 +324,6 @@ const APPROVAL_FLOW_REVIEW_ACTIONS = [
 const LOAN_LEDGER_READ_ROLE_SET = new Set<RoleKey>(LOAN_LEDGER_READ_ROLE_KEYS);
 const APPROVAL_FLOW_ACTIVE_STATUSES = new Set(["in_progress", "approval_pending"]);
 const EXTRA_APPROVAL_FORM_TYPES = new Set([
-  "necessary_expense_reserve",
-  "project_fund_dispute",
   "fund_account_balance_registration",
   "registered_principal_return",
   "contract_work_completion"
@@ -6175,114 +6173,6 @@ export class FileService {
     }
 
     // Checked after primary core business entities so an unauthorized reserve entry
-    // cannot preempt legitimate original business file downloads via LIMIT 1 short-circuit.
-    // Keep the initial probe strictly within the archive reader's column-level SELECT grants
-    // (`evidenceFileId`, `reserveId`, parent `id`, `projectId`) so non-reserve files never
-    // query restricted columns before their own binding is checked.
-    const necessaryExpenseReserveEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
-      SELECT reserve."projectId"
-      FROM public."ProjectNecessaryExpenseReserveEntry" entry
-      JOIN public."ProjectNecessaryExpenseReserve" reserve ON reserve.id = entry."reserveId"
-      WHERE entry."evidenceFileId" = ${file.id}
-      LIMIT 1
-    `);
-    if (necessaryExpenseReserveEvidence) {
-      const reserveEntryMeta = (
-        await tx.$queryRaw<
-          Array<{
-            status?: string | null;
-            preparedByUserId?: string | null;
-            submittedAt?: Date | null;
-            returnedAt?: Date | null;
-          }>
-        >(Prisma.sql`
-          /* private_file_entry_draft_privacy */
-          SELECT entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
-          FROM public."ProjectNecessaryExpenseReserveEntry" entry
-          WHERE entry."evidenceFileId" = ${file.id}
-          LIMIT 1
-        `)
-      )[0];
-      const isPrivateReserveEntry =
-        !reserveEntryMeta ||
-        reserveEntryMeta.status === "draft" ||
-        (reserveEntryMeta.status === "abandoned" &&
-          !reserveEntryMeta.submittedAt &&
-          !reserveEntryMeta.returnedAt);
-      if (isPrivateReserveEntry) {
-        if (
-          reserveEntryMeta?.preparedByUserId &&
-          reserveEntryMeta.preparedByUserId === actorUserId
-        ) {
-          return;
-        }
-        throw new ForbiddenException("当前账号无权下载该必要费用准备依据");
-      }
-      if (
-        await this.hasProjectRole(
-          tx,
-          actorUserId,
-          necessaryExpenseReserveEvidence.projectId,
-          ACTION_REQUIRED_ROLES["necessary_expense_reserve.read"]
-        )
-      ) {
-        return;
-      }
-      throw new ForbiddenException("当前账号无权下载该必要费用准备依据");
-    }
-
-    const projectFundDisputeEvidence = await readBinding<{ projectId: string }>(Prisma.sql`
-      SELECT dispute."projectId"
-      FROM public."ProjectFundDisputeEntry" entry
-      JOIN public."ProjectFundDispute" dispute ON dispute.id = entry."disputeId"
-      WHERE entry."evidenceFileId" = ${file.id}
-      LIMIT 1
-    `);
-    if (projectFundDisputeEvidence) {
-      const disputeEntryMeta = (
-        await tx.$queryRaw<
-          Array<{
-            status?: string | null;
-            preparedByUserId?: string | null;
-            submittedAt?: Date | null;
-            returnedAt?: Date | null;
-          }>
-        >(Prisma.sql`
-          /* private_file_entry_draft_privacy */
-          SELECT entry."status", entry."preparedByUserId", entry."submittedAt", entry."returnedAt"
-          FROM public."ProjectFundDisputeEntry" entry
-          WHERE entry."evidenceFileId" = ${file.id}
-          LIMIT 1
-        `)
-      )[0];
-      const isPrivateDisputeEntry =
-        !disputeEntryMeta ||
-        disputeEntryMeta.status === "draft" ||
-        (disputeEntryMeta.status === "abandoned" &&
-          !disputeEntryMeta.submittedAt &&
-          !disputeEntryMeta.returnedAt);
-      if (isPrivateDisputeEntry) {
-        if (
-          disputeEntryMeta?.preparedByUserId &&
-          disputeEntryMeta.preparedByUserId === actorUserId
-        ) {
-          return;
-        }
-        throw new ForbiddenException("当前账号无权下载该一般争议资金依据");
-      }
-      if (
-        await this.hasProjectRole(
-          tx,
-          actorUserId,
-          projectFundDisputeEvidence.projectId,
-          ACTION_REQUIRED_ROLES["project_fund_dispute.read"]
-        )
-      ) {
-        return;
-      }
-      throw new ForbiddenException("当前账号无权下载该一般争议资金依据");
-    }
-
     if (purpose === "ticket") {
       const history = await contractReviewTicketAccess(tx, file, actorUserId,
         new ProjectVisibilityService(this.prisma), () => this.storage.bucketName(), delegatorUserId);
@@ -8220,14 +8110,6 @@ export class FileService {
       if (row?.status === "draft") return row.createdByUserId === actorUserId;
       return hasActor(row, ["createdByUserId"]);
     }
-    if (businessType === "necessary_expense_reserve" && typeof db.projectNecessaryExpenseReserveEntry?.findUnique === "function") {
-      const row = await db.projectNecessaryExpenseReserveEntry.findUnique({ where: { id: businessId }, select: { preparedByUserId: true, submittedByUserId: true, attestedByUserId: true, confirmedByUserId: true, returnedByUserId: true } });
-      return hasActor(row, ["preparedByUserId", "submittedByUserId", "attestedByUserId", "confirmedByUserId", "returnedByUserId"]);
-    }
-    if (businessType === "project_fund_dispute" && typeof db.projectFundDisputeEntry?.findUnique === "function") {
-      const row = await db.projectFundDisputeEntry.findUnique({ where: { id: businessId }, select: { preparedByUserId: true, submittedByUserId: true, attestedByUserId: true, confirmedByUserId: true, returnedByUserId: true } });
-      return hasActor(row, ["preparedByUserId", "submittedByUserId", "attestedByUserId", "confirmedByUserId", "returnedByUserId"]);
-    }
     if (businessType === "contract_work_completion" && typeof db.contractWorkCompletion?.findUnique === "function") {
       const completion = await db.contractWorkCompletion.findUnique({ where: { id: businessId }, select: { createdByUserId: true, contractVersionId: true } });
       if (hasActor(completion, ["createdByUserId"])) return true;
@@ -8385,20 +8267,6 @@ export class FileService {
     if (businessType === "registered_principal_return" && typeof tx.registeredPrincipalReturnApplication?.findUnique === "function") {
       const row = await tx.registeredPrincipalReturnApplication.findUnique({ where: { id: businessId }, select: { projectId: true } });
       return row?.projectId ?? null;
-    }
-    if (businessType === "necessary_expense_reserve" && typeof tx.projectNecessaryExpenseReserveEntry?.findUnique === "function") {
-      const entry = await tx.projectNecessaryExpenseReserveEntry.findUnique({ where: { id: businessId }, select: { reserveId: true } });
-      if (entry?.reserveId && typeof tx.projectNecessaryExpenseReserve?.findUnique === "function") {
-        const reserve = await tx.projectNecessaryExpenseReserve.findUnique({ where: { id: entry.reserveId }, select: { projectId: true } });
-        return reserve?.projectId ?? null;
-      }
-    }
-    if (businessType === "project_fund_dispute" && typeof tx.projectFundDisputeEntry?.findUnique === "function") {
-      const entry = await tx.projectFundDisputeEntry.findUnique({ where: { id: businessId }, select: { disputeId: true } });
-      if (entry?.disputeId && typeof tx.projectFundDispute?.findUnique === "function") {
-        const dispute = await tx.projectFundDispute.findUnique({ where: { id: entry.disputeId }, select: { projectId: true } });
-        return dispute?.projectId ?? null;
-      }
     }
     if (businessType === "contract_work_completion" && typeof tx.contractWorkCompletion?.findUnique === "function") {
       const completion = await tx.contractWorkCompletion.findUnique({ where: { id: businessId }, select: { contractVersionId: true } });

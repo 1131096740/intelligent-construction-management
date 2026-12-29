@@ -7,8 +7,6 @@ import {
 } from "@nestjs/common";
 import { ClearingService } from "../clearing/clearing.service";
 import { FundExecutionService } from "../fund-execution/fund-execution.service";
-import { NecessaryExpenseReserveService } from "../necessary-expense-reserve/necessary-expense-reserve.service";
-import { ProjectFundDisputeService } from "../project-fund-dispute/project-fund-dispute.service";
 
 describe("POL-4 unsubmitted pristine draft deletion (#357/#358)", () => {
   const migrationsRoot = path.resolve(__dirname, "../../prisma/migrations");
@@ -115,80 +113,6 @@ describe("POL-4 unsubmitted pristine draft deletion (#357/#358)", () => {
     queryRaw.mockResolvedValueOnce([{ deleted: true }]);
     await expect(service.deleteEventDraft("u1", "evt-1", 1)).resolves.toEqual({
       id: "evt-1",
-      deleted: true
-    });
-  });
-
-  it("NecessaryExpenseReserveService.deleteDraft enforces revision, existence, permission, and SQL delete", async () => {
-    const queryRaw = jest.fn();
-    const findUnique = jest.fn();
-    const prisma = {
-      $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) =>
-        work({
-          projectNecessaryExpenseReserveEntry: { findUnique },
-          $queryRaw: queryRaw
-        })
-      )
-    };
-    const service = new NecessaryExpenseReserveService(prisma as never, {} as never, {} as never);
-    const requireAction = jest
-      .spyOn(service as unknown as { requireAction: jest.Mock }, "requireAction")
-      .mockResolvedValue(undefined as never);
-
-    await expect(service.deleteDraft("e1", 0, { userId: "u1" })).rejects.toBeInstanceOf(BadRequestException);
-
-    findUnique.mockResolvedValueOnce(null);
-    await expect(service.deleteDraft("e-missing", 1, { userId: "u1" })).rejects.toBeInstanceOf(NotFoundException);
-
-    findUnique.mockResolvedValueOnce({ id: "e1", reserve: { projectId: "p1" } });
-    queryRaw.mockResolvedValueOnce([{ deleted: false }]);
-    await expect(service.deleteDraft("e1", 1, { userId: "u1" })).rejects.toBeInstanceOf(ConflictException);
-    expect(requireAction).toHaveBeenCalledWith(expect.anything(), "u1", "p1", "necessary_expense_reserve.prepare");
-
-    findUnique.mockResolvedValueOnce({ id: "e1", reserve: { projectId: "p1" } });
-    queryRaw.mockResolvedValueOnce([{ deleted: true }]);
-    await expect(service.deleteDraft("e1", 1, { userId: "u1" })).resolves.toEqual({
-      id: "e1",
-      deleted: true
-    });
-  });
-
-  it("ProjectFundDisputeService.deleteDraft enforces revision, existence, permission, and SQL delete", async () => {
-    const queryRaw = jest.fn();
-    const findUnique = jest.fn();
-    const prisma = {
-      $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) =>
-        work({
-          projectFundDisputeEntry: { findUnique },
-          $queryRaw: queryRaw
-        })
-      )
-    };
-    const service = new ProjectFundDisputeService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never
-    );
-    const requireAction = jest
-      .spyOn(service as unknown as { requireAction: jest.Mock }, "requireAction")
-      .mockResolvedValue(undefined as never);
-
-    await expect(service.deleteDraft("d1", 0, { userId: "u1" })).rejects.toBeInstanceOf(BadRequestException);
-
-    findUnique.mockResolvedValueOnce(null);
-    await expect(service.deleteDraft("d-missing", 1, { userId: "u1" })).rejects.toBeInstanceOf(NotFoundException);
-
-    findUnique.mockResolvedValueOnce({ id: "d1", dispute: { projectId: "p1" } });
-    queryRaw.mockResolvedValueOnce([{ deleted: false }]);
-    await expect(service.deleteDraft("d1", 1, { userId: "u1" })).rejects.toBeInstanceOf(ConflictException);
-    expect(requireAction).toHaveBeenCalledWith(expect.anything(), "u1", "p1", "project_fund_dispute.prepare");
-
-    findUnique.mockResolvedValueOnce({ id: "d1", dispute: { projectId: "p1" } });
-    queryRaw.mockResolvedValueOnce([{ deleted: true }]);
-    await expect(service.deleteDraft("d1", 1, { userId: "u1" })).resolves.toEqual({
-      id: "d1",
       deleted: true
     });
   });

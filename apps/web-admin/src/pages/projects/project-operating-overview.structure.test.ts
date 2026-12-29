@@ -411,14 +411,9 @@ describe("project operating overview structure", () => {
     expect(accountingTableSource).toContain("border-bottom: 3px double var(--jg-color-border-strong);");
   });
 
-  it("isolates missing receipt definition from rendering broken password/submit controls, gates takeover write UI, adds expense detail error navigation, and wraps paid drawer table in jg-table-region", () => {
+  it("isolates missing receipt definition from rendering broken password/submit controls, adds expense detail error navigation, and wraps paid drawer table in jg-table-region", () => {
     expect(operationsTabSource).toContain('v-else-if="!receiptEntryDefinition"');
     expect(source).toContain("canWriteCurrentProjectUpstreamFunds && receiptEntryDefinition");
-
-    const takeoverSource = readLocal("./ProjectOperatingTakeoverPage.vue");
-    expect(takeoverSource).toContain("const canWriteTakeover = computed(() => canManage.value || canCreate.value);");
-    expect(takeoverSource).toContain('v-if="POL_215_WRITE_UI_ENABLED && canWriteTakeover"');
-    expect(takeoverSource).toContain('v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED && canWriteTakeover"');
 
     const paidDrawerSource = readLocal("./components/ConstructionEnterprisePaidDrawer.vue");
     expect(paidDrawerSource).toContain('class="jg-table-region construction-paid-drawer__table"');

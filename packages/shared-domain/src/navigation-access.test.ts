@@ -102,7 +102,6 @@ describe("navigation entry access matrix", () => {
     }
     for (const denied of [
       "clearing_workbench",
-      "necessary_expense_reserve",
       "audit_logs",
       "employee_management"
     ] as NavigationEntryKey[]) {
@@ -112,9 +111,6 @@ describe("navigation entry access matrix", () => {
     const accountant = visible("finance_accountant");
     for (const allowed of [
       "clearing_workbench",
-      "necessary_expense_reserve",
-      "project_fund_dispute",
-      "historical_operating_takeover",
       "historical_expense",
       "fund_account",
       "fund_execution_cases",
@@ -200,11 +196,8 @@ describe("navigation entry access matrix", () => {
       "approval_delegation",
       "project_workbench",
       "historical_contract_takeover",
-      "historical_operating_takeover",
       "historical_expense",
       "clearing_workbench",
-      "necessary_expense_reserve",
-      "project_fund_dispute",
       "contract_template_library",
       "fund_account",
       "fund_handling_workbench",
@@ -358,7 +351,7 @@ describe("navigation entry access matrix", () => {
         `${denied} 不应可见业主结算与收款`
       ).toBe(false);
     }
-    expect(NAVIGATION_ENTRY_ACCESS.historical_operating_takeover).toBeDefined();
+    expect(NAVIGATION_ENTRY_ACCESS.historical_expense).toBeDefined();
   });
 
   it("项目资金计划入口由 payment_plan.read 单真相驱动，覆盖编报/审批/财务只读岗，严禁普通员工与技术管理员", () => {

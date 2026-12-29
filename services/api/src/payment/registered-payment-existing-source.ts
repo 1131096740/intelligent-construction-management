@@ -2,7 +2,7 @@ import { paymentExecutionVoucherFileId } from "./payment-execution-voucher";
 import { ConflictException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
-import { fingerprint } from "../operating-takeover/operating-takeover.utils";
+import { fingerprint } from "../common/takeover-record.utils";
 import { currentRegisteredPaymentDomain, registeredExecutionIsWageLinked } from "./registered-payment-domain";
 import { assertTakeoverContinuationAllowed } from "../contract-takeover/contract-takeover-handover";
 export { registeredExecutionIsWageLinked } from "./registered-payment-domain";

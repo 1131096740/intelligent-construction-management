@@ -634,11 +634,10 @@ describe("V3 foundation components", () => {
       counts: {}
     });
     expect(homeHtml).toContain("更多专项与历史（2）");
-    expect(homeHtml).toContain("更多专项与历史（6）");
-    expect(homeHtml).toContain("更多专项与历史（1）");
+    expect(homeHtml).toContain("更多专项与历史（4）");
+    expect(homeHtml).not.toContain('aria-label="展开项目与采购的更多专项与历史');
     expect(homeHtml).toContain('aria-label="展开合同与结算的更多专项与历史（2）"');
-    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（6）"');
-    expect(homeHtml).toContain('aria-label="展开项目与采购的更多专项与历史（1）"');
+    expect(homeHtml).toContain('aria-label="展开资金与财务的更多专项与历史（4）"');
 
     const groupsWithCollapsedWorkbenchAndFinance = adminNavigationGroups.map((group) =>
       group.label === "工作台与协同" || group.label === "资金与财务"
@@ -671,12 +670,12 @@ describe("V3 foundation components", () => {
     expect(foldedContractHtml).toContain('aria-label="收起合同与结算的更多专项与历史"');
     expect(foldedContractHtml).toContain("收起专项与历史");
 
-    const { html: foldedTakeoverHtml } = await renderComponent(BusinessNavigation, {
+    const { html: foldedFinanceHtml } = await renderComponent(BusinessNavigation, {
       groups: adminNavigationGroups,
-      activePath: "/历史经营接管",
+      activePath: "/历史费用核实入账",
       counts: {}
     });
-    expect(foldedTakeoverHtml).toContain('aria-label="收起项目与采购的更多专项与历史"');
+    expect(foldedFinanceHtml).toContain('aria-label="收起资金与财务的更多专项与历史"');
   });
 
   it("JgPageHeader renders inline JgBusinessHelp next to h1 via props or #help slot with >=36px hit target", async () => {

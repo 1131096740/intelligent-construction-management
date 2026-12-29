@@ -28,7 +28,7 @@ import {
 } from "./history-expense.domain";
 import { exportHistoryExpenseTemplate, parseHistoryExpenseExcel } from "./history-expense-excel";
 import { evaluateHistoryExpenseRows, normalizeHistoryExpenseInputRows } from "./history-expense-precheck";
-import { textValue } from "../operating-takeover/operating-takeover.utils";
+import { textValue } from "../common/takeover-record.utils";
 
 type Tx = Prisma.TransactionClient;
 const readRoles: readonly RoleKey[] = ["comprehensive_director", "finance_staff", "finance_accountant", "finance_director", "chairman"];

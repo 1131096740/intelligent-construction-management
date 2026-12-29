@@ -6,14 +6,11 @@ function read(relativePath: string) {
 }
 
 describe("POL-19D unified user entry migration", () => {
-  it("uses unified field adapters for construction-enterprise facts and generic takeover", () => {
+  it("uses unified field adapters for construction-enterprise facts", () => {
     const overviewPage = read("./ProjectOperatingOverviewPage.vue");
     const operationsTab = read("./components/ProjectUpstreamAndExpenseTab.vue");
     expect(overviewPage).toContain("<ProjectUpstreamAndExpenseTab");
     expect(operationsTab).toContain("<BusinessEntryForm");
-    const takeover = read("./ProjectOperatingTakeoverPage.vue");
-    expect(takeover).toContain("<BusinessEntryForm");
-    expect(takeover).not.toContain("粘贴 JSON 数组");
   });
 
   it("migrates clearing fields while retaining the original confirmation capability", () => {

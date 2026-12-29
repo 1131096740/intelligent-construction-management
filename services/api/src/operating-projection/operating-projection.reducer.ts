@@ -14,15 +14,16 @@ import {
   operatingContractRelationship,
   type ContractRelationship,
   EVIDENCE_LEVELS,
-  NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
   OPERATING_FACT_KIND_LABELS,
   OPERATING_IMPACT_KINDS,
   OPERATING_IMPACT_KIND_LABELS,
-  PROJECT_FUND_DISPUTE_SOURCE_TYPE,
   type EvidenceLevel,
   type OperatingFactKind,
   type OperatingImpactKind
 } from "@jiangkong/shared-domain";
+
+const NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE = "project_necessary_expense_reserve_entry" as const;
+const PROJECT_FUND_DISPUTE_SOURCE_TYPE = "project_fund_dispute_entry" as const;
 
 const YUAN_PROJECTION_SCALE = 10_000n;
 const PROJECTION_YUAN_TEXT = /^(-?)(0|[1-9]\d*)(?:\.(\d{1,4}))?$/u;

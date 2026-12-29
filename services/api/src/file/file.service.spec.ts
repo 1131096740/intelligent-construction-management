@@ -1629,9 +1629,7 @@ describe("FileService", () => {
   });
 
   it.each([
-    ["ContractBankVerificationRequest", "当前账号无权访问银行核验依据"],
-    ["ProjectNecessaryExpenseReserveEntry", "当前账号无权下载该必要费用准备依据"],
-    ["ProjectFundDisputeEntry", "当前账号无权下载该一般争议资金依据"]
+    ["ContractBankVerificationRequest", "当前账号无权访问银行核验依据"]
   ])("enforces the project role for %s even when the requester uploaded the evidence", async (table, message) => {
     const service = new FileService(
       {} as PrismaService,

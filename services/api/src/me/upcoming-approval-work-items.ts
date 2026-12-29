@@ -5,7 +5,6 @@ import {
   type RoleHolderLookupRequest
 } from "../approval/pending-handler-display";
 import type { PrismaService } from "../database/prisma.service";
-import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { formatStayedDuration, type IndependentWorkItemsScope } from "./independent-pending-work-items";
 import type { WorkItem } from "./me.service";
 import { workItemNoticeAt } from "./work-item-notice-order";
@@ -27,11 +26,6 @@ function asObj(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function formatCents(cents: bigint | null | undefined, emptyText = "详见业务详情"): string {
-  if (cents === null || cents === undefined) return emptyText;
-  return `¥${formatMoneyCentsAsYuan(dbMoneyToBigInt(cents, "金额"))}`;
-}
-
 function projectIdsWithRole(
   scopes: readonly IndependentWorkItemsScope[],
   roles: readonly RoleKey[]
@@ -43,7 +37,7 @@ function projectIdsWithRole(
 
 /**
  * 批量采集多步骤独立复核流程中当前用户的「即将到我」记录：
- * 覆盖 takeover_review、tax_fact_review、contract_economic_review、necessary_expense_reserve、project_fund_dispute。
+ * 覆盖 takeover_review、tax_fact_review、contract_economic_review。
  * 严格遵循红点互斥（仅进入 upcomingApproval，绝不进入 pending / navBadgeCounts）与草稿保密（不查询 draft）。
  */
 export async function independentUpcomingApprovalWorkItems(input: {
@@ -360,162 +354,6 @@ export async function independentUpcomingApprovalWorkItems(input: {
             [workItemNoticeAt]: stayedAt,
             nextAction: "查看进度或催办",
             targetPath: `/合同工作台`,
-            tone: "primary",
-            businessStatus: row.status,
-            overdue: isApprovalOverdue(stayedAt, evaluatedAt),
-            canHandle: false
-          }
-        });
-      }
-    },
-
-    // 4. necessary_expense_reserve (2步串联：项目经理核验 -> 财务主管确认)
-    async () => {
-      if (!hasFindMany(prisma, "projectNecessaryExpenseReserveEntry") || !financeDirectorProjects.length) return;
-      const rows = await prisma.projectNecessaryExpenseReserveEntry.findMany({
-        where: {
-          status: "submitted",
-          reserve: { projectId: { in: financeDirectorProjects } }
-        },
-        orderBy: { updatedAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          amountCents: true,
-          reason: true,
-          preparedByUserId: true,
-          submittedByUserId: true,
-          updatedAt: true,
-          createdAt: true,
-          reserve: { select: { projectId: true, businessCode: true, title: true } }
-        }
-      });
-
-      for (const row of rows) {
-        if (row.status !== "submitted" || !row.reserve?.projectId) continue;
-        if (row.preparedByUserId === userId) continue;
-        if (projectHasRole(row.reserve.projectId, "project_manager")) continue;
-        const progressId = `independent:necessary_expense_reserve:${row.id}`;
-        const stayedAt = row.updatedAt ?? row.createdAt ?? evaluatedAt;
-        const code = row.reserve.businessCode || row.reserve.title || "必要费用准备";
-        drafts.push({
-          applicantUserId: row.submittedByUserId ?? row.preparedByUserId,
-          roleRequest: {
-            key: `reserve:${row.id}`,
-            roleKeys: ["project_manager"],
-            projectId: row.reserve.projectId,
-            scope: "project"
-          },
-          currentRoleSubtitle: "待项目经理核验",
-          item: {
-            id: `upcoming:${progressId}`,
-            approvalInstanceId: progressId,
-            progressInstanceId: progressId,
-            type: "approval",
-            title: `必要费用准备确认：${row.reserve.title || code}`,
-            summary: row.reason || row.reserve.title || code,
-            projectId: row.reserve.projectId,
-            projectName: projectName(row.reserve.projectId),
-            businessCode: code,
-            businessType: "necessary_expense_reserve",
-            businessTypeLabel: "必要费用准备确认",
-            progressBusinessType: "necessary_expense_reserve",
-            progressBusinessId: row.id,
-            businessId: row.id,
-            amountText: formatCents(row.amountCents),
-            currentNode: "项目经理核验",
-            currentNodeIndex: 0,
-            totalNodeCount: 2,
-            myUpcomingNodeIndex: 1,
-            myUpcomingNodeName: "财务主管确认",
-            nodesAheadCount: 1,
-            stayedText: formatStayedDuration(stayedAt, evaluatedAt),
-            submittedAt: (row.createdAt ?? stayedAt).toISOString(),
-            [workItemNoticeAt]: stayedAt,
-            nextAction: "查看进度或催办",
-            targetPath: `/必要费用准备?projectId=${encodeURIComponent(row.reserve.projectId)}`,
-            tone: "primary",
-            businessStatus: row.status,
-            overdue: isApprovalOverdue(stayedAt, evaluatedAt),
-            canHandle: false
-          }
-        });
-      }
-    },
-
-    // 5. project_fund_dispute (2步串联：业务核验 -> 财务主管确认)
-    async () => {
-      if (!hasFindMany(prisma, "projectFundDisputeEntry") || !financeDirectorProjects.length) return;
-      const rows = await prisma.projectFundDisputeEntry.findMany({
-        where: {
-          status: "submitted",
-          dispute: { projectId: { in: financeDirectorProjects } }
-        },
-        orderBy: { updatedAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          amountCents: true,
-          preparedByUserId: true,
-          submittedByUserId: true,
-          updatedAt: true,
-          createdAt: true,
-          dispute: { select: { projectId: true, businessCode: true, referenceCode: true, counterpartyNameSnapshot: true } }
-        }
-      });
-
-      for (const row of rows) {
-        if (row.status !== "submitted" || !row.dispute?.projectId) continue;
-        if (row.preparedByUserId === userId || row.submittedByUserId === userId) continue;
-        if (
-          projectHasRole(row.dispute.projectId, "project_manager") ||
-          hasGlobal("contract_director") ||
-          projectHasRole(row.dispute.projectId, "contract_director")
-        ) {
-          continue;
-        }
-        const progressId = `independent:project_fund_dispute:${row.id}`;
-        const stayedAt = row.updatedAt ?? row.createdAt ?? evaluatedAt;
-        const code = row.dispute.businessCode || row.dispute.referenceCode || "项目争议资金";
-        drafts.push({
-          applicantUserId: row.submittedByUserId ?? row.preparedByUserId,
-          roleRequest: {
-            key: `dispute:${row.id}`,
-            roleKeys: ["project_manager", "contract_director"],
-            projectId: row.dispute.projectId,
-            scope: "any"
-          },
-          currentRoleSubtitle: "待业务核验",
-          item: {
-            id: `upcoming:${progressId}`,
-            approvalInstanceId: progressId,
-            progressInstanceId: progressId,
-            type: "approval",
-            title: `项目争议资金确认：${code}`,
-            summary: row.dispute.counterpartyNameSnapshot
-              ? `${row.dispute.counterpartyNameSnapshot} · ${code}`
-              : code,
-            projectId: row.dispute.projectId,
-            projectName: projectName(row.dispute.projectId),
-            businessCode: code,
-            businessType: "project_fund_dispute",
-            businessTypeLabel: "项目争议资金确认",
-            progressBusinessType: "project_fund_dispute",
-            progressBusinessId: row.id,
-            businessId: row.id,
-            payeeName: row.dispute.counterpartyNameSnapshot ?? null,
-            amountText: formatCents(row.amountCents),
-            currentNode: "业务核验",
-            currentNodeIndex: 0,
-            totalNodeCount: 2,
-            myUpcomingNodeIndex: 1,
-            myUpcomingNodeName: "财务主管确认",
-            nodesAheadCount: 1,
-            stayedText: formatStayedDuration(stayedAt, evaluatedAt),
-            submittedAt: (row.createdAt ?? stayedAt).toISOString(),
-            [workItemNoticeAt]: stayedAt,
-            nextAction: "查看进度或催办",
-            targetPath: `/一般争议资金?projectId=${encodeURIComponent(row.dispute.projectId)}`,
             tone: "primary",
             businessStatus: row.status,
             overdue: isApprovalOverdue(stayedAt, evaluatedAt),

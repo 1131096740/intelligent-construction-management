@@ -50,10 +50,6 @@ import {
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
   ContractTakeoverHistoricalPaymentOperatingSourceAdapter
 } from "../contract-takeover/contract-takeover-operating-source.adapter";
-import {
-  OPERATING_TAKEOVER_SOURCE_TYPE,
-  OperatingTakeoverSourceAdapter
-} from "../operating-takeover/operating-takeover-source.adapter";
 import { SettlementOperatingSourceAdapter } from "../settlement/settlement-operating-source.adapter";
 import {
   SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE,
@@ -70,17 +66,7 @@ import { OperatingCostAttributionService } from "./operating-cost-attribution.se
 import { OperatingLedgerService } from "./operating-ledger.service";
 import { OperatingSourceAdapterRegistry } from "./operating-source-adapter";
 import { OperatingSourceReplayService } from "./operating-source-replay.service";
-import {
-  NecessaryExpenseReserveOperatingSourceAdapter
-} from "../necessary-expense-reserve/necessary-expense-reserve-operating-source.adapter";
-import {
-  NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
-  PROJECT_FUND_DISPUTE_SOURCE_TYPE,
-  type OperatingSourceType
-} from "@jiangkong/shared-domain";
-import {
-  ProjectFundDisputeOperatingSourceAdapter
-} from "../project-fund-dispute/project-fund-dispute-operating-source.adapter";
+import type { OperatingSourceType } from "@jiangkong/shared-domain";
 import { TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE } from "../temporary-contract-advance/temporary-contract-advance.domain";
 import { TemporaryContractAdvanceOperatingSourceAdapter } from "../temporary-contract-advance/temporary-contract-advance-operating-source.adapter";
 import {
@@ -115,11 +101,8 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   SPOT_PROCUREMENT_REFUND_SOURCE_TYPE,
   SPOT_PROCUREMENT_INVOICE_RECORD_SOURCE_TYPE,
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
-  OPERATING_TAKEOVER_SOURCE_TYPE,
   HISTORY_EXPENSE_SOURCE_TYPE,
   HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE,
-  NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
-  PROJECT_FUND_DISPUTE_SOURCE_TYPE,
   TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE
 ] as const satisfies readonly OperatingSourceType[]);
 
@@ -151,11 +134,8 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
       new SpotProcurementRefundOperatingSourceAdapter(),
       new SpotProcurementInvoiceOperatingSourceAdapter(),
       new ContractTakeoverHistoricalPaymentOperatingSourceAdapter(),
-      new OperatingTakeoverSourceAdapter(),
       new HistoryExpenseOperatingSourceAdapter(HISTORY_EXPENSE_SOURCE_TYPE),
       new HistoryExpenseOperatingSourceAdapter(HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE),
-      new NecessaryExpenseReserveOperatingSourceAdapter(),
-      new ProjectFundDisputeOperatingSourceAdapter(),
       new TemporaryContractAdvanceOperatingSourceAdapter()
     ],
     OPERATING_SOURCE_TYPES

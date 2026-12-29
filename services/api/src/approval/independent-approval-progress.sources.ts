@@ -1,10 +1,9 @@
 import { Prisma } from "@prisma/client";
+import type { RoleKey } from "@jiangkong/shared-domain";
 import {
-  OPERATING_TAKEOVER_PROFESSIONS,
-  type OperatingTakeoverProfession,
-  type RoleKey
-} from "@jiangkong/shared-domain";
-import { fingerprint, sceneDefinition } from "../operating-takeover/operating-takeover.utils";
+  fingerprint,
+  isHistoricalExpenseTakeoverBatch
+} from "../common/takeover-record.utils";
 // Read-only adapters for existing domain state machines; never creates or advances a workflow.
 type Db = Prisma.TransactionClient;
 type Row = Record<string, unknown>;
@@ -1291,80 +1290,6 @@ const fundMovement = source("fund_movement", "跨项目资金流动确认", "fun
     ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
 }, null);
-const necessaryExpenseReserve = source("necessary_expense_reserve", "必要费用准备确认", "projectNecessaryExpenseReserveEntry", {
-  status: { in: ["submitted", "attested", "confirmed", "returned"] }
-}, async (db, row, identity) => {
-  const state = str(row, "status");
-  if (!["submitted", "attested", "confirmed", "returned"].includes(state)) return null;
-  const reserve = await get(db, "projectNecessaryExpenseReserve", str(row, "reserveId"));
-  const projectId = reserve ? str(reserve, "projectId") || null : null;
-  const stage = state === "attested" || Boolean(date(row, "attestedAt")) ? 1 : 0;
-  const result = one(row, identity, {
-    projectId,
-    applicant: str(row, "submittedByUserId") || str(row, "preparedByUserId"),
-    code: reserve ? str(reserve, "businessCode") || str(reserve, "title") || "必要费用准备" : "必要费用准备",
-    roles: ["project_manager"],
-    pending: ["submitted", "attested"].includes(state),
-    approved: state === "confirmed",
-    participants: people(str(row, "preparedByUserId"), str(row, "submittedByUserId"), str(row, "attestedByUserId"), str(row, "confirmedByUserId"), str(row, "returnedByUserId")),
-    history: [
-      ...event(row, "attestedByUserId", "attestedAt", "项目经理核验"),
-      ...event(row, "confirmedByUserId", "confirmedAt", "财务主管确认"),
-      ...event(row, "returnedByUserId", "returnedAt", "退回", "returnReason")
-    ]
-  });
-  result.nodes = [
-    {
-      name: "项目经理核验", roleKeys: ["project_manager"], scope: "project",
-      excludeUserIds: people(str(row, "preparedByUserId")),
-      status: stage > 0 || state === "confirmed" ? "已通过" : state === "submitted" ? "处理中" : state === "returned" ? "已驳回" : "未执行"
-    },
-    {
-      name: "财务主管确认", roleKeys: ["finance_director"], scope: "global_or_project",
-      excludeUserIds: people(str(row, "preparedByUserId"), str(row, "attestedByUserId")),
-      status: state === "confirmed" ? "已通过" : state === "attested" ? "处理中" : stage === 1 && state === "returned" ? "已驳回" : state === "submitted" ? "未开始" : "未执行"
-    }
-  ];
-  result.currentNodeIndex = state === "confirmed" ? 2 : stage;
-  return result;
-}, { status: { in: ["submitted", "attested"] } });
-const projectFundDispute = source("project_fund_dispute", "项目争议资金确认", "projectFundDisputeEntry", {
-  status: { in: ["submitted", "attested", "confirmed", "returned"] }
-}, async (db, row, identity) => {
-  const state = str(row, "status");
-  if (!["submitted", "attested", "confirmed", "returned"].includes(state)) return null;
-  const dispute = await get(db, "projectFundDispute", str(row, "disputeId"));
-  const projectId = dispute ? str(dispute, "projectId") || null : null;
-  const stage = state === "attested" || Boolean(date(row, "attestedAt")) ? 1 : 0;
-  const result = one(row, identity, {
-    projectId,
-    applicant: str(row, "submittedByUserId") || str(row, "preparedByUserId"),
-    code: dispute ? str(dispute, "businessCode") || str(dispute, "referenceCode") || "项目争议资金" : "项目争议资金",
-    roles: ["project_manager", "contract_director"],
-    pending: ["submitted", "attested"].includes(state),
-    approved: state === "confirmed",
-    participants: people(str(row, "preparedByUserId"), str(row, "submittedByUserId"), str(row, "attestedByUserId"), str(row, "confirmedByUserId"), str(row, "returnedByUserId")),
-    history: [
-      ...event(row, "attestedByUserId", "attestedAt", "业务核验"),
-      ...event(row, "confirmedByUserId", "confirmedAt", "财务主管确认"),
-      ...event(row, "returnedByUserId", "returnedAt", "退回", "returnReason")
-    ]
-  });
-  result.nodes = [
-    {
-      name: "业务核验", roleKeys: ["project_manager", "contract_director"], scope: "global_or_project",
-      excludeUserIds: people(str(row, "preparedByUserId"), str(row, "submittedByUserId")),
-      status: stage > 0 || state === "confirmed" ? "已通过" : state === "submitted" ? "处理中" : state === "returned" ? "已驳回" : "未执行"
-    },
-    {
-      name: "财务主管确认", roleKeys: ["finance_director"], scope: "global_or_project",
-      excludeUserIds: people(str(row, "preparedByUserId"), str(row, "submittedByUserId"), str(row, "attestedByUserId")),
-      status: state === "confirmed" ? "已通过" : state === "attested" ? "处理中" : stage === 1 && state === "returned" ? "已驳回" : state === "submitted" ? "未开始" : "未执行"
-    }
-  ];
-  result.currentNodeIndex = state === "confirmed" ? 2 : stage;
-  return result;
-}, { status: { in: ["submitted", "attested"] } });
 function takeoverRowsSnapshotFromRaw(rows: readonly Row[]): string {
   const ordered = [...rows].sort((left, right) => {
     const leftNo = typeof left.rowNo === "number" ? left.rowNo : 0;
@@ -1386,34 +1311,7 @@ function takeoverSnapshotFingerprint(value: unknown): string | undefined {
   return typeof fp === "string" ? fp : undefined;
 }
 
-function takeoverRequiredProfessionsFromRaw(
-  rows: readonly Row[],
-  sceneKeys: unknown
-): OperatingTakeoverProfession[] {
-  const keys: string[] = [];
-  if (rows.length > 0) {
-    for (const row of rows) {
-      const key = str(row, "sceneKey");
-      if (key) keys.push(key);
-    }
-  } else if (Array.isArray(sceneKeys) && sceneKeys.length > 0) {
-    for (const key of sceneKeys) {
-      if (typeof key === "string") keys.push(key);
-    }
-  }
-  if (!keys.length) return [...OPERATING_TAKEOVER_PROFESSIONS];
-  const required = new Set<OperatingTakeoverProfession>();
-  for (const key of keys) {
-    for (const profession of sceneDefinition(key)?.requiredProfessions ?? []) {
-      required.add(profession);
-    }
-  }
-  return required.size > 0
-    ? OPERATING_TAKEOVER_PROFESSIONS.filter((profession) => required.has(profession))
-    : [...OPERATING_TAKEOVER_PROFESSIONS];
-}
-
-const operatingTakeoverBatch = source("operating_takeover_batch", "历史经营接管批次确认", "operatingTakeoverBatch", {
+const operatingTakeoverBatch = source("operating_takeover_batch", "项目历史费用批次确认", "operatingTakeoverBatch", {
   status: { in: ["under_review", "activated", "cancelled"] }
 }, async (db, row, identity) => {
   const state = str(row, "status");
@@ -1424,7 +1322,7 @@ const operatingTakeoverBatch = source("operating_takeover_batch", "历史经营�
     many(db, "operatingTakeoverConfirmation", { batchId }, { confirmedAt: "asc" }),
     many(db, "operatingTakeoverRow", { batchId }, { rowNo: "asc" })
   ]);
-  const requiredProfessions = takeoverRequiredProfessionsFromRaw(batchRows, row.sceneKeys);
+  const isHistoricalExpense = isHistoricalExpenseTakeoverBatch(batchRows, row.sceneKeys);
   const currentSnapshot = batchRows.length > 0 ? takeoverRowsSnapshotFromRaw(batchRows) : null;
   const confirmedProfessions = new Set(
     currentSnapshot
@@ -1433,23 +1331,21 @@ const operatingTakeoverBatch = source("operating_takeover_batch", "历史经营�
           .map((c) => str(c, "profession"))
       : []
   );
-  const missingProfessions = requiredProfessions.filter((p) => !confirmedProfessions.has(p));
-  const pendingRoles: RoleKey[] =
-    missingProfessions.length > 0
-      ? missingProfessions.map((p) => (p === "contract" ? "contract_director" : "finance_director"))
-      : ["contract_director", "finance_director"];
+  const pendingRoles: RoleKey[] = confirmedProfessions.has("finance") ? [] : ["finance_director"];
   return one(row, identity, {
     projectId,
     applicant: str(row, "createdByUserId"),
-    code: str(row, "batchNo") || "历史经营接管批次",
-    roles: pendingRoles,
+    code: str(row, "batchNo") || "历史费用批次",
+    roles: pendingRoles.length > 0 ? pendingRoles : ["finance_director"],
     scope: "global_or_project",
-    pending: state === "under_review",
+    pending: state === "under_review" && isHistoricalExpense,
     approved: state === "activated",
     cancelled: state === "cancelled",
-    targetPath: projectId
-      ? `/历史经营接管?projectId=${encodeURIComponent(projectId)}&batchId=${encodeURIComponent(batchId)}`
-      : "/历史经营接管",
+    targetPath: isHistoricalExpense
+      ? (projectId
+          ? `/历史费用核实入账?projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(batchId)}`
+          : `/历史费用核实入账?recordId=${encodeURIComponent(batchId)}`)
+      : undefined,
     participants: people(str(row, "activatedByUserId"), ...confirmations.map(c => str(c, "confirmedByUserId"))),
     history: [
       ...confirmations.flatMap(c => event(c, "confirmedByUserId", "confirmedAt", str(c, "profession") === "contract" ? "合同侧确认" : "财务侧确认")),
@@ -1534,7 +1430,6 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   contractSignedChange, signedContractSettlement,
   publicCashHandover, operatingCostAttribution, paymentExecutionCorrection, ownerContractSupplement,
   clearingEvent, affiliateClearingAuthority, fundMovement,
-  necessaryExpenseReserve, projectFundDispute,
   operatingTakeoverBatch, companyHistoryExpenseBatch,
   seal, contractArchive, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
   invoice("no_invoice", "noInvoiceConfirmation", "无票据确认"), invoice("invoice_exception", "invoiceExceptionConfirmation", "票据例外确认"),
@@ -1564,6 +1459,6 @@ export const INDEPENDENT_REVIEW_LOCK_TABLES = [
   "ExternalContractApplication", "ContractSignedChange", "SignedContractSettlement",
   "PublicCashHandover", "OperatingCostAttributionConfirmation", "PaymentExecutionCorrection",
   "ProjectOwnerContractSupplement", "ClearingEvent", "AffiliateClearingAuthorityVersion",
-  "FundMovement", "ProjectNecessaryExpenseReserveEntry", "ProjectFundDisputeEntry",
+  "FundMovement",
   "OperatingTakeoverBatch", "CompanyHistoryExpenseBatch"
 ] as const;

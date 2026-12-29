@@ -904,7 +904,6 @@ describe("Self-operated general contractor (PR 1 core)", () => {
         {} as never,
         projectOperatingProfiles as never,
         {} as never,
-        {} as never,
         {} as never
       );
       await authService.assertAuthorized({

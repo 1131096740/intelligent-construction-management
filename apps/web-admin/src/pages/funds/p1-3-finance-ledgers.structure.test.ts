@@ -10,14 +10,12 @@ function readSrc(relativePath: string): string {
 }
 
 describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上传组件收口", () => {
-  it("7 个财务资金主台账均已迁入 JgLedgerCard + JgFilterBar V2 并具备关键词筛选与重置能力", () => {
+  it("5 个财务资金主台账均已迁入 JgLedgerCard + JgFilterBar V2 并具备关键词筛选与重置能力", () => {
     const ledgerPages = [
       "pages/funds/FundsWorkbenchPage.vue",
       "pages/fund-executions/FundExecutionWorkbenchPage.vue",
       "pages/fund-flow/FundFlowPage.vue",
       "pages/clearing/ClearingWorkbenchPage.vue",
-      "pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
-      "pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
       "pages/projects/ProjectRosterPage.vue"
     ];
 
@@ -75,23 +73,9 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     expect(source).not.toMatch(/\.flow-amount\s*\{[^}]*color\s*:/s);
   });
 
-  it("收尾与质保预留金与争议冻结资金统一业务术语并用 JgBusinessHelp 替代原生 details", () => {
-    const reserve = readSrc("pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue");
-    const dispute = readSrc("pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue");
-
-    for (const source of [reserve, dispute]) {
-      expect(source).toContain("<JgBusinessHelp");
-      expect(source).toContain("<JgMoneyInput");
-      expect(source).not.toContain("<details");
-    }
-    expect(reserve).not.toContain("建立必要准备");
-    expect(dispute).not.toContain("建立争议资金");
-  });
-
   it("财务域非巨页表格金额列全面右对齐并启用 tabular-nums", () => {
     const alignedFiles = [
       "pages/clearing/ClearingWorkbenchPage.vue",
-      "pages/projects/ProjectOperatingTakeoverPage.vue",
       "pages/projects/components/AffiliateBusinessLedgerPanel.vue",
       "pages/projects/components/AffiliateCompanyContractPanel.vue",
       "pages/projects/components/OwnerContractPanel.vue",

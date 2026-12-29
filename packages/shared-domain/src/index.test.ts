@@ -6,8 +6,6 @@ import {
   CLEARING_EVENT_TRANSITIONS,
   EMPLOYEE_LOAN_BORROWER_KINDS,
   LEGACY_APPROVAL_ACTION_ALIASES,
-  NECESSARY_EXPENSE_RESERVE_TRANSITIONS,
-  PROJECT_FUND_DISPUTE_TRANSITIONS,
   SENSITIVE_ACTION_ERROR_CODES,
   SETTLEMENT_PENDING_ARCHIVE_DB_VALUES,
   UPWARD_CONTRACT_TYPE_KEYS,
@@ -15,8 +13,6 @@ import {
   buildEmployeeLoanBorrowerKey,
   buildOutboundLoanCounterpartyKey,
   canRunClearingEventAction,
-  canRunNecessaryExpenseReserveAction,
-  canRunProjectFundDisputeAction,
   canonicalContractTypeLabel,
   contractInvoiceTypeLabel,
   evaluateOutboundLoanOverdue,
@@ -132,11 +128,7 @@ describe("shared-domain public entry", () => {
   });
 
   it("exports workflow transitions, vocabulary normalizers, and sensitive action error codes", () => {
-    expect(PROJECT_FUND_DISPUTE_TRANSITIONS.withdraw.nextStatus).toBe("draft");
-    expect(NECESSARY_EXPENSE_RESERVE_TRANSITIONS.abandon.nextStatus).toBe("abandoned");
     expect(CLEARING_EVENT_TRANSITIONS.reopen.nextStatus).toBe("draft");
-    expect(typeof canRunProjectFundDisputeAction).toBe("function");
-    expect(typeof canRunNecessaryExpenseReserveAction).toBe("function");
     expect(typeof canRunClearingEventAction).toBe("function");
     expect(LEGACY_APPROVAL_ACTION_ALIASES.reject_previous).toBe("return_to_previous");
     expect(normalizeApprovalAction("reject_previous")).toBe("return_to_previous");

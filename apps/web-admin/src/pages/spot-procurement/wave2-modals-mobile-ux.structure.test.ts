@@ -21,9 +21,7 @@ describe("Wave 2 modals Esc/danger semantics, procurement mobile cards, and deta
       "spot-procurement/SpotProcurementDetailPage.vue",
       "spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "spot-procurement/components/DirectSpotPaymentDialog.vue",
-      "clearing/ClearingWorkbenchPage.vue",
-      "project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
-      "necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
+      "clearing/ClearingWorkbenchPage.vue"
     ];
 
     for (const file of modalFiles) {
@@ -41,10 +39,6 @@ describe("Wave 2 modals Esc/danger semantics, procurement mobile cards, and deta
     expect(gpDetail).toContain("{ content: '确认撤销', theme: 'danger', loading: busy }");
     expect(gpDetail).toContain("{ content: '确认撤回', theme: 'danger', loading: busy }");
     expect(gpDetail).toContain("{ content: '确认放弃', theme: 'danger', loading: busy }");
-
-    const restrictionActions = readPage("necessary-expense-reserves/components/CashRestrictionEntryActions.vue");
-    expect(restrictionActions).toContain('theme="warning"');
-    expect(restrictionActions).toContain("退回修改");
 
     const loanLedger = readPage("loan-ledger/LoanLedgerPage.vue");
     expect(loanLedger).toContain('class="loan-ledger__filter-check"');
