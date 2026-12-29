@@ -156,6 +156,7 @@ async function renderComponent(
             slots.icon?.(),
             slots.default?.(),
             slots.content?.(),
+            slots.operation?.(),
             slots.suffix?.()
           ]);
       }
@@ -773,5 +774,71 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     expect(plainText).toContain("50,000.00");
     expect(plainText).toContain("经办人：王经办 · 2026-12-10 10:00");
     resetCompactViewportCacheForTests();
+  });
+
+  it("switches top-level tabs without eager triple-stacking, hides execution tab for non-finance roles, and falls back ?view=my_drafts", async () => {
+    // Default /付款管理 renders records tab only (KPI strip above ledger card) without mounting execution or relationship panels
+    const defaultView = await renderComponent(PaymentListPage, ["finance_staff"], "/付款管理");
+    expect(defaultView.html.indexOf("business-status-summary")).toBeGreaterThan(-1);
+    expect(defaultView.html.indexOf("business-status-summary")).toBeLessThan(
+      defaultView.html.indexOf("payment-ledger-card")
+    );
+    expect(defaultView.html).toContain("实付登记与已付");
+    expect(defaultView.html).toContain("签约关系对账");
+    expect(defaultView.html).not.toContain("我的草稿");
+    expect(defaultView.html).not.toContain("共享实付待办");
+    expect(mocks.fetchRegisteredPaymentWorkItems).not.toHaveBeenCalled();
+    expect(mocks.fetchContractRelationshipLedger).not.toHaveBeenCalled();
+
+    // Legacy ?view=my_drafts falls back to formal_ledger with one-time notice pointing to /付款工作台
+    vi.clearAllMocks();
+    const legacyDraftView = await renderComponent(
+      PaymentListPage,
+      ["contract_staff"],
+      "/付款管理?view=my_drafts"
+    );
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.any(Object)
+    );
+    expect(legacyDraftView.html).toContain("付款申请草稿已统一保存在付款工作台草稿箱");
+    expect(legacyDraftView.html).toContain("前往付款工作台");
+    expect(legacyDraftView.html).not.toContain("实付登记与已付");
+
+    // ?tab=executions mounts RegisteredPaymentExecutionPanel for finance roles, but falls back for contract_staff
+    vi.clearAllMocks();
+    const financeExecView = await renderComponent(
+      PaymentListPage,
+      ["finance_staff"],
+      "/付款管理?tab=executions"
+    );
+    expect(financeExecView.html).toContain("共享实付待办");
+    expect(mocks.fetchRegisteredPaymentWorkItems).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchContractRelationshipLedger).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    const contractExecView = await renderComponent(
+      PaymentListPage,
+      ["contract_staff"],
+      "/付款管理?tab=executions"
+    );
+    expect(contractExecView.html).not.toContain("共享实付待办");
+    expect(contractExecView.html).toContain("payment-ledger-card");
+    expect(mocks.fetchRegisteredPaymentWorkItems).not.toHaveBeenCalled();
+
+    // ?tab=relationship and legacy ?ledgerSection= / ?reviewId= deep links activate relationship tab
+    for (const routePath of [
+      "/付款管理?tab=relationship",
+      "/付款管理?projectId=proj-1&ledgerSection=receipts",
+      "/付款管理?reviewId=rev-1"
+    ]) {
+      vi.clearAllMocks();
+      const relView = await renderComponent(PaymentListPage, ["finance_staff"], routePath);
+      expect(relView.html).not.toContain("payment-ledger-card");
+      expect(mocks.fetchContractRelationshipLedger).toHaveBeenCalled();
+      expect(mocks.fetchRegisteredPaymentWorkItems).not.toHaveBeenCalled();
+    }
   });
 });

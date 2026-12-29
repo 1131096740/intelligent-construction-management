@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, provide, reactive, ref, watch } from "vue";
 import type { DropdownOption } from "tdesign-vue-next";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
@@ -66,6 +66,7 @@ import FundAccountLedgerPanel from "./components/FundAccountLedgerPanel.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
 import {
+  FUND_ACCOUNTS_ACTIVE_VIEW_KEY,
   buildFundAccountsPoolMetricItems,
   formatFundRegistrationKindLabel,
   formatFundRegistrationStatusLabel
@@ -196,6 +197,7 @@ function normalizeAllowedTab(tab: unknown): string {
   return tab;
 }
 const activeView = ref(normalizeAllowedTab(route.query.tab));
+provide(FUND_ACCOUNTS_ACTIVE_VIEW_KEY, activeView);
 const lastSubTabByGroup = reactive<Record<FundAccountGroup, string>>({
   accounts: activeView.value === "company" ? "company" : "cash",
   receipts: ["cash-returns", "advance-receipts", "non-operating-income", "company-pool-receipts"].includes(activeView.value) ? activeView.value : "cash-returns",
@@ -412,7 +414,6 @@ const myReturnedItems = computed(() => {
   }
   return items;
 });
-const pendingReviewForAccount = (account: FundAccount) => account.history.find(row => row.status === "pending_review") ?? null;
 const targetMetrics = computed(() => {
   const row = targetReview.value;
   return row ? [
@@ -1222,7 +1223,7 @@ onMounted(load);
 <template>
   <JgWorkbenchShell
     :title="isTargetReview ? '本次余额核对复核' : '资金账户'"
-    :description="isTargetReview ? targetReview?.account?.name : undefined"
+    :description="isTargetReview ? targetReview?.account?.name : '管理各公司账户余额与收款入账；公司间互转请至「公司互转台账」，对外借款请至「借款总台账」，明细流水请查「资金对账流水」。'"
   >
     <t-alert
       v-if="error"
@@ -1302,12 +1303,6 @@ onMounted(load);
         集团资金池与项目内部银行总表
       </t-button>
     </div>
-    <p
-      v-if="!isTargetReview && canOperateFundTabs && activeGroup !== 'receipts'"
-      class="fund-accounts__receipt-hint"
-    >
-      提示：各类收款入账均支持日常实时入账和历史收款补录（切换到「收款入账」页签可查看明细并直接新建）。
-    </p>
     <section
       v-if="!isTargetReview && (totalTodoBannerCount > 0 || todoDetailsError)"
       class="fund-accounts__todo-summary"
@@ -1968,39 +1963,6 @@ onMounted(load);
                 <strong class="jg-mono-code">{{ account.asOfDate || '尚未登记' }}</strong>
               </div>
             </div>
-            <div
-              v-if="pendingReviewForAccount(account)"
-              class="fund-account-row__pending"
-            >
-              <div class="fund-account-row__pending-text">
-                <JgStatusTag
-                  label="待财务主管复核"
-                  tone="warning"
-                  size="small"
-                />
-                <p class="fund-account-row__warn">
-                  有待复核更正，当前余额仍按原有效登记显示
-                </p>
-              </div>
-              <div class="fund-accounts__actions">
-                <t-button
-                  v-if="pendingReviewForAccount(account)?.canConfirm"
-                  theme="primary"
-                  size="small"
-                  @click="openReview(pendingReviewForAccount(account)!)"
-                >
-                  处理复核
-                </t-button>
-                <t-button
-                  v-else
-                  variant="outline"
-                  size="small"
-                  @click="openAccountLedger(account.scopeKey, true)"
-                >
-                  查看核对记录
-                </t-button>
-              </div>
-            </div>
             <div class="fund-account-row__details">
               <div
                 v-if="account.projectBalances.length"
@@ -2612,12 +2574,6 @@ onMounted(load);
   gap: var(--jg-space-xs);
 }
 
-.fund-accounts__receipt-hint {
-  margin: var(--jg-space-sm) 0 0;
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
 .fund-accounts__subtabs {
   display: flex;
   flex-wrap: wrap;
@@ -2713,26 +2669,6 @@ onMounted(load);
 .fund-accounts__pending-meta span {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-}
-
-.fund-account-row__pending {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  border: var(--jg-border-width-base) solid var(--jg-color-warning);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-warning-soft);
-}
-
-.fund-account-row__pending-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-  min-width: 0;
 }
 
 .fund-accounts__rules-toggle {

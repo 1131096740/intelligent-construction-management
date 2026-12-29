@@ -1637,7 +1637,7 @@ describe("fund-account-ledger.helpers", () => {
     });
 
     const metrics = buildFundAccountsPoolMetricItems(accounts, { pending: 3, returned: 1 });
-    expect(metrics).toHaveLength(4);
+    expect(metrics).toHaveLength(3);
     expect(metrics[0]).toMatchObject({ label: "集团已确认总余额", value: "¥265,000.50", isHero: true });
     expect(metrics[0]?.meta).toContain("公司账户 ¥255,000.3750");
     expect(metrics[0]?.meta).toContain("公共现金 ¥10,000.1250");
@@ -1647,8 +1647,7 @@ describe("fund-account-ledger.helpers", () => {
     expect(metrics[1]?.meta).toContain("共 4 个账户 · 已核对 3 个");
     expect(metrics[2]).toMatchObject({ label: "在途转款占用", value: "¥3,000.00" });
     expect(metrics[2]?.meta).toContain("已扣待分摊 ¥2,500.50");
-    expect(metrics[3]).toMatchObject({ label: "待处理 / 未确认项", value: "4 项", tone: "danger" });
-    expect(metrics[3]?.meta).toContain("待主管复核 3 · 已退回 1");
+    expect(metrics.some((item) => item.label === "待处理 / 未确认项")).toBe(false);
 
     // 全部活跃账户已核对 + 1 个已停用未开户账户 + 1 个已停用残留余额账户：绝不误报待核对，但明确提示停用账户残留余额
     const allActiveVerified = accounts.filter((item) => item.scopeKey !== "company:co-2");
@@ -1662,8 +1661,9 @@ describe("fund-account-ledger.helpers", () => {
 
     // 空账户场景不造假数
     const emptyMetrics = buildFundAccountsPoolMetricItems([], { pending: 0, returned: 0 });
+    expect(emptyMetrics).toHaveLength(3);
     expect(emptyMetrics[0]?.value).toBe("¥0.00");
     expect(emptyMetrics[1]?.value).toBe("0 个");
-    expect(emptyMetrics[3]).toMatchObject({ value: "0 项", tone: "muted" });
+    expect(emptyMetrics[2]).toMatchObject({ value: "¥0.00", tone: "muted" });
   });
 });

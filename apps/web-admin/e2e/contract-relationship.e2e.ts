@@ -50,6 +50,9 @@ test("三类合同在原台账、财务和项目页使用相同分类；手机�
   for (const path of ["/结算工作台", "/付款管理", "/统一资金办理工作台", "/项目经营"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
+    if (path === "/付款管理" || path === "/项目经营") {
+      await page.locator(".t-tabs__nav-item").filter({ hasText: /^签约关系对账$/ }).click();
+    }
     const ledger = page.getByRole("region", { name: "签约关系分类台账" });
     await expect(ledger.getByRole("heading", { name: "签约关系分类台账" }), `分类组件缺失：${path}`).toBeVisible();
     for (const [, label] of classes) await expect(ledger.getByText(label, { exact: true }).first()).toBeVisible();
@@ -84,6 +87,11 @@ test("项目办理入口、经济复核提交、财务余额、待匹配到账�
  await page.goto("/付款管理?projectId=p&ledgerSection=contracts");
  await expect(page.getByRole("heading",{name:"项目应收应付与内部往来"})).toBeVisible();
  await page.goto("/付款管理?projectId=p&ledgerSection=receipts");
+ const paymentRelTab = page.locator(".t-tabs__nav-item").filter({ hasText: /^签约关系对账$/ });
+ if (await paymentRelTab.isVisible()) {
+   const className = (await paymentRelTab.getAttribute("class")) ?? "";
+   if (!className.includes("t-is-active")) await paymentRelTab.click();
+ }
  await expect(page.getByRole("heading",{name:"对上到账匹配与核销",exact:true})).toBeVisible();
  await expect(page.getByText("待匹配 200.00 元",{exact:false})).toBeVisible();
  await page.getByRole("button",{name:"匹配对上应收",exact:true}).click();

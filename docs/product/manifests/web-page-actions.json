@@ -16587,7 +16587,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 2506,
+        "sourceLine": 2468,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -16653,7 +16653,7 @@
         "event": "call",
         "handler": "abandonFundCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 920,
+        "sourceLine": 921,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16722,7 +16722,7 @@
         "event": "call",
         "handler": "resubmitFundCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 911,
+        "sourceLine": 912,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16791,7 +16791,7 @@
         "event": "call",
         "handler": "updateFundCorrectionDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 902,
+        "sourceLine": 903,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16859,7 +16859,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 2383,
+        "sourceLine": 2345,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -16928,7 +16928,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 2405,
+        "sourceLine": 2367,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -16997,7 +16997,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 2499,
+        "sourceLine": 2461,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -17063,7 +17063,7 @@
         "event": "call",
         "handler": "withdrawFundCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 893,
+        "sourceLine": 894,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17993,7 +17993,7 @@
         "event": "click",
         "handler": "retryPending",
         "kind": "event",
-        "sourceLine": 258,
+        "sourceLine": 266,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -18100,7 +18100,7 @@
         "event": "confirm",
         "handler": "submitRegistration",
         "kind": "event",
-        "sourceLine": 275,
+        "sourceLine": 283,
         "sourceColumn": 6
       },
       "semantic": "business_write",

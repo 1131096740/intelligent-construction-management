@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import { computed, reactive, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, inject, reactive, ref, watch } from "vue";
+import { routeLocationKey, useRouter } from "vue-router";
 import { fetchCompanyOwnedBankOptions, fetchFundAdvanceContributorOptions, FundAdvanceApiError, registerCompanyOwnedFund, registerFundAdvance,
   type FundAdvanceContributorOptions, type RegisterCompanyOwnedFundInput, type RegisterFundAdvanceInput } from "../../api/fund-account-advance.api";
 import type { FundAccount } from "../../api/fund-account.api";
@@ -9,10 +9,18 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatYuanDisplay } from "../../lib/money";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import { FUND_ACCOUNTS_ACTIVE_VIEW_KEY } from "./fund-account-ledger.helpers";
 
 const props = defineProps<{ accounts: FundAccount[]; projects: Array<{ id: string; name: string }>; projectId?: string }>();
 const emit = defineEmits<{ saved: [] }>();
 const router = useRouter();
+const injectedActiveView = inject(FUND_ACCOUNTS_ACTIVE_VIEW_KEY, null);
+const injectedRoute = inject(routeLocationKey, null);
+const inAdvanceReceiptsTab = computed(
+  () =>
+    injectedActiveView?.value === "advance-receipts" ||
+    injectedRoute?.query.tab === "advance-receipts"
+);
 const auth = useAuthStore();
 const actorId = computed(() => auth.user?.id ?? "");
 const visible = ref(false);
@@ -224,11 +232,11 @@ watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId
 
 <template>
   <div
-    v-if="accountOptions.length || pending || error || status"
+    v-if="(accountOptions.length && !inAdvanceReceiptsTab) || ownedAccountOptions.length || pending || error || status"
     class="fund-advance"
   >
     <t-button
-      v-if="accountOptions.length && !pending"
+      v-if="accountOptions.length && !pending && !inAdvanceReceiptsTab"
       :disabled="busy"
       @click="openFullScreenAdvanceCreate(props.projectId)"
     >

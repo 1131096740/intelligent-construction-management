@@ -35,7 +35,55 @@
       </template>
     </JgPageHeader>
 
+    <BusinessStatusSummary
+      class="ledger-summary"
+      :items="summaryValues"
+      appearance="metrics"
+    />
+
+    <t-tabs
+      :value="activePageTab"
+      aria-label="合同付款台账模块切换"
+      @change="handlePageTabChange"
+    >
+      <t-tab-panel
+        value="records"
+        label="付款记录"
+      >
+        <template #label>
+          <span
+            role="tab"
+            :aria-selected="activePageTab === 'records' ? 'true' : 'false'"
+          >付款记录</span>
+        </template>
+      </t-tab-panel>
+      <t-tab-panel
+        v-if="canViewRegisteredExecutions"
+        value="executions"
+        :label="executionTabLabel"
+      >
+        <template #label>
+          <span
+            role="tab"
+            :aria-selected="activePageTab === 'executions' ? 'true' : 'false'"
+          >{{ executionTabLabel }}</span>
+        </template>
+      </t-tab-panel>
+      <t-tab-panel
+        value="relationship"
+        label="签约关系对账"
+      >
+        <template #label>
+          <span
+            role="tab"
+            :aria-selected="activePageTab === 'relationship' ? 'true' : 'false'"
+          >签约关系对账</span>
+        </template>
+      </t-tab-panel>
+    </t-tabs>
+
     <JgLedgerCard
+      v-if="activePageTab === 'records'"
       :active-tab="activeView"
       class="payment-ledger-card"
       :tabs="paymentTabs"
@@ -43,7 +91,7 @@
       :count-text="paymentCountText"
       table-width-mode="auto"
       aria-label="合同付款台账"
-      @update:active-tab="(value) => { activeView = routeLifecycleView(value); }"
+      @update:active-tab="handleLifecycleViewChange"
     >
       <template #tabs-extra>
         <t-button
@@ -160,14 +208,15 @@
       </template>
 
       <template
-        v-if="activeView === 'my_drafts' || errorMessage || exportError"
+        v-if="legacyDraftViewNoticeVisible || errorMessage || exportError"
         #banners
       >
         <t-alert
-          v-if="activeView === 'my_drafts'"
+          v-if="legacyDraftViewNoticeVisible"
           theme="info"
-          title="付款申请草稿保存在系统草稿箱"
-          message="您在付款工作台填写并暂存的草稿不会进入正式合同付款台账，请前往付款工作台继续编辑或提交。"
+          close
+          message="付款申请草稿已统一保存在付款工作台草稿箱，当前已自动切回正式台账。"
+          @close="legacyDraftViewNoticeVisible = false"
         >
           <template #operation>
             <t-button
@@ -553,17 +602,22 @@
       </template>
     </JgLedgerCard>
 
-    <BusinessStatusSummary
-      class="ledger-summary"
-      :items="summaryValues"
-      appearance="metrics"
-    />
+    <div
+      v-if="canViewRegisteredExecutions && executionsMounted"
+      v-show="activePageTab === 'executions'"
+    >
+      <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
+    </div>
 
-    <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
-    <ContractRelationshipLedger
-      ref="relationshipLedger"
-      initial-section="payments"
-    />
+    <div
+      v-if="relationshipMounted"
+      v-show="activePageTab === 'relationship'"
+    >
+      <ContractRelationshipLedger
+        ref="relationshipLedger"
+        initial-section="payments"
+      />
+    </div>
 
     <section
       class="payment-rules"
@@ -609,7 +663,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { canPerform, hasNavigationEntryAccess, type DraftLedgerView } from "@jiangkong/shared-domain";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import {
   formatCentsBigIntYuan,
   sumCentsValues,
@@ -623,7 +677,8 @@ import {
   hasUpcomingApprovalTurn
 } from "../../components/jg-pending-handler.helpers";
 import JgRecordSummaryCell from "../../components/JgRecordSummaryCell.vue";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { openRouteInNewTab, readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import { resolveEffectiveRoleKeys } from "../../lib/payment-execution-role";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadPaymentLedgerExport,
@@ -709,6 +764,43 @@ const canCreatePayment = computed(() =>
     ...(auth.user?.globalRoleKeys ?? [])
   ])
 );
+const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+const canViewRegisteredExecutions = computed(() =>
+  effectiveRoles.value.some((role) =>
+    ["finance_staff", "finance_director", "comprehensive_director"].includes(role)
+  )
+);
+type PaymentPageTab = "records" | "executions" | "relationship";
+function hasRelationshipDeepLinkQuery(query: LocationQuery | Record<string, unknown>): boolean {
+  return Boolean(
+    readSingleRouteQuery(query, "ledgerSection") ||
+    readSingleRouteQuery(query, "contractHandling") ||
+    readSingleRouteQuery(query, "reviewId")
+  );
+}
+function resolvePaymentPageTab(
+  rawTab: unknown,
+  query: LocationQuery | Record<string, unknown> = {}
+): PaymentPageTab {
+  const normalized = typeof rawTab === "string" ? rawTab.trim() : "";
+  if (normalized === "relationship") return "relationship";
+  if (normalized === "executions") {
+    return canViewRegisteredExecutions.value ? "executions" : "records";
+  }
+  if (normalized === "records") return "records";
+  if (hasRelationshipDeepLinkQuery(query)) return "relationship";
+  return "records";
+}
+const activePageTab = ref<PaymentPageTab>(
+  resolvePaymentPageTab(readSingleRouteQuery(route.query, "tab"), route.query)
+);
+const executionsMounted = ref(
+  activePageTab.value === "executions" && canViewRegisteredExecutions.value
+);
+const relationshipMounted = ref(activePageTab.value === "relationship");
+const legacyDraftViewNoticeVisible = ref(
+  readSingleRouteQuery(route.query, "view") === "my_drafts"
+);
 const errorMessage = ref("");
 const paymentLedgerRows = ref<(PaymentLedgerRow & PaymentLifecycleLedgerRow)[]>([]);
 const paymentFilters = reactive(emptyPaymentLedgerFilters());
@@ -745,18 +837,18 @@ const mobileSortOptions = [
   { value: "paidAmountCents:asc", label: "已实付金额从低到高" }
 ];
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
-const lifecycleViews = new Set<DraftLedgerView>([
+type PaymentVisibleLifecycleView = Exclude<DraftLedgerView, "my_drafts">;
+const lifecycleViews = new Set<PaymentVisibleLifecycleView>([
   "formal_ledger",
-  "my_drafts",
   "returned_for_revision",
   "ended"
 ]);
-function routeLifecycleView(value: unknown): DraftLedgerView {
-  return typeof value === "string" && lifecycleViews.has(value as DraftLedgerView)
-    ? value as DraftLedgerView
+function routeLifecycleView(value: unknown): PaymentVisibleLifecycleView {
+  return typeof value === "string" && lifecycleViews.has(value as PaymentVisibleLifecycleView)
+    ? value as PaymentVisibleLifecycleView
     : "formal_ledger";
 }
-const activeView = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
+const activeView = ref<PaymentVisibleLifecycleView>(routeLifecycleView(route.query.view));
 const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
   pageId: "payment-ledger",
   schemaVersion: 8,
@@ -862,10 +954,19 @@ const paymentUrlSync = useUrlQuerySync({
   route,
   router,
   fields: {
+    tab: {
+      type: "enum",
+      state: activePageTab,
+      allowed: ["records", "executions", "relationship"],
+      defaultValue: "records",
+      parse: (raw) => resolvePaymentPageTab(raw, route.query),
+      keepDefault: false,
+      debounceMs: 0
+    },
     view: {
       type: "enum",
       state: activeView,
-      allowed: ["formal_ledger", "my_drafts", "returned_for_revision", "ended"],
+      allowed: ["formal_ledger", "returned_for_revision", "ended"],
       defaultValue: "formal_ledger",
       parse: routeLifecycleView,
       keepDefault: true,
@@ -886,6 +987,47 @@ const paymentUrlSync = useUrlQuerySync({
     });
   }
 });
+const pendingExecutionBadgeCount = computed(() => {
+  if (errorMessage.value) return 0;
+  return Math.max(
+    0,
+    (ledgerSummary.value.pendingPayment ?? 0) + (partiallyPaidCount.value ?? 0)
+  );
+});
+const executionTabLabel = computed(() =>
+  pendingExecutionBadgeCount.value > 0
+    ? `实付登记与已付 ${pendingExecutionBadgeCount.value}`
+    : "实付登记与已付"
+);
+function handlePageTabChange(nextValue: string | number) {
+  const normalized = resolvePaymentPageTab(String(nextValue), {});
+  if (normalized === "executions" && !canViewRegisteredExecutions.value) return;
+  if (normalized !== activePageTab.value) {
+    legacyDraftViewNoticeVisible.value = false;
+  }
+  activePageTab.value = normalized;
+  if (normalized === "executions") {
+    executionsMounted.value = true;
+  } else if (normalized === "relationship") {
+    relationshipMounted.value = true;
+  }
+  if (normalized !== "relationship" && hasRelationshipDeepLinkQuery(route.query)) {
+    const cleanedQuery = { ...route.query };
+    delete cleanedQuery.ledgerSection;
+    delete cleanedQuery.contractHandling;
+    delete cleanedQuery.reviewId;
+    if (normalized === "executions") {
+      cleanedQuery.tab = "executions";
+    } else {
+      delete cleanedQuery.tab;
+    }
+    void router.replace({ path: route.path, query: cleanedQuery, hash: route.hash });
+  }
+}
+function handleLifecycleViewChange(value: string) {
+  legacyDraftViewNoticeVisible.value = false;
+  activeView.value = routeLifecycleView(value);
+}
 const filterOptions = computed(() => paymentLedgerFilterOptions(paymentLedgerRows.value));
 const serverExportColumns = ref<Array<{ key: string; header: string; required: boolean }>>([]);
 const exportColumns = computed(() => serverExportColumns.value.map((column) => ({
@@ -898,7 +1040,6 @@ const visibleExportColumnKeys = computed(() =>
 );
 const paymentTabs = computed<JgLedgerCardTab[]>(() => [
   { value: "formal_ledger", label: "正式台账", count: lifecycleSummary.value.formal_ledger },
-  { value: "my_drafts", label: "我的草稿", count: lifecycleSummary.value.my_drafts },
   { value: "returned_for_revision", label: "退回待修改", count: lifecycleSummary.value.returned_for_revision },
   { value: "ended", label: "已结束", count: lifecycleSummary.value.ended }
 ]);
@@ -1379,6 +1520,45 @@ watch(
   },
   { immediate: true }
 );
+watch(
+  activePageTab,
+  (tab) => {
+    if (tab === "executions" && canViewRegisteredExecutions.value) {
+      executionsMounted.value = true;
+    } else if (tab === "relationship") {
+      relationshipMounted.value = true;
+    }
+  },
+  { immediate: true }
+);
+watch(canViewRegisteredExecutions, (allowed) => {
+  if (!allowed && activePageTab.value === "executions") {
+    activePageTab.value = "records";
+  } else if (allowed && activePageTab.value === "executions") {
+    executionsMounted.value = true;
+  }
+});
+watch(
+  () => readSingleRouteQuery(route.query, "view"),
+  (rawView) => {
+    if (rawView === "my_drafts") {
+      legacyDraftViewNoticeVisible.value = true;
+    }
+  }
+);
+watch(
+  () => [
+    readSingleRouteQuery(route.query, "ledgerSection"),
+    readSingleRouteQuery(route.query, "contractHandling"),
+    readSingleRouteQuery(route.query, "reviewId")
+  ] as const,
+  ([ledgerSection, contractHandling, reviewId]) => {
+    if (ledgerSection || contractHandling || reviewId) {
+      activePageTab.value = "relationship";
+      relationshipMounted.value = true;
+    }
+  }
+);
 watch(activeView, () => {
   if (syncingExternalPaymentQuery) return;
   lifecycleMeta.value.page = 1;
@@ -1386,7 +1566,9 @@ watch(activeView, () => {
 });
 
 onMounted(async () => {
-  if (route.query.view !== activeView.value) {
+  const rawTab = readSingleRouteQuery(route.query, "tab");
+  const expectedTab = activePageTab.value === "records" ? "" : activePageTab.value;
+  if (route.query.view !== activeView.value || rawTab !== expectedTab) {
     paymentUrlSync.flush();
   }
   try {
@@ -1540,7 +1722,6 @@ onMounted(async () => {
 }
 
 .mobile-sort { display: none; }
-.ledger-summary { margin: var(--jg-space-md) var(--jg-space-lg); }
 
 .payment-mobile-list {
   display: grid;
