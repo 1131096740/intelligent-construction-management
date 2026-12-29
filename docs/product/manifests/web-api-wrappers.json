@@ -8,22 +8,22 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 788,
-    "transportWrapperCount": 776,
+    "exportedFunctionCount": 787,
+    "transportWrapperCount": 775,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 838,
+    "mainRequestBindingCount": 837,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 788,
-    "productionConsumerCount": 771,
+    "requestEdgeCount": 787,
+    "productionConsumerCount": 770,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
-    "duplicateNormalizedRouteGroupCount": 14,
+    "duplicateNormalizedRouteGroupCount": 13,
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 564,
-    "reachableProductionModuleCount": 557
+    "productionModuleCount": 563,
+    "reachableProductionModuleCount": 556
   },
   "wrappers": [
     {
@@ -17162,7 +17162,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 216,
+          "sourceLine": 205,
           "method": "POST",
           "path": "/operating-projections/export",
           "normalizedPath": "/operating-projections/export",
@@ -17628,37 +17628,6 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchProjectSetOperatingProjection",
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 87,
-          "method": "GET",
-          "path": "/operating-projections/as-of?:param",
-          "normalizedPath": "/operating-projections/as-of",
-          "normalizedKey": "GET /operating-projections/as-of",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchProjectSetOperatingProjection",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts",
-        "apps/web-admin/src/api/operating-projection-concurrency.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -24123,19 +24092,6 @@
         {
           "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
           "wrapper": "withdrawProcurement"
-        }
-      ]
-    },
-    {
-      "normalizedKey": "GET /operating-projections/as-of",
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-          "wrapper": "fetchContractFinancialBalances"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-          "wrapper": "fetchProjectSetOperatingProjection"
         }
       ]
     },

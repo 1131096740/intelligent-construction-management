@@ -24,7 +24,6 @@
       v-model:active-tab="activeView"
       :tabs="workbenchTabs"
       title="结算记录"
-      :count-text="filteredCountText"
       table-width-mode="auto"
       aria-label="结算工作台台账"
     >
@@ -73,7 +72,10 @@
                 @change="submitServerFilters"
               />
             </div>
-            <div class="settlement-filter-select settlement-filter-select--status">
+            <div
+              v-if="showSettlementStatusFilter"
+              class="settlement-filter-select settlement-filter-select--status"
+            >
               <t-select
                 v-model="settlementFilters.status"
                 :options="settlementStatusFilterOptions"
@@ -84,40 +86,12 @@
                 @change="submitServerFilters"
               />
             </div>
-            <t-space
-              size="small"
-              class="settlement-quick-chips"
-              role="group"
-              aria-label="结算快捷筛选"
-            >
-              <t-button
-                size="small"
-                :variant="settlementFilters.status === 'approval_pending' ? 'base' : 'outline'"
-                :theme="settlementFilters.status === 'approval_pending' ? 'primary' : 'default'"
-                @click="applySettlementStatusPreset('approval_pending')"
-              >
-                待审批
-              </t-button>
-              <t-button
-                size="small"
-                :variant="settlementFilters.status === 'effective' ? 'base' : 'outline'"
-                :theme="settlementFilters.status === 'effective' ? 'primary' : 'default'"
-                @click="applySettlementStatusPreset('effective')"
-              >
-                已生效
-              </t-button>
-              <t-button
-                size="small"
-                :variant="settlementFilters.archiveStatus === 'pending_archive' ? 'base' : 'outline'"
-                :theme="settlementFilters.archiveStatus === 'pending_archive' ? 'primary' : 'default'"
-                @click="applySettlementArchivePreset('pending_archive')"
-              >
-                待归档
-              </t-button>
-            </t-space>
           </template>
 
-          <template #advanced>
+          <template
+            v-if="showSettlementStatusFilter"
+            #advanced
+          >
             <div class="settlement-advanced-field">
               <span class="settlement-advanced-field__label">归档状态</span>
               <t-select
@@ -166,11 +140,6 @@
           @sort-change="handleSettlementSortChange"
           @reset-preferences="handleSettlementPreferencesReset"
         >
-          <template #toolbar-left>
-            <span class="settlement-toolbar-meta settlement-tabular">
-              共 {{ lifecycleMeta.total }} 条结算记录
-            </span>
-          </template>
           <template #settlementNo="{ row }">
             <JgBusinessRecordLink
               :new-tab="false"
@@ -487,16 +456,16 @@ const projectLabelMap = computed(
   () => new Map(projectOptions.value.map((project) => [project.id, project.label]))
 );
 
+const showSettlementStatusFilter = computed(
+  () => activeView.value === "all" || activeView.value === "pending_action"
+);
 const activeFilterChips = computed(() =>
   buildSettlementFilterChips(settlementFilters, projectLabelMap.value)
 );
-const activeAdvancedFilterCount = computed(() => (settlementFilters.archiveStatus ? 1 : 0));
+const activeAdvancedFilterCount = computed(() =>
+  showSettlementStatusFilter.value && settlementFilters.archiveStatus ? 1 : 0
+);
 const hasActiveFilters = computed(() => activeFilterChips.value.length > 0);
-const filteredCountText = computed(() => {
-  if (errorMessage.value || !hasActiveFilters.value) return "";
-  const matchedCount = lifecycleMeta.value.total;
-  return `已筛选 ${matchedCount} 条`;
-});
 
 const exportDisabled = computed(() => ledgerLoading.value || Boolean(errorMessage.value));
 const exportDisabledReason = computed(() => {
@@ -628,26 +597,6 @@ function lifecycleRowRoute(row: SettlementLedgerRow) {
 function submitServerFilters() {
   lifecycleMeta.value.page = 1;
   void loadSettlementLedger();
-}
-
-function applySettlementStatusPreset(status: string) {
-  const nextStatus = settlementFilters.status === status ? "" : status;
-  settlementUrlSync.applyPreset(
-    () => {
-      settlementFilters.status = nextStatus as typeof settlementFilters.status;
-    },
-    { afterApply: () => void loadSettlementLedger() }
-  );
-}
-
-function applySettlementArchivePreset(archiveStatus: string) {
-  const nextArchive = settlementFilters.archiveStatus === archiveStatus ? "" : archiveStatus;
-  settlementUrlSync.applyPreset(
-    () => {
-      settlementFilters.archiveStatus = nextArchive as typeof settlementFilters.archiveStatus;
-    },
-    { afterApply: () => void loadSettlementLedger() }
-  );
 }
 
 function resetSettlementFilters() {
@@ -824,8 +773,12 @@ watch(
   }
 );
 watch(() => route.query.project, applyLegacyRouteProjectFilter, { immediate: true });
-watch(activeView, () => {
+watch(activeView, (nextView) => {
   if (syncingExternalSettlementQuery) return;
+  if (nextView !== "all" && nextView !== "pending_action") {
+    settlementFilters.status = "";
+    settlementFilters.archiveStatus = "";
+  }
   lifecycleMeta.value.page = 1;
   void loadSettlementLedger();
 });
@@ -853,10 +806,6 @@ onMounted(() => {
   width: 150px;
 }
 
-.settlement-quick-chips {
-  flex-wrap: wrap;
-}
-
 .settlement-advanced-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -868,11 +817,6 @@ onMounted(() => {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);
-}
-
-.settlement-toolbar-meta {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
 }
 
 .settlement-tabular {

@@ -1,4 +1,5 @@
 import {
+  FINANCE_REPORTS_READ_ROLE_KEYS as SHARED_FINANCE_REPORTS_READ_ROLE_KEYS,
   bankFeeCategoryLabel,
   chinaDateOnly,
   downstreamContractRelationship,
@@ -67,15 +68,8 @@ import {
   QueryProjectsOverviewReportDto
 } from "./finance-reports.dto";
 
-export const FINANCE_REPORTS_READ_ROLE_KEYS: readonly RoleKey[] = [
-  "chairman",
-  "general_manager",
-  "deputy_general_manager",
-  "finance_director",
-  "finance_staff",
-  "finance_accountant",
-  "comprehensive_director"
-];
+export const FINANCE_REPORTS_READ_ROLE_KEYS: readonly RoleKey[] =
+  SHARED_FINANCE_REPORTS_READ_ROLE_KEYS;
 
 const HUNDRED = new Prisma.Decimal(100);
 const CONFIRMED_EXPENSE_CLAIM_STATUSES = [

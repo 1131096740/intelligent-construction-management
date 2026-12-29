@@ -425,10 +425,10 @@ for (const viewport of responsiveViewports) {
     });
 
     await page.goto("/项目经营");
-    await expect(page.getByRole("heading", { name: "跨项目经营总览" })).toBeVisible();
-    await expect(page.getByText("XM-001 · 科技园项目", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "项目经营" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "跨项目经营总览" })).toHaveCount(0);
+    await expect(page.getByText("现金口径", { exact: true })).toBeVisible();
     await assertPageShell(page);
-    await expectHorizontalScrollOwnerIfNeeded(page.locator(".executive-panel .jg-workspace-scroll"));
     await page.screenshot({
       path: path.join(screenshotDir, `project-overview-${viewport.width}x${viewport.height}.png`),
       fullPage: true
@@ -530,7 +530,6 @@ test("项目经营三端显示原口径，无权设置深链保持空项目", as
     await expect(cash).toBeVisible();
     await expect(operating).toBeVisible();
     await assertPageShell(page);
-    await expectHorizontalScrollOwnerIfNeeded(page.locator(".executive-panel .jg-workspace-scroll"));
     await page.screenshot({ path: path.join(evidence, `项目经营-${width}.png`), fullPage: true });
     await page.getByText("资金办理", { exact: true }).click();
     await expect(page.getByRole("heading", { name: "支出明细", exact: true })).toBeVisible();

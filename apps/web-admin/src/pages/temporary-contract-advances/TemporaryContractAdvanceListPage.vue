@@ -102,14 +102,21 @@ const projectFilterOptions = computed(() => [
   ...createOptions.value.projects.map((p) => ({ label: `${p.code} ${p.name}`, value: p.id }))
 ]);
 
-const viewTabs: ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWorkbenchView }> = [
-  { label: "全部", value: "all" },
-  { label: "特批审批中", value: "pending_approval" },
-  { label: "待财务实付", value: "pending_payment" },
-  { label: "待补合同核销", value: "open_unsettled" },
-  { label: "超期红警催办", value: "overdue" },
-  { label: "已核销完成", value: "closed" }
-];
+const viewTabs = computed<ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWorkbenchView }>>(() => {
+  const s = listData.value.summary;
+  return [
+    { label: `全部 ${s.totalCount}`, value: "all" },
+    { label: `特批审批中 ${s.pendingApprovalCount}`, value: "pending_approval" },
+    { label: `待财务实付 ${s.pendingPaymentCount}`, value: "pending_payment" },
+    { label: `待补合同核销 ${s.openUnsettledCount}`, value: "open_unsettled" },
+    { label: `超期红警催办 ${s.overdueCount}`, value: "overdue" },
+    { label: `已核销完成 ${s.closedCount}`, value: "closed" }
+  ];
+});
+
+function selectKpiView(target: TemporaryContractAdvanceWorkbenchView) {
+  activeView.value = activeView.value === target ? "all" : target;
+}
 
 const tablePrefs = useTablePreferences<TemporaryContractAdvanceListItemWithHandlers>({
   pageId: "temporary-contract-advance-ledger",
@@ -795,13 +802,6 @@ onMounted(async () => {
       </div>
     </header>
 
-    <t-alert
-      v-if="listData.summary.overdueCount > 0"
-      theme="error"
-      title="超期未补签红警提醒"
-      :message="`当前有 ${listData.summary.overdueCount} 笔暂付款超过预计补签日期仍未核销完成，超期未核销总额 ${formatCentsDisplay(listData.summary.overdueBalanceTotalCents)}。同一项目对同一收款方在超期单据核销前将自动拦截新增未签合同急付。`"
-    />
-
     <JgFormDraftListPanel
       ref="draftListPanelRef"
       form-key="temporary_contract_advance"
@@ -817,6 +817,12 @@ onMounted(async () => {
       <t-card
         :bordered="true"
         class="temp-advance-kpi"
+        role="button"
+        tabindex="0"
+        :aria-pressed="activeView === 'open_unsettled'"
+        @click="selectKpiView('open_unsettled')"
+        @keydown.enter.prevent="selectKpiView('open_unsettled')"
+        @keydown.space.prevent="selectKpiView('open_unsettled')"
       >
         <div class="temp-advance-kpi__label">
           未核销暂付总额
@@ -825,7 +831,7 @@ onMounted(async () => {
           {{ formatCentsDisplay(listData.summary.openBalanceTotalCents) }}
         </div>
         <div class="temp-advance-kpi__hint">
-          待补签核销 {{ listData.summary.openUnsettledCount }} 笔
+          待补签核销 {{ listData.summary.openUnsettledCount }} 笔 · 共 {{ listData.summary.totalCount }} 笔历史记录（点击筛选）
         </div>
       </t-card>
 
@@ -833,63 +839,28 @@ onMounted(async () => {
         :bordered="true"
         class="temp-advance-kpi"
         :class="{ 'temp-advance-kpi--danger': listData.summary.overdueCount > 0 }"
+        role="button"
+        tabindex="0"
+        :aria-pressed="activeView === 'overdue'"
+        @click="selectKpiView('overdue')"
+        @keydown.enter.prevent="selectKpiView('overdue')"
+        @keydown.space.prevent="selectKpiView('overdue')"
       >
         <div class="temp-advance-kpi__label">
-          超期未补签红警
+          超期未补签红警提醒
         </div>
         <div
           class="temp-advance-kpi__value"
           :class="{ 'temp-advance-text-danger': listData.summary.overdueCount > 0 }"
         >
-          {{ listData.summary.overdueCount }} 笔
+          {{ listData.summary.overdueCount }} 笔 · {{ formatCentsDisplay(listData.summary.overdueBalanceTotalCents) }}
         </div>
         <div class="temp-advance-kpi__hint">
-          超期余额 {{ formatCentsDisplay(listData.summary.overdueBalanceTotalCents) }}
-        </div>
-      </t-card>
-
-      <t-card
-        :bordered="true"
-        class="temp-advance-kpi"
-      >
-        <div class="temp-advance-kpi__label">
-          特批审批中
-        </div>
-        <div class="temp-advance-kpi__value">
-          {{ listData.summary.pendingApprovalCount }} 笔
-        </div>
-        <div class="temp-advance-kpi__hint">
-          按 4 岗依次审批
-        </div>
-      </t-card>
-
-      <t-card
-        :bordered="true"
-        class="temp-advance-kpi"
-      >
-        <div class="temp-advance-kpi__label">
-          已批准待财务实付
-        </div>
-        <div class="temp-advance-kpi__value">
-          {{ listData.summary.pendingPaymentCount }} 笔
-        </div>
-        <div class="temp-advance-kpi__hint">
-          财务打款并上传银行回单
-        </div>
-      </t-card>
-
-      <t-card
-        :bordered="true"
-        class="temp-advance-kpi"
-      >
-        <div class="temp-advance-kpi__label">
-          已核销完成
-        </div>
-        <div class="temp-advance-kpi__value">
-          {{ listData.summary.closedCount }} 笔
-        </div>
-        <div class="temp-advance-kpi__hint">
-          共 {{ listData.summary.totalCount }} 笔历史记录
+          {{
+            listData.summary.overdueCount > 0
+              ? "超期未核销前，同项目同收款方将自动拦截新增急付（点击催办）"
+              : "当前暂无超期未补签单据（点击查看超期视图）"
+          }}
         </div>
       </t-card>
     </section>
@@ -1376,7 +1347,7 @@ onMounted(async () => {
 
 .temp-advance-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-sm);
   min-width: 0;
 }
@@ -1397,11 +1368,7 @@ onMounted(async () => {
 
 @media (max-width: 1023px) {
   .temp-advance-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .temp-advance-kpi:first-child {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

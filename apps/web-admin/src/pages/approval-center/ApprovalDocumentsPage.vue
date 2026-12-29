@@ -9,7 +9,6 @@
       :tabs="archiveTabs"
       :active-tab="activeArchiveTab"
       title="审批归档"
-      :count-text="activeCountText"
       table-width-mode="wide"
       aria-label="审批归档台账"
       @update:active-tab="handleArchiveTabChange"
@@ -249,9 +248,6 @@
             :loading="loading"
             @select-change="handleSelectChange"
           >
-            <template #toolbar-left>
-              <span class="document-meta">共 {{ visibleItems.length }} 份留存审批单</span>
-            </template>
             <template #subject="{ row }">
               <t-button
                 v-if="row.available"
@@ -490,9 +486,6 @@
             :data="visibleEndedRows"
             :loading="activeEndedFeed.loading"
           >
-            <template #toolbar-left>
-              <span class="document-meta">共 {{ visibleEndedRows.length }} 条归档记录</span>
-            </template>
             <template #subject="{ row }">
               <div class="document-identity">
                 <span>{{ row.summary }}</span>
@@ -1206,12 +1199,6 @@ const activeLoading = computed(() =>
 const activeError = computed(() =>
   isPdfFormsMode.value ? error.value : activeEndedFeed.value.error
 );
-const activeCountText = computed(() => {
-  if (!hasActiveFilters.value) return "";
-  return isPdfFormsMode.value
-    ? `已加载 ${visibleItems.value.length} 份`
-    : `已筛选 ${visibleEndedRows.value.length} 条`;
-});
 const showArchiveFooter = computed(() =>
   isPdfFormsMode.value
     ? visibleItems.value.length > 0 || Boolean(nextCursor.value)

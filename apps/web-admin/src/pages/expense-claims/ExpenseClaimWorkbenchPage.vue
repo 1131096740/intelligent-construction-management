@@ -355,7 +355,8 @@ const displayRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
   );
 });
 const displayTotal = computed(() => total.value + filteredOfflineRows.value.length);
-const summaryItems = computed(() => {
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
+const viewCountByKey = computed<Record<ExpenseClaimWorkbenchView, number>>(() => {
   const items = scopedOfflineBackfillItems.value;
   const offlinePendingReview = items.filter((item) => item.status === "pending_review").length;
   const offlineReturned = items.filter((item) => isOwnOfflineDraftOrReturned(item)).length;
@@ -363,14 +364,14 @@ const summaryItems = computed(() => {
   const offlineCompleted = items.filter((item) => isOfflineCompleted(item)).length;
   const offlineEnded = items.filter((item) => isOfflineEnded(item)).length;
   const offlineActive = items.filter((item) => isOfflineActiveForCurrentUser(item)).length;
-  return [
-    { label: "当前记录", value: `${summary.value.total + offlineActive} 条` },
-    { label: "草稿", value: `${summary.value.drafts + offlineReturned} 条` },
-    { label: "审批中", value: `${summary.value.inProgress + offlinePendingReview} 条` },
-    { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds + offlinePendingLoan} 条`, tone: "primary" as const },
-    { label: "已完成", value: `${(summary.value.completed ?? 0) + offlineCompleted} 条` },
-    { label: "已放弃", value: `${(summary.value.ended ?? 0) + offlineEnded} 条` }
-  ];
+  return {
+    all: summary.value.total + offlineActive,
+    drafts: summary.value.drafts + offlineReturned,
+    in_progress: summary.value.inProgress + offlinePendingReview,
+    pending_funds: summary.value.pendingFunds + offlinePendingLoan,
+    completed: (summary.value.completed ?? 0) + offlineCompleted,
+    ended: (summary.value.ended ?? 0) + offlineEnded
+  };
 });
 function serializeSortQuery(sort: PersonalTableSort | null | undefined): string {
   if (!sort?.key) return "";
@@ -973,21 +974,8 @@ onMounted(async () => {
             :disabled="loading"
             @click="view = option.value"
           >
-            {{ option.label }}
+            {{ option.label }} {{ viewCountByKey[option.value] }}
           </t-button>
-        </div>
-        <div
-          class="expense-metrics-inline"
-          aria-label="费用申请概览"
-        >
-          <span
-            v-for="item in summaryItems"
-            :key="item.label"
-            class="expense-metric-chip"
-          >
-            <span>{{ item.label }}</span>
-            <strong :class="item.tone ? `tone-${item.tone}` : ''">{{ item.value }}</strong>
-          </span>
         </div>
       </div>
 
@@ -1123,9 +1111,6 @@ onMounted(async () => {
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="expense-table-count">共 {{ displayTotal }} 条 · 第 {{ currentPage }} 页</span>
-            </template>
             <template #code="{ row }">
               <div class="expense-code-cell">
                 <JgBusinessRecordLink
@@ -1246,7 +1231,7 @@ onMounted(async () => {
       </JgResultState>
 
       <footer class="jg-ledger-card__footer expense-ledger-footer">
-        <span>共 {{ displayTotal }} 条 · 第 {{ currentPage }} 页</span>
+        <span>共 {{ displayTotal }} 条 · 第 {{ currentPage }} / {{ totalPages }} 页</span>
         <t-pagination
           v-if="total > pageSize"
           size="small"
@@ -1330,33 +1315,6 @@ onMounted(async () => {
   background: var(--jg-color-brand);
 }
 
-.expense-metrics-inline {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--jg-space-md);
-}
-
-.expense-metric-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  white-space: nowrap;
-}
-
-.expense-metric-chip strong {
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-semibold);
-  font-variant-numeric: tabular-nums;
-}
-
-.expense-metric-chip strong.tone-primary {
-  color: var(--jg-color-brand);
-}
-
 .expense-ledger-toolbar {
   display: grid;
   gap: var(--jg-space-sm);
@@ -1423,12 +1381,6 @@ onMounted(async () => {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--jg-space-xs);
-}
-
-.expense-table-count {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
 }
 
 .expense-handler-cell {
@@ -1513,9 +1465,6 @@ onMounted(async () => {
 }
 
 @media (max-width: 767px) {
-  .expense-metrics-inline {
-    display: none;
-  }
   .expense-claim-workbench__filter-field,
   .expense-claim-workbench__filter-field--type,
   .expense-claim-workbench__filter-field--project,

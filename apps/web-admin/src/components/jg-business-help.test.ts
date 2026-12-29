@@ -75,14 +75,20 @@ describe("business-glossary and JgBusinessHelp (#675 M3)", () => {
     expect(emptyHtml).not.toContain("t-popup-stub");
   });
 
-  it("is mounted on ProjectOperatingOverviewPage and shared BusinessStatusSummary cards", () => {
+  it("is mounted on ProjectOperatingOverviewPage accounting tables and shared BusinessStatusSummary cards", () => {
     const overview = fs.readFileSync(
       path.join(srcRoot, "pages/projects/ProjectOperatingOverviewPage.vue"),
       "utf8"
     );
-    expect(overview).toContain("<JgBusinessHelp");
-    expect(overview).toContain('term="经营净现金流"');
-    expect(overview).toContain('term="含税合同额"');
+    expect(overview).toContain("<JgAccountingTable");
+    expect(overview).toContain('help-term="经营净现金流"');
+    expect(overview).toContain('help-term="含税合同额"');
+
+    const accountingTable = fs.readFileSync(
+      path.join(srcRoot, "components/JgAccountingTable.vue"),
+      "utf8"
+    );
+    expect(accountingTable).toContain("<JgBusinessHelp");
 
     const summary = fs.readFileSync(path.join(srcRoot, "components/BusinessStatusSummary.vue"), "utf8");
     expect(summary).toContain("<JgBusinessHelp");

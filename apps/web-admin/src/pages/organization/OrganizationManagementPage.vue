@@ -237,9 +237,6 @@
             :loading="directoryLoading"
             empty="暂无人员"
           >
-            <template #toolbar-left>
-              <span class="org-muted">共 {{ sortedUsers.length }} 人</span>
-            </template>
             <template #phone="{ row }">
               <span class="jg-mono-code">{{ row.phone }}</span>
             </template>
@@ -713,7 +710,6 @@ const sortedUsers = computed(() =>
   sortOrganizationUsers(filteredUsers.value, userTablePrefs.sort.value)
 );
 const summaryItems = computed<BusinessStatusSummaryItem[]>(() => [
-  { label: "部门数", value: String(directory.summary.departments), tone: "primary" },
   { label: "启用人员", value: String(directory.summary.activeUsers), tone: "success" },
   { label: "停用人员", value: String(directory.summary.inactiveUsers), tone: "warning" },
   { label: "岗位数", value: String(directory.summary.positions), tone: "default" }

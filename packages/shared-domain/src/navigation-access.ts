@@ -133,6 +133,20 @@ export const LOAN_LEDGER_READ_ROLE_KEYS = [
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
 
+/**
+ * 财务报表中心（`GET /finance-reports/*`）与项目内部银行总表的 7 个全局只读岗位，
+ * 严禁包含 `super_admin` 与项目级岗位；前后端（Nest Guard / Web 路由 / 侧栏 / 项目经营入口）共读此处唯一真相。
+ */
+export const FINANCE_REPORTS_READ_ROLE_KEYS = [
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_staff",
+  "finance_accountant",
+  "comprehensive_director"
+] as const satisfies readonly RoleKey[];
+
 /** 资金办理工作台及资金账户写入口的办理岗位（不含只读会计与董事长）。 */
 export const FUND_HANDLING_WORKBENCH_ROLE_KEYS = [
   "finance_staff",
@@ -336,6 +350,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
 
   fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS, globalOnly: true },
   loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS, globalOnly: true },
+  finance_reports: { kind: "positions", roles: FINANCE_REPORTS_READ_ROLE_KEYS, globalOnly: true },
   contract_legacy_debt_offset: {
     kind: "positions",
     roles: [

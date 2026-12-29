@@ -148,6 +148,33 @@ const companyTransferError = ref("");
 const expandedInternalAdvanceKeys = ref<string[]>([]);
 
 const bilateralListExpanded = ref(false);
+const draftBoxExpanded = ref(false);
+const draftCountsByKey = reactive<Record<string, number>>({
+  outbound_loan: 0,
+  outbound_loan_backfill: 0,
+  outbound_loan_repayment: 0,
+  loan_bilateral_offset: 0
+});
+const hasAnyDraftPermission = computed(
+  () =>
+    permissions.value.canCreateApprovalLoan ||
+    permissions.value.canCreateBackfillLoan ||
+    permissions.value.canCreateRepayment ||
+    permissions.value.canCreateBilateralOffset
+);
+const totalDraftCount = computed(
+  () =>
+    (permissions.value.canCreateApprovalLoan ? draftCountsByKey.outbound_loan : 0) +
+    (permissions.value.canCreateBackfillLoan ? draftCountsByKey.outbound_loan_backfill : 0) +
+    (permissions.value.canCreateRepayment ? draftCountsByKey.outbound_loan_repayment : 0) +
+    (permissions.value.canCreateBilateralOffset ? draftCountsByKey.loan_bilateral_offset : 0)
+);
+function updateDraftCount(key: string, count: number) {
+  draftCountsByKey[key] = count;
+  if (totalDraftCount.value === 0) {
+    draftBoxExpanded.value = false;
+  }
+}
 
 const ledgerTabs = computed(() => buildLoanLedgerTabs(summary.value));
 
@@ -771,6 +798,12 @@ onMounted(() => {
           <article
             class="loan-ledger__kpi-card loan-ledger__kpi-card--receivable"
             aria-label="应收借款总额"
+            role="button"
+            tabindex="0"
+            :aria-pressed="activeTab === 'outbound' || activeTab === 'employee'"
+            @click="handleTabChange('outbound')"
+            @keydown.enter.prevent="handleTabChange('outbound')"
+            @keydown.space.prevent="handleTabChange('outbound')"
           >
             <div class="loan-ledger__kpi-head">
               <span class="loan-ledger__kpi-label">应收借款总额（别人与员工欠我们）</span>
@@ -810,7 +843,7 @@ onMounted(() => {
                 variant="text"
                 theme="danger"
                 size="small"
-                @click="focusOverdueOutbound"
+                @click.stop="focusOverdueOutbound"
               >
                 查看逾期明细
               </t-button>
@@ -826,6 +859,12 @@ onMounted(() => {
           <article
             class="loan-ledger__kpi-card loan-ledger__kpi-card--payable"
             aria-label="应付借入总额"
+            role="button"
+            tabindex="0"
+            :aria-pressed="activeTab === 'inbound'"
+            @click="handleTabChange('inbound')"
+            @keydown.enter.prevent="handleTabChange('inbound')"
+            @keydown.space.prevent="handleTabChange('inbound')"
           >
             <div class="loan-ledger__kpi-head">
               <span class="loan-ledger__kpi-label">应付借入总额（外部垫资与借款）</span>
@@ -872,6 +911,12 @@ onMounted(() => {
           <article
             class="loan-ledger__kpi-card loan-ledger__kpi-card--internal"
             aria-label="公司内部互转借款隔离统计"
+            role="button"
+            tabindex="0"
+            :aria-pressed="activeTab === 'company_transfers'"
+            @click="handleTabChange('company_transfers')"
+            @keydown.enter.prevent="handleTabChange('company_transfers')"
+            @keydown.space.prevent="handleTabChange('company_transfers')"
           >
             <div class="loan-ledger__kpi-head">
               <span class="loan-ledger__kpi-label">公司内部互转与垫资未还余额</span>
@@ -987,32 +1032,59 @@ onMounted(() => {
       </section>
     </template>
 
-    <div class="loan-ledger__draft-panels">
-      <JgFormDraftListPanel
-        v-if="permissions.canCreateApprovalLoan"
-        form-key="outbound_loan"
-        title="我的对外出借草稿"
-        @resume="resumeFormDraft"
-      />
-      <JgFormDraftListPanel
-        v-if="permissions.canCreateBackfillLoan"
-        form-key="outbound_loan_backfill"
-        title="我的补录已出借草稿"
-        @resume="resumeFormDraft"
-      />
-      <JgFormDraftListPanel
-        v-if="permissions.canCreateRepayment"
-        form-key="outbound_loan_repayment"
-        title="我的收回本金草稿"
-        @resume="resumeFormDraft"
-      />
-      <JgFormDraftListPanel
-        v-if="permissions.canCreateBilateralOffset"
-        form-key="loan_bilateral_offset"
-        title="我的双向互抵草稿"
-        @resume="resumeFormDraft"
-      />
-    </div>
+    <section
+      v-if="hasAnyDraftPermission"
+      class="loan-ledger__draft-panels"
+      aria-label="我的借款草稿箱"
+    >
+      <div
+        v-if="totalDraftCount > 0"
+        class="loan-ledger__bilateral-header"
+      >
+        <span class="loan-ledger__kpi-label">我的借款草稿箱（共 {{ totalDraftCount }} 份）</span>
+        <t-button
+          variant="outline"
+          size="small"
+          :aria-expanded="draftBoxExpanded"
+          @click="draftBoxExpanded = !draftBoxExpanded"
+        >
+          {{ draftBoxExpanded ? "收起草稿箱" : `展开草稿箱（${totalDraftCount}）` }}
+        </t-button>
+      </div>
+      <div
+        v-show="draftBoxExpanded"
+        class="loan-ledger__draft-panels"
+      >
+        <JgFormDraftListPanel
+          v-if="permissions.canCreateApprovalLoan"
+          form-key="outbound_loan"
+          title="我的对外出借草稿"
+          @loaded="(items) => updateDraftCount('outbound_loan', items.length)"
+          @resume="resumeFormDraft"
+        />
+        <JgFormDraftListPanel
+          v-if="permissions.canCreateBackfillLoan"
+          form-key="outbound_loan_backfill"
+          title="我的补录已出借草稿"
+          @loaded="(items) => updateDraftCount('outbound_loan_backfill', items.length)"
+          @resume="resumeFormDraft"
+        />
+        <JgFormDraftListPanel
+          v-if="permissions.canCreateRepayment"
+          form-key="outbound_loan_repayment"
+          title="我的收回本金草稿"
+          @loaded="(items) => updateDraftCount('outbound_loan_repayment', items.length)"
+          @resume="resumeFormDraft"
+        />
+        <JgFormDraftListPanel
+          v-if="permissions.canCreateBilateralOffset"
+          form-key="loan_bilateral_offset"
+          title="我的双向互抵草稿"
+          @loaded="(items) => updateDraftCount('loan_bilateral_offset', items.length)"
+          @resume="resumeFormDraft"
+        />
+      </div>
+    </section>
 
     <JgLedgerCard
       :tabs="ledgerTabs"
@@ -1206,79 +1278,6 @@ onMounted(() => {
           theme="info"
           :message="companyTransferData?.isolationNotice || '公司内部跨账户往来，不计入上方对外应收/应付总额。'"
         />
-
-        <div
-          v-if="activeTab === 'outbound' && outboundView === 'by_borrower' && outboundBorrowerData"
-          class="loan-ledger__tab-totals"
-        >
-          <span>累计借出 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundBorrowerData.totals.totalPrincipalYuan) }}</strong></span>
-          <span>直接收回 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundBorrowerData.totals.totalConfirmedRepaymentYuan) }}</strong></span>
-          <span>合同抵扣 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundBorrowerData.totals.totalConfirmedContractOffsetYuan) }}</strong></span>
-          <span>双向互抵 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundBorrowerData.totals.totalConfirmedBilateralOffsetYuan) }}</strong></span>
-          <span>坏账核销 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundBorrowerData.totals.totalConfirmedWriteOffYuan) }}</strong></span>
-          <span>当前净待还 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundBorrowerData.totals.netRemainingPrincipalYuan) }}</strong></span>
-          <span
-            v-if="outboundBorrowerData.totals.overdueCount > 0"
-            class="jg-money--risk"
-          >
-            逾期 {{ outboundBorrowerData.totals.overdueCount }} 笔 / {{ formatLoanLedgerYuan(outboundBorrowerData.totals.overdueAmountYuan) }}
-          </span>
-        </div>
-
-        <div
-          v-else-if="activeTab === 'outbound' && outboundView === 'by_loan' && outboundLoanData"
-          class="loan-ledger__tab-totals"
-        >
-          <span>申请总额 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundLoanData.totals.totalLoanAmountYuan) }}</strong></span>
-          <span>有效实放本金 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundLoanData.totals.totalPrincipalYuan) }}</strong></span>
-          <span>累计减债 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundLoanData.totals.totalAllocatedReductionYuan) }}</strong></span>
-          <span>坏账核销 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundLoanData.totals.totalConfirmedWriteOffYuan) }}</strong></span>
-          <span>当前剩余待还 <strong class="jg-money">{{ formatLoanLedgerYuan(outboundLoanData.totals.netRemainingPrincipalYuan) }}</strong></span>
-        </div>
-
-        <div
-          v-else-if="activeTab === 'employee' && employeeData"
-          class="loan-ledger__tab-totals"
-        >
-          <span>累计放款 <strong class="jg-money">{{ formatLoanLedgerYuan(employeeData.totals.totalFundedYuan) }}</strong></span>
-          <span>报销已冲抵 <strong class="jg-money">{{ formatLoanLedgerYuan(employeeData.totals.totalOffsetYuan) }}</strong></span>
-          <span>已退回余款 <strong class="jg-money">{{ formatLoanLedgerYuan(employeeData.totals.totalRepaidYuan) }}</strong></span>
-          <span>在途报销占用 <strong class="jg-money">{{ formatLoanLedgerYuan(employeeData.totals.totalReservedOffsetYuan) }}</strong></span>
-          <span>当前未清余额 <strong class="jg-money">{{ formatLoanLedgerYuan(employeeData.totals.totalBalanceYuan) }}</strong></span>
-        </div>
-
-        <div
-          v-else-if="activeTab === 'inbound' && inboundData"
-          class="loan-ledger__tab-totals"
-        >
-          <span>累计借入 <strong class="jg-money">{{ formatLoanLedgerYuan(inboundData.totals.totalPrincipalYuan) }}</strong></span>
-          <span>正式已还 <strong class="jg-money">{{ formatLoanLedgerYuan(inboundData.totals.totalFormalPaidYuan) }}</strong></span>
-          <span>补录已还 <strong class="jg-money">{{ formatLoanLedgerYuan(inboundData.totals.totalBackfillRepaidYuan) }}</strong></span>
-          <span>双向互抵 <strong class="jg-money">{{ formatLoanLedgerYuan(inboundData.totals.totalBilateralOffsetYuan) }}</strong></span>
-          <span>当前净待还 <strong class="jg-money">{{ formatLoanLedgerYuan(inboundData.totals.netRemainingPrincipalYuan) }}</strong></span>
-          <span
-            v-if="isPositiveYuan(inboundData.totals.excessRepaidYuan)"
-            class="loan-ledger__warning-text"
-          >
-            超还待核对差额 {{ formatLoanLedgerYuan(inboundData.totals.excessRepaidYuan) }}
-          </span>
-        </div>
-
-        <div
-          v-else-if="activeTab === 'company_transfers' && companyTransferData"
-          class="loan-ledger__tab-totals"
-        >
-          <span>内部累计借出 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.totalLoanedYuan) }}</strong></span>
-          <span>内部累计归还 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.totalRepaidYuan) }}</strong></span>
-          <span>在途调剂 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.inTransitYuan) }}</strong></span>
-          <span>内部互转净未还 <strong class="jg-money">{{ formatLoanLedgerYuan(companyTransferData.summary.netOutstandingBalanceYuan) }}</strong></span>
-          <span v-if="companyTransferData.internalCompanyAdvanceSummary">
-            内部公司垫资净待还
-            <strong class="jg-money">
-              {{ formatLoanLedgerYuan(companyTransferData.internalCompanyAdvanceSummary.netRemainingPrincipalYuan) }}
-            </strong>
-          </span>
-        </div>
       </template>
 
       <!-- Desktop Tables -->
@@ -2423,15 +2422,6 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   min-height: var(--jg-layout-control-height);
-}
-
-.loan-ledger__tab-totals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
 }
 
 .loan-ledger__internal-sections {
