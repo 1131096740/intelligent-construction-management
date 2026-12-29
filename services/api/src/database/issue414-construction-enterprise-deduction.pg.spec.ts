@@ -63,7 +63,6 @@ describe("issue 414 construction enterprise deduction PostgreSQL", () => {
           prisma as never,
           new AuditService(),
           auth as never,
-          undefined,
           operatingSources as never
         );
         const corrections = new ProjectConstructionPaymentCorrectionService(

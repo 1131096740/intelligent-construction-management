@@ -1100,7 +1100,6 @@ function goBackToPaymentLedger() {
   if (!target) return;
   void router.push(target.path);
 }
-const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
 watch(
   [paymentHeaderWrapRef, () => route.params.paymentId, () => paymentDetail.value?.id],
@@ -1109,7 +1108,6 @@ watch(
 );
 const paymentApprovalCapability =
   ref<PaymentLifecycleDetailReadModel | null>(null);
-let paymentApprovalCapabilityGeneration = 0;
 const detailLoading = ref(false);
 const paymentDetailLoadError = ref("");
 const props = defineProps<{ initialRecordTab?: "execution" }>();
@@ -2075,7 +2073,6 @@ async function reloadPaymentDetail() {
   const paymentId = routePaymentId();
   paymentDetailEpoch += 1;
   invalidatePaymentReviewDialog();
-  paymentApprovalCapabilityGeneration += 1;
   paymentApprovalCapability.value = null;
   if (!paymentId) {
     paymentDetail.value = null;
@@ -2102,7 +2099,6 @@ async function reloadPaymentDetail() {
     const downloadableEvidenceFileIds = (viewDetail.evidenceFiles ?? [])
       .filter((file) => Boolean(file.canDownload && file.fileId))
       .map((file) => file.fileId);
-    paymentApprovalCapabilityGeneration += 1;
     paymentApprovalCapability.value = serverDetail;
     paymentDetail.value = viewDetail;
     const revision = viewDetail.revisionSubmissionContext;
@@ -2124,7 +2120,6 @@ async function reloadPaymentDetail() {
     ) {
       return false;
     }
-    paymentApprovalCapabilityGeneration += 1;
     paymentApprovalCapability.value = null;
     paymentDetail.value = null;
     const reason = formatUnknownApiError(error, "未知错误");
@@ -2187,7 +2182,6 @@ function clearPaymentDetailTransientState() {
   paymentReviewBusyOwnerId = 0;
   paymentActionForm.selfReviewPassword = "";
   inlineApprovalPanelRef.value?.reset();
-  paymentApprovalCapabilityGeneration += 1;
   paymentApprovalCapability.value = null;
   paymentDetail.value = null;
   detailLoading.value = false;

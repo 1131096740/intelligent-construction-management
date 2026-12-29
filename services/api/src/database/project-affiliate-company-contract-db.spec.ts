@@ -10,7 +10,6 @@ import { ProjectUpstreamFundFactOperatingSourceAdapter,ProjectAffiliateContractF
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ContractEconomicReviewService } from "../contract-ledger/contract-economic-review.service";
 import { AuditService } from "../audit/audit.service";
@@ -289,7 +288,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       const upperSettlement=await business.recordSettlementFact(f.projectId,f.recorderId,{contractLedgerId:upper.id,affiliateCompanyContractId:upper.id,counterpartyName:"我方建设有限公司",settledAt:"2026-08-10",periodLabel:"对上第一期",amountCents:"60000",basisType:"oral",description:"对上已确认履约",idempotencyKey:randomUUID()});
       await business.confirmSettlementFact(f.projectId,upperSettlement.id,f.directorId,{confirmationPassword:"test-password",confirmationActionId:randomUUID()});
       const invoice=await prisma.invoiceRecord.create({data:{projectId:f.projectId,identityKey:randomUUID(),invoiceType:"vat_general",invoiceCode:"123456789012",invoiceNumber:randomUUID(),issueDate:new Date("2026-08-11"),sellerName:"我方建设有限公司",buyerName:"挂靠建设集团",totalAmountCents:60000n,allocatableAmountCents:60000n,fileId:await newFile(),uploadedByUserId:f.recorderId,sourceBusinessType:"project_upstream_fund_fact",sourceBusinessId:upperSettlement.id}});
-      const projectService=new ProjectService(prisma as never,audit,auth as never,new ProjectFundingAvailabilityService(),replay,undefined,new ProjectUpstreamFundBusinessEntryService(audit));
+      const projectService=new ProjectService(prisma as never,audit,auth as never,replay,undefined,new ProjectUpstreamFundBusinessEntryService(audit));
       const recorderSignatureFile = await prisma.fileObject.create({
         data: {
           bucket: "private-local", objectKey: `tests/${randomUUID()}.png`,

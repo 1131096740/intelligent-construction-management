@@ -254,7 +254,12 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
         paymentMethod: "bank_transfer",
         voucherFileId: voucher,
         confirmationPassword: "current-password",
-        note: "公司补付垫付员工"
+        note: "公司补付垫付员工",
+        registeredFunding: {
+          scopeKey: `company:${fixture.companyId}`,
+          expectedRegistrationId: fixture.openingId,
+          sourceAllocations: [{ sourceBatchId: fixture.sourceBatchId, amountCents: "150000" }]
+        }
       });
       expect(payment.status).toBe("paid");
       expect((await prisma.expenseClaim.findUniqueOrThrow({ where: { id: direct.id } })).fundedAmountCents).toBe(150000n);
@@ -351,7 +356,7 @@ async function seedFixture(prisma: PrismaClient) {
   const procurementAttachmentFileId = randomUUID();
   const procurementAttachmentId = randomUUID();
 
-  await prisma.companyEntity.create({ data: { id: companyId, name: `合成费用公司 ${prefix}`, dataStatus: "complete" } });
+  await prisma.companyEntity.create({ data: { id: companyId, name: `合成费用公司 ${prefix}`, unifiedSocialCreditCode: "91520100MA6DJX0101", dataStatus: "complete" } });
   await prisma.project.create({
     data: {
       id: projectId,
@@ -577,6 +582,8 @@ async function seedFixture(prisma: PrismaClient) {
     procurementId,
     versionId,
     accountId,
+    openingId,
+    sourceBatchId,
     procurementAttachmentFileId,
     generalProcurementId,
     companyDailyProcurementId

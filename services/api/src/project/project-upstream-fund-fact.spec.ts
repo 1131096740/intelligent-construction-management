@@ -296,7 +296,6 @@ describe("ProjectService upstream fund facts", () => {
       prisma as never,
       undefined,
       auth as never,
-      undefined,
       sources as never,
       undefined,
       entrySnapshots as never
@@ -420,7 +419,6 @@ describe("ProjectService upstream fund facts", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       upstreamFundEntrySnapshotService() as never
     );
 
@@ -484,7 +482,6 @@ describe("ProjectService upstream fund facts", () => {
     };
     const service = new ProjectService(
       prisma as never,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -581,7 +578,6 @@ describe("ProjectService upstream fund facts", () => {
     };
     const service = new ProjectService(
       prisma as never,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1093,7 +1089,6 @@ describe("ProjectService upstream fund facts", () => {
       prisma as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       sources as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -1252,7 +1247,6 @@ describe("ProjectService upstream fund facts", () => {
       prisma as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       sources as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -1699,7 +1693,6 @@ describe("ProjectService upstream fund facts", () => {
       { $transaction: jest.fn(async (cb: (client: typeof tx1) => unknown) => cb(tx1)) } as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -1744,7 +1737,6 @@ describe("ProjectService upstream fund facts", () => {
       { $transaction: jest.fn(async (cb: (client: typeof tx2) => unknown) => cb(tx2)) } as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -1777,7 +1769,6 @@ describe("ProjectService upstream fund facts", () => {
       { $transaction: jest.fn(async (cb: (client: typeof tx3) => unknown) => cb(tx3)) } as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -1816,7 +1807,6 @@ describe("ProjectService upstream fund facts", () => {
       { $transaction: jest.fn(async (cb: (client: typeof tx4) => unknown) => cb(tx4)) } as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -1936,7 +1926,6 @@ describe("ProjectService upstream fund facts", () => {
       prisma as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       sources as never
     );
 
@@ -2108,7 +2097,6 @@ describe("ProjectService upstream fund facts", () => {
       { $transaction: jest.fn(async (cb: (client: typeof txReg) => unknown) => cb(txReg)) } as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -2151,7 +2139,6 @@ describe("ProjectService upstream fund facts", () => {
       { $transaction: jest.fn(async (cb: (client: typeof txSigned) => unknown) => cb(txSigned)) } as never,
       undefined,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       upstreamFundEntrySnapshotService() as never
@@ -2298,7 +2285,6 @@ describe("ProjectService upstream fund facts", () => {
         { $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx)) } as never,
         undefined,
         { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-        undefined,
         { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never,
         undefined,
         upstreamFundEntrySnapshotService() as never

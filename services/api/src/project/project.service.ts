@@ -35,9 +35,6 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { PrismaService } from "../database/prisma.service";
 import { moneyCentsToApi } from "../money/decimal-money";
-import {
-  ProjectFundingAvailabilityService
-} from "../project-funding/project-funding-availability.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import {
   missingOperatingSourceReplayService,
@@ -153,9 +150,6 @@ export class ProjectService {
     private readonly audit: AuditService = new AuditService(),
     @Optional()
     private readonly auth?: AuthService,
-    @Optional()
-    private readonly _funding: ProjectFundingAvailabilityService =
-      new ProjectFundingAvailabilityService(),
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
@@ -166,9 +160,7 @@ export class ProjectService {
     @Optional()
     private readonly masterDataAccess: CompanyEntityAccess = new CompanyEntityAccess(prisma),
     @Optional() private readonly approvalNotifications?: ApprovalTransitionNotificationService
-  ) {
-    void this._funding;
-  }
+  ) {}
 
   private get dependencies() {
     return {

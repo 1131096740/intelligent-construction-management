@@ -270,10 +270,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
       };
       const audit = { record: jest.fn().mockResolvedValue(undefined) };
       const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
-      const funding = {
-        lockFundingContext: jest.fn().mockResolvedValue(undefined),
-        assertPersistedProjectFundingLedgerCoverage: jest.fn().mockResolvedValue(undefined)
-      };
       const operatingSources = {
         appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue({ id: "op-1" })
       };
@@ -283,7 +279,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         prisma as never,
         audit as never,
         auth as never,
-        funding as never,
         operatingSources as never,
         undefined,
         entryService
@@ -294,7 +289,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         tx,
         audit,
         auth,
-        funding,
         operatingSources,
         createdFacts,
         ...accountMocks

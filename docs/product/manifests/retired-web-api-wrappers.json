@@ -3,27 +3,11 @@
   "purpose": "PR1-GLR-03 explicit non-production wrapper retirement evidence",
   "entries": [
     {
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "classification": "test_only",
-      "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13.",
-      "wrappers": [
-        "recordPaymentExecution"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "classification": "test_only",
       "reason": "Internal helper called by active recordProjectAffiliateCompanyContractWithUpload in project-operating.api.ts.",
       "wrappers": [
         "recordProjectAffiliateCompanyContract"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "classification": "unreferenced",
-      "reason": "Internal helper called by recordPaymentExecutionWithUpload in payment-core.api.ts; retained until legacy payment execution flow is retired in PR-S13.",
-      "wrappers": [
-        "uploadPaymentExecutionPrivateFile"
       ]
     },
     {

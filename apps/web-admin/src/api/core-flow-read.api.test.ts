@@ -2967,16 +2967,6 @@ function paymentReviewActionInput(
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((accept, decline) => {
-    resolve = accept;
-    reject = decline;
-  });
-  return { promise, reject, resolve };
-}
-
 function jsonResponse(body: unknown): Response {
   return {
     ok: true,

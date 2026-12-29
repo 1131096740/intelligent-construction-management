@@ -17,7 +17,6 @@ import { REGISTERED_PAYMENT_IMPACT_READER } from "../payment/registered-payment-
 import { RegisteredPaymentExecutionController } from "../payment/registered-payment-execution.controller";
 import { RegisteredPaymentExecutionService } from "../payment/registered-payment-execution.service";
 import { RegisteredPaymentNotificationService } from "../payment/registered-payment-notification.service";
-import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { DatabaseModule } from "./database.module";
 import { Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { ServiceUnavailableException } from "@nestjs/common";
@@ -25,7 +24,7 @@ import { ServiceUnavailableException } from "@nestjs/common";
 // This composition is not an admission or a runner. A dedicated caller must
 // install the ingress fence before init and seal/qualify every provider.
 @Module({
- imports:[DatabaseModule,AuthModule,AuditModule,FileModule,FundAccountModule,OperatingLedgerModule,ProjectFundingModule,BusinessEntryTransactionModule],
+ imports:[DatabaseModule,AuthModule,AuditModule,FileModule,FundAccountModule,OperatingLedgerModule,BusinessEntryTransactionModule],
  controllers:[RegisteredPaymentExecutionController,PaymentController,MeController],
  providers:[PaymentAmountService,PaymentRequestService,PaymentReadService,RegisteredPaymentExecutionService,RegisteredPaymentNotificationService,ApprovalSmsService,MeService,Task16RegistrationErrorFilter,
   {provide:APP_FILTER,useExisting:Task16RegistrationErrorFilter},{provide:REGISTERED_PAYMENT_IMPACT_READER,useValue:()=>{throw new ServiceUnavailableException("暂时无法核对实付影响，请稍后查询");}}]

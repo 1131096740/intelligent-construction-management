@@ -2219,14 +2219,14 @@ export class MeService {
       if (!activeNodes.length) continue;
 
       let hasTodo = false;
-      for (const { index: nodeIndex, node } of activeNodes) {
+      for (const { node } of activeNodes) {
         const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
           ? await this.canActOnProcurementNode(node, userId, projectId)
           : supportsIndirect
             ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
             : this.hasDirectRoleTodo(node, roleKeys);
         const hasDirectTodo = hasRoleTodo &&
-          this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, undefined, nodeIndex);
+          this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
         if (hasDirectTodo) {
           hasTodo = true;
           break;
@@ -4929,9 +4929,7 @@ export class MeService {
                     entry.node,
                     roleKeys,
                     userId,
-                    actorRoleScopes,
-                    detail,
-                    entry.idx
+                    actorRoleScopes
                   )
                 )
               )
@@ -5002,9 +5000,7 @@ export class MeService {
           node,
           roleKeys,
           userId,
-          actorRoleScopes,
-          detail,
-          resolvedNodeIndex
+          actorRoleScopes
         ));
       const hasDelegatedTodo = Boolean(delegatedNode) || (
         !allowDelegationForInstance || hasDirectTodo
@@ -5320,7 +5316,6 @@ export class MeService {
       instance: ApprovalInstanceForWorkItem,
       detail: ApprovalBusinessDetail,
       node: ApprovalNode,
-      idx: number,
       roleKeys: RoleKey[],
       actorRoleScopes: ApprovalActorRoleScopes
     ): boolean => {
@@ -5367,14 +5362,14 @@ export class MeService {
         if (!matchesLiveRole && !this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)) {
           return false;
         }
-        return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, detail, idx);
+        return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
       }
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const roleMatch = supportsIndirect
         ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
         : this.hasDirectRoleTodo(node, roleKeys);
       if (!roleMatch) return false;
-      return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, detail, idx);
+      return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
     };
 
     const formalItems: WorkItem[] = [];
@@ -5433,14 +5428,14 @@ export class MeService {
       const currentNode = nodes[instance.currentNodeIndex];
       if (
         currentNode &&
-        matchesNodeForUpcoming(instance, detail, currentNode, instance.currentNodeIndex, roleKeys, actorRoleScopes)
+        matchesNodeForUpcoming(instance, detail, currentNode, roleKeys, actorRoleScopes)
       ) {
         continue;
       }
 
       let myUpcomingNodeIndex: number | null = null;
       for (let idx = instance.currentNodeIndex + 1; idx < nodes.length; idx += 1) {
-        if (matchesNodeForUpcoming(instance, detail, nodes[idx]!, idx, roleKeys, actorRoleScopes)) {
+        if (matchesNodeForUpcoming(instance, detail, nodes[idx]!, roleKeys, actorRoleScopes)) {
           myUpcomingNodeIndex = idx;
           break;
         }
@@ -7313,7 +7308,6 @@ export class MeService {
             )
           : null;
       const currentNode = directCurrentEntry?.node ?? scopedDelegateNode ?? parallelDelegatedNode;
-      const currentNodeIndex = directCurrentEntry?.index ?? instance.currentNodeIndex;
       if (!currentNode) {
         continue;
       }
@@ -7329,9 +7323,7 @@ export class MeService {
           currentNode,
           roleKeys,
           userId,
-          actorRoleScopes,
-          undefined,
-          currentNodeIndex
+          actorRoleScopes
         );
       const hasDelegatedTodo = Boolean(scopedDelegateNode ?? parallelDelegatedNode) || (
         allowDelegationForInstance && !hasDirectTodo
@@ -7721,9 +7713,7 @@ export class MeService {
     node: ApprovalNode,
     roleKeys: RoleKey[],
     userId: string,
-    actorRoleScopes?: ApprovalActorRoleScopes,
-    _detail?: ApprovalBusinessDetail,
-    _nodeIndex?: number
+    actorRoleScopes?: ApprovalActorRoleScopes
   ) {
     if (instance.applicantUserId !== userId) {
       return true;

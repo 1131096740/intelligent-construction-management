@@ -629,7 +629,6 @@ describe("ProjectService", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       projection as never
     );
 
@@ -714,7 +713,6 @@ describe("ProjectService", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       { acquireCompatibilityReadSlot: jest.fn().mockReturnValue(release) } as never
     );
 
@@ -762,7 +760,6 @@ describe("ProjectService", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       { acquireCompatibilityReadSlot: jest.fn().mockReturnValue(release) } as never
     );
 
@@ -778,7 +775,6 @@ describe("ProjectService", () => {
     const prisma = { $transaction: jest.fn() };
     const service = new ProjectService(
       prisma as never,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -802,7 +798,6 @@ describe("ProjectService", () => {
     const prisma = { $transaction: jest.fn() };
     const service = new ProjectService(
       prisma as never,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -931,7 +926,6 @@ describe("ProjectService", () => {
       prisma as never,
       undefined,
       auth as never,
-      undefined,
       operatingSources as never
     );
 
@@ -2301,7 +2295,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, projection as never);
 
       const result = await service.getOperatingFundsOverview("project-1", "finance-1");
 
@@ -2363,7 +2357,7 @@ describe("ProjectService", () => {
             canExportDetail: true
           }))
       };
-      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, projection as never);
 
       const uncappedResult = await service.getOperatingFundsOverview("project-1", "finance-1");
       expect(uncappedResult.business).toEqual(expect.objectContaining({
@@ -2626,7 +2620,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, projection as never);
 
       const result = await service.getOperatingFundsOverview("project-1", "finance-1");
 
@@ -2768,7 +2762,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service42883 = new ProjectService(tx42883 as never, undefined, undefined, undefined, undefined, projection42883 as never);
+      const service42883 = new ProjectService(tx42883 as never, undefined, undefined, undefined, projection42883 as never);
       const fallbackResult = await service42883.getOperatingFundsOverview("project-1", "finance-1");
 
       expect(fallbackResult.contractDrilldown[0]).toMatchObject({
@@ -2802,7 +2796,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service42501 = new ProjectService(tx42501 as never, undefined, undefined, undefined, undefined, projection42501 as never);
+      const service42501 = new ProjectService(tx42501 as never, undefined, undefined, undefined, projection42501 as never);
       await expect(service42501.getOperatingFundsOverview("project-1", "finance-1")).rejects.toThrow("42501");
       expect(executeRawUnsafe).toHaveBeenNthCalledWith(1, "SAVEPOINT jg_read_signed_changes_v1");
       expect(executeRawUnsafe).toHaveBeenNthCalledWith(2, "ROLLBACK TO SAVEPOINT jg_read_signed_changes_v1");
@@ -2822,7 +2816,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const serviceNoRaw = new ProjectService(txNoRaw as never, undefined, undefined, undefined, undefined, projectionNoRaw as never);
+      const serviceNoRaw = new ProjectService(txNoRaw as never, undefined, undefined, undefined, projectionNoRaw as never);
       const noRawResult = await serviceNoRaw.getOperatingFundsOverview("project-1", "finance-1");
       expect(noRawResult.contractDrilldown[0]).toMatchObject({
         contractKey: "c-1",
@@ -2861,7 +2855,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, projection as never);
 
       const result = await service.getOperatingFundsOverview("project-1", "finance-1");
 
@@ -2974,7 +2968,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, projection as never);
 
       const result = await service.getOperatingFundsOverview("project-1", "finance-1");
 
@@ -3084,7 +3078,7 @@ describe("ProjectService", () => {
           })
         )
       };
-      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, projection as never);
 
       const result = await service.getOperatingFundsOverview("project-1", "finance-1");
 
