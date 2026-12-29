@@ -21,7 +21,6 @@ import type { OutboundLoanWriteOffService } from "../outbound-loan/outbound-loan
 import type { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
 import type { PaymentRequestService } from "../payment/payment-request.service";
 import type { PaymentPlanService } from "../payment-plan/payment-plan.service";
-import type { ProjectService } from "../project/project.service";
 import type { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
 import type { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import type { TemporaryContractAdvanceService } from "../temporary-contract-advance/temporary-contract-advance.service";
@@ -42,11 +41,10 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "outbound_loan_write_off",
   "fund_account_balance_registration",
   "contract_work_completion",
-  "temporary_contract_advance_expense_conversion",
-  "project_financing_quota"
+  "temporary_contract_advance_expense_conversion"
 ]);
 
-/** 全部 19 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
+/** 全部 18 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
 export const RESERVED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set();
 
 export function resolveApprovalWithdrawHint(
@@ -116,8 +114,7 @@ export function isEligibleWithdrawalActor(
     return instance.applicantUserId === actorId && handlerId === actorId;
   }
   if (
-    instance.businessType === "temporary_contract_advance_expense_conversion" ||
-    instance.businessType === "project_financing_quota"
+    instance.businessType === "temporary_contract_advance_expense_conversion"
   ) {
     const requestedByUserId =
       typeof business?.requestedByUserId === "string"
@@ -211,7 +208,6 @@ export function isBusinessStatusWithdrawable(
     case "contract_work_completion":
       return status === undefined || status === "in_approval";
     case "temporary_contract_advance_expense_conversion":
-    case "project_financing_quota":
       return status === undefined || status === "approval_pending";
     default:
       return false;
@@ -411,12 +407,6 @@ export class ApprovalWithdrawalDispatcherService {
           "暂付款转无合同费用"
         );
         return service.withdrawExpenseConversionById(instance.businessId, actorId, {
-          ...(trimmedReason ? { reason: trimmedReason } : {})
-        });
-      }
-      case "project_financing_quota": {
-        const service = this.resolveService<ProjectService>("ProjectService", "项目垫资额度");
-        return service.withdrawProjectFinancingQuotaById(instance.businessId, actorId, {
           ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }

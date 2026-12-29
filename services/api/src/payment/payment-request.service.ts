@@ -32,9 +32,6 @@ import { assertCanBindPrivateFileInTransaction } from "../file/file-business-bin
 import {
   PaymentExecutionSharedAllocationService
 } from "./payment-execution-shared-allocation.service";
-import {
-  ProjectFundingAvailabilityService
-} from "../project-funding/project-funding-availability.service";
 import { ContractTakeoverBalanceService } from "../contract-takeover/contract-takeover-balance.service";
 import {
   missingOperatingSourceReplayService,
@@ -50,7 +47,6 @@ import type { AbandonPaymentRequestDto } from "./dto/abandon-payment-request.dto
 import type { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
 import type { GeneratePaymentPdfArchiveDto } from "./dto/generate-payment-pdf-archive.dto";
 import type { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
-import type { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import type { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
 import type {
   RevisePaymentRequestDto,
@@ -104,7 +100,6 @@ export class PaymentRequestService {
     private readonly delegations?: ApprovalDelegationService,
     @Optional()
     private readonly approvalForms?: ApprovalFormService,
-    private readonly projectFunding?: ProjectFundingAvailabilityService,
     @Optional()
     private readonly takeoverBalances?: ContractTakeoverBalanceService,
     @Inject(OperatingSourceReplayService)
@@ -133,7 +128,6 @@ export class PaymentRequestService {
       files: this.files,
       operatingSources: this.operatingSources,
       prisma: this.prisma,
-      projectFunding: this.projectFunding,
       registeredNotifications: this.registeredNotifications,
       sharedAllocations: this.sharedAllocations,
       takeoverBalances: this.takeoverBalances,
@@ -340,10 +334,6 @@ export class PaymentRequestService {
   }
 
   async recordRegisteredExecution(paymentId: string, actorUserId: string, input: RecordRegisteredPaymentExecutionDto) {
-    return executePayment(this.dependencies, paymentId, actorUserId, { ...input, voucherFileId: "" }, input);
-  }
-
-  async recordExecution(paymentId: string, actorUserId: string, input: RecordPaymentExecutionDto) {
     return executePayment(this.dependencies, paymentId, actorUserId, input);
   }
 

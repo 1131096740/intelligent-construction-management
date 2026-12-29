@@ -25,9 +25,7 @@ type ProjectMoneyBodyMethod =
   | "recordAffiliateCompanyContract"
   | "confirmAffiliateCompanyContract"
   | "recordOwnerContract"
-  | "confirmOwnerContract"
-  | "reviewProjectFinancingQuota"
-  | "terminateProjectFinancingQuota";
+  | "confirmOwnerContract";
 
 const projectMoneyBodyIndex: Record<ProjectMoneyBodyMethod, number> = {
   assignAffiliate: 2,
@@ -43,9 +41,7 @@ const projectMoneyBodyIndex: Record<ProjectMoneyBodyMethod, number> = {
   recordAffiliateCompanyContract: 2,
   confirmAffiliateCompanyContract: 3,
   recordOwnerContract: 2,
-  confirmOwnerContract: 3,
-  reviewProjectFinancingQuota: 3,
-  terminateProjectFinancingQuota: 3
+  confirmOwnerContract: 3
 };
 
 function projectMoneyBodyMetatype(method: ProjectMoneyBodyMethod) {
@@ -96,20 +92,6 @@ describe("ProjectController authorization wiring", () => {
     fileId: string;
   };
   type OwnerContractConfirmBody = { confirmationPassword: string };
-  type ProjectFinancingQuotaReviewBody = {
-    actionId: string;
-    expectedLifecycleToken: string;
-    decision: "approve" | "reject";
-    confirmationPassword: string;
-    comment?: string;
-    selfReviewReason?: string;
-  };
-  type ProjectFinancingQuotaTerminationBody = {
-    actionId: string;
-    expectedLifecycleToken: string;
-    reason: string;
-    confirmationPassword: string;
-  };
 
   it("no longer exposes the permanently retired legacy project routes", () => {
     expect(ProjectController.prototype).not.toHaveProperty("recordReceipt");
@@ -124,6 +106,15 @@ describe("ProjectController authorization wiring", () => {
     expect(ProjectController.prototype).not.toHaveProperty("updateSettlementExceptionQuotaDraft");
     expect(ProjectController.prototype).not.toHaveProperty("resubmitSettlementExceptionQuota");
     expect(ProjectController.prototype).not.toHaveProperty("abandonSettlementExceptionQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("projectFinancingQuotaWorkbench");
+    expect(ProjectController.prototype).not.toHaveProperty("projectFinancingQuotaReviewCapability");
+    expect(ProjectController.prototype).not.toHaveProperty("projectFinancingQuotaTerminationCapability");
+    expect(ProjectController.prototype).not.toHaveProperty("reviewProjectFinancingQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("terminateProjectFinancingQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("withdrawProjectFinancingQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("updateProjectFinancingQuotaDraft");
+    expect(ProjectController.prototype).not.toHaveProperty("resubmitProjectFinancingQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("abandonProjectFinancingQuota");
     expect(ProjectController.prototype).not.toHaveProperty("requestProjectFinancingQuota");
     expect(ProjectController.prototype).not.toHaveProperty(
       "uploadProjectFinancingQuotaPrivateFile"
@@ -263,26 +254,7 @@ describe("ProjectController authorization wiring", () => {
         fileId: "file-1"
       }
     ],
-    ["confirmOwnerContract", { confirmationPassword: "current-password" }],
-    [
-      "reviewProjectFinancingQuota",
-      {
-        actionId: "22222222-2222-4222-8222-222222222222",
-        expectedLifecycleToken: "a".repeat(64),
-        decision: "reject",
-        confirmationPassword: "current-password",
-        comment: "资料不足"
-      }
-    ],
-    [
-      "terminateProjectFinancingQuota",
-      {
-        actionId: "33333333-3333-4333-8333-333333333333",
-        expectedLifecycleToken: "a".repeat(64),
-        reason: "项目已具备自有资金，不再允许新占用",
-        confirmationPassword: "current-password"
-      }
-    ]
+    ["confirmOwnerContract", { confirmationPassword: "current-password" }]
   ] as const)("accepts a valid %s body through its controller runtime DTO", async (method, value) => {
     const result = await validateProjectMoneyBody(method, value);
 
@@ -418,48 +390,6 @@ describe("ProjectController authorization wiring", () => {
     expect(JSON.stringify(unknownResponse)).not.toContain("TOP-SECRET");
   });
 
-  it.each([
-    ["reviewProjectFinancingQuota", {
-      actionId: "22222222-2222-4222-8222-222222222222",
-      expectedLifecycleToken: "a".repeat(64),
-      decision: "approve",
-      confirmationPassword: "pwd",
-      comment: null
-    }]
-  ] as const)("rejects explicit null for optional text in %s", async (method, value) => {
-    const response = await getProjectMoneyValidationResponse(method, value);
-
-    expect(response.errors).toEqual(expect.arrayContaining([expect.any(String)]));
-  });
-
-  it.each([
-    [
-      {
-        actionId: "not-a-uuid",
-        expectedLifecycleToken: "a".repeat(64),
-        decision: "approve",
-        confirmationPassword: "pwd"
-      },
-      "审批 actionId 必须是 UUIDv4"
-    ],
-    [
-      {
-        actionId: "22222222-2222-4222-8222-222222222222",
-        expectedLifecycleToken: "A".repeat(64),
-        decision: "approve",
-        confirmationPassword: "pwd"
-      },
-      "审批生命周期令牌无效"
-    ]
-  ])("rejects invalid project financing review coordinates", async (value, message) => {
-    const response = await getProjectMoneyValidationResponse(
-      "reviewProjectFinancingQuota",
-      value
-    );
-
-    expect(response.errors).toEqual([message]);
-  });
-
   it("lets project list rely on authentication plus service-level project visibility", () => {
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, ProjectController.prototype.list)).toBeUndefined();
   });
@@ -497,12 +427,6 @@ describe("ProjectController authorization wiring", () => {
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, ProjectController.prototype.operatingFundsOverview)).toEqual(
       PROJECT_OVERVIEW_READ_POSITION_KEYS
     );
-    expect(
-      Reflect.getMetadata(
-        REQUIRED_POSITIONS_KEY,
-        ProjectController.prototype.projectFinancingQuotaWorkbench
-      )
-    ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
   });
 
   it("adds contract staff to affiliate contract/business read routes and aligns operating-profile with owner settlement readers while keeping financial overview strictly gated (#628, P0-09)", () => {
@@ -539,12 +463,6 @@ describe("ProjectController authorization wiring", () => {
       Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
         ProjectController.prototype.constructionEnterprisePaid
-      )
-    ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
-    expect(
-      Reflect.getMetadata(
-        REQUIRED_POSITIONS_KEY,
-        ProjectController.prototype.projectFinancingQuotaWorkbench
       )
     ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
   });
@@ -745,39 +663,6 @@ describe("ProjectController authorization wiring", () => {
     ).toBe("project.owner_contract.confirm");
   });
 
-  it("guards project financing quota approval and termination with project roles", () => {
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as {
-          projectFinancingQuotaReviewCapability: object;
-        }).projectFinancingQuotaReviewCapability
-      )
-    ).toBe("project.financing_quota.approve");
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as { reviewProjectFinancingQuota: object })
-          .reviewProjectFinancingQuota
-      )
-    ).toBe("project.financing_quota.approve");
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as {
-          projectFinancingQuotaTerminationCapability: object;
-        }).projectFinancingQuotaTerminationCapability
-      )
-    ).toBe("project.financing_quota.terminate");
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as { terminateProjectFinancingQuota: object })
-          .terminateProjectFinancingQuota
-      )
-    ).toBe("project.financing_quota.terminate");
-  });
-
   it("forwards the authenticated user id when listing projects", async () => {
     const projects = { listActiveOptions: jest.fn() };
     const controller = new ProjectController(projects as never);
@@ -819,63 +704,6 @@ describe("ProjectController authorization wiring", () => {
     expect(projects.getOperatingFundsOverview).toHaveBeenCalledWith(
       "project-1",
       "finance-1"
-    );
-  });
-
-  it("forwards financing quota workbench project and authenticated user coordinates", async () => {
-    const projects = { getProjectFinancingQuotaWorkbench: jest.fn() };
-    const controller = new ProjectController(projects as never);
-
-    await controller.projectFinancingQuotaWorkbench(
-      "project-1",
-      { id: "finance-1" } as never
-    );
-
-    expect(projects.getProjectFinancingQuotaWorkbench).toHaveBeenCalledWith(
-      "project-1",
-      "finance-1"
-    );
-  });
-
-  it("forwards immutable coordinates for the financing quota review capability", async () => {
-    const projects = {
-      getProjectFinancingQuotaReviewCapability: jest.fn()
-    };
-    const controller = new ProjectController(projects as never);
-
-    await controller.projectFinancingQuotaReviewCapability(
-      "project-1",
-      "quota-1",
-      { id: "finance-director-1" } as never
-    );
-
-    expect(
-      projects.getProjectFinancingQuotaReviewCapability
-    ).toHaveBeenCalledWith(
-      "project-1",
-      "quota-1",
-      "finance-director-1"
-    );
-  });
-
-  it("forwards immutable coordinates for the financing quota termination capability", async () => {
-    const projects = {
-      getProjectFinancingQuotaTerminationCapability: jest.fn()
-    };
-    const controller = new ProjectController(projects as never);
-
-    await controller.projectFinancingQuotaTerminationCapability(
-      "project-1",
-      "quota-1",
-      { id: "finance-director-1" } as never
-    );
-
-    expect(
-      projects.getProjectFinancingQuotaTerminationCapability
-    ).toHaveBeenCalledWith(
-      "project-1",
-      "quota-1",
-      "finance-director-1"
     );
   });
 
@@ -999,66 +827,6 @@ describe("ProjectController authorization wiring", () => {
       "project-1",
       "owner-contract-1",
       "director-1",
-      body
-    );
-  });
-
-  it("forwards project financing quota approval metadata and actor", async () => {
-    const projects = { reviewProjectFinancingQuota: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      actionId: "22222222-2222-4222-8222-222222222222",
-      expectedLifecycleToken: "a".repeat(64),
-      decision: "approve" as const,
-      confirmationPassword: "current-password",
-      comment: "同意"
-    };
-
-    await (controller as never as {
-      reviewProjectFinancingQuota: (
-        projectId: string,
-        quotaId: string,
-        user: { id: string },
-        body: ProjectFinancingQuotaReviewBody
-      ) => Promise<unknown>;
-    }).reviewProjectFinancingQuota("project-1", "quota-1", { id: "finance-director-1" }, body);
-
-    expect(projects.reviewProjectFinancingQuota).toHaveBeenCalledWith(
-      "project-1",
-      "quota-1",
-      "finance-director-1",
-      body
-    );
-  });
-
-  it("forwards project financing quota termination receipt and actor", async () => {
-    const projects = { terminateProjectFinancingQuota: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      actionId: "33333333-3333-4333-8333-333333333333",
-      expectedLifecycleToken: "a".repeat(64),
-      reason: "项目已具备自有资金，不再允许新占用",
-      confirmationPassword: "current-password"
-    };
-
-    await (controller as never as {
-      terminateProjectFinancingQuota: (
-        projectId: string,
-        quotaId: string,
-        user: { id: string },
-        body: ProjectFinancingQuotaTerminationBody
-      ) => Promise<unknown>;
-    }).terminateProjectFinancingQuota(
-      "project-1",
-      "quota-1",
-      { id: "finance-director-1" },
-      body
-    );
-
-    expect(projects.terminateProjectFinancingQuota).toHaveBeenCalledWith(
-      "project-1",
-      "quota-1",
-      "finance-director-1",
       body
     );
   });

@@ -205,9 +205,15 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
           await prisma.userPosition.create({ data: { userId: approverId, positionId: position.id } });
         }
         const financeDirectorPosition = await prisma.position.findUniqueOrThrow({ where: { key: "finance_director" } });
+        const financeStaffPosition = await prisma.position.upsert({
+          where: { key: "finance_staff" },
+          create: { key: "finance_staff", name: "finance_staff" },
+          update: {}
+        });
         await prisma.userPosition.create({ data: { userId: cashierId, positionId: financeDirectorPosition.id } });
+        await prisma.userPosition.create({ data: { userId: cashierId, positionId: financeStaffPosition.id } });
 
-        // Registered fund account & project receipt for actual execution + refund verification
+        // Registered fund account for actual execution + refund verification
         const fundAccount = await prisma.registeredFundAccount.create({
           data: {
             scopeKey: `company:${company.id}`,
@@ -244,28 +250,6 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
             sourceName: "项目回款期初",
             projectStatus: "project",
             projectId: project.id
-          }
-        });
-        const receiptVoucher = await prisma.fileObject.create({
-          data: {
-            bucket: "local-test",
-            objectKey: `test/receipt-${randomUUID()}.pdf`,
-            originalName: "receipt-559.pdf",
-            mimeType: "application/pdf",
-            sizeBytes: 13,
-            contentSha256: "b".repeat(64),
-            uploadedByUserId: cashierId
-          }
-        });
-        await prisma.projectReceipt.create({
-          data: {
-            projectId: project.id,
-            sourceType: "general_contractor_payment",
-            payerName: "虚构施工总包企业",
-            amountCents: 200_000_000n,
-            receivedAt: new Date("2026-10-01T00:00:00.000Z"),
-            voucherFileId: receiptVoucher.id,
-            recordedByUserId: cashierId
           }
         });
 
@@ -500,71 +484,27 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
           expect(finalRow.status).toBe("approved_pending_payment");
         };
 
-        // Helper to execute payment directly via recordExecution
+        // Helper to execute payment via RegisteredFundAccount unified registration
         const executePayment = async (paymentId: string, amountCents: string, paidAt: string) => {
           const paymentRow = await prisma.paymentRequest.findUniqueOrThrow({ where: { id: paymentId } });
-          const voucherPdf = Buffer.from(`%PDF-1.4\n%559-${paymentId}\n`);
-          const voucherDigest = createHash("sha256").update(voucherPdf).digest("hex");
-          const objectKey = `test/voucher-${randomUUID()}.pdf`;
-          await storage.write(objectKey, voucherPdf);
-          const voucher = await prisma.fileObject.create({
-            data: {
-              bucket: storage.bucketName(),
-              objectKey,
-              originalName: "bank-voucher.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: voucherPdf.length,
-              contentSha256: voucherDigest,
-              uploadedByUserId: cashierId
-            }
-          });
-          const bankRef = `BANK-OBS-559-${randomUUID()}`;
-          const sourceId = randomUUID();
-          await prisma.verifiedBankTransactionObservation.create({
-            data: {
-              reference: bankRef,
-              payerVerificationId: randomUUID(),
-              payerVerificationReference: `PV-559-${sourceId}`,
-              holderCompanyEntityId: company.id,
-              holderNameSnapshot: company.name,
-              holderCreditCodeSnapshot: "91510000TEST559001",
-              verificationReference: `VR-559-${sourceId}`,
-              verifiedByUserId: approverId,
-              verifiedAt: new Date(`${paidAt}T00:00:00.000Z`),
-              verificationEvidenceFileId: receiptVoucher.id,
-              verificationEvidenceContentSha256: "b".repeat(64),
-              verificationSourceType: "bank_account_legal_holder",
-              verificationSourceRecordId: sourceId,
-              verificationIssuedByDatabaseRole: "jg_payment_execution_payer_issuer",
-              transactionSourceType: "bank_statement_import",
-              transactionSourceId: sourceId,
-              transactionSourceIdentity: `bank_statement_import:${sourceId}`,
-              transactionEvidenceFileId: receiptVoucher.id,
-              transactionEvidenceContentSha256: "b".repeat(64),
-              transactionExecutedByUserId: cashierId,
-              amountCents: BigInt(amountCents),
-              direction: "outflow",
-              occurredAt: new Date(`${paidAt}T08:00:00.000Z`),
-              payloadFingerprint: "c".repeat(64),
-              createdByUserId: approverId,
-              auditAction: "bank.observation.create",
-              auditRequestId: randomUUID(),
-              createdTransactionId: 1n,
-              createdBackendPid: 1
-            }
+          const latestRegistration = await prisma.fundAccountBalanceRegistration.findFirstOrThrow({
+            where: { accountId: fundAccount.id, status: "confirmed" },
+            orderBy: { version: "desc" }
           });
           const exec = await apiJson<{ id: string }>(
             baseUrl,
             cashierToken,
-            `/payments/${encodeURIComponent(paymentId)}/executions`,
+            `/payment-executions/${encodeURIComponent(paymentId)}/registrations`,
             {
               method: "POST",
               body: {
                 idempotencyKey: randomUUID(),
                 amountCents,
                 paidAt,
-                voucherFileId: voucher.id,
-                bankReceiptReference: bankRef,
+                scopeKey: `company:${company.id}`,
+                expectedRegistrationId: latestRegistration.id,
+                openingTreatment: "not_included",
+                autoAllocateSources: true,
                 confirmationPassword: password,
                 expectedPaymentUpdatedAt: paymentRow.updatedAt.toISOString()
               }

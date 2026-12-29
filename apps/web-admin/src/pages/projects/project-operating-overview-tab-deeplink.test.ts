@@ -7,7 +7,6 @@ const runtime = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchProjectOperatingOverview: vi.fn(),
   fetchProjectSetOperatingProjection: vi.fn(),
-  fetchProjectFinancingQuotaWorkbench: vi.fn(),
   fetchProjectParticipatingCompanies: vi.fn(),
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
   fetchProjectUpstreamFundFacts: vi.fn(),
@@ -80,7 +79,6 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
     fetchProjects: runtime.fetchProjects,
     fetchProjectOperatingOverview: runtime.fetchProjectOperatingOverview,
     fetchProjectSetOperatingProjection: runtime.fetchProjectSetOperatingProjection,
-    fetchProjectFinancingQuotaWorkbench: runtime.fetchProjectFinancingQuotaWorkbench,
     fetchProjectParticipatingCompanies: runtime.fetchProjectParticipatingCompanies,
     fetchProjectUpstreamFundReferenceOptions: runtime.fetchProjectUpstreamFundReferenceOptions,
     fetchProjectUpstreamFundFacts: runtime.fetchProjectUpstreamFundFacts,
@@ -126,7 +124,6 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
     ]);
     runtime.fetchProjectOperatingOverview.mockResolvedValue(null);
     runtime.fetchProjectSetOperatingProjection.mockResolvedValue(null);
-    runtime.fetchProjectFinancingQuotaWorkbench.mockResolvedValue(null);
     runtime.fetchProjectParticipatingCompanies.mockResolvedValue([]);
     runtime.fetchProjectUpstreamFundReferenceOptions.mockResolvedValue(null);
     runtime.fetchProjectUpstreamFundFacts.mockResolvedValue({ facts: [], nextCursor: null });

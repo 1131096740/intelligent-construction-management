@@ -58,7 +58,7 @@ describe("payment execution PostgreSQL concurrency runner", () => {
       "PaymentAmountService",
       "AuditService",
       "FileService",
-      "ProjectFundingAvailabilityService",
+      "recordRegisteredExecution",
       "assertFullyMigrated",
       "assertPaymentExecutionSchema",
       "PaymentExecution_idempotencyKey_key",
@@ -83,7 +83,7 @@ describe("payment execution PostgreSQL concurrency runner", () => {
       "pg_backend_pid()",
       "pg_blocking_pids",
       "getStatus() === 409",
-      "paymentExecution.count",
+      "registeredPaymentFunding.count",
       "projectFundingAllocation.count",
       "action: \"payment.execution.record\""
     ]) {

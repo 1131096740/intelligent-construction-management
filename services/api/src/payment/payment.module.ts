@@ -6,7 +6,6 @@ import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { FileModule } from "../file/file.module";
 import { FundAccountModule } from "../fund-account/fund-account.module";
-import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { ContractTakeoverModule } from "../contract-takeover/contract-takeover.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
 import { PaymentController } from "./payment.controller";
@@ -32,8 +31,7 @@ import { PaymentFinancialController } from "./payment-financial.controller";
     ContractTakeoverModule,
     FileModule,
     FundAccountModule,
-    OperatingLedgerModule,
-    ProjectFundingModule
+    OperatingLedgerModule
   ],
   controllers: [PaymentController, RegisteredPaymentExecutionController, PaymentFinancialController],
   providers: [PaymentAmountService, PaymentRequestService, PaymentReadService, RegisteredPaymentExecutionService, RegisteredPaymentNotificationService, PaymentApprovalNotificationService, PaymentRefundService, PaymentCorrectionService, FinancialCorrectionEntryService, FundExecutionSelectionRefService, PaymentExecutionSharedAllocationService],

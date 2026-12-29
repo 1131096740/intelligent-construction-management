@@ -23,11 +23,13 @@ describe("零星费用既有 Web 入口", () => {
     expect(source).toContain("incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory)");
   });
 
-  it("零星费用登记付款默认不强制绑定已登记资金账户，允许可选勾选并在空下拉时说明原因", () => {
+  it("零星费用登记付款统一通过已登记资金账户办理，移除旧项目收款池开关并在空下拉时说明原因", () => {
     const source = readPage("./ExpenseClaimDetailPage.vue");
+    const formSource = readPage("./components/ExpenseClaimPaymentExecutionForm.vue");
 
-    expect(source).not.toContain('registeredFundingMode.value = Boolean(pending) || cashOnly.value || detail.value.claimType === "incidental_expense"');
-    expect(source).toContain("(detail.claimType === 'reimbursement' || detail.claimType === 'incidental_expense')");
+    expect(source).not.toContain("registeredFundingMode");
+    expect(source).not.toContain("canToggleRegisteredFunding");
+    expect(formSource).not.toContain("canToggleRegisteredFunding");
     expect(source).toContain("emptyFundingAccountsHint");
   });
 });

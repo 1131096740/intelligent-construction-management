@@ -7,7 +7,6 @@ const runtime = vi.hoisted(() => ({
   fetchProjects: vi.fn(),
   fetchProjectOperatingOverview: vi.fn(),
   fetchProjectSetOperatingProjection: vi.fn(),
-  fetchProjectFinancingQuotaWorkbench: vi.fn(),
   fetchProjectParticipatingCompanyOptions: vi.fn(),
   fetchProjectOperatingProfile: vi.fn(),
   fetchProjectUpstreamFundReferenceOptions: vi.fn(),
@@ -96,14 +95,6 @@ vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
     ...original,
     fetchProjectParticipatingCompanyOptions: runtime.fetchProjectParticipatingCompanyOptions,
     fetchProjectOperatingProfile: runtime.fetchProjectOperatingProfile
-  };
-});
-
-vi.mock("../../api/project-financing-quota.api", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../api/project-financing-quota.api")>();
-  return {
-    ...original,
-    fetchProjectFinancingQuotaWorkbench: runtime.fetchProjectFinancingQuotaWorkbench
   };
 });
 
@@ -361,7 +352,6 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       { id: "proj-ext", code: "PRJ-E1", name: "外部总包示范项目", contractingMode: "external_construction_enterprise" }
     ]);
     runtime.fetchProjectSetOperatingProjection.mockResolvedValue(null);
-    runtime.fetchProjectFinancingQuotaWorkbench.mockResolvedValue(null);
     runtime.fetchProjectParticipatingCompanyOptions.mockResolvedValue([
       { id: "co-gc", name: "云南自营总包有限公司", unifiedSocialCreditCode: null }
     ]);

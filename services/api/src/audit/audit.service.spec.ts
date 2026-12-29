@@ -752,6 +752,15 @@ describe("AuditService", () => {
             businessId: "deleted-claim-3",
             metadata: { code: "BX-DEL-001" },
             createdAt: new Date("2026-12-15T01:00:00.000Z")
+          },
+          {
+            id: "a-retired-fm",
+            actorUserId: "user-1",
+            action: "fund_movement.create",
+            businessType: "fund_movement",
+            businessId: "fm-1",
+            metadata: { code: "ZJYD-001" },
+            createdAt: new Date("2026-12-15T00:30:00.000Z")
           }
         ])
       },
@@ -765,7 +774,8 @@ describe("AuditService", () => {
       ["a-spot", "/零星采购/sp-1"],
       ["a-tca", "/待补合同暂付款/tca-1"],
       ["a-redacted", null],
-      ["a-deleted", null]
+      ["a-deleted", null],
+      ["a-retired-fm", null]
     ]);
   });
 

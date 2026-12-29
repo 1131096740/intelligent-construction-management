@@ -10,7 +10,6 @@ import { ProjectUpstreamFundFactOperatingSourceAdapter,ProjectAffiliateContractF
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ContractEconomicReviewService } from "../contract-ledger/contract-economic-review.service";
 import { AuditService } from "../audit/audit.service";
@@ -21,6 +20,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { ProjectAffiliateCompanyContractService } from "../project/project-affiliate-company-contract.service";
+import { seedConfirmedProjectOwnCashForTest } from "./project-own-cash-fixture.test-support";
 import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 
 const TEST_DATABASE = "jiangkong_project_affiliate_company_contract_test";
@@ -132,7 +132,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
     await prisma.projectMember.create({data:{projectId:f.projectId,userId:manager.recorderId,positionKey:"project_manager"}});
     for(const c of [f,b])await prisma.projectParticipatingCompany.create({data:{projectId:f.projectId,companyEntityId:c.companyId,companyEntityVersionId:c.companyVersionId,companyNameSnapshot:"我方建设有限公司",companyCreditCodeSnapshot:c.companyCreditCode,effectiveFrom:new Date("2026-07-01"),changeReason:"互转合成验收",addedByUserId:f.recorderId}});
     await prisma.project.update({where:{id:f.projectId},data:{operatingLedgerEffectiveDate:new Date("2026-07-01")}});
-    await prisma.projectReceipt.create({data:{projectId:f.projectId,receivedAt:new Date("2026-08-01"),amountCents:100000n,payerName:"合成测试",sourceType:"other",voucherFileId:await file(),recordedByUserId:f.recorderId}});
+    await seedConfirmedProjectOwnCashForTest(prisma, { projectId: f.projectId, occurredAt: new Date("2026-08-01"), amountCents: 100000n, counterpartyName: "合成测试", recordedByUserId: f.recorderId, confirmedByUserId: f.directorId });
     const secret=process.env.OPERATING_LEDGER_DB_WRITE_SECRET!;await prisma.$executeRaw`INSERT INTO "OperatingLedgerWriteSecret" ("id","secretHash") VALUES (1,crypt(${secret},gen_salt('bf'))) ON CONFLICT("id") DO UPDATE SET "secretHash"=EXCLUDED."secretHash"`;
     const counts = async () => Promise.all([prisma.paymentExecutionPayerVerification.count(), prisma.verifiedBankTransactionObservation.count(), prisma.companyTransferEvent.count(), prisma.auditLog.count()]);
     const beforeDenied = await counts();
@@ -153,7 +153,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
     })).rejects.toThrow("permission denied for function");
     expect(await counts()).toEqual(beforeDenied);
     const audit=new AuditService(),visibility=new ProjectVisibilityService(financeRuntime as never),auth={confirmPassword:async(_a:string,p:string)=>{if(p!=="test-password")throw new BadRequestException("密码错误");}},ledger=new OperatingLedgerService(financeRuntime as never),replay=new OperatingSourceReplayService(financeRuntime as never,ledger,new OperatingSourceAdapterRegistry([new CompanyTransferOperatingSourceAdapter()]));
-    const service=new CompanyTransferService(financeRuntime as never,visibility,auth as never,audit,new ProjectFundingAvailabilityService(),replay),reader=new CompanyTransferReadService(financeRuntime as never,visibility);
+    const service=new CompanyTransferService(financeRuntime as never,visibility,auth as never,audit,replay),reader=new CompanyTransferReadService(financeRuntime as never,visibility);
     const decision={action:"approve" as const,confirmationPassword:"test-password"};
     const request=async(kind:"storage"|"loan"|"repayment",amountCents:string,source=f.companyId,destination=b.companyId,projectId:string|null=f.projectId,originalTransferId?:string)=>service.create(f.recorderId,{kind,sourceCompanyId:source,destinationCompanyId:destination,sourceProjectId:projectId,destinationProjectId:projectId,sourceAccount:source===f.companyId?"6222000011111111":"6222000022222222",destinationAccount:destination===b.companyId?"6222000022222222":"6222000011111111",amountCents,reason:"隔离互转用途",evidenceFileId:await file(),confirmationPassword:"test-password",idempotencyKey:randomUUID(),originalTransferId});
     const bank=async(companyEntityId:string,direction:"inflow"|"outflow",amountCents:string,projectId:string|null=f.projectId,occurredAt="2026-08-20")=>{const accountNumber=companyEntityId===f.companyId?"6222000011111111":"6222000022222222";const seeded=await seedVerifiedBankObservationForTest(financeRuntime,{projectId,companyEntityId,accountNumber,bankReference:randomUUID(),direction,amountCents,occurredAt,recordedByUserId:f.recorderId,confirmedByUserId:f.directorId,evidenceFileId:await file(),holderEvidenceFileId:await file(f.directorId),reason:"隔离银行回单"});return seeded.observationId;};
@@ -288,7 +288,7 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       const upperSettlement=await business.recordSettlementFact(f.projectId,f.recorderId,{contractLedgerId:upper.id,affiliateCompanyContractId:upper.id,counterpartyName:"我方建设有限公司",settledAt:"2026-08-10",periodLabel:"对上第一期",amountCents:"60000",basisType:"oral",description:"对上已确认履约",idempotencyKey:randomUUID()});
       await business.confirmSettlementFact(f.projectId,upperSettlement.id,f.directorId,{confirmationPassword:"test-password",confirmationActionId:randomUUID()});
       const invoice=await prisma.invoiceRecord.create({data:{projectId:f.projectId,identityKey:randomUUID(),invoiceType:"vat_general",invoiceCode:"123456789012",invoiceNumber:randomUUID(),issueDate:new Date("2026-08-11"),sellerName:"我方建设有限公司",buyerName:"挂靠建设集团",totalAmountCents:60000n,allocatableAmountCents:60000n,fileId:await newFile(),uploadedByUserId:f.recorderId,sourceBusinessType:"project_upstream_fund_fact",sourceBusinessId:upperSettlement.id}});
-      const projectService=new ProjectService(prisma as never,audit,auth as never,new ProjectFundingAvailabilityService(),replay,undefined,new ProjectUpstreamFundBusinessEntryService(audit));
+      const projectService=new ProjectService(prisma as never,audit,auth as never,replay,undefined,new ProjectUpstreamFundBusinessEntryService(audit));
       const recorderSignatureFile = await prisma.fileObject.create({
         data: {
           bucket: "private-local", objectKey: `tests/${randomUUID()}.png`,

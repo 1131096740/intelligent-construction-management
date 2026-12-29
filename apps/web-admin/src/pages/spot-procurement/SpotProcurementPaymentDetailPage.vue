@@ -286,7 +286,6 @@ const companies = ref<CompanyEntityModel[]>([]);
 const historicalMerchants = ref<string[]>([]);
 const attachmentFiles = ref<UploadFile[]>([]);
 const executionAttempt = ref<ExecutionAttempt | null>(null);
-const registeredFundingMode = ref(false);
 const fundingAccounts = ref<FundAccount[]>([]);
 const fundingLoading = ref(false);
 const fundingError = ref("");
@@ -319,8 +318,8 @@ const bankFeeYuan = ref("");
 const fundingAccount = computed(() => fundingAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 const isDirectorProxyExecution = computed(() => {
   if (executionAttempt.value?.directorProxyReason) return true;
-  if (registeredFundingMode.value) {
-    return requiresDirectorProxyReason(fundingAccount.value?.kind, effectiveRoles.value);
+  if (fundingAccount.value) {
+    return requiresDirectorProxyReason(fundingAccount.value.kind, effectiveRoles.value);
   }
   return detail.value?.payment.payerAccountKind !== "public_cash" && requiresDirectorProxyReason("company", effectiveRoles.value);
 });
@@ -1891,11 +1890,10 @@ function emptyFundingAccountsHint() {
       backendAllowsCompany: canRecordCompanyPayment.value
     })
   );
-  const suffix = cashOnlyExecution.value ? "。" : "，或取消勾选改用原流程登记。";
   if (!scoped.some(account => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
-    return `当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对${suffix}`;
+    return "当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对。";
   }
-  return `当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态${suffix}`;
+  return "当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态。";
 }
 
 async function loadFundingAccounts() {
@@ -1932,8 +1930,7 @@ async function loadFundingAccounts() {
   }
 }
 
-function selectedRegisteredFunding(payload: PaymentExecutionSubmitPayload): SpotRegisteredFundingInput | undefined {
-  if (!registeredFundingMode.value) return;
+function selectedRegisteredFunding(payload: PaymentExecutionSubmitPayload): SpotRegisteredFundingInput {
   if (!canChooseRegisteredFunding.value) throw new Error("当前岗位不可使用登记资金账户");
   const account = payerAccountOptions().find(row => row.scopeKey === fundingScopeKey.value);
   if (!account?.currentRegistrationId) throw new Error("请选择有权使用的已核对资金账户");
@@ -2047,12 +2044,7 @@ function openExecution(trigger: HTMLElement | null = null) {
   if (!current || !actionEnabled("record_execution")) return;
   executionOpenedPaymentId = current.payment.id;
   latestFundingRequest += 1;
-  const preferPublicCash = Boolean(
-    cashOnlyExecution.value ||
-    (current.payment.payerAccountKind === "public_cash" && canRecordPublicCashPayment.value)
-  );
   executionAttempt.value ??= readRegisteredAttempt(current.payment.id);
-  registeredFundingMode.value = Boolean(executionAttempt.value?.registeredFunding) || preferPublicCash;
   fundingAccounts.value = [];
   fundingScopeKey.value = "";
   fundingOpeningTreatment.value = "not_included";
@@ -2070,7 +2062,7 @@ function openExecution(trigger: HTMLElement | null = null) {
   executionTriggerElement = trigger;
   executionError.value = "";
   executionVisible.value = true;
-  if (!executionAttempt.value?.registeredFunding && registeredFundingMode.value) {
+  if (!executionAttempt.value?.registeredFunding) {
     void loadFundingAccounts();
   }
 }
@@ -2811,47 +2803,38 @@ function canInvalidateInvoiceRow(row: {
       >
         <template #funding="{paidAt}">
           <template v-if="canChooseRegisteredFunding">
-            <t-checkbox
-              v-if="!cashOnlyExecution"
-              v-model="registeredFundingMode"
-              @change="registeredFundingMode && loadFundingAccounts()"
-            >
-              {{ canRecordPublicCashPayment ? "使用已登记资金账户（公司户 / 公共现金）" : "使用已登记公司账户" }}
-            </t-checkbox>
-            <template v-if="registeredFundingMode">
-              <p v-if="!workbenchAction">原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}</p>
-              <label><span>实际付款账户</span><t-select :model-value="displayFundingScopeKey()"
-                @update:model-value="handleFundingScopeChange"
-                :loading="fundingLoading"
-                :options="payerAccountOptions().map(account => ({label: formatPayerAccountOptionLabel(account), value: account.scopeKey}))"
-                placeholder="选择已核对的资金账户"
-              /></label>
-              <OperationalPaymentOpeningFieldset
-                v-if="fundingAccount"
-                v-model:opening-treatment="fundingOpeningTreatment"
-                v-model:opening-reason="fundingOpeningReason"
-                v-model:opening-evidence="fundingOpeningEvidence"
-                :as-of-date="fundingAccount.asOfDate"
-                :balance-yuan="fundingAccount.balanceYuan"
-                :paid-at="paidAt"
-                :has-eligible-sources="eligibleFundingSources(fundingAccount).length > 0"
-                action-label="付款"
-              />
-              <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
-              <t-alert v-if="!fundingLoading && !fundingError && !payerAccountOptions().length" theme="warning" :message="emptyFundingAccountsHint()" />
-              <FundSourceAutoPoolFieldset
-                v-if="fundingAccount && fundingOpeningTreatment === 'not_included'"
-                v-model:manual-mode="fundingManualSourceMode"
-                v-model:allocations="fundingAmounts"
-                :account-kind="fundingAccount.kind"
-                :account-name="fundingAccount.name"
-                :available-balance-yuan="fundingAccount.balanceYuan"
-                :sources="spotAutoPoolSources"
-                unit="yuan"
-                :is-cross-company-proxy="isCrossCompanySpotProxy"
-                :disabled="actionBusy"
-              />
-            </template>
+            <p v-if="!workbenchAction">原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}</p>
+            <label><span>实际付款账户</span><t-select :model-value="displayFundingScopeKey()"
+              @update:model-value="handleFundingScopeChange"
+              :loading="fundingLoading"
+              :options="payerAccountOptions().map(account => ({label: formatPayerAccountOptionLabel(account), value: account.scopeKey}))"
+              placeholder="选择已核对的资金账户"
+            /></label>
+            <OperationalPaymentOpeningFieldset
+              v-if="fundingAccount"
+              v-model:opening-treatment="fundingOpeningTreatment"
+              v-model:opening-reason="fundingOpeningReason"
+              v-model:opening-evidence="fundingOpeningEvidence"
+              :as-of-date="fundingAccount.asOfDate"
+              :balance-yuan="fundingAccount.balanceYuan"
+              :paid-at="paidAt"
+              :has-eligible-sources="eligibleFundingSources(fundingAccount).length > 0"
+              action-label="付款"
+            />
+            <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
+            <t-alert v-if="!fundingLoading && !fundingError && !payerAccountOptions().length" theme="warning" :message="emptyFundingAccountsHint()" />
+            <FundSourceAutoPoolFieldset
+              v-if="fundingAccount && fundingOpeningTreatment === 'not_included'"
+              v-model:manual-mode="fundingManualSourceMode"
+              v-model:allocations="fundingAmounts"
+              :account-kind="fundingAccount.kind"
+              :account-name="fundingAccount.name"
+              :available-balance-yuan="fundingAccount.balanceYuan"
+              :sources="spotAutoPoolSources"
+              unit="yuan"
+              :is-cross-company-proxy="isCrossCompanySpotProxy"
+              :disabled="actionBusy"
+            />
           </template>
           <DirectorProxyPaymentField
             v-model="directorProxyReason"
@@ -2860,12 +2843,12 @@ function canInvalidateInvoiceRow(row: {
           />
           <BankFeeOptionalField
             v-model="bankFeeYuan"
-            :visible="registeredFundingMode && fundingAccount?.kind === 'company' && !executionLockedAttempt"
+            :visible="fundingAccount?.kind === 'company' && !executionLockedAttempt"
             :disabled="actionBusy"
           />
         </template>
         <template #funding-confirmation>
-          <p v-if="registeredFundingMode">
+          <p v-if="canChooseRegisteredFunding">
             原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}<br>
             实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}<br>
             核对口径：{{ (executionAttempt?.registeredFunding?.openingTreatment ?? fundingOpeningTreatment) === "included_in_opening" ? "已含在当前核对余额内（仅核销本单并留存凭证，不扣减当前余额）" : "核对后实付（扣减当前账户余额）" }}

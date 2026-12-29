@@ -442,7 +442,6 @@ function createInMemoryHarness(roleScopesByUser: Record<string, RoleScope>) {
     new ApprovalFreezeService(),
     numbering as never,
     projectVisibility as never,
-    {} as never,
     operatingSources as never,
     auth as never,
     undefined,

@@ -128,7 +128,7 @@ describe("useContinuousApprovalStore", () => {
       makeItem({
         id: "layout:tpl-1",
         businessType: "contract_layout_template",
-        targetPath: "/合同模板库/版式/tpl-1/维护"
+        targetPath: "/合同模板库"
       })
     ];
 

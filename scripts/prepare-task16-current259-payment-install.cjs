@@ -12,7 +12,6 @@ const {observeCurrent259Build}=require('../services/api/prisma/task16-current259
 const {loadCurrent259Client}=require('../services/api/prisma/task16-current259-client-loader.cjs');
 const ROOT=fs.realpathSync(path.resolve(__dirname,'..'));
 const PURPOSE='current259-payment-technical-install-through-b7';
-const PFQ_PURPOSE='current259-pfq-composition-and-concurrency';
 const PAYMENT261_PURPOSE='current261-payment-technical-install-through-b7';
 const ENTRY='services/api/prisma/task16-current259-payment-run-authorization.cjs';
 const ENDPOINT='unix:///Users/leoyang/.docker/run/docker.sock';
@@ -23,13 +22,9 @@ const SCOPE=Object.freeze({
  ordinaryApplication:'PRESERVE_ORIGINAL_OID_LOGIN_NULL_PASSWORD_LIMIT0',dedicatedRoleCredentials:'NULL_PASSWORDS',runtimeObserverCredentials:'ORIGINAL_RESOURCE_PRIVATE_SCRAM',
  archiveActivation:false,applications:false,environmentPreparation:false,fixtures:false,businessWrites:false,liveSessionAdmission:false,financialAcceptance:false
 });
-const PFQ_SCOPE=Object.freeze({...SCOPE,stages:Object.freeze([...SCOPE.stages.slice(0,-1),'pfqConcurrency','ownedCleanup']),
- databaseTransport:'FIRST_ROLLBACK_LOOPBACK_TLS_V1',fixtures:true,businessWrites:true,
- pfqCases:13,pfqJestFile:'src/database/project-financing-quota-concurrency.spec.ts'});
 const PAYMENT261_SCOPE=Object.freeze({...SCOPE,stages:Object.freeze(['technical261',...SCOPE.stages.slice(1)]),
  migrations:261,paymentProfile:PAYMENT261_RUNTIME_PROFILE});
 const INSTALL=Object.freeze({purpose:PURPOSE,scope:SCOPE,ledgerSha256:PAYMENT259_LEDGER_SHA256,status:'PAYMENT_INSTALL_PLAN'});
-const PFQ=Object.freeze({purpose:PFQ_PURPOSE,scope:PFQ_SCOPE,ledgerSha256:PAYMENT259_LEDGER_SHA256,status:'PFQ_COMPOSITION_PLAN'});
 const PAYMENT261=Object.freeze({purpose:PAYMENT261_PURPOSE,scope:PAYMENT261_SCOPE,ledgerSha256:PAYMENT261_LEDGER_SHA256,status:'PAYMENT261_INSTALL_PLAN'});
 const LIMITS=Object.freeze({resourceMs:3600000,migrationDeployMs:180000,ownerSqlMs:120000,sqlInputBytes:16777216,cpu:2,memoryBytes:1073741824,pids:256,pgdataBytes:536870912});
 const TOOLS=Object.freeze({docker:{path:'/Applications/Docker.app/Contents/Resources/bin/docker',sha256:'6c3c88771987b73d66d0664b22800f46c827f96db67579594d39163ab88e8c40'},openssl:{path:'/opt/homebrew/Cellar/openssl@3/3.6.3/bin/openssl',sha256:'103fc7706cf6646f226d96f29242d81890363499afc730e7ef1fadd64b3a123c'}});
@@ -83,9 +78,6 @@ function expectedPlan(runRoot,daemonId,observed,profile){
 function prepareCurrent259PaymentInstallPlan(options){
  need(arguments.length===1,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return prepare(options,INSTALL);
 }
-function prepareCurrent259PfqCompositionPlan(options){
- need(arguments.length===1,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return prepare(options,PFQ);
-}
 function payment261Plan(paymentProfile){
  need(paymentProfile!==undefined&&(isCurrentPaymentRuntimeMode(paymentProfile,false)||isCurrentPaymentRuntimeMode(paymentProfile,true)),'PAYMENT_INSTALL_PLAN_SCOPE');
  return {...PAYMENT261,scope:{...PAYMENT261.scope,paymentProfile}};
@@ -103,9 +95,6 @@ function prepare(options,profile){
 }
 function readCurrent259PaymentInstallPlan(file,digest){
  need(arguments.length===2,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return readPlan(file,digest,INSTALL);
-}
-function readCurrent259PfqCompositionPlan(file,digest){
- need(arguments.length===2,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return readPlan(file,digest,PFQ);
 }
 function readCurrent261PaymentInstallPlan(file,digest,paymentProfile=PAYMENT261_RUNTIME_PROFILE){
  need(arguments.length===2||arguments.length===3,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return readPlan(file,digest,payment261Plan(paymentProfile));
@@ -126,9 +115,6 @@ function readPlan(file,digest,profile){
 function verifyCurrent259PaymentInstallPlan(file,digest){
  need(arguments.length===2,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return verifyPlan(file,digest,INSTALL);
 }
-function verifyCurrent259PfqCompositionPlan(file,digest){
- need(arguments.length===2,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return verifyPlan(file,digest,PFQ);
-}
 function verifyCurrent261PaymentInstallPlan(file,digest,paymentProfile=PAYMENT261_RUNTIME_PROFILE){
  need(arguments.length===2||arguments.length===3,'PAYMENT_INSTALL_PLAN_ARGUMENTS');return verifyPlan(file,digest,payment261Plan(paymentProfile));
 }
@@ -139,7 +125,6 @@ function verifyPlan(file,digest,profile){
  check();return Object.freeze({...base,buildHandle:captured.buildHandle,loader:captured.loader,check});
 }
 function parse(args){
- if(args.length===7&&args[0]==='--prepare-pfq-composition'&&args[1]==='--run-root'&&args[3]==='--daemon-id'&&args[5]==='--output')return prepareCurrent259PfqCompositionPlan({runRoot:args[2],daemonId:args[4],output:args[6]});
  if(args.length===7&&['--prepare','--prepare261'].includes(args[0])&&args[1]==='--run-root'&&args[3]==='--daemon-id'&&args[5]==='--output'){
   const preparePlan=args[0]==='--prepare261'?prepareCurrent261PaymentInstallPlan:prepareCurrent259PaymentInstallPlan;
   return preparePlan({runRoot:args[2],daemonId:args[4],output:args[6]});
@@ -151,6 +136,5 @@ function parse(args){
  throw fault('PAYMENT_INSTALL_PLAN_ARGUMENTS');
 }
 module.exports=Object.freeze({prepareCurrent259PaymentInstallPlan,readCurrent259PaymentInstallPlan,verifyCurrent259PaymentInstallPlan,
- prepareCurrent259PfqCompositionPlan,readCurrent259PfqCompositionPlan,verifyCurrent259PfqCompositionPlan,
  prepareCurrent261PaymentInstallPlan,readCurrent261PaymentInstallPlan,verifyCurrent261PaymentInstallPlan});
 if(require.main===module){try{process.stdout.write(JSON.stringify(parse(process.argv.slice(2)))+'\n');}catch(error){const code=Object.getOwnPropertyDescriptor(error??{},'code')?.value;process.stdout.write(JSON.stringify({status:'REJECTED_NO_RESOURCES',code:typeof code==='string'&&/^PAYMENT_INSTALL_PLAN_[A-Z0-9_]+$/u.test(code)?code:'PAYMENT_INSTALL_PLAN_FAILED'})+'\n');process.exitCode=1;}}

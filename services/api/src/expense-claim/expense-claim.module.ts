@@ -7,7 +7,6 @@ import { BusinessNumberModule } from "../business-number/business-number.module"
 import { FileModule } from "../file/file.module";
 import { FundAccountModule } from "../fund-account/fund-account.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
-import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { ExpenseClaimController } from "./expense-claim.controller";
 import { ExpenseClaimCorrectionService } from "./expense-claim-correction.service";
 import { ExpenseClaimPaymentBatchService } from "./expense-claim-payment-batch.service";
@@ -22,8 +21,7 @@ import { ExpenseClaimService } from "./expense-claim.service";
     BusinessNumberModule,
     FileModule,
     FundAccountModule,
-    OperatingLedgerModule,
-    ProjectFundingModule
+    OperatingLedgerModule
   ],
   controllers: [ExpenseClaimController],
   providers: [

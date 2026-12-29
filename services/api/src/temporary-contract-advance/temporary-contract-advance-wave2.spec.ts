@@ -190,7 +190,6 @@ function makeFixture(options: {
     {} as never,
     projectVisibility as never,
     {} as never,
-    {} as never,
     undefined,
     undefined,
     notifications as never

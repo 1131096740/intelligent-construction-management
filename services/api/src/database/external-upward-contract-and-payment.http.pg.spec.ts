@@ -1098,14 +1098,19 @@ acceptance(
       await exchange(
         "AFF_PAY_CASHIER_BLOCKED",
         "POST",
-        `/payments/${encodeURIComponent(affPayment.id)}/executions`,
+        `/payment-executions/${encodeURIComponent(affPayment.id)}/registrations`,
         400,
         users.finance_staff.token,
         {
-          paidAmountCents: "20000000",
+          idempotencyKey: randomUUID(),
+          expectedPaymentUpdatedAt: approvedPay!.updatedAt.toISOString(),
+          amountCents: "20000000",
           paidAt: "2026-06-28",
-          paymentMethod: "bank_transfer",
-          note: "试图走我方出纳出款应被拒绝"
+          scopeKey: `company:${company.id}`,
+          expectedRegistrationId: randomUUID(),
+          openingTreatment: "not_included",
+          autoAllocateSources: true,
+          confirmationPassword: password
         }
       );
 

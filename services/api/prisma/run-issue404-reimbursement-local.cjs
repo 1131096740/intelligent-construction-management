@@ -19,6 +19,8 @@ const database = "jiangkong_issue404";
 const specFile = "src/database/issue404-reimbursement.pg.spec.ts";
 const migrationFile = path.join(root, "services/api/prisma/migrations/20261124010000_expense_claim_line_quantity/migration.sql");
 const batchMigrationFile = path.join(root, "services/api/prisma/migrations/20261123220000_actual_purchase_batch/migration.sql");
+const sourceOwnershipFile = path.join(root, "services/api/prisma/migrations/20261118190000_registered_project_advance_funding/migration.sql");
+const operationalConservationFile = path.join(root, "services/api/prisma/migrations/20261218020000_phase2_auto_pool_cross_project/migration.sql");
 const runId = randomUUID();
 const containerName = `jiangkong-issue404-line-ae-${runId}`;
 const password = randomUUID();
@@ -44,10 +46,32 @@ function enforcementSection(file, label) {
   return `-- ${label}\n${sql.slice(index)}`;
 }
 
+function operationalConservationSql() {
+  const ownershipSource = readFileSync(sourceOwnershipFile, "utf8");
+  const ownershipStart = ownershipSource.indexOf('CREATE FUNCTION public."jg_registered_fund_source_ownership"');
+  const ownershipEnd = ownershipSource.indexOf('CREATE FUNCTION public."jg_registered_fund_verified_own_candidates"');
+  if (ownershipStart < 0 || ownershipEnd <= ownershipStart) throw new Error("缺少资金来源归属血缘函数定义");
+  const sql = readFileSync(operationalConservationFile, "utf8");
+  const start = sql.indexOf("CREATE OR REPLACE FUNCTION public.jg_registered_operational_payment_conservation()");
+  const end = sql.indexOf("-- 2. Offline paid backfill payment conservation trigger");
+  if (start < 0 || end <= start) throw new Error("缺少登记资金账户实付守恒触发器定义");
+  return `${ownershipSource.slice(ownershipStart, ownershipEnd)}
+${sql.slice(start, end)}
+CREATE CONSTRAINT TRIGGER "RegisteredOperationalPayment_conservation"
+  AFTER INSERT ON public."RegisteredOperationalPayment"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.jg_registered_operational_payment_conservation();
+CREATE CONSTRAINT TRIGGER "FundAccountBalanceRegistration_operational_payment"
+  AFTER INSERT ON public."FundAccountBalanceRegistration"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.kind = 'operational_payment')
+  EXECUTE FUNCTION public.jg_registered_operational_payment_conservation();
+`;
+}
+
 function enforcementSql() {
   return [
     enforcementSection(batchMigrationFile, "#403 实际采购批次容量触发器"),
-    enforcementSection(migrationFile, "#404 报销明细数量约束")
+    enforcementSection(migrationFile, "#404 报销明细数量约束"),
+    operationalConservationSql()
   ].join("\n");
 }
 

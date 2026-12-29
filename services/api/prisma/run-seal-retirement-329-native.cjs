@@ -760,7 +760,7 @@ async function main(args) {
       const reportFile = path.join(directory, "issue430-approval-sms.json");
       try {
         const outcome = run(process.execPath, [require.resolve("jest/bin/jest"), "--runInBand", "--runTestsByPath",
-          "src/approval/issue430-notification.pg.spec.ts", "src/fund-execution/fund-execution-entry.http.pg.spec.ts",
+          "src/approval/issue430-notification.pg.spec.ts",
           "--json", "--outputFile", reportFile], {
           NODE_ENV: "test", TMPDIR: directory, RUN_POL115_ENTRY_PG16: "1", RUN_ISSUE430_SMS: "1",
           ISSUE430_NATIVE_PG_DATABASE: database, APPROVAL_SMS_ENABLED: "false", SMS_ENABLED: "false",
@@ -768,13 +768,12 @@ async function main(args) {
           FILE_DOWNLOAD_SECRET: secret(), JWT_ACCESS_SECRET: secret(), JWT_REFRESH_SECRET: secret()
         }, undefined, 300_000);
         const report = JSON.parse(fs.readFileSync(reportFile, "utf8"));
-        assert.equal(report.numPassedTests, 4);
+        assert.equal(report.numPassedTests, 1);
         assert.equal(report.numFailedTests, 0);
-        assert.equal(report.numPendingTests, 1); // Existing optional browser regression.
+        assert.equal(report.numPendingTests, 0);
         const scenarios = [...outcome.matchAll(/\{"scenario":"([a-z_]+)","mockedCorrectionSends":3,"unknownResends":0,"externalSends":0\}/gu)]
           .map(match => match[1]).sort();
-        assert.deepEqual(scenarios, ["expense_claim", "fund_execution_case",
-          "project_financing_quota", "project_settlement_exception_quota"]);
+        assert.deepEqual(scenarios, ["expense_claim"]);
         receipt.proof = { candidate: source.candidate, passed: report.numPassedTests, scenarios, externalSends: 0 };
       } catch (error) {
         if (firstFailure && fs.existsSync(reportFile) && fs.statSync(reportFile).size <= 1024 * 1024) {
@@ -783,7 +782,7 @@ async function main(args) {
             const message = row.failureMessages[0] ?? "";
             return {
               title: row.title,
-              frame: /(?:issue430-notification(?:[.]test-support)?|fund-execution-entry[.]http)[.](?:pg[.]spec[.])?ts:(\d{1,5}):(\d{1,4})/u.exec(message)?.slice(1).map(Number),
+              frame: /issue430-notification(?:[.]test-support)?[.](?:pg[.]spec[.])?ts:(\d{1,5}):(\d{1,4})/u.exec(message)?.slice(1).map(Number),
               tags: [...new Set(message.match(/(?:P[0-9]{4}|[0-9]{2}P[0-9]{2}|[2-5][0-9]{2})/gu) ?? [])].slice(0, 8)
             };
           }));

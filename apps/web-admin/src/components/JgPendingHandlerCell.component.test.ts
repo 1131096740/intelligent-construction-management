@@ -451,8 +451,7 @@ describe("JgPendingHandlerCell", () => {
       "../pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
       "../pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue",
       "../pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
-      "../pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
-      "../pages/projects/components/ProjectFinancingQuotaPanel.vue"
+      "../pages/expense-claims/ExpenseClaimWorkbenchPage.vue"
     ];
 
     for (const relPath of ledgerFiles) {

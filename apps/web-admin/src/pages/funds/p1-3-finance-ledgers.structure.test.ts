@@ -63,8 +63,7 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     const alignedFiles = [
       "pages/projects/components/AffiliateBusinessLedgerPanel.vue",
       "pages/projects/components/AffiliateCompanyContractPanel.vue",
-      "pages/projects/components/OwnerContractPanel.vue",
-      "pages/projects/components/ProjectFinancingQuotaPanel.vue"
+      "pages/projects/components/OwnerContractPanel.vue"
     ];
 
     for (const file of alignedFiles) {

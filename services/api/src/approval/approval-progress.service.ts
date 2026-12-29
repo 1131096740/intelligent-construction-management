@@ -123,7 +123,6 @@ const LABELS: Record<string, string> = {
   project_fund_plan: "项目资金计划审批",
   expense_claim: "费用审批",
   spot_procurement_version: "零采申请审批", spot_procurement_payment: "零采付款审批",
-  project_financing_quota: "垫资额度审批",
   general_procurement: "综合采购审批", company_transfer: "公司互转审批",
   contract_work_completion: "履约确认审批",
   temporary_contract_advance: "待补合同暂付款审批",
@@ -1683,22 +1682,6 @@ export class ApprovalProgressService {
           } satisfies ApprovalProgressBusinessMeta
         };
       }
-      case "project_financing_quota": {
-        const row = await db.projectFinancingQuota.findUnique({ where: { id }, select: {
-          projectId: true, requestedByRoleKey: true, requestedByUserId: true, status: true, amountCents: true, reason: true, createdAt: true
-        } });
-        if (!row) return null;
-        return {
-          ...row,
-          _meta: {
-            summary: cleanProgressText(row.reason) ?? "临时融资额度申请",
-            amountCents: toOptionalBigInt(row.amountCents),
-            handlerUserId: cleanProgressText(row.requestedByUserId),
-            submittedAt: toProgressIso(row.createdAt),
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
-          } satisfies ApprovalProgressBusinessMeta
-        };
-      }
       case "fund_account_balance_registration": {
         if (typeof db.fundAccountBalanceRegistration?.findUnique !== "function") return null;
         const row = await db.fundAccountBalanceRegistration.findUnique({
@@ -1857,7 +1840,6 @@ export class ApprovalProgressService {
   async transitionSmsDuties(db: Db, id: string, correction: boolean) {
     const round = await db.approvalInstance.findUnique({ where: { id } });
     const flowTypes: Record<string, string[]> = {
-      project_financing_quota: ["project_financing_quota.approve"],
       external_contract_application: ["external_contract_outside", "external_contract_upward"],
       project_fund_plan: ["payment_plan.approve"]
     };
@@ -2418,7 +2400,7 @@ export class ApprovalProgressService {
       ? "旧结算审批催办已停止办理"
       : null;
     const retiredReminderReason = retiredApprovalReason;
-    const businessUnavailable = Boolean(retiredApprovalReason) || expenseUnavailable || (legacyContractParallel && !legacyOriginators) || (instance.businessType === "project_financing_quota" && project?.isActive !== true) || (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) && !this.pilot?.isEnabled(projectId)) ||
+    const businessUnavailable = Boolean(retiredApprovalReason) || expenseUnavailable || (legacyContractParallel && !legacyOriginators) || (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) && !this.pilot?.isEnabled(projectId)) ||
       (["general_procurement", "company_transfer"].includes(instance.businessType) &&
         (!("status" in business) || business.status !== (instance.businessType === "general_procurement" ? "approval_pending" : "submitted") || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
       (instance.businessType === "fund_account_balance_registration" &&
@@ -2446,7 +2428,7 @@ export class ApprovalProgressService {
         })
         .filter((entry): entry is { index: number; identity: NonNullable<ReturnType<typeof resolveApprovalReviewIdentity>> } => Boolean(entry));
       if (!matchedDuties.length) return false;
-      const eligibleDuties = matchedDuties.filter(({ index, identity }) => {
+      const eligibleDuties = matchedDuties.filter(({ identity }) => {
         if (instance.businessType === "general_procurement" && identity.viaAssignment) return false;
         if (instance.businessType === "company_transfer" && instance.applicantUserId === user.id) return false;
         if (parallelSpot) return true;
@@ -2454,7 +2436,6 @@ export class ApprovalProgressService {
         if (!selfReview) return true;
         // Mirror each domain's existing self-review eligibility, without performing its confirmation step.
         if (["expense_claim", "general_procurement"].includes(instance.businessType)) return identity.representedUserId === user.id && !identity.viaAssignment;
-        if (instance.businessType === "project_financing_quota") return "requestedByRoleKey" in business && business.requestedByRoleKey === "finance_director" && index === 0 && identity.approvedRoleKey === "finance_director";
         try {
           assertOrdinaryApplicantCannotReview({
             applicantUserId: user.id, actorUserId: user.id, actorRoleKeys,
@@ -2506,12 +2487,6 @@ export class ApprovalProgressService {
             legacyContractRoute: instance.businessType === "contract_version"
           });
           if (identity) {
-            if (
-              instance.businessType === "project_financing_quota" &&
-              !("requestedByRoleKey" in business && business.requestedByRoleKey === "finance_director" && idx === 0 && identity.approvedRoleKey === "finance_director")
-            ) {
-              continue;
-            }
             try {
               assertOrdinaryApplicantCannotReview({
                 applicantUserId: actorId,

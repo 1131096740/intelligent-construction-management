@@ -493,7 +493,6 @@ const inlineApprovalResetKey = computed(() =>
     detail.value?.approval?.currentNodeName ?? ""
   ].join(":")
 );
-const registeredFundingMode = ref(false);
 const fundingAccounts = ref<FundAccount[]>([]);
 const fundingLoading = ref(false);
 const fundingError = ref("");
@@ -575,8 +574,8 @@ const payerAccounts = computed(() => fundingAccounts.value.filter(account => {
 const payer = computed(() => payerAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 const isDirectorProxyPayment = computed(() => {
   if (frozenPayment.value) return Boolean(frozenPayment.value.directorProxyReason);
-  if (registeredFundingMode.value) {
-    return requiresDirectorProxyReason(payer.value?.kind, effectiveRoles.value);
+  if (payer.value) {
+    return requiresDirectorProxyReason(payer.value.kind, effectiveRoles.value);
   }
   return detail.value?.paymentSubject !== "public_cash" && requiresDirectorProxyReason("company", effectiveRoles.value);
 });
@@ -607,11 +606,10 @@ const emptyFundingAccountsHint = computed(() => {
       backendAllowsCompany: detail.value?.fundsPermissions?.canRecordPayment
     })
   );
-  const fallbackSuffix = cashOnly.value ? "。" : "，或取消勾选改用项目收款/垫资额度付款。";
   if (!scoped.some(account => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
-    return `当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对${fallbackSuffix}`;
+    return "当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对。";
   }
-  return `当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态${fallbackSuffix}`;
+  return "当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态。";
 });
 function formatPayerAccountOptionLabel(account: FundAccount) {
   const asOf = formatBeijingDate(account.asOfDate, "未核对");
@@ -628,7 +626,7 @@ watch(payerAccounts, (accounts) => {
   if (fundingScopeKey.value && !accounts.some(account => account.scopeKey === fundingScopeKey.value)) {
     fundingScopeKey.value = "";
   }
-  if (!fundingScopeKey.value && registeredFundingMode.value && !frozenPayment.value) {
+  if (!fundingScopeKey.value && !frozenPayment.value) {
     if (preferPublicCashPayment.value && accounts.some(account => account.scopeKey === "public_cash")) {
       fundingScopeKey.value = "public_cash";
     } else if (accounts.length === 1) {
@@ -1761,10 +1759,9 @@ function initPayment() {
   fundingOpeningEvidence.value = "";
   fundingAllocations.value = {};
   cashCostAllocations.value = {};
-  registeredFundingMode.value = Boolean(pending) || preferPublicCash || !detail.value.projectId;
   actionError.value = "";
   paymentVisible.value = true;
-  if (!pending && registeredFundingMode.value) void loadFundingAccounts();
+  if (!pending) void loadFundingAccounts();
   return true;
 }
 function openPayment() {
@@ -1790,8 +1787,7 @@ async function loadFundingAccounts() {
   }
 }
 
-function selectedFunding(): ExpenseRegisteredFundingInput | undefined {
-  if (!registeredFundingMode.value) return undefined;
+function selectedFunding(): ExpenseRegisteredFundingInput {
   if (!canReadFunding.value || !payer.value?.currentRegistrationId) throw new Error("请选择有权使用的已登记付款账户");
   const policy = fundingOpeningPolicy.value;
   if (!policy) throw new Error("所选付款账户尚未完成余额核对登记");
@@ -1878,7 +1874,7 @@ const paymentConfirmFacts = computed<SensitiveActionFact[]>(() => {
           payer.value?.name ||
           displayPaymentSubjectName.value ||
           "已选公司账户")
-    : registeredFundingMode.value && payer.value
+    : payer.value
       ? payer.value.name
       : displayPaymentSubjectName.value;
   const resolvedPayee = resolveExpensePayeeDisplay(row);
@@ -1958,7 +1954,7 @@ function validatePayment(confirmationPassword?: string) {
   if (proxyError) throw new Error(proxyError);
   parseOptionalBankFeeYuanToCentsString(
     paymentBankFeeYuan.value,
-    registeredFundingMode.value && payer.value?.kind === "company"
+    payer.value?.kind === "company"
   );
 }
 
@@ -2351,7 +2347,6 @@ function currentActionDigest() {
     return JSON.stringify({
       ...paymentForm.value,
       voucherCount: paymentVoucherFiles.value.length,
-      registeredFundingMode: registeredFundingMode.value,
       fundingScopeKey: fundingScopeKey.value,
       fundingAllocations: fundingAllocations.value,
       cashCostAllocations: cashCostAllocations.value
@@ -2716,7 +2711,6 @@ watch(
               v-model:payment-method="paymentForm.paymentMethod"
               v-model:note="paymentForm.note"
               v-model:voucher-files="paymentVoucherFiles"
-              v-model:registered-funding-mode="registeredFundingMode"
               v-model:funding-scope-key="fundingScopeKey"
               v-model:funding-opening-treatment="fundingOpeningTreatment"
               v-model:funding-opening-reason="fundingOpeningReason"
@@ -2732,7 +2726,6 @@ watch(
               :frozen-payment="Boolean(frozenPayment)"
               :action-error="actionError"
               amount-label="本次实际付款金额（元）"
-              :can-toggle-registered-funding="canReadFunding && (detail.claimType === 'reimbursement' || detail.claimType === 'incidental_expense') && !frozenPayment && !cashOnly"
               :payer-accounts="payerAccounts"
               :payer="payer"
               :funding-sources="fundingSources"
@@ -2744,7 +2737,6 @@ watch(
               :funding-source-label="fundingSourceLabel"
               @clear-action-error="actionError = ''"
               @copy-bank-account="copyBankAccount"
-              @toggle-registered-funding="(enabled) => { if (enabled) void loadFundingAccounts(); }"
             />
             <div class="expense-payment-workbench__form-actions">
               <t-button
@@ -2960,7 +2952,6 @@ watch(
               v-model:payment-method="paymentForm.paymentMethod"
               v-model:note="paymentForm.note"
               v-model:voucher-files="paymentVoucherFiles"
-              v-model:registered-funding-mode="registeredFundingMode"
               v-model:funding-scope-key="fundingScopeKey"
               v-model:funding-opening-treatment="fundingOpeningTreatment"
               v-model:funding-opening-reason="fundingOpeningReason"
@@ -2977,7 +2968,6 @@ watch(
               :action-error="actionError"
               :remaining-hint="paymentRemainingHint"
               amount-label="本次补付金额（元）"
-              :can-toggle-registered-funding="canReadFunding && (detail.claimType === 'reimbursement' || detail.claimType === 'incidental_expense') && !frozenPayment && !cashOnly"
               :payer-accounts="payerAccounts"
               :payer="payer"
               :funding-sources="fundingSources"
@@ -2989,7 +2979,6 @@ watch(
               :funding-source-label="fundingSourceLabel"
               @clear-action-error="actionError = ''"
               @copy-bank-account="copyBankAccount"
-              @toggle-registered-funding="(enabled) => { if (enabled) void loadFundingAccounts(); }"
             />
           </section>
 

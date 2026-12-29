@@ -26,11 +26,6 @@ import { principalReturnDuties } from "../fund-account/fund-principal-return-sta
 import { fundReviewNodes } from "../fund-account/fund-account-duty";
 import { outboundLoanApprovalDuties } from "../outbound-loan/outbound-loan-policy";
 import {
-  assertProjectFinancingQuotaApprovalSnapshot,
-  PROJECT_FINANCING_QUOTA_PARALLEL_APPROVAL_NODES,
-  PROJECT_FINANCING_QUOTA_SERIAL_APPROVAL_NODES
-} from "../project/project-financing-quota-approval";
-import {
   hasSensitiveLedgerReadRole,
   SENSITIVE_LEDGER_READ_ROLE_KEYS,
   sensitiveBusinessReadAllowedBatch
@@ -258,31 +253,6 @@ describe("Serial approval overhaul & protocol invariants", () => {
       expect(isSerialApprovalRound(loanWithProject)).toBe(true);
 
       expect(isSerialApprovalRound(fundReviewNodes())).toBe(true);
-
-      // Project financing quota accepts both legacy parallel and new serial snapshots
-      const baseSnap = {
-        id: "inst-1",
-        businessId: "q-1",
-        applicantUserId: "u-1",
-        status: "in_progress",
-        currentNodeIndex: 0,
-        createdAt: new Date(),
-        updatedAt: new Date()
-      };
-      expect(
-        assertProjectFinancingQuotaApprovalSnapshot(
-          { ...baseSnap, frozenNodes: PROJECT_FINANCING_QUOTA_PARALLEL_APPROVAL_NODES },
-          "u-1",
-          "approval_pending"
-        )
-      ).toHaveLength(2);
-      expect(
-        assertProjectFinancingQuotaApprovalSnapshot(
-          { ...baseSnap, frozenNodes: PROJECT_FINANCING_QUOTA_SERIAL_APPROVAL_NODES },
-          "u-1",
-          "approval_pending"
-        )
-      ).toHaveLength(2);
     });
   });
 

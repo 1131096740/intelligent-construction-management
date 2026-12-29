@@ -152,18 +152,6 @@ describe("project ledger table helpers and Batch 3 JgLedgerTable migrations", ()
     expect(source).toContain('@sort-change="handleAppSortChange"');
   });
 
-  it("eliminates shortId/UUID truncation in ProjectFinancingQuotaPanel and uses JgBusinessRecordLink + JgLedgerSummaryCell", () => {
-    const source = readLocal("./components/ProjectFinancingQuotaPanel.vue");
-    expect(source).not.toContain("shortId");
-    expect(source).not.toContain("<t-table");
-    expect(source.match(/<JgLedgerTable\b/g)?.length).toBe(2);
-    expect(source).toContain("<JgBusinessRecordLink");
-    expect(source).toContain('<JgLedgerSummaryCell :text="row.summary"');
-    expect(source).toContain('pageId: "project-financing-quota-ledger"');
-    expect(source).toContain('pageId: "project-financing-quota-usage-ledger"');
-    expect(source).not.toContain("auth.user");
-  });
-
   it("upgrades ProjectPublicCashCostAttributionPanel codes to JgBusinessRecordLink and JgLedgerTable", () => {
     const source = readLocal("./components/ProjectPublicCashCostAttributionPanel.vue");
     expect(source).not.toContain("<t-table");

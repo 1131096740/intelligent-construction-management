@@ -548,7 +548,6 @@ const LEGACY_APPROVAL_TYPES = [
   "temporary_contract_advance",
   "temporary_contract_advance_expense_conversion",
   "external_contract_application",
-  "project_financing_quota",
   "outbound_loan",
   "outbound_loan_write_off"
 ] as const;
@@ -2225,14 +2224,14 @@ export class MeService {
       if (!activeNodes.length) continue;
 
       let hasTodo = false;
-      for (const { index: nodeIndex, node } of activeNodes) {
+      for (const { node } of activeNodes) {
         const hasRoleTodo = ["general_procurement", "expense_claim"].includes(instance.businessType)
           ? await this.canActOnProcurementNode(node, userId, projectId)
           : supportsIndirect
             ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
             : this.hasDirectRoleTodo(node, roleKeys);
         const hasDirectTodo = hasRoleTodo &&
-          this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, undefined, nodeIndex);
+          this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
         if (hasDirectTodo) {
           hasTodo = true;
           break;
@@ -2971,7 +2970,7 @@ export class MeService {
             root.name,
             `${root.code} v${version.versionNo}`,
             "合同业务模板草稿",
-            `/合同模板库/${encodeURIComponent(root.id)}`,
+            "/合同模板库",
             version.updatedAt
           )] : [];
         }),
@@ -2982,7 +2981,7 @@ export class MeService {
             root.name,
             `版式 v${version.versionNo}`,
             "合同版式草稿",
-            `/合同模板库/版式/${encodeURIComponent(root.id)}`,
+            "/合同模板库",
             version.updatedAt
           )] : [];
         }),
@@ -2993,7 +2992,7 @@ export class MeService {
             root.name,
             `${root.code} v${version.versionNo}`,
             "标准条款草稿",
-            "/合同模板库/标准条款",
+            "/合同模板库",
             version.updatedAt
           )] : [];
         })
@@ -4928,7 +4927,6 @@ export class MeService {
         "temporary_contract_advance_expense_conversion",
         "payment_request",
         "project_fund_plan",
-        "project_financing_quota",
         "outbound_loan",
         "outbound_loan_write_off"
       ];
@@ -4949,9 +4947,7 @@ export class MeService {
                     entry.node,
                     roleKeys,
                     userId,
-                    actorRoleScopes,
-                    detail,
-                    entry.idx
+                    actorRoleScopes
                   )
                 )
               )
@@ -5022,9 +5018,7 @@ export class MeService {
           node,
           roleKeys,
           userId,
-          actorRoleScopes,
-          detail,
-          resolvedNodeIndex
+          actorRoleScopes
         ));
       const hasDelegatedTodo = Boolean(delegatedNode) || (
         !allowDelegationForInstance || hasDirectTodo
@@ -5340,7 +5334,6 @@ export class MeService {
       instance: ApprovalInstanceForWorkItem,
       detail: ApprovalBusinessDetail,
       node: ApprovalNode,
-      idx: number,
       roleKeys: RoleKey[],
       actorRoleScopes: ApprovalActorRoleScopes
     ): boolean => {
@@ -5387,14 +5380,14 @@ export class MeService {
         if (!matchesLiveRole && !this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)) {
           return false;
         }
-        return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, detail, idx);
+        return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
       }
       const supportsIndirect = this.supportsIndirectApproval(instance.businessType);
       const roleMatch = supportsIndirect
         ? this.canActOnApprovalNode(node, roleKeys, userId, actorRoleScopes)
         : this.hasDirectRoleTodo(node, roleKeys);
       if (!roleMatch) return false;
-      return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes, detail, idx);
+      return this.canShowApplicantApprovalTodo(instance, node, roleKeys, userId, actorRoleScopes);
     };
 
     const formalItems: WorkItem[] = [];
@@ -5453,14 +5446,14 @@ export class MeService {
       const currentNode = nodes[instance.currentNodeIndex];
       if (
         currentNode &&
-        matchesNodeForUpcoming(instance, detail, currentNode, instance.currentNodeIndex, roleKeys, actorRoleScopes)
+        matchesNodeForUpcoming(instance, detail, currentNode, roleKeys, actorRoleScopes)
       ) {
         continue;
       }
 
       let myUpcomingNodeIndex: number | null = null;
       for (let idx = instance.currentNodeIndex + 1; idx < nodes.length; idx += 1) {
-        if (matchesNodeForUpcoming(instance, detail, nodes[idx]!, idx, roleKeys, actorRoleScopes)) {
+        if (matchesNodeForUpcoming(instance, detail, nodes[idx]!, roleKeys, actorRoleScopes)) {
           myUpcomingNodeIndex = idx;
           break;
         }
@@ -6035,23 +6028,6 @@ export class MeService {
             for (const row of rows) {
               result.set(`temporary_contract_advance_expense_conversion:${row.id}`, row);
             }
-          })
-      );
-    }
-
-    const financingQuotaIds = uniqueIdsByType("project_financing_quota");
-    if (
-      financingQuotaIds.length &&
-      typeof this.prisma.projectFinancingQuota?.findMany === "function"
-    ) {
-      tasks.push(
-        this.prisma.projectFinancingQuota
-          .findMany({
-            where: { id: { in: financingQuotaIds } },
-            select: { id: true, status: true, requestedByUserId: true }
-          })
-          .then((rows) => {
-            for (const row of rows) result.set(`project_financing_quota:${row.id}`, row);
           })
       );
     }
@@ -6977,13 +6953,6 @@ export class MeService {
       });
     }
 
-    const financingQuotaIds = [
-      ...new Set(
-        instances
-          .filter((instance) => instance.businessType === "project_financing_quota")
-          .map((instance) => instance.businessId)
-      )
-    ];
     const companyTransferIds = [
       ...new Set(
         instances
@@ -7005,19 +6974,7 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const [financingQuotas, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
-      financingQuotaIds.length && typeof this.prisma.projectFinancingQuota?.findMany === "function"
-        ? this.prisma.projectFinancingQuota.findMany({
-            where: { id: { in: financingQuotaIds } },
-            select: {
-              id: true,
-              projectId: true,
-              amountCents: true,
-              reason: true,
-              requestedByRoleKey: true
-            }
-          })
-        : Promise.resolve([]),
+    const [companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
       companyTransferIds.length && typeof this.prisma.companyTransfer?.findMany === "function"
         ? this.prisma.companyTransfer.findMany({
             where: { id: { in: companyTransferIds } },
@@ -7067,7 +7024,6 @@ export class MeService {
         : Promise.resolve([])
     ]);
     const extraProjectIds = [
-      ...financingQuotas.map((row) => row.projectId),
       ...companyTransfers.flatMap((row) => {
         const pid = row.sourceProjectId ?? row.destinationProjectId;
         return pid ? [pid] : [];
@@ -7077,17 +7033,6 @@ export class MeService {
     const extraProjectNames = extraProjectIds.length
       ? await this.projectNames(extraProjectIds)
       : new Map<string, string>();
-    for (const row of financingQuotas) {
-      result.set(`project_financing_quota:${row.id}`, {
-        projectId: row.projectId,
-        projectName: extraProjectNames.get(row.projectId) ?? row.projectId,
-        businessCode: "项目融资额度",
-        title: `项目融资额度审批：${row.reason || "临时融资额度申请"}`,
-        amountCents: row.amountCents,
-        requestedByRoleKey: row.requestedByRoleKey,
-        targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
-      });
-    }
     for (const row of companyTransfers) {
       const pid = row.sourceProjectId ?? row.destinationProjectId ?? null;
       const isRepayment = Boolean(row.requiresParallelRepaymentApproval);
@@ -7381,7 +7326,6 @@ export class MeService {
             )
           : null;
       const currentNode = directCurrentEntry?.node ?? scopedDelegateNode ?? parallelDelegatedNode;
-      const currentNodeIndex = directCurrentEntry?.index ?? instance.currentNodeIndex;
       if (!currentNode) {
         continue;
       }
@@ -7397,9 +7341,7 @@ export class MeService {
           currentNode,
           roleKeys,
           userId,
-          actorRoleScopes,
-          undefined,
-          currentNodeIndex
+          actorRoleScopes
         );
       const hasDelegatedTodo = Boolean(scopedDelegateNode ?? parallelDelegatedNode) || (
         allowDelegationForInstance && !hasDirectTodo
@@ -7432,9 +7374,6 @@ export class MeService {
       if (instance.businessType === "spot_procurement_payment") counts.spotPayment += 1;
       if (instance.businessType === "general_procurement") counts.procurement += 1;
       if (instance.businessType === "expense_claim") counts.procurementPayment += 1;
-      if (instance.businessType === "project_financing_quota") {
-        counts.quota += 1;
-      }
       counts.total += 1;
     }
 
@@ -7610,18 +7549,6 @@ export class MeService {
       }
     }
 
-    const financingQuotaIds = instances
-      .filter((instance) => instance.businessType === "project_financing_quota")
-      .map((instance) => instance.businessId);
-    if (financingQuotaIds.length && typeof this.prisma.projectFinancingQuota?.findMany === "function") {
-      const quotas = await this.prisma.projectFinancingQuota.findMany({
-        where: { id: { in: financingQuotaIds } },
-        select: { id: true, projectId: true }
-      });
-      for (const row of quotas) {
-        ids.set(`project_financing_quota:${row.id}`, row.projectId);
-      }
-    }
     const outboundLoanIds = instances
       .filter((instance) => instance.businessType === "outbound_loan")
       .map((instance) => instance.businessId);
@@ -7804,9 +7731,7 @@ export class MeService {
     node: ApprovalNode,
     roleKeys: RoleKey[],
     userId: string,
-    actorRoleScopes?: ApprovalActorRoleScopes,
-    detail?: ApprovalBusinessDetail,
-    nodeIndex?: number
+    actorRoleScopes?: ApprovalActorRoleScopes
   ) {
     if (instance.applicantUserId !== userId) {
       return true;
@@ -7834,15 +7759,6 @@ export class MeService {
     });
     if (!identity) {
       return false;
-    }
-    if (instance.businessType === "project_financing_quota") {
-      return (
-        detail?.requestedByRoleKey === "finance_director" &&
-        nodeIndex === 0 &&
-        identity.approvedRoleKey === "finance_director" &&
-        identity.representedUserId === userId &&
-        !identity.viaAssignment
-      );
     }
     // 其余 ApprovalInstance：申请人仅在本人直接持岗办理时允许自审（经转审/委托或无直接岗位则会被后端 403 拦截）。
     return (

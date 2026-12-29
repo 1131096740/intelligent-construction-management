@@ -17,16 +17,16 @@ import {
 import { createApiValidationPipe } from "../validation/api-validation";
 
 // PREPARED / NOT EXECUTED: the controlled resource run awaits separate authorisation.
-// This is a funds CASE-entry smoke test, not a FundExecution posting acceptance.
+// Restricted-connection HTTP/PG tracer after PR-S11 retirement of /fund-executions/*.
 const enabled = process.env.RUN_ENTERPRISE_TASK01_ENTRY_PG16 === "1";
-type CaseBody = {
-  caseId: string;
-  revision: number;
-  status: string;
-  entrySnapshots: Array<{ valuesSnapshot: Record<string, unknown> }>;
+type CompanyEntityRow = {
+  id: string;
+  name: string;
+  unifiedSocialCreditCode: string;
+  dataStatus: string;
 };
 
-describe("任务01受限连接的公开资金案件入口", () => {
+describe("任务01受限连接的公开入口", () => {
   let app: INestApplication | undefined;
   let observer: PrismaClient | undefined;
   let runtime: PrismaService;
@@ -75,60 +75,54 @@ describe("任务01受限连接的公开资金案件入口", () => {
     if (!succeeded) throw new Error("任务01运行连接或HTTP关闭未完成");
   });
 
-  async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-    const response = await fetch(`${baseUrl}${path}`, {
+  async function rawRequest(path: string, method = "GET", body?: unknown) {
+    return fetch(`${baseUrl}${path}`, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(10_000)
     });
-    if (!response.ok) throw new Error("任务01公开案件接口未成功");
+  }
+
+  async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    const response = await rawRequest(path, method, body);
+    if (!response.ok) throw new Error("任务01公开接口未成功");
     return response.json() as Promise<T>;
   }
 
-  (enabled ? it : it.skip)("从可信合成观察创建案件、分类提交并同键回读，独立只读观察仅一份", async () => {
+  (enabled ? it : it.skip)("受限连接下现役主体回读一致且已下线资金案件入口返回404，独立只读观察保持零写入", async () => {
     const initialRuntime = await task01ConnectionIdentity(runtime);
-    const options = await request<Array<{ selectionRef: string }>>("/fund-executions/observation-options");
-    expect(options.length).toBe(1);
-    const createKey = randomUUID();
-    const createBody = { observationSelectionRef: options[0]!.selectionRef, reason: "任务01合成资金案件", idempotencyKey: createKey };
-    const created = await request<CaseBody>("/fund-executions/cases", "POST", createBody);
-    expect(await request<CaseBody>("/fund-executions/cases", "POST", createBody)).toEqual(created);
-    const path = `/fund-executions/cases/${created.caseId}`;
-    const plans = await request<Array<{ lines: Array<{ axes: Array<{ selectionRef: string }> }> }>>(`${path}/classification-options`);
-    expect(plans.length).toBe(1);
-    const updated = await request<CaseBody>(path, "PATCH", {
-      reason: "任务01公司项目资金到账",
-      expectedRevision: created.revision,
-      selections: plans[0]!.lines.flatMap(line => line.axes.map(({ selectionRef }) => ({ selectionRef }))),
+    const companies = await request<CompanyEntityRow[]>("/company-entities");
+    expect(companies).toEqual([
+      expect.objectContaining({
+        name: "任务01合成公司",
+        unifiedSocialCreditCode: "91310000TASK01001",
+        dataStatus: "complete"
+      })
+    ]);
+    const retiredOptions = await rawRequest("/fund-executions/observation-options");
+    expect(retiredOptions.status).toBe(404);
+    const retiredCreate = await rawRequest("/fund-executions/cases", "POST", {
+      observationSelectionRef: "retired",
+      reason: "任务01已下线入口确认",
       idempotencyKey: randomUUID()
     });
-    const submit = { expectedRevision: updated.revision, idempotencyKey: randomUUID() };
-    const submitted = await request<CaseBody>(`${path}/submit`, "POST", submit);
-    expect(submitted.status).toBe("submitted");
-    expect(await request<CaseBody>(`${path}/submit`, "POST", submit)).toEqual(submitted);
-    const detail = await request<CaseBody>(path);
-    expect(detail.entrySnapshots).toHaveLength(1);
-    expect(detail.entrySnapshots[0]!.valuesSnapshot).toMatchObject({ amountCents: "12500", direction: "inflow", reason: "任务01公司项目资金到账" });
+    expect(retiredCreate.status).toBe(404);
 
     if (!observer) throw new Error("任务01独立观察连接未建立");
     const rows = await observer.$queryRaw<Array<{ executionFacts: number; bankClaims: number; cases: number; receipts: number; snapshots: number }>>`
       SELECT
-        (SELECT count(*)::integer FROM public."FundExecution" WHERE "idempotencyKey" = ${createKey}) AS "executionFacts",
-        (SELECT count(*)::integer FROM public."BankTransactionClaim" b
-           JOIN public."FundExecution" f ON f.id = b."fundExecutionId"
-          WHERE f."idempotencyKey" = ${createKey}) AS "bankClaims",
-        (SELECT count(*)::integer FROM public."FundExecutionCase" WHERE "idempotencyKey" = ${createKey}) AS cases,
-        (SELECT count(*)::integer FROM public."FundExecutionCommandReceipt" WHERE "idempotencyKey" = ${createKey}) AS receipts,
-        (SELECT count(*)::integer FROM public."FundExecutionEntrySnapshot" s
-           JOIN public."FundExecutionCase" c ON c.id = s."fundExecutionCaseId"
-          WHERE c."caseKey" = ${created.caseId}) AS snapshots`;
-    expect(rows).toEqual([{ executionFacts: 1, bankClaims: 1, cases: 1, receipts: 1, snapshots: 1 }]);
+        (SELECT count(*)::integer FROM public."FundExecution") AS "executionFacts",
+        (SELECT count(*)::integer FROM public."BankTransactionClaim") AS "bankClaims",
+        (SELECT count(*)::integer FROM public."FundExecutionCase") AS cases,
+        (SELECT count(*)::integer FROM public."FundExecutionCommandReceipt") AS receipts,
+        (SELECT count(*)::integer FROM public."FundExecutionEntrySnapshot") AS snapshots`;
+    expect(rows).toEqual([{ executionFacts: 0, bankClaims: 0, cases: 0, receipts: 0, snapshots: 0 }]);
     await verifyTask01Connection(runtime, context, "jg_task01_runtime");
     expect((await task01ConnectionIdentity(runtime)).backendPid).toBe(initialRuntime.backendPid);
     await runtime.$disconnect();
     await runtime.$connect();
     await verifyTask01Connection(runtime, context, "jg_task01_runtime");
-    expect(await request<CaseBody>(path)).toEqual(detail);
+    expect(await request<CompanyEntityRow[]>("/company-entities")).toEqual(companies);
   }, 60_000);
 });

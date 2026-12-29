@@ -19,7 +19,6 @@ const dutyRoutes = {
   contract: "/合同管理/",
   settlement: "/结算管理/",
   expense: "/费用与报销/",
-  spotReceipt: "/零星采购收货/",
   generalProcurement: "/综合采购申请/",
   spotProcurement: "/零星采购/",
   spotPayment: "/零星材料付款/",

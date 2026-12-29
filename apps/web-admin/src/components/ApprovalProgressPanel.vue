@@ -56,9 +56,6 @@ const emit = defineEmits<{
   loaded: [flow: ApprovalProgress | null];
 }>();
 const auth = useAuthStore();
-const transitionSmsTypes = new Set([
-  "project_financing_quota"
-]);
 const correctionStatuses = new Set(["rejected", "returned", "returned_to_applicant"]);
 const terminalNonApprovedStatuses = new Set([
   "rejected",
@@ -1087,13 +1084,6 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
               :label="`${node.name}待办短信`"
               only-on-error
             />
-            <DutySmsStatusPanel
-              v-if="node.stage === 'internal' && transitionSmsTypes.has(flow.businessType) && node.stageIndex === flow.currentNodeIndex && isOwnPendingDuty(flow, node)"
-              domain="approval-progress"
-              :business-id="flow.id"
-              :label="`${node.name}待办短信`"
-              only-on-error
-            />
           </li>
         </ol>
         <p
@@ -1168,13 +1158,6 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
         domain="expense-claim-approvals"
         :business-id="flow.businessId"
         :expected-approval-instance-id="flow.id"
-        label="退回修改短信"
-        only-on-error
-      />
-      <DutySmsStatusPanel
-        v-if="transitionSmsTypes.has(flow.businessType) && isOwnCorrection(flow)"
-        domain="approval-progress"
-        :business-id="flow.id"
         label="退回修改短信"
         only-on-error
       />

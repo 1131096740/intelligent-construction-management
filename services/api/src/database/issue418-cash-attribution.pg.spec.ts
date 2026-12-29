@@ -217,7 +217,7 @@ async function seedCashCase(prisma: PrismaService) {
     return claim;
   }
   const expense = new ExpenseClaimService(prisma, new BusinessNumberingService(), audit, auth, visibility,
-    undefined, undefined, undefined, replay);
+    undefined, undefined, replay);
   async function payInPublicCash(
     claim: Awaited<ReturnType<typeof approvedExpense>>, paidAt: string, registrationId: string, sourceBatchId: string
   ) {

@@ -26,7 +26,8 @@ import { validateRemittanceLineage } from "./project.service";
 import { resolveUpwardRemittanceContract } from "./upward-remittance-lineage";
 import { CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE } from "./project-construction-enterprise-fee-operating-source.adapter";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
+import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
+import { assertPersistedProjectOwnCashNonNegative } from "./project-own-cash-coverage";
 import type { FundReceiptOpeningTreatment } from "../fund-account/fund-receipt-opening-policy";
 import {
   CROSS_CORRECTION_CONFIRMATION_REQUIRED_CODE,
@@ -158,10 +159,7 @@ export class ProjectConstructionPaymentCorrectionService {
     @Optional()
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService(),
-    @Optional()
-    private readonly funding: ProjectFundingAvailabilityService =
-      new ProjectFundingAvailabilityService()
+      missingOperatingSourceReplayService()
   ) {}
 
   async getCorrectionCapability(projectId: string, actorUserId: string) {
@@ -803,7 +801,7 @@ export class ProjectConstructionPaymentCorrectionService {
         }
         const decreasesProjectCash = replacementFact.amountCents < effectiveBase.amountCents;
         if (decreasesProjectCash) {
-          await this.funding.lockFundingContext(tx, projectId);
+          await lockActiveProjectForUpdate(tx, projectId);
         }
         const lockedAccounts = await lockCompanyFundAccountsInOrder(
           tx,
@@ -1111,7 +1109,7 @@ export class ProjectConstructionPaymentCorrectionService {
 
         await enforceUpwardRemittanceConstraintsImmediate(tx);
         if (decreasesProjectCash) {
-          await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, projectId);
+          await assertPersistedProjectOwnCashNonNegative(tx, projectId);
         }
 
         for (const factId of [pair.reversalFactId, pair.replacementFactId]) {

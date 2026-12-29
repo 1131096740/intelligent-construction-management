@@ -25,7 +25,6 @@ describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
       {} as never,
       {} as never,
       projectVisibility as never,
-      {} as never,
       {} as never
     );
     return { service, prisma, projectVisibility };
@@ -316,7 +315,6 @@ describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
       {} as never,
       projectVisibility as never,
       {} as never,
-      {} as never,
       auth as never
     );
 
@@ -453,6 +451,9 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
 
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: advanceRow.id }]),
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ id: advanceRow.projectId, isActive: true })
+      },
       temporaryContractAdvance: {
         findUnique: jest.fn().mockResolvedValue(advanceRow),
         findUniqueOrThrow: jest.fn().mockResolvedValue(advanceRow),
@@ -554,11 +555,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
         projectRoleKeys: []
       })
     };
-    const projectFunding = {
-      lockFundingContext: jest.fn().mockResolvedValue(undefined),
-      allocateExecution: jest.fn().mockResolvedValue(undefined),
-      reverseExecution: jest.fn().mockResolvedValue(undefined)
-    };
     const operatingSources = {
       appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined)
     };
@@ -575,7 +571,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       {} as never,
       {} as never,
       projectVisibility as never,
-      projectFunding as never,
       operatingSources as never,
       auth as never
     );
@@ -585,7 +580,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       now,
       tx,
       prisma,
-      projectFunding,
       operatingSources,
       projectVisibility,
       auth,
@@ -636,8 +630,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       fundRegistrationId: fixture.createdRegistrations[0].id,
       openingTreatment: "not_included"
     });
-    expect(fixture.projectFunding.lockFundingContext).not.toHaveBeenCalled();
-    expect(fixture.projectFunding.allocateExecution).not.toHaveBeenCalled();
     expect(fixture.operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(1);
   });
 
@@ -684,8 +676,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       openingTreatment: "included_in_opening"
     });
     expect(beforeAllowed.createdExecutions[0].fundRegistrationId ?? null).toBeNull();
-    expect(beforeAllowed.projectFunding.lockFundingContext).not.toHaveBeenCalled();
-    expect(beforeAllowed.projectFunding.allocateExecution).not.toHaveBeenCalled();
   });
 
   it("公共现金暂付款：允许当前公共现金保管人办理并扣减公共现金账户，拦截财务人员操作公共现金", async () => {
@@ -783,44 +773,29 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       accountId: "acc-comp-1",
       fundRegistrationId: allowed.createdRegistrations[0].id
     });
-    expect(allowed.projectFunding.lockFundingContext).not.toHaveBeenCalled();
-    expect(allowed.projectFunding.reverseExecution).not.toHaveBeenCalled();
   });
 
-  it("旧项目无 RegisteredFundAccount 时仍走旧版 projectFunding.lockFundingContext / allocateExecution 与 reverseExecution", async () => {
-    const legacyExecFixture = createFundLinkageFixture({
+  it("未在资金账户完成登记核对时拦截实付和退款（不再回退旧项目资金池）", async () => {
+    const missingExecFixture = createFundLinkageFixture({
       asOfDate: "2026-12-10",
       balanceYuan: "1000.0000"
     });
-    legacyExecFixture.tx.registeredFundAccount.findUnique.mockResolvedValue(null);
+    missingExecFixture.tx.registeredFundAccount.findUnique.mockResolvedValue(null);
 
-    await legacyExecFixture.service.recordExecution("adv-1", "actor-1", {
-      idempotencyKey: "12121212-1212-4121-8121-121212121212",
-      amountCents: "50000",
-      paidAt: "2026-12-11",
-      voucherFileId: "file-voucher-1",
-      expectedUpdatedAt: legacyExecFixture.now.toISOString(),
-      confirmationPassword: "Password123!"
-    } as never);
+    await expect(
+      missingExecFixture.service.recordExecution("adv-1", "actor-1", {
+        idempotencyKey: "12121212-1212-4121-8121-121212121212",
+        amountCents: "50000",
+        paidAt: "2026-12-11",
+        voucherFileId: "file-voucher-1",
+        expectedUpdatedAt: missingExecFixture.now.toISOString(),
+        confirmationPassword: "Password123!"
+      } as never)
+    ).rejects.toThrow("所选资金账户尚未核对登记余额，请先完成资金账户期初登记");
+    expect(missingExecFixture.createdRegistrations).toHaveLength(0);
+    expect(missingExecFixture.createdExecutions).toHaveLength(0);
 
-    expect(legacyExecFixture.createdRegistrations).toHaveLength(0);
-    expect(legacyExecFixture.createdExecutions[0].accountId).toBeUndefined();
-    expect(legacyExecFixture.projectFunding.lockFundingContext).toHaveBeenCalledWith(
-      legacyExecFixture.tx,
-      "proj-1"
-    );
-    expect(legacyExecFixture.projectFunding.allocateExecution).toHaveBeenCalledTimes(1);
-    expect(legacyExecFixture.projectFunding.allocateExecution).toHaveBeenCalledWith(
-      legacyExecFixture.tx,
-      expect.objectContaining({
-        projectId: "proj-1",
-        executionType: "temporary_contract_advance_execution",
-        businessId: "adv-1",
-        amountCents: 50000n
-      })
-    );
-
-    const legacyRefundFixture = createFundLinkageFixture({
+    const missingRefundFixture = createFundLinkageFixture({
       advanceStatus: "paid_open",
       paidAmountCents: 50000n,
       existingExecution: {
@@ -831,89 +806,22 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
         accountId: null
       }
     });
-    legacyRefundFixture.tx.registeredFundAccount.findUnique.mockResolvedValue(null);
+    missingRefundFixture.tx.registeredFundAccount.findUnique.mockResolvedValue(null);
 
-    await legacyRefundFixture.service.recordRefund("adv-1", "actor-1", {
-      idempotencyKey: "13131313-1313-4131-8131-131313131313",
-      executionId: "exec-legacy-1",
-      amountCents: "20000",
-      receivedAt: "2026-12-12",
-      voucherFileId: "file-voucher-1",
-      reason: "旧项目无登记账户退款",
-      expectedUpdatedAt: legacyRefundFixture.now.toISOString(),
-      confirmationPassword: "Password123!"
-    } as never);
-
-    expect(legacyRefundFixture.createdRegistrations).toHaveLength(0);
-    expect(legacyRefundFixture.projectFunding.lockFundingContext).toHaveBeenCalledWith(
-      legacyRefundFixture.tx,
-      "proj-1"
-    );
-    expect(legacyRefundFixture.projectFunding.reverseExecution).toHaveBeenCalledTimes(1);
-    expect(legacyRefundFixture.projectFunding.reverseExecution).toHaveBeenCalledWith(
-      legacyRefundFixture.tx,
-      expect.objectContaining({
-        projectId: "proj-1",
-        executionType: "temporary_contract_advance_execution",
+    await expect(
+      missingRefundFixture.service.recordRefund("adv-1", "actor-1", {
+        idempotencyKey: "13131313-1313-4131-8131-131313131313",
         executionId: "exec-legacy-1",
-        amountCents: 20000n
-      })
-    );
-  });
-
-  it("历史双记实付（既有 accountId 又有旧 ProjectFundingAllocation debit）退款时同时回补登记账户与回冲 reverseExecution", async () => {
-    const dualFixture = createFundLinkageFixture({
-      asOfDate: "2026-12-10",
-      balanceYuan: "200.0000",
-      advanceStatus: "paid_open",
-      paidAmountCents: 80000n,
-      existingExecution: {
-        id: "exec-dual-1",
-        temporaryAdvanceId: "adv-1",
-        amountCents: 80000n,
-        paidAt: new Date("2026-12-11T00:00:00.000Z"),
-        accountId: "acc-comp-1"
-      }
-    });
-    dualFixture.tx.projectFundingAllocation.findFirst.mockResolvedValue({ id: "pfa-orig-1" });
-
-    await dualFixture.service.recordRefund("adv-1", "actor-1", {
-      idempotencyKey: "14141414-1414-4141-8141-141414141414",
-      executionId: "exec-dual-1",
-      amountCents: "30000",
-      receivedAt: "2026-12-12",
-      voucherFileId: "file-voucher-1",
-      reason: "历史双记实付退款回冲",
-      expectedUpdatedAt: dualFixture.now.toISOString(),
-      confirmationPassword: "Password123!"
-    } as never);
-
-    expect(dualFixture.tx.projectFundingAllocation.findFirst).toHaveBeenCalledWith({
-      where: {
-        projectId: "proj-1",
-        executionType: "temporary_contract_advance_execution",
-        executionId: "exec-dual-1",
-        direction: "debit",
-        reversalKey: "original"
-      },
-      select: { id: true }
-    });
-    expect(dualFixture.createdRegistrations).toHaveLength(1);
-    expect(dualFixture.createdRegistrations[0].balanceYuan.toFixed(4)).toBe("500.0000");
-    expect(dualFixture.projectFunding.lockFundingContext).toHaveBeenCalledWith(
-      dualFixture.tx,
-      "proj-1"
-    );
-    expect(dualFixture.projectFunding.reverseExecution).toHaveBeenCalledTimes(1);
-    expect(dualFixture.projectFunding.reverseExecution).toHaveBeenCalledWith(
-      dualFixture.tx,
-      expect.objectContaining({
-        projectId: "proj-1",
-        executionType: "temporary_contract_advance_execution",
-        executionId: "exec-dual-1",
-        amountCents: 30000n
-      })
-    );
+        amountCents: "20000",
+        receivedAt: "2026-12-12",
+        voucherFileId: "file-voucher-1",
+        reason: "未登记账户退款",
+        expectedUpdatedAt: missingRefundFixture.now.toISOString(),
+        confirmationPassword: "Password123!"
+      } as never)
+    ).rejects.toThrow("退款收款资金账户尚未核对登记余额，不能登记暂付款退款");
+    expect(missingRefundFixture.createdRegistrations).toHaveLength(0);
+    expect(missingRefundFixture.createdRefunds).toHaveLength(0);
   });
 
   it("supports open_unsettled view alias, rejects cross-counterparty contract binding, and records actual paying company snapshot", async () => {
@@ -1081,7 +989,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       {} as never,
       {} as never,
       listVisibility as never,
-      {} as never,
       {} as never
     );
     const openResult = await listService.list("u-1", { view: "open_unsettled" });
@@ -1403,7 +1310,6 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
       {} as never
     );
 
@@ -1512,7 +1418,6 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
       {} as never,
       {} as never,
       projectVisibility as never,
-      {} as never,
       {} as never,
       auth as never,
       undefined,
@@ -1833,7 +1738,6 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
         {} as never,
         {} as never,
         projectVisibility as never,
-        {} as never,
         {} as never
       );
     };
@@ -2023,12 +1927,15 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
       {} as never,
       {} as never,
       {
+        effectiveRoleScopes: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["finance_staff"],
+          projectRoleKeys: []
+        }),
         effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
           globalRoleKeys: ["finance_staff"],
           projectRoleKeys: []
         })
       } as never,
-      { lockFundingContext: jest.fn() } as never,
       {} as never,
       {
         preparePasswordConfirmation: jest.fn().mockResolvedValue({ passwordHash: "h" }),
@@ -2074,5 +1981,60 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
         confirmationPassword: "Password123!"
       })
     ).rejects.toThrow("所属项目已停用");
+
+    // 5. In-transaction project deactivation throws ConflictException (409), not BadRequestException (400)
+    const inTxAdvance = {
+      id: "adv-exec-1",
+      code: "ZFK-20261220-002",
+      projectId: "proj-1",
+      payerCompanyEntityId: "comp-1",
+      status: "approved_pending_payment",
+      requestedAmountCents: 100000n,
+      approvedAmountCents: 100000n,
+      paidAmountCents: 0n,
+      convertedAmountCents: 0n,
+      refundedAmountCents: 0n,
+      expenseConvertedAmountCents: 0n,
+      expectedSignDate: new Date("2026-12-31T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T08:00:00.000Z")
+    };
+    execTx.temporaryContractAdvance.findUnique.mockResolvedValue(inTxAdvance);
+    execTx.temporaryContractAdvance.findUniqueOrThrow.mockResolvedValue(inTxAdvance);
+    execTx.project.findUnique
+      .mockResolvedValueOnce({ id: "proj-1", isActive: true })
+      .mockResolvedValueOnce({ id: "proj-1", isActive: false });
+    const execErr = await execService
+      .recordExecution("adv-exec-1", "actor-1", {
+        idempotencyKey: "17171717-1717-4717-8717-171717171717",
+        amountCents: "50000",
+        paidAt: "2026-12-20",
+        voucherFileId: "file-v1",
+        expectedUpdatedAt: "2026-12-20T08:00:00.000Z",
+        confirmationPassword: "Password123!"
+      })
+      .catch((err: unknown) => err);
+    expect(execErr).toBeInstanceOf(ConflictException);
+    expect((execErr as Error).message).toContain("所属项目已停用，不能登记待补合同暂付款实付");
+
+    const inTxRefundAdvance = { ...inTxAdvance, status: "paid_open", paidAmountCents: 50000n };
+    execTx.temporaryContractAdvance.findUnique.mockResolvedValue(inTxRefundAdvance);
+    execTx.temporaryContractAdvance.findUniqueOrThrow.mockResolvedValue(inTxRefundAdvance);
+    execTx.project.findUnique
+      .mockResolvedValueOnce({ id: "proj-1", isActive: true })
+      .mockResolvedValueOnce({ id: "proj-1", isActive: false });
+    const refundErr = await execService
+      .recordRefund("adv-exec-1", "actor-1", {
+        idempotencyKey: "18181818-1818-4818-8818-181818181818",
+        executionId: "exec-1",
+        amountCents: "10000",
+        receivedAt: "2026-12-20",
+        voucherFileId: "file-v2",
+        reason: "事务内项目停用尝试退款",
+        expectedUpdatedAt: "2026-12-20T08:00:00.000Z",
+        confirmationPassword: "Password123!"
+      })
+      .catch((err: unknown) => err);
+    expect(refundErr).toBeInstanceOf(ConflictException);
+    expect((refundErr as Error).message).toContain("所属项目已停用，不能登记待补合同暂付款退款");
   });
 });

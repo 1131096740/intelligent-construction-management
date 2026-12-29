@@ -137,7 +137,7 @@ function normalizeBusinessDetailText(raw: unknown): string | null {
     const cents = BigInt(insufficientProjectFundingMatch[1]);
     const yuan = cents / 100n;
     const fraction = String(cents % 100n).padStart(2, "0");
-    return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。`;
+    return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先在「资金账户」完成期初余额核对登记后使用已登记账户付款。`;
   }
 
   // This fixed business message contains familiar file format names, not server details.
@@ -427,7 +427,7 @@ export function formatApiErrorMessage(
     const cents = BigInt(insufficientProjectFundingMatch[1]);
     const yuan = cents / 100n;
     const fraction = String(cents % 100n).padStart(2, "0");
-    return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。`;
+    return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先在「资金账户」完成期初余额核对登记后使用已登记账户付款。`;
   }
 
   // This fixed business message contains familiar file format names, not server details.

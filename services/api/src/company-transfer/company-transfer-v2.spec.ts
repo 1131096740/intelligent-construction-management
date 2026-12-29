@@ -54,7 +54,6 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
       {} as never,
       { confirmPassword: async () => undefined } as never,
       { record: async () => undefined } as never,
-      { lockFundingContext: async () => undefined } as never,
       { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never,
       notifications as never
     );
@@ -107,7 +106,6 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
           prisma as never,
           auth as never,
           { record: async () => undefined } as never,
-          { lockFundingContext: async () => undefined, assertPersistedProjectFundingLedgerCoverage: async () => undefined } as never,
           { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never
         )
       };
@@ -161,9 +159,25 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
           lockSqlCalls.push(sqlText);
           return Promise.resolve([{ id: "acc-1" }, { id: "acc-2" }]);
         }
+        if (sqlText.includes('FROM "Project"')) {
+          lockSqlCalls.push(sqlText);
+          return Promise.resolve([{ id: "proj-dst", isActive: true }]);
+        }
+        if (sqlText.includes('FROM "CompanyTransferEvent"')) {
+          return Promise.resolve([{ amount: 0n }]);
+        }
         return Promise.resolve([]);
       }),
       $executeRaw: jest.fn().mockResolvedValue(0),
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ id: "proj-dst", isActive: true })
+      },
+      projectUpstreamFundFact: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contractProxyExecution: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
       companyTransfer: {
         findUnique: jest.fn().mockResolvedValue({
           id: "tr-v2",
@@ -301,10 +315,6 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
       prisma as never,
       { confirmPassword: async () => undefined } as never,
       { record: auditRecord } as never,
-      {
-        lockFundingContext: async () => undefined,
-        assertPersistedProjectFundingLedgerCoverage: async () => undefined
-      } as never,
       replay as never
     );
 
@@ -372,7 +382,6 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
       revPrisma as never,
       { confirmPassword: jest.fn() } as never,
       { record: async () => undefined } as never,
-      {} as never,
       {} as never
     );
     await expect(
@@ -553,7 +562,6 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
     };
     const service = new CompanyTransferRegisteredExecutionService(
       prisma as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never

@@ -633,6 +633,6 @@ describe("Contract post-approval read projection, work-item visibility, image su
     const dummy = {} as never;
     expect(new ProjectAffiliateBusinessService(dummy, dummy, undefined, undefined, dummy)).toBeDefined();
     expect(new ProjectAffiliateCompanyContractService(dummy, dummy, undefined, dummy)).toBeDefined();
-    expect(new ProjectService(dummy, dummy, undefined, undefined, undefined, undefined, undefined, undefined, undefined, dummy)).toBeDefined();
+    expect(new ProjectService(dummy, dummy, undefined, undefined, undefined, undefined, undefined, undefined, dummy)).toBeDefined();
   });
 });

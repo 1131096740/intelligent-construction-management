@@ -1285,6 +1285,30 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
             description: "业主计量收款"
           }
         ]
+      },
+      {
+        id: "fe-6",
+        projectId: "p2",
+        sourceType: "fund_movement",
+        sourceBusinessId: "fm-retired-1",
+        sourceBusinessCode: "ZJYD-001",
+        factKind: "fund_movement",
+        occurredAt: new Date("2026-12-15T01:00:00.000Z"),
+        createdAt: new Date("2026-12-15T01:00:00.000Z"),
+        recordedByUserId: "u-fin",
+        affiliateNameSnapshot: "施工企业B",
+        subjectSnapshot: { participatingCompany: { id: "co2", name: "分公司" } },
+        impacts: [
+          {
+            id: "i6",
+            impactKind: "company_project_funds_increase",
+            amountCents: 50_000n,
+            direction: "increase",
+            subjectKind: "participating_company",
+            subjectId: "co2",
+            description: "历史资金移动记录"
+          }
+        ]
       }
     ];
     const harness = makeSqlAndJsParityHarness(richFacts, [], {
@@ -1306,7 +1330,8 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
       "fe-2": "/零星材料付款/spot-pay-real-1",
       "fe-3": "/待补合同暂付款/tca-real-1",
       "fe-4": null,
-      "fe-5": "/项目经营?projectId=p1&tab=upstream"
+      "fe-5": "/项目经营?projectId=p1&tab=upstream",
+      "fe-6": null
     });
     expect(sqlAll.rows.find((r) => r.factId === "fe-1")).toMatchObject({
       handlerName: "财务出纳甲",
@@ -1329,7 +1354,7 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
       expect(sqlSorted).toEqual(jsSorted);
     }
     const byAmountDesc = await harness.jsService.list(null, "u-1", { sort: "amount:desc" });
-    expect(byAmountDesc.rows.map((r) => r.factId)).toEqual(["fe-5", "fe-4", "fe-2", "fe-3", "fe-1"]);
+    expect(byAmountDesc.rows.map((r) => r.factId)).toEqual(["fe-5", "fe-4", "fe-2", "fe-6", "fe-3", "fe-1"]);
   });
 
   it("returns null paymentRequestId and targetPath when payment_execution has no matching PaymentExecution record", async () => {

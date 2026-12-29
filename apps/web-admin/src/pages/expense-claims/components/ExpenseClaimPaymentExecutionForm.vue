@@ -20,7 +20,6 @@ const props = withDefaults(defineProps<{
   paymentMethod: string;
   note: string;
   voucherFiles: UploadFile[];
-  registeredFundingMode: boolean;
   fundingScopeKey: string;
   fundingOpeningTreatment: OperationalPaymentOpeningTreatment;
   fundingOpeningReason: string;
@@ -38,7 +37,6 @@ const props = withDefaults(defineProps<{
   amountLabel?: string;
   voucherRequired?: boolean;
   voucherTips?: string;
-  canToggleRegisteredFunding: boolean;
   payerAccounts: FundAccount[];
   payer?: FundAccount;
   fundingSources: FundAccount["sources"];
@@ -67,7 +65,6 @@ const emit = defineEmits<{
   "update:paymentMethod": [value: string];
   "update:note": [value: string];
   "update:voucherFiles": [value: UploadFile[]];
-  "update:registeredFundingMode": [value: boolean];
   "update:fundingScopeKey": [value: string];
   "update:fundingOpeningTreatment": [value: OperationalPaymentOpeningTreatment];
   "update:fundingOpeningReason": [value: string];
@@ -79,7 +76,6 @@ const emit = defineEmits<{
   "update:bankFeeYuan": [value: string];
   "clear-action-error": [];
   "copy-bank-account": [accountNumber: string | null | undefined];
-  "toggle-registered-funding": [enabled: boolean];
 }>();
 
 const amountCentsModel = computed({
@@ -105,14 +101,6 @@ const noteModel = computed({
 const voucherFilesModel = computed({
   get: () => props.voucherFiles,
   set: (value: UploadFile[]) => emit("update:voucherFiles", value)
-});
-
-const registeredFundingModeModel = computed({
-  get: () => props.registeredFundingMode,
-  set: (value: boolean) => {
-    emit("update:registeredFundingMode", value);
-    emit("toggle-registered-funding", value);
-  }
 });
 
 const fundingScopeKeyModel = computed({
@@ -288,15 +276,8 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
       </t-form-item>
     </div>
 
-    <t-checkbox
-      v-if="canToggleRegisteredFunding"
-      v-model="registeredFundingModeModel"
-    >
-      {{ detail.fundsPermissions?.canRecordPublicCashPayment ? "确认使用已登记账户和资金来源" : "确认使用已登记公司账户和资金来源" }}
-    </t-checkbox>
-
     <div
-      v-if="registeredFundingMode && !frozenPayment"
+      v-if="!frozenPayment"
       class="expense-payment-execution-form__section"
     >
       <t-alert
@@ -375,7 +356,7 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
 
     <BankFeeOptionalField
       v-model="bankFeeYuanModel"
-      :visible="registeredFundingMode && payer?.kind === 'company' && !frozenPayment"
+      :visible="payer?.kind === 'company' && !frozenPayment"
       :disabled="frozenPayment"
     />
 

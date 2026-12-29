@@ -233,31 +233,48 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
               { projectId: project.id, userId: cashierId, positionKey: "finance_staff" }
             ]
           });
-          const receiptFile = await ownerPrisma.fileObject.create({
-            data: {
-              bucket: "local-test",
-              objectKey: `test/receipt-560-${project.code}-${randomUUID()}.pdf`,
-              originalName: `receipt-${project.code}.pdf`,
-              mimeType: "application/pdf",
-              sizeBytes: 16,
-              contentSha256: "c".repeat(64),
-              uploadedByUserId: cashierId
-            }
-          });
-          await ownerPrisma.projectReceipt.create({
-            data: {
-              projectId: project.id,
-              sourceType: "general_contractor_payment",
-              payerName: affiliateParty.name,
-              amountCents: 200_000_000n,
-              receivedAt: new Date("2026-10-01T00:00:00.000Z"),
-              voucherFileId: receiptFile.id,
-              recordedByUserId: cashierId
-            }
-          });
         }
 
+        const primaryFundAccount = await ownerPrisma.registeredFundAccount.create({
+          data: {
+            scopeKey: `company:${company.id}`,
+            kind: "company",
+            companyEntityId: company.id
+          }
+        });
+        const primaryOpeningReg = await ownerPrisma.fundAccountBalanceRegistration.create({
+          data: {
+            id: randomUUID(),
+            accountId: primaryFundAccount.id,
+            version: 1,
+            kind: "opening",
+            status: "confirmed",
+            balanceYuan: new Prisma.Decimal("2000000.0000"),
+            asOfDate: "2026-10-01",
+            evidenceReference: "OPEN-560-PRIMARY-001",
+            reconciliationNote: "验收主公司期初余额登记",
+            reason: "验收主公司期初余额登记",
+            idempotencyKey: `opening-560-primary-${randomUUID()}`,
+            payloadFingerprint: "a".repeat(64),
+            createdByUserId: cashierId,
+            confirmedByUserId: cashierId,
+            confirmedAt: new Date("2026-10-01T00:00:00.000Z")
+          }
+        });
+        await ownerPrisma.fundAccountSourceBatch.create({
+          data: {
+            id: randomUUID(),
+            registrationId: primaryOpeningReg.id,
+            lineNo: 1,
+            amountYuan: new Prisma.Decimal("2000000.0000"),
+            sourceStatus: "known",
+            sourceName: "公司统筹资金期初",
+            projectStatus: "pending"
+          }
+        });
+
         const roleBindings: Array<[string, string]> = [
+          [cashierId, "finance_staff"],
           [contractDirId, "contract_director"],
           [contractDirId, "comprehensive_director"],
           [financeDirId, "finance_director"],
@@ -551,7 +568,14 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
         ]);
         expect(impactsAfterExec.filter((i) => i.impactKind === "confirmed_cost")).toHaveLength(0);
 
-        // Verify ProjectFundingAllocation recorded with executionType = temporary_contract_advance_execution
+        // Verify RegisteredFundAccount deducted ¥150,000.00 and legacy ProjectFundingAllocation stays 0
+        const primaryRegsAfterExec = await runtimePrisma.fundAccountBalanceRegistration.findMany({
+          where: { accountId: primaryFundAccount.id },
+          orderBy: { version: "asc" }
+        });
+        expect(primaryRegsAfterExec).toHaveLength(2);
+        expect(primaryRegsAfterExec[1]!.kind).toBe("temporary_contract_advance_payment");
+        expect(primaryRegsAfterExec[1]!.balanceYuan?.toFixed(4)).toBe("1850000.0000");
         const fundingAllocations = await runtimePrisma.projectFundingAllocation.findMany({
           where: {
             projectId: project1.id,
@@ -559,8 +583,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
             executionId: execId
           }
         });
-        expect(fundingAllocations).toHaveLength(1);
-        expect(fundingAllocations[0]!.amountCents).toBe(15_000_000n);
+        expect(fundingAllocations).toHaveLength(0);
 
         // Verify append-only trigger blocks UPDATE even from owner role
         await expect(
@@ -798,7 +821,14 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
         expect(afterRefund.item.openBalanceCents).toBe("2000000");
         const refundId = afterRefund.refunds[0]!.id;
 
-        // Verify funding allocation reversal & operating impacts
+        // Verify RegisteredFundAccount restored ¥30,000.00 and legacy ProjectFundingAllocation stays 0
+        const primaryRegsAfterRefund = await runtimePrisma.fundAccountBalanceRegistration.findMany({
+          where: { accountId: primaryFundAccount.id },
+          orderBy: { version: "asc" }
+        });
+        expect(primaryRegsAfterRefund).toHaveLength(3);
+        expect(primaryRegsAfterRefund[2]!.kind).toBe("temporary_contract_advance_refund");
+        expect(primaryRegsAfterRefund[2]!.balanceYuan?.toFixed(4)).toBe("1880000.0000");
         const allAllocations = await runtimePrisma.projectFundingAllocation.findMany({
           where: {
             projectId: project1.id,
@@ -806,12 +836,7 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
             executionId: execId
           }
         });
-        const netAllocated = allAllocations.reduce(
-          (sum, row) => sum + (row.reversalOfAllocationId ? -row.amountCents : row.amountCents),
-          0n
-        );
-        expect(netAllocated).toBe(12_000_000n);
-        expect(allAllocations.filter((row) => row.reversalOfAllocationId !== null)).toHaveLength(1);
+        expect(allAllocations).toHaveLength(0);
 
         const refundImpacts = await runtimePrisma.operatingImpactEntry.findMany({
           where: {

@@ -1533,7 +1533,6 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
       {} as never,
       { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
-      {} as never,
       {} as never
     );
 
@@ -1696,7 +1695,6 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
       {} as never,
       {} as never,
       { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
-      {} as never,
       {} as never,
       {} as never
     );

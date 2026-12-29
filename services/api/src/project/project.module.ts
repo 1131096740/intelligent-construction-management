@@ -3,7 +3,6 @@ import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { FileModule } from "../file/file.module";
-import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
 import { OperatingProjectionModule } from "../operating-projection/operating-projection.module";
 import { ProjectAffiliateBusinessService } from "./project-affiliate-business.service";
@@ -23,8 +22,7 @@ import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund
     AuthModule,
     FileModule,
     OperatingLedgerModule,
-    OperatingProjectionModule,
-    ProjectFundingModule
+    OperatingProjectionModule
   ],
   controllers: [ProjectController],
   providers: [

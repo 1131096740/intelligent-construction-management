@@ -132,7 +132,7 @@ describe("continuous approval queue helpers & JgGlobalContinuousApprovalBar", ()
     // Excludes contract_layout_template from continuous approval queue
     expect(
       isEligibleForContinuousApproval(
-        makeWorkItem({ businessType: "contract_layout_template", targetPath: "/合同模板库/版式/tpl-1/维护" })
+        makeWorkItem({ businessType: "contract_layout_template", targetPath: "/合同模板库" })
       )
     ).toBe(false);
     expect(
@@ -147,7 +147,7 @@ describe("continuous approval queue helpers & JgGlobalContinuousApprovalBar", ()
       makeWorkItem({ id: "wi-current", targetPath: "/历史合同接管?takeoverId=tk-1", canHandle: true }),
       makeWorkItem({ id: "wi-same-path-other-query", title: "第二条接管", targetPath: "/历史合同接管?takeoverId=tk-2", canHandle: true }),
       makeWorkItem({ id: "wi-readonly", targetPath: "/payments/pr-ro", canHandle: false }),
-      makeWorkItem({ id: "wi-layout", businessType: "contract_layout_template", targetPath: "/合同模板库/版式/1/维护", canHandle: true })
+      makeWorkItem({ id: "wi-layout", businessType: "contract_layout_template", targetPath: "/合同模板库", canHandle: true })
     ];
 
     const resolved = resolveLiveNextApprovalQueue(items, "/历史合同接管?takeoverId=tk-1&approvalQueue=1", "user-a");

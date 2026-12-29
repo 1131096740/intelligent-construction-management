@@ -15,9 +15,6 @@ import { FileService } from "../file/file.service";
 import {
   PaymentExecutionSharedAllocationService
 } from "./payment-execution-shared-allocation.service";
-import {
-  ProjectFundingAvailabilityService
-} from "../project-funding/project-funding-availability.service";
 import { ContractTakeoverBalanceService } from "../contract-takeover/contract-takeover-balance.service";
 import { isUpwardContractVersion } from "../contract/contract-subject-guard";
 import { type OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
@@ -46,7 +43,6 @@ export interface PaymentRequestDependencies {
   readonly files: FileService | undefined;
   readonly operatingSources: OperatingSourceAppendPort;
   readonly prisma: PrismaService | undefined;
-  readonly projectFunding: ProjectFundingAvailabilityService | undefined;
   readonly registeredNotifications: RegisteredPaymentNotificationService | undefined;
   readonly sharedAllocations: PaymentExecutionSharedAllocationService | undefined;
   readonly takeoverBalances: ContractTakeoverBalanceService | undefined;

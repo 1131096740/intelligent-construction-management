@@ -15,7 +15,7 @@ function fixture() {
     employeeLoanRepayment: { findMany: jest.fn(async () => [{ id: 'repayment-unrelated-b', amountCents: 20n }]) }
   };
   const progress = { canViewBusiness: jest.fn(async () => true) };
-  return { db, claim, progress, service: new ExpenseClaimService(db as never, undefined as never, undefined as never, undefined, undefined, undefined, undefined, undefined, undefined, progress as never) };
+  return { db, claim, progress, service: new ExpenseClaimService(db as never, undefined as never, undefined as never, undefined, undefined, undefined, undefined, undefined, progress as never) };
 }
 
 describe('流程参与资格不扩大员工借款账户权限', () => {

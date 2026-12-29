@@ -340,58 +340,38 @@ describe("#715 真实 PostgreSQL 16 受限角色定时汇总、超期合流、�
       expect(sentPayloads).toHaveLength(1);
 
       // 7. 增加两名分别用于测试 failed 不消费超期档位 与 unknown 不重发 的超期审批实例
-      const quotaFile = await seed.fileObject.create({
+      const planFail = await seed.paymentPlan.create({
         data: {
-          bucket: "issue715-synthetic",
-          objectKey: `issue715-${randomUUID()}.pdf`,
-          originalName: "合成715附件.pdf",
-          mimeType: "application/pdf",
-          sizeBytes: 128,
-          contentSha256: "c".repeat(64),
-          uploadedByUserId: applicant.id,
-          storageStatus: "active"
-        }
-      });
-      const quotaFail = await seed.projectFinancingQuota.create({
-        data: {
+          code: `ZJJH-715F-${randomUUID().slice(0, 8)}`,
           projectId: project.id,
-          requestedByUserId: applicant.id,
-          requestedByRoleKey: "project_manager",
-          amountCents: 100000n,
-          attachmentFileId: quotaFile.id,
-          reason: "合成715失败超期",
-          status: "approval_pending"
+          title: "合成715失败超期资金计划",
+          periodType: "monthly",
+          periodStartDate: "2026-12-01",
+          periodEndDate: "2026-12-31",
+          status: "approval_pending",
+          createdByUserId: applicant.id,
+          submittedByUserId: applicant.id
         }
       });
-      const quotaFile2 = await seed.fileObject.create({
+      const planUnk = await seed.paymentPlan.create({
         data: {
-          bucket: "issue715-synthetic",
-          objectKey: `issue715-${randomUUID()}.pdf`,
-          originalName: "合成715附件2.pdf",
-          mimeType: "application/pdf",
-          sizeBytes: 128,
-          contentSha256: "d".repeat(64),
-          uploadedByUserId: applicant.id,
-          storageStatus: "active"
-        }
-      });
-      const quotaUnk = await seed.projectFinancingQuota.create({
-        data: {
+          code: `ZJJH-715U-${randomUUID().slice(0, 8)}`,
           projectId: project.id,
-          requestedByUserId: applicant.id,
-          requestedByRoleKey: "project_manager",
-          amountCents: 100000n,
-          attachmentFileId: quotaFile2.id,
-          reason: "合成715未知超期",
-          status: "approval_pending"
+          title: "合成715未知超期资金计划",
+          periodType: "monthly",
+          periodStartDate: "2026-12-01",
+          periodEndDate: "2026-12-31",
+          status: "approval_pending",
+          createdByUserId: applicant.id,
+          submittedByUserId: applicant.id
         }
       });
       await seed.approvalInstance.createMany({
         data: [
           {
-            flowType: "project_financing_quota.approve",
-            businessType: "project_financing_quota",
-            businessId: quotaFail.id,
+            flowType: "payment_plan.approve",
+            businessType: "project_fund_plan",
+            businessId: planFail.id,
             applicantUserId: applicant.id,
             status: "in_progress",
             currentNodeIndex: 0,
@@ -401,9 +381,9 @@ describe("#715 真实 PostgreSQL 16 受限角色定时汇总、超期合流、�
             ] as Prisma.InputJsonValue
           },
           {
-            flowType: "project_financing_quota.approve",
-            businessType: "project_financing_quota",
-            businessId: quotaUnk.id,
+            flowType: "payment_plan.approve",
+            businessType: "project_fund_plan",
+            businessId: planUnk.id,
             applicantUserId: applicant.id,
             status: "in_progress",
             currentNodeIndex: 0,

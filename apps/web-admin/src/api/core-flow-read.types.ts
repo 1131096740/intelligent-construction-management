@@ -347,55 +347,6 @@ export interface AssignSettlementApprovalPayload {
   toUserId: string;
 }
 
-export interface RecordPaymentExecutionPayload {
-  bankReceiptReference?:string;
-  directorProxyReason?: string;
-  amountCents: string;
-  paidAt: string;
-  voucherFileId: string;
-  confirmationPassword: string;
-  expectedPaymentUpdatedAt: string;
-  idempotencyKey: string;
-}
-
-export interface RecordPaymentExecutionWithUploadInput<TContext> {
-  bankReceiptReference?:string;
-  directorProxyReason?: string;
-  amountCents: string;
-  paidAt: string;
-  confirmationPassword: string;
-  expectedPaymentUpdatedAt: string;
-  idempotencyKey: string;
-  file: Blob;
-  fileName: string;
-  context: TContext;
-  isCurrent: (context: TContext) => boolean;
-}
-
-export interface PaymentExecutionRecordSubmission {
-  bankReceiptReference?:string;
-  directorProxyReason?: string;
-  paymentId: string;
-  amountCents: string;
-  paidAt: string;
-  confirmationPassword: string;
-  expectedPaymentUpdatedAt: string;
-  idempotencyKey: string;
-  file: Blob;
-  fileName: string;
-  isCurrent: () => boolean;
-}
-
-export interface PaymentExecutionRecordAttemptState {
-  submission: PaymentExecutionRecordSubmission | null;
-  confirmationPasswordRejected: boolean;
-  preflightVerified: boolean;
-  preflightPromise: Promise<PaymentLifecycleDetailReadModel> | null;
-  uploadedFileId: string | null;
-  uploadPromise: Promise<PrivateFileReadModel> | null;
-  requestPromise: Promise<unknown> | null;
-}
-
 export interface RecordPaymentPdfArchivePayload {
   fileId: string;
   templateKey?: string;

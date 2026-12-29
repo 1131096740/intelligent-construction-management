@@ -5,7 +5,6 @@ import { AuthModule } from "../auth/auth.module";
 import { BusinessNumberModule } from "../business-number/business-number.module";
 import { FileModule } from "../file/file.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
-import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { TemporaryContractAdvanceController } from "./temporary-contract-advance.controller";
 import { TemporaryContractAdvanceNotificationService } from "./temporary-contract-advance-notification.service";
 import { TemporaryContractAdvanceService } from "./temporary-contract-advance.service";
@@ -17,7 +16,6 @@ import { TemporaryContractAdvanceService } from "./temporary-contract-advance.se
     ApprovalModule,
     BusinessNumberModule,
     FileModule,
-    ProjectFundingModule,
     OperatingLedgerModule
   ],
   controllers: [TemporaryContractAdvanceController],

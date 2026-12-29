@@ -266,10 +266,6 @@ async function mockSession(page: Page) {
   await page.route("**/api/contract-economic-reviews?*", (route) => route.fulfill({
     json: { canPrepare: false, canReview: false, documents: [], candidates: [], reviews: [], pendingSettlements: [] } satisfies EconomicReviewData
   }));
-  await page.route("**/api/projects/project-responsive/financing-quotas", (route) => route.fulfill({
-    status: 403,
-    json: { message: "当前验收账号无垫资额度查看权限" }
-  }));
   await page.route("**/api/spot-procurements/capabilities?projectId=project-responsive", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({

@@ -24,8 +24,6 @@ const EXACT_ROUTE_TITLES: Readonly<Record<string, string>> = {
   "/registration-status": "入职申请进度",
   "/forgot-password": "找回密码",
   "/合同模板库": "合同模板库",
-  "/合同模板库/标准条款": "标准条款库",
-  "/合同模板库/编号规则": "合同编号规则",
   "/合作单位档案": "合作单位档案",
   "/business-parties": "合作单位档案",
   "/结算工作台": "结算工作台",
@@ -38,8 +36,6 @@ const EXACT_ROUTE_TITLES: Readonly<Record<string, string>> = {
 };
 
 const DETAIL_PREFIX_TITLES: ReadonlyArray<readonly [prefix: string, title: string]> = [
-  ["/合同模板库/版式/", "合同版式模板"],
-  ["/合同模板库/", "合同模板详情"],
   ["/合同工作台/表外对上/", "表外/对上合同审批详情"],
   ["/合同工作台/", "合同工作台"],
   ["/合同管理/", "合同详情"],

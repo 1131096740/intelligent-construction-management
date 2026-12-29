@@ -138,7 +138,7 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
     projection = new OperatingProjectionService(
       prisma as never, visibility, audit, exportConfirmation as never
     );
-    projects = new ProjectService(prisma as never, audit, undefined, undefined, undefined, projection);
+    projects = new ProjectService(prisma as never, audit, undefined, undefined, projection);
     funds = new FundsWorkbenchService(me, projection);
   });
 

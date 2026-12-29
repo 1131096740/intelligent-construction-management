@@ -813,7 +813,6 @@ describe("Self-operated general contractor (PR 1 core)", () => {
         transactionPrisma(tx) as never,
         audit as never,
         undefined,
-        undefined,
         operatingSources as never
       );
 
