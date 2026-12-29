@@ -4,17 +4,11 @@
     aria-label="全口径已入账合同总台账"
   >
     <JgPageHeader title="合同台账">
-      <template #actions>
-        <JgBusinessRecordLink
-          :to="workbenchInProgressRoute"
-          appearance="button-outline"
-          size="medium"
-          :label="workbenchInProgressButtonLabel"
-          :new-tab="false"
-          data-testid="formal-ledger-in-progress-link"
-        />
+      <template
+        v-if="canExportLedger"
+        #actions
+      >
         <t-button
-          v-if="canExportLedger"
           variant="outline"
           size="medium"
           :disabled="loading || Boolean(loadError)"
@@ -663,12 +657,6 @@ const workbenchInProgressRoute = computed<RouteLocationRaw>(() => ({
   ...(filters.projectId ? { query: { projectId: filters.projectId } } : {})
 }));
 
-const workbenchInProgressButtonLabel = computed(() =>
-  crossCounts.value
-    ? `查看办理中（${crossCounts.value.inProgressTotal} 份）→`
-    : "查看办理中 →"
-);
-
 const categoryOptions = computed(() => {
   const options: Array<{ label: string; value: "" | ContractRelationship }> = [
     { label: "全部合同分类", value: "" },
@@ -1031,7 +1019,7 @@ function canInitiatePaymentRow(row: FullContractLedgerRow): boolean {
 function paymentWorkbenchRoute(row: FullContractLedgerRow): RouteLocationRaw {
   const contractParam = resolvePaymentContractParam(row) ?? "";
   return {
-    path: "/付款工作台",
+    path: "/付款工作台/新建",
     query: {
       project: row.projectId,
       contract: contractParam

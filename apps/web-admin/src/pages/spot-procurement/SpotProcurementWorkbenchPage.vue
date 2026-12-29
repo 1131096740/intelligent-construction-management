@@ -1598,6 +1598,7 @@ onMounted(() => {
             :current="listMeta.page"
             :page-size="listMeta.pageSize"
             :total="listMeta.total"
+            :total-content="false"
             @current-change="changePage"
           />
         </footer>

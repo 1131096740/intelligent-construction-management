@@ -829,9 +829,9 @@
         business-type="contract_seal"
         :business-id="contractDetail.contractVersionId"
         :document-business-id="contractDetail.sealTask?.id"
-        :collapsible="showContractArchiveProgress"
-        :default-collapsed="showContractArchiveProgress"
-        :section-title="showContractArchiveProgress ? '用印审批进度（历史阶段）' : '用印审批进度'"
+        :collapsible="collapseContractSealProgress"
+        :default-collapsed="collapseContractSealProgress"
+        :section-title="collapseContractSealProgress ? '用印审批进度（历史阶段）' : '用印审批进度'"
         :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetail.sealTask?.id ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
       <ApprovalProgressPanel
@@ -2330,6 +2330,13 @@ const showContractArchiveProgress = computed(() => {
   if (!detail?.contractVersionId || contractPostApprovalBusinessType.value) return false;
   const status = contractDetailVersionStatus.value ?? "";
   return ["seal_approved_pending_archive", "pending_archive_confirm"].includes(status);
+});
+const collapseContractSealProgress = computed(() => {
+  if (showContractArchiveProgress.value) return true;
+  const detail = contractDetail.value;
+  if (!detail?.sealTask || detail.v2Lifecycle) return false;
+  const status = contractDetailVersionStatus.value ?? "";
+  return detail.sealTask.status === "completed" && !["approved_pending_seal", "in_seal"].includes(status);
 });
 const visibleContractDetailTabs = computed(() =>
   contractDetailTabs.filter((tab) => {

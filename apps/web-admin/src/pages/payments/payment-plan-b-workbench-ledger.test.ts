@@ -505,8 +505,9 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
       unifiedRows: { value: PaymentWorkbenchUnifiedRow[] };
       viewCounts: { value: { in_progress: number; my_drafts: number; returned_for_revision: number; ended: number } };
       activeUnifiedColumns: { value: Array<{ key: string; defaultVisible?: boolean; required?: boolean }> };
+      stageSummaryPills: { value: Array<{ key: string; label: string; count: number; active: boolean }> };
       isSelectedProjectSelfOperated: { value: boolean };
-      handleStagePillClick: (key: "in_approval" | "approved_pending_payment" | "partially_paid" | "pending_confirm" | "returned_for_revision") => void;
+      handleStagePillClick: (key: "in_approval" | "approved_pending_payment" | "partially_paid" | "pending_confirm") => void;
       resolveProgressSubtext: (row: PaymentWorkbenchUnifiedRow) => string;
       requestDeleteDraft: (row: PaymentWorkbenchUnifiedRow) => void;
       confirmDeleteDraft: () => Promise<void>;
@@ -533,16 +534,23 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
       )
     ).toBe("已实付 ¥40,000.00 · 余款 ¥60,000.00 作废");
 
-    // Clicking stage pill filters server query & clicking returned_for_revision switches tab + makes returnReason visible
+    // Stage pills cover the 4 in-progress stages only (without duplicating the returned_for_revision tab)
+    expect(vm.stageSummaryPills.value.map((p) => p.key)).toEqual([
+      "in_approval",
+      "approved_pending_payment",
+      "partially_paid",
+      "pending_confirm"
+    ]);
     vm.handleStagePillClick("pending_confirm");
     await flush();
     expect(runtime.fetchPaymentWorkbenchUnified).toHaveBeenLastCalledWith(
       expect.objectContaining({ view: "in_progress", stage: "pending_confirm" })
     );
 
-    vm.handleStagePillClick("returned_for_revision");
+    vm.activeTab.value = "returned_for_revision";
     await flush();
     expect(vm.activeTab.value).toBe("returned_for_revision");
+    expect(vm.serverFilters.stage).toBe("");
     expect(vm.activeUnifiedColumns.value.find((c) => c.key === "returnReason")?.defaultVisible).toBe(true);
 
     // Draft deletion calls deleteUserFormDraft

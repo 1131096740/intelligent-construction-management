@@ -294,6 +294,7 @@
           :current="lifecycleMeta.page"
           :page-size="lifecycleMeta.pageSize"
           :total="lifecycleMeta.total"
+          :total-content="false"
           :page-size-options="[10, 20, 50, 100]"
           size="small"
           @current-change="changeLifecyclePage"

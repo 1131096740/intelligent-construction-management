@@ -327,6 +327,7 @@
             v-model:page-size="recentPageSize"
             size="small"
             :total="recentTotal"
+            :total-content="false"
             :page-size-options="[20, 50, 100]"
             show-page-size
           />
@@ -544,6 +545,7 @@
             v-model:page-size="downloadPageSize"
             size="small"
             :total="downloadTotal"
+            :total-content="false"
             :page-size-options="[20, 50, 100]"
             show-page-size
           />
