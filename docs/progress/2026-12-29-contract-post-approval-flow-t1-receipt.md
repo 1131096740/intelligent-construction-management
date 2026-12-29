@@ -1,8 +1,8 @@
 # 合同审后三步（盖章 / 上传双签件 / 归档确认）全链路协同与体验改造（T1 主回执）
 
 - **日期**：2026-12-29
-- **分支**：`feat/contract-post-approval-flow`（基线 `origin/main` = `c02e24866`，PR `#1007`）
-- **实测候选 SHA**：`84f457e9267c8ebe5f86ec4f26d6d7d7bd020088`（本回执提交紧随该候选 SHA，无代码改动）
+- **分支**：`feat/contract-post-approval-flow`（最新同步 `origin/main` = `4c4af7b07`，PR `#1007`）
+- **实测候选 SHA**：`14f6385588e87d0c0e825dfd2ed5d7c2a96070df`（本回执提交紧随该候选 SHA，无代码改动）
 - **自动计算分档**：`T1`（`pnpm verify:verification-tier:local` 触发数据库迁移 `#425` 及 `approval`/`contract`/`me`/`file` 权限与状态核心路径）
 - **数据库迁移**：**新增 1 个迁移（`#425`）** `services/api/prisma/migrations/20261229020000_contract_v2_archive_images_and_staff_scope/migration.sql`（SHA-256：`f09048346d3efb0e836a0ff75aedd184c86dff6a89384b4839516a6420041387`），同步推进 3 层上行闭环锁与迁移基线（425 迁移，0 漂移）
 - **生产触碰**：**0 次**（未触碰 `jgzg-prod`、生产库或腾讯云 COS）
@@ -37,19 +37,19 @@
   - `ContractSignedArchiveSection.vue` 保持原生 `<t-dialog @confirm="submitArchive">` 满足全站页面动作证明契约，与 `ContractSignedArchiveDualReviewSection.vue`、`use-contract-signed-archive.ts`、`file-upload-policy.config.ts` 同步支持 PDF/JPG/PNG/WEBP、页序调整及 Windows/WPS 空 MIME 兜底。
   - `SignedContractRecordPage.vue` 与 `AffiliateBusinessLedgerPanel.vue` / `AffiliateCompanyContractPanel.vue` / `OwnerContractPanel.vue` 同步顶部主操作按钮禁用原因与项目能力回传（`AffiliateCompanyContractPanel.vue` 保持 `affiliateCompanyContractRootActions` 单源 AST 证明 0 阻塞）。
   - `ContractWorkbenchClassificationHub.vue` / `ContractListPage.vue`、`home.config.ts`、`WorkItemNotifications.vue` 修复首页超期上传筛选、工作台分类解耦、金额展示与移动端铃铛角标，并收紧 `scripts/ui-rules-baseline.json`（原始货币拼接 12 → 8）。
-  - 同步刷新 `docs/product/manifests/web-api-wrappers.json` 与 `docs/product/manifests/web-page-actions.json`（603 actions，0 blockers）。
+  - 同步刷新 `docs/product/manifests/web-api-wrappers.json` 与 `docs/product/manifests/web-page-actions.json`（595 actions，0 blockers；同步 `origin/main` `4c4af7b07` 后零漂移）。
 
-## 二、验证命令与实测结果（最终候选 SHA `84f457e9267c8ebe5f86ec4f26d6d7d7bd020088`）
+## 二、验证命令与实测结果（最终候选 SHA `14f6385588e87d0c0e825dfd2ed5d7c2a96070df`）
 
 | 门禁类别 | 执行命令 | 实测结果 |
 | --- | --- | --- |
 | 分档判定 | `pnpm verify:verification-tier:local` | 自动判定 **T1**（含迁移 `#425` 与合同/审批/待办/文件核心路径） |
 | 真实隔离 PG16 迁移 `#425` 与真库联调 | ① 一次性隔离 `postgres:16` 容器全量重放 425 迁移 + `contract-v2-archive-migration-425.pg.spec.ts` + `runtime-role-function-contract.cjs`；② 重建真 PG16 预览库 `jiangkong-once-preview-pg16`（含 `prepared/task16` 与 `20261118185000` 全部 103 项文件绑定真表）实测全场景 HTTP | **ALL_PG16_MIGRATION_425_CHECKS_PASSED**（3/3 PG 用例通过，3 层 SHA-256 闭环锁通过）；真 PG16 联调 **`download-ticket-capability` 9/9 HTTP 200（0 个 503）**、`YZ-DEMO-001` 元数据完整、`HT-DEMO-004` 三步签名零串签、`canRemind` 与跨阶段主审批可见性全通过 |
 | 共享域类型检查与全量单测 | `pnpm --filter @jiangkong/shared-domain typecheck && pnpm --filter @jiangkong/shared-domain test` | **0 错，39/39 文件 374/374 用例通过** |
-| 后端类型检查、Lint、构建、错误规范与回归单测 | `NODE_OPTIONS="--max-old-space-size=8192" pnpm --filter @jiangkong/api typecheck && pnpm --filter @jiangkong/api lint && pnpm --filter @jiangkong/api build && pnpm --filter @jiangkong/api check:business-errors` + 核心 8 套件（430 用例）+ Task 12 3 套件（`b79b8c850` 后零语义变更）+ 9 域 226 套件全量非 PG 单测 | **0 错 0 告警，1,095 生产 TS 文件错误规范通过，核心 8 套件 430/430 通过，生产构建成功** |
-| 前端全量类型检查、Lint、UI 严门禁、全量单测与生产构建 | `pnpm --filter @jiangkong/web-admin typecheck && lint && check:ui && node apps/web-admin/scripts/check-ui-rules.mjs --strict-baseline && test && build` | **0 错 0 违规（316 文件 0 棘轮超限）、全量 497/497 测试文件 3,422/3,422 用例通过、生产构建成功（14.30s）** |
-| 全站发布清单与能力矩阵 | `pnpm inspect:release-manifests --skip-build` | **892 路由、775 API 包装、603 页面动作 0 blockers、POL-21 15/15、POL-23 ready、全站能力矩阵 0 blockers** |
-| 仓库级迁移基线、边界与业务语言门禁 | `pnpm check:migration-baseline && pnpm check:architecture-boundaries && pnpm check:business-language` | **425 迁移 0 漂移、1,659 源码文件 0 新增违规、中文业务语言通过** |
+| 后端类型检查、Lint、构建、错误规范与回归单测 | `NODE_OPTIONS="--max-old-space-size=8192" pnpm --filter @jiangkong/api typecheck && pnpm --filter @jiangkong/api lint && pnpm --filter @jiangkong/api build && pnpm --filter @jiangkong/api check:business-errors` + 核心 9 套件（433 用例）+ Task 12 3 套件（`b79b8c850` 后零语义变更）+ 9 域 226 套件全量非 PG 单测 | **0 错 0 告警，1,086 生产 TS 文件错误规范通过，核心 9 套件 433/433 通过，生产构建成功** |
+| 前端全量类型检查、Lint、UI 严门禁、全量单测与生产构建 | `pnpm --filter @jiangkong/web-admin typecheck && lint && check:ui && node apps/web-admin/scripts/check-ui-rules.mjs --strict-baseline && test && build` | **0 错 0 违规（315 文件 0 棘轮超限）、全量 492/492 测试文件 3,329/3,329 用例通过、生产构建成功（13.26s）** |
+| 全站发布清单与能力矩阵 | `pnpm inspect:release-manifests --skip-build` | **881 路由、763 API 包装（826 绑定）、595 页面动作 0 blockers、POL-21 15/15、POL-23 ready、全站能力矩阵 0 blockers** |
+| 仓库级迁移基线、边界与业务语言门禁 | `pnpm check:migration-baseline && pnpm check:architecture-boundaries && pnpm check:business-language` | **425 迁移 0 漂移、1,647 源码文件 0 新增违规、中文业务语言通过** |
 
 ## 三、未覆盖边界与后续步骤
 
