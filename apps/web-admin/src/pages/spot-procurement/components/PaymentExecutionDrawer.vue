@@ -9,7 +9,7 @@ import type {
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
-import { centsTextToYuanText, formatCentsDisplay } from "../../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   defaultSpotPaymentExecutionDraft,
   spotPaymentExecutionVoucherLabel
@@ -44,12 +44,14 @@ const props = defineProps<{
   lockedAttempt?: PaymentExecutionLockedAttempt | null;
   registeredAttempt?: boolean;
   confirmLabel?: string;
+  validateExtra?: (payload: { amountYuan: string; paidAt: string }) => string;
 }>();
 
 const emit = defineEmits<{
   close: [];
   submit: [payload: PaymentExecutionSubmitPayload];
   resetAttempt: [];
+  amountChange: [amountYuan: string];
 }>();
 
 const confirming = ref(false);
@@ -127,6 +129,13 @@ watch(
   }
 );
 
+watch(
+  () => form.amountYuan,
+  (amountYuan) => {
+    emit("amountChange", amountYuan);
+  }
+);
+
 function hydrateForm() {
   const draft = props.lockedAttempt ?? defaultSpotPaymentExecutionDraft({
     remainingAmountCents: props.remainingAmountCents,
@@ -147,9 +156,13 @@ function selectedFiles() {
 }
 
 function yuanToCents(value: string) {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/u.exec(value.trim());
-  if (!match) return null;
-  return BigInt(match[1]!) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    return BigInt(yuanTextToCentsText(trimmed));
+  } catch {
+    return null;
+  }
 }
 
 function validateFacts() {
@@ -167,6 +180,13 @@ function validateFacts() {
     return "请从已审批冻结的收款渠道中选择本次付款渠道";
   }
   if (!locked.value && !selectedFiles().length) return `请上传${voucherLabel.value}`;
+  if (props.validateExtra) {
+    const extraError = props.validateExtra({
+      amountYuan: form.amountYuan.trim(),
+      paidAt: form.paidAt
+    });
+    if (extraError) return extraError;
+  }
   return "";
 }
 
@@ -272,6 +292,7 @@ function setInnerInputLabel(
           v-if="!locked"
           name="funding"
           :paid-at="form.paidAt"
+          :amount-yuan="form.amountYuan"
         />
         <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
           v-model="voucherFiles"
@@ -306,7 +327,10 @@ function setInnerInputLabel(
           <div><dt>冻结渠道</dt><dd>{{ channelOptions.find((item) => item.value === form.paymentChannelId)?.label ?? "待核对" }}</dd></div>
           <div><dt>附件</dt><dd>{{ lockedAttempt?.voucherCount ?? voucherFiles.length }} 份{{ voucherLabel }}</dd></div>
         </dl>
-        <slot name="funding-confirmation" />
+        <slot
+          name="funding-confirmation"
+          :amount-yuan="form.amountYuan"
+        />
         <label><span>当前登录密码</span><t-input
           v-model="form.confirmationPassword"
           v-inner-input-label="'当前登录密码'"
@@ -396,6 +420,7 @@ function setInnerInputLabel(
           v-if="!locked"
           name="funding"
           :paid-at="form.paidAt"
+          :amount-yuan="form.amountYuan"
         />
         <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
           v-model="voucherFiles"
@@ -430,7 +455,10 @@ function setInnerInputLabel(
           <div><dt>冻结渠道</dt><dd>{{ channelOptions.find((item) => item.value === form.paymentChannelId)?.label ?? "待核对" }}</dd></div>
           <div><dt>附件</dt><dd>{{ lockedAttempt?.voucherCount ?? voucherFiles.length }} 份{{ voucherLabel }}</dd></div>
         </dl>
-        <slot name="funding-confirmation" />
+        <slot
+          name="funding-confirmation"
+          :amount-yuan="form.amountYuan"
+        />
         <label><span>当前登录密码</span><t-input
           v-model="form.confirmationPassword"
           v-inner-input-label="'当前登录密码'"

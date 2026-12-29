@@ -46,6 +46,7 @@ import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import JgVoidRemainingAfterPayField from "../../components/JgVoidRemainingAfterPayField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
@@ -163,7 +164,36 @@ const resultDetailLoading = ref(false);
 const resultDetailTitle = ref("");
 const resultDetailError = ref("");
 const uploadSizeLimit = {size:CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,unit:"B" as const,message:`文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ","")}`};
-const form = reactive({amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:""});
+const form = reactive({amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:"",voidRemainingAfterPayment:false,voidRemainingReason:""});
+const canVoidPaymentRemainingInline = computed(() =>
+  canActorExecuteCompanyAccount(effectiveRoles.value)
+);
+const registeredRemainingAfterEnterCents = computed(() => {
+  if (!selected.value) return 0n;
+  const totalRem = BigInt(selected.value.remainingAmountCents || "0");
+  if (totalRem <= 0n) return 0n;
+  let entered: bigint;
+  if (form.offsetEnabled) {
+    const cash = parseNonNegativeYuanToCents(form.amountYuan);
+    const offset = parseNonNegativeYuanToCents(form.offsetAmountYuan);
+    if (cash === null || offset === null) return 0n;
+    entered = cash + offset;
+  } else {
+    try {
+      entered = BigInt(yuanTextToCentsText(form.amountYuan.trim()));
+    } catch {
+      return 0n;
+    }
+  }
+  if (entered <= 0n || entered >= totalRem) return 0n;
+  return totalRem - entered;
+});
+const frozenVoidRemainingCents = computed(() => {
+  if (!selected.value || !frozenCommand.value?.voidRemainingAfterPayment) return "0";
+  const rem = BigInt(selected.value.remainingAmountCents || "0");
+  const paid = BigInt(frozenCommand.value.amountCents || "0");
+  return (rem > paid ? rem - paid : 0n).toString();
+});
 const allocations = reactive<Record<string,string>>({});
 let restoringPrepared = false;
 let unsavedPrepared: {expected:PendingPaymentAttempt;next:PendingPaymentAttempt} | null = null;
@@ -426,11 +456,18 @@ watch(openingTreatmentDateLock, lockedTreatment => {
   form.treatment = lockedTreatment;
  }
 }, { flush: "sync" });
-watch(() => [form.amountYuan,form.bankFeeYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,form.offsetEnabled,form.offsetCounterpartyKey,form.offsetAmountYuan,form.offsetNote,form.offsetCrossPartyBasis,form.offsetCrossPartyEvidenceFileId,form.offsetCrossPartyEvidenceFileName,JSON.stringify(allocations)],()=>{
+watch([registeredRemainingAfterEnterCents, canVoidPaymentRemainingInline], ([rem, allowed]) => {
+ if (restoringPrepared) return;
+ if (rem <= 0n || !allowed) {
+  form.voidRemainingAfterPayment = false;
+  form.voidRemainingReason = "";
+ }
+});
+watch(() => [form.amountYuan,form.bankFeeYuan,form.paidAt,form.scopeKey,form.treatment,form.reason,form.evidence,form.directorProxyReason,form.historyTreatment,form.historyReason,form.historyEvidence,form.advanceConfirmed,form.advanceReason,form.advanceEvidence,form.offsetEnabled,form.offsetCounterpartyKey,form.offsetAmountYuan,form.offsetNote,form.offsetCrossPartyBasis,form.offsetCrossPartyEvidenceFileId,form.offsetCrossPartyEvidenceFileName,form.voidRemainingAfterPayment,form.voidRemainingReason,JSON.stringify(allocations)],()=>{
  const current=pendingAttempt.value;
  if(restoringPrepared || saving.value || uncertain.value || current?.phase!=="prepared" || selected.value?.paymentId!==current.paymentId || auth.user?.id!==current.userId) return;
  const currentOffsetDraft = offsetDraft();
- const draft:PendingPaymentDraft={amountYuan:form.amountYuan,...(form.bankFeeYuan ? { bankFeeYuan: form.bankFeeYuan } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:isZeroCashFullOffset.value ? "全额抵扣对外出借（不扣减资金账户）" : (accountOption.value?.name ?? current.draft.accountName),...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+ const draft:PendingPaymentDraft={amountYuan:form.amountYuan,...(form.bankFeeYuan ? { bankFeeYuan: form.bankFeeYuan } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:isZeroCashFullOffset.value ? "全额抵扣对外出借（不扣减资金账户）" : (accountOption.value?.name ?? current.draft.accountName),...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),...(form.voidRemainingAfterPayment ? { voidRemainingAfterPayment: true } : {}),...(form.voidRemainingReason ? { voidRemainingReason: form.voidRemainingReason } : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
  latestPreparedDraft=draft;
  draftQueue=draftQueue.then(async()=>{
   if(unsavedPrepared || submitConflict || uncertain.value) return;
@@ -452,7 +489,7 @@ watch(()=>auth.user?.id,(userId,previous)=>{
  try {
   pendingAttempt.value=null;preparedDraft.value=null;frozenCommand.value=null;selected.value=null;
   commandUserId.value="";commandPaymentId.value="";unsavedPrepared=null;submitConflict=null;discardReadbackUser=null;discardRecordAppeared=false;externalDraftBlocked=false;discardPreparedVisible.value=false;discardPreparedCandidate.value=null;
-  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:""});
+  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:"",historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:"",voidRemainingAfterPayment:false,voidRemainingReason:""});
   offsetOptions.value=null;offsetOptionsError.value="";offsetEvidenceError.value="";
   for(const key of Object.keys(allocations)) delete allocations[key];
  } finally {restoringPrepared=false;}
@@ -509,7 +546,9 @@ async function restorePendingAttempt(): Promise<boolean> {
    offsetCrossPartyBasis:draft.outboundLoanOffset?.crossPartyBasis ?? stored.outboundLoanOffset?.crossPartyBasis ?? "",
    offsetCrossPartyEvidenceFileId:draft.outboundLoanOffset?.crossPartyEvidenceFileId ?? stored.outboundLoanOffset?.crossPartyEvidenceFileId ?? "",
    offsetCrossPartyEvidenceFileName:draft.outboundLoanOffset?.crossPartyEvidenceFileName ?? "",
-   offsetCrossPartyPassword:""});
+   offsetCrossPartyPassword:"",
+   voidRemainingAfterPayment:draft.voidRemainingAfterPayment ?? Boolean(stored.voidRemainingAfterPayment),
+   voidRemainingReason:draft.voidRemainingReason ?? stored.voidRemainingReason ?? ""});
   for (const key of Object.keys(allocations)) delete allocations[key];
   for (const line of draft.allocations) allocations[line.sourceBatchId] = line.amountYuan;
  } finally { restoringPrepared=false; }
@@ -590,7 +629,7 @@ async function confirmDiscardPrepared() {
 function finishDiscardPrepared() {
  cancelDiscardPrepared();pendingAttempt.value=null;preparedDraft.value=null;frozenCommand.value=null;submitConflict=null;
  storageReadBlocked.value=false;uncertain.value=false;storageNotice.value="";
- selected.value=null;confirmation.value=false;form.password="";form.offsetCrossPartyPassword="";resultMessage.value="未发送的填写已放弃。";
+ selected.value=null;confirmation.value=false;form.password="";form.offsetCrossPartyPassword="";form.voidRemainingAfterPayment=false;form.voidRemainingReason="";resultMessage.value="未发送的填写已放弃。";
 }
 function outcomeUnconfirmed(failure: unknown) {
  return !(failure instanceof RegisteredPaymentApiError) || !failure.definitiveFailure;
@@ -734,7 +773,7 @@ async function open(item: RegisteredPaymentWorkItem) {
   selected.value = structuredClone(options); funds.value = balances; completed.value = false; frozenCommand.value = null; resultMessage.value = "";
   basisReadRequired.value = false; basisReadNotice.value = ""; outdatedSourceDrafts.value = []; definiteAdvanceGap.value = null; confirmationFundBasis.value = null;
   restoringPrepared=true;
-  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:""});
+  Object.assign(form,{amountYuan:"",bankFeeYuan:"",paidAt:chinaDateOnly(),scopeKey:"",treatment:"",reason:"",evidence:"",directorProxyReason:"",password:"",idempotencyKey:crypto.randomUUID(),historyTreatment:"",historyReason:"",historyEvidence:"",advanceConfirmed:false,advanceReason:"",advanceEvidence:"",offsetEnabled:false,offsetCounterpartyKey:"",offsetAmountYuan:"",offsetNote:"",offsetCrossPartyBasis:"",offsetCrossPartyEvidenceFileId:"",offsetCrossPartyEvidenceFileName:"",offsetCrossPartyPassword:"",voidRemainingAfterPayment:false,voidRemainingReason:""});
   offsetOptions.value = null; offsetOptionsError.value = ""; offsetEvidenceError.value = "";
   for (const key of Object.keys(allocations)) delete allocations[key];
   if (prepared) {
@@ -750,7 +789,9 @@ async function open(item: RegisteredPaymentWorkItem) {
     offsetCrossPartyBasis:d.outboundLoanOffset?.crossPartyBasis ?? prepared.command.outboundLoanOffset?.crossPartyBasis ?? "",
     offsetCrossPartyEvidenceFileId:d.outboundLoanOffset?.crossPartyEvidenceFileId ?? prepared.command.outboundLoanOffset?.crossPartyEvidenceFileId ?? "",
     offsetCrossPartyEvidenceFileName:d.outboundLoanOffset?.crossPartyEvidenceFileName ?? "",
-    offsetCrossPartyPassword:""});
+    offsetCrossPartyPassword:"",
+    voidRemainingAfterPayment:d.voidRemainingAfterPayment ?? Boolean(prepared.command.voidRemainingAfterPayment),
+    voidRemainingReason:d.voidRemainingReason ?? prepared.command.voidRemainingReason ?? ""});
    for (const line of d.allocations) allocations[line.sourceBatchId]=line.amountYuan;
   }
   void loadOffsetOptionsForPayment(item.paymentId, readSequence, owner, routeOwner);
@@ -863,6 +904,17 @@ function prepare() {
   const userId = auth.user?.id;
   if (!userId) throw new Error("请重新登录后登记本次实际付款");
   const currentOffsetDraft = offsetDraft();
+  const shouldVoidPaymentRemaining =
+    canVoidPaymentRemainingInline.value &&
+    form.voidRemainingAfterPayment &&
+    registeredRemainingAfterEnterCents.value > 0n;
+  const paymentVoidReason = form.voidRemainingReason.trim();
+  if (
+    shouldVoidPaymentRemaining &&
+    (paymentVoidReason.length < 2 || paymentVoidReason.length > 500)
+  ) {
+    throw new Error("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+  }
 
   if (outboundLoanOffsetCommand && cashPaidCents === 0n) {
    confirmationAccountName.value = "全额抵扣对外出借（不扣减资金账户）";
@@ -877,6 +929,7 @@ function prepare() {
     evidence: "",
     accountName: "全额抵扣对外出借（不扣减资金账户）",
     ...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),
+    ...(shouldVoidPaymentRemaining ? { voidRemainingAfterPayment: true, voidRemainingReason: paymentVoidReason } : {}),
     allocations: []
    };
    commandPaymentId.value = selected.value.paymentId;
@@ -886,6 +939,7 @@ function prepare() {
     amountCents,
     paidAt: form.paidAt,
     outboundLoanOffset: outboundLoanOffsetCommand,
+    ...(shouldVoidPaymentRemaining ? { voidRemainingAfterPayment: true, voidRemainingReason: paymentVoidReason } : {}),
     confirmationPassword: effectiveConfirmationPassword
    };
    definiteAdvanceGap.value = null;
@@ -981,9 +1035,9 @@ function prepare() {
     form.bankFeeYuan,
     selectedAccountKind.value === "company"
   );
-  preparedDraft.value = {amountYuan:form.amountYuan,...(bankFeeCents ? { bankFeeYuan: form.bankFeeYuan.trim() } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
+  preparedDraft.value = {amountYuan:form.amountYuan,...(bankFeeCents ? { bankFeeYuan: form.bankFeeYuan.trim() } : {}),paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:accountOption.value.name,...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),...(shouldVoidPaymentRemaining ? { voidRemainingAfterPayment: true, voidRemainingReason: paymentVoidReason } : {}),allocations:sourceAllocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:allocations[line.sourceBatchId] ?? centsTextToYuanText(line.amountCents).replaceAll(",","")}))};
   commandPaymentId.value = selected.value.paymentId;
-  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),...(outboundLoanOffsetCommand ? { outboundLoanOffset: outboundLoanOffsetCommand } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),...(useAutoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations: confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations }),confirmationPassword:effectiveConfirmationPassword};
+  frozenCommand.value = {...(contractHistoryConfirmation ? {contractHistoryConfirmation} : {}),...(confirmedProjectAdvance ? {confirmedProjectAdvance} : {}),...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),...(bankFeeCents ? { bankFeeCents } : {}),...(outboundLoanOffsetCommand ? { outboundLoanOffset: outboundLoanOffsetCommand } : {}),...(shouldVoidPaymentRemaining ? { voidRemainingAfterPayment: true, voidRemainingReason: paymentVoidReason } : {}),idempotencyKey:form.idempotencyKey,expectedPaymentUpdatedAt:selected.value.expectedPaymentUpdatedAt,amountCents,paidAt:form.paidAt,scopeKey:form.scopeKey,expectedRegistrationId:account.value.currentRegistrationId,openingTreatment:form.treatment as "included"|"not_included",openingReason:form.reason.trim(),openingEvidence:form.evidence.trim(),...(useAutoAllocateSources ? { autoAllocateSources: true } : { sourceAllocations: confirmedProjectAdvance ? sourceAllocations.filter(line => !projectAdvanceSourceIds.value.has(line.sourceBatchId)) : sourceAllocations }),confirmationPassword:effectiveConfirmationPassword};
   definiteAdvanceGap.value = null;
   confirmation.value = true;
  } catch (failure) { error.value = formatUnknownApiError(failure,"请检查本次实付填写，金额最多保留两位小数"); }
@@ -1026,7 +1080,7 @@ async function submit() {
  await request.then(async () => {
   if(!paymentPanelActive || auth.user?.id!==owner) return;
   registrationPermission.value = null;
-  completed.value = true; uncertain.value = false; confirmation.value = false; form.password = ""; form.offsetCrossPartyPassword = ""; await clearConfirmedPointer(); if(!paymentPanelActive || auth.user?.id!==owner) return; resultMessage.value = command.outboundLoanOffset && command.outboundLoanOffset.offsetAmountCents === command.amountCents ? "全额抵扣实付已登记。" : "实际付款已登记，电子凭证待补充。";
+  completed.value = true; uncertain.value = false; confirmation.value = false; form.password = ""; form.offsetCrossPartyPassword = ""; form.voidRemainingAfterPayment = false; form.voidRemainingReason = ""; await clearConfirmedPointer(); if(!paymentPanelActive || auth.user?.id!==owner) return; resultMessage.value = command.outboundLoanOffset && command.outboundLoanOffset.offsetAmountCents === command.amountCents ? "全额抵扣实付已登记。" : "实际付款已登记，电子凭证待补充。";
   await refreshAfterRecord();
   const current = items.value.find(item=>item.paymentId === commandPaymentId.value);
   if (selected.value) selected.value = current ? {...selected.value,...current} : null;
@@ -1143,7 +1197,7 @@ function paymentStorageChanged(event:StorageEvent) {
  const previous=pendingAttempt.value;
  if(previous?.phase==="prepared" && selected.value?.paymentId===previous.paymentId) {
   const currentOffsetDraft = offsetDraft();
-  const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:isZeroCashFullOffset.value ? "全额抵扣对外出借（不扣减资金账户）" : (accountOption.value?.name ?? previous.draft.accountName),...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
+  const draft:PendingPaymentDraft={amountYuan:form.amountYuan,paidAt:form.paidAt,scopeKey:form.scopeKey,treatment:form.treatment,reason:form.reason,evidence:form.evidence,accountName:isZeroCashFullOffset.value ? "全额抵扣对外出借（不扣减资金账户）" : (accountOption.value?.name ?? previous.draft.accountName),...(form.directorProxyReason ? { directorProxyReason: form.directorProxyReason } : {}),historyTreatment:form.historyTreatment,historyReason:form.historyReason,historyEvidence:form.historyEvidence,...(form.advanceConfirmed || form.advanceReason || form.advanceEvidence ? {advance:advanceDraft()} : {}),...(currentOffsetDraft ? { outboundLoanOffset: currentOffsetDraft } : {}),...(form.voidRemainingAfterPayment ? { voidRemainingAfterPayment: true } : {}),...(form.voidRemainingReason ? { voidRemainingReason: form.voidRemainingReason } : {}),allocations:Object.entries(allocations).map(([sourceBatchId,amountYuan])=>({sourceBatchId,amountYuan}))};
   unsavedPrepared={expected:previous,next:makePendingPaymentAttempt(previous.userId,previous.paymentId,previous.command,draft)};
  } else if(selected.value && !previous && frozenCommand.value && preparedDraft.value) {
   submitConflict=makePendingPaymentAttempt(userId,commandPaymentId.value,frozenCommand.value,preparedDraft.value);
@@ -1658,6 +1712,13 @@ onMounted(async () => {
         :visible="!isZeroCashFullOffset && selectedAccountKind === 'company'"
         :disabled="locked"
       />
+      <JgVoidRemainingAfterPayField
+        v-if="!locked && canVoidPaymentRemainingInline && registeredRemainingAfterEnterCents > 0n"
+        v-model:checked="form.voidRemainingAfterPayment"
+        v-model:reason="form.voidRemainingReason"
+        :remaining-after-pay-yuan-text="centsBigIntToPlainYuan(registeredRemainingAfterEnterCents)"
+        :disabled="locked"
+      />
       <div class="registered-payment__fields">
         <template v-if="requiresOpeningBasisFields">
           <label aria-label="期初核对原因"><span>期初核对原因</span><t-textarea
@@ -1922,6 +1983,9 @@ onMounted(async () => {
         <p>公司补差核对原因：{{ frozenCommand.confirmedProjectAdvance.reason }}</p>
         <p>公司补差核对依据：{{ frozenCommand.confirmedProjectAdvance.evidence }}</p>
       </template>
+      <p v-if="frozenCommand?.voidRemainingAfterPayment">
+        结清处理：同步永久作废剩余未付 {{ formatCentsDisplay(frozenVoidRemainingCents) }}（原因：{{ frozenCommand.voidRemainingReason }}）
+      </p>
       <p v-if="confirmationFundBasis">
         本次核对余额：{{ confirmationFundBasis.balanceYuan === null ? '待核对（未知）' : formatYuanDisplay(confirmationFundBasis.balanceYuan) }}；核对日期：{{ confirmationFundBasis.asOfDate || '待核对' }}
       </p>

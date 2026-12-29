@@ -22,6 +22,17 @@ import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "../spot-procurement/spot-procur
 import { executionHasActiveVoucher } from "../spot-procurement/spot-payment-voucher";
 import { spotPaymentRefundOwnerId } from "../spot-procurement/spot-payment-refund-owner";
 import { resolveCorrectionState } from "../payment/payment-correction.service";
+import {
+  canActorManagePaymentQueuePriority,
+  loadActorGlobalRoleKeys,
+  loadPaymentQueuePrioritiesMap,
+  paymentQueuePriorityKey,
+  paymentQueuePriorityRank
+} from "../payment-queue-priority/payment-queue-priority.service";
+import type {
+  PaymentQueuePriorityBusinessType,
+  PaymentQueuePriorityLevel
+} from "../payment-queue-priority/payment-queue-priority.dto";
 
 const FUNDS_WORKBENCH_READ_ROLES = new Set<RoleKey>([
   "finance_staff",
@@ -45,7 +56,8 @@ const FUND_SORTS = [
   "updatedAt:desc",
   "updatedAt:asc",
   "amount:desc",
-  "amount:asc"
+  "amount:asc",
+  "priority:asc"
 ] as const;
 const DATABASE_IN_BATCH_SIZE = 500;
 const RESPONSE_BUDGET_BYTES = 8 * 1024 * 1024;
@@ -107,6 +119,14 @@ type FundRow = {
   purchaserName?: string | null;
   materialSummary?: string | null;
   invoiceSummary?: string | null;
+  paymentPriority?: PaymentQueuePriorityLevel;
+  paymentPriorityNote?: string | null;
+  paymentPriorityUpdatedByName?: string | null;
+  paymentPriorityUpdatedAt?: string | null;
+  canSetPaymentPriority?: boolean;
+  paymentPriorityBusinessType?: PaymentQueuePriorityBusinessType;
+  voidedRemainingAmountCents?: string | null;
+  closedShortReason?: string | null;
 };
 
 @Injectable()
@@ -196,7 +216,7 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
                 affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, paymentSubjectType: true, status: true,
-                requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true, remainingWithdrawnCents: true, createdAt: true, updatedAt: true
+                requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true, remainingWithdrawnCents: true, remainingVoidReason: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
             }))
@@ -218,7 +238,7 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, procurementId: true, procurementVersionId: true, status: true, createdAt: true,
                 handlerUserId: true, createdByUserId: true,
-                companyPaymentAmountCents: true, canceledCompanyPaymentAmountCents: true, invalidatedAt: true, paymentNote: true,
+                companyPaymentAmountCents: true, canceledCompanyPaymentAmountCents: true, invalidatedAt: true, closedShortReason: true, paymentNote: true,
                 payeeNameSnapshot: true, payerCompanyNameSnapshot: true, payerAccountKind: true, updatedAt: true
               },
               take: remaining + 1
@@ -256,7 +276,8 @@ export class FundsWorkbenchService {
                     applicantPhoneSnapshot: true,
                     payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
                     requestedAmountCents: true,
-                    companyPayableAmountCents: true, fundedAmountCents: true, createdAt: true, updatedAt: true
+                    companyPayableAmountCents: true, fundedAmountCents: true, voidedRemainingAmountCents: true,
+                    closedShortReason: true, createdAt: true, updatedAt: true
                   },
                   take: remaining + 1
                 });
@@ -855,31 +876,54 @@ export class FundsWorkbenchService {
             spotApprovalSummaries,
             expenseApprovalSummaries,
             roleHolders
-          ] =
-            await Promise.all([
-              loadActiveApprovalSummaries(tx, "payment_request", pendingApprovalPaymentIds, {
-                projectIdByBusinessId: paymentProjectIdById,
+          ] = await Promise.all([
+            loadActiveApprovalSummaries(tx, "payment_request", pendingApprovalPaymentIds, {
+              projectIdByBusinessId: paymentProjectIdById,
+              prioritizeUserId: actorUserId
+            }),
+            loadActiveApprovalSummaries(tx, "project_fund_plan", pendingApprovalPlanIds, {
+              projectIdByBusinessId: planProjectIdById,
+              prioritizeUserId: actorUserId
+            }),
+            loadActiveApprovalSummaries(
+              tx,
+              SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+              pendingApprovalSpotIds,
+              {
+                projectIdByBusinessId: spotProjectIdById,
                 prioritizeUserId: actorUserId
-              }),
-              loadActiveApprovalSummaries(tx, "project_fund_plan", pendingApprovalPlanIds, {
-                projectIdByBusinessId: planProjectIdById,
-                prioritizeUserId: actorUserId
-              }),
-              loadActiveApprovalSummaries(
-                tx,
-                SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
-                pendingApprovalSpotIds,
-                {
-                  projectIdByBusinessId: spotProjectIdById,
-                  prioritizeUserId: actorUserId
-                }
-              ),
-              loadActiveApprovalSummaries(tx, "expense_claim", pendingApprovalExpenseIds, {
-                projectIdByBusinessId: expenseProjectIdById,
-                prioritizeUserId: actorUserId
-              }),
-              resolveRoleHolderNamesBatch(tx, [...roleRequestMap.values()])
-            ]);
+              }
+            ),
+            loadActiveApprovalSummaries(tx, "expense_claim", pendingApprovalExpenseIds, {
+              projectIdByBusinessId: expenseProjectIdById,
+              prioritizeUserId: actorUserId
+            }),
+            resolveRoleHolderNamesBatch(tx, [...roleRequestMap.values()])
+          ]);
+          const priorityTargets: Array<{
+            businessType: PaymentQueuePriorityBusinessType;
+            businessId: string;
+          }> = [];
+          for (const payment of payments) {
+            if (["approved_pending_payment", "partially_paid"].includes(payment.status) && payment.remainingWithdrawnCents == null) {
+              priorityTargets.push({ businessType: "payment_request", businessId: payment.id });
+            }
+          }
+          for (const spot of spotPayments) {
+            if (["approved_pending_payment", "partially_paid"].includes(spot.status)) {
+              priorityTargets.push({ businessType: "spot_procurement_payment", businessId: spot.id });
+            }
+          }
+          for (const exp of expenses) {
+            if (["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(exp.status)) {
+              priorityTargets.push({ businessType: "expense_claim", businessId: exp.id });
+            }
+          }
+          const paymentPriorities = await loadPaymentQueuePrioritiesMap(tx, priorityTargets);
+          const actorGlobalRoles =
+            priorityTargets.length > 0
+              ? await loadActorGlobalRoleKeys(tx, actorUserId)
+              : [];
           return {
             projects,
             contracts,
@@ -917,7 +961,9 @@ export class FundsWorkbenchService {
             paymentPlanApprovalSummaries,
             spotApprovalSummaries,
             expenseApprovalSummaries,
-            roleHolders
+            roleHolders,
+            paymentPriorities,
+            actorGlobalRoles
           };
         }
       );
@@ -959,7 +1005,9 @@ export class FundsWorkbenchService {
       paymentPlanApprovalSummaries,
       spotApprovalSummaries,
       expenseApprovalSummaries,
-      roleHolders
+      roleHolders,
+      paymentPriorities,
+      actorGlobalRoles
     } = snapshot.additional;
     const pendingRefundSpotPaymentIds = new Set([
       ...narrowRefundPaymentIds,
@@ -1090,6 +1138,7 @@ export class FundsWorkbenchService {
     const executableContractPaymentProjectIds = new Set(
       executionCapabilities.executableContractPaymentProjectIds
     );
+    const publicCashRowKeys = new Set<string>();
     const rows: FundRow[] = [
       ...payments.map((payment) => {
         const paid = contractExecNetByPaymentId.has(payment.id)
@@ -1181,6 +1230,9 @@ export class FundsWorkbenchService {
         const pendingMyAction =
           pendingSpotPaymentIds.has(payment.id) &&
           (!isPayableStatus || remainingCents === null || remainingCents > 0n);
+        if (payment.payerAccountKind === "public_cash") {
+          publicCashRowKeys.add(`spot_procurement_payment:${payment.id}`);
+        }
         const row = this.spotPaymentRow(
           payment,
           paid,
@@ -1221,10 +1273,16 @@ export class FundsWorkbenchService {
         const canFinancePay = expense.projectId
           ? financeStaffProjectIds.has(expense.projectId)
           : executionCapabilities.hasGlobalFinanceStaff;
+        const voidedRemainingCents =
+          (expense as { voidedRemainingAmountCents?: bigint | null }).voidedRemainingAmountCents ?? 0n;
+        const loanEffectiveTargetCents =
+          expense.requestedAmountCents > voidedRemainingCents
+            ? expense.requestedAmountCents - voidedRemainingCents
+            : 0n;
         const canRecordPayment =
           expense.claimType === "loan"
             ? ["approved_pending_disbursement", "partially_disbursed"].includes(expense.status) &&
-              (paid === null || expense.requestedAmountCents > paid) &&
+              (paid === null || loanEffectiveTargetCents > paid) &&
               (expense.loanFundingChannel === "public_cash"
                 ? executionCapabilities.isPublicCashCustodian
                 : canFinancePay)
@@ -1232,7 +1290,9 @@ export class FundsWorkbenchService {
               (paid === null || expense.companyPayableAmountCents > paid) &&
               (executionCapabilities.isPublicCashCustodian || canFinancePay);
         const isPublicCash =
-          expense.loanFundingChannel === "public_cash" || expense.paymentSubject === "public_cash";
+          expense.claimType === "loan"
+            ? expense.loanFundingChannel === "public_cash"
+            : expense.paymentSubject === "public_cash";
         return this.expenseRows(
           expense,
           paid,
@@ -1241,15 +1301,20 @@ export class FundsWorkbenchService {
           expenseClaimLinesByClaimId.get(expense.id) ?? [],
           pendingExpenseClaimIds.has(expense.id),
           canRecordPayment
-        ).map((row) => ({
-          ...row,
-          ...resolveFundRowPendingHandlers({
-            row,
-            activeApproval: expenseApprovalSummaries?.get(expense.id) ?? null,
-            roleHolders,
-            channel: isPublicCash ? "public_cash" : "company"
-          })
-        }));
+        ).map((row) => {
+          if (isPublicCash) {
+            publicCashRowKeys.add(`${row.source}:${row.id}`);
+          }
+          return {
+            ...row,
+            ...resolveFundRowPendingHandlers({
+              row,
+              activeApproval: expenseApprovalSummaries?.get(expense.id) ?? null,
+              roleHolders,
+              channel: isPublicCash ? "public_cash" : "company"
+            })
+          };
+        });
       })
     ];
     const remainderWithdrawnContractPaymentIds = new Set(
@@ -1260,10 +1325,53 @@ export class FundsWorkbenchService {
     const isRemainderWithdrawn = (row: FundRow) =>
       row.source === "contract_payment" && remainderWithdrawnContractPaymentIds.has(row.id);
     const formalRows = rows.filter((row) => this.isFormal(row));
+    const priorityMap = paymentPriorities ?? new Map();
+    const globalRoles: readonly string[] = actorGlobalRoles ?? [];
+    const projectFinanceSet = new Set(executionCapabilities.financeStaffProjectIds ?? []);
+    for (const row of formalRows) {
+      const isPayableRow =
+        ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(row.status) &&
+        row.remainingAmountCents !== "0" &&
+        !isRemainderWithdrawn(row);
+      if (!isPayableRow) continue;
+      const businessType: PaymentQueuePriorityBusinessType =
+        row.source === "contract_payment"
+          ? "payment_request"
+          : row.source === "spot_procurement_payment"
+            ? "spot_procurement_payment"
+            : "expense_claim";
+      const info = priorityMap.get(paymentQueuePriorityKey(businessType, row.id));
+      const isPublicCashRow = publicCashRowKeys.has(`${row.source}:${row.id}`);
+      const canSet = canActorManagePaymentQueuePriority({
+        projectId: row.project?.id ?? null,
+        isPublicCashEligible: isPublicCashRow,
+        globalRoles,
+        projectRoles: row.project?.id && projectFinanceSet.has(row.project.id) ? ["finance_staff"] : []
+      });
+      row.paymentPriorityBusinessType = businessType;
+      row.paymentPriority = info?.priority ?? "normal";
+      row.paymentPriorityNote = info?.note ?? null;
+      row.paymentPriorityUpdatedByName = info?.updatedByName ?? null;
+      row.paymentPriorityUpdatedAt = info?.updatedAt ?? null;
+      row.canSetPaymentPriority = canSet;
+    }
     const sourceRows = formalRows.filter((row) => !source || row.source === source);
+    const applyPriorityTier =
+      sort === "priority:asc" ||
+      view === "pending_action" ||
+      view === "pending_funds" ||
+      view === "partial_payment";
     const selected = sourceRows
       .filter((row) => this.inView(row, view, isRemainderWithdrawn(row)))
-      .sort((left, right) => this.compareRows(left, right, sort));
+      .sort((left, right) => {
+        if (applyPriorityTier) {
+          const prioDiff =
+            paymentQueuePriorityRank(left.paymentPriority) -
+            paymentQueuePriorityRank(right.paymentPriority);
+          if (prioDiff !== 0) return prioDiff;
+        }
+        return this.compareRows(left, right, sort === "priority:asc" ? "createdAt:asc" : sort);
+      });
 
     const response = {
       view,
@@ -1304,6 +1412,7 @@ export class FundsWorkbenchService {
       approvedAmountCents?: bigint | null;
       paidAmountCents?: bigint | null;
       remainingWithdrawnCents?: bigint | null;
+      remainingVoidReason?: string | null;
       createdAt?: Date;
       updatedAt: Date;
     },
@@ -1438,6 +1547,12 @@ export class FundsWorkbenchService {
     });
     const extra: Partial<FundRow> = {
       ...(summaryTags?.length ? { summaryTags } : {}),
+      ...(payment.remainingWithdrawnCents != null && payment.remainingWithdrawnCents > 0n
+        ? {
+            voidedRemainingAmountCents: moneyCentsToApi(payment.remainingWithdrawnCents),
+            closedShortReason: payment.remainingVoidReason?.trim() || null
+          }
+        : {}),
       ...(payment.paymentPlanId
         ? {
             paymentPlanId: payment.paymentPlanId,
@@ -1481,7 +1596,7 @@ export class FundsWorkbenchService {
   private spotPaymentRow(payment: {
     id: string; code: string; projectId: string; procurementId: string; procurementVersionId: string; status: string; createdAt: Date;
     handlerUserId?: string | null; createdByUserId?: string | null;
-    companyPaymentAmountCents: bigint; canceledCompanyPaymentAmountCents?: bigint | null; invalidatedAt?: Date | null; paymentNote: string | null;
+    companyPaymentAmountCents: bigint; canceledCompanyPaymentAmountCents?: bigint | null; invalidatedAt?: Date | null; closedShortReason?: string | null; paymentNote: string | null;
     payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; payerAccountKind?: string | null; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, spotProcurementById: Map<string, { id: string; code: string }>, spotVersionById: Map<string, { id: string; purchaserNameSnapshot?: string | null; applicationNameSnapshot?: string | null }>, spotLinesByVersionId: Map<string, Array<{ id: string; materialName: string }>>, spotLineNameById: Map<string, string>, spotPaymentLinesByPaymentId: Map<string, Array<{ procurementLineId?: string | null; expectedInvoiceCondition?: string | null; vatRateLabelSnapshot?: string | null }>>, userNameById: Map<string, string>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
     const payerName =
@@ -1516,11 +1631,18 @@ export class FundsWorkbenchService {
     );
     const invoiceSummary = summarizeSpotPaymentInvoiceTag(paymentLines);
     const summaryTags = buildSummaryTags([invoiceSummary, materialSummary]);
+    const canceledCents = payment.canceledCompanyPaymentAmountCents ?? 0n;
     const extra: Partial<FundRow> = {
       ...(summaryTags?.length ? { summaryTags } : {}),
       ...(purchaserName ? { purchaserName } : {}),
       ...(materialSummary ? { materialSummary } : {}),
-      ...(invoiceSummary ? { invoiceSummary } : {})
+      ...(invoiceSummary ? { invoiceSummary } : {}),
+      ...(canceledCents > 0n || payment.closedShortReason?.trim()
+        ? {
+            voidedRemainingAmountCents: canceledCents > 0n ? moneyCentsToApi(canceledCents) : null,
+            closedShortReason: payment.closedShortReason?.trim() || null
+          }
+        : {})
     };
     const effectivePayableCents = effectiveSpotPaymentPayableCents(payment);
     return this.row({
@@ -1554,7 +1676,7 @@ export class FundsWorkbenchService {
     applicantPhoneSnapshot?: string | null;
     payeeAccountNameSnapshot?: string | null; payeeBankNameSnapshot?: string | null; payeeBankAccountSnapshot?: string | null;
     requestedAmountCents: bigint;
-    companyPayableAmountCents: bigint; createdAt?: Date; updatedAt: Date;
+    companyPayableAmountCents: bigint; voidedRemainingAmountCents?: bigint | null; closedShortReason?: string | null; createdAt?: Date; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, userNameById: Map<string, string>, expenseLines: ReadonlyArray<{ evidenceType?: string | null; receiptCount?: number | null; expenseCategory?: string | null }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
     const expensePayerName =
@@ -1591,6 +1713,15 @@ export class FundsWorkbenchService {
       ...(summaryTags?.length ? { summaryTags } : {}),
       ...(invoiceSummary ? { invoiceSummary } : {})
     };
+    const voidedRemainingCents = expense.voidedRemainingAmountCents ?? 0n;
+    const closedShortMeta: Partial<FundRow> =
+      voidedRemainingCents > 0n || expense.closedShortReason?.trim()
+        ? {
+            voidedRemainingAmountCents:
+              voidedRemainingCents > 0n ? moneyCentsToApi(voidedRemainingCents) : null,
+            closedShortReason: expense.closedShortReason?.trim() || null
+          }
+        : {};
     const batchPaymentMeta: Partial<FundRow> = {
       paymentSubject: expense.paymentSubject ?? null,
       originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
@@ -1600,7 +1731,8 @@ export class FundsWorkbenchService {
       payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot ?? null,
       payeeBankNameSnapshot: expense.payeeBankNameSnapshot ?? null,
       payeeBankAccountSnapshot: expense.payeeBankAccountSnapshot ?? null,
-      ...summaryExtra
+      ...summaryExtra,
+      ...closedShortMeta
     };
     if (expense.claimType === "reimbursement" && expense.companyPayableAmountCents > 0n) {
       return [this.row({
@@ -1651,6 +1783,14 @@ export class FundsWorkbenchService {
     }
     if (expense.claimType === "loan") {
       const isPublicCash = expense.loanFundingChannel === "public_cash";
+      const effectiveLoanRequested =
+        expense.requestedAmountCents > voidedRemainingCents
+          ? expense.requestedAmountCents - voidedRemainingCents
+          : 0n;
+      const loanExtra: Partial<FundRow> = {
+        ...summaryExtra,
+        ...closedShortMeta
+      };
       return [this.row({
         id: expense.id,
         code: expense.code,
@@ -1662,14 +1802,14 @@ export class FundsWorkbenchService {
         payerName: isPublicCash ? "公共现金（综合部主管）" : expense.companyEntityNameSnapshot ?? "公司账户（财务放款）",
         handlerName,
         applicantName,
-        requested: expense.requestedAmountCents,
+        requested: effectiveLoanRequested,
         paid: paidAmountCents,
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
         createdAt,
         updatedAt: expense.updatedAt,
-        ...(Object.keys(summaryExtra).length ? { extra: summaryExtra } : {})
+        ...(Object.keys(loanExtra).length ? { extra: loanExtra } : {})
       })];
     }
     return [];
@@ -1829,6 +1969,12 @@ export class FundsWorkbenchService {
         const l = BigInt(left.requestedAmountCents);
         const r = BigInt(right.requestedAmountCents);
         return (r < l ? -1 : r > l ? 1 : 0) || left.code.localeCompare(right.code);
+      }
+      case "priority:asc": {
+        const p =
+          paymentQueuePriorityRank(left.paymentPriority) -
+          paymentQueuePriorityRank(right.paymentPriority);
+        return p || left.createdAt.localeCompare(right.createdAt) || left.code.localeCompare(right.code);
       }
     }
   }
@@ -2343,11 +2489,11 @@ async function countFundsViewsInTransaction(
         END AS source,
         claim.status,
         CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN ('reimbursement', 'loan')
-          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
           WHEN claim."claimType" = 'loan' AND claim."loanFundingChannel" = 'public_cash'
-          THEN GREATEST(claim."requestedAmountCents" - claim."fundedAmountCents", 0)
+          THEN GREATEST(claim."requestedAmountCents" - claim."voidedRemainingAmountCents" - claim."fundedAmountCents", 0)
           WHEN ${moneyComplete} AND claim."projectId" IS NOT NULL
-          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL END AS remaining,
         FALSE AS "remainderWithdrawn",
         FALSE,

@@ -8,11 +8,13 @@ import * as sharedDomain from "@jiangkong/shared-domain";
 import * as errorMessageModule from "../../api/error-message";
 import * as bankFeeInputModule from "../../lib/bank-fee-input";
 import * as paymentExecRoleModule from "../../lib/payment-execution-role";
+import * as dateDisplayModule from "../../lib/date-display";
 import * as moneyModule from "../../lib/money";
 import * as ledgerHelpersModule from "./fund-account-ledger.helpers";
 import type { PrincipalReturnReadModel } from "../../api/fund-principal-return.api";
 
 const mocks = {
+  actOnPrincipalReturn: vi.fn(),
   fetchPrincipalReturns: vi.fn(),
   reversePrincipalReturnPayment: vi.fn(),
   fetchApprovalProgress: vi.fn(),
@@ -54,6 +56,7 @@ function compileFundPrincipalReturns(): Vue.Component {
       fetchApprovalProgress: (...args: unknown[]) => mocks.fetchApprovalProgress(...args)
     },
     "../../api/fund-principal-return.api": {
+      actOnPrincipalReturn: (...args: unknown[]) => mocks.actOnPrincipalReturn(...args),
       fetchPrincipalReturns: (...args: unknown[]) => mocks.fetchPrincipalReturns(...args),
       reversePrincipalReturnPayment: (...args: unknown[]) =>
         mocks.reversePrincipalReturnPayment(...args)
@@ -69,6 +72,33 @@ function compileFundPrincipalReturns(): Vue.Component {
     "../../components/DutySmsStatusPanel.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/BankFeeOptionalField.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/DirectorProxyPaymentField.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/JgVoidRemainingPaymentDialog.vue": {
+      default: defineComponent({
+        props: {
+          visible: { type: Boolean, default: false },
+          approvedYuanText: { type: String, default: "" },
+          paidYuanText: { type: String, default: "" },
+          remainingYuanText: { type: String, default: "" },
+          isZeroPaid: { type: Boolean, default: false },
+          errorMessage: { type: String, default: null }
+        },
+        emits: ["update:visible", "confirm"],
+        setup(props, { emit }) {
+          return () =>
+            h("jg-void-dialog-stub", {
+              visible: props.visible,
+              approvedYuanText: props.approvedYuanText,
+              paidYuanText: props.paidYuanText,
+              remainingYuanText: props.remainingYuanText,
+              isZeroPaid: props.isZeroPaid,
+              errorMessage: props.errorMessage,
+              onConfirm: (payload: { reason: string; confirmationPassword: string }) => emit("confirm", payload),
+              "onUpdate:visible": (v: boolean) => emit("update:visible", v)
+            });
+        }
+      })
+    },
+    "../../components/JgVoidRemainingAfterPayField.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ setup: () => () => h("a") }) },
     "../../components/JgMoneyInput.vue": {
       default: defineComponent({
@@ -92,6 +122,7 @@ function compileFundPrincipalReturns(): Vue.Component {
         chairman: "董事长"
       }
     },
+    "../../lib/date-display": dateDisplayModule,
     "../../lib/money": moneyModule,
     "./fund-account-ledger.helpers": ledgerHelpersModule,
     "./principal-return-command": {
@@ -126,6 +157,7 @@ function compileFundPrincipalReturnDetailPage(
     "../../api/fund-principal-return.api": {
       fetchPrincipalReturns: (...args: unknown[]) => mocks.fetchPrincipalReturns(...args)
     },
+    "../../lib/date-display": dateDisplayModule,
     "../../components/ApprovalProgressPanel.vue": { default: progressStub },
     "../../components/JgDetailHeader.vue": {
       default: defineComponent({
@@ -766,6 +798,89 @@ describe("FundPrincipalReturns & FundPrincipalReturnDetailPage FSM fixes", () =>
     expect(child().props.canReturnToPrevious).toBe(false);
     expect(progress().props.refreshKey).toBe("app-1:1");
 
+    app.unmount();
+  });
+
+  it("preserves 4-decimal yuan on standalone void dialog, refreshes capability, and emits mutated", async () => {
+    const appRow = {
+      id: "app-4dp",
+      status: "partially_paid" as const,
+      requestedYuan: "100.0050",
+      approvedYuan: "100.0050",
+      paidYuan: "0.0010",
+      revision: 3,
+      approvalInstanceId: null,
+      canApprove: false,
+      approvalDuties: [],
+      canWithdraw: false,
+      canReduce: false,
+      canVoidRemaining: true,
+      canPay: true,
+      payments: []
+    };
+    const modelBefore = makePrincipalModel([appRow]);
+    const modelAfter = makePrincipalModel([
+      {
+        ...appRow,
+        status: "paid",
+        approvedYuan: "0.0010",
+        revision: 4,
+        canVoidRemaining: false,
+        canPay: false,
+        closedShortAt: "2026-12-29T08:00:00.000Z",
+        closedShortReason: "尾差四位小数结清"
+      }
+    ]);
+    mocks.fetchPrincipalReturns
+      .mockResolvedValueOnce(modelBefore)
+      .mockResolvedValueOnce(modelBefore)
+      .mockResolvedValueOnce(modelAfter);
+    mocks.actOnPrincipalReturn.mockResolvedValueOnce({
+      idempotencyKey: "k-1",
+      status: "recorded",
+      applicationId: "app-4dp"
+    });
+
+    const mutatedEvents: Array<Record<string, unknown>> = [];
+    const root = mk("root");
+    const app = renderer.createApp(
+      defineComponent({
+        setup: () => () =>
+          h(FundPrincipalReturnsClient, {
+            applicationId: "app-4dp",
+            onMutated: (payload: Record<string, unknown>) => mutatedEvents.push(payload)
+          })
+      })
+    );
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const voidBtn = walk(root).find(
+      (n) => n.tag === "button" && textOf(n).includes("作废剩余未付")
+    );
+    expect(voidBtn).toBeDefined();
+    (voidBtn!.props.onClick as () => void)();
+    await flush();
+
+    const dialog = walk(root).find((n) => n.tag === "jg-void-dialog-stub");
+    expect(dialog).toBeDefined();
+    expect(dialog!.props.approvedYuanText).toBe("100.0050");
+    expect(dialog!.props.paidYuanText).toBe("0.0010");
+    expect(dialog!.props.remainingYuanText).toBe("100.0040");
+    expect(dialog!.props.isZeroPaid).toBe(false);
+
+    (dialog!.props.onConfirm as (p: { reason: string; confirmationPassword: string }) => void)({
+      reason: "尾差四位小数结清",
+      confirmationPassword: "pwd "
+    });
+    await flush();
+
+    expect(mocks.actOnPrincipalReturn).toHaveBeenCalledTimes(1);
+    expect(mocks.actOnPrincipalReturn.mock.calls[0][1]).toBe("pwd ");
+    expect(mutatedEvents).toEqual([
+      { applicationId: "app-4dp", kind: "act", action: "reduce" }
+    ]);
     app.unmount();
   });
 });

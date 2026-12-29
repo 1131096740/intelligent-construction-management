@@ -739,6 +739,8 @@ export interface SpotProcurementPaymentDetailReadModel {
     approvedAt: string | null;
     invalidatedAt: string | null;
     invalidatedReason: string | null;
+    closedShortAt?: string | null;
+    closedShortReason?: string | null;
     draftOrigin?: string;
     sourcePaymentId?: string | null;
     createdAt: string;
@@ -771,6 +773,7 @@ export interface SpotProcurementPaymentDetailReadModel {
   originalDebtorCompanyName?: string | null;
   canRecordCompanyPayment?: boolean;
   canRecordPublicCashPayment?: boolean;
+  canVoidRemaining?: boolean;
   canAppendInvoice: boolean;
   canInvalidateInvoice: boolean;
   needsPublicCashCustodianSetup?: boolean;
@@ -1285,6 +1288,8 @@ export interface RecordSpotProcurementPaymentExecutionPayload {
   registeredFunding?: SpotRegisteredFundingInput;
   directorProxyReason?: string;
   bankFeeCents?: string;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
   amountCents: string;
   paidAt: string;
   paymentMethod: SpotProcurementPaymentMethod;
@@ -2407,6 +2412,24 @@ export function recordSpotProcurementPaymentExecution(
 ) {
   return postJson<SpotProcurementPaymentExecutionWriteReadModel>(
     `/spot-procurement-payments/${encodeURIComponent(paymentId)}/executions`,
+    body
+  );
+}
+
+export function voidSpotProcurementPaymentRemaining(
+  paymentId: string,
+  body: { reason: string; confirmationPassword: string }
+) {
+  return postJson<{
+    id: string;
+    code: string;
+    status: string;
+    paidAmountCents: string;
+    voidedRemainingAmountCents: string;
+    closedShortAt: string;
+    closedShortReason: string;
+  }>(
+    `/spot-procurement-payments/${encodeURIComponent(paymentId)}/void-remaining`,
     body
   );
 }

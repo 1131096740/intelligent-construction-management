@@ -68,13 +68,13 @@ function matchesRetry(row:AuditLog,origin:AuditLog,previousId:string,kind:Notice
 }
 const cashEventSelect = {id:true,kind:true,amountCents:true,outgoingEventId:true,returnedIncomingEventId:true,recordedByUserId:true,createdAt:true} as const;
 const transferSelect = {
-  id:true,protocolVersion:true,status:true,approvalInstanceId:true,applicantUserId:true,code:true,amountCents:true,
+  id:true,protocolVersion:true,status:true,approvalInstanceId:true,applicantUserId:true,code:true,amountCents:true,voidedRemainingAmountCents:true,
   frozenParties:true,sourceProjectId:true,destinationProjectId:true,approvedAt:true,createdAt:true,requiresParallelRepaymentApproval:true,originalTransferId:true,originalProxyId:true,
   originalFundMovementRelationshipId:true,originalInterEntityRelationshipId:true,originalOperationalPaymentId:true
 } as const;
 type TransferSummary = Prisma.CompanyTransferGetPayload<{select:typeof transferSelect}>;
 type TransferCashDuty = Pick<TransferSummary,"id"|"status"|"amountCents"|"approvedAt"|"createdAt"|
-  "sourceProjectId"|"destinationProjectId"|"requiresParallelRepaymentApproval"> & { protocolVersion?: number };
+  "sourceProjectId"|"destinationProjectId"|"requiresParallelRepaymentApproval"> & { protocolVersion?: number; voidedRemainingAmountCents?: bigint | null };
 type TransferDuty = Pick<CompanyTransfer,"id"|"status"|"approvalInstanceId"|"applicantUserId">;
 
 @Injectable()

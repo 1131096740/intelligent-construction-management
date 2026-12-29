@@ -245,6 +245,9 @@ export interface OutboundLoanRecord {
   projectNameSnapshot: string | null;
   amountYuan: string;
   disbursedYuan: string;
+  voidedRemainingYuan?: string;
+  closedShortAt?: string | null;
+  closedShortReason?: string | null;
   remainingToDisburseYuan: string;
   expectedRepayOn: string | null;
   preferredFundingChannel: OutboundLoanPreferredChannel | null;
@@ -305,6 +308,7 @@ export interface OutboundLoanRecord {
   canAbandonDraft?: boolean;
   canResubmitApproval: boolean;
   canDisburse: boolean;
+  canVoidRemaining?: boolean;
   canConfirmBackfill: boolean;
   canReturnBackfill: boolean;
   canWithdrawBackfill?: boolean;
@@ -441,6 +445,8 @@ export interface DisburseOutboundLoanInput {
   confirmationPassword?: string;
   bankFeeCents?: string;
   feeSourceAllocations?: OutboundLoanAttachedBankFeeAllocationInput[];
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
   idempotencyKey: string;
 }
 
@@ -1615,6 +1621,20 @@ export async function disburseOutboundLoan(
       body: JSON.stringify(input)
     }),
     "对外出借放款登记失败，请核对账户状态与金额后重试"
+  );
+}
+
+export async function voidOutboundLoanRemaining(
+  id: string,
+  input: { reason: string; confirmationPassword: string }
+): Promise<OutboundLoanRecord> {
+  return parseJson<OutboundLoanRecord>(
+    await apiFetch(`/outbound-loans/${encodeURIComponent(id)}/void-remaining`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "作废对外出借未放款额度失败，请刷新后重试"
   );
 }
 

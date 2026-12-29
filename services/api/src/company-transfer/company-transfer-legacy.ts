@@ -56,7 +56,7 @@ export async function readLegacyTransferDebt(tx: Prisma.TransactionClient, ref: 
   return null;
 }
 export async function transferRepaymentUsage(tx: Prisma.TransactionClient, ref: LegacyOriginalRef, at?: Date) {
-  const requests = await tx.companyTransfer.findMany({ where: { ...ref, status: { in: ["submitted", "approved"] } }, select: { id: true, amountCents: true } });
+  const requests = await tx.companyTransfer.findMany({ where: { ...ref, status: { in: ["submitted", "approved"] } }, select: { id: true, amountCents: true, voidedRemainingAmountCents: true } });
   const requestIds = requests.map(r => r.id);
   const events = requestIds.length
     ? await tx.companyTransferEvent.findMany({ where: { transferId: { in: requestIds } }, select: { transferId: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true } })
@@ -78,6 +78,6 @@ export async function transferRepaymentUsage(tx: Prisma.TransactionClient, ref: 
   ]);
   return {
     received: transferTotals(events.filter(e => !at || e.occurredAt <= at)).netReceived + v2Received + receivedCorrection,
-    reserved: requests.reduce((a, r) => a + r.amountCents, 0n) - events.filter(e => e.kind === "returned").reduce((a, e) => a + e.amountCents, 0n) + reservationCorrection,
+    reserved: requests.reduce((a, r) => a + (r.amountCents - (r.voidedRemainingAmountCents ?? 0n)), 0n) - events.filter(e => e.kind === "returned").reduce((a, e) => a + e.amountCents, 0n) + reservationCorrection,
   };
 }

@@ -38,7 +38,10 @@ export interface PrincipalReturnApplication {
   canResubmit?: boolean;
   canAbandon?: boolean;
   canReduce: boolean;
+  canVoidRemaining?: boolean;
   canPay: boolean;
+  closedShortAt?: string | null;
+  closedShortReason?: string | null;
   payments: PrincipalReturnPayment[];
 }
 export interface PrincipalReturnSource {
@@ -115,6 +118,8 @@ type PayInput = {
   evidenceReference: string;
   bankFeeCents?: string;
   directorProxyReason?: string;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
 };
 export type PrincipalReturnCommand = { idempotencyKey: string } & (
   | { kind: "apply"; input: ApplyInput }

@@ -1,4 +1,5 @@
 import type { WorkItem } from "./me.service";
+import { paymentQueuePriorityRank } from "../payment-queue-priority/payment-queue-priority.service";
 import { workItemActionGroup } from "./work-item-action-group";
 import { workItemNoticeAt } from "./work-item-notice-order";
 
@@ -221,6 +222,10 @@ export function sortPendingWorkItems(items: readonly WorkItem[]): WorkItem[] {
   return [...items].sort((left, right) => {
     const rankDiff = pendingPriorityRank(left) - pendingPriorityRank(right);
     if (rankDiff !== 0) return rankDiff;
+    const payPriorityDiff =
+      paymentQueuePriorityRank(left.paymentPriority) -
+      paymentQueuePriorityRank(right.paymentPriority);
+    if (payPriorityDiff !== 0) return payPriorityDiff;
     const rightTime = right[workItemNoticeAt]?.getTime() ?? 0;
     const leftTime = left[workItemNoticeAt]?.getTime() ?? 0;
     if (rightTime !== leftTime) return rightTime - leftTime;

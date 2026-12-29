@@ -627,7 +627,18 @@ export class LoanLedgerService {
             loan.status === "returned" ||
             loan.status === "withdrawn";
           if (!excludedFromSummaryTotal) {
-            totalLoanAmount = totalLoanAmount.plus(loan.amountYuan.toFixed(4));
+            const rawVoided = (loan as { voidedRemainingYuan?: Prisma.Decimal | string | number | null }).voidedRemainingYuan;
+            const voidedRemainingYuan = rawVoided
+              ? typeof rawVoided === "object" && "toFixed" in rawVoided
+                ? rawVoided.toFixed(4)
+                : String(rawVoided)
+              : "0";
+            const effectiveLoanAmount = new RegisteredBalanceDecimal(
+              loan.amountYuan.toFixed(4)
+            ).minus(voidedRemainingYuan);
+            totalLoanAmount = totalLoanAmount.plus(
+              effectiveLoanAmount.gt(0) ? effectiveLoanAmount : 0
+            );
           }
           totalPrincipal = totalPrincipal.plus(confirmedPrincipal);
           totalConfirmedWriteOff = totalConfirmedWriteOff.plus(confirmedWriteOff);

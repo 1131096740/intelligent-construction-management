@@ -58,6 +58,8 @@ export class RegisteredPaymentRecoveryProofDto {
   @IsOptional() @IsArray({ message: "手续费资金来源分摊须为明细数组" }) @ArrayMaxSize(200, { message: "手续费资金来源分摊最多支持两百条明细" }) @ValidateNested({ each: true, message: "手续费资金来源分摊明细格式不正确" }) @Type(() => BankFeeSourceAllocationInputDto) feeSourceAllocations?: BankFeeSourceAllocationInputDto[];
   @IsOptional() @IsString({ message: "财务主管代办原因必须是文字" }) @MaxLength(500, { message: "财务主管代办原因不能超过500字" }) directorProxyReason?: string;
   @IsOptional() @ValidateNested({ message: "合同实付抵扣对外出借参数格式不正确" }) @Type(() => PaymentExecutionOutboundLoanOffsetDto) outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetDto;
+  @IsOptional() @IsBoolean({ message: "作废剩余未付选项格式不正确" }) voidRemainingAfterPayment?: boolean;
+  @IsOptional() @IsString({ message: "作废剩余未付原因必须是文字" }) @MaxLength(500, { message: "作废剩余未付原因不能超过 500 个字" }) voidRemainingReason?: string;
 }
 
 export class RecordRegisteredPaymentExecutionDto extends RegisteredPaymentRecoveryProofDto {

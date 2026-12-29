@@ -14,6 +14,11 @@ import {
   paymentExecutionAuditMetadata,
   resolveCompanyExecutionCapability
 } from "./payment-execution-authority";
+import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects
+} from "./payment-remaining-void.helper";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
 import {
   confirmRegisteredContractHistory,
@@ -54,6 +59,7 @@ import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import { PAYMENT_EXECUTION_SOURCE_TYPE } from "./payment-operating-source.adapter";
 import { moneyCentsToApi } from "../money/decimal-money";
+import { loadActorRoleKeys } from "./payment-request-access";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import {
   assertHistoricalTakeoverPaymentReady,
@@ -274,6 +280,18 @@ export async function executePayment(
     throw new BadRequestException("登记实付需要当前登录密码确认");
   }
 
+  const voidRemainingAfterPayment =
+    registered.voidRemainingAfterPayment === true;
+  const voidRemainingReason = (
+    registered.voidRemainingReason ?? ""
+  ).trim();
+  if (
+    voidRemainingAfterPayment &&
+    (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)
+  ) {
+    throw new BadRequestException("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+  }
+
   let paidAt: Date;
   try { paidAt = requiredPastChinaDate(registered.paidAt, "实付日期"); }
   catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "实付日期格式不正确，请核对实际日期"); }
@@ -314,6 +332,28 @@ export async function executePayment(
         throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
       if (prePayment) {
+        if (
+          voidRemainingAfterPayment &&
+          prePayment.projectId &&
+          typeof (deps.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+        ) {
+          const preVoidProjectRoles =
+            typeof (deps.prisma as unknown as { projectMember?: { findMany?: unknown } })?.projectMember?.findMany === "function"
+              ? await loadActorRoleKeys(
+                  deps.prisma as unknown as Prisma.TransactionClient,
+                  actorUserId,
+                  prePayment.projectId
+                )
+              : [];
+          await assertVoidRemainingAuthority(
+            deps.prisma as unknown as Prisma.TransactionClient,
+            {
+              actorUserId,
+              channel: "company",
+              projectRoles: preVoidProjectRoles
+            }
+          );
+        }
         if (prePayment.paymentSubjectType === "affiliate") {
           throw new BadRequestException("施工企业付款申请不得登记我方实际付款，请登记施工企业外部付款事实");
         }
@@ -393,7 +433,6 @@ export async function executePayment(
         }
         return existingExecution;
       }
-
       await assertPasswordInTx(tx);
       if (assertOffsetPasswordInTx) {
         await assertOffsetPasswordInTx(tx);
@@ -438,6 +477,19 @@ export async function executePayment(
         if (!canZeroCashOffset) {
           throw new ForbiddenException("全额抵扣对外出借仅限财务人员（出纳/财务主管）办理");
         }
+      }
+      if (voidRemainingAfterPayment) {
+        const voidProjectRoles =
+          typeof (tx as unknown as { projectMember?: { findMany?: unknown } }).projectMember?.findMany === "function" &&
+          typeof (tx as unknown as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function"
+            ? await loadActorRoleKeys(tx, actorUserId, payment.projectId)
+            : [];
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId,
+          channel: "company",
+          globalRoles: registeredRoles,
+          projectRoles: voidProjectRoles
+        });
       }
       let versionDraftData = payment.contractVersionDraftData;
       if (
@@ -555,6 +607,12 @@ export async function executePayment(
         const message = `实付金额超过付款申请剩余可实付金额，当前最多可实付 ${formatYuan(remainingAmountCents > 0n ? remainingAmountCents : 0n)} 元`;
         throw new BadRequestException(message);
       }
+      if (voidRemainingAfterPayment && payment.approvedAmountCents === null) {
+        throw new ConflictException("付款申请缺少明确的批准金额，不能作废剩余未付金额");
+      }
+      if (voidRemainingAfterPayment && amountCents === remainingAmountCents) {
+        throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
+      }
 
       if (payment.sourceType === "signed_settlement") {
         await assertSignedSettlementPaymentExecutionCapacity(
@@ -651,7 +709,9 @@ export async function executePayment(
           actorUserId,
           idempotencyKey,
           totalAmountCents: amountCents,
-          normalized: normalizedOffset
+          normalized: normalizedOffset,
+          voidRemainingAfterPayment,
+          voidRemainingReason
         });
       }
       if (payment.companyDirectoryIsActive === false) await assertInactiveOriginalCompanyReference(tx, payment);
@@ -777,6 +837,47 @@ export async function executePayment(
         }
       });
 
+      const remainingAfterThisCents = approvedAmountCents - newPaymentPaidAmountCents;
+      const didVoidRemaining =
+        voidRemainingAfterPayment &&
+        payment.approvedAmountCents !== null &&
+        remainingAfterThisCents > 0n &&
+        payment.remainingWithdrawnCents == null;
+      if (didVoidRemaining) {
+        const voidedNow = new Date();
+        await tx.paymentRequest.update({
+          where: { id: payment.id },
+          data: {
+            remainingWithdrawnCents: remainingAfterThisCents,
+            remainingVoidedAt: voidedNow,
+            remainingVoidedByUserId: actorUserId,
+            remainingVoidReason: voidRemainingReason
+          }
+        });
+        const round = await currentRegisteredPaymentApproval(tx, payment.id);
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: deps.audit as never,
+          actorUserId,
+          domainAction: "payment.request.remaining_voided",
+          businessType: "payment_request",
+          businessId: payment.id,
+          code: payment.code,
+          projectId: payment.projectId,
+          originalApprovedCents: approvedAmountCents,
+          paidCents: newPaymentPaidAmountCents,
+          voidedRemainingCents: remainingAfterThisCents,
+          reason: voidRemainingReason,
+          applicantUserId: round?.applicantUserId ?? null,
+          outboxBusinessId: round?.id ?? null,
+          extraMetadata: {
+            triggeredByExecutionId: execution.id,
+            sourceType: payment.sourceType,
+            paymentSubjectType: payment.paymentSubjectType,
+            mode: "short_close_on_payment"
+          }
+        });
+      }
+
       if (settlement && newSettlementPaidAmountCents !== null && newSettlementStatus) {
         await tx.settlement.update({
           where: { id: settlement.id },
@@ -857,6 +958,9 @@ export async function executePayment(
           executionId: execution.id, ...registeredCoordinates, input: registered
         })
       : execution;
+    if (voidRemainingAfterPayment) {
+      afterVoidRemainingCommitted();
+    }
     const baseResponse = paymentPostResponseToApi(confirmedExecution);
     return persistedOffsetReceipt
       ? { ...baseResponse, outboundLoanOffset: persistedOffsetReceipt }

@@ -37,6 +37,7 @@ import {
   WithdrawOutboundLoanBackfillDto
 } from "./outbound-loan.dto";
 import { OutboundLoanService } from "./outbound-loan.service";
+import { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
 
 @Controller("outbound-loans")
 export class OutboundLoanController {
@@ -181,6 +182,16 @@ export class OutboundLoanController {
     @Body() body: DisburseOutboundLoanDto
   ) {
     return this.outboundLoans.disburse(actor.id, id, body);
+  }
+
+  @Post(":id/void-remaining")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  voidRemaining(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: VoidRemainingPaymentDto
+  ) {
+    return this.outboundLoans.voidRemaining(actor.id, id, body);
   }
 
   @Post(":id/disbursements/:disbursementId/voucher")

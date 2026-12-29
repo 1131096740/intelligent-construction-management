@@ -33,6 +33,9 @@ export function classifyCompanyTransferStatus(
   const label = (statusLabel ?? "").trim();
 
   if (code === "draft" || label === "草稿") return "draft";
+  if (code === "approved" && /已按实结清|已结清/u.test(label)) {
+    return "completed";
+  }
   if (
     code === "abandoned" ||
     code === "withdrawn" ||

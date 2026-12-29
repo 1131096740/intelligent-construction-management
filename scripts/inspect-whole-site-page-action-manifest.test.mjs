@@ -10721,7 +10721,12 @@ test("payment recovery POST closes its transitive read-only database proof when 
     "payment/registered-payment-domain.ts",
     "payment/registered-payment-funding.ts",
     "auth/company-role-resolver.service.ts",
-    "payment/registered-payment-project-advance.ts"
+    "payment/registered-payment-project-advance.ts",
+    "contract/contract-subject-guard.ts",
+    "contract-takeover/historical-upward-authority.ts",
+    "payment/payment-outbound-loan-offset.ts",
+    "money/decimal-money.ts",
+    "money/money-storage-range.ts"
   ].map(relative => "services/api/src/" + relative);
   try {
     const sources = await Promise.all(sourcePaths.map(path => readFile(new URL("../" + path, import.meta.url), "utf8")));

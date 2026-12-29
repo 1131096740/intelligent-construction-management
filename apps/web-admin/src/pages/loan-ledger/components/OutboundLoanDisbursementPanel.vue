@@ -19,6 +19,7 @@ import {
 import { useAuthStore } from "../../../auth/auth.store";
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
+import JgVoidRemainingAfterPayField from "../../../components/JgVoidRemainingAfterPayField.vue";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -70,6 +71,8 @@ const form = reactive({
   note: "",
   directorProxyReason: "",
   confirmationPassword: "",
+  voidRemainingAfterPayment: false,
+  voidRemainingReason: "",
   bankFeeYuan: "",
   idempotencyKey: crypto.randomUUID()
 });
@@ -117,6 +120,27 @@ const supportsAttachedBankFee = computed(
 const paymentChannelRef = computed<"company" | "public_cash" | "external_channel">(
   () => selectedAccount.value?.kind ?? "company"
 );
+
+const remainingAfterDisburseYuan = computed<string | null>(() => {
+  const totalUnits = parseYuanToTenThousandths(props.loan.remainingToDisburseYuan);
+  const cleanedInput = form.amountYuan.replaceAll(",", "").trim();
+  if (!cleanedInput || !/^\d+(?:\.\d{1,4})?$/u.test(cleanedInput)) {
+    return null;
+  }
+  const enteredUnits = parseYuanToTenThousandths(cleanedInput);
+  if (totalUnits === null || totalUnits <= 0n || enteredUnits === null || enteredUnits <= 0n) {
+    return null;
+  }
+  if (enteredUnits >= totalUnits) return null;
+  return formatTenThousandthsToDecimal(totalUnits - enteredUnits);
+});
+
+watch(remainingAfterDisburseYuan, (val) => {
+  if (val === null) {
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
+  }
+});
 
 const accountContextRef = computed<OutboundLoanDeductAccountContext | null>(() => {
   const acc = selectedAccount.value;
@@ -243,6 +267,16 @@ watch(
     }
   },
   { immediate: true }
+);
+
+watch(
+  () => props.loan.id,
+  () => {
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
+    form.confirmationPassword = "";
+    errorMessage.value = "";
+  }
 );
 
 watch(
@@ -406,8 +440,17 @@ async function submitDisbursement() {
     errorMessage.value = proxyError;
     return;
   }
-  if (isDirectorProxy.value && !form.confirmationPassword.trim()) {
-    errorMessage.value = "财务主管代出纳办理对公放款必须输入本人当前登录密码二次确认";
+  const shouldVoidRemaining =
+    form.voidRemainingAfterPayment && remainingAfterDisburseYuan.value !== null;
+  const trimmedVoidReason = form.voidRemainingReason.trim();
+  if (shouldVoidRemaining && (trimmedVoidReason.length < 2 || trimmedVoidReason.length > 500)) {
+    errorMessage.value = "勾选作废剩余未放款额度时，请填写作废原因（2-500字）";
+    return;
+  }
+  if ((isDirectorProxy.value || shouldVoidRemaining) && !form.confirmationPassword.trim()) {
+    errorMessage.value = shouldVoidRemaining
+      ? "勾选作废剩余未放款额度必须输入本人当前登录密码二次确认"
+      : "财务主管代出纳办理对公放款必须输入本人当前登录密码二次确认";
     return;
   }
 
@@ -441,7 +484,8 @@ async function submitDisbursement() {
     }
   }
 
-  const passwordToSubmit = isDirectorProxy.value ? form.confirmationPassword : undefined;
+  const passwordToSubmit =
+    isDirectorProxy.value || shouldVoidRemaining ? form.confirmationPassword : undefined;
   const directorProxyReason = normalizeDirectorProxyReason(
     form.directorProxyReason,
     isDirectorProxy.value
@@ -466,12 +510,17 @@ async function submitDisbursement() {
       ...(directorProxyReason ? { directorProxyReason } : {}),
       ...(passwordToSubmit ? { confirmationPassword: passwordToSubmit } : {}),
       ...(bankFeeCents ? { bankFeeCents } : {}),
+      ...(shouldVoidRemaining
+        ? { voidRemainingAfterPayment: true, voidRemainingReason: trimmedVoidReason }
+        : {}),
       idempotencyKey: form.idempotencyKey
     });
     form.evidenceReference = "";
     form.note = "";
     form.bankFeeYuan = "";
     form.directorProxyReason = "";
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
     form.idempotencyKey = crypto.randomUUID();
     voucherFile.value = null;
     stagedVoucherFiles.value = [];
@@ -638,11 +687,19 @@ async function submitDisbursement() {
         :disabled="submitting"
       />
 
+      <JgVoidRemainingAfterPayField
+        v-if="remainingAfterDisburseYuan !== null"
+        v-model:checked="form.voidRemainingAfterPayment"
+        v-model:reason="form.voidRemainingReason"
+        :remaining-after-pay-yuan-text="remainingAfterDisburseYuan"
+        :disabled="submitting"
+      />
+
       <div
-        v-if="isDirectorProxy"
+        v-if="isDirectorProxy || (form.voidRemainingAfterPayment && remainingAfterDisburseYuan !== null)"
         class="outbound-loan-disbursement__field"
       >
-        <label class="outbound-loan-disbursement__label">本人当前登录密码二次确认（财务主管代办必填，绝不缓存在本地）</label>
+        <label class="outbound-loan-disbursement__label">本人当前登录密码二次确认（{{ form.voidRemainingAfterPayment ? "作废剩余额度必填" : "财务主管代办必填" }}，绝不缓存在本地）</label>
         <t-input
           v-model="form.confirmationPassword"
           type="password"

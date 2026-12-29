@@ -2805,4 +2805,235 @@ describe("FundsWorkbenchService", () => {
       where: expect.objectContaining({ remainingWithdrawnCents: null })
     }));
   });
+
+  it("includes short-closed loans in completed view with 0 remaining and populates voidedRemainingAmountCents/closedShortReason", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]);
+    prisma.paymentRequest.findMany.mockResolvedValue([]);
+    prisma.spotProcurementPayment.findMany.mockResolvedValue([]);
+    prisma.spotProcurementDiscrepancy.findMany.mockResolvedValue([]);
+    prisma.spotProcurementPaymentExecution.findMany.mockResolvedValue([]);
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "loan-short-1",
+        code: "JK-SHORT-001",
+        claimType: "loan",
+        loanFundingChannel: "public_cash",
+        paymentSubject: null,
+        status: "disbursed",
+        projectId: "project-1",
+        reason: "现场临时周转",
+        companyEntityNameSnapshot: null,
+        paymentSubjectNameSnapshot: null,
+        payeeNameSnapshot: "王经办",
+        requestedAmountCents: 100_000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 40_000n,
+        voidedRemainingAmountCents: 60_000n,
+        closedShortReason: "实际仅需 400 元，余款作废",
+        createdAt: now,
+        updatedAt: now
+      },
+      {
+        id: "bx-short-1",
+        code: "BX-SHORT-001",
+        claimType: "reimbursement",
+        loanFundingChannel: null,
+        paymentSubject: "company",
+        status: "paid",
+        projectId: null,
+        reason: "差旅按实结清",
+        companyEntityNameSnapshot: "建工主体",
+        paymentSubjectNameSnapshot: "建工主体",
+        payeeNameSnapshot: "李报销",
+        requestedAmountCents: 80_000n,
+        companyPayableAmountCents: 50_000n,
+        fundedAmountCents: 50_000n,
+        voidedRemainingAmountCents: 30_000n,
+        closedShortReason: "余款不再补付",
+        createdAt: now,
+        updatedAt: now
+      }
+    ]);
+
+    const completed = await service.list("finance-1", { view: "completed" });
+    expect(completed.viewCounts.completed).toBe(2);
+    expect(completed.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "loan-short-1",
+          code: "JK-SHORT-001",
+          source: "loan_disbursement",
+          requestedAmountCents: "40000",
+          paidAmountCents: "40000",
+          remainingAmountCents: "0",
+          statusLabel: "已完成",
+          voidedRemainingAmountCents: "60000",
+          closedShortReason: "实际仅需 400 元，余款作废"
+        }),
+        expect.objectContaining({
+          id: "bx-short-1",
+          code: "BX-SHORT-001",
+          requestedAmountCents: "50000",
+          paidAmountCents: "50000",
+          remainingAmountCents: "0",
+          statusLabel: "已完成",
+          voidedRemainingAmountCents: "30000",
+          closedShortReason: "余款不再补付"
+        })
+      ])
+    );
+  });
+
+  it("derives comprehensive_director canSetPaymentPriority from structured funding channels (including public-cash loans)", async () => {
+    const now = new Date("2026-12-29T08:00:00.000Z");
+    prisma.userPosition.findMany.mockImplementation(async ({ where }: { where: { projectId: unknown } }) =>
+      where.projectId === null ? [{ positionId: "pos-comprehensive" }] : []
+    );
+    prisma.position.findMany.mockResolvedValue([{ id: "pos-comprehensive", key: "comprehensive_director" }]);
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JG-001", name: "科技园" }]);
+    prisma.paymentRequest.findMany.mockResolvedValue([
+      {
+        id: "pay-comp-1",
+        code: "FK-COMP-001",
+        projectId: "project-1",
+        settlementId: "s-1",
+        sourceType: "settlement",
+        paymentSubjectType: "our_company",
+        status: "approved_pending_payment",
+        requestedAmountCents: 10000n,
+        approvedAmountCents: 10000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        createdAt: now,
+        updatedAt: now
+      }
+    ]);
+    prisma.spotProcurementPayment.findMany.mockResolvedValue([
+      {
+        id: "spot-cash-1",
+        code: "LS-CASH-001",
+        projectId: "project-1",
+        procurementId: "p-1",
+        procurementVersionId: "v-1",
+        status: "approved_pending_payment",
+        createdAt: now,
+        companyPaymentAmountCents: 5000n,
+        canceledCompanyPaymentAmountCents: 0n,
+        paymentNote: "现金采购",
+        payeeNameSnapshot: "五金店",
+        payerCompanyNameSnapshot: "综合部零用现金",
+        payerAccountKind: "public_cash",
+        updatedAt: now
+      },
+      {
+        id: "spot-pending-1",
+        code: "LS-PEND-001",
+        projectId: "project-1",
+        procurementId: "p-2",
+        procurementVersionId: "v-2",
+        status: "approved_pending_payment",
+        createdAt: now,
+        companyPaymentAmountCents: 5000n,
+        canceledCompanyPaymentAmountCents: 0n,
+        paymentNote: "待定渠道",
+        payeeNameSnapshot: "建材店",
+        payerCompanyNameSnapshot: null,
+        payerAccountKind: null,
+        updatedAt: now
+      }
+    ]);
+    prisma.spotProcurementDiscrepancy.findMany.mockResolvedValue([]);
+    prisma.spotProcurementPaymentExecution.findMany.mockResolvedValue([]);
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "loan-cash-1",
+        code: "JK-CASH-001",
+        claimType: "loan",
+        loanFundingChannel: "public_cash",
+        paymentSubject: null,
+        status: "approved_pending_disbursement",
+        projectId: "project-1",
+        reason: "公共现金借款",
+        companyEntityNameSnapshot: null,
+        paymentSubjectNameSnapshot: null,
+        payeeNameSnapshot: "张工",
+        requestedAmountCents: 20000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        createdAt: now,
+        updatedAt: now
+      },
+      {
+        id: "loan-comp-1",
+        code: "JK-COMP-001",
+        claimType: "loan",
+        loanFundingChannel: "company",
+        paymentSubject: null,
+        status: "approved_pending_disbursement",
+        projectId: "project-1",
+        reason: "公司户借款",
+        companyEntityNameSnapshot: "建工总公司",
+        paymentSubjectNameSnapshot: null,
+        payeeNameSnapshot: "李工",
+        requestedAmountCents: 20000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        createdAt: now,
+        updatedAt: now
+      },
+      {
+        id: "bx-cash-1",
+        code: "BX-CASH-001",
+        claimType: "reimbursement",
+        loanFundingChannel: null,
+        paymentSubject: "public_cash",
+        status: "approved_pending_payment",
+        projectId: null,
+        reason: "公共现金报销",
+        companyEntityNameSnapshot: null,
+        paymentSubjectNameSnapshot: "公共现金（综合部零用）",
+        payeeNameSnapshot: "赵员工",
+        requestedAmountCents: 6000n,
+        companyPayableAmountCents: 6000n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        createdAt: now,
+        updatedAt: now
+      },
+      {
+        id: "bx-undecided-1",
+        code: "BX-UND-001",
+        claimType: "reimbursement",
+        loanFundingChannel: null,
+        paymentSubject: "undecided",
+        status: "approved_pending_payment",
+        projectId: null,
+        reason: "未指定主体报销",
+        companyEntityNameSnapshot: "建工总公司",
+        paymentSubjectNameSnapshot: null,
+        payeeNameSnapshot: "钱员工",
+        requestedAmountCents: 6000n,
+        companyPayableAmountCents: 6000n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        createdAt: now,
+        updatedAt: now
+      }
+    ]);
+
+    const result = await service.list("comprehensive-1", { view: "pending_funds" });
+    const byId = new Map(result.items.map((row) => [row.id, row]));
+
+    expect(byId.get("loan-cash-1")?.canSetPaymentPriority).toBe(true);
+    expect(byId.get("bx-cash-1")?.canSetPaymentPriority).toBe(true);
+    expect(byId.get("spot-cash-1")?.canSetPaymentPriority).toBe(true);
+
+    expect(byId.get("loan-comp-1")?.canSetPaymentPriority).toBe(false);
+    expect(byId.get("bx-undecided-1")?.canSetPaymentPriority).toBe(false);
+    expect(byId.get("spot-pending-1")?.canSetPaymentPriority).toBe(false);
+    expect(byId.get("pay-comp-1")?.canSetPaymentPriority).toBe(false);
+  });
 });

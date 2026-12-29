@@ -2238,9 +2238,17 @@ export class PaymentReadService {
     const revisionStatus = withdrawnForRevision ? "withdrawn_for_revision" : "returned_for_revision";
     const approval = this.approvalStatusView(returnedForRevision ? revisionStatus : payment.status);
     const remainingWithdrawnCents = payment.remainingWithdrawnCents ?? null;
+    const remainingVoidedAt = (payment as { remainingVoidedAt?: Date | null }).remainingVoidedAt ?? null;
+    const remainingVoidReason = (payment as { remainingVoidReason?: string | null }).remainingVoidReason ?? null;
     const execution = remainingWithdrawnCents === null
       ? this.executionStatusView(payment.status, paidAmountCents, payableAmountCents)
-      : { label: "余款已撤回", tone: "default" as const, complete: true };
+      : remainingVoidedAt !== null
+        ? {
+            label: paidAmountCents === 0n ? "已整单作废（未付）" : "已按实结清（余款已作废）",
+            tone: "default" as const,
+            complete: true
+          }
+        : { label: "余款已撤回", tone: "default" as const, complete: true };
     const reviewApprovalContext =
       !payment.paymentPlanId &&
       currentApprovalReview.access.canReview &&
@@ -2383,6 +2391,27 @@ export class PaymentReadService {
             remainingAmountCents: moneyCentsToApi(payableAmountCents - paidAmountCents)
           }
         : undefined;
+    const canVoidRemaining =
+      payment.approvedAmountCents !== null &&
+      remainingWithdrawnCents === null &&
+      ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
+      payableAmountCents > paidAmountCents &&
+      (isCurrentProjectCashier || roleKeys.includes("finance_staff") || roleKeys.includes("finance_director"));
+    if (canVoidRemaining) {
+      availableActions.push(
+        detailAction({
+          key: "void_remaining",
+          label: paidAmountCents === 0n ? "作废待付单" : "作废剩余未付",
+          kind: "danger",
+          roleKeys,
+          requiredAction: "payment.execution",
+          enabled: !hasPendingAffiliatePaymentFact,
+          ...(hasPendingAffiliatePaymentFact
+            ? { disabledReason: "该施工企业付款申请存在待确认的实付记录，请先处理后再作废未付余款" }
+            : {})
+        })
+      );
+    }
     if (supportsRemainder) {
       availableActions.push(
         detailAction({
@@ -2988,7 +3017,10 @@ export class PaymentReadService {
           : []),
         { label: "本笔已付金额", value: this.formatMoney(paidAmountCents) },
         ...(remainingWithdrawnCents === null ? [] : [
-          { label: "已撤回余款", value: this.formatMoney(remainingWithdrawnCents) }
+          {
+            label: remainingVoidedAt !== null ? "已作废余款" : "已撤回余款",
+            value: this.formatMoney(remainingWithdrawnCents)
+          }
         ]),
         ...(refundedAmountCents > 0n
           ? [
@@ -3049,6 +3081,10 @@ export class PaymentReadService {
         .map((action) => action.key),
       reviewApprovalContext,
       executionContext,
+      canVoidRemaining,
+      remainingWithdrawnCents: remainingWithdrawnCents !== null ? moneyCentsToApi(remainingWithdrawnCents) : null,
+      remainingVoidedAt: remainingVoidedAt ? remainingVoidedAt.toISOString() : null,
+      remainingVoidReason,
       ...(withdrawApprovalContext ? { withdrawApprovalContext } : {}),
       ...(remainderWithdrawalContext ? { remainderWithdrawalContext } : {}),
       ...(currentApprovalReview.delegation ? { delegationApprovalContext: currentApprovalReview.delegation } : {}),

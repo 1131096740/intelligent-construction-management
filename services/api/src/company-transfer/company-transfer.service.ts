@@ -96,7 +96,7 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
           : 0n;
         limit -= (totals.sent - totals.returned) + v2Paid;
       }
-      else { const returned = await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "returned" }, _sum: { amountCents: true } }); limit -= r.amountCents - (returned._sum.amountCents ?? 0n); }
+      else { const returned = await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "returned" }, _sum: { amountCents: true } }); limit -= (r.amountCents - (r.voidedRemainingAmountCents ?? 0n)) - (returned._sum.amountCents ?? 0n); }
     }
     return limit - await companyRepaymentCorrectionDelta(tx, input, at, false, excludeId);
   }

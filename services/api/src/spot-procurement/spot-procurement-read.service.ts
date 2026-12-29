@@ -1895,6 +1895,8 @@ export class SpotProcurementReadService {
         approvedAt: isoOrNull(payment.approvedAt),
         invalidatedAt: isoOrNull(payment.invalidatedAt),
         invalidatedReason: payment.invalidatedReason,
+        closedShortAt: isoOrNull((payment as { closedShortAt?: Date | null }).closedShortAt ?? null),
+        closedShortReason: (payment as { closedShortReason?: string | null }).closedShortReason ?? null,
         draftOrigin: payment.draftOrigin ?? "legacy_unknown",
         sourcePaymentId: payment.sourcePaymentId,
         createdAt: payment.createdAt.toISOString(),
@@ -2090,6 +2092,15 @@ export class SpotProcurementReadService {
           }),
       canRecordCompanyPayment: canFinanceExecute,
       canRecordPublicCashPayment,
+      canVoidRemaining:
+        payment.invalidatedAt === null &&
+        ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
+        remainingCompanyPaymentAmountCents > 0n &&
+        (payment.payerAccountKind === "public_cash"
+          ? canRecordPublicCashPayment || roleKeys.includes("finance_director")
+          : payment.payerAccountKind === "company"
+            ? canFinanceExecute || roleKeys.includes("finance_director")
+            : canFinanceExecute || canRecordPublicCashPayment || roleKeys.includes("finance_director")),
       canAppendInvoice,
       canInvalidateInvoice,
       needsPublicCashCustodianSetup,
@@ -4977,6 +4988,8 @@ function realPaymentFactReadModel(
     0n
   );
   const approvalAmountCents = payment.approvalAmountCents;
+  const canceledCompanyPaymentAmountCents =
+    payment.canceledCompanyPaymentAmountCents ?? 0n;
   const netPaidAmountCents = actualPaidAmountCents - refundAmountCents;
   return {
     approvalAmountCents: approvalAmountCents.toString(),
@@ -4984,7 +4997,7 @@ function realPaymentFactReadModel(
     refundAmountCents: refundAmountCents.toString(),
     netPaidAmountCents: netPaidAmountCents.toString(),
     remainingAmountCents: nonNegative(
-      approvalAmountCents - netPaidAmountCents
+      approvalAmountCents - canceledCompanyPaymentAmountCents - netPaidAmountCents
     ).toString()
   };
 }

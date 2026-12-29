@@ -174,4 +174,11 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("if (isMobile.value)");
     expect(source).toContain("grid-template-columns: repeat(4, minmax(0, 1fr))");
   });
+
+  it("derives mobileHeroPreviewRows from priority-sorted pending rows and gates paymentPriority filter UI on pending queue", () => {
+    expect(source).toMatch(
+      /const mobileHeroPreviewRows = computed\(\(\) =>\s*filterAndSortHomeWorkItemRows\(/u
+    );
+    expect(source).toContain('activeQueue.value === "pending" && filters.paymentPriority');
+  });
 });

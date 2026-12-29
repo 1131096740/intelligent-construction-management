@@ -40,6 +40,17 @@ import {
 } from "./upcoming-approval-work-items";
 import { computeNavBadgeCounts, sortPendingWorkItems } from "./navigation-badge-counts";
 import {
+  canActorManagePaymentQueuePriority,
+  loadActorGlobalRoleKeys,
+  loadPaymentQueuePrioritiesMap,
+  normalizePaymentQueueBusinessType,
+  paymentQueuePriorityKey
+} from "../payment-queue-priority/payment-queue-priority.service";
+import type {
+  PaymentQueuePriorityBusinessType,
+  PaymentQueuePriorityLevel
+} from "../payment-queue-priority/payment-queue-priority.dto";
+import {
   groupWorkItems,
   workItemActionGroup,
   type WorkItemActionGroupKey
@@ -49,7 +60,11 @@ import { SpotProcurementPilotService } from "../spot-procurement/spot-procuremen
 import { IndependentApprovalProgressService } from "../approval/independent-approval-progress.service";
 import { parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
 import { expenseClaimFundingDuty, expenseFundingFacets } from "../expense-claim/expense-claim-funding-duty";
-import { workItemApprovalInstanceId, workItemNoticeAt } from "./work-item-notice-order";
+import {
+  workItemApprovalInstanceId,
+  workItemIsPublicCashPayable,
+  workItemNoticeAt
+} from "./work-item-notice-order";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "../contract/contract-parallel-duty-access";
 import { resolveContractOriginators } from "../contract/contract-originators";
 import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
@@ -268,6 +283,7 @@ export type WorkItemKind =
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
 const workItemApprovalInstance = Symbol("approvalInstance");
 const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
+export { workItemIsPublicCashPayable };
 
 const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
   contract_takeover: "takeover_review",
@@ -403,6 +419,20 @@ export interface WorkItem {
   canWithdraw?: boolean;
   /** 撤回确认弹窗附加业务提示（释放额度/预留等）。 */
   withdrawHint?: string | null;
+  /** 已批待付队列优先级（urgent 优先付 / normal 正常 / deferred 可暂缓）。 */
+  paymentPriority?: PaymentQueuePriorityLevel;
+  /** 待付款优先级备注（如「老板交代今天付」）。 */
+  paymentPriorityNote?: string | null;
+  /** 待付款优先级最近标记人。 */
+  paymentPriorityUpdatedByName?: string | null;
+  /** 待付款优先级最近标记时间 ISO。 */
+  paymentPriorityUpdatedAt?: string | null;
+  /** 当前登录账号是否可直接调整该条待付款优先级。 */
+  canSetPaymentPriority?: boolean;
+  /** 标准化后的待付款优先级业务类型。 */
+  paymentPriorityBusinessType?: PaymentQueuePriorityBusinessType;
+  /** 内部结构化标记：该待付款项是否属于公共现金通道，供优先级权限判定使用。 */
+  [workItemIsPublicCashPayable]?: boolean;
 }
 
 export interface WorkItemActionGroupView {
@@ -1527,6 +1557,7 @@ export class MeService {
       dedupedUpcoming.map((item) => ({ ...item, canHandle: false }))
     );
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    await this.attachPaymentQueuePriorities(userId, scopes, pending);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
       (item) => item.actionGroup === "approval" || item.actionGroup === "review"
@@ -1590,7 +1621,6 @@ export class MeService {
     const pageSize = 30;
     const { evaluatedAt, scopes, pending, noticeItems, snapshot } =
       await this.readAuthorizedNotices(userId, options);
-    for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
       (item) => item.actionGroup === "approval" || item.actionGroup === "review"
@@ -1656,13 +1686,16 @@ export class MeService {
       evaluatedAt,
       lifecycleResult.pending
     );
-    const [independent] = await Promise.all([
+    const [independent, , paymentVoidNotices] = await Promise.all([
       this.attachIndependentApprovalReminders(userId, pending, evaluatedAt),
-      this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
+      this.attachActiveApprovalReminders(userId, pending, evaluatedAt),
+      this.collectPaymentVoidNotices(userId, evaluatedAt)
     ]);
-    const noticeItems = [...pending, ...independent];
+    const noticeItems = [...pending, ...independent, ...paymentVoidNotices];
     const currentUserName = await this.loadCurrentUserName(userId);
     finalizeWorkItemMetadata(noticeItems, currentUserName);
+    for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    await this.attachPaymentQueuePriorities(userId, scopes, pending);
     const snapshot = workItemNoticeSnapshot(noticeItems);
     const result = { scopeFingerprint, evaluatedAt, scopes, pending, noticeItems, snapshot };
     setMeCachedEntry(
@@ -3617,6 +3650,7 @@ export class MeService {
       return {
         id: `payment-execution:${payment.paymentId}`,
         type: "payment_execution",
+        [workItemIsPublicCashPayable]: false,
         projectId: payment.projectId,
         businessType: "payment_request",
         businessId: payment.paymentId,
@@ -3787,9 +3821,12 @@ export class MeService {
           : `/费用与报销/${encodeURIComponent(claim.id)}`;
       const applicantName = cleanOptionalText(claim.applicantNameSnapshot);
       const handlerName = cleanOptionalText(claim.handledByNameSnapshot) ?? applicantName;
+      const isPublicCashDuty =
+        duty.duty === "payment_public_cash" || duty.duty === "loan_public_cash_disbursement";
       return [{
         id: `expense-funding:${duty.duty}:${claim.id}`,
         type: "payment_execution" as const,
+        [workItemIsPublicCashPayable]: isPublicCashDuty,
         businessType: "expense_claim", businessId: claim.id, businessCode: claim.code, projectId: projectId ?? "",
         title,
         summary: cleanOptionalText(claim.reason) ?? title,
@@ -3850,6 +3887,7 @@ export class MeService {
       return [{
         id: `temp-advance-execution:${row.id}`,
         type: "payment_execution" as const,
+        [workItemIsPublicCashPayable]: false,
         businessType: "temporary_contract_advance",
         businessId: row.id,
         businessCode: row.code,
@@ -3963,6 +4001,7 @@ export class MeService {
       items.push({
         id: `spot-payment-execution:${payment.id}`,
         type: "payment_execution",
+        [workItemIsPublicCashPayable]: isPublicCashPayment,
         title: isPublicCashPayment ? "登记零星材料现金实付" : "登记零星材料实付与凭证",
         summary: cleanOptionalText(payment.paymentNote) ?? (payeeName ? `零星材料付款（${payeeName}）` : `零星材料付款 ${payment.code}`),
         submittedAt: toIsoDate(payment.submittedAt ?? payment.createdAt ?? payment.updatedAt),
@@ -4770,6 +4809,159 @@ export class MeService {
       }
     }
     return supplemental;
+  }
+
+  private async collectPaymentVoidNotices(userId: string, evaluatedAt: Date): Promise<WorkItem[]> {
+    if (typeof this.prisma?.auditLog?.findMany !== "function") return [];
+    const since = new Date(evaluatedAt.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const logs = await this.prisma.auditLog.findMany({
+      where: {
+        action: "payment.remaining_voided",
+        createdAt: { gte: since }
+      },
+      orderBy: { createdAt: "desc" },
+      take: 60,
+      select: {
+        id: true,
+        businessType: true,
+        businessId: true,
+        actorUserId: true,
+        metadata: true,
+        createdAt: true
+      }
+    });
+    const notices: WorkItem[] = [];
+    for (const log of logs) {
+      if (!log.businessId || !log.businessType) continue;
+      const meta =
+        log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+          ? (log.metadata as Record<string, unknown>)
+          : {};
+      const notifyUserIds = Array.isArray(meta.notifyUserIds)
+        ? meta.notifyUserIds.filter((id): id is string => typeof id === "string")
+        : [];
+      if (!notifyUserIds.includes(userId)) continue;
+      const code = typeof meta.code === "string" ? meta.code : log.businessId.slice(0, 8);
+      const title =
+        typeof meta.noticeTitle === "string" && meta.noticeTitle.trim()
+          ? meta.noticeTitle.trim()
+          : `待付单已作废剩余未付（${code}）`;
+      const summary =
+        typeof meta.noticeSummary === "string" && meta.noticeSummary.trim()
+          ? meta.noticeSummary.trim()
+          : typeof meta.reason === "string"
+            ? meta.reason
+            : "点击查看详情";
+      const targetPath = this.paymentVoidNoticeTargetPath(log.businessType, log.businessId);
+      notices.push({
+        id: `payment-void-notice:${log.id}`,
+        type: "payment_execution",
+        businessType: log.businessType,
+        businessId: log.businessId,
+        businessCode: code,
+        title,
+        summary,
+        projectName: "",
+        currentNode: meta.isFullUnpaidVoid === true ? "已整单作废" : "余款已作废",
+        amountText: "",
+        stayedText: "",
+        nextAction: "查看单据详情",
+        [workItemNoticeAt]: log.createdAt,
+        targetPath,
+        tone: "default"
+      });
+    }
+    return notices;
+  }
+
+  private paymentVoidNoticeTargetPath(businessType: string, businessId: string): string {
+    const encoded = encodeURIComponent(businessId);
+    switch (businessType) {
+      case "expense_claim":
+        return `/费用与报销/${encoded}`;
+      case "payment_request":
+        return `/付款管理/${encoded}`;
+      case "spot_procurement_payment":
+        return `/零星材料付款/${encoded}`;
+      case "temporary_contract_advance":
+        return `/待补合同暂付款/${encoded}`;
+      case "company_transfer":
+        return `/公司互转台账?recordId=${encoded}`;
+      case "registered_principal_return":
+        return `/垫资本金归还/${encoded}`;
+      case "outbound_loan":
+        return `/借款总台账/对外出借/${encoded}`;
+      default:
+        return "/首页";
+    }
+  }
+
+  private async attachPaymentQueuePriorities(
+    userId: string,
+    scopes: readonly ProjectRoleScope[],
+    items: WorkItem[]
+  ): Promise<void> {
+    const payableEntries: Array<{
+      item: WorkItem;
+      businessType: PaymentQueuePriorityBusinessType;
+      businessId: string;
+    }> = [];
+    for (const item of items) {
+      const group = item.actionGroup ?? workItemActionGroup(item);
+      if (group !== "payment" && item.type !== "payment_execution") continue;
+      const bt = normalizePaymentQueueBusinessType(item.businessType);
+      const bid = item.businessId?.trim();
+      if (!bt || !bid) continue;
+      if (bt === "company_transfer" && !item.id.endsWith(":registered_execution")) {
+        continue;
+      }
+      payableEntries.push({ item, businessType: bt, businessId: bid });
+    }
+    if (!payableEntries.length) return;
+
+    const priorityMap = await loadPaymentQueuePrioritiesMap(
+      this.prisma,
+      payableEntries.map((entry) => ({
+        businessType: entry.businessType,
+        businessId: entry.businessId
+      }))
+    );
+
+    const globalRoles = await loadActorGlobalRoleKeys(this.prisma, userId);
+    const projectRolesByProjectId = new Map<string, readonly string[]>();
+    for (const scope of scopes) {
+      projectRolesByProjectId.set(scope.projectId, scope.roleKeys);
+    }
+
+    for (const entry of payableEntries) {
+      const info = priorityMap.get(
+        paymentQueuePriorityKey(entry.businessType, entry.businessId)
+      );
+      const isPublicCashItem =
+        entry.businessType === "payment_request" ||
+        entry.businessType === "temporary_contract_advance" ||
+        entry.businessType === "company_transfer"
+          ? false
+          : typeof entry.item[workItemIsPublicCashPayable] === "boolean"
+            ? entry.item[workItemIsPublicCashPayable]
+            : entry.item.payerName === "公共现金" ||
+              entry.item.payerName === "公共现金（现金账户）" ||
+              entry.item.currentNode.includes("公共现金");
+      const canSet = canActorManagePaymentQueuePriority({
+        projectId: entry.item.projectId ?? null,
+        isPublicCashEligible: isPublicCashItem,
+        globalRoles,
+        projectRoles: entry.item.projectId
+          ? projectRolesByProjectId.get(entry.item.projectId) ?? []
+          : []
+      });
+      entry.item.paymentPriorityBusinessType = entry.businessType;
+      entry.item.paymentPriority = info?.priority ?? "normal";
+      entry.item.paymentPriorityNote = info?.note ?? null;
+      entry.item.paymentPriorityUpdatedByName = info?.updatedByName ?? null;
+      entry.item.paymentPriorityUpdatedAt = info?.updatedAt ?? null;
+      entry.item.canSetPaymentPriority = canSet;
+    }
   }
 
   private async attachActiveApprovalReminders(userId: string, pending: WorkItem[], evaluatedAt: Date) {

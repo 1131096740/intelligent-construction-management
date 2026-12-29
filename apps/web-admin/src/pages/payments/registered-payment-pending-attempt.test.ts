@@ -134,3 +134,61 @@ it("persists 0-cash full outbound-loan offset without leaking any confirmationPa
   }
  });
 });
+
+it("persists and restores voidRemainingAfterPayment and voidRemainingReason on zero-cash partial offset and cash drafts", () => {
+ const store = memory();
+ const partialOffsetCommand = {
+  idempotencyKey: "offset-void-key",
+  expectedPaymentUpdatedAt: "2026-12-29T00:00:00.000Z",
+  amountCents: "60000",
+  paidAt: "2026-12-29",
+  voidRemainingAfterPayment: true,
+  voidRemainingReason: "协商按抵扣实结，剩余尾差作废",
+  confirmationPassword: "secret",
+  outboundLoanOffset: {
+   counterpartyKey: "person:李工",
+   offsetAmountCents: "60000",
+   offsetAmountYuan: "600.00",
+   offsetNote: "部分抵扣借款"
+  }
+ };
+ const partialOffsetDraft = {
+  amountYuan: "0",
+  paidAt: "2026-12-29",
+  scopeKey: "",
+  treatment: "",
+  reason: "",
+  evidence: "",
+  accountName: "全额抵扣对外出借（不扣减资金账户）",
+  voidRemainingAfterPayment: true,
+  voidRemainingReason: "协商按抵扣实结，剩余尾差作废",
+  outboundLoanOffset: {
+   enabled: true,
+   counterpartyKey: "person:李工",
+   borrowerName: "李工",
+   isCrossParty: false,
+   offsetAmountYuan: "600.00",
+   offsetNote: "部分抵扣借款",
+   crossPartyBasis: "",
+   crossPartyEvidenceFileId: "",
+   crossPartyEvidenceFileName: ""
+  },
+  allocations: []
+ };
+ const pointer = makePendingPaymentAttempt("user", "payment", partialOffsetCommand, partialOffsetDraft);
+ expect(writePendingPaymentAttempt(pointer, () => store).saved).toBe(true);
+ const restored = readPendingPaymentAttempt("user", () => store);
+ expect(restored).toMatchObject({
+  kind: "restored",
+  attempt: {
+   command: {
+    voidRemainingAfterPayment: true,
+    voidRemainingReason: "协商按抵扣实结，剩余尾差作废"
+   },
+   draft: {
+    voidRemainingAfterPayment: true,
+    voidRemainingReason: "协商按抵扣实结，剩余尾差作废"
+   }
+  }
+ });
+});

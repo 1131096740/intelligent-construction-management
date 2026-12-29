@@ -60,6 +60,18 @@ export interface CompanyTransferAvailableSourceBatch {
   pendingAllocation?: boolean;
 }
 
+export interface CompanyTransferAvailableSourceGroup {
+  groupKey: string;
+  projectStatus: "pending" | "project" | "company_daily";
+  projectId: string | null;
+  projectName?: string | null;
+  label: string;
+  availableYuan: string;
+  availableCents: string;
+  batchCount: number;
+  batches: CompanyTransferAvailableSourceBatch[];
+}
+
 export interface CompanyTransferFundAccountContext {
   accountId: string;
   scopeKey: string;
@@ -69,6 +81,7 @@ export interface CompanyTransferFundAccountContext {
   balanceYuan: string | null;
   hasPendingReview: boolean;
   availableSources: CompanyTransferAvailableSourceBatch[];
+  availableSourceGroups?: CompanyTransferAvailableSourceGroup[];
 }
 
 export interface CompanyTransferRegisteredExecutionContext {
@@ -84,12 +97,24 @@ export interface ExecuteCompanyTransferRegisteredPayload {
   amountCents: string;
   expectedSourceRegistrationId: string;
   expectedDestinationRegistrationId: string;
-  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  projectAllocations?: Array<{
+    projectStatus: "project" | "pending" | "company_daily";
+    projectId?: string | null;
+    amountCents: string;
+  }>;
   voucherFileId: string;
   bankFeeCents?: string;
   directorProxyReason?: string;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
   confirmationPassword: string;
   idempotencyKey: string;
+}
+
+export interface VoidCompanyTransferRemainingPayload {
+  reason: string;
+  confirmationPassword: string;
 }
 
 export interface ReverseCompanyTransferRegisteredExecutionPayload {
@@ -143,6 +168,10 @@ export interface TransferRow {
   sourceAccountLast4: string | null;
   destinationAccountLast4: string | null;
   amountCents: string;
+  voidedRemainingAmountCents?: string;
+  closedShortAt?: string | null;
+  closedShortReason?: string | null;
+  canVoidRemaining?: boolean;
   sentCents: string;
   receivedCents: string;
   returnedCents: string;
@@ -278,6 +307,22 @@ export function abandonCompanyTransfer(id: string, body: { reason?: string } = {
 
 export function decideCompanyTransfer(id: string, body: unknown) {
   return request(`/company-transfers/${encodeURIComponent(id)}/decision`, body);
+}
+
+export function voidCompanyTransferRemaining(
+  id: string,
+  body: { reason: string; confirmationPassword: string }
+) {
+  return request<{
+    transferId: string;
+    code: string;
+    status: string;
+    amountCents: string;
+    executedCents: string;
+    voidedRemainingAmountCents: string;
+    closedShortAt: string;
+    closedShortReason: string;
+  }>(`/company-transfers/${encodeURIComponent(id)}/void-remaining`, body);
 }
 
 export function executeCompanyTransfer(id: string, body: unknown) {

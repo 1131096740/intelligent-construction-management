@@ -50,6 +50,7 @@ import {
 } from "./dto/revise-payment-request.dto";
 import { WithdrawPaymentRemainderDto } from "./dto/withdraw-payment-remainder.dto";
 import { WithdrawPaymentApprovalDto } from "./dto/withdraw-payment-approval.dto";
+import { VoidRemainingPaymentDto } from "./payment-remaining-void.dto";
 import { PaymentReadService } from "./payment-read.service";
 import { PaymentRequestService } from "./payment-request.service";
 import { PAYMENT_REQUEST_ENTRY_DEFINITION } from "./payment-request-business-entry-definition";
@@ -232,6 +233,16 @@ export class PaymentController {
     @Body() body: WithdrawPaymentRemainderDto
   ) {
     return this.payments.withdrawRemainder(paymentRequestId, user.id, body);
+  }
+
+  @Post(":paymentId/void-remaining")
+  @ServiceScopedAuth("服务层按出纳或财务主管岗位校验付款申请作废剩余未付权限")
+  voidRemaining(
+    @Param("paymentId") paymentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidRemainingPaymentDto
+  ) {
+    return this.payments.voidRemaining(paymentId, user.id, body);
   }
 
   @Post(":paymentId/approval-transfer")
