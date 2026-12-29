@@ -50,7 +50,8 @@ import {
   availableRegisteredBalance,
   RegisteredBalanceDecimal
 } from "../payment/registered-payment-funding";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
+import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
+import { assertPersistedProjectOwnCashNonNegative } from "../project/project-own-cash-coverage";
 import { companyTransferRoles } from "./company-transfer.access";
 import { lockCompanyTransfers, registeredExecutionTotals } from "./company-transfer.domain";
 import type {
@@ -179,7 +180,6 @@ export class CompanyTransferRegisteredExecutionService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
-    private readonly funding: ProjectFundingAvailabilityService,
     private readonly replay: OperatingSourceReplayService,
     @Optional() private readonly files?: FileService,
     @Optional() private readonly bankFees?: BankFeeService
@@ -914,7 +914,7 @@ export class CompanyTransferRegisteredExecutionService {
 
         // Project to Operating Ledger when project scope is involved
         if (transfer.sourceProjectId) {
-          await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, transfer.sourceProjectId);
+          await assertPersistedProjectOwnCashNonNegative(tx, transfer.sourceProjectId);
           await this.replay.appendConfirmedSourceIfEnabledInTransaction(
             tx,
             {
@@ -927,7 +927,7 @@ export class CompanyTransferRegisteredExecutionService {
         }
         if (transfer.destinationProjectId) {
           if (transfer.destinationProjectId !== transfer.sourceProjectId) {
-            await this.funding.assertPersistedProjectFundingLedgerCoverage(
+            await assertPersistedProjectOwnCashNonNegative(
               tx,
               transfer.destinationProjectId
             );
@@ -1469,7 +1469,7 @@ export class CompanyTransferRegisteredExecutionService {
 
         // Project reversals to Operating Ledger when project scope is involved
         if (exec.transfer.sourceProjectId) {
-          await this.funding.assertPersistedProjectFundingLedgerCoverage(
+          await assertPersistedProjectOwnCashNonNegative(
             tx,
             exec.transfer.sourceProjectId
           );
@@ -1485,7 +1485,7 @@ export class CompanyTransferRegisteredExecutionService {
         }
         if (exec.transfer.destinationProjectId) {
           if (exec.transfer.destinationProjectId !== exec.transfer.sourceProjectId) {
-            await this.funding.assertPersistedProjectFundingLedgerCoverage(
+            await assertPersistedProjectOwnCashNonNegative(
               tx,
               exec.transfer.destinationProjectId
             );
@@ -1652,7 +1652,7 @@ export class CompanyTransferRegisteredExecutionService {
 
   private async lockProjectsAndTransfers(tx: Tx, projects: Array<string | null>) {
     for (const p of [...new Set(projects.filter((p): p is string => Boolean(p)))].sort()) {
-      await this.funding.lockFundingContext(tx, p);
+      await lockActiveProjectForUpdate(tx, p);
     }
     await lockCompanyTransfers(tx);
   }

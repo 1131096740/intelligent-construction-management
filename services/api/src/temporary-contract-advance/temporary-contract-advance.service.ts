@@ -99,8 +99,8 @@ import {
   assertContractAdvanceTotalCapacity,
   loadContractAdvanceCapacitySnapshot
 } from "../payment/contract-advance-capacity";
+import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
 import { lockContractAdvancePaymentRows } from "../payment/payment-request-capacity";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import type {
   AbandonTemporaryContractAdvanceDto,
   AbandonTemporaryContractAdvanceExpenseConversionDto,
@@ -364,7 +364,6 @@ export class TemporaryContractAdvanceService {
     private readonly approvalFreeze: ApprovalFreezeService,
     private readonly numbering: BusinessNumberingService,
     private readonly projectVisibility: ProjectVisibilityService,
-    private readonly projectFunding: ProjectFundingAvailabilityService,
     private readonly operatingSources: OperatingSourceReplayService,
     @Optional() private readonly auth?: AuthService,
     @Optional() private readonly files?: FileService,
@@ -2801,11 +2800,12 @@ export class TemporaryContractAdvanceService {
                 include: { company: true }
               })
             : null;
-        if (accountKind === "public_cash" && !fundAccount) {
-          throw new ConflictException("公共现金账户尚未核对登记余额，不能用于待补合同暂付款实付");
-        }
-        if (requestedScopeKey && !fundAccount) {
-          throw new ConflictException("所选资金账户尚未核对登记余额，请先完成资金账户期初登记");
+        if (!fundAccount) {
+          throw new ConflictException(
+            accountKind === "public_cash"
+              ? "公共现金账户尚未核对登记余额，不能用于待补合同暂付款实付"
+              : "所选资金账户尚未核对登记余额，请先完成资金账户期初登记"
+          );
         }
 
         const authority = await assertPaymentExecutionAuthority(tx, {
@@ -2851,15 +2851,12 @@ export class TemporaryContractAdvanceService {
           await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
         }
 
-        if (!fundAccount) {
-          await this.projectFunding.lockFundingContext(tx, current.projectId);
-        } else {
-          await this.assertProjectActive(
-            tx,
-            current.projectId,
-            "所属项目已停用，不能登记待补合同暂付款实付"
-          );
-        }
+        await lockActiveProjectForUpdate(
+          tx,
+          current.projectId,
+          "所属项目已停用，不能登记待补合同暂付款实付",
+          ConflictException
+        );
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
         const executionId = randomUUID();
@@ -2867,7 +2864,7 @@ export class TemporaryContractAdvanceService {
         let linkedFundRegistrationId: string | null = null;
         let resolvedOpeningTreatment: "not_included" | "included_in_opening" | null = null;
 
-        if (fundAccount) {
+        {
           if (fundAccount.kind === "company" && (!fundAccount.company || !fundAccount.company.isActive)) {
             throw new ConflictException("所选公司资金账户已停用，不能用于待补合同暂付款实付");
           }
@@ -3036,19 +3033,6 @@ export class TemporaryContractAdvanceService {
             note: input.note?.trim() || null
           }
         });
-
-        if (!fundAccount) {
-          await this.projectFunding.allocateExecution(tx, {
-            projectId: current.projectId,
-            executionType: "temporary_contract_advance_execution",
-            executionId: execution.id,
-            businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
-            businessId: current.id,
-            amountCents,
-            occurredAt: paidAt,
-            actorUserId
-          });
-        }
 
         const nextPaidCents = current.paidAmountCents + amountCents;
         const remainingAfterThisCents = approvedCents - currentVoidedCents - nextPaidCents;
@@ -3769,31 +3753,12 @@ export class TemporaryContractAdvanceService {
           throw new BadRequestException("该笔原实付累计退款金额不能超过原实付金额");
         }
 
-        const hasLegacyFundingAllocation = execution.accountId
-          ? typeof tx.projectFundingAllocation?.findFirst === "function"
-            ? Boolean(
-                await tx.projectFundingAllocation.findFirst({
-                  where: {
-                    projectId: current.projectId,
-                    executionType: "temporary_contract_advance_execution",
-                    executionId: execution.id,
-                    direction: "debit",
-                    reversalKey: "original"
-                  },
-                  select: { id: true }
-                })
-              )
-            : false
-          : true;
-        if (hasLegacyFundingAllocation) {
-          await this.projectFunding.lockFundingContext(tx, current.projectId);
-        } else {
-          await this.assertProjectActive(
-            tx,
-            current.projectId,
-            "所属项目已停用，不能登记待补合同暂付款退款"
-          );
-        }
+        await lockActiveProjectForUpdate(
+          tx,
+          current.projectId,
+          "所属项目已停用，不能登记待补合同暂付款退款",
+          ConflictException
+        );
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
         const refundId = randomUUID();
@@ -3809,136 +3774,141 @@ export class TemporaryContractAdvanceService {
             updateMany?: Prisma.TransactionClient["registeredFundAccount"]["updateMany"];
           };
         }).registeredFundAccount;
-        if (typeof refundFundAccountClient?.findUnique === "function") {
-          const targetFundAccount = requestedRefundScopeKey
-            ? await refundFundAccountClient.findUnique({
-                where: { scopeKey: requestedRefundScopeKey },
-                include: { company: true }
-              })
-            : execution.accountId
+        const targetFundAccount =
+          typeof refundFundAccountClient?.findUnique === "function"
+            ? requestedRefundScopeKey
               ? await refundFundAccountClient.findUnique({
-                  where: { id: execution.accountId },
+                  where: { scopeKey: requestedRefundScopeKey },
                   include: { company: true }
                 })
-              : await refundFundAccountClient.findUnique({
-                  where: { scopeKey: `company:${current.payerCompanyEntityId}` },
-                  include: { company: true }
-                });
-          if (requestedRefundScopeKey && !targetFundAccount) {
-            throw new ConflictException("所选退款收款资金账户尚未核对登记余额，请先核对资金登记");
+              : execution.accountId
+                ? await refundFundAccountClient.findUnique({
+                    where: { id: execution.accountId },
+                    include: { company: true }
+                  })
+                : await refundFundAccountClient.findUnique({
+                    where: { scopeKey: `company:${current.payerCompanyEntityId}` },
+                    include: { company: true }
+                  })
+            : null;
+        if (!targetFundAccount) {
+          throw new ConflictException(
+            requestedRefundScopeKey
+              ? "所选退款收款资金账户尚未核对登记余额，请先核对资金登记"
+              : "退款收款资金账户尚未核对登记余额，不能登记暂付款退款"
+          );
+        }
+        {
+          if (
+            targetFundAccount.kind === "company" &&
+            (!targetFundAccount.company || !targetFundAccount.company.isActive)
+          ) {
+            throw new ConflictException("退款收款的公司账户已停用，不能登记暂付款退款");
           }
-          if (targetFundAccount) {
-            if (
-              targetFundAccount.kind === "company" &&
-              (!targetFundAccount.company || !targetFundAccount.company.isActive)
-            ) {
-              throw new ConflictException("退款收款的公司账户已停用，不能登记暂付款退款");
-            }
-            const refundAccountKind: "company" | "public_cash" =
-              targetFundAccount.kind === "public_cash" ? "public_cash" : "company";
-            await assertPaymentFinancialAccountAuthority(tx, {
-              mode: "record_refund",
-              accountId: targetFundAccount.id,
-              accountKind: refundAccountKind,
-              actorUserId,
-              actorRoles: actorScopes.globalRoleKeys
-            });
-            await tx.$queryRaw(
-              Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${targetFundAccount.id} FOR UPDATE`
+          const refundAccountKind: "company" | "public_cash" =
+            targetFundAccount.kind === "public_cash" ? "public_cash" : "company";
+          await assertPaymentFinancialAccountAuthority(tx, {
+            mode: "record_refund",
+            accountId: targetFundAccount.id,
+            accountKind: refundAccountKind,
+            actorUserId,
+            actorRoles: actorScopes.globalRoleKeys
+          });
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "RegisteredFundAccount" WHERE "id" = ${targetFundAccount.id} FOR UPDATE`
+          );
+          await assertNoBlockingFundAccountCorrection(tx, {
+            accountId: targetFundAccount.id,
+            actionLabel: "待补合同暂付款退款"
+          });
+          const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
+            where: { accountId: targetFundAccount.id, status: "confirmed" },
+            orderBy: { version: "desc" },
+            include: { sources: true }
+          });
+          if (!currentReg || currentReg.balanceYuan === null) {
+            throw new ConflictException("退款收款资金账户尚未核对登记余额，不能登记暂付款退款");
+          }
+          if (currentReg.asOfDate && receivedDay < currentReg.asOfDate) {
+            throw new ConflictException(
+              `退款到账日期（${receivedDay}）早于该资金账户最近余额核对日期（${currentReg.asOfDate}），该笔退款应已含在当前核对余额内，不能重复计入实时余额`
             );
-            await assertNoBlockingFundAccountCorrection(tx, {
-              accountId: targetFundAccount.id,
-              actionLabel: "待补合同暂付款退款"
-            });
-            const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
-              where: { accountId: targetFundAccount.id, status: "confirmed" },
-              orderBy: { version: "desc" },
-              include: { sources: true }
-            });
-            if (!currentReg || currentReg.balanceYuan === null) {
-              throw new ConflictException("退款收款资金账户尚未核对登记余额，不能登记暂付款退款");
-            }
-            if (currentReg.asOfDate && receivedDay < currentReg.asOfDate) {
-              throw new ConflictException(
-                `退款到账日期（${receivedDay}）早于该资金账户最近余额核对日期（${currentReg.asOfDate}），该笔退款应已含在当前核对余额内，不能重复计入实时余额`
-              );
-            }
-            const amountYuan = new RegisteredBalanceDecimal(amountCents.toString()).div(100);
-            const nextBalanceYuan = new RegisteredBalanceDecimal(currentReg.balanceYuan.toFixed(4)).plus(amountYuan);
-            const touched = await tx.registeredFundAccount.updateMany({
-              where: { id: targetFundAccount.id, writeRevision: targetFundAccount.writeRevision },
-              data: { writeRevision: targetFundAccount.writeRevision + 1 }
-            });
-            if (touched.count !== 1) {
-              throw new ConflictException("资金账户登记版本已变化，请刷新后重试");
-            }
-            const latestReg = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
-              where: { accountId: targetFundAccount.id },
-              orderBy: { version: "desc" }
-            });
-            const regId = randomUUID();
-            const regFingerprint = createHash("sha256")
-              .update(
-                JSON.stringify({
-                  kind: "temporary_contract_advance_refund",
-                  accountId: targetFundAccount.id,
-                  temporaryAdvanceId: current.id,
-                  refundId,
-                  executionId: execution.id,
-                  amountCents: amountCents.toString(),
-                  receivedAt: receivedDay,
-                  actorUserId
-                }),
-                "utf8"
-              )
-              .digest("hex");
-            await tx.fundAccountBalanceRegistration.create({
-              data: {
-                id: regId,
-                kind: "temporary_contract_advance_refund",
-                status: "confirmed",
-                accountId: targetFundAccount.id,
-                previousRegistrationId: currentReg.id,
-                version: latestReg.version + 1,
-                balanceYuan: nextBalanceYuan,
-                coveredExecutionIds: currentReg.coveredExecutionIds,
-                asOfDate: currentReg.asOfDate,
-                evidenceReference: `temporary_contract_advance_refund:${refundId}`,
-                reconciliationNote: `待补合同暂付款 ${current.code} 对方退款回补资金余额`,
-                reason: input.reason.trim(),
-                idempotencyKey: `temporary_contract_advance_refund:${refundId}`,
-                payloadFingerprint: regFingerprint,
-                createdByUserId: actorUserId,
-                confirmedByUserId: actorUserId,
-                confirmedAt: new Date()
-              }
-            });
-            const lines = [
-              ...currentReg.sources.map((source) => ({
-                registrationId: regId,
-                lineNo: source.lineNo,
-                previousSourceBatchId: source.id,
-                sourceStatus: source.sourceStatus,
-                sourceName: source.sourceName,
-                projectStatus: source.projectStatus,
-                projectId: source.projectId,
-                amountYuan: source.amountYuan
-              })),
-              {
-                registrationId: regId,
-                lineNo: Math.max(0, ...currentReg.sources.map((source) => source.lineNo)) + 1,
-                previousSourceBatchId: null,
-                sourceStatus: "known",
-                sourceName: "待补合同暂付款退款回补",
-                projectStatus: "project",
-                projectId: current.projectId,
-                amountYuan
-              }
-            ];
-            await tx.fundAccountSourceBatch.createMany({ data: lines });
-            refundAccountId = targetFundAccount.id;
-            refundFundRegistrationId = regId;
           }
+          const amountYuan = new RegisteredBalanceDecimal(amountCents.toString()).div(100);
+          const nextBalanceYuan = new RegisteredBalanceDecimal(currentReg.balanceYuan.toFixed(4)).plus(amountYuan);
+          const touched = await tx.registeredFundAccount.updateMany({
+            where: { id: targetFundAccount.id, writeRevision: targetFundAccount.writeRevision },
+            data: { writeRevision: targetFundAccount.writeRevision + 1 }
+          });
+          if (touched.count !== 1) {
+            throw new ConflictException("资金账户登记版本已变化，请刷新后重试");
+          }
+          const latestReg = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+            where: { accountId: targetFundAccount.id },
+            orderBy: { version: "desc" }
+          });
+          const regId = randomUUID();
+          const regFingerprint = createHash("sha256")
+            .update(
+              JSON.stringify({
+                kind: "temporary_contract_advance_refund",
+                accountId: targetFundAccount.id,
+                temporaryAdvanceId: current.id,
+                refundId,
+                executionId: execution.id,
+                amountCents: amountCents.toString(),
+                receivedAt: receivedDay,
+                actorUserId
+              }),
+              "utf8"
+            )
+            .digest("hex");
+          await tx.fundAccountBalanceRegistration.create({
+            data: {
+              id: regId,
+              kind: "temporary_contract_advance_refund",
+              status: "confirmed",
+              accountId: targetFundAccount.id,
+              previousRegistrationId: currentReg.id,
+              version: latestReg.version + 1,
+              balanceYuan: nextBalanceYuan,
+              coveredExecutionIds: currentReg.coveredExecutionIds,
+              asOfDate: currentReg.asOfDate,
+              evidenceReference: `temporary_contract_advance_refund:${refundId}`,
+              reconciliationNote: `待补合同暂付款 ${current.code} 对方退款回补资金余额`,
+              reason: input.reason.trim(),
+              idempotencyKey: `temporary_contract_advance_refund:${refundId}`,
+              payloadFingerprint: regFingerprint,
+              createdByUserId: actorUserId,
+              confirmedByUserId: actorUserId,
+              confirmedAt: new Date()
+            }
+          });
+          const lines = [
+            ...currentReg.sources.map((source) => ({
+              registrationId: regId,
+              lineNo: source.lineNo,
+              previousSourceBatchId: source.id,
+              sourceStatus: source.sourceStatus,
+              sourceName: source.sourceName,
+              projectStatus: source.projectStatus,
+              projectId: source.projectId,
+              amountYuan: source.amountYuan
+            })),
+            {
+              registrationId: regId,
+              lineNo: Math.max(0, ...currentReg.sources.map((source) => source.lineNo)) + 1,
+              previousSourceBatchId: null,
+              sourceStatus: "known",
+              sourceName: "待补合同暂付款退款回补",
+              projectStatus: "project",
+              projectId: current.projectId,
+              amountYuan
+            }
+          ];
+          await tx.fundAccountSourceBatch.createMany({ data: lines });
+          refundAccountId = targetFundAccount.id;
+          refundFundRegistrationId = regId;
         }
 
         const refund = await tx.temporaryContractAdvanceRefund.create({
@@ -3956,19 +3926,6 @@ export class TemporaryContractAdvanceService {
             ...(refundFundRegistrationId ? { fundRegistrationId: refundFundRegistrationId } : {})
           }
         });
-
-        if (hasLegacyFundingAllocation) {
-          await this.projectFunding.reverseExecution(tx, {
-            projectId: current.projectId,
-            executionType: "temporary_contract_advance_execution",
-            executionId: execution.id,
-            amountCents,
-            occurredAt: receivedDateOnly,
-            reversalKey: `refund:${refund.id}`,
-            reason: input.reason.trim(),
-            actorUserId
-          });
-        }
 
         const nextRefundedCents = current.refundedAmountCents + amountCents;
         const nextStatus = deriveStatusAfterPaymentOrClosure({

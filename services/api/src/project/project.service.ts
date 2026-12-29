@@ -2,16 +2,13 @@ import {
   ApprovalTransitionNotificationService
 } from "../approval/approval-transition-notification.service";
 import {
-  activeApprovalNodeIndexes,
-  isParallelApprovalRound
-} from "../approval/parallel-approval-protocol";
-import {
   getOwnerSettlementPaymentOverview,
   recordProjectOwnerPayment,
   recordProjectOwnerSettlement
 } from "./project-owner-settlement-payment";
 import { claimContractBankEvent } from "../contract-ledger/contract-bank-event";
-import { hasProjectBusiness, lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { hasProjectBusiness, lockActiveProjectForUpdate, lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { assertPersistedProjectOwnCashNonNegative } from "./project-own-cash-coverage";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { CompanyEntityAccess } from "../company-entity/company-entity-access";
 import {
@@ -35,13 +32,9 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { PrismaService } from "../database/prisma.service";
-import { withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi } from "../money/decimal-money";
-import {
-  ProjectFundingAvailabilityService
-} from "../project-funding/project-funding-availability.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import {
   missingOperatingSourceReplayService,
@@ -66,15 +59,6 @@ import type { RecordProjectOwnerContractDto } from "./dto/record-project-owner-c
 import type { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import type { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import { type RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
-import type {
-  AbandonProjectQuotaDto,
-  ResubmitProjectFinancingQuotaDto,
-  UpdateProjectFinancingQuotaDraftDto,
-  WithdrawProjectQuotaDto
-} from "./dto/project-quota-draft.dto";
-import type { RequestProjectFinancingQuotaDto } from "./dto/request-project-financing-quota.dto";
-import type { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
-import type { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import type { UpdateProjectDto } from "./dto/update-project.dto";
 import {
   resolveCurrentProjectAffiliate,
@@ -91,7 +75,6 @@ import {
   locateUpwardRemittanceSettlement,
   lockUpwardRemittanceSettlement
 } from "./upward-remittance-lineage";
-import { assertProjectFinancingQuotaApprovalSnapshot } from "./project-financing-quota-approval";
 import {
   isUniqueConstraintError,
   loadActorRoleKeys,
@@ -100,28 +83,6 @@ import {
   projectMoneyToApi,
   requiredTrimmed
 } from "./project-common";
-import {
-  abandonProjectFinancingQuota,
-  requestProjectFinancingQuota,
-  resubmitProjectFinancingQuota,
-  terminateProjectFinancingQuota,
-  updateProjectFinancingQuotaDraft,
-  withdrawProjectFinancingQuota
-} from "./project-financing-quota";
-import {
-  assertProjectFinancingQuotaReviewReplay,
-  financingQuotaLifecycleToken,
-  isProjectFinancingQuotaReviewActionIdConflict,
-  isProjectFinancingQuotaReviewConcurrencyConflict,
-  lockActiveProjectForFinancingQuotaMutation,
-  lockProjectFinancingQuotaApprovalInstances,
-  lockProjectFinancingQuotaForReview,
-  normalizeLowercaseSha256,
-  normalizeUuidV4,
-  projectFinancingQuotaReviewReceipt,
-  projectFinancingQuotaReviewRequestFingerprint
-} from "./project-financing-quota-lifecycle";
-import { getProjectFinancingQuotaWorkbench } from "./project-financing-quota-read";
 import {
   getOperatingFundsOverview,
   getUpstreamFundReferenceOptions,
@@ -171,7 +132,6 @@ import {
 export { upstreamFundFactSnapshotQuery } from "./project-operating-read";
 export { validateRemittanceLineage } from "./project-upstream-fund";
 export { projectMoneyToApi } from "./project-common";
-export { type FinancingQuotaUsageGroupProjection } from "./project-financing-quota-read";
 
 function missingProjectUpstreamFundBusinessEntryService(): ProjectUpstreamFundBusinessEntryService {
   return {
@@ -190,9 +150,6 @@ export class ProjectService {
     private readonly audit: AuditService = new AuditService(),
     @Optional()
     private readonly auth?: AuthService,
-    @Optional()
-    private readonly funding: ProjectFundingAvailabilityService =
-      new ProjectFundingAvailabilityService(),
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
@@ -210,7 +167,6 @@ export class ProjectService {
       approvalNotifications: this.approvalNotifications,
       audit: this.audit,
       auth: this.auth,
-      funding: this.funding,
       masterDataAccess: this.masterDataAccess,
       operatingProjection: this.operatingProjection,
       operatingSources: this.operatingSources,
@@ -1014,7 +970,7 @@ export class ProjectService {
         const decreasesProjectCashOnRecord =
           isFundLinkedCompanyReceipt && effectDirection === "decrease";
         if (decreasesProjectCashOnRecord) {
-          await this.funding.lockFundingContext(tx, projectId);
+          await lockActiveProjectForUpdate(tx, projectId);
         }
 
         if (isFundLinkedCompanyReceipt) {
@@ -1231,7 +1187,7 @@ export class ProjectService {
         }
 
         if (decreasesProjectCashOnRecord) {
-          await this.funding.assertPersistedProjectFundingLedgerCoverage(tx, projectId);
+          await assertPersistedProjectOwnCashNonNegative(tx, projectId);
         }
 
         if (signature) {
@@ -1483,7 +1439,7 @@ export class ProjectService {
           fact.factType === "owner_payment_to_company") &&
         fact.effectDirection === "decrease";
       if (decreasesProjectCash) {
-        await this.funding.lockFundingContext(tx, projectId);
+        await lockActiveProjectForUpdate(tx, projectId);
       }
 
       if (
@@ -1518,7 +1474,7 @@ export class ProjectService {
         throw new ConflictException("上游资金事实已被其他操作确认，请刷新后核对");
       }
       if (decreasesProjectCash) {
-        await this.funding.assertPersistedProjectFundingLedgerCoverage(
+        await assertPersistedProjectOwnCashNonNegative(
           tx,
           projectId
         );
@@ -2037,610 +1993,6 @@ export class ProjectService {
 
       return toOwnerContractReadModel(confirmed);
     });
-  }
-
-  async getProjectFinancingQuotaWorkbench(projectId: string, actorUserId: string) {
-    return getProjectFinancingQuotaWorkbench(
-      { funding: this.funding, prisma: this.prisma },
-      projectId,
-      actorUserId
-    );
-  }
-
-  async getProjectFinancingQuotaReviewCapability(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string
-  ) {
-    const workbench = await getProjectFinancingQuotaWorkbench(
-      { funding: this.funding, prisma: this.prisma },
-      projectId,
-      actorUserId
-    );
-    const matchingRows = workbench.rows.filter((row) => row.id === quotaId);
-    if (matchingRows.length === 0) {
-      throw new NotFoundException("项目垫资额度不存在");
-    }
-    if (matchingRows.length !== 1) {
-      throw new ConflictException("项目垫资额度存在重复的只读审批能力");
-    }
-    const row = matchingRows[0]!;
-    return {
-      projectId: workbench.project.id,
-      quotaId: row.id,
-      status: row.status,
-      lifecycleToken: row.lifecycleToken,
-      reviewAction: row.reviewAction
-    };
-  }
-
-  async getProjectFinancingQuotaTerminationCapability(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string
-  ) {
-    const workbench = await getProjectFinancingQuotaWorkbench(
-      { funding: this.funding, prisma: this.prisma },
-      projectId,
-      actorUserId
-    );
-    const matchingRows = workbench.rows.filter((row) => row.id === quotaId);
-    if (matchingRows.length === 0) {
-      throw new NotFoundException("项目垫资额度不存在");
-    }
-    if (matchingRows.length !== 1) {
-      throw new ConflictException("项目垫资额度存在重复的只读终止能力");
-    }
-    const row = matchingRows[0]!;
-    return {
-      projectId: workbench.project.id,
-      quotaId: row.id,
-      status: row.status,
-      lifecycleToken: row.lifecycleToken,
-      terminateAction: row.terminateAction
-    };
-  }
-
-  async requestProjectFinancingQuota(
-    projectId: string,
-    actorUserId: string,
-    input: RequestProjectFinancingQuotaDto
-  ) {
-    return requestProjectFinancingQuota(this.dependencies, projectId, actorUserId, input);
-  }
-
-  async withdrawProjectFinancingQuotaById(
-    quotaId: string,
-    actorUserId: string,
-    input: WithdrawProjectQuotaDto = {}
-  ) {
-    const quota = await this.prisma.projectFinancingQuota.findUnique({
-      where: { id: quotaId },
-      select: { projectId: true }
-    });
-    if (!quota) {
-      throw new NotFoundException("项目垫资额度不存在");
-    }
-    return this.withdrawProjectFinancingQuota(quota.projectId, quotaId, actorUserId, input);
-  }
-
-  async withdrawProjectFinancingQuota(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string,
-    input: WithdrawProjectQuotaDto = {}
-  ) {
-    return withdrawProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
-  }
-
-  async updateProjectFinancingQuotaDraft(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string,
-    input: UpdateProjectFinancingQuotaDraftDto
-  ) {
-    return updateProjectFinancingQuotaDraft(this.dependencies, projectId, quotaId, actorUserId, input);
-  }
-
-  async resubmitProjectFinancingQuota(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string,
-    input: ResubmitProjectFinancingQuotaDto = {}
-  ) {
-    return resubmitProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
-  }
-
-  async abandonProjectFinancingQuota(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string,
-    input: AbandonProjectQuotaDto = {}
-  ) {
-    return abandonProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
-  }
-
-  async reviewProjectFinancingQuota(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string,
-    input: ReviewProjectFinancingQuotaDto
-  ) {
-    if (
-      !["approve", "reject", "return_to_previous", "reject_previous"].includes(
-        input.decision
-      )
-    ) {
-      throw new BadRequestException("项目垫资额度审批动作无效");
-    }
-    const isReturnToPrevious =
-      input.decision === "return_to_previous" || input.decision === "reject_previous";
-    if (isReturnToPrevious && !input.comment?.trim()) {
-      throw new BadRequestException("退回上一节点时必须填写审批意见");
-    }
-    const actionId = normalizeUuidV4(
-      input.actionId,
-      "项目垫资额度审批 actionId 必须是 UUIDv4"
-    );
-    const expectedLifecycleToken = normalizeLowercaseSha256(
-      input.expectedLifecycleToken,
-      "项目垫资额度审批生命周期令牌无效"
-    );
-    if (
-      typeof input.confirmationPassword !== "string" ||
-      !input.confirmationPassword.trim()
-    ) {
-      throw new BadRequestException(
-        "项目垫资额度审批需要当前登录密码确认"
-      );
-    }
-    const confirmationPassword = input.confirmationPassword;
-    const comment = input.comment?.trim() || null;
-    const submittedSelfReviewReason = input.selfReviewReason?.trim() || null;
-    if (
-      input.expectedNodeIndex !== undefined &&
-      (!Number.isInteger(input.expectedNodeIndex) || input.expectedNodeIndex < 0)
-    ) {
-      throw new BadRequestException("审批节点序号必须是大于等于 0 的整数");
-    }
-    if (comment && Array.from(comment).length > 500) {
-      throw new BadRequestException("审批意见不能超过 500 个字符");
-    }
-    if (
-      submittedSelfReviewReason &&
-      Array.from(submittedSelfReviewReason).length > 500
-    ) {
-      throw new BadRequestException("自审原因不能超过 500 个字符");
-    }
-    const requestFingerprint = projectFinancingQuotaReviewRequestFingerprint({
-      actionId,
-      projectId,
-      quotaId,
-      actorUserId,
-      expectedLifecycleToken,
-      decision: input.decision,
-      comment,
-      selfReviewReason: submittedSelfReviewReason,
-      ...(input.expectedNodeIndex !== undefined
-        ? { expectedNodeIndex: input.expectedNodeIndex }
-        : {})
-    });
-    if (!this.auth) {
-      throw new Error("Auth service is required to review project financing quota");
-    }
-
-    let skipPasswordForReplay = false;
-    if (
-      typeof (this.prisma as unknown as { project?: { findFirst?: unknown } })?.project?.findFirst === "function" &&
-      typeof (this.prisma as unknown as { projectFinancingQuota?: { findFirst?: unknown } })?.projectFinancingQuota?.findFirst === "function" &&
-      typeof (this.prisma as unknown as { approvalInstance?: { findMany?: unknown } })?.approvalInstance?.findMany === "function" &&
-      typeof (this.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function" &&
-      typeof (this.prisma as unknown as { approvalActionLog?: { findUnique?: unknown } })?.approvalActionLog?.findUnique === "function"
-    ) {
-      const project = await this.prisma.project.findFirst({ where: { id: projectId, isActive: true }, select: { id: true } });
-      if (project === null) throw new NotFoundException("项目不存在或已停用");
-      const quota = await this.prisma.projectFinancingQuota.findFirst({ where: { id: quotaId, projectId } });
-      if (quota === null) throw new NotFoundException("项目垫资额度不存在");
-      if (quota) {
-        const actorRoleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, quota.projectId);
-        if (!canPerform("project.financing_quota.approve", actorRoleKeys)) {
-          throw new ForbiddenException("当前账号无项目垫资额度审批权限");
-        }
-        const approvalInstances = await this.prisma.approvalInstance.findMany({
-          where: { businessType: "project_financing_quota", businessId: quota.id, flowType: "project_financing_quota.approve" }
-        });
-        if (approvalInstances.length !== 1) {
-          throw new ConflictException(
-            approvalInstances.length ? "项目垫资额度存在重复的生命周期审批实例" : "项目垫资额度缺少生命周期审批实例"
-          );
-        }
-        const instance = approvalInstances[0]!;
-        const existingAction = await this.prisma.approvalActionLog.findUnique({ where: { id: actionId } });
-        if (existingAction) {
-          assertProjectFinancingQuotaReviewReplay(existingAction, {
-            actionId,
-            projectId,
-            quotaId,
-            actorUserId,
-            approvalInstanceId: instance.id,
-            decision: input.decision,
-            expectedLifecycleToken,
-            requestFingerprint
-          });
-          skipPasswordForReplay = true;
-        }
-      }
-    }
-
-    const verifyPasswordInTx = skipPasswordForReplay
-      ? null
-      : await prepareDeferredOutOfTxPasswordCheck(
-          this.auth!,
-          actorUserId,
-          confirmationPassword,
-          { passTxToLegacyMock: true }
-        );
-
-    let noticeQueued = false;
-    try {
-      const result = await withSerializableRetry(this.prisma, async (tx) => {
-        noticeQueued = false;
-        const project = await lockActiveProjectForFinancingQuotaMutation(
-          tx,
-          projectId
-        );
-        if (!project) {
-          throw new NotFoundException("项目不存在或已停用");
-        }
-        const quota = await lockProjectFinancingQuotaForReview(
-          tx,
-          projectId,
-          quotaId
-        );
-        if (!quota) {
-          throw new NotFoundException("项目垫资额度不存在");
-        }
-        const approvalInstances =
-          await lockProjectFinancingQuotaApprovalInstances(tx, quota.id);
-        const activeInstances = approvalInstances.filter(
-          (item) => item.status !== "withdrawn"
-        );
-        if (activeInstances.length !== 1) {
-          throw new ConflictException(
-            activeInstances.length
-              ? "项目垫资额度存在重复的生命周期审批实例"
-              : "项目垫资额度缺少生命周期审批实例"
-          );
-        }
-        const instance = activeInstances[0]!;
-
-        const actorRoleKeys = await loadActorRoleKeys(
-          tx,
-          actorUserId,
-          quota.projectId
-        );
-        if (!canPerform("project.financing_quota.approve", actorRoleKeys)) {
-          throw new ForbiddenException("当前账号无项目垫资额度审批权限");
-        }
-
-        const existingAction = await tx.approvalActionLog.findUnique({
-          where: { id: actionId }
-        });
-        if (existingAction) {
-          assertProjectFinancingQuotaReviewReplay(existingAction, {
-            actionId,
-            projectId,
-            quotaId,
-            actorUserId,
-            approvalInstanceId: instance.id,
-            decision: input.decision,
-            expectedLifecycleToken,
-            requestFingerprint
-          });
-          return projectFinancingQuotaReviewReceipt({
-            kind: "replayed",
-            actionId,
-            projectId,
-            quotaId
-          });
-        }
-
-        if (quota.status !== "approval_pending") {
-          throw new ConflictException(
-            "当前项目垫资额度状态已变化，请刷新后重试"
-          );
-        }
-        const nodes = assertProjectFinancingQuotaApprovalSnapshot(
-          instance,
-          quota.requestedByUserId,
-          quota.status
-        );
-        const isParallel = isParallelApprovalRound(nodes);
-        const selfReview = instance.applicantUserId === actorUserId;
-        const isFinanceDirectorSelfReview = (
-          nodeIndex: number,
-          roleKey: RoleKey
-        ) =>
-          selfReview &&
-          quota.requestedByRoleKey === "finance_director" &&
-          nodeIndex === 0 &&
-          roleKey === "finance_director";
-
-        let targetNodeIndex: number;
-        let targetNode: (typeof nodes)[number];
-        let approvedRoleKey: RoleKey;
-
-        if (isParallel) {
-          const activeIndexes = activeApprovalNodeIndexes(nodes, 0);
-          if (activeIndexes.length === 0) {
-            throw new ConflictException(
-              "当前审批轮次所有岗位均已完成审批，请刷新核对"
-            );
-          }
-          if (input.expectedNodeIndex !== undefined) {
-            if (
-              input.expectedNodeIndex < 0 ||
-              input.expectedNodeIndex >= nodes.length
-            ) {
-              throw new ConflictException("指定的审批节点不存在，请刷新后重试");
-            }
-            if (!activeIndexes.includes(input.expectedNodeIndex)) {
-              throw new ConflictException("该审批岗位已完成办理，请刷新核对");
-            }
-            const selectedNode = nodes[input.expectedNodeIndex]!;
-            const selectedRoleKey = selectedNode.roleKeys.find((roleKey) =>
-              actorRoleKeys.includes(roleKey)
-            );
-            if (!selectedRoleKey) {
-              throw new ForbiddenException("当前账号不能审批项目垫资额度");
-            }
-            targetNodeIndex = input.expectedNodeIndex;
-            targetNode = selectedNode;
-            approvedRoleKey = selectedRoleKey;
-          } else {
-            const matchedDuties = activeIndexes.flatMap((idx) => {
-              const candidateNode = nodes[idx];
-              const candidateRoleKey = candidateNode?.roleKeys.find((roleKey) =>
-                actorRoleKeys.includes(roleKey)
-              );
-              return candidateNode && candidateRoleKey
-                ? [{ nodeIndex: idx, node: candidateNode, roleKey: candidateRoleKey }]
-                : [];
-            });
-            if (matchedDuties.length === 0) {
-              throw new ForbiddenException("当前账号不能审批项目垫资额度");
-            }
-            const eligibleDuties = selfReview
-              ? matchedDuties.filter((duty) =>
-                  isFinanceDirectorSelfReview(duty.nodeIndex, duty.roleKey)
-                )
-              : matchedDuties;
-            if (eligibleDuties.length > 1) {
-              throw new BadRequestException(
-                "您同时兼任多个待审岗位，请先选择要办理的审批岗位"
-              );
-            }
-            const chosen = eligibleDuties[0] ?? matchedDuties[0]!;
-            targetNodeIndex = chosen.nodeIndex;
-            targetNode = chosen.node;
-            approvedRoleKey = chosen.roleKey;
-          }
-        } else {
-          if (
-            input.expectedNodeIndex !== undefined &&
-            input.expectedNodeIndex !== instance.currentNodeIndex
-          ) {
-            throw new ConflictException(
-              "项目垫资额度审批节点已变化，请刷新后重试"
-            );
-          }
-          const currentNode = nodes[instance.currentNodeIndex];
-          if (!currentNode) {
-            throw new ConflictException("项目垫资额度当前审批节点不存在");
-          }
-          const currentRoleKey = currentNode.roleKeys.find((roleKey) =>
-            actorRoleKeys.includes(roleKey)
-          );
-          if (!currentRoleKey) {
-            throw new ForbiddenException("当前账号不能审批项目垫资额度");
-          }
-          targetNodeIndex = instance.currentNodeIndex;
-          targetNode = currentNode;
-          approvedRoleKey = currentRoleKey;
-        }
-
-        const selfReviewAllowed = isFinanceDirectorSelfReview(
-          targetNodeIndex,
-          approvedRoleKey
-        );
-        if (selfReview && !selfReviewAllowed) {
-          throw new ForbiddenException(
-            "只有以财务主管岗位发起的申请，才可由申请人独立审批财务主管节点"
-          );
-        }
-        const selfReviewReason = selfReviewAllowed
-          ? requiredTrimmed(
-              input.selfReviewReason,
-              "财务主管审批本人发起的项目垫资额度时，请填写独立自审原因"
-            )
-          : null;
-        if (verifyPasswordInTx) {
-          await verifyPasswordInTx(tx);
-        } else {
-          await this.auth!.confirmPassword(actorUserId, confirmationPassword, tx);
-        }
-        if (
-          financingQuotaLifecycleToken(quota, instance) !==
-          expectedLifecycleToken
-        ) {
-          throw new ConflictException(
-            "项目垫资额度审批事实已变化，请刷新后重试"
-          );
-        }
-
-        const signature = await snapshotApprovalSignature(tx, actorUserId, {
-          required: !isReturnToPrevious
-        });
-        if (isReturnToPrevious) {
-          if (isParallel) {
-            throw new BadRequestException("并联审批只能退回原申请人修改");
-          }
-          if (targetNodeIndex === 0) {
-            throw new BadRequestException("当前已经是第一个审批节点，不能退回上一节点");
-          }
-        }
-        const nextNodes = [...nodes];
-        if (isReturnToPrevious) {
-          const prevIdx = targetNodeIndex - 1;
-          nextNodes[prevIdx] = { ...nextNodes[prevIdx]!, approvedRoleKeys: [] };
-          nextNodes[targetNodeIndex] = { ...targetNode, approvedRoleKeys: [] };
-        } else if (input.decision === "approve") {
-          nextNodes[targetNodeIndex] = {
-            ...targetNode,
-            approvedRoleKeys: [
-              ...new Set([
-                ...(targetNode.approvedRoleKeys ?? []),
-                approvedRoleKey
-              ])
-            ]
-          };
-        }
-        const remainingParallelIndexes = isParallel
-          ? activeApprovalNodeIndexes(nextNodes, 0)
-          : [];
-        const flowCompleted =
-          input.decision === "approve" &&
-          (isParallel
-            ? remainingParallelIndexes.length === 0
-            : targetNodeIndex + 1 >= nextNodes.length);
-        const nextNodeIndex = isReturnToPrevious
-          ? targetNodeIndex - 1
-          : isParallel
-            ? (flowCompleted ? nextNodes.length : remainingParallelIndexes[0]!)
-            : targetNodeIndex + 1;
-        const approvedAt = flowCompleted ? new Date() : null;
-
-        const quotaUpdate = await tx.projectFinancingQuota.updateMany({
-          where: {
-            id: quota.id,
-            projectId: quota.projectId,
-            status: "approval_pending",
-            updatedAt: quota.updatedAt
-          },
-          data: input.decision === "reject"
-            ? { status: "rejected" }
-            : flowCompleted
-              ? {
-                  status: "approved",
-                  approvedByUserId: actorUserId,
-                  approvedAt: approvedAt!
-                }
-              : { status: "approval_pending" }
-        });
-        if (quotaUpdate.count !== 1) {
-          throw new ConflictException(
-            "项目垫资额度审批事实已变化，请刷新后重试"
-          );
-        }
-
-        const approvalUpdate = await tx.approvalInstance.updateMany({
-          where: {
-            id: instance.id,
-            status: "in_progress",
-            currentNodeIndex: instance.currentNodeIndex,
-            updatedAt: instance.updatedAt
-          },
-          data: input.decision === "reject"
-            ? { status: "rejected" }
-            : {
-                currentNodeIndex: nextNodeIndex,
-                frozenNodes: nextNodes as unknown as Prisma.InputJsonValue,
-                status: flowCompleted ? "approved" : "in_progress"
-              }
-        });
-        if (approvalUpdate.count !== 1) {
-          throw new ConflictException(
-            "项目垫资额度审批节点已变化，请刷新后重试"
-          );
-        }
-
-        const actionName = isReturnToPrevious ? "return_to_previous" : input.decision;
-        const actionMetadata = {
-          actionId,
-          projectId,
-          quotaId,
-          decision: input.decision,
-          expectedLifecycleToken,
-          requestFingerprint,
-          ...(isParallel || isReturnToPrevious ? { nodeIndex: targetNodeIndex } : {}),
-          ...(isReturnToPrevious ? { returnToNodeIndex: nextNodeIndex } : {}),
-          ...(selfReviewAllowed
-            ? { selfReview: true, selfReviewReason }
-            : {})
-        };
-        await tx.approvalActionLog.create({
-          data: await withApprovalIdentity(tx, {
-            id: actionId,
-            approvalInstanceId: instance.id,
-            action: actionName,
-            actorUserId,
-            comment: comment ?? undefined,
-            approvedRoleKey,
-            signatureFileIdSnapshot: signature.fileId,
-            signatureSha256Snapshot: signature.sha256,
-            signatureVersionIdSnapshot: signature.versionId,
-            metadata: actionMetadata
-          }, signature)
-        });
-        await this.audit.record(tx, {
-          actorUserId,
-          action: `project.financing_quota.${actionName}`,
-          businessType: "project_financing_quota",
-          businessId: quota.id,
-          metadata: {
-            ...actionMetadata,
-            nodeName: targetNode.name,
-            flowCompleted,
-            approvedRoleKey
-          }
-        });
-
-        if (input.decision === "reject") {
-          noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, true) ?? false;
-        } else if ((!isParallel && !flowCompleted) || isReturnToPrevious) {
-          noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, false) ?? false;
-        }
-        return projectFinancingQuotaReviewReceipt({
-          kind: "applied",
-          actionId,
-          projectId,
-          quotaId
-        });
-      }, { label: "project_financing_quota.review", rethrowRawOnExhausted: true });
-      if (noticeQueued) void this.approvalNotifications?.afterCommit();
-      return result;
-    } catch (error) {
-      if (isProjectFinancingQuotaReviewConcurrencyConflict(error)) {
-        throw new ConflictException(
-          "项目垫资额度审批发生并发冲突，请刷新后重试"
-        );
-      }
-      if (isProjectFinancingQuotaReviewActionIdConflict(error)) {
-        throw new ConflictException(
-          "项目垫资额度审批 actionId 已被其他请求使用"
-        );
-      }
-      throw error;
-    }
-  }
-
-  async terminateProjectFinancingQuota(
-    projectId: string,
-    quotaId: string,
-    actorUserId: string,
-    input: TerminateProjectFinancingQuotaDto
-  ) {
-    return terminateProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
   }
 }
 

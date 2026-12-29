@@ -268,35 +268,25 @@ describe("#494 真实 PostgreSQL 16 受限角色事务与短信路由/退回/超
     ]);
 
     // 7. 验证真实 PG16 超期自动催办：包含已签结算 + 审批实例，按人每日合并 1 条，24h/72h/144h 三档封顶，周末 09:30 照常执行
-    // 同时再造一条在途的垫资额度审批（已停留超过 24h，待财务主管处理）与一条已驳回的审批（验证不催被驳回发起人）
-    const quotaFile = await seed.fileObject.create({
+    // 同时再造一条在途的项目资金计划审批（已停留超过 24h，待财务主管处理）与一条已驳回的审批（验证不催被驳回发起人）
+    const plan = await seed.paymentPlan.create({
       data: {
-        bucket: "issue494-synthetic",
-        objectKey: `issue494-${randomUUID()}.pdf`,
-        originalName: "合成垫资附件.pdf",
-        mimeType: "application/pdf",
-        sizeBytes: 256,
-        contentSha256: "b".repeat(64),
-        uploadedByUserId: applicant.id,
-        storageStatus: "active"
-      }
-    });
-    const quota = await seed.projectFinancingQuota.create({
-      data: {
+        code: `ZJJH-494-${randomUUID().slice(0, 8)}`,
         projectId: project.id,
-        requestedByUserId: applicant.id,
-        requestedByRoleKey: "project_manager",
-        amountCents: 100000n,
-        attachmentFileId: quotaFile.id,
-        reason: "合成494超期垫资额度",
-        status: "approval_pending"
+        title: "合成494超期资金计划",
+        periodType: "monthly",
+        periodStartDate: "2026-12-01",
+        periodEndDate: "2026-12-31",
+        status: "approval_pending",
+        createdByUserId: applicant.id,
+        submittedByUserId: applicant.id
       }
     });
     await seed.approvalInstance.create({
       data: {
-        flowType: "project_financing_quota.approve",
-        businessType: "project_financing_quota",
-        businessId: quota.id,
+        flowType: "payment_plan.approve",
+        businessType: "project_fund_plan",
+        businessId: plan.id,
         applicantUserId: applicant.id,
         status: "in_progress",
         currentNodeIndex: 0,
@@ -314,8 +304,8 @@ describe("#494 真实 PostgreSQL 16 受限角色事务与短信路由/退回/超
     // 同时插入一条已驳回的审批实例，验证超期催办只催当前待办人、绝不催被驳回发起人
     await seed.approvalInstance.create({
       data: {
-        flowType: "project_financing_quota.approve",
-        businessType: "project_financing_quota",
+        flowType: "payment_plan.approve",
+        businessType: "project_fund_plan",
         businessId: `rejected-${randomUUID()}`,
         applicantUserId: applicant.id,
         status: "rejected",
@@ -336,7 +326,7 @@ describe("#494 真实 PostgreSQL 16 受限角色事务与短信路由/退回/超
     const beforeWindow = await overdueService.runDueSweep(new Date("2026-12-02T01:29:00.000Z"));
     expect(beforeWindow.skipped).toBe(true);
 
-    // 第 1 天（12-02 09:30，已满 25.5h）：director（已签结算）和 financeDirector（垫资额度）各收 1 条超期模板，applicant 不收到
+    // 第 1 天（12-02 09:30，已满 25.5h）：director（已签结算）和 financeDirector（项目资金计划）各收 1 条超期模板，applicant 不收到
     const beforeOverdue = sentPayloads.length;
     const day1 = await overdueService.runDueSweep(new Date("2026-12-02T01:30:00.000Z"));
     expect(day1.skipped).toBe(false);

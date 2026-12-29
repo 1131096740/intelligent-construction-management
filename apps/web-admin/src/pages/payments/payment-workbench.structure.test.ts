@@ -132,12 +132,12 @@ describe("payment workbench structure", () => {
     expect(detail).not.toContain("window.prompt");
   });
 
-  it("uses TDesign uploads and separates detail navigation from execution submission", () => {
-    expect(detail.match(/<t-upload/g)).toHaveLength(2);
+  it("uses TDesign uploads and separates detail navigation from registered execution submission", () => {
+    expect(detail.match(/<t-upload/g)).toHaveLength(1);
     expect(detail).not.toContain('type="file"');
     expect(detail).toContain("前往实付登记");
-    expect(detail).toContain("确认登记实付");
-    expect(detail).toContain("action-buttons action-buttons--end");
+    expect(detail).toContain("<RegisteredPaymentExecutionPanel");
+    expect(detail).toContain("<PaymentExecutionCorrectionRefundPanel");
   });
 
   it("always shows the requested amount in the detail header and approval panel", () => {
@@ -156,24 +156,13 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("void reloadPaymentDetail()");
   });
 
-  it("records an actual payment only through the shared raw server-capability composite", () => {
-    expect(detail).toContain("paymentApprovalCapability");
-    expect(detail).toContain("executionContext");
-    expect(detail).toContain(
-      '@confirm="confirmPaymentExecution"'
-    );
-    expect(detail).toContain(
-      "recordPaymentExecutionWithUpload"
-    );
-    expect(detail).toContain(
-      "createPaymentExecutionRecordAttemptState"
-    );
-    expect(detail).not.toContain(
-      'case "execution":'
-    );
-    expect(detail).not.toContain(
-      "recordPaymentExecution(currentPaymentId()"
-    );
+  it("records actual payments exclusively through RegisteredPaymentExecutionPanel without legacy pool modal fallback", () => {
+    expect(detail).toContain("<RegisteredPaymentExecutionPanel");
+    expect(detail).not.toContain("confirmPaymentExecution");
+    expect(detail).not.toContain("recordPaymentExecutionWithUpload");
+    expect(detail).not.toContain("createPaymentExecutionRecordAttemptState");
+    expect(detail).not.toContain('case "execution":');
+    expect(detail).not.toContain("recordPaymentExecution(currentPaymentId()");
   });
 
   it("fails closed without a complete server-owned payment claim plan", () => {

@@ -20,7 +20,6 @@ import {
   getOperatingFundsOverview,
   listUpstreamFundFacts
 } from "./project-operating-read";
-import { getProjectFinancingQuotaWorkbench } from "./project-financing-quota-read";
 import {
   CROSS_CORRECTION_CONFIRMATION_REQUIRED_CODE,
   FUND_ACCOUNT_OPENING_REQUIRED_CODE
@@ -208,7 +207,17 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
       const tx = {
         ...roleTables(options.roles ?? ["finance_staff"]),
         ...accountMocks.delegates,
-        $queryRaw: jest.fn().mockResolvedValue([{ id: "acc-gc-1", writeRevision: 1 }]),
+        $queryRaw: jest.fn(async (query: unknown) => {
+          const sql = Array.isArray(query)
+            ? query.join(" ")
+            : Array.isArray((query as { strings?: readonly string[] } | null)?.strings)
+              ? ((query as { strings: readonly string[] }).strings).join(" ")
+              : "";
+          if (sql.includes('FROM "CompanyTransferEvent"')) {
+            return [{ amount: 0n }];
+          }
+          return [{ id: "acc-gc-1", writeRevision: 1 }];
+        }),
         $executeRaw: jest.fn().mockResolvedValue(0),
         project: {
           findFirst: jest.fn().mockResolvedValue({
@@ -218,7 +227,11 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
               (options.contractingMode ?? "self_operated") === "self_operated"
                 ? "company-gc-1"
                 : null
-          })
+          }),
+          findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true })
+        },
+        contractProxyExecution: {
+          findMany: jest.fn().mockResolvedValue([])
         },
         projectAffiliateAssignment: {
           findFirst: jest.fn().mockResolvedValue({
@@ -257,10 +270,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
       };
       const audit = { record: jest.fn().mockResolvedValue(undefined) };
       const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
-      const funding = {
-        lockFundingContext: jest.fn().mockResolvedValue(undefined),
-        assertPersistedProjectFundingLedgerCoverage: jest.fn().mockResolvedValue(undefined)
-      };
       const operatingSources = {
         appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue({ id: "op-1" })
       };
@@ -270,7 +279,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         prisma as never,
         audit as never,
         auth as never,
-        funding as never,
         operatingSources as never,
         undefined,
         entryService
@@ -281,7 +289,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         tx,
         audit,
         auth,
-        funding,
         operatingSources,
         createdFacts,
         ...accountMocks
@@ -568,10 +575,20 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         kind: "owner_direct_reversal"
       });
       expect(String(h.createdRegistrations[0]?.balanceYuan)).toBe("0");
-      expect(h.funding.lockFundingContext).toHaveBeenCalledWith(h.tx, "project-1");
-      expect(h.funding.assertPersistedProjectFundingLedgerCoverage).toHaveBeenCalledWith(
-        h.tx,
-        "project-1"
+      expect(h.tx.project.findUnique).toHaveBeenCalledWith({
+        where: { id: "project-1" },
+        select: { id: true, isActive: true }
+      });
+      expect(h.tx.projectUpstreamFundFact.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            projectId: "project-1",
+            factType: {
+              in: ["affiliate_remittance_to_company", "owner_payment_to_company"]
+            },
+            status: "confirmed"
+          }
+        })
       );
 
       // Cross-correction guard
@@ -698,9 +715,18 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
           if (sql.includes('FROM "RegisteredFundAccount"')) {
             return [{ id: "acc-gc-1", writeRevision: 1 }];
           }
+          if (sql.includes('FROM "CompanyTransferEvent"')) {
+            return [{ amount: 0n }];
+          }
           return [];
         }),
         $executeRaw: jest.fn().mockResolvedValue(0),
+        project: {
+          findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true })
+        },
+        contractProxyExecution: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
         projectParticipatingCompany: {
           findFirst: jest.fn().mockResolvedValue({ companyEntityId: "company-gc-1" })
         },
@@ -744,17 +770,11 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
       const operatingSources = {
         appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue({ id: "op-1" })
       };
-      const funding = {
-        lockFundingContext: jest.fn().mockResolvedValue(undefined),
-        assertPersistedProjectFundingLedgerCoverage: jest.fn().mockResolvedValue(undefined)
-      };
-
       const correctionService = new ProjectConstructionPaymentCorrectionService(
         prisma as never,
         audit as never,
         auth as never,
-        operatingSources as never,
-        funding as never
+        operatingSources as never
       );
 
       // Cannot switch companyEntityId on self-operated owner direct payment
@@ -805,10 +825,20 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         kind: "owner_direct_correction"
       });
       expect(String(accountMocks.createdRegistrations[0]?.balanceYuan)).toBe("15000");
-      expect(funding.lockFundingContext).toHaveBeenCalledWith(tx, "project-1");
-      expect(funding.assertPersistedProjectFundingLedgerCoverage).toHaveBeenCalledWith(
-        tx,
-        "project-1"
+      expect(tx.project.findUnique).toHaveBeenCalledWith({
+        where: { id: "project-1" },
+        select: { id: true, isActive: true }
+      });
+      expect(tx.projectUpstreamFundFact.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            projectId: "project-1",
+            factType: {
+              in: ["affiliate_remittance_to_company", "owner_payment_to_company"]
+            },
+            status: "confirmed"
+          }
+        })
       );
       expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(2);
     });
@@ -1354,7 +1384,7 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
     });
   });
 
-  describe("7. Read models: project-operating-read & project-financing-quota-read", () => {
+  describe("7. Read models: project-operating-read", () => {
     it("exposes contractingMode and generalContractorCompany (null constructionEnterprise) in getOperatingFundsOverview", async () => {
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
@@ -1450,7 +1480,7 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
       });
     });
 
-    it("includes owner_payment_to_company in listUpstreamFundFacts and project-financing-quota-read cash pool", async () => {
+    it("includes owner_payment_to_company in listUpstreamFundFacts", async () => {
       const readAt = new Date("2026-08-20T00:00:00.000Z");
       const listTx = {
         $executeRawUnsafe: jest.fn().mockResolvedValue(0),
@@ -1526,49 +1556,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
         factTypeLabel: "业主向我方总包公司直接付款",
         cashEffectCents: "30000000"
       });
-
-      // project-financing-quota-read includes owner_payment_to_company in cash pool query
-      const quotaTx = {
-        ...roleTables(["finance_director"]),
-        project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1", code: "SWJ-01", name: "水务局运维项目" }) },
-        projectFinancingQuota: { findMany: jest.fn().mockResolvedValue([]) },
-        projectFundingAllocation: { findMany: jest.fn().mockResolvedValue([]) },
-        projectReceipt: { findMany: jest.fn().mockResolvedValue([]) },
-        projectUpstreamFundFact: {
-          findMany: jest.fn().mockResolvedValue([
-            { amountCents: 30_000_000n, effectDirection: "increase" },
-            { amountCents: 5_000_000n, effectDirection: "decrease" }
-          ])
-        }
-      };
-      const assertFundingLedgerCoverage = jest.fn().mockReturnValue({
-        allocationSummary: { netUsedBySource: new Map<string, bigint>() }
-      });
-      await getProjectFinancingQuotaWorkbench(
-        {
-          prisma: { $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(quotaTx)) } as never,
-          funding: { assertFundingLedgerCoverage } as never
-        },
-        "project-1",
-        "actor-1"
-      );
-      expect(quotaTx.projectUpstreamFundFact.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            factType: {
-              in: ["affiliate_remittance_to_company", "owner_payment_to_company"]
-            }
-          })
-        })
-      );
-      expect(assertFundingLedgerCoverage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          affiliateRemittances: [
-            { amountCents: 30_000_000n, effectDirection: "increase" },
-            { amountCents: 5_000_000n, effectDirection: "decrease" }
-          ]
-        })
-      );
     });
   });
 });

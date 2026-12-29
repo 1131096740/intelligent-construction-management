@@ -76,7 +76,7 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     base = await app.getUrl();
     const db = app.get(PrismaService);
     projectId = (await db.project.create({ data: { code: `GP-${randomUUID()}`, name: "合成采购项目" } })).id;
-    companyEntityId = (await db.companyEntity.create({ data: { name: "合成费用承担公司", dataStatus: "complete" } })).id;
+    companyEntityId = (await db.companyEntity.create({ data: { name: "合成费用承担公司", unifiedSocialCreditCode: "91510000GP00000001", dataStatus: "complete", isActive: true } })).id;
     employee = await actor("employee", projectId);
     director = await actor("comprehensive_director");
     manager = await actor("project_manager", projectId);
@@ -591,11 +591,51 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     const input = { amountCents: "15000", paidAt: "2026-10-15", paymentMethod: "合成银行转账", voucherFileId: voucher.body.id, confirmationPassword: password };
     expect((await request(`${claimPath}/payments`, "POST", input, finance.token)).status).toBe(400);
     const db = app.get(PrismaService);
-    const receiptFile = await db.fileObject.create({ data: { bucket: "local-private", objectKey: `fixture/${randomUUID()}.pdf`, originalName: "合成到账凭据.pdf", mimeType: "application/pdf", sizeBytes: 128, uploadedByUserId: finance.id, contentSha256: "a".repeat(64), storageStatus: "active" } });
-    await db.projectReceipt.create({ data: { projectId, receivedAt: new Date("2026-10-15"), amountCents: 100000n, payerName: "合成业主", sourceType: "general_contractor_payment", voucherFileId: receiptFile.id, recordedByUserId: finance.id } });
-    const paid = await request(`${claimPath}/payments`, "POST", input, finance.token);
+    const fundAccount = await db.registeredFundAccount.create({
+      data: { scopeKey: `company:${companyEntityId}`, kind: "company", companyEntityId }
+    });
+    const openingReg = await db.fundAccountBalanceRegistration.create({
+      data: {
+        id: randomUUID(),
+        accountId: fundAccount.id,
+        version: 1,
+        kind: "opening",
+        status: "confirmed",
+        balanceYuan: new Prisma.Decimal("1000.0000"),
+        asOfDate: "2026-10-01",
+        evidenceReference: "GP-OPEN-001",
+        reconciliationNote: "合成期初资金核对",
+        reason: "合成期初资金核对",
+        idempotencyKey: `gp-opening-${randomUUID()}`,
+        payloadFingerprint: "a".repeat(64),
+        createdByUserId: finance.id,
+        confirmedByUserId: finance.id,
+        confirmedAt: new Date("2026-10-01T00:00:00.000Z")
+      }
+    });
+    await db.fundAccountSourceBatch.create({
+      data: {
+        id: randomUUID(),
+        registrationId: openingReg.id,
+        lineNo: 1,
+        amountYuan: new Prisma.Decimal("1000.0000"),
+        sourceStatus: "known",
+        sourceName: "合成公司期初资金",
+        projectStatus: "pending"
+      }
+    });
+    const paidInput = {
+      ...input,
+      registeredFunding: {
+        scopeKey: `company:${companyEntityId}`,
+        expectedRegistrationId: openingReg.id,
+        openingTreatment: "not_included",
+        autoAllocateSources: true
+      }
+    };
+    const paid = await request(`${claimPath}/payments`, "POST", paidInput, finance.token);
     expect(paid).toMatchObject({ status: 201, body: { status: "partially_paid", paidAmountCents: "15000" } });
-    expect((await request(`${claimPath}/payments`, "POST", input, finance.token)).body).toMatchObject({ status: "partially_paid", paidAmountCents: "15000" });
+    expect((await request(`${claimPath}/payments`, "POST", paidInput, finance.token)).body).toMatchObject({ status: "partially_paid", paidAmountCents: "15000" });
     const detail = await request(claimPath, "GET", undefined, finance.token);
     expect(detail.body.paymentExecutions).toHaveLength(1);
     expect(detail.body.fundedAmountCents).toBe("15000");

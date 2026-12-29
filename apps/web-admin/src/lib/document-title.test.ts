@@ -34,11 +34,14 @@ describe("document-title", () => {
     expect(buildRouteDocumentTitle({ path: `/合作单位档案/${uuid}`, meta: {} })).toBe(
       "合作单位详情 - 建工智管"
     );
-    expect(buildRouteDocumentTitle({ path: `/合同模板库/${uuid}`, meta: {} })).toBe(
-      "合同模板详情 - 建工智管"
+    expect(buildRouteDocumentTitle({ path: `/合同管理/${uuid}`, meta: {} })).toBe(
+      "合同详情 - 建工智管"
     );
-    expect(buildRouteDocumentTitle({ path: `/合同模板库/版式/${uuid}`, meta: {} })).toBe(
-      "合同版式模板 - 建工智管"
+    expect(buildRouteDocumentTitle({ path: `/零星采购/${uuid}`, meta: {} })).toBe(
+      "零星采购详情 - 建工智管"
+    );
+    expect(buildRouteDocumentTitle({ path: "/合同模板库", meta: {} })).toBe(
+      "合同模板库 - 建工智管"
     );
   });
 

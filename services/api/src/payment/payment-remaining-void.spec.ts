@@ -23,6 +23,7 @@ import { LoanLedgerService } from "../loan-ledger/loan-ledger.service";
 import { FinanceReportsService } from "../finance-reports/finance-reports.service";
 import { CompanyTransferRegisteredExecutionService } from "../company-transfer/company-transfer-registered-execution.service";
 import { MeService } from "../me/me.service";
+import * as registeredOperationalPayment from "../fund-account/registered-operational-payment";
 
 describe("payment-remaining-void helpers", () => {
   it("validates reason length (2-500) and requires non-empty confirmationPassword", () => {
@@ -325,7 +326,6 @@ describe("ExpenseClaimService.voidRemaining", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       operatingLedger as never
     );
 
@@ -538,7 +538,13 @@ describe("CompanyTransferRegisteredExecutionService.voidRemaining", () => {
         })
       },
       $executeRaw: jest.fn().mockResolvedValue(1),
-      $queryRaw: jest.fn().mockResolvedValue(roles.map((key) => ({ key }))),
+      $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[] } | string) => {
+        const sql = typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+        if (sql.includes('FROM "Project"')) {
+          return [{ id: "proj-1", isActive: true }];
+        }
+        return roles.map((key) => ({ key }));
+      }),
       companyTransfer: {
         findUnique: jest.fn().mockResolvedValue(transferRow),
         findUniqueOrThrow: jest.fn().mockResolvedValue(transferRow),
@@ -571,7 +577,6 @@ describe("CompanyTransferRegisteredExecutionService.voidRemaining", () => {
       prisma as never,
       auth as never,
       audit as never,
-      { lockFundingContext: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never
     );
     return { service, updated, audit };
@@ -656,7 +661,6 @@ describe("CompanyTransferRegisteredExecutionService.voidRemaining", () => {
       prisma as never,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
       { record: jest.fn() } as never,
-      {} as never,
       {} as never
     );
 
@@ -850,7 +854,7 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         {} as never,
         { record: jest.fn().mockResolvedValue(undefined) } as never,
         { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
-        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined,
         undefined, undefined, undefined, undefined,
         {
           appendConfirmedSourceInTransaction: jest.fn().mockImplementation(
@@ -957,7 +961,13 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         findMany: jest.fn().mockResolvedValue([{ id: "p-cashier", key: "finance_staff" }])
       },
       projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-      $queryRaw: jest.fn().mockResolvedValue([claimRow]),
+      $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[] } | string) => {
+        const sql = typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+        if (sql.includes('FROM "Project"')) {
+          return [{ id: "proj-1", isActive: true }];
+        }
+        return [claimRow];
+      }),
       expenseClaim: {
         findUnique: jest.fn().mockResolvedValue(claimRow),
         update: jest.fn().mockImplementation(async (args: { data: Record<string, unknown> }) => {
@@ -1004,11 +1014,10 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(null) } as never,
+      undefined,
+      undefined,
+      undefined,
       undefined,
       undefined,
       {
@@ -1021,15 +1030,30 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
       } as never
     );
 
-    const res = await service.recordPayment("claim-ref-pay-1", "u-cashier", {
-      amountCents: "5000",
-      paidAt: "2026-12-29",
-      paymentMethod: "bank_transfer",
-      voucherFileId: "voucher-ref-2",
-      confirmationPassword: "pwd",
-      voidRemainingAfterPayment: true,
-      voidRemainingReason: "退款后补付50元结清，作废余款30元"
-    });
+    const appendSpy = jest
+      .spyOn(registeredOperationalPayment, "appendRegisteredOperationalPayment")
+      .mockResolvedValue({ actualPayerCompanyId: "co-1", relationshipEntryId: null });
+    let res: Awaited<ReturnType<ExpenseClaimService["recordPayment"]>>;
+    try {
+      res = await service.recordPayment("claim-ref-pay-1", "u-cashier", {
+        amountCents: "5000",
+        paidAt: "2026-12-29",
+        paymentMethod: "bank_transfer",
+        voucherFileId: "voucher-ref-2",
+        confirmationPassword: "pwd",
+        registeredFunding: {
+          scopeKey: "company:co-1",
+          expectedRegistrationId: "44444444-4444-4444-8444-444444444444",
+          openingTreatment: "included_in_opening",
+          openingReason: "测试期初核对",
+          openingEvidence: "测试依据"
+        },
+        voidRemainingAfterPayment: true,
+        voidRemainingReason: "退款后补付50元结清，作废余款30元"
+      });
+    } finally {
+      appendSpy.mockRestore();
+    }
 
     expect(res).toMatchObject({ status: "paid" });
     // funded=6000+5000=11000, refunded=4000 => netPaid=7000, voidedRemaining=3000
@@ -1265,7 +1289,6 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
       { confirmPassword } as never,
       {} as never,
       { tryRefreshLatestForBusiness: jest.fn() } as never,
-      {} as never,
       {} as never
     );
     await expect(
@@ -1372,7 +1395,6 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
       {} as never,
       { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
-      {} as never,
       { tryCreateVersion } as never,
       { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
       undefined,
@@ -1452,23 +1474,11 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
           prisma: payPrisma as never,
           auth: { confirmPassword: jest.fn() } as never,
           audit: { record: jest.fn() } as never,
-          files: undefined,
           takeoverBalances: undefined,
-          projectFunding: undefined,
-          sharedAllocations: undefined,
           operatingSources: { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never
         },
         "pay-1",
         "u-custodian",
-        {
-          expectedPaymentUpdatedAt: updatedAt.toISOString(),
-          idempotencyKey,
-          amountCents: "100",
-          paidAt: "2026-12-29",
-          confirmationPassword: "pwd",
-          voidRemainingAfterPayment: true,
-          voidRemainingReason: "尝试通过公共现金越权作废余款"
-        },
         {
           expectedPaymentUpdatedAt: updatedAt.toISOString(),
           idempotencyKey,
@@ -1520,7 +1530,6 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
           projectRoleKeys: []
         })
       } as never,
-      {} as never,
       {} as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1590,7 +1599,6 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
           projectRoleKeys: []
         })
       } as never,
-      {} as never,
       {} as never,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
@@ -1777,6 +1785,13 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         paymentMethod: "bank_transfer",
         voucherFileId: "v-ec-1",
         confirmationPassword: "pwd",
+        registeredFunding: {
+          scopeKey: "company:co-1",
+          expectedRegistrationId: "44444444-4444-4444-8444-444444444444",
+          openingTreatment: "included_in_opening",
+          openingReason: "测试核对",
+          openingEvidence: "测试依据"
+        },
         voidRemainingAfterPayment: true,
         voidRemainingReason: "重放时新增作废"
       })
@@ -1802,7 +1817,6 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
     };
     const tcaReplaySvc = new TemporaryContractAdvanceService(
       tcaReplayPrisma as never,
-      {} as never,
       { record: jest.fn() } as never,
       {} as never,
       {} as never,
@@ -1987,20 +2001,25 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
           registeredOperationalPayment: null
         })
       },
-      $queryRaw: jest
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            id: "ver-1",
-            currentVersionId: "ver-1",
-            versionStatus: "approved",
-            rootStatus: "approved_in_progress",
-            procurementId: "proc-1",
-            projectId: "proj-1",
-            requestProtocolVersion: 2
-          }
-        ])
-        .mockResolvedValueOnce([spotPaymentRow])
+      $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[] } | string) => {
+        const sql = typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+        if (sql.includes('FROM "Project"')) return [{ id: "proj-1", isActive: true }];
+        if (sql.includes("RegisteredFundAccount")) return [{ id: "acc-1" }];
+        if (sql.includes("SpotProcurementVersion") || sql.includes("currentVersionId")) {
+          return [
+            {
+              id: "ver-1",
+              currentVersionId: "ver-1",
+              versionStatus: "approved",
+              rootStatus: "approved_in_progress",
+              procurementId: "proc-1",
+              projectId: "proj-1",
+              requestProtocolVersion: 2
+            }
+          ];
+        }
+        return [spotPaymentRow];
+      })
     };
     const spotPrisma = { ...spotTx, $transaction: async (fn: (c: typeof spotTx) => Promise<unknown>) => fn(spotTx) };
     const spotReplaySvc = new SpotProcurementPaymentService(
@@ -2013,8 +2032,7 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         assertCanDownloadFile: jest.fn().mockResolvedValue(undefined)
       } as never,
       { tryRefreshLatestForBusiness: jest.fn() } as never,
-      {} as never,
-      { lockFundingContext: jest.fn().mockResolvedValue(undefined) } as never
+      {} as never
     );
     await expect(
       spotReplaySvc.recordExecution("sp-replay-1", "u-cashier", {
@@ -2024,6 +2042,13 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         voucherFileId: "v-sp-1",
         idempotencyKey,
         confirmationPassword: "pwd",
+        registeredFunding: {
+          scopeKey: "company:co-1",
+          expectedRegistrationId: "44444444-4444-4444-8444-444444444444",
+          openingTreatment: "included_in_opening",
+          openingReason: "测试核对",
+          openingEvidence: "测试依据"
+        },
         voidRemainingAfterPayment: true,
         voidRemainingReason: "重放时新增作废剩余"
       })
@@ -2159,6 +2184,17 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
     );
+    const readOpSpy = jest
+      .spyOn(registeredOperationalPayment, "readRegisteredOperationalPayment")
+      .mockResolvedValue({ actualPayerCompanyId: "co-1", relationshipEntryId: null });
+    const sampleRegisteredFunding = {
+      scopeKey: "company:co-1",
+      expectedRegistrationId: "44444444-4444-4444-8444-444444444444",
+      openingTreatment: "included_in_opening" as const,
+      openingReason: "测试核对",
+      openingEvidence: "测试依据"
+    };
+    try {
     await expect(
       ecSvc.recordPayment("ec-s1", "u-cashier", {
         amountCents: "4000",
@@ -2166,6 +2202,7 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         paymentMethod: "bank_transfer",
         voucherFileId: "v-ec-s1",
         confirmationPassword: "pwd",
+        registeredFunding: sampleRegisteredFunding,
         voidRemainingAfterPayment: false
       })
     ).resolves.toMatchObject({ id: "ec-exec-s1", status: "paid" });
@@ -2176,6 +2213,7 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         paymentMethod: "bank_transfer",
         voucherFileId: "v-ec-s1",
         confirmationPassword: "pwd",
+        registeredFunding: sampleRegisteredFunding,
         voidRemainingAfterPayment: true,
         voidRemainingReason: standaloneReason
       })
@@ -2233,20 +2271,25 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
           metadata: { mode: "short_close_standalone", reason: standaloneReason }
         })
       },
-      $queryRaw: jest
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            id: "ver-1",
-            currentVersionId: "ver-1",
-            versionStatus: "approved",
-            rootStatus: "approved_in_progress",
-            procurementId: "proc-1",
-            projectId: "proj-1",
-            requestProtocolVersion: 2
-          }
-        ])
-        .mockResolvedValueOnce([spRow])
+      $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[] } | string) => {
+        const sql = typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+        if (sql.includes('FROM "Project"')) return [{ id: "proj-1", isActive: true }];
+        if (sql.includes("RegisteredFundAccount")) return [{ id: "acc-1" }];
+        if (sql.includes("SpotProcurementVersion") || sql.includes("currentVersionId")) {
+          return [
+            {
+              id: "ver-1",
+              currentVersionId: "ver-1",
+              versionStatus: "approved",
+              rootStatus: "approved_in_progress",
+              procurementId: "proc-1",
+              projectId: "proj-1",
+              requestProtocolVersion: 2
+            }
+          ];
+        }
+        return [spRow];
+      })
     });
     const buildSpotSvc = () => {
       const tx = makeSpotTx();
@@ -2261,11 +2304,7 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
           assertCanDownloadFile: jest.fn().mockResolvedValue(undefined)
         } as never,
         { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
-        {} as never,
-        {
-          lockFundingContext: jest.fn().mockResolvedValue(undefined),
-          allocateExecution: jest.fn().mockResolvedValue(undefined)
-        } as never
+        {} as never
       );
     };
     await expect(
@@ -2276,6 +2315,7 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         voucherFileId: "v-sp-s1",
         idempotencyKey,
         confirmationPassword: "pwd",
+        registeredFunding: sampleRegisteredFunding,
         voidRemainingAfterPayment: false
       })
     ).resolves.toMatchObject({ execution: expect.objectContaining({ id: "sp-exec-s1" }) });
@@ -2287,10 +2327,14 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
         voucherFileId: "v-sp-s1",
         idempotencyKey,
         confirmationPassword: "pwd",
+        registeredFunding: sampleRegisteredFunding,
         voidRemainingAfterPayment: true,
         voidRemainingReason: standaloneReason
       })
     ).rejects.toThrow(ConflictException);
+    } finally {
+      readOpSpy.mockRestore();
+    }
 
     // 4. TemporaryContractAdvance
     const tcaPrisma = {
@@ -2318,7 +2362,6 @@ describe("Audit remediation regressions (P0/P1/P2 backend void fixes)", () => {
     const tcaSvc = new TemporaryContractAdvanceService(
       tcaPrisma as never,
       { record: jest.fn() } as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,

@@ -8,7 +8,6 @@ describe("Whole-site 6 payment execution chains — director proxy & account gat
   const surfaces = [
     { name: "CompanyTransferPage", path: "../fund-movements/CompanyTransferPage.vue" },
     { name: "RegisteredPaymentExecutionPanel", path: "../payments/RegisteredPaymentExecutionPanel.vue" },
-    { name: "PaymentDetailPage", path: "../payments/PaymentDetailPage.vue" },
     { name: "TemporaryContractAdvanceDetailPage", path: "../temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue" },
     { name: "FundPrincipalReturns", path: "./FundPrincipalReturns.vue" },
     { name: "ExpenseClaimPaymentExecutionForm", path: "../expense-claims/components/ExpenseClaimPaymentExecutionForm.vue" },
@@ -30,7 +29,6 @@ describe("Whole-site 6 payment execution chains — director proxy & account gat
     const apiFiles = [
       "../../api/company-transfer.api.ts",
       "../../api/registered-payment-execution.api.ts",
-      "../../api/core-flow-read.types.ts",
       "../../api/temporary-contract-advance.api.ts",
       "../../api/fund-principal-return.api.ts",
       "../../api/expense-claim.api.ts",

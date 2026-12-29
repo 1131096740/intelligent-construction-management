@@ -11,6 +11,7 @@ import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import { renderExpenseClaimFinalPaymentPdf } from "./expense-claim-final-payment-pdf";
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { ExpenseClaimService } from "./expense-claim.service";
+import * as registeredOperationalPayment from "../fund-account/registered-operational-payment";
 
 describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
   afterAll(async () => {
@@ -140,7 +141,8 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
         findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
           id: where.id,
           code: "XM-01",
-          name: "测试项目"
+          name: "测试项目",
+          isActive: true
         })),
         findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
           id: where.id,
@@ -249,7 +251,6 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
       auth,
       visibility,
       files,
-      undefined,
       undefined,
       operatingSources,
       undefined,
@@ -370,6 +371,16 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
   it("Bug 5: allows recording payment on today's Beijing calendar date even during 00:00-07:59 Beijing time", async () => {
     // 2026-12-09T17:30:00Z is 2026-12-10 01:30 Beijing time
     jest.useFakeTimers().setSystemTime(new Date("2026-12-09T17:30:00.000Z"));
+    const registeredSpy = jest
+      .spyOn(registeredOperationalPayment, "appendRegisteredOperationalPayment")
+      .mockResolvedValue({
+        accountId: "acc-1",
+        accountName: "贵州华鑫基本户",
+        scopeKey: "company:company-1",
+        openingTreatment: "not_included",
+        ledgerEntries: [],
+        sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "50000" }]
+      } as never);
     try {
       const { service } = makeExpenseHarness({
         claim: {
@@ -383,12 +394,18 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
       });
       const beijingToday = chinaDateOnly(new Date());
       expect(beijingToday).toBe("2026-12-10");
+      const registeredFunding = {
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "50000" }]
+      };
       const result = await service.recordPayment("claim-1", "cashier-1", {
         amountCents: "50000",
         paidAt: beijingToday,
         paymentMethod: "bank_transfer",
         voucherFileId: "voucher-1",
-        confirmationPassword: "secret"
+        confirmationPassword: "secret",
+        registeredFunding
       });
       expect(result.status).toBe("partially_paid");
 
@@ -398,10 +415,16 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
           paidAt: "2026-12-11",
           paymentMethod: "bank_transfer",
           voucherFileId: "voucher-2",
-          confirmationPassword: "secret"
+          confirmationPassword: "secret",
+          registeredFunding: {
+            scopeKey: "company:company-1",
+            expectedRegistrationId: "reg-1",
+            sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "10000" }]
+          }
         })
       ).rejects.toThrow("付款日期不能晚于当前时间");
     } finally {
+      registeredSpy.mockRestore();
       jest.useRealTimers();
     }
   });

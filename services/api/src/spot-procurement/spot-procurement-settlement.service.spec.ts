@@ -430,6 +430,12 @@ function createHarness(options?: {
         projectId: "project-1"
       })
     },
+    project: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "project-1",
+        isActive: true
+      })
+    },
     spotProcurementRefund: {
       findUnique: jest.fn().mockImplementation(
         ({
@@ -548,34 +554,13 @@ function createHarness(options?: {
   const closure = {
     recalculateAndClose: jest.fn().mockResolvedValue({ closed: false })
   };
-  const funding = {
-    lockFundingContext: jest.fn().mockImplementation(() => {
-      events.push("funding-lock");
-      return Promise.resolve();
-    }),
-    reverseExecution: jest.fn().mockImplementation(() => {
-      events.push("funding-reversal");
-      return Promise.resolve({
-        kind: "allocated",
-        projectCashAmountCents: 1_000n,
-        financingQuotaAmountCents: 0n,
-        allocations: [{
-          sourceType: "project_cash",
-          sourceId: null,
-          amountCents: 1_000n
-        }]
-      });
-    }),
-    tryCreateVersion: jest.fn().mockResolvedValue(undefined)
-  };
   const service = new SpotProcurementSettlementService(
     prisma as never,
     audit as never,
     pilot as never,
     files as never,
     approvalForms as never,
-    closure as never,
-    funding as never
+    closure as never
   );
 
   return {
@@ -586,7 +571,6 @@ function createHarness(options?: {
     balances,
     auth,
     files,
-    funding,
     approvalForms,
     events,
     payments,
@@ -1034,7 +1018,7 @@ describe("SpotProcurementSettlementService refund workflow", () => {
       expect(response.status).toBe(status);
       if (status === 400) {
         expect(await response.text()).toContain("不能早于付款日期");
-        expect(harness.getRefund()).toBeNull(); expect(harness.funding.reverseExecution).not.toHaveBeenCalled();
+        expect(harness.getRefund()).toBeNull();
       } else {
         expect((await response.json()).refund.receivedAt).toBe("2026-07-27T16:00:00.000Z");
         // Simulate an immutable old stored fact in this in-memory DB fixture.
@@ -1085,12 +1069,10 @@ describe("SpotProcurementSettlementService refund workflow", () => {
 
     expect(first).toEqual(replay);
     expect(harness.events).toEqual([
-      "funding-lock",
+      "project-lock",
       "file-unbound-lock",
       "file-download-lock",
-      "funding-reversal",
-      "funding-lock",
-      "funding-reversal"
+      "project-lock"
     ]);
     expect(
       harness.tx.spotProcurementRefund.create
@@ -1116,20 +1098,6 @@ describe("SpotProcurementSettlementService refund workflow", () => {
       },
       ACTORS.financeStaff
     );
-    expect(harness.funding.reverseExecution).toHaveBeenCalledWith(
-      harness.tx,
-      {
-        projectId: "project-1",
-        executionType: "spot_procurement_payment_execution",
-        executionId: "execution-payment-1",
-        amountCents: 1_000n,
-        occurredAt: new Date(refundInput.receivedAt),
-        reversalKey: "spot-refund:refund-created",
-        reason: "零星采购供应商退款到账",
-        actorUserId: ACTORS.financeStaff
-      }
-    );
-    expect(harness.funding.reverseExecution).toHaveBeenCalledTimes(2);
     expect(first).toMatchObject({
       refund: { amountCents: "1000" },
       discrepancy: { status: "resolved" },

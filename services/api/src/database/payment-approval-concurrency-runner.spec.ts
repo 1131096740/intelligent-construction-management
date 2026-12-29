@@ -73,7 +73,7 @@ describe("payment approval PostgreSQL concurrency runner", () => {
       "四坐标竞争 loser 409"
     );
     expect(verifier).toContain(
-      "approvalFormsNoop(),\n    undefined"
+      "approvalFormsNoop()\n  );"
     );
   });
 

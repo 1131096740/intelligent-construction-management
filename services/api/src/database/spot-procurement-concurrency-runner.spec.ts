@@ -212,11 +212,8 @@ describe("spot procurement PostgreSQL concurrency runner cleanup", () => {
     expect(verifier).toContain("SpotProcurementPaymentAttachment");
     expect(verifier).toContain("SpotProcurementPaymentExecutionVoucher");
     expect(verifier).toContain("SpotProcurementPaymentInvoice");
-    expect(verifier).toContain("ProjectFundingAvailabilityService");
-    expect(verifier).toContain(
-      "const projectFunding = new ProjectFundingAvailabilityService()"
-    );
-    expect(verifier).toContain("closure,\n    projectFunding");
+    expect(verifier).not.toContain("ProjectFundingAvailabilityService");
+    expect(verifier).toContain("RegisteredFundAccount");
     expect(verifier).not.toContain("jg_efb_spot_payment_attachment");
   });
 

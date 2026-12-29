@@ -114,13 +114,7 @@ export const PROJECT_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.uploadAffiliatePaymentPrivateFile",
   "ProjectController.confirmAffiliatePaymentFact",
   "ProjectController.supplementAffiliateBusinessEvidence",
-  "ProjectController.uploadAffiliateBusinessEvidencePrivateFile",
-  "ProjectController.reviewProjectFinancingQuota",
-  "ProjectController.terminateProjectFinancingQuota",
-  "ProjectController.withdrawProjectFinancingQuota",
-  "ProjectController.updateProjectFinancingQuotaDraft",
-  "ProjectController.resubmitProjectFinancingQuota",
-  "ProjectController.abandonProjectFinancingQuota"
+  "ProjectController.uploadAffiliateBusinessEvidencePrivateFile"
 ]);
 
 /**

@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 610,
-    "pageActionCount": 101,
-    "backgroundActionCount": 509,
-    "reachableVueFileCount": 308,
+    "registeredActionCount": 602,
+    "pageActionCount": 97,
+    "backgroundActionCount": 505,
+    "reachableVueFileCount": 307,
     "routeRootCount": 107,
-    "totalVueFileCount": 312,
-    "parsedVueFileCount": 312,
-    "reachableProductionModuleCount": 555,
-    "templateEventDirectiveCount": 3009,
+    "totalVueFileCount": 311,
+    "parsedVueFileCount": 311,
+    "reachableProductionModuleCount": 553,
+    "templateEventDirectiveCount": 2959,
     "propCallbackDirectiveCount": 0,
-    "coveredProductionMutationConsumerCount": 612,
-    "candidateProductionMutationConsumerCount": 612,
-    "acceptedProductionMutationConsumerCount": 612,
-    "productionMutationConsumerPairCount": 612,
+    "coveredProductionMutationConsumerCount": 605,
+    "candidateProductionMutationConsumerCount": 605,
+    "acceptedProductionMutationConsumerCount": 605,
+    "productionMutationConsumerPairCount": 605,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 562,
-    "reachableProductionModuleCount": 555,
-    "totalVueFileCount": 312,
-    "parsedVueFileCount": 312
+    "totalProductionModuleCount": 560,
+    "reachableProductionModuleCount": 553,
+    "totalVueFileCount": 311,
+    "parsedVueFileCount": 311
   },
   "actions": [
     {
@@ -573,7 +573,6 @@
         "/资金账户/项目现金回流/:id",
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
-        "/项目经营",
         "/项目资金计划/:planId"
       ],
       "sourceFile": "apps/web-admin/src/components/ApprovalProgressPanel.vue",
@@ -582,7 +581,7 @@
         "event": "call",
         "handler": "sendReminderWithCapability",
         "kind": "background_call",
-        "sourceLine": 446,
+        "sourceLine": 443,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11592,7 +11591,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2799,
+        "sourceLine": 2763,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11659,7 +11658,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2842,
+        "sourceLine": 2806,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13170,7 +13169,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1146,
+        "sourceLine": 1144,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13273,7 +13272,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1058,
+        "sourceLine": 1056,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13340,7 +13339,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1122,
+        "sourceLine": 1120,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13407,7 +13406,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1047,
+        "sourceLine": 1045,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13474,7 +13473,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1114,
+        "sourceLine": 1112,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13662,7 +13661,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1069,
+        "sourceLine": 1067,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13928,7 +13927,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1138,
+        "sourceLine": 1136,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14032,7 +14031,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 851,
+        "sourceLine": 849,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14164,7 +14163,7 @@
         "event": "call",
         "handler": "reverseExpenseClaimPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1158,
+        "sourceLine": 1156,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14467,7 +14466,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 1106,
+        "sourceLine": 1104,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15205,7 +15204,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 1084,
+        "sourceLine": 1082,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15276,7 +15275,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 1130,
+        "sourceLine": 1128,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15343,7 +15342,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1095,
+        "sourceLine": 1093,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15410,7 +15409,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1001,
+        "sourceLine": 999,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15477,7 +15476,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1025,
+        "sourceLine": 1023,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15544,7 +15543,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 960,
+        "sourceLine": 958,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15611,7 +15610,7 @@
         "event": "call",
         "handler": "voidExpenseClaimRemainingWithCapability",
         "kind": "background_call",
-        "sourceLine": 2184,
+        "sourceLine": 2180,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15678,7 +15677,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 977,
+        "sourceLine": 975,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31607,7 +31606,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 3489,
+        "sourceLine": 3018,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31672,7 +31671,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 3513,
+        "sourceLine": 3042,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31739,7 +31738,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 3501,
+        "sourceLine": 3030,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31804,7 +31803,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 3602,
+        "sourceLine": 3131,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31869,7 +31868,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 3564,
+        "sourceLine": 3093,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31970,7 +31969,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 3555,
+        "sourceLine": 3084,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32035,7 +32034,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3477,
+        "sourceLine": 3006,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32100,7 +32099,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 3581,
+        "sourceLine": 3110,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32165,7 +32164,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 3593,
+        "sourceLine": 3122,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32230,7 +32229,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 3453,
+        "sourceLine": 2982,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32274,143 +32273,6 @@
             "localCallChain": [
               "withdrawPaymentRemainderWithCapability",
               "withdrawPaymentRemainder"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "payment-execution.record",
-      "usage": "page_action",
-      "routePaths": [
-        "/付款管理/:paymentId"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理/:paymentId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
-      "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmPaymentExecution",
-        "kind": "event",
-        "sourceLine": 890,
-        "sourceColumn": 6
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "paymentApprovalCapability.availableActions",
-        "key": "record_execution",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "recordPaymentExecutionWithUpload",
-          "method": "GET",
-          "path": "/payments/:param",
-          "normalizedKey": "GET /payments/:param",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/payments/:paymentId",
-            "normalizedKey": "GET /payments/:param",
-            "controller": "PaymentController",
-            "handler": "detail",
-            "sourceFile": "services/api/src/payment/payment.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmPaymentExecution",
-              "recordPaymentExecutionWithUpload"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "recordPaymentExecutionWithUpload",
-          "method": "POST",
-          "path": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/payments/:paymentId/execution-voucher-file-uploads",
-            "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
-            "controller": "PaymentController",
-            "handler": "uploadExecutionVoucherPrivateFile",
-            "sourceFile": "services/api/src/payment/payment.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "payment.execution"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmPaymentExecution",
-              "recordPaymentExecutionWithUpload"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "recordPaymentExecutionWithUpload",
-          "method": "POST",
-          "path": "/payments/:param/executions",
-          "normalizedKey": "POST /payments/:param/executions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/payments/:paymentId/executions",
-            "normalizedKey": "POST /payments/:param/executions",
-            "controller": "PaymentController",
-            "handler": "recordExecution",
-            "sourceFile": "services/api/src/payment/payment.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "payment.execution"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmPaymentExecution",
-              "recordPaymentExecutionWithUpload"
             ]
           },
           "ticketFollowups": []
@@ -33725,7 +33587,7 @@
         "event": "call",
         "handler": "savePaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 3465,
+        "sourceLine": 2994,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33920,7 +33782,7 @@
         "event": "call",
         "handler": "voidPaymentRequestRemainingWithCapability",
         "kind": "background_call",
-        "sourceLine": 3425,
+        "sourceLine": 2954,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35046,774 +34908,6 @@
       ]
     },
     {
-      "id": "project-financing-quota.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonProjectFinancingQuotaWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2035,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canAbandonAnyDraft",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "abandonProjectFinancingQuota",
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/abandonment",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/abandonment",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/abandonment",
-            "normalizedKey": "POST /projects/:param/financing-quotas/:param/abandonment",
-            "controller": "ProjectController",
-            "handler": "abandonProjectFinancingQuota",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonProjectFinancingQuotaWithCapability",
-              "abandonProjectFinancingQuota"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-financing-quota.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitProjectFinancingQuotaWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2024,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canResubmitAnyDraft",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "resubmitProjectFinancingQuota",
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/resubmission",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/resubmission",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/resubmission",
-            "normalizedKey": "POST /projects/:param/financing-quotas/:param/resubmission",
-            "controller": "ProjectController",
-            "handler": "resubmitProjectFinancingQuota",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "resubmitProjectFinancingQuotaWithCapability",
-              "resubmitProjectFinancingQuota"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-financing-quota.draft.save",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateProjectFinancingQuotaDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2013,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canEditAnyDraft",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "updateProjectFinancingQuotaDraft",
-          "method": "PATCH",
-          "path": "/projects/:param/financing-quotas/:param/draft",
-          "normalizedKey": "PATCH /projects/:param/financing-quotas/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/draft",
-            "normalizedKey": "PATCH /projects/:param/financing-quotas/:param/draft",
-            "controller": "ProjectController",
-            "handler": "updateProjectFinancingQuotaDraft",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "updateProjectFinancingQuotaDraftWithCapability",
-              "updateProjectFinancingQuotaDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-financing-quota.review-approve",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "submitApproveReview",
-        "kind": "event",
-        "sourceLine": 645,
-        "sourceColumn": 12
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "selectedFinancingQuotaReviewAction",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction",
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas",
-          "normalizedKey": "GET /projects/:param/financing-quotas",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/financing-quotas",
-            "normalizedKey": "GET /projects/:param/financing-quotas",
-            "controller": "ProjectController",
-            "handler": "projectFinancingQuotaWorkbench",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitApproveReview",
-              "executeProjectFinancingQuotaReviewAction"
-            ],
-            "variant": "approve"
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction",
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/review-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/review-capability",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/review-capability",
-            "normalizedKey": "GET /projects/:param/financing-quotas/:param/review-capability",
-            "controller": "ProjectController",
-            "handler": "projectFinancingQuotaReviewCapability",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project.financing_quota.approve"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitApproveReview",
-              "executeProjectFinancingQuotaReviewAction"
-            ],
-            "variant": "approve"
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction",
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/approval",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/approval",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/approval",
-            "normalizedKey": "POST /projects/:param/financing-quotas/:param/approval",
-            "controller": "ProjectController",
-            "handler": "reviewProjectFinancingQuota",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project.financing_quota.approve"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitApproveReview",
-              "executeProjectFinancingQuotaReviewAction"
-            ],
-            "variant": "approve"
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-financing-quota.review-reject",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "submitRejectReview",
-        "kind": "event",
-        "sourceLine": 663,
-        "sourceColumn": 12
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "selectedFinancingQuotaReviewAction",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction",
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas",
-          "normalizedKey": "GET /projects/:param/financing-quotas",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/financing-quotas",
-            "normalizedKey": "GET /projects/:param/financing-quotas",
-            "controller": "ProjectController",
-            "handler": "projectFinancingQuotaWorkbench",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitRejectReview",
-              "executeProjectFinancingQuotaReviewAction"
-            ],
-            "variant": "reject"
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction",
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/review-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/review-capability",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/review-capability",
-            "normalizedKey": "GET /projects/:param/financing-quotas/:param/review-capability",
-            "controller": "ProjectController",
-            "handler": "projectFinancingQuotaReviewCapability",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project.financing_quota.approve"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitRejectReview",
-              "executeProjectFinancingQuotaReviewAction"
-            ],
-            "variant": "reject"
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaReviewAction",
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/approval",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/approval",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/approval",
-            "normalizedKey": "POST /projects/:param/financing-quotas/:param/approval",
-            "controller": "ProjectController",
-            "handler": "reviewProjectFinancingQuota",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project.financing_quota.approve"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitRejectReview",
-              "executeProjectFinancingQuotaReviewAction"
-            ],
-            "variant": "reject"
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-financing-quota.terminate",
-      "usage": "page_action",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "submitTermination",
-        "kind": "event",
-        "sourceLine": 735,
-        "sourceColumn": 12
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "selectedFinancingQuotaTerminationAction",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaTerminationAction",
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas",
-          "normalizedKey": "GET /projects/:param/financing-quotas",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/financing-quotas",
-            "normalizedKey": "GET /projects/:param/financing-quotas",
-            "controller": "ProjectController",
-            "handler": "projectFinancingQuotaWorkbench",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitTermination",
-              "executeProjectFinancingQuotaTerminationAction"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaTerminationAction",
-          "method": "GET",
-          "path": "/projects/:param/financing-quotas/:param/termination-capability",
-          "normalizedKey": "GET /projects/:param/financing-quotas/:param/termination-capability",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/termination-capability",
-            "normalizedKey": "GET /projects/:param/financing-quotas/:param/termination-capability",
-            "controller": "ProjectController",
-            "handler": "projectFinancingQuotaTerminationCapability",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project.financing_quota.terminate"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitTermination",
-              "executeProjectFinancingQuotaTerminationAction"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "executeProjectFinancingQuotaTerminationAction",
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/termination",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/termination",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/termination",
-            "normalizedKey": "POST /projects/:param/financing-quotas/:param/termination",
-            "controller": "ProjectController",
-            "handler": "terminateProjectFinancingQuota",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "project.financing_quota.terminate"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "submitTermination",
-              "executeProjectFinancingQuotaTerminationAction"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "project-financing-quota.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawProjectFinancingQuotaWithCapability",
-        "kind": "background_call",
-        "sourceLine": 2002,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canWithdrawAny",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
-          "wrapper": "withdrawProjectFinancingQuota",
-          "method": "POST",
-          "path": "/projects/:param/financing-quotas/:param/withdrawal",
-          "normalizedKey": "POST /projects/:param/financing-quotas/:param/withdrawal",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/projects/:projectId/financing-quotas/:quotaId/withdrawal",
-            "normalizedKey": "POST /projects/:param/financing-quotas/:param/withdrawal",
-            "controller": "ProjectController",
-            "handler": "withdrawProjectFinancingQuota",
-            "sourceFile": "services/api/src/project/project.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "budget_director",
-              "chairman",
-              "comprehensive_director",
-              "contract_director",
-              "deputy_general_manager",
-              "engineering_department_director",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff",
-              "general_manager",
-              "material_director",
-              "project_manager",
-              "super_admin"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawProjectFinancingQuotaWithCapability",
-              "withdrawProjectFinancingQuota"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "project-operating-profile.add-participating-company",
       "usage": "page_action",
       "routePaths": [
@@ -36456,7 +35550,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 712,
+        "sourceLine": 697,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -37905,7 +36999,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2582,
+        "sourceLine": 2560,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38347,7 +37441,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2115,
+        "sourceLine": 2094,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38412,7 +37506,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2103,
+        "sourceLine": 2082,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38819,7 +37913,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2589,
+        "sourceLine": 2567,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38884,7 +37978,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3488,
+        "sourceLine": 3424,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -38951,7 +38045,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3430,
+        "sourceLine": 3366,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -39020,7 +38114,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3382,
+        "sourceLine": 3318,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -39087,7 +38181,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3394,
+        "sourceLine": 3330,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41119,7 +40213,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 529,
+        "sourceLine": 528,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41240,7 +40334,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2444,
+        "sourceLine": 2436,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41305,7 +40399,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 2360,
+        "sourceLine": 2352,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41370,7 +40464,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 2332,
+        "sourceLine": 2324,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41435,7 +40529,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 2463,
+        "sourceLine": 2455,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41500,7 +40594,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 2387,
+        "sourceLine": 2379,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41565,7 +40659,7 @@
         "event": "call",
         "handler": "uploadSpotPaymentInvoiceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 467,
+        "sourceLine": 466,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41629,7 +40723,7 @@
         "event": "approve",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 3679,
+        "sourceLine": 3662,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -41695,7 +40789,7 @@
         "event": "return",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 3680,
+        "sourceLine": 3663,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -41760,7 +40854,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 2346,
+        "sourceLine": 2338,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41825,7 +40919,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2428,
+        "sourceLine": 2420,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41892,7 +40986,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 3701,
+        "sourceLine": 3684,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -42065,7 +41159,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 3651,
+        "sourceLine": 3634,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -42131,7 +41225,7 @@
         "event": "return",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 3652,
+        "sourceLine": 3635,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -42196,7 +41290,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2401,
+        "sourceLine": 2393,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42261,7 +41355,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2414,
+        "sourceLine": 2406,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42326,7 +41420,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentRemainingWithCapability",
         "kind": "background_call",
-        "sourceLine": 2125,
+        "sourceLine": 2122,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42390,7 +41484,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2374,
+        "sourceLine": 2366,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -43496,7 +42590,7 @@
         "event": "call",
         "handler": "appendSpotPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 481,
+        "sourceLine": 480,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -43596,7 +42690,7 @@
         "event": "call",
         "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 541,
+        "sourceLine": 540,
         "sourceColumn": 0
       },
       "semantic": "business_write",

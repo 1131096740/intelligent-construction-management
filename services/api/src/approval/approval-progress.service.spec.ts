@@ -627,7 +627,7 @@ it('费用流程不支持全局委托时，不向没有审批权的受托人泄�
   expect((await service.detail('flow', 'later')).pendingRecipients.map(p => p.id)).toEqual(['first']);
 });
 
-it.each(['contract_version', 'settlement', 'payment_request', 'expense_claim', 'spot_procurement_version', 'spot_procurement_payment', 'project_financing_quota'])('%s 使用同一参与人查看与催办规则', async businessType => {
+it.each(['contract_version', 'settlement', 'payment_request', 'expense_claim', 'spot_procurement_version', 'spot_procurement_payment'])('%s 使用同一参与人查看与催办规则', async businessType => {
   const { service, db, instance } = fixture();
   instance.businessType = businessType;
   const business = { findUnique: jest.fn(async () => ({ projectId: 'project', code: 'LOCAL-001' })) };
@@ -662,18 +662,6 @@ describe('催办遵守各业务自审限制', () => {
     expect((await service.detail('flow', 'first')).pendingRecipients.map(p => p.id)).toEqual(['first']);
     instance.frozenNodes = [{ name: '项目经理', mode: 'any', roleKeys: ['project_manager'], candidateUserIdsByRole: { project_manager: ['later'] }, assignments: [{ fromUserId: 'later', toUserId: 'first', fromRoleKey: 'project_manager' }] }];
     expect((await service.detail('flow', 'first')).pendingRecipients.map(p => p.id)).not.toContain('first');
-  });
-  it('垫资额度仅保留以财务主管发起且正在财务节点的自审例外', async () => {
-    const { service, db, instance } = fixture();
-    instance.businessType = 'project_financing_quota';
-    instance.applicantUserId = 'first';
-    instance.frozenNodes = [{ name: '财务主管', mode: 'any', roleKeys: ['finance_director'] }];
-    db.position.findMany.mockResolvedValue([{ id: 'p1', key: 'finance_director' }, { id: 'p2', key: 'project_manager' }]);
-    const business = { projectId: 'project', requestedByRoleKey: 'project_manager' };
-    Object.assign(db, { projectFinancingQuota: { findUnique: async () => business } });
-    expect((await service.detail('flow', 'first')).pendingRecipients).toEqual([]);
-    business.requestedByRoleKey = 'finance_director';
-    expect((await service.detail('flow', 'first')).pendingRecipients.map(p => p.id)).toEqual(['first']);
   });
 });
 
@@ -843,13 +831,6 @@ describe('formal evidence projects to its authoritative independent source',()=>
     const f=fixture();f.db.approvalInstance.findMany.mockResolvedValue([]);
     await f.service.list('owner');
     expect(f.db.approvalInstance.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{flowType:{not:'formal_approval_evidence'}}}));
-  });
-  it('suppresses financing reminders after project deactivation',async()=>{
-    const f=fixture();f.instance.businessType='project_financing_quota';
-    Object.assign(f.db,{projectFinancingQuota:{findUnique:jest.fn(async()=>({projectId:'project',requestedByRoleKey:'finance_director'}))}});
-    f.db.project.findUnique.mockResolvedValue({name:'测试项目',isActive:false});
-    const progress=await f.service.detail('flow','later');
-    expect(progress.canRemind).toBe(false);expect(progress.pendingRecipients).toEqual([]);
   });
 });
 

@@ -223,7 +223,6 @@ function makeFixture(options: {
     undefined,
     undefined,
     undefined,
-    undefined,
     notifications as never
   );
   return { service, tx, draft, audit, notifications };

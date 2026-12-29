@@ -311,7 +311,6 @@ describe("短信服务边界（不连接真实短信服务）", () => {
       ["general_procurement", "procurement"],
       ["expense_claim", "expense"],
       ["company_transfer", "fund_ledger"],
-      ["project_financing_quota", "fund_ledger"],
       ["contract_bank_verification", "fund_ledger"],
       ["takeover_review", "fund_ledger"],
       ["registered_payment_execution", "payment_execution"],

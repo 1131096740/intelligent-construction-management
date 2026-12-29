@@ -151,9 +151,7 @@ acceptance("real expense HTTP records two independent registered payers and pres
       expect.objectContaining({ id: second.id, registeredFunding: { actualPayerCompanyId: proxy.company.id, actualPayerName: proxy.company.name, originalDebtorCompanyId: debtor.company.id, relationshipEntryId: second.registeredFunding.relationshipEntryId } })
     ]) });
     const oldPath = `/expense-claims/${oldClaim.id}/payments`;
-    const old = await exchange("REPLAY_HISTORY", oldPath, 201, token, command(100n, oldVoucher.id));
-    expect(old.id).toBe(oldPayment.id);
-    expect(old).not.toHaveProperty("registeredFunding");
+    await exchange("REPLAY_HISTORY_RETIRED_WITHOUT_ACCOUNT", oldPath, 400, token, command(100n, oldVoucher.id));
     await exchange("HISTORY_RECLASSIFY_DENIED", oldPath, 409, token, command(100n, oldVoucher.id, debtor));
 
     const ids = [first.id, second.id] as string[];

@@ -238,7 +238,6 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
   spot_procurement: "零采申请审批",
   spot_procurement_payment: "零采付款审批",
   spot_payment: "零采付款审批",
-  project_financing_quota: "垫资额度审批",
   general_procurement: "综合采购审批",
   company_transfer: "公司互转审批",
   contract_work_completion: "履约确认审批",

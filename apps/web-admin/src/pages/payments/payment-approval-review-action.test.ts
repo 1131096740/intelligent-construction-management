@@ -847,7 +847,6 @@ describe("payment approve/reject page ownership", () => {
         label: "甲方（付款单位）",
         value: "我方公司"
       });
-      expect(bindings.paymentExecutionActionEnabled()).toBe(true);
 
       const upwardDetail = {
         ...outsideDetail,
@@ -857,7 +856,6 @@ describe("payment approve/reject page ownership", () => {
       bindings.paymentApprovalCapability.value = upwardDetail;
       expect(bindings.isAffiliatePayment.value).toBe(false);
       expect(bindings.affiliatePaymentExecutionNotice.value).toBe("");
-      expect(bindings.paymentExecutionActionEnabled()).toBe(true);
 
       const staleCacheOutsideDetail = {
         ...outsideDetail,
@@ -866,7 +864,6 @@ describe("payment approve/reject page ownership", () => {
       bindings.paymentDetail.value = structuredClone(staleCacheOutsideDetail);
       bindings.paymentApprovalCapability.value = staleCacheOutsideDetail;
       expect(bindings.isAffiliatePayment.value).toBe(false);
-      expect(bindings.paymentExecutionActionEnabled()).toBe(true);
 
       const affiliateDetail = {
         ...outsideDetail,
@@ -880,7 +877,6 @@ describe("payment approve/reject page ownership", () => {
         label: "付款主体（施工企业）",
         value: "我方公司"
       });
-      expect(bindings.paymentExecutionActionEnabled()).toBe(false);
 
       const legacyFallbackAffiliateDetail = {
         ...outsideDetail,

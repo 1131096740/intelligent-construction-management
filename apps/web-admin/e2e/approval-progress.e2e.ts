@@ -370,33 +370,6 @@ test("并联待办短信按本人、职责和轮次分别显示，退回后只�
   await expectNoDocumentHorizontalOverflow(page);
 });
 
-test("项目融资额度待办短信从审批轮次读取，查看人没有本人通知时不显示", async ({ page }) => {
-  const holder = { id: "later", name: "项目经理" };
-  let reads = 0;
-  const state = await setup(page, route => route.abort(), {
-    configure({ flow }) {
-      flow.businessType = "project_financing_quota";
-      flow.nodes[0].pending = [holder];
-      flow.pendingRecipients = [holder];
-    },
-    async dutySms(route, url) {
-      expect(url.pathname).toBe("/api/approval-progress/flow-1/duty-sms");
-      expect(url.search).toBe("");
-      expect(route.request().method()).toBe("GET");
-      reads++;
-      return route.fulfill({ json: { notice: null } });
-    }
-  });
-  await expect.poll(() => reads).toBe(1);
-  await expect(page.getByRole("region", { name: "综合部主管待办短信", exact: true })).toHaveCount(0);
-  state.flow = { ...state.flow, viewerOnly: true };
-  await page.getByRole("button", { name: "刷新进度" }).click();
-  await expect(page.getByText("你当前只有查看权", { exact: false })).toBeVisible();
-  expect(reads).toBe(1);
-  expect(state.errors).toEqual([]);
-  expect(state.unexpected).toEqual([]);
-});
-
 test("待办短信定时汇总在 onlyOnError 模式下静默不误报，实时退回失败正常重发，手动催办展示立即发送与冷却倒计时", async ({ page }) => {
   const holder = { id: "later", name: "项目经理" };
   const digestQueued: DutySmsStatus = {

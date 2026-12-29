@@ -570,7 +570,7 @@ export async function resolvePendingHandlersForInstances(
   const isApplicantBlockedFromSelfReviewOnNode = (
     entry: (typeof parsed)[number],
     node: FrozenApprovalNodeLike,
-    nodeIndex: number,
+    _nodeIndex: number,
     userId: string
   ): boolean => {
     const applicantId = entry.instance.applicantUserId?.trim();
@@ -604,13 +604,6 @@ export async function resolvePendingHandlersForInstances(
     const matchedDirectRoles = pendingRoles.filter(
       (role) => role !== "super_admin" && holdsDirectRole(role)
     );
-
-    if (businessType === "project_financing_quota") {
-      if (nodeIndex !== 0 || !pendingRoles.includes("finance_director")) return true;
-      if (roleLookupPerformed && !holdsDirectRole("finance_director")) return true;
-      if (inAssignments && !inDirectFrozen && !holdsDirectRole("finance_director")) return true;
-      return false;
-    }
 
     if (inAssignments && !inDirectFrozen && matchedDirectRoles.length === 0) {
       return true;

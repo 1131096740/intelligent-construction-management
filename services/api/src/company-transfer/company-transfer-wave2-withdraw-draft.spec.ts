@@ -220,7 +220,6 @@ function createCompanyTransferHarness(options?: {
     visibility as never,
     auth as never,
     { record: jest.fn().mockResolvedValue(undefined) } as never,
-    { lockFundingContext: jest.fn().mockResolvedValue(undefined) } as never,
     { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never
   );
   const reader = new CompanyTransferReadService(prisma as never, visibility as never);

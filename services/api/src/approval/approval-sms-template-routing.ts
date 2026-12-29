@@ -148,7 +148,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   company_transfer_final_review_duty_notification: "fund_ledger",
   company_transfer_cash_duty_notification: "fund_ledger",
   company_transfer_correction_duty_notification: "fund_ledger",
-  project_financing_quota: "fund_ledger",
   contract_bank_verification: "fund_ledger",
   owned_bank_verification_duty_notification: "fund_ledger",
   project_bank_verification_duty_notification: "fund_ledger",

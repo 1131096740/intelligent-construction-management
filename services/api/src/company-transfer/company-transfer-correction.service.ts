@@ -5,7 +5,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck, type PasswordConfirmationServiceLike } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
-import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
+import { lockActiveProjectForUpdate } from "../master-data/master-data-lifecycle";
 import { companyTransferRoles } from "./company-transfer.access";
 import { CompanyTransferReadService } from "./company-transfer-read.service";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
@@ -59,7 +59,6 @@ export class CompanyTransferCorrectionService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
-    private readonly funding: ProjectFundingAvailabilityService,
     private readonly reader: CompanyTransferReadService,
     private readonly ledger: OperatingLedgerService,
     @Optional() private readonly notifications?: CompanyTransferNotificationService,
@@ -219,7 +218,7 @@ export class CompanyTransferCorrectionService {
   }
 
   private async lock(tx: Tx, projectId: string) {
-    await this.funding.lockFundingContext(tx, projectId);
+    await lockActiveProjectForUpdate(tx, projectId);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(190731,91)`;
   }
 }

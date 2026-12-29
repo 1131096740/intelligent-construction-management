@@ -48,7 +48,6 @@ describe("CompanyTransfer & Correction password check ordering", () => {
       visibility as never,
       auth as never,
       { record: async () => undefined } as never,
-      { lockFundingContext: async () => undefined } as never,
       { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never
     );
 
@@ -130,7 +129,6 @@ describe("CompanyTransfer & Correction password check ordering", () => {
       prisma as never,
       auth as never,
       { record: async () => undefined } as never,
-      { lockFundingContext: async () => undefined } as never,
       {} as never,
       {} as never
     );
