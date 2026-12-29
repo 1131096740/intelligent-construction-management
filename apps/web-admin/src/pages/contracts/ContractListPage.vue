@@ -215,6 +215,7 @@
             <template #mobile-quick>
               <t-space
                 size="small"
+                break-line
                 class="contract-quick-chips"
                 role="group"
                 aria-label="合同快捷筛选"
@@ -234,16 +235,6 @@
                   @click="applyContractDatePreset('last_30_days')"
                 >
                   近30天
-                </t-button>
-                <t-button
-                  v-for="pill in stageSummaryPills"
-                  :key="`mobile-${pill.key}`"
-                  size="small"
-                  :variant="pill.active ? 'base' : 'outline'"
-                  :theme="pill.active ? 'primary' : 'default'"
-                  @click="handleStagePillClick(pill.key)"
-                >
-                  {{ pill.label }} {{ pill.count }}
                 </t-button>
               </t-space>
             </template>
@@ -391,11 +382,22 @@
             </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
+                v-if="hasUnifiedTargetPath(row)"
                 :new-tab="false"
                 :to="safeUnifiedTargetPath(row)"
                 :label="row.code || '待编号'"
                 mono
               />
+              <t-button
+                v-else
+                variant="text"
+                theme="primary"
+                size="small"
+                class="jg-mono-code"
+                @click="openUnifiedReadonlySummary(row)"
+              >
+                {{ row.code || "待编号" }}
+              </t-button>
             </template>
             <template #name="{ row }">
               <div class="contract-name-cell">
@@ -435,6 +437,10 @@
                   :nodes-ahead-count="row.nodesAheadCount"
                   :my-upcoming-node-name="row.myUpcomingNodeName"
                 />
+                <JgLedgerSummaryCell
+                  v-if="(row.bucket === 'returned_for_revision' || row.bucket === 'ended') && row.returnReason"
+                  :text="row.returnReason"
+                />
               </div>
             </template>
             <template #ownerName="{ row }">
@@ -452,11 +458,22 @@
             <template #operation="{ row }">
               <div class="record-actions">
                 <JgBusinessRecordLink
+                  v-if="hasUnifiedTargetPath(row)"
                   :to="safeUnifiedTargetPath(row)"
                   size="small"
                   :label="resolvedUnifiedActionLabel(row)"
                   :new-tab="false"
                 />
+                <t-button
+                  v-else
+                  variant="text"
+                  theme="primary"
+                  size="small"
+                  data-testid="workbench-readonly-summary-btn"
+                  @click="openUnifiedReadonlySummary(row)"
+                >
+                  {{ resolvedUnifiedActionLabel(row) }}
+                </t-button>
                 <JgBusinessRecordLink
                   v-if="showDeleteDraftAction(row)"
                   :to="safeUnifiedTargetPath(row)"
@@ -538,12 +555,23 @@
                       :new-tab="false"
                     />
                     <JgBusinessRecordLink
+                      v-if="hasUnifiedTargetPath(row)"
                       :to="safeUnifiedTargetPath(row)"
                       appearance="mobile-primary"
                       size="small"
                       :label="resolvedUnifiedActionLabel(row)"
                       :new-tab="false"
                     />
+                    <t-button
+                      v-else
+                      theme="primary"
+                      variant="outline"
+                      size="small"
+                      data-testid="workbench-readonly-summary-btn"
+                      @click="openUnifiedReadonlySummary(row)"
+                    >
+                      {{ resolvedUnifiedActionLabel(row) }}
+                    </t-button>
                   </template>
                 </JgMobileRecordCard>
               </li>
@@ -744,6 +772,67 @@
         </template>
       </JgLedgerCard>
     </template>
+
+    <t-dialog
+      v-model:visible="readonlySummaryVisible"
+      attach="body"
+      header="合同办理只读摘要"
+      width="560px"
+      :cancel-btn="null"
+      confirm-btn="关闭"
+      @confirm="readonlySummaryVisible = false"
+    >
+      <t-descriptions
+        v-if="readonlySummaryRow"
+        :column="2"
+        bordered
+        size="small"
+        data-testid="workbench-readonly-summary-dialog"
+      >
+        <t-descriptions-item label="合同分类">
+          {{ readonlySummaryRow.relationshipLabel || resolveUnifiedRelationshipLabel(readonlySummaryRow.relationship) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="入账来源">
+          {{ readonlySummaryRow.sourceModeLabel || unifiedSourceModeLabel(readonlySummaryRow.sourceMode) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="合同编号">
+          {{ readonlySummaryRow.code || "待编号" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="当前状态">
+          {{ sanitizeLedgerDisplayText(readonlySummaryRow.statusLabel, "—") }}
+        </t-descriptions-item>
+        <t-descriptions-item
+          label="合同名称"
+          :span="2"
+        >
+          {{ readonlySummaryRow.name || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="所属项目">
+          {{ readonlySummaryRow.projectName || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="合同金额">
+          {{ formatContractRowAmount(readonlySummaryRow.amountDisplay) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="甲方">
+          {{ readonlySummaryRow.partyAName || "待确定" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="乙方">
+          {{ readonlySummaryRow.partyBName || "待确定" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="当前待办人">
+          {{ readonlySummaryRow.currentHandlerLabel || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="经办人">
+          {{ readonlySummaryRow.ownerName || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item
+          label="最近更新"
+          :span="2"
+        >
+          {{ formatContractTimestamp(readonlySummaryRow.updatedAt) }}
+        </t-descriptions-item>
+      </t-descriptions>
+    </t-dialog>
   </section>
 </template>
 
@@ -1207,6 +1296,19 @@ function hasUnifiedPendingHandlerInfo(row: ContractWorkbenchUnifiedRow): boolean
   return Boolean(label && label !== "-" && label !== "—" && label !== "无");
 }
 
+const readonlySummaryVisible = ref(false);
+const readonlySummaryRow = ref<ContractWorkbenchUnifiedRow | null>(null);
+
+function hasUnifiedTargetPath(row: ContractWorkbenchUnifiedRow): boolean {
+  if (row.targetPath?.trim()) return true;
+  return Boolean(row.contractId?.trim());
+}
+
+function openUnifiedReadonlySummary(row: ContractWorkbenchUnifiedRow) {
+  readonlySummaryRow.value = row;
+  readonlySummaryVisible.value = true;
+}
+
 function safeUnifiedTargetPath(row: ContractWorkbenchUnifiedRow): string {
   const path = row.targetPath?.trim();
   if (path) return path;
@@ -1551,11 +1653,41 @@ async function loadUnifiedWorkbench() {
       pageSize: workbenchMeta.value.pageSize
     });
     if (requestId !== workbenchRequestId) return;
-    unifiedRows.value = result.items;
-    workbenchMeta.value = result.meta;
-    viewCounts.value = result.viewCounts;
-    stageCounts.value = result.stageCounts;
-    effectiveCrossCount.value = result.effectiveCrossCount;
+    const safeItems = Array.isArray(result?.items) ? result.items : [];
+    const safeMeta = result?.meta;
+    const safeViewCounts = result?.viewCounts;
+    const safeStageCounts = result?.stageCounts;
+    const safeEffectiveCrossCount = result?.effectiveCrossCount;
+    unifiedRows.value = safeItems;
+    workbenchMeta.value = {
+      page: typeof safeMeta?.page === "number" ? safeMeta.page : workbenchMeta.value.page,
+      pageSize: typeof safeMeta?.pageSize === "number" ? safeMeta.pageSize : workbenchMeta.value.pageSize,
+      total: typeof safeMeta?.total === "number" ? safeMeta.total : safeItems.length,
+      totalPages: typeof safeMeta?.totalPages === "number" ? safeMeta.totalPages : (safeItems.length ? 1 : 0)
+    };
+    viewCounts.value = {
+      in_progress: safeViewCounts?.in_progress ?? 0,
+      my_drafts: safeViewCounts?.my_drafts ?? 0,
+      returned_for_revision: safeViewCounts?.returned_for_revision ?? 0,
+      ended: safeViewCounts?.ended ?? 0
+    };
+    stageCounts.value = {
+      in_approval: safeStageCounts?.in_approval ?? 0,
+      pending_seal: safeStageCounts?.pending_seal ?? 0,
+      pending_archive_upload: safeStageCounts?.pending_archive_upload ?? 0,
+      pending_archive_confirm_or_confirm: safeStageCounts?.pending_archive_confirm_or_confirm ?? 0,
+      returned_for_revision: safeStageCounts?.returned_for_revision ?? 0
+    };
+    effectiveCrossCount.value = {
+      effectiveTotal: safeEffectiveCrossCount?.effectiveTotal ?? 0,
+      effectiveByCategory: {
+        inside: safeEffectiveCrossCount?.effectiveByCategory?.inside ?? 0,
+        outside: safeEffectiveCrossCount?.effectiveByCategory?.outside ?? 0,
+        upward: safeEffectiveCrossCount?.effectiveByCategory?.upward ?? 0,
+        owner: safeEffectiveCrossCount?.effectiveByCategory?.owner ?? 0
+      },
+      unclassifiedCount: safeEffectiveCrossCount?.unclassifiedCount ?? 0
+    };
   } catch (error) {
     if (requestId !== workbenchRequestId) return;
     const reason = formatUnknownApiError(error, "未知错误");
@@ -1932,6 +2064,8 @@ watch(
       if (selfOperated && (serverFilters.relationship === "outside" || serverFilters.relationship === "upward")) {
         serverFilters.relationship = "";
         appliedServerFilters.value = { ...appliedServerFilters.value, relationship: "" };
+        workbenchMeta.value.page = 1;
+        void loadUnifiedWorkbench();
       }
     } catch {
       if (seq !== selectedProjectProfileSeq) return;

@@ -601,7 +601,7 @@ const canReadTakeovers = computed(() =>
   canReadHistoricalContractTakeovers(actorRoleKeys.value)
 );
 const canCreatePayment = computed(() =>
-  canPerform("payment.create", actorRoleKeys.value)
+  canPerform("payment.create", allActorRoleKeys.value)
 );
 const canManageContracts = computed(() =>
   canManageContractRecords(actorRoleKeys.value)

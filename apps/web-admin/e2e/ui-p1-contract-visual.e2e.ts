@@ -12,68 +12,147 @@ const screenshotDir = process.env.UI_P1_CONTRACT_SCREENSHOT_DIR
   ? resolve(process.env.UI_P1_CONTRACT_SCREENSHOT_DIR)
   : resolve("test-results/ui-p1-contract-screenshots");
 
-const ledgerBody = {
-  rows: [
+const unifiedWorkbenchBody = {
+  items: [
     {
-      id: "HT-UI-001",
-      contractNo: "HT-UI-001",
+      rowKey: "contract_version:version-ui-approval",
+      recordKind: "contract_version",
+      contractId: "HT-UI-001",
+      entityId: "version-ui-approval",
+      relationship: "inside",
+      relationshipLabel: "表内合同",
+      sourceMode: "new_approval",
+      sourceModeLabel: "新签送审",
+      code: "HT-UI-001",
       name: "科技园钢材采购合同",
-      project: "科技园项目",
-      counterparty: "昆明建材供应有限公司",
-      typePricing: "材料采购合同 · 固定总价",
-      amount: "¥1,200,000.00",
-      version: "v1",
-      currentNode: "合同负责人审批",
-      nodeTone: "primary",
-      ownerDepartment: "合同部",
-      pendingOwner: "合同主管",
-      stalledFor: "5 小时",
-      returnReason: "-",
-      nextAction: "处理合同审批",
-      updatedAt: "07-14 09:20",
-      paymentTermsVersion: "v1"
+      versionNo: 1,
+      isSupplementOrChange: false,
+      projectId: "proj-ui-1",
+      projectName: "科技园项目",
+      projectContractingMode: "affiliated",
+      partyAName: "昆明建设集团有限公司",
+      partyBName: "昆明建材供应有限公司",
+      amountYuan: "1200000.0000",
+      amountDisplay: "¥1,200,000.00",
+      status: "in_approval",
+      statusLabel: "审批中",
+      bucket: "in_progress",
+      stage: "in_approval",
+      stageLabel: "审批中",
+      currentHandlerLabel: "合同主管（审批中）",
+      isMyTurn: true,
+      returnReason: null,
+      ownerUserId: "ui-p1-contract-user",
+      ownerName: "合同验收用户",
+      createdAt: "2026-07-14T09:20:00.000Z",
+      updatedAt: "2026-07-14T09:20:00.000Z",
+      targetPath: "/合同管理/HT-UI-001?versionId=version-ui-approval",
+      primaryActionLabel: "去审批",
+      canDeleteDraft: false,
+      draftRevision: 1,
+      endedAt: null,
+      retentionProtected: false,
+      canToggleRetention: false,
+      canInitiatePayment: false
     },
     {
-      id: "HT-UI-ARCHIVE",
-      contractNo: "HT-UI-ARCHIVE",
+      rowKey: "contract_version:version-ui-archive",
+      recordKind: "contract_version",
+      contractId: "HT-UI-ARCHIVE",
+      entityId: "version-ui-archive",
+      relationship: "inside",
+      relationshipLabel: "表内合同",
+      sourceMode: "new_approval",
+      sourceModeLabel: "新签送审",
+      code: "HT-UI-ARCHIVE",
       name: "产业园劳务分包合同",
-      project: "产业园二期",
-      counterparty: "云南智建劳务有限公司",
-      typePricing: "劳务分包合同 · 暂定金额",
-      amount: "控制金额 ¥860,000.00",
-      version: "v2",
-      currentNode: "待归档确认",
-      nodeTone: "warning",
-      ownerDepartment: "合同部",
-      pendingOwner: "合同主管",
-      stalledFor: "1 天",
-      returnReason: "-",
-      nextAction: "确认合同归档",
-      updatedAt: "07-13 16:45",
-      paymentTermsVersion: "v2"
-    },
-    {
-      id: "HT-UI-003",
-      contractNo: "HT-UI-003",
-      name: "临建设施采购合同",
-      project: "科技园项目",
-      counterparty: "云南临建设施有限公司",
-      typePricing: "材料采购合同 · 单价合同",
-      amount: "控制金额 ¥320,000.00",
-      version: "v1",
-      currentNode: "已生效",
-      nodeTone: "success",
-      ownerDepartment: "合同部",
-      pendingOwner: "-",
-      stalledFor: "-",
-      returnReason: "-",
-      nextAction: "可发起结算",
-      updatedAt: "07-12 11:30",
-      paymentTermsVersion: "v1"
+      versionNo: 2,
+      isSupplementOrChange: true,
+      projectId: "proj-ui-2",
+      projectName: "产业园二期",
+      projectContractingMode: "affiliated",
+      partyAName: "昆明建设集团有限公司",
+      partyBName: "云南智建劳务有限公司",
+      amountYuan: "860000.0000",
+      amountDisplay: "¥860,000.00",
+      status: "pending_archive_confirm",
+      statusLabel: "待归档确认",
+      bucket: "in_progress",
+      stage: "pending_archive_confirm",
+      stageLabel: "待归档确认",
+      currentHandlerLabel: "合同主管（待归档确认）",
+      isMyTurn: true,
+      returnReason: null,
+      ownerUserId: "ui-p1-contract-user",
+      ownerName: "合同验收用户",
+      createdAt: "2026-07-13T16:45:00.000Z",
+      updatedAt: "2026-07-13T16:45:00.000Z",
+      targetPath: "/合同管理/HT-UI-ARCHIVE?versionId=version-ui-archive",
+      primaryActionLabel: "去归档确认",
+      canDeleteDraft: false,
+      draftRevision: 1,
+      endedAt: null,
+      retentionProtected: false,
+      canToggleRetention: false,
+      canInitiatePayment: false
     }
   ],
-  meta: { page: 1, pageSize: 20, total: 3, totalPages: 1 },
-  summary: { formal_ledger: 3, my_drafts: 2, returned_for_revision: 0, ended: 0 }
+  meta: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
+  viewCounts: { in_progress: 2, my_drafts: 2, returned_for_revision: 0, ended: 0 },
+  stageCounts: {
+    in_approval: 1,
+    pending_seal: 0,
+    pending_archive_upload: 0,
+    pending_archive_confirm_or_confirm: 1,
+    returned_for_revision: 0
+  },
+  effectiveCrossCount: {
+    effectiveTotal: 1,
+    effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+    unclassifiedCount: 0
+  }
+};
+
+const formalLedgerBody = {
+  readAt: "2026-07-14T08:00:00.000Z",
+  companies: [{ id: "co-1", name: "昆明建设集团有限公司" }],
+  rows: [
+    {
+      id: "version-ui-archive",
+      contractId: "HT-UI-ARCHIVE",
+      projectId: "proj-ui-2",
+      projectName: "产业园二期",
+      section: "contracts",
+      relationship: "inside",
+      relationshipLabel: "表内（我方签约）",
+      sourceMode: "approved_new_contract",
+      reference: "HT-UI-ARCHIVE",
+      name: "产业园劳务分包合同",
+      signingParty: "昆明建设集团有限公司",
+      counterparty: "云南智建劳务有限公司",
+      companyEntityId: "co-1",
+      actualPayer: null,
+      amountCents: "86000000",
+      amountYuan: "860000.0000",
+      amountLabel: "有效合同额",
+      statusLabel: "已生效",
+      accountingEffect: "确认结算后计成本",
+      detailPath: "/合同管理/HT-UI-ARCHIVE",
+      initiatorName: "合同验收用户",
+      occurredAt: "2026-07-13T16:45:00.000Z",
+      createdAt: "2026-07-13T16:45:00.000Z"
+    }
+  ],
+  totals: [
+    {
+      relationship: "inside",
+      label: "表内（我方签约）",
+      count: 1,
+      knownAmountCents: "86000000",
+      knownAmountYuan: "860000.0000",
+      unknownAmountCount: 0
+    }
+  ]
 };
 
 const drafts = [
@@ -214,8 +293,17 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
     })
   }));
   await page.route("**/api/projects", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/contract-relationship-ledger?*", (route) => route.fulfill({
-    json: { readAt: "2026-07-14T08:00:00.000Z", rows: [], totals: [] }
+  await page.route("**/api/contract-relationship-ledger*", (route) => route.fulfill({
+    json: formalLedgerBody
+  }));
+  await page.route("**/api/contracts/ledger-cross-counts*", (route) => route.fulfill({
+    json: {
+      effectiveTotal: 1,
+      effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+      unclassifiedCount: 0,
+      inProgressTotal: 2,
+      inProgressByCategory: { inside: 2, outside: 0, upward: 0, owner: 0 }
+    }
   }));
   await page.route("**/api/approval-delegations/user-options", (route) => route.fulfill({
     contentType: "application/json",
@@ -281,25 +369,37 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
     headers: { "Content-Disposition": "inline; filename=contract.pdf" },
     body: "%PDF-1.4\n% preview fixture\n"
   }));
-  await page.route("**/api/contracts/lifecycle-ledger*", (route) => {
+  await page.route("**/api/contracts/workbench-unified*", (route) => {
     if (ledgerMode === "failure") {
       return route.fulfill({
         status: 500,
         contentType: "application/json",
-        body: JSON.stringify({ message: "合同台账服务暂时不可用" })
+        body: JSON.stringify({ message: "合同工作台服务暂时不可用" })
       });
     }
     if (ledgerMode === "empty") {
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
-          rows: [],
+          items: [],
           meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
-          summary: { formal_ledger: 0, my_drafts: 2, returned_for_revision: 0, ended: 0 }
+          viewCounts: { in_progress: 0, my_drafts: 2, returned_for_revision: 0, ended: 0 },
+          stageCounts: {
+            in_approval: 0,
+            pending_seal: 0,
+            pending_archive_upload: 0,
+            pending_archive_confirm_or_confirm: 0,
+            returned_for_revision: 0
+          },
+          effectiveCrossCount: {
+            effectiveTotal: 1,
+            effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+            unclassifiedCount: 0
+          }
         })
       });
     }
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify(ledgerBody) });
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(unifiedWorkbenchBody) });
   });
 
   await login(page);
@@ -307,10 +407,9 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
   await page.goto("/合同工作台");
   await expect(page.getByRole("heading", { name: "合同工作台" })).toBeVisible();
   await expect(page.getByText("科技园钢材采购合同")).toBeVisible();
-  await expect(page.getByText("材料采购合同 · 固定总价", { exact: true })).toBeVisible();
-  await expect(page.getByText("控制金额 ¥860,000.00", { exact: true })).toBeVisible();
-  await expect(page.getByText(/当前视图由服务端分页/)).toBeVisible();
-  await expect(page.locator(".data-section .t-link").filter({ hasText: "查看详情" })).toHaveCount(3);
+  await expect(page.getByText("¥860,000.00", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-testid='contract-workbench-cross-bar']")).toBeVisible();
+  await expect(page.locator("[data-testid='contract-workbench-stage-strip']")).toBeVisible();
   await captureRequiredViewports(page, "contract-ledger", "contract-ledger-normal");
 
   for (const width of [1366, 820, 390]) {
@@ -321,27 +420,24 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
     await expectNoDocumentHorizontalOverflow(page);
     await capture(page, `formal-contract-ledger-${width}x844.png`);
   }
-  const matchingContract = page.getByRole("listitem").filter({ hasText: "产业园劳务分包合同" });
+  const matchingContract = page.locator(".jg-mobile-record-card").filter({ hasText: "产业园劳务分包合同" });
   await expect(matchingContract).toContainText("HT-UI-ARCHIVE");
-  await expect(matchingContract).toContainText("控制金额 ¥860,000.00");
-  await expect(matchingContract).toContainText("待归档确认");
-  await matchingContract.getByRole("button", { name: "查看详情" }).click();
+  await expect(matchingContract).toContainText("¥860,000.00");
+  await expect(matchingContract).toContainText("已生效");
+  await matchingContract.getByRole("link", { name: "查看详情" }).click();
   await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe("/合同管理/HT-UI-ARCHIVE");
   await expect(page.getByRole("heading", { name: "产业园劳务分包合同" })).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 900 });
   ledgerMode = "failure";
   await page.goto("/合同工作台?project=科技园项目");
-  await expect(page.getByText("合同记录暂时无法读取")).toBeVisible();
-  await expect(page.locator(".business-status-summary")).toContainText("—");
-  await expect(page.getByText(/这不代表当前没有合同记录/)).toBeVisible();
-  await expect(page.getByText("数据成功加载后，将在此说明本次展示范围。")).toBeVisible();
+  await expect(page.getByText("合同工作台记录暂时无法读取")).toBeVisible();
   await capture(page, "contract-ledger-failure-1440x900.png");
 
   ledgerMode = "empty";
   await page.goto("/合同工作台?project=科技园项目");
-  await expect(page.getByText("当前条件下暂无合同记录")).toBeVisible();
-  await expect(page.getByRole("button", { name: "新建合同" })).toHaveCount(1);
+  await expect(page.getByText("办理中暂无记录")).toBeVisible();
+  await expect(page.getByRole("link", { name: "新建合同" })).toHaveCount(1);
   await capture(page, "contract-ledger-empty-1440x900.png");
   ledgerMode = "normal";
 

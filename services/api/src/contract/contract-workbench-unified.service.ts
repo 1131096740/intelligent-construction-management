@@ -11,6 +11,7 @@ import {
   CONTRACT_RELATIONSHIP_LABELS,
   CONTRACT_WORKBENCH_BUCKETS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
+  PROJECT_OVERVIEW_READ_ROLE_KEYS,
   canPerform,
   classifyContractSignedChangeForWorkbench,
   classifyContractVersionForWorkbench,
@@ -80,6 +81,12 @@ const CONTRACT_WORKBENCH_FULL_READ_ROLES = new Set<RoleKey>([
 const HISTORICAL_TAKEOVER_READ_ROLES = new Set<RoleKey>(
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS
 );
+
+/** 与 `ProjectController` 表外/对上补录读取守卫一致，避免无权岗位跳入 `/合同工作台/已签补录` 撞 403。 */
+const AFFILIATE_SIGNED_RECORD_READ_ROLES = new Set<RoleKey>([
+  ...PROJECT_OVERVIEW_READ_ROLE_KEYS.filter((role) => role !== "super_admin"),
+  "contract_staff"
+]);
 
 const VALID_RELATIONSHIPS = new Set<string>([
   "inside",
@@ -604,12 +611,13 @@ export class ContractWorkbenchUnifiedService {
     actorUserId: string,
     scopedProjectIds: string[]
   ): Promise<InternalWorkbenchRow[]> {
-    const [projects, roleKeysByProject] = await Promise.all([
+    const [projects, roleKeysByProject, hasGlobalContractDirector] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: scopedProjectIds } },
         select: { id: true, name: true, contractingMode: true }
       }),
-      this.visibility.effectiveRoleKeysByProject(actorUserId, scopedProjectIds)
+      this.visibility.effectiveRoleKeysByProject(actorUserId, scopedProjectIds),
+      this.loadHasGlobalContractDirector(actorUserId)
     ]);
 
     const projectById = new Map<string, ProjectInfo>(
@@ -1056,7 +1064,7 @@ export class ContractWorkbenchUnifiedService {
           takeover &&
           projectRoleKeys.some((r) => HISTORICAL_TAKEOVER_READ_ROLES.has(r))
             ? `/历史合同接管?projectId=${encodeURIComponent(contract.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`
-            : `/合同管理/${encodeURIComponent(contract.id)}`;
+            : `/合同管理/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(latest.id)}`;
         pushUnique({
           rowKey: `contract_version:${latest.id}`,
           recordKind: "contract_version",
@@ -1187,12 +1195,22 @@ export class ContractWorkbenchUnifiedService {
         let myUpcomingNodeName: string | null | undefined;
         let isMyTurn = false;
         let primaryActionLabel = "查看详情";
+        const isDerived = version.versionNo !== 1 || version.changeType !== "original";
+        const canDeleteDraft =
+          bucket === "my_drafts" &&
+          !isTakeover &&
+          !isDerived &&
+          !hasApprovalFacts &&
+          !draftFormalFacts.has(version.id) &&
+          !hasDirectSigningInput(version.draftData) &&
+          (contract.ownerUserId === actorUserId || hasGlobalContractDirector);
+
         const canMaintain = isContractMaintenanceRole(projectRoleKeys);
         const canReadTakeover = projectRoleKeys.some((r) => HISTORICAL_TAKEOVER_READ_ROLES.has(r));
         let targetPath =
           isTakeover && takeover && canReadTakeover
             ? `/历史合同接管?projectId=${encodeURIComponent(contract.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`
-            : `/合同管理/${encodeURIComponent(contract.id)}`;
+            : `/合同管理/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(version.id)}`;
 
         if (bucket === "in_progress") {
           if (stage === "in_approval") {
@@ -1245,9 +1263,9 @@ export class ContractWorkbenchUnifiedService {
           currentHandlerLabel = ownerName !== "未记录" ? `${ownerName}（草稿待提交）` : "草稿待提交";
           const isOwner = contract.ownerUserId === actorUserId || takeover?.createdByUserId === actorUserId;
           isMyTurn = isOwner;
-          if (!isTakeover && isOwner && canMaintain) {
-            targetPath = `/合同工作台/${encodeURIComponent(contract.id)}`;
-            primaryActionLabel = "继续编辑";
+          if (!isTakeover && (isOwner || canDeleteDraft) && canMaintain) {
+            targetPath = `/合同工作台/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(version.id)}`;
+            primaryActionLabel = isOwner ? "继续编辑" : "查看详情";
           } else if (isTakeover && isOwner && canReadTakeover) {
             primaryActionLabel = "继续填写";
           }
@@ -1256,7 +1274,7 @@ export class ContractWorkbenchUnifiedService {
           const isOwner = contract.ownerUserId === actorUserId || takeover?.createdByUserId === actorUserId;
           isMyTurn = isOwner;
           if (!isTakeover && isOwner && canMaintain) {
-            targetPath = `/合同工作台/${encodeURIComponent(contract.id)}`;
+            targetPath = `/合同工作台/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(version.id)}`;
             primaryActionLabel = "修改并重新提交";
           } else if (isTakeover && isOwner && canReadTakeover) {
             primaryActionLabel = "补充并重提";
@@ -1280,16 +1298,6 @@ export class ContractWorkbenchUnifiedService {
                   (latestInstanceId ? reasonByApprovalInstanceId.get(latestInstanceId) : null) ||
                   null)
               : null);
-
-        const isDerived = version.versionNo !== 1 || version.changeType !== "original";
-        const canDeleteDraft =
-          bucket === "my_drafts" &&
-          !isTakeover &&
-          !isDerived &&
-          !hasApprovalFacts &&
-          !draftFormalFacts.has(version.id) &&
-          !hasDirectSigningInput(version.draftData) &&
-          (contract.ownerUserId === actorUserId || projectRoleKeys.includes("contract_director"));
 
         const endedAtDate =
           bucket === "ended"
@@ -1541,6 +1549,7 @@ export class ContractWorkbenchUnifiedService {
       });
       const holders = roleHolders.get(`cd:${fact.projectId}`) ?? [];
       const isDirector = projectRoleKeys.includes("contract_director");
+      const canReadAffiliateDetail = projectRoleKeys.some((r) => AFFILIATE_SIGNED_RECORD_READ_ROLES.has(r));
       const ownerName = userNameById.get(fact.recordedByUserId) ?? "未记录";
 
       pushUnique({
@@ -1578,8 +1587,15 @@ export class ContractWorkbenchUnifiedService {
         ownerName,
         createdAt: fact.createdAt.toISOString(),
         updatedAt: fact.updatedAt.toISOString(),
-        targetPath: `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(fact.projectId)}`,
-        primaryActionLabel: isDirector ? "去复核确认" : "查看详情",
+        targetPath: canReadAffiliateDetail
+          ? `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(fact.projectId)}`
+          : "",
+        primaryActionLabel:
+          isDirector && canReadAffiliateDetail
+            ? "去复核确认"
+            : canReadAffiliateDetail
+              ? "查看详情"
+              : "查看摘要",
         canDeleteDraft: false,
         draftRevision: null,
         endedAt: null,
@@ -1604,6 +1620,7 @@ export class ContractWorkbenchUnifiedService {
       const amount = formatCentsToAmount(acc.amountCents);
       const holders = roleHolders.get(`cd:${acc.projectId}`) ?? [];
       const isDirector = projectRoleKeys.includes("contract_director");
+      const canReadAffiliateDetail = projectRoleKeys.some((r) => AFFILIATE_SIGNED_RECORD_READ_ROLES.has(r));
       const ownerName = userNameById.get(acc.recordedByUserId) ?? "未记录";
 
       pushUnique({
@@ -1639,8 +1656,15 @@ export class ContractWorkbenchUnifiedService {
         ownerName,
         createdAt: acc.createdAt.toISOString(),
         updatedAt: acc.updatedAt.toISOString(),
-        targetPath: `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(acc.projectId)}`,
-        primaryActionLabel: isDirector ? "去复核确认" : "查看详情",
+        targetPath: canReadAffiliateDetail
+          ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(acc.projectId)}`
+          : "",
+        primaryActionLabel:
+          isDirector && canReadAffiliateDetail
+            ? "去复核确认"
+            : canReadAffiliateDetail
+              ? "查看详情"
+              : "查看摘要",
         canDeleteDraft: false,
         draftRevision: null,
         endedAt: null,
@@ -1666,6 +1690,7 @@ export class ContractWorkbenchUnifiedService {
       const amount = formatCentsToAmount(rev.amountCents);
       const holders = roleHolders.get(`cd:${rev.projectId}`) ?? [];
       const isDirector = projectRoleKeys.includes("contract_director");
+      const canReadAffiliateDetail = projectRoleKeys.some((r) => AFFILIATE_SIGNED_RECORD_READ_ROLES.has(r));
       const ownerName = userNameById.get(rev.recordedByUserId) ?? "未记录";
 
       pushUnique({
@@ -1701,8 +1726,15 @@ export class ContractWorkbenchUnifiedService {
         ownerName,
         createdAt: rev.createdAt.toISOString(),
         updatedAt: rev.createdAt.toISOString(),
-        targetPath: `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(rev.projectId)}`,
-        primaryActionLabel: isDirector ? "去复核确认" : "查看详情",
+        targetPath: canReadAffiliateDetail
+          ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(rev.projectId)}`
+          : "",
+        primaryActionLabel:
+          isDirector && canReadAffiliateDetail
+            ? "去复核确认"
+            : canReadAffiliateDetail
+              ? "查看详情"
+              : "查看摘要",
         canDeleteDraft: false,
         draftRevision: null,
         endedAt: null,
@@ -2021,7 +2053,9 @@ export class ContractWorkbenchUnifiedService {
         ownerName,
         createdAt: sc.createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
-        targetPath: `/合同管理/${encodeURIComponent(contract.id)}`,
+        targetPath: sc.baseVersionId
+          ? `/合同管理/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(sc.baseVersionId)}`
+          : `/合同管理/${encodeURIComponent(contract.id)}`,
         primaryActionLabel,
         canDeleteDraft: false,
         draftRevision: null,
@@ -2408,6 +2442,27 @@ export class ContractWorkbenchUnifiedService {
       if (comment) map.set(log.approvalInstanceId, comment);
     }
     return map;
+  }
+
+  private async loadHasGlobalContractDirector(actorUserId: string): Promise<boolean> {
+    if (
+      typeof this.prisma.userPosition?.findMany !== "function" ||
+      typeof this.prisma.position?.findMany !== "function"
+    ) {
+      return false;
+    }
+    const assignments = await this.prisma.userPosition.findMany({
+      where: { userId: actorUserId, projectId: null },
+      select: { positionId: true }
+    });
+    if (!assignments.length) return false;
+    const positionIds = [...new Set(assignments.map((a) => a.positionId).filter(Boolean))];
+    if (!positionIds.length) return false;
+    const positions = await this.prisma.position.findMany({
+      where: { id: { in: positionIds } },
+      select: { key: true }
+    });
+    return positions.some((p) => p.key === "contract_director");
   }
 
   private async loadUserNames(userIds: string[]): Promise<Map<string, string>> {

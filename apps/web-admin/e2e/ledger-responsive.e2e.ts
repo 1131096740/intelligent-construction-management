@@ -228,16 +228,28 @@ test("五类业务台账在手机、平板和电脑中只由数据区横向滚�
 test("合同与结算正式台账在各视口独立查询", async ({ page }) => {
   await mockSession(page);
   const contractQueries: URLSearchParams[] = [];
-  await page.route((url) => url.pathname === "/api/contracts/lifecycle-ledger", (route) => {
+  await page.route((url) => url.pathname === "/api/contract-relationship-ledger", (route) => {
     contractQueries.push(new URL(route.request().url()).searchParams);
     return route.fulfill({
       json: {
+        readAt: "2026-12-30T00:00:00.000Z",
+        companies: [],
         rows: [],
-        summary: { formal_ledger: 0, my_drafts: 1, returned_for_revision: 1, ended: 1 },
-        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 }
+        totals: []
       }
     });
   });
+  await page.route((url) => url.pathname === "/api/contracts/ledger-cross-counts", (route) =>
+    route.fulfill({
+      json: {
+        effectiveTotal: 0,
+        effectiveByCategory: { inside: 0, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 1,
+        inProgressByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 }
+      }
+    })
+  );
   await page.route((url) => url.pathname === "/api/settlements/signed-ledger", (route) => route.fulfill({
     json: {
       rows: [{
@@ -271,7 +283,7 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
     await page.setViewportSize(viewport);
     await page.goto("/合同台账?view=my_drafts");
     await expect(page.getByRole("heading", { name: "合同台账" }).first()).toBeVisible();
-    await expect(page.getByText("当前条件下暂无合同记录")).toBeVisible();
+    await expect(page.getByText("当前筛选条件下暂无已入账合同")).toBeVisible();
     await expect(page.getByRole("button", { name: "新建合同" })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: /我的草稿/ })).toHaveCount(0);
     await expectNoDocumentHorizontalOverflow(page);
@@ -289,19 +301,19 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
       await expectHorizontalScrollOwnerIfNeeded(page.locator(".jg-table-region .t-table__content"));
     }
   }
-  expect(contractQueries).toHaveLength(responsiveViewports.length);
-  expect(contractQueries.every(query => query.get("view") === "formal_ledger" &&
-    query.get("scope") === "formal_ledger")).toBe(true);
+  expect(contractQueries.length).toBeGreaterThanOrEqual(responsiveViewports.length);
+  expect(contractQueries.every(query => query.get("section") === "contracts")).toBe(true);
   expect(legacySettlements).toEqual([]);
 
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/合同台账");
-  await page.getByPlaceholder("合同编号、名称或业务双方").fill("幕墙");
+  await page.getByPlaceholder("搜索合同编号、名称、项目或甲乙方").fill("幕墙");
   const matchingList = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.pathname === "/api/contracts/lifecycle-ledger" && url.searchParams.get("keyword") === "幕墙";
+    return url.pathname === "/api/contract-relationship-ledger" && url.searchParams.get("keyword") === "幕墙";
   });
   await page.getByRole("button", { name: "查询" }).click();
   expect((await matchingList).status()).toBe(200);
-  expect(contractQueries.at(-1)?.get("scope")).toBe("formal_ledger");
-  expect(contractQueries.at(-1)?.get("page")).toBe("1");
+  expect(contractQueries.at(-1)?.get("section")).toBe("contracts");
+  expect(contractQueries.at(-1)?.get("keyword")).toBe("幕墙");
 });

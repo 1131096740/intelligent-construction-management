@@ -690,4 +690,49 @@ describe("Plan B Phase 1: Contract Workbench vs Formal Contract Ledger & Special
     expect(directorHtml).toContain("stub-economic-review");
     expect(directorHtml).toContain("special-review-preflight-btn");
   });
+
+  it("7. ContractListPage safely handles partial/empty workbench-unified response and reloads when self-operated project clears outside filter", async () => {
+    setupAuth(["contract_staff"], ["contract_staff"]);
+    runtime.fetchContractWorkbenchUnified.mockResolvedValueOnce({} as unknown as Record<string, unknown>);
+    runtime.fetchProjectOperatingProfile.mockResolvedValueOnce({
+      projectId: "proj-self",
+      contractingMode: "self_operated"
+    });
+
+    const { scope, vm } = runSetup<{
+      unifiedRows: Ref<Array<Record<string, unknown>>>;
+      effectiveCrossCount: Ref<{ effectiveTotal: number }>;
+      serverFilters: { projectId: string; relationship: string };
+      openUnifiedReadonlySummary: (row: Record<string, unknown>) => void;
+      readonlySummaryVisible: Ref<boolean>;
+      hasUnifiedTargetPath: (row: Record<string, unknown>) => boolean;
+    }>(ContractListPage, { formalLedgerOnly: false });
+
+    for (const hook of runtime.mountedHooks) await hook();
+    await flush();
+
+    // Empty/partial response never throws and falls back cleanly to zeroed state
+    expect(vm.unifiedRows.value).toEqual([]);
+    expect(vm.effectiveCrossCount.value.effectiveTotal).toBe(0);
+
+    // Row without targetPath (e.g. budget_staff viewing affiliate pending row) uses readonly summary dialog, not dead link
+    const restrictedRow = {
+      rowKey: "affiliate_contract_fact:af-1",
+      contractId: null,
+      targetPath: "",
+      primaryActionLabel: "查看摘要"
+    };
+    expect(vm.hasUnifiedTargetPath(restrictedRow)).toBe(false);
+    vm.openUnifiedReadonlySummary(restrictedRow);
+    expect(vm.readonlySummaryVisible.value).toBe(true);
+
+    // Switching to self-operated project while relationship="outside" clears relationship AND triggers reload
+    const callsBefore = runtime.fetchContractWorkbenchUnified.mock.calls.length;
+    vm.serverFilters.relationship = "outside";
+    vm.serverFilters.projectId = "proj-self";
+    await flush();
+    expect(vm.serverFilters.relationship).toBe("");
+    expect(runtime.fetchContractWorkbenchUnified.mock.calls.length).toBeGreaterThan(callsBefore);
+    scope.stop();
+  });
 });

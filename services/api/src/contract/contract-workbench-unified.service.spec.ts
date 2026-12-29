@@ -22,6 +22,7 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
 
   function buildHarness(options?: {
     actorRolesByProject?: Map<string, string[]>;
+    globalRoleKeys?: string[];
     visibleProjectIds?: string[];
     projects?: Array<{ id: string; name: string; contractingMode?: string | null }>;
     contracts?: Array<Record<string, unknown>>;
@@ -271,8 +272,16 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
           { id: "u-other", name: "赵他人" }
         ])
       },
-      position: { findMany: jest.fn().mockResolvedValue([]) },
-      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      position: {
+        findMany: jest.fn().mockResolvedValue(
+          (options?.globalRoleKeys ?? []).map((key, idx) => ({ id: `pos-global-${idx}`, key }))
+        )
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue(
+          (options?.globalRoleKeys ?? []).map((_key, idx) => ({ positionId: `pos-global-${idx}` }))
+        )
+      },
       projectRosterMember: { findMany: jest.fn().mockResolvedValue([]) },
       approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) }
     };
@@ -984,8 +993,109 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       expect(row.primaryActionLabel).toBe("查看详情");
       expect(row.isMyTurn).toBe(false);
     }
-    // project_manager has no /历史合同接管 permission -> safe fallback to /合同管理/:contractId
-    expect(result.items.find((r) => r.entityId === "v-tk")?.targetPath).toBe("/合同管理/c-tk");
+    // project_manager has no /历史合同接管 permission -> safe fallback to /合同管理/:contractId?versionId=:versionId
+    expect(result.items.find((r) => r.entityId === "v-tk")?.targetPath).toBe("/合同管理/c-tk?versionId=v-tk");
+  });
+
+  it("B19 affiliate signed record pending_confirm rows omit 403 targetPath for non-overview roles (e.g. budget_staff/material_staff)", async () => {
+    const fixture = {
+      visibleProjectIds: ["p-aff"],
+      projects: [{ id: "p-aff", name: "联营项目", contractingMode: "affiliated" }],
+      affiliateFacts: [
+        {
+          id: "af-pending-1",
+          projectId: "p-aff",
+          externalContractReference: "BW-PENDING-1",
+          entryKind: "original",
+          effectDirection: "increase",
+          affiliateNameSnapshot: "联营施工企业",
+          counterpartyName: "钢材供应商",
+          amountCents: 100000n,
+          status: "pending_confirm",
+          recordedByUserId: "u-staff",
+          voidedAt: null,
+          createdAt: t1,
+          updatedAt: t2
+        }
+      ],
+      upwardContracts: [
+        {
+          id: "up-pending-1",
+          projectId: "p-aff",
+          contractReference: "DS-PENDING-1",
+          contractName: "对上总包合同",
+          affiliateNameSnapshot: "联营施工企业",
+          companyEntityNameSnapshot: "我方公司",
+          amountCents: 200000n,
+          status: "pending_confirm",
+          recordedByUserId: "u-staff",
+          createdAt: t1,
+          updatedAt: t2
+        }
+      ],
+      upwardRevisions: [
+        {
+          id: "rev-pending-1",
+          projectId: "p-aff",
+          contractId: "up-pending-1",
+          reason: "增量修订",
+          amountCents: 50000n,
+          status: "pending_confirm",
+          recordedByUserId: "u-staff",
+          createdAt: t2
+        }
+      ]
+    };
+
+    // budget_staff lacks PROJECT_OVERVIEW_READ_ROLE_KEYS & contract_staff -> must NOT receive 403 /合同工作台/已签补录 URL
+    const budgetHarness = buildHarness({
+      ...fixture,
+      actorRolesByProject: new Map([["p-aff", ["budget_staff"]]])
+    });
+    const budgetRes = await budgetHarness.service.listUnified("u-budget", { view: "in_progress" });
+    expect(budgetRes.items).toHaveLength(3);
+    for (const row of budgetRes.items) {
+      expect(row.targetPath).toBe("");
+      expect(row.primaryActionLabel).toBe("查看摘要");
+    }
+
+    // contract_staff CAN read /合同工作台/已签补录
+    const staffHarness = buildHarness({
+      ...fixture,
+      actorRolesByProject: new Map([["p-aff", ["contract_staff"]]])
+    });
+    const staffRes = await staffHarness.service.listUnified("u-staff", { view: "in_progress" });
+    expect(staffRes.items.find((r) => r.entityId === "af-pending-1")).toMatchObject({
+      targetPath: "/合同工作台/已签补录?type=outside&projectId=p-aff",
+      primaryActionLabel: "查看详情"
+    });
+    expect(staffRes.items.find((r) => r.entityId === "up-pending-1")).toMatchObject({
+      targetPath: "/合同工作台/已签补录?type=upward&projectId=p-aff",
+      primaryActionLabel: "查看详情"
+    });
+  });
+
+  it("appends ?versionId= to ContractVersion detail/workbench links for v1+v2 and ended versions", async () => {
+    const { service } = buildHarness({
+      actorRolesByProject: new Map([["p-aff", ["contract_staff"]]]),
+      visibleProjectIds: ["p-aff"],
+      projects: [{ id: "p-aff", name: "联营项目", contractingMode: "affiliated" }],
+      contracts: [
+        { id: "c-multi", projectId: "p-aff", source: "system", code: "HT-M", name: "多版本合同", counterparty: "乙方", ownerUserId: "u-staff", voidedAt: null, createdAt: t1, updatedAt: t3 },
+        { id: "c-end", projectId: "p-aff", source: "system", code: "HT-E", name: "已放弃合同", counterparty: "乙方", ownerUserId: "u-staff", voidedAt: null, createdAt: t1, updatedAt: t2 }
+      ],
+      versions: [
+        { id: "v-m-1", contractId: "c-multi", versionNo: 1, changeType: "original", status: "effective", amountCents: 100n, signingSubjectType: "our_company", companyEntityVersionId: "cv1", draftData: {}, createdAt: t1, updatedAt: t1 },
+        { id: "v-m-2", contractId: "c-multi", versionNo: 2, changeType: "change", status: "draft", amountCents: 150n, signingSubjectType: "our_company", companyEntityVersionId: "cv1", draftData: {}, createdAt: t2, updatedAt: t3 },
+        { id: "v-e-1", contractId: "c-end", versionNo: 1, changeType: "original", status: "abandoned", abandonReason: "取消", amountCents: 100n, signingSubjectType: "our_company", companyEntityVersionId: "cv1", draftData: {}, createdAt: t1, updatedAt: t2 }
+      ]
+    });
+
+    const drafts = await service.listUnified("u-staff", { view: "my_drafts" });
+    expect(drafts.items.find((r) => r.entityId === "v-m-2")?.targetPath).toBe("/合同工作台/c-multi?versionId=v-m-2");
+
+    const ended = await service.listUnified("u-staff", { view: "ended" });
+    expect(ended.items.find((r) => r.entityId === "v-e-1")?.targetPath).toBe("/合同管理/c-end?versionId=v-e-1");
   });
 
   it("enforces self-operated project rule, dateFrom/dateTo on createdAt, pagination, and unpaged export (>100 rows without truncation)", async () => {
@@ -1229,7 +1339,7 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
     const staffDrafts = await staffHarness.service.listUnified("u-staff", { view: "my_drafts" });
     expect(staffDrafts.items.map((r) => r.entityId)).toEqual(["v-own"]);
 
-    // contract_director supervises ContractVersion drafts, but NEVER sees other users' external/owner drafts
+    // Project-scoped contract_director (no global role) supervising another user's draft gets read-only /合同管理/:id?versionId= and canDeleteDraft=false (B17)
     const dirHarness = buildHarness({
       ...sharedFixture,
       actorRolesByProject: new Map([["p-aff", ["contract_director"]]])
@@ -1239,10 +1349,26 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       sort: "amount:desc"
     });
     expect(dirDrafts.items.map((r) => r.entityId)).toEqual(["v-own", "v-other"]);
-    // Director supervising another user's draft gets read-only targetPath /合同管理/:id (not editor)
     expect(dirDrafts.items.find((r) => r.entityId === "v-other")).toMatchObject({
-      targetPath: "/合同管理/c-other-draft",
-      primaryActionLabel: "查看详情"
+      targetPath: "/合同管理/c-other-draft?versionId=v-other",
+      primaryActionLabel: "查看详情",
+      canDeleteDraft: false
+    });
+
+    // Global contract_director supervising another user's pristine draft gets canDeleteDraft=true AND workbench targetPath with versionId (B17)
+    const globalDirHarness = buildHarness({
+      ...sharedFixture,
+      globalRoleKeys: ["contract_director"],
+      actorRolesByProject: new Map([["p-aff", ["contract_director"]]])
+    });
+    const globalDirDrafts = await globalDirHarness.service.listUnified("u-dir", {
+      view: "my_drafts",
+      sort: "amount:desc"
+    });
+    expect(globalDirDrafts.items.find((r) => r.entityId === "v-other")).toMatchObject({
+      targetPath: "/合同工作台/c-other-draft?versionId=v-other",
+      primaryActionLabel: "查看详情",
+      canDeleteDraft: true
     });
   });
 });

@@ -49,7 +49,7 @@ test("财务申请→领导终审→财务出款与独立到账→项目负责�
 });
 
 test("合同、财务及经营五个页面在同一项目读取一致的三类金额", async ({ page }, info) => {
-  const pages = [['/合同工作台', 'contract_staff'], ['/结算工作台', 'contract_staff'], ['/付款管理', 'finance_staff'], ['/统一资金办理工作台', 'finance_staff'], ['/项目经营', 'project_manager']];
+  const pages = [['/合同台账', 'contract_staff'], ['/结算工作台', 'contract_staff'], ['/付款管理', 'finance_staff'], ['/统一资金办理工作台', 'finance_staff'], ['/项目经营', 'project_manager']];
   for (const [index, [path, role]] of pages.entries()) {
     await login(page, role);
     const response = page.waitForResponse(res => {
@@ -57,16 +57,27 @@ test("合同、财务及经营五个页面在同一项目读取一致的三类�
       return res.request().method() === "GET" && url.pathname === "/api/contract-relationship-ledger" &&
         url.searchParams.get("projectId") === f.projectId && url.searchParams.get("section") === "contracts";
     });
-    await page.goto(`${path}?projectId=${f.projectId}&ledgerSection=contracts`);
+    const url = path === "/合同台账"
+      ? `${path}?projectId=${f.projectId}`
+      : `${path}?projectId=${f.projectId}&ledgerSection=contracts`;
+    await page.goto(url);
     const result = await response;
     await expectHttpStatus(result, 200, info, index + 1);
     const value = await result.json();
     expect(value.totals.map((item: { relationship: string; knownAmountCents: string }) => [item.relationship, item.knownAmountCents]))
       .toEqual(expect.arrayContaining([["inside", "500000"], ["outside", "100000"], ["upward", "700000"]]));
-    const ledger = page.getByRole("region", { name: "签约关系分类台账" }).first();
-    await expect(ledger).toBeVisible();
-    for (const amount of ["5,000.00", "1,000.00", "7,000.00"]) {
-      await expect(ledger.locator(".relationship-ledger__totals")).toContainText(amount);
+    if (path === "/合同台账") {
+      const subtotals = page.locator(".full-contract-ledger__subtotals");
+      await expect(subtotals).toBeVisible();
+      for (const amount of ["5,000.00", "1,000.00", "7,000.00"]) {
+        await expect(subtotals).toContainText(amount);
+      }
+    } else {
+      const ledger = page.getByRole("region", { name: "签约关系分类台账" }).first();
+      await expect(ledger).toBeVisible();
+      for (const amount of ["5,000.00", "1,000.00", "7,000.00"]) {
+        await expect(ledger.locator(".relationship-ledger__totals")).toContainText(amount);
+      }
     }
     await page.screenshot({ path: info.outputPath(`${path.slice(1)}.png`), fullPage: true });
   }
