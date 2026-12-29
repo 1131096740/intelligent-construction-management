@@ -3,6 +3,47 @@
     class="full-settlement-ledger"
     aria-label="全口径已确认结算台账"
   >
+    <JgPageHeader title="结算台账">
+      <template #actions>
+        <JgBusinessRecordLink
+          :to="workbenchInProgressRoute"
+          appearance="button-outline"
+          size="medium"
+          :label="workbenchInProgressButtonLabel"
+          :new-tab="false"
+          data-testid="settlement-ledger-in-progress-link"
+        />
+        <t-button
+          v-if="canExportLedger"
+          variant="outline"
+          size="medium"
+          :disabled="loading || Boolean(loadError)"
+          :loading="exporting"
+          data-testid="settlement-ledger-export-btn"
+          @click="exportFilteredLedger"
+        >
+          导出当前筛选
+        </t-button>
+      </template>
+    </JgPageHeader>
+
+    <div
+      class="jg-scope-cross-bar"
+      role="status"
+      data-testid="settlement-ledger-cross-link-bar"
+    >
+      <span class="jg-scope-cross-bar__text">
+        本台账仅统计已确认生效的正式结算（共 {{ effectiveTotalDisplay }} 笔，含历史接管期初、已签结算与正负冲减，不含草稿与待复核）；当前范围内另有 {{ inProgressTotalDisplay }} 笔结算正在复核办理中
+      </span>
+      <JgBusinessRecordLink
+        :to="workbenchInProgressRoute"
+        size="small"
+        label="前往结算工作台跟进 →"
+        :new-tab="false"
+        data-testid="settlement-ledger-cross-workbench-link"
+      />
+    </div>
+
     <t-alert
       v-if="isSelectedProjectSelfOperated"
       theme="info"
@@ -12,18 +53,22 @@
 
     <div
       class="full-settlement-ledger__subtotals"
+      :class="{ 'full-settlement-ledger__subtotals--two': isSelectedProjectSelfOperated }"
+      role="group"
       aria-label="4 类结算独立分口径小计"
     >
-      <t-card
+      <t-button
         v-for="card in subtotalCards"
         :key="card.key"
-        :bordered="true"
-        class="subtotal-card"
+        variant="outline"
+        class="subtotal-card jg-subtotal-card"
         :class="{ 'is-active': filters.relationship === card.key }"
+        :aria-pressed="filters.relationship === card.key"
+        :data-subtotal-category="card.key"
         @click="toggleCategoryCard(card.key)"
       >
-        <div class="subtotal-card__body">
-          <div class="subtotal-card__head">
+        <span class="subtotal-card__body">
+          <span class="subtotal-card__head">
             <span class="subtotal-card__title">
               <span>{{ card.titleMain }}</span>
               <span
@@ -31,25 +76,47 @@
                 class="subtotal-card__scope"
               >{{ card.titleScope }}</span>
             </span>
-            <t-tag
+            <JgStatusTag
               class="subtotal-card__tag"
+              :label="card.shortLabel"
+              :tone="card.theme"
               size="small"
-              variant="light"
-              :theme="card.theme"
-            >
-              {{ card.shortLabel }}
-            </t-tag>
-          </div>
+              :dot="false"
+            />
+          </span>
           <strong class="subtotal-card__value">{{ card.count }} 笔</strong>
           <span class="subtotal-card__meta">
             {{ card.amountPrefix }} {{ card.amountText }}
           </span>
-          <span class="subtotal-card__note">
+          <span
+            class="subtotal-card__note"
+            :class="{ 'subtotal-card__note--unknown': card.unknownCount > 0 }"
+          >
             {{ card.unknownCount > 0 ? `另含 ${card.unknownCount} 笔金额待确定（不计作 ¥0.00）` : card.boundaryNote }}
           </span>
-        </div>
-      </t-card>
+        </span>
+      </t-button>
     </div>
+
+    <t-alert
+      v-if="unclassifiedCount > 0"
+      theme="warning"
+      :close="false"
+      data-testid="settlement-ledger-unclassified-alert"
+      :message="`另有 ${unclassifiedCount} 笔「待确认分类」结算未归入上述四类，点击筛选核对`"
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="text"
+          theme="primary"
+          data-testid="settlement-ledger-unclassified-btn"
+          @click="toggleUnclassifiedFilter"
+        >
+          {{ filters.relationship === "unclassified" ? "取消筛选" : "点击筛选核对" }}
+        </t-button>
+      </template>
+    </t-alert>
 
     <section
       class="jg-ledger-card"
@@ -60,7 +127,7 @@
           已确认结算台账
           <JgBusinessHelp
             title="全口径结算口径说明"
-            text="全口径结算台账汇集当前授权范围内全部已确认/已生效结算（含历史接管期初、已签结算登记、表外/对上/业主补录结算及旧系统结算），不含草稿与待复核单据；4 类签约关系分别独立小计，绝不跨关系混加，导出 Excel 亦不跨关系求和。"
+            text="全口径结算台账汇集当前授权范围内全部已确认/已生效结算（含历史接管期初、已签结算登记、表外/对上/业主补录结算、业主收入结算及旧系统结算），不含草稿与待复核单据；4 类签约关系分别独立小计，绝不跨关系混加，导出 Excel 亦不跨关系求和。"
           />
         </h2>
         <span class="full-settlement-ledger__count">
@@ -69,57 +136,20 @@
       </div>
 
       <JgFilterBar
+        v-model:keyword="filters.keyword"
+        v-model:expanded="showMoreFilters"
         title="全口径结算台账筛选"
         filter-mode="server"
+        keyword-placeholder="搜索结算编号、合同、项目或甲乙方"
+        keyword-aria-label="搜索结算编号、合同、项目或甲乙方"
+        :active-filter-count="activeAdvancedFilterCount"
+        :has-active-filters="hasActiveFilters"
+        :show-search-button="true"
+        :loading="loading"
         embedded
+        @search="loadLedger"
+        @reset="resetFilters"
       >
-        <template #actions>
-          <t-button
-            variant="outline"
-            size="small"
-            :aria-expanded="showMoreFilters"
-            @click="showMoreFilters = !showMoreFilters"
-          >
-            {{ showMoreFilters ? "收起筛选" : "更多筛选" }}
-          </t-button>
-          <t-button
-            v-if="canExportLedger"
-            variant="outline"
-            size="small"
-            :disabled="loading || Boolean(loadError)"
-            :loading="exporting"
-            @click="exportFilteredLedger"
-          >
-            导出当前筛选
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            @click="resetFilters"
-          >
-            重置
-          </t-button>
-          <t-button
-            theme="primary"
-            variant="outline"
-            size="small"
-            :loading="loading"
-            @click="loadLedger"
-          >
-            查询
-          </t-button>
-        </template>
-
-        <label class="filter-field filter-field--keyword">
-          <span class="sr-only">关键词</span>
-          <t-input
-            v-model="filters.keyword"
-            placeholder="搜索结算编号、合同、项目或甲乙方"
-            aria-label="搜索结算编号、合同、项目或甲乙方"
-            clearable
-            @enter="loadLedger"
-          />
-        </label>
         <label class="filter-field filter-field--select">
           <span class="sr-only">签约关系</span>
           <t-select
@@ -139,7 +169,7 @@
             @change="loadLedger"
           />
         </label>
-        <label :class="['filter-field', 'filter-field--select', { 'jg-desktop-record-list': !showMoreFilters }]">
+        <label class="filter-field filter-field--select">
           <span class="sr-only">所属项目</span>
           <t-select
             v-model="filters.projectId"
@@ -151,44 +181,60 @@
             @change="loadLedger"
           />
         </label>
-        <label
-          v-show="showMoreFilters"
-          class="filter-field"
-        >
-          <span>开始日期</span>
-          <t-date-picker
-            v-model="filters.dateFrom"
-            value-type="YYYY-MM-DD"
-            aria-label="筛选开始日期"
-            clearable
-            @change="loadLedger"
-          />
-        </label>
-        <label
-          v-show="showMoreFilters"
-          class="filter-field"
-        >
-          <span>结束日期</span>
-          <t-date-picker
-            v-model="filters.dateTo"
-            value-type="YYYY-MM-DD"
-            aria-label="筛选结束日期"
-            clearable
-            @change="loadLedger"
-          />
-        </label>
-        <label
-          v-show="showMoreFilters"
-          class="filter-field"
-        >
-          <span>排序</span>
-          <t-select
-            v-model="filters.sort"
-            :options="sortOptions"
-            aria-label="选择排序方式"
-            @change="handleSortFilterChange"
-          />
-        </label>
+        <template #advanced>
+          <label class="filter-field">
+            <span>我方公司分账</span>
+            <t-select
+              v-model="filters.companyEntityId"
+              :options="companyEntityOptions"
+              filterable
+              clearable
+              placeholder="全部我方公司"
+              aria-label="按我方公司分账筛选"
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>统计基准日（可选）</span>
+            <t-date-picker
+              v-model="filters.asOf"
+              value-type="YYYY-MM-DD"
+              placeholder="默认查全部已确认"
+              aria-label="选择统计基准日"
+              clearable
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>开始日期</span>
+            <t-date-picker
+              v-model="filters.dateFrom"
+              value-type="YYYY-MM-DD"
+              aria-label="筛选开始日期"
+              clearable
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>结束日期</span>
+            <t-date-picker
+              v-model="filters.dateTo"
+              value-type="YYYY-MM-DD"
+              aria-label="筛选结束日期"
+              clearable
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>排序</span>
+            <t-select
+              v-model="filters.sort"
+              :options="sortOptions"
+              aria-label="选择排序方式"
+              @change="handleSortFilterChange"
+            />
+          </label>
+        </template>
       </JgFilterBar>
 
       <BusinessFeedback
@@ -226,30 +272,38 @@
               </span>
             </template>
             <template #relationship="{ row }">
-              <t-tag
+              <JgStatusTag
+                :label="relationshipShortLabel(row.relationship)"
+                :tone="relationshipTheme(row.relationship)"
                 size="small"
-                variant="light"
-                :theme="relationshipTheme(row.relationship)"
-              >
-                {{ relationshipShortLabel(row.relationship) }}
-              </t-tag>
+                :dot="false"
+              />
             </template>
             <template #sourceMode="{ row }">
-              <t-tag
+              <JgStatusTag
+                :label="sourceModeLabel(row.sourceMode, row.relationship)"
+                :tone="sourceModeTheme(row.sourceMode)"
                 size="small"
-                variant="light"
-                :theme="sourceModeTheme(row.sourceMode)"
-              >
-                {{ sourceModeLabel(row.sourceMode, row.relationship) }}
-              </t-tag>
+                :dot="false"
+              />
             </template>
             <template #reference="{ row }">
               <JgBusinessRecordLink
+                v-if="rowDetailTarget(row)"
                 :new-tab="false"
-                :to="rowDetailTarget(row)"
+                :to="rowDetailTarget(row)!"
                 :label="row.reference || '—'"
                 mono
               />
+              <t-link
+                v-else
+                theme="primary"
+                size="small"
+                class="jg-mono-code"
+                @click="openReadonlySummary(row)"
+              >
+                {{ row.reference || "—" }}
+              </t-link>
             </template>
             <template #initiatorName="{ row }">
               {{ row.initiatorName || "—" }}
@@ -267,20 +321,31 @@
               {{ formatCreatedAt(row.createdAt) }}
             </template>
             <template #statusLabel="{ row }">
-              <t-tag
+              <JgStatusTag
+                :label="row.statusLabel || '已确认'"
+                tone="success"
                 size="small"
-                variant="light"
-                theme="success"
-              >
-                {{ row.statusLabel || "已确认" }}
-              </t-tag>
+              />
             </template>
             <template #operation="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="false"
-                :to="rowDetailTarget(row)"
-                label="查看原单"
-              />
+              <div class="ledger-row-actions">
+                <JgBusinessRecordLink
+                  v-if="rowDetailTarget(row)"
+                  :new-tab="false"
+                  :to="rowDetailTarget(row)!"
+                  size="small"
+                  label="查看详情"
+                />
+                <t-link
+                  v-else
+                  theme="primary"
+                  size="small"
+                  data-testid="settlement-ledger-readonly-summary-btn"
+                  @click="openReadonlySummary(row)"
+                >
+                  查看详情
+                </t-link>
+              </div>
             </template>
           </JgLedgerTable>
 
@@ -288,6 +353,7 @@
             v-else
             empty-title="当前筛选条件下暂无已确认结算"
             empty-description="可切换签约关系、结算来源或清空关键词后重试；待复核与草稿结算请前往「结算工作台」办理。"
+            :empty-actions="[{ label: '前往结算工作台', to: '/结算工作台' }]"
           />
         </div>
 
@@ -296,40 +362,151 @@
           class="jg-mobile-record-list settlement-mobile-list"
           :aria-busy="loading"
         >
-          <BusinessMobileCards
-            v-if="loading || displayedRows.length"
-            :items="mobileLedgerCards"
-            :loading="loading"
-          />
+          <div
+            v-if="displayedRows.length"
+            class="full-settlement-mobile-cards"
+          >
+            <div
+              v-for="row in displayedRows"
+              :key="row.id"
+              role="row"
+            >
+              <JgMobileRecordCard
+                :title="row.name || row.projectName || row.reference || '已确认结算'"
+                :code="row.reference && row.reference !== '—' ? row.reference : undefined"
+                :subtitle="mobileRowSubtitle(row)"
+                :status-label="row.statusLabel || '已确认'"
+                status-tone="success"
+                status-variant="dot"
+                :amount="formatRowAmount(row)"
+                amount-label="结算金额"
+                :parties="mobileRowParties(row)"
+                :facts="mobileRowFacts(row)"
+                :footer-meta="mobileRowFooterMeta(row)"
+              >
+                <template #actions>
+                  <JgBusinessRecordLink
+                    v-if="rowDetailTarget(row)"
+                    :new-tab="false"
+                    :to="rowDetailTarget(row)!"
+                    appearance="mobile-primary"
+                    size="small"
+                    label="查看详情"
+                  />
+                  <t-button
+                    v-else
+                    size="small"
+                    variant="outline"
+                    theme="primary"
+                    @click="openReadonlySummary(row)"
+                  >
+                    查看详情
+                  </t-button>
+                </template>
+              </JgMobileRecordCard>
+            </div>
+          </div>
           <JgResultState
-            v-else
+            v-else-if="!loading"
             empty-title="当前筛选条件下暂无已确认结算"
-            empty-description="可调整筛选条件后重新查询。"
+            empty-description="可调整筛选条件后重新查询；待复核与草稿结算请前往「结算工作台」查看。"
+            :empty-actions="[{ label: '前往结算工作台', to: '/结算工作台' }]"
           />
         </div>
       </template>
     </section>
+
+    <t-dialog
+      v-model:visible="readonlySummaryVisible"
+      attach="body"
+      header="已确认结算只读摘要"
+      width="560px"
+      :cancel-btn="null"
+      confirm-btn="关闭"
+      @confirm="readonlySummaryVisible = false"
+    >
+      <t-descriptions
+        v-if="readonlySummaryRow"
+        :column="2"
+        bordered
+        size="small"
+        data-testid="settlement-ledger-readonly-dialog"
+      >
+        <t-descriptions-item label="签约关系">
+          {{ relationshipShortLabel(readonlySummaryRow.relationship) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="结算来源">
+          {{ sourceModeLabel(readonlySummaryRow.sourceMode, readonlySummaryRow.relationship) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="结算编号 / 期间">
+          {{ readonlySummaryRow.reference || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="状态">
+          {{ readonlySummaryRow.statusLabel || "已确认" }}
+        </t-descriptions-item>
+        <t-descriptions-item
+          label="合同 / 业务名称"
+          :span="2"
+        >
+          {{ readonlySummaryRow.name || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="所属项目">
+          {{ readonlySummaryRow.projectName || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="结算金额">
+          {{ formatRowAmount(readonlySummaryRow) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="甲方">
+          {{ readonlySummaryRow.signingParty || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="乙方">
+          {{ resolveCounterpartyName(readonlySummaryRow) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="确认 / 结算日期">
+          {{ formatBeijingDate(readonlySummaryRow.occurredAt) }}
+        </t-descriptions-item>
+        <t-descriptions-item label="经办人">
+          {{ readonlySummaryRow.initiatorName || "—" }}
+        </t-descriptions-item>
+        <t-descriptions-item
+          label="口径说明"
+          :span="2"
+        >
+          {{ readonlySummaryRow.accountingEffect || "已确认生效的正式结算依据" }}
+        </t-descriptions-item>
+      </t-descriptions>
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import type {
-  ContractRelationship,
-  ContractRelationshipLedger,
-  ContractRelationshipLedgerRow
+import {
+  CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
+  hasNavigationEntryAccess,
+  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+  PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  type ContractRelationship,
+  type ContractRelationshipLedger,
+  type ContractRelationshipLedgerRow
 } from "@jiangkong/shared-domain";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, type RouteLocationRaw } from "vue-router";
 import { readSingleRouteQuery } from "../../../lib/new-tab-navigation";
 import { resolveNextSettlementTableSort } from "../settlement-list.config";
+import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
 import {
   exportContractRelationshipLedger,
   fetchContractRelationshipLedger,
   type RelationshipLedgerSourceMode
 } from "../../../api/contract-relationship-ledger.api";
-import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
+import {
+  fetchProjects,
+  fetchSettlementLedgerCrossCounts,
+  saveBlob,
+  type SettlementLedgerCrossCountsResponse
+} from "../../../api/core-flow-read.api";
 import {
   fetchProjectOperatingProfile,
   resolveProjectContractingMode
@@ -339,14 +516,20 @@ import type { PersonalTableSort } from "../../../app/personal-table-preferences"
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
 import { useAuthStore } from "../../../auth/auth.store";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
-import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
-import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordParties
+} from "../../../components/JgMobileRecordCard.vue";
+import JgPageHeader from "../../../components/JgPageHeader.vue";
+import JgResultState from "../../../components/JgResultState.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../../lib/money";
+import { canReadHistoricalContractTakeovers } from "../../business-readonly-access";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
 type MainCategory = "inside" | "outside" | "upward" | "owner";
@@ -358,20 +541,56 @@ defineProps<{
 
 const route = useRoute();
 const auth = useAuthStore();
+const actorRoleKeys = computed(() => auth.user?.roleKeys ?? []);
+const allActorRoleKeys = computed(() => [
+  ...(auth.user?.roleKeys ?? []),
+  ...(auth.user?.globalRoleKeys ?? [])
+]);
+
+const OPERATING_PROFILE_READ_ROLES = new Set<string>([
+  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+  "contract_staff"
+]);
+const SIGNED_SETTLEMENT_PAGE_ROLES = new Set<string>(CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS);
+
+const canReadOperatingProfile = computed(() =>
+  allActorRoleKeys.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))
+);
+const canAccessProjectWorkbench = computed(() =>
+  hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canAccessOwnerSettlementPayment = computed(() =>
+  hasNavigationEntryAccess("owner_settlement_payments", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+);
+const canAccessSignedSettlementPage = computed(() =>
+  allActorRoleKeys.value.some((role) => SIGNED_SETTLEMENT_PAGE_ROLES.has(role))
+);
+const canReadTakeovers = computed(() =>
+  canReadHistoricalContractTakeovers(actorRoleKeys.value)
+);
+
 const isCompact = useCompactViewport();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
 const showMoreFilters = ref(false);
 const ledger = ref<ContractRelationshipLedger | null>(null);
+const crossCounts = ref<SettlementLedgerCrossCountsResponse | null>(null);
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
+const fallbackCompanyEntities = ref<Array<{ id: string; name: string }>>([]);
 const isSelectedProjectSelfOperated = ref(false);
+const readonlySummaryVisible = ref(false);
+const readonlySummaryRow = ref<FullSettlementLedgerRow | null>(null);
 let projectProfileSeq = 0;
+let crossCountSeq = 0;
 
 const filters = reactive<{
   relationship: "" | ContractRelationship;
   sourceMode: "" | RelationshipLedgerSourceMode;
   projectId: string;
+  companyEntityId: string;
+  asOf: string;
   keyword: string;
   dateFrom: string;
   dateTo: string;
@@ -380,15 +599,22 @@ const filters = reactive<{
   relationship: "",
   sourceMode: "",
   projectId: readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project"),
+  companyEntityId: readSingleRouteQuery(route.query, "companyEntityId"),
+  asOf: readSingleRouteQuery(route.query, "asOf"),
   keyword: readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword"),
-  dateFrom: "",
-  dateTo: "",
-  sort: ""
+  dateFrom: readSingleRouteQuery(route.query, "dateFrom"),
+  dateTo: readSingleRouteQuery(route.query, "dateTo"),
+  sort: readSingleRouteQuery(route.query, "sort")
 });
+if (filters.companyEntityId || filters.asOf || filters.dateFrom || filters.dateTo || filters.sort) {
+  showMoreFilters.value = true;
+}
 
 const appliedFilters = ref<{
   sourceMode: "" | RelationshipLedgerSourceMode;
   projectId: string;
+  companyEntityId: string;
+  asOf: string;
   keyword: string;
   dateFrom: string;
   dateTo: string;
@@ -396,19 +622,69 @@ const appliedFilters = ref<{
 }>({
   sourceMode: "",
   projectId: "",
+  companyEntityId: "",
+  asOf: "",
   keyword: "",
   dateFrom: "",
   dateTo: "",
   sort: ""
 });
 
-const categoryOptions = [
-  { label: "全部签约关系", value: "" },
-  { label: "表内下游（我方 ↔ 下游）", value: "inside" },
-  { label: "表外下游（施工企业 ↔ 下游）", value: "outside" },
-  { label: "对上应收（施工企业 ↔ 我方）", value: "upward" },
-  { label: "业主收入（业主 ↔ 施工企业）", value: "owner" }
-];
+const unclassifiedCount = computed(() => {
+  const fromTotals = (ledger.value?.totals ?? []).find((item) => item.relationship === "unclassified")?.count;
+  if (typeof fromTotals === "number") return fromTotals;
+  return (ledger.value?.rows ?? []).filter((row) => row.relationship === "unclassified").length;
+});
+
+const effectiveTotalDisplay = computed(() => {
+  if (crossCounts.value) return crossCounts.value.effectiveTotal;
+  return ledger.value?.rows.length ?? 0;
+});
+
+const inProgressTotalDisplay = computed(() => crossCounts.value?.inProgressTotal ?? 0);
+
+const workbenchInProgressRoute = computed<RouteLocationRaw>(() => ({
+  path: "/结算工作台",
+  ...(filters.projectId ? { query: { projectId: filters.projectId } } : {})
+}));
+
+const workbenchInProgressButtonLabel = computed(() =>
+  crossCounts.value
+    ? `查看办理中（${crossCounts.value.inProgressTotal} 笔）→`
+    : "查看办理中 →"
+);
+
+const categoryOptions = computed(() => {
+  const options: Array<{ label: string; value: "" | ContractRelationship }> = [
+    { label: "全部签约关系", value: "" },
+    { label: "表内下游（我方 ↔ 下游）", value: "inside" }
+  ];
+  if (!isSelectedProjectSelfOperated.value) {
+    options.push(
+      { label: "表外下游（施工企业 ↔ 下游）", value: "outside" },
+      { label: "对上应收（施工企业 ↔ 我方）", value: "upward" }
+    );
+  }
+  options.push({ label: "业主收入（业主 ↔ 施工企业）", value: "owner" });
+  if (unclassifiedCount.value > 0 || filters.relationship === "unclassified") {
+    options.push({ label: "待确认分类", value: "unclassified" });
+  }
+  return options;
+});
+
+const companyEntityOptions = computed(() => {
+  const merged = new Map<string, string>();
+  for (const company of fallbackCompanyEntities.value) {
+    if (company.id && company.name) merged.set(company.id, company.name);
+  }
+  for (const company of ledger.value?.companies ?? []) {
+    if (company.id && company.name) merged.set(company.id, company.name);
+  }
+  return [
+    { label: "全部我方公司", value: "" },
+    ...Array.from(merged.entries()).map(([value, label]) => ({ label, value }))
+  ];
+});
 
 const sourceModeOptions = [
   { label: "全部结算来源", value: "" },
@@ -592,25 +868,51 @@ const displayedRows = computed<FullSettlementLedgerRow[]>(() => {
   return rows.filter((row) => row.relationship === filters.relationship);
 });
 
-const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
-  displayedRows.value.map((row) => ({
-    id: row.id,
-    title: row.name || row.projectName || row.reference || "已确认结算",
-    code: row.reference || "—",
-    meta: `${relationshipShortLabel(row.relationship)} · ${sourceModeLabel(row.sourceMode, row.relationship)}`,
-    status: row.statusLabel || "已确认",
-    tone: "success",
-    amount: formatRowAmount(row),
-    facts: [
-      { label: "所属项目", value: row.projectName || "—" },
-      { label: "经办人", value: row.initiatorName || "—" },
-      { label: "确认日期", value: formatBeijingDate(row.occurredAt) },
-      { label: "创建时间", value: formatCreatedAt(row.createdAt) }
-    ],
-    nextAction: "查看原单",
-    to: rowDetailTarget(row)
-  }))
+const activeAdvancedFilterCount = computed(() =>
+  [filters.companyEntityId, filters.asOf, filters.dateFrom, filters.dateTo, filters.sort].filter(Boolean).length
 );
+
+const hasActiveFilters = computed(() =>
+  Boolean(
+    filters.keyword.trim() ||
+    filters.relationship ||
+    filters.sourceMode ||
+    filters.projectId ||
+    activeAdvancedFilterCount.value > 0
+  )
+);
+
+function mobileRowSubtitle(row: FullSettlementLedgerRow): string {
+  return [
+    row.projectName || "",
+    relationshipShortLabel(row.relationship),
+    sourceModeLabel(row.sourceMode, row.relationship)
+  ]
+    .filter((item) => item && item !== "—")
+    .join(" · ");
+}
+
+function mobileRowParties(row: FullSettlementLedgerRow): JgMobileRecordParties {
+  return {
+    payerName: row.signingParty || "—",
+    payeeName: resolveCounterpartyName(row),
+    payerLabel: "甲方",
+    payeeLabel: "乙方"
+  };
+}
+
+function mobileRowFacts(row: FullSettlementLedgerRow): JgMobileRecordFact[] {
+  return [
+    { key: "occurredAt", label: "确认日期", value: formatBeijingDate(row.occurredAt) },
+    { key: "createdAt", label: "创建时间", value: formatCreatedAt(row.createdAt) }
+  ];
+}
+
+function mobileRowFooterMeta(row: FullSettlementLedgerRow): string {
+  return [row.initiatorName || "", formatBeijingDate(row.occurredAt || row.createdAt)]
+    .filter((item) => item && item !== "—")
+    .join(" · ");
+}
 
 const subtotalCards = computed(() => {
   const byRel = new Map((ledger.value?.totals ?? []).map((item) => [item.relationship, item]));
@@ -655,7 +957,11 @@ const subtotalCards = computed(() => {
       boundaryNote: "项目收入口径，绝不与下游混加"
     }
   ];
-  return specs.map((spec) => {
+  const visibleSpecs = isSelectedProjectSelfOperated.value
+    ? specs.filter((spec) => spec.key === "inside" || spec.key === "owner")
+    : specs;
+
+  return visibleSpecs.map((spec) => {
     const stat = byRel.get(spec.key);
     const amountText = stat?.knownAmountYuan
       ? `¥${stat.knownAmountYuan}`
@@ -686,6 +992,7 @@ function relationshipTheme(rel: ContractRelationship): TagTone {
   if (rel === "inside") return "primary";
   if (rel === "upward") return "warning";
   if (rel === "owner") return "success";
+  if (rel === "unclassified") return "danger";
   return "default";
 }
 
@@ -723,19 +1030,39 @@ function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
   );
 }
 
+async function loadCrossCounts() {
+  const seq = ++crossCountSeq;
+  try {
+    const result = await fetchSettlementLedgerCrossCounts(
+      filters.projectId ? { projectId: filters.projectId } : undefined
+    );
+    if (seq === crossCountSeq) {
+      crossCounts.value = result;
+    }
+  } catch {
+    if (seq === crossCountSeq) {
+      crossCounts.value = null;
+    }
+  }
+}
+
 watch(
   () => filters.projectId,
   async (nextProjectId) => {
+    void loadCrossCounts();
     const seq = ++projectProfileSeq;
-    if (!nextProjectId) {
+    if (!nextProjectId || !canReadOperatingProfile.value) {
       isSelectedProjectSelfOperated.value = false;
       return;
     }
     try {
       const profile = await fetchProjectOperatingProfile(nextProjectId);
       if (seq !== projectProfileSeq) return;
-      isSelectedProjectSelfOperated.value =
-        resolveProjectContractingMode(profile) === "self_operated";
+      const selfOperated = resolveProjectContractingMode(profile) === "self_operated";
+      isSelectedProjectSelfOperated.value = selfOperated;
+      if (selfOperated && (filters.relationship === "outside" || filters.relationship === "upward")) {
+        filters.relationship = "";
+      }
     } catch {
       if (seq !== projectProfileSeq) return;
       isSelectedProjectSelfOperated.value = false;
@@ -748,23 +1075,68 @@ function toggleCategoryCard(key: MainCategory) {
   filters.relationship = filters.relationship === key ? "" : key;
 }
 
-function rowDetailTarget(row: ContractRelationshipLedgerRow): string {
-  if (row.detailPath && !row.detailPath.startsWith("/项目经营")) {
-    return row.detailPath;
+function toggleUnclassifiedFilter() {
+  filters.relationship = filters.relationship === "unclassified" ? "" : "unclassified";
+}
+
+function openReadonlySummary(row: FullSettlementLedgerRow) {
+  readonlySummaryRow.value = row;
+  readonlySummaryVisible.value = true;
+}
+
+function rowDetailTarget(row: ContractRelationshipLedgerRow): string | null {
+  if (typeof row.detailPath === "string") {
+    const detailPath = row.detailPath.trim();
+    if (!detailPath) {
+      return null;
+    }
+    if (detailPath.startsWith("/合同工作台/已签补录")) {
+      if (row.relationship === "owner" && row.projectId) {
+        return canAccessOwnerSettlementPayment.value
+          ? `/业主结算与收款?projectId=${encodeURIComponent(row.projectId)}`
+          : null;
+      }
+      if ((row.relationship === "outside" || row.relationship === "upward") && row.projectId) {
+        return canAccessProjectWorkbench.value
+          ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=settlement`
+          : null;
+      }
+      return null;
+    }
+    if (detailPath.startsWith("/项目经营")) {
+      return canAccessProjectWorkbench.value ? detailPath : null;
+    }
+    if (detailPath.startsWith("/业主结算与收款")) {
+      return canAccessOwnerSettlementPayment.value ? detailPath : null;
+    }
+    if (detailPath.startsWith("/结算工作台/已签登记")) {
+      return canAccessSignedSettlementPage.value ? detailPath : null;
+    }
+    if (detailPath.startsWith("/历史合同接管")) {
+      return canReadTakeovers.value ? detailPath : null;
+    }
+    if (detailPath.startsWith("/结算管理/") || detailPath.startsWith("/合同管理/")) {
+      return detailPath;
+    }
+    return detailPath;
   }
-  if (row.sourceMode === "signed_settlement") {
-    return `/结算工作台/已签登记?projectId=${encodeURIComponent(row.projectId)}&settlementId=${encodeURIComponent(row.id)}`;
+
+  if (row.sourceMode === "signed_settlement" && row.projectId && row.id) {
+    return canAccessSignedSettlementPage.value
+      ? `/结算工作台/已签登记?projectId=${encodeURIComponent(row.projectId)}&settlementId=${encodeURIComponent(row.id)}`
+      : null;
   }
-  if (row.relationship === "owner") {
-    return `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`;
+  if (row.relationship === "owner" && row.projectId) {
+    return canAccessOwnerSettlementPayment.value
+      ? `/业主结算与收款?projectId=${encodeURIComponent(row.projectId)}`
+      : null;
   }
-  if (row.relationship === "upward") {
-    return `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`;
+  if ((row.relationship === "outside" || row.relationship === "upward") && row.projectId) {
+    return canAccessProjectWorkbench.value
+      ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=settlement`
+      : null;
   }
-  if (row.relationship === "outside") {
-    return `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(row.projectId)}`;
-  }
-  return "/结算工作台";
+  return null;
 }
 
 async function loadLedger() {
@@ -774,6 +1146,8 @@ async function loadLedger() {
   const querySnapshot = {
     sourceMode: filters.sourceMode,
     projectId: filters.projectId,
+    companyEntityId: filters.companyEntityId,
+    asOf: filters.asOf,
     keyword: filters.keyword.trim(),
     dateFrom: filters.dateFrom,
     dateTo: filters.dateTo,
@@ -785,6 +1159,8 @@ async function loadLedger() {
       section: "settlements",
       ...(querySnapshot.projectId ? { projectId: querySnapshot.projectId } : {}),
       ...(querySnapshot.sourceMode ? { sourceMode: querySnapshot.sourceMode } : {}),
+      ...(querySnapshot.companyEntityId ? { companyEntityId: querySnapshot.companyEntityId } : {}),
+      ...(querySnapshot.asOf ? { asOf: querySnapshot.asOf } : {}),
       ...(querySnapshot.keyword ? { keyword: querySnapshot.keyword } : {}),
       ...(querySnapshot.dateFrom ? { dateFrom: querySnapshot.dateFrom } : {}),
       ...(querySnapshot.dateTo ? { dateTo: querySnapshot.dateTo } : {}),
@@ -806,6 +1182,8 @@ async function exportFilteredLedger() {
       ...(filters.relationship ? { relationship: filters.relationship } : {}),
       ...(query.sourceMode ? { sourceMode: query.sourceMode } : {}),
       ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.companyEntityId ? { companyEntityId: query.companyEntityId } : {}),
+      ...(query.asOf ? { asOf: query.asOf } : {}),
       ...(query.keyword ? { keyword: query.keyword } : {}),
       ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
       ...(query.dateTo ? { dateTo: query.dateTo } : {}),
@@ -824,6 +1202,8 @@ function resetFilters() {
   filters.relationship = "";
   filters.sourceMode = "";
   filters.projectId = "";
+  filters.companyEntityId = "";
+  filters.asOf = "";
   filters.keyword = "";
   filters.dateFrom = "";
   filters.dateTo = "";
@@ -845,13 +1225,38 @@ async function loadProjectOptions() {
   }
 }
 
+async function loadCompanyEntities() {
+  try {
+    const companies = await fetchActiveCompanyEntities();
+    fallbackCompanyEntities.value = companies.map((item) => ({ id: item.id, name: item.name }));
+  } catch {
+    fallbackCompanyEntities.value = [];
+  }
+}
+
 watch(
-  () => [route.query.projectId, route.query.project, route.query.q, route.query.keyword] as const,
+  () => [
+    route.query.projectId,
+    route.query.project,
+    route.query.companyEntityId,
+    route.query.asOf,
+    route.query.q,
+    route.query.keyword
+  ] as const,
   () => {
     const nextProjectId = readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project");
+    const nextCompanyEntityId = readSingleRouteQuery(route.query, "companyEntityId");
+    const nextAsOf = readSingleRouteQuery(route.query, "asOf");
     const nextKeyword = readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword");
-    if (nextProjectId !== filters.projectId || nextKeyword !== filters.keyword) {
+    if (
+      nextProjectId !== filters.projectId ||
+      nextCompanyEntityId !== filters.companyEntityId ||
+      nextAsOf !== filters.asOf ||
+      nextKeyword !== filters.keyword
+    ) {
       filters.projectId = nextProjectId;
+      filters.companyEntityId = nextCompanyEntityId;
+      filters.asOf = nextAsOf;
       filters.keyword = nextKeyword;
       void loadLedger();
     }
@@ -860,6 +1265,7 @@ watch(
 
 onMounted(() => {
   void loadProjectOptions();
+  void loadCompanyEntities();
   void loadLedger();
 });
 </script>
@@ -877,6 +1283,10 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
+.full-settlement-ledger__subtotals--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 @media (max-width: 1023px) {
   .full-settlement-ledger__subtotals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -884,16 +1294,28 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
-  .full-settlement-ledger__subtotals {
+  .full-settlement-ledger__subtotals,
+  .full-settlement-ledger__subtotals--two {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .subtotal-card {
-  cursor: pointer;
+  height: auto;
+  padding: var(--jg-space-md);
+  text-align: left;
+  justify-content: flex-start;
+  align-items: stretch;
+  white-space: normal;
+  background: var(--jg-color-bg-surface);
   border-color: var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   transition: border-color var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.subtotal-card :deep(.t-button__text) {
+  display: block;
+  width: 100%;
 }
 
 .subtotal-card.is-active {
@@ -948,6 +1370,10 @@ onMounted(() => {
   font-size: var(--jg-font-size-mini);
 }
 
+.subtotal-card__note--unknown {
+  color: var(--jg-color-warning);
+}
+
 .full-settlement-ledger__head {
   min-height: 44px;
 }
@@ -995,16 +1421,9 @@ onMounted(() => {
   width: auto;
 }
 
-.filter-field--keyword {
-  min-width: min(100%, 200px);
-  max-width: 260px;
-  flex: 1 1 220px;
-}
-
 @media (max-width: 767px) {
   .filter-field,
-  .filter-field--select,
-  .filter-field--keyword {
+  .filter-field--select {
     flex: 1 1 100%;
     width: 100%;
     max-width: none;
@@ -1022,28 +1441,18 @@ onMounted(() => {
   margin: var(--jg-space-md);
 }
 
+.ledger-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
 .settlement-mobile-list {
   padding: var(--jg-space-sm);
 }
 
-.ledger-compact :deep(td) {
-  overflow-wrap: anywhere;
-}
-
-.ledger-compact :deep(th) {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.ledger-compact__amount {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.ledger-compact__meta {
-  display: block;
-  margin-top: var(--jg-space-xs);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+.full-settlement-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
 }
 </style>

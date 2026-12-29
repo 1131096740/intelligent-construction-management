@@ -91,7 +91,7 @@ describe("Settlement footer 3-4 decimal precision & workbench export filter pass
     expect(parsed.searchParams.get("sort")).toBe("amount:desc");
 
     const listSource = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
-    expect(listSource).toContain("downloadSettlementLedgerExport({");
-    expect(listSource).toContain("view: activeView.value");
+    expect(listSource).toContain("exportSettlementWorkbenchUnified({");
+    expect(listSource).toContain("view: activeTab.value");
   });
 });

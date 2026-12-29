@@ -31,8 +31,8 @@ describe("settlement ledger page configuration", () => {
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("<JgLedgerSummaryCell");
     expect(source).toContain("useTablePreferences");
-    expect(source).toContain('pageId: "settlement-ledger"');
-    expect(source).toContain("schemaVersion: 5");
+    expect(source).toContain('pageId: "settlement-workbench-unified"');
+    expect(source).toContain("schemaVersion: 1");
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain('filter-mode="server"');
     expect(source).toContain("<JgStatusTag");
@@ -52,21 +52,22 @@ describe("settlement ledger page configuration", () => {
     expect(source).not.toContain("<input");
   });
 
-  it("uses the settlement root workbench with server filters and no per-project draft fan-out", () => {
+  it("uses the Plan B unified settlement workbench with server filters and no per-project draft fan-out", () => {
     const source = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
     expect(source).not.toContain("历史草稿");
-    expect(source).toContain("fetchSettlementWorkbenchLedger");
+    expect(source).toContain("fetchSettlementWorkbenchUnified");
     expect(source).toContain("<t-pagination");
     expect(source).not.toContain("draftId: row.id");
     expect(source).not.toContain("listSettlementDraftRecords");
     expect(source).not.toContain("filterSettlementLedgerRows");
   });
 
-  it("keeps the recorded end reason, opens historical drafts read-only, and enforces explicit newTab on row links", () => {
+  it("keeps return reason visibility, enforces explicit newTab on row links, and provides in-page readonly summary dialog", () => {
     const source = readFileSync(new URL("./SettlementListPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("row.abandonReason || row.returnReason || '—'");
+    expect(source).toContain("row.returnReason");
     expect(source).toContain(':new-tab="false"');
     expect(source).toContain('label="已签结算登记"');
+    expect(source).toContain("settlement-workbench-readonly-dialog");
     expect(source).not.toContain("row.copyAvailable");
     expect(source).not.toContain("复制为新草稿");
     expect(source).not.toContain("copyAbandonedSettlementDraft");

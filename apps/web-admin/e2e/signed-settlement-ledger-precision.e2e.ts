@@ -48,6 +48,18 @@ for (const [label, viewport] of [
     await signedSettlementFixture(page, "confirmed");
     const pageErrors: string[] = [];
     page.on("pageerror", error => pageErrors.push(error.message));
+    await page.route(url => url.pathname === "/api/settlements/ledger-cross-counts", route => route.fulfill({
+      json: {
+        effectiveTotal: rows.length,
+        effectiveByCategory: { inside: rows.length, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 0,
+        inProgressByStage: { pending_review: 0, pending_confirm: 0, legacy_in_progress: 0 }
+      }
+    }));
+    await page.route(url => url.pathname === "/api/company-entities", route => route.fulfill({
+      json: [{ id: "co-1", name: "四川建工智管建筑工程有限公司" }]
+    }));
     await page.route(url => url.pathname === "/api/contract-relationship-ledger", route => {
       const query = new URL(route.request().url()).searchParams;
       const filtered = query.get("section") === "settlements" && query.get("keyword") === keyword && query.get("sort") === sort;

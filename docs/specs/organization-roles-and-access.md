@@ -22,13 +22,13 @@
 | `deputy_general_manager` | 副总经理 | 公司级管理；在全部新签合同、合同重大变更、合同付款及综合采购付款（含项目与公司日常）串联审批中保留必签节点 |
 | `project_manager` | 项目经理 | 项目级核心管理；**凡挂项目的串联审批业务一律排第 1 棒**（涵盖合同、变更、履约确认、采购、付款、资金计划、报销、垫资归还及关联项目的对外出借/坏账核销）；可发起所辖项目合同付款申请与项目资金计划，并仅可发起关联本人当前有效管辖项目的对外出借申请；禁止访问全局借款总台账 |
 | `contract_director` | 合同部主管 | 公司级跨项目合同与结算主管（`IAM-02`）；可看并办理全部项目合同/结算/复核与合同付款申请；唯一复核确认已签结算、线下已签合同补充变更、一般合同归档确认、历史合同接管终审归档，以及施工企业外部结算与上游结算事实的录入与复核确认 |
-| `contract_staff` | 合同员 | 合同经办人（支持公司级或项目级双范围任职）；负责合同草稿、正文编辑、一般双方归档PDF上传、已签结算登记、历史合同接管首步录入（禁填非零期初已付）、补充变更发起、按任职范围发起合同付款申请（经 `/付款工作台`，不开放敏感付款台账），以及施工企业外部结算与上游结算事实录入 |
-| `budget_director` | 预算部主管 | 公司级预算专业岗位；合同重大变更与结算不再作为强制必审节点，保留按需协同查看边界 |
-| `budget_staff` | 预算员 | 预算专业岗位，支持按需参与协同查看 |
+| `contract_staff` | 合同员 | 合同经办人（支持公司级或项目级双范围任职）；负责合同草稿、正文编辑、一般双方归档PDF上传、已签结算登记、历史合同接管首步录入（禁填非零期初已付）、补充变更发起、按任职范围只读查阅「结算台账」（公司级看全公司、项目级仅看所属项目）与发起合同付款申请（经 `/付款工作台`，不开放敏感付款台账），以及施工企业外部结算与上游结算事实录入 |
+| `budget_director` | 预算部主管 | 公司级预算专业岗位；合同重大变更与结算不再作为强制必审节点，保有全部启用项目「结算台账」只读查阅权与按需协同查看边界（不开放敏感付款台账） |
+| `budget_staff` | 预算员 | 预算专业岗位，可按所属项目范围只读查阅「结算台账」，支持按需参与协同查看（不开放敏感付款台账） |
 | `finance_director` | 财务总监 / 财务主管 | 公司级财务主管（`IAM-02`）；看全部项目合同/结算/付款台账、资金流水与统一借款总台账；参与串联审批、确认财务更正、历史合同接管期初金额只读复核（含定向退回出纳/发起人）及历史无合同费用核实/确认/激活；保有全站 7 类对公实付兜底代办（原因+密码）及跨名合同实付抵扣、同人双向显式互抵与双轨补录/收款的密码确认把关权 |
 | `finance_accountant` | 会计（`#617` 拆分，`2026-12-23` 全量只读收口） | **全站 100% 只读查账**（全项目合同/结算/付款台账、资金流水、统一借款总台账、历史接管与附件核对），彻底收回全站所有历史接管/历史费用/结算/项目资料等写与确认权限，严禁承担出纳实付、借款写操作或业务审批越权 |
 | `finance_staff` | 出纳（`#617` & `2026-12-23` 调整） | 负责全站 7 类已批准待付对公户实际付款/放款登记（含对外出借对公放款及同名合同实付抵扣）、付款凭证上传、收款确认、现金/公司资金核对、**历史合同接管第 2 步期初已付/已收填报（`contract.takeover.cashier.submit`，支持 0 元确认）**、**历史无合同费用录入（`history_expense.manage`）**，以及补录已出借/收回本金/同人双向互抵的协助提交（待财务主管复核） |
-| `material_director` | 物资部主管 | 公司级物资主管（`IAM-02`）；管理全部项目零星材料采购与审批，可发起合同付款申请（经 `/付款工作台`，不开放敏感付款台账），并参与材料/机械类合同及付款串联审批（含付款全链只读权限，`#507`） |
+| `material_director` | 物资部主管 | 公司级物资主管（`IAM-02`）；管理全部项目零星材料采购与审批，可只读查阅全部启用项目「结算台账」并发起合同付款申请（经 `/付款工作台`，不开放敏感付款台账），并参与材料/机械类合同及付款串联审批（含付款全链只读权限，`#507`） |
 | `material_staff` | 物资员 | 项目物资经办人；发起并办理所辖项目零星材料采购申请、实际采购与采购付款发起，并可发起所辖项目合同付款申请（经 `/付款工作台`，不开放敏感付款台账） |
 | `engineering_department_director` | 工程技术部主管 | 全公司仅允许 1 位有效在职主管，由 `chairman` 唯一批准，不要求先任工程成员或项目经理（`2026-10-23`） |
 | `engineering_department_member` | 工程技术部成员 | 按普通工程人员管理，无项目经理前置资格要求（`2026-10-23`） |
@@ -67,6 +67,14 @@
 6. **合同付款申请发起权限与敏感台账隔离（`2026-12-24`）**：
    - **8 岗位发起清单（`payment.create`）**：`contract_staff`、`contract_director`、`project_manager`、`comprehensive_director`、`comprehensive_staff`、`material_staff`、`material_director`、`engineering_director`（与 `temporary_contract_advance.create` 对齐，且业务录入字段权限直接复用 `ACTION_REQUIRED_ROLES["payment.create"]`）。普通员工（`employee`）、财务三岗（`finance_staff`/`finance_accountant`/`finance_director`）、预算岗及 `super_admin` 均不可发起合同付款申请。
    - **项目隔离与台账边界不变**：纯项目级岗位（`project_manager`、`material_staff`、`engineering_director`）严禁跨项目发起付款；公司级岗位（`contract_director`、`material_director`、`comprehensive_director`）按公司级范围办理；双范围岗位（`contract_staff`、`comprehensive_staff`，属 `DUAL_SCOPE_ROLE_KEYS`）按其实际公司级或项目级任职范围办理；新增物资/工程岗不设合同类型限制。`payment_plan.*`（项目资金计划）与 `SENSITIVE_LEDGER_READ_ROLE_KEYS`（`ledger_payment` = `/付款管理`）权限集合保持不变，无敏感台账权限的发起岗（`contract_staff`、`material_staff`、`material_director`、`engineering_director`）通过 `/付款工作台` 发起、管理本人草稿并查看本人已提交的 `/付款管理/:paymentId` 详情，前端按 `ledger_payment` 能力隐藏/替换返回付款台账入口。
+7. **结算台账独立 14 岗只读边界（`2026-12-30` 老板拍板，与付款台账严格拆分）**：
+   - **独立拆出 `SETTLEMENT_LEDGER_READ_ROLE_KEYS`（14 岗）**：作为「结算台账」（`/结算台账`、`ledger_settlement`、`GET /contract-relationship-ledger?section=settlements`、`GET /settlements/ledger-cross-counts`）的前后端唯一权限真相源（严禁包含 `super_admin`）：
+     - 保留原 10 敏感岗：`chairman`、`general_manager`、`deputy_general_manager`、`finance_director`、`finance_accountant`、`finance_staff`、`comprehensive_director`、`comprehensive_staff`、`project_manager`（所辖项目范围）、`contract_director`；
+     - 新增开放 4 岗纯只读查阅：
+       1. **`contract_staff`（合同员）与 `budget_staff`（预算员）**：按现行 `ProjectVisibilityService` 任职范围只读查阅**本人所属项目**结算台账（若 `contract_staff` 被配置为公司级岗位则按公司级可见规则查看全公司，仅配项目岗位时严格限定所属项目）；
+       2. **`material_director`（物资部主管）与 `budget_director`（预算部主管）**：按公司级全项目可见范围只读查阅**全部启用项目**结算台账。
+   - **纯查账与无 403 深链红线**：新增 4 岗仅获结算台账纯查账查阅边界，不因此自动获得 `/项目经营` 或非授权写操作；对无 `/项目经营` 入口权限的岗位（如 `contract_staff`/`budget_staff`），点击表外/对上结算详情或工作台待办时优先跳可访问入口或在站内弹出只读摘要弹窗，绝不跳转 403 或错跳合同已签补录页。
+   - **付款台账边界严格不变**：「合同付款台账」（`/付款管理`、`ledger_payment`、`GET /contract-relationship-ledger?section=payments`）及 `SENSITIVE_LEDGER_READ_ROLE_KEYS` 仍严格维持原 **10 敏感岗**不变。
 
 ---
 

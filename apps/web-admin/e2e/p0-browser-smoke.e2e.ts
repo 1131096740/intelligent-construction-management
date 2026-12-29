@@ -2001,6 +2001,86 @@ test("enterprise UI geometry sentinels enforce filter width, header alignment, z
     asOf: "2026-12-11",
     readAt: "2026-12-11T08:00:00Z"
   });
+  await page.route((url) => url.pathname === "/api/settlements/workbench-unified", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            rowKey: "signed_contract_settlement:settle-geo-1",
+            recordKind: "signed_contract_settlement",
+            entityId: "settle-geo-1",
+            settlementId: "settle-geo-1",
+            sourceMode: "signed_settlement",
+            sourceModeLabel: "已签结算登记",
+            relationship: "inside",
+            relationshipLabel: "表内下游",
+            direction: "positive",
+            code: "JS-OPEN-FC2FEBBC-2026-0001",
+            title: "西山区草海市政钢材供应框架合同 11月已签结算",
+            period: "2026-11",
+            projectId: "proj-geo-1",
+            projectName: "西山区草海片区市政配套工程",
+            projectContractingMode: "external_construction_enterprise",
+            contractKind: "downstream",
+            contractId: "contract-geo-1",
+            contractNo: "HT-OPEN-FC2FEBBC-2026-0001",
+            contractName: "西山区草海市政钢材供应框架合同",
+            signingParty: "昆明建工总包有限公司",
+            counterparty: "云南建工钢材供应链有限公司",
+            settlementCategory: "progress",
+            settlementCategoryLabel: "进度结算",
+            amountCents: "128050000",
+            amountYuan: "1280500.0000",
+            amountDisplay: "¥1,280,500.00",
+            payableAmountYuan: "1280500.0000",
+            retentionWithheldYuan: "0.0000",
+            deductionAmountYuan: "0.0000",
+            status: "pending_review",
+            statusLabel: "待合同主管复核",
+            bucket: "in_progress",
+            stage: "pending_review",
+            stageLabel: "待合同主管复核",
+            currentHandlerLabel: "合同主管",
+            isMyTurn: true,
+            returnReason: null,
+            ownerUserId: "u-staff",
+            ownerName: "合同经办",
+            createdAt: "2026-12-11T08:00:00.000Z",
+            updatedAt: "2026-12-11T08:00:00.000Z",
+            targetPath: "/结算工作台/已签登记?projectId=proj-geo-1&settlementId=settle-geo-1",
+            primaryActionLabel: "去复核",
+            canDeleteDraft: false,
+            draftRevision: 1
+          }
+        ],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { in_progress: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: {
+          pending_review: 1,
+          pending_confirm: 0,
+          legacy_in_progress: 0,
+          returned_for_revision: 0
+        },
+        effectiveCrossCount: {
+          canReadLedger: true,
+          effectiveTotal: 1,
+          effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+          unclassifiedCount: 0
+        }
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/settlements/ledger-cross-counts", (route) =>
+    route.fulfill({
+      json: {
+        effectiveTotal: 1,
+        effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 1,
+        inProgressByStage: { pending_review: 1, pending_confirm: 0, legacy_in_progress: 0 }
+      }
+    })
+  );
   await page.route((url) => url.pathname === "/api/settlements/workbench", (route) =>
     route.fulfill({
       json: {
@@ -2625,6 +2705,86 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
     asOf: "2026-12-26",
     readAt: "2026-12-26T08:00:00Z"
   });
+  await page.route((url) => url.pathname === "/api/settlements/workbench-unified", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            rowKey: "signed_contract_settlement:settle-typo-1",
+            recordKind: "signed_contract_settlement",
+            entityId: "settle-typo-1",
+            settlementId: "settle-typo-1",
+            sourceMode: "signed_settlement",
+            sourceModeLabel: "已签结算登记",
+            relationship: "inside",
+            relationshipLabel: "表内下游",
+            direction: "positive",
+            code: "JS-TYPO-2026-0001",
+            title: "西山区草海片区市政配套钢材采购框架合同 12月已签结算",
+            period: "2026-12",
+            projectId: "proj-typo-1",
+            projectName: "西山区草海片区市政配套工程",
+            projectContractingMode: "external_construction_enterprise",
+            contractKind: "downstream",
+            contractId: "contract-typo-1",
+            contractNo: "HT-TYPO-2026-0001",
+            contractName: "西山区草海片区市政配套钢材采购框架合同",
+            signingParty: "昆明建工总包有限公司",
+            counterparty: "云南建工钢材供应链有限公司",
+            settlementCategory: "progress",
+            settlementCategoryLabel: "进度结算",
+            amountCents: "1280500000",
+            amountYuan: "12805000.0000",
+            amountDisplay: "¥12,805,000.00",
+            payableAmountYuan: "12805000.0000",
+            retentionWithheldYuan: "0.0000",
+            deductionAmountYuan: "0.0000",
+            status: "pending_review",
+            statusLabel: "待合同主管复核",
+            bucket: "in_progress",
+            stage: "pending_review",
+            stageLabel: "待合同主管复核",
+            currentHandlerLabel: "合同主管",
+            isMyTurn: true,
+            returnReason: null,
+            ownerUserId: "u-staff",
+            ownerName: "合同经办",
+            createdAt: "2026-12-26T08:00:00.000Z",
+            updatedAt: "2026-12-26T08:00:00.000Z",
+            targetPath: "/结算工作台/已签登记?projectId=proj-typo-1&settlementId=settle-typo-1",
+            primaryActionLabel: "去复核",
+            canDeleteDraft: false,
+            draftRevision: 1
+          }
+        ],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { in_progress: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: {
+          pending_review: 1,
+          pending_confirm: 0,
+          legacy_in_progress: 0,
+          returned_for_revision: 0
+        },
+        effectiveCrossCount: {
+          canReadLedger: true,
+          effectiveTotal: 1,
+          effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+          unclassifiedCount: 0
+        }
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/settlements/ledger-cross-counts", (route) =>
+    route.fulfill({
+      json: {
+        effectiveTotal: 1,
+        effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 1,
+        inProgressByStage: { pending_review: 1, pending_confirm: 0, legacy_in_progress: 0 }
+      }
+    })
+  );
   await page.route((url) => url.pathname === "/api/settlements/workbench", (route) =>
     route.fulfill({
       json: {

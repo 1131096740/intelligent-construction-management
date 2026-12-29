@@ -5,7 +5,10 @@ import type {
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type {
   SettlementWorkbenchArchiveStatusFilter,
-  SettlementWorkbenchStatusFilter
+  SettlementWorkbenchStatusFilter,
+  SettlementWorkbenchUnifiedDirectionFilter,
+  SettlementWorkbenchUnifiedRow,
+  SettlementWorkbenchUnifiedStageFilter
 } from "../../api/settlement-core.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
@@ -440,4 +443,225 @@ export function hasMeaningfulReturnReason(
 ): boolean {
   const reason = (row.abandonReason || row.returnReason || "").trim();
   return Boolean(reason && reason !== "-" && reason !== "—");
+}
+
+export const SETTLEMENT_WORKBENCH_UNIFIED_DEFAULT_SORT: PersonalTableSort = {
+  key: "updatedAt",
+  direction: "desc"
+};
+
+export const settlementWorkbenchStageFilterOptions: ReadonlyArray<{
+  value: "" | Exclude<SettlementWorkbenchUnifiedStageFilter, "returned_for_revision">;
+  label: string;
+}> = [
+  { value: "", label: "全部阶段" },
+  { value: "pending_review", label: "待合同主管复核" },
+  { value: "pending_confirm", label: "表外/对上/业主待确认" },
+  { value: "legacy_in_progress", label: "旧流程在办" }
+];
+
+export const settlementWorkbenchDirectionFilterOptions: ReadonlyArray<{
+  value: "" | SettlementWorkbenchUnifiedDirectionFilter;
+  label: string;
+}> = [
+  { value: "", label: "全部结算方向" },
+  { value: "positive", label: "正数结算" },
+  { value: "negative", label: "负数冲减" }
+];
+
+export const settlementWorkbenchSortOptions: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "", label: "最近更新倒序（默认）" },
+  { value: "updatedAt:asc", label: "最近更新正序" },
+  { value: "createdAt:desc", label: "创建时间倒序" },
+  { value: "createdAt:asc", label: "创建时间正序" },
+  { value: "amount:desc", label: "结算金额从高到低" },
+  { value: "amount:asc", label: "结算金额从低到高" },
+  { value: "projectName:asc", label: "所属项目正序" },
+  { value: "projectName:desc", label: "所属项目倒序" },
+  { value: "code:asc", label: "结算编号正序" },
+  { value: "code:desc", label: "结算编号倒序" }
+];
+
+export const settlementWorkbenchUnifiedColumnDefs: readonly JgLedgerColumnDefinition<SettlementWorkbenchUnifiedRow>[] =
+  [
+    { key: "relationship", label: "合同分类", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+    {
+      key: "matterSummary",
+      label: "结算事项与归属",
+      required: true,
+      defaultWidth: 268,
+      minWidth: 220,
+      cellRole: "full-name"
+    },
+    {
+      key: "parties",
+      label: "甲方 / 乙方",
+      defaultWidth: 216,
+      minWidth: 180,
+      cellRole: "full-name"
+    },
+    {
+      key: "amountDisplay",
+      label: "结算金额（元）",
+      defaultWidth: 168,
+      minWidth: 148,
+      align: "right",
+      cellRole: "money",
+      sortable: true
+    },
+    {
+      key: "statusLabel",
+      label: "状态与待办",
+      defaultWidth: 176,
+      minWidth: 152,
+      cellRole: "full-name"
+    },
+    {
+      key: "ownerName",
+      label: "经办与创建时间",
+      defaultWidth: 136,
+      minWidth: 116,
+      cellRole: "short",
+      sortable: true
+    },
+    {
+      key: "sourceMode",
+      label: "来源类型",
+      defaultVisible: false,
+      defaultWidth: 120,
+      minWidth: 100,
+      cellRole: "short"
+    },
+    {
+      key: "period",
+      label: "结算期间",
+      defaultVisible: false,
+      defaultWidth: 116,
+      minWidth: 96,
+      cellRole: "short"
+    },
+    {
+      key: "projectName",
+      label: "所属项目",
+      defaultVisible: false,
+      defaultWidth: 196,
+      minWidth: 156,
+      cellRole: "full-name",
+      sortable: true
+    },
+    {
+      key: "returnReason",
+      label: "退回/作废原因",
+      defaultVisible: false,
+      defaultWidth: 208,
+      minWidth: 156,
+      cellRole: "summary"
+    },
+    {
+      key: "updatedAt",
+      label: "最近更新",
+      defaultVisible: false,
+      defaultWidth: 156,
+      minWidth: 140,
+      cellRole: "time",
+      sortable: true
+    },
+    {
+      key: "operation",
+      label: "操作",
+      required: true,
+      fixed: "right",
+      defaultWidth: 128,
+      minWidth: 108,
+      cellRole: "actions",
+      resizable: false
+    }
+  ];
+
+const UNIFIED_SORT_COLUMN_TO_SERVER: Record<string, string> = {
+  updatedAt: "updatedAt",
+  ownerName: "createdAt",
+  createdAt: "createdAt",
+  amountDisplay: "amount",
+  projectName: "projectName",
+  code: "code"
+};
+
+const SERVER_TO_UNIFIED_SORT_COLUMN: Record<string, string> = {
+  updatedAt: "updatedAt",
+  createdAt: "ownerName",
+  amount: "amountDisplay",
+  projectName: "projectName",
+  project: "projectName",
+  code: "code"
+};
+
+export function mapSettlementWorkbenchSortToServerParam(sort: PersonalTableSort | null): string {
+  if (!sort) return "";
+  const field = UNIFIED_SORT_COLUMN_TO_SERVER[sort.key];
+  if (!field) return "";
+  if (field === "updatedAt" && sort.direction === "desc") return "";
+  return `${field}:${sort.direction}`;
+}
+
+export function parseServerSortToSettlementWorkbenchSort(rawSort: string): PersonalTableSort {
+  const trimmed = rawSort.trim();
+  if (!trimmed) return { ...SETTLEMENT_WORKBENCH_UNIFIED_DEFAULT_SORT };
+  const [rawField, rawDirection] = trimmed.split(":");
+  const key = SERVER_TO_UNIFIED_SORT_COLUMN[rawField];
+  if (!key) return { ...SETTLEMENT_WORKBENCH_UNIFIED_DEFAULT_SORT };
+  return { key, direction: rawDirection === "asc" ? "asc" : "desc" };
+}
+
+export function expandSettlementWorkbenchExportColumnKeys(
+  visibleColumnKeys: readonly string[]
+): string[] {
+  const expanded: string[] = [];
+  const pushUnique = (key: string) => {
+    if (!expanded.includes(key)) expanded.push(key);
+  };
+  for (const key of visibleColumnKeys) {
+    if (key === "operation") continue;
+    if (key === "relationship") {
+      pushUnique("relationshipLabel");
+      continue;
+    }
+    if (key === "sourceMode") {
+      pushUnique("sourceModeLabel");
+      continue;
+    }
+    if (key === "matterSummary") {
+      pushUnique("code");
+      pushUnique("title");
+      pushUnique("period");
+      pushUnique("projectName");
+      pushUnique("contractNo");
+      pushUnique("contractName");
+      continue;
+    }
+    if (key === "parties") {
+      pushUnique("signingParty");
+      pushUnique("counterparty");
+      continue;
+    }
+    if (key === "amountDisplay") {
+      pushUnique("directionLabel");
+      pushUnique("amountNumeric");
+      pushUnique("amountDisplay");
+      continue;
+    }
+    if (key === "statusLabel") {
+      pushUnique("statusLabel");
+      pushUnique("stageLabel");
+      pushUnique("currentHandlerLabel");
+      continue;
+    }
+    if (key === "ownerName") {
+      pushUnique("ownerName");
+      pushUnique("createdAt");
+      continue;
+    }
+    pushUnique(key);
+  }
+  return expanded;
 }
