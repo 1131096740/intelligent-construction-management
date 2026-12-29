@@ -398,13 +398,14 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       handlerUserId: handlerId, createdByUserId: handlerId
     };
     const image = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#4f8a5b" } }).png().toBuffer();
+    const watermarkedImage = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#3c6e47" } }).png().toBuffer();
     const photo = await app.get(FileService).uploadPrivateFile({
       originalName: `${label}历史收货.png`, mimeType: "image/png", sizeBytes: image.length,
       uploadedByUserId: handlerId, buffer: image
     });
     const watermarked = await app.get(FileService).uploadPrivateFile({
-      originalName: `${label}历史收货-水印.png`, mimeType: "image/png", sizeBytes: image.length,
-      uploadedByUserId: handlerId, buffer: image
+      originalName: `${label}历史收货-水印.png`, mimeType: "image/png", sizeBytes: watermarkedImage.length,
+      uploadedByUserId: handlerId, buffer: watermarkedImage
     });
     const reviewedAt = new Date();
     const review = await prisma.$transaction(async (tx) => {

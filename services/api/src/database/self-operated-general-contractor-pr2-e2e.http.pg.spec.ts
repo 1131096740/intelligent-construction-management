@@ -1499,19 +1499,30 @@ describePg16(
         );
 
         // 验证 OperatingProjectionReadModel 中多公司持资归集严格按 companyEntityId 归属到云南署舜（19000 + 12000 = 31000 元 = 3,100,000 分），协作公司为 0
-        const projection = expectStatus<{
-          companyProjectFundsByCompanyCents?: Record<string, string>;
+        const gcProjection = expectStatus<{
+          actualFunds?: { companyProjectFundsCents?: string };
         }>(
-          "read-self-operated-projection",
+          "read-self-operated-projection-gc",
           await requestJson(
             financeDirector.token,
             "GET",
-            `/operating-projections/project/${selfProject.id}?numericProtocolVersion=2`
+            `/operating-projections/project/${selfProject.id}?numericProtocolVersion=2&companyEntityId=${gcCompany.id}`
           ),
           200
         );
-        expect(projection.companyProjectFundsByCompanyCents?.[gcCompany.id]).toBe("3100000");
-        expect(projection.companyProjectFundsByCompanyCents?.[coCompany.id] ?? "0").toBe("0");
+        expect(gcProjection.actualFunds?.companyProjectFundsCents).toBe("3100000");
+        const coProjection = expectStatus<{
+          actualFunds?: { companyProjectFundsCents?: string };
+        }>(
+          "read-self-operated-projection-co",
+          await requestJson(
+            financeDirector.token,
+            "GET",
+            `/operating-projections/project/${selfProject.id}?numericProtocolVersion=2&companyEntityId=${coCompany.id}`
+          ),
+          200
+        );
+        expect(coProjection.actualFunds?.companyProjectFundsCents ?? "0").toBe("0");
 
         // 外部施工企业专属收款/对上入口在自营总包项目下全部硬拦截
         const badVoucher = await makeFile(financeDirector.id, "bad-external");

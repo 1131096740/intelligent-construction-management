@@ -1261,8 +1261,6 @@ testFn(
           amountYuan: "12000.00",
           receivedOn: "2026-11-15",
           openingTreatment: "included_in_opening",
-          historicalRepaymentStatus: "partial",
-          historicalRepaidYuan: "2000.00",
           evidenceReference: "历史垫资借条689",
           idempotencyKey: randomUUID(),
           confirmationPassword: password
