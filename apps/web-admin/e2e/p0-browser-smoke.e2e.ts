@@ -1227,8 +1227,8 @@ test("versioned work notices report bursts and old assignments across pages", as
 });
 
 test("registered payment shows SMS retry only for the selected authorized failed attempt", async ({ page }) => {
-  const paymentId = "registered-sms-e2e";
-  const work = { paymentId, code: "FK-SMS-E2E", projectId: "synthetic-project", paidAmountCents: "4000",
+  const paymentId = "FK-E2E-001";
+  const work = { paymentId, code: "FK-E2E-001", projectId: "synthetic-project", paidAmountCents: "4000",
     remainingAmountCents: "6000", expectedPaymentUpdatedAt: "2026-11-18T10:00:00Z" };
   let authorized = true;
   let reads = 0;
@@ -1245,13 +1245,35 @@ test("registered payment shows SMS retry only for the selected authorized failed
     unexpected.push(new URL(route.request().url()).pathname);
     return route.abort();
   });
-  for (const suffix of ["/me/work-items", "/approval-delegations/user-options", "/projects", "/contract-relationship-ledger", "/operating-projections/as-of", "/payments"]) {
-    await page.route(match("/api" + suffix), route => route.fulfill({ json: {
-      items: [], rows: [], sections: [], queues: { pending: [], blocked: [], started: [], drafts: [] },
-      statistics: { formalRequestedAmountCents: "0", formalPaidAmountCents: "0" }, viewCounts: {},
-      pagination: { page: 1, pageSize: 30, total: 0 }
-    } }));
-  }
+  await routeCoreDetailMocks(page);
+  await page.route(match(`/api/payments/${paymentId}`), route => route.fulfill({
+    json: {
+      id: paymentId,
+      paymentId,
+      lifecycleUpdatedAt: "2026-11-18T10:00:00Z",
+      title: `${paymentId} · E2E 付款申请`,
+      meta: [
+        { label: "审批状态", value: "已通过", tone: "success" },
+        { label: "实付状态", value: "部分付款", tone: "warning" }
+      ],
+      baseInfo: [
+        { label: "付款编号", value: paymentId },
+        { label: "申请金额", value: "¥100.00" }
+      ],
+      approvalSteps: [{ label: "审批通过", status: "已批待付", owner: "系统", tone: "warning" }],
+      executionSteps: [{ label: "出纳付款登记", status: "待处理", owner: "出纳", tone: "primary" }],
+      executionAllocations: [],
+      executionCoverages: [],
+      evidenceFiles: [],
+      approvalTimeline: [],
+      availableActions: [],
+      primaryAction: null,
+      disabledReasons: [],
+      chainLinks: [],
+      registeredExecutionCapability: { supportedDomain: true, allowedActor: true }
+    }
+  }));
+  await page.route(match("/api/approval-delegations/user-options"), route => route.fulfill({ json: [] }));
   await page.route(match("/api/fund-accounts"), route => route.fulfill({ json: { accounts: [], projects: [], notice: "" } }));
   await page.route(match("/api/fund-accounts/tab-badges"), route => route.fulfill({
     json: {
@@ -1264,6 +1286,18 @@ test("registered payment shows SMS retry only for the selected authorized failed
       principalBackfills: { pending: 0, returned: 0 },
       bankFees: { pending: 0, returned: 0 }
     }
+  }));
+  await page.route(match(`/api/payment-financial/payments/${paymentId}/refunds/capability`), route => route.fulfill({
+    json: {
+      paymentId,
+      canRecordRefund: false,
+      canRequestCorrection: false,
+      executions: [],
+      companyAccounts: []
+    }
+  }));
+  await page.route(match(`/api/payment-financial/payments/${paymentId}/corrections`), route => route.fulfill({
+    json: { paymentId, items: [] }
   }));
   await page.route(match("/api/payment-executions/work-items"), route => route.fulfill({ json: { items: [work] } }));
   await page.route(match("/api/payment-executions/recorded-items"), route => route.fulfill({ json: { items: [] } }));
@@ -1290,9 +1324,7 @@ test("registered payment shows SMS retry only for the selected authorized failed
     retries.push(route.request().postDataJSON());
     return route.fulfill({ json: { attemptId: "registered-successor", status: "queued", canRetry: false } });
   });
-  await page.goto("/付款管理?view=formal_ledger");
-  await page.getByRole("tab", { name: /^实付登记与已付/ }).click();
-  await expect(page).toHaveURL(/tab=executions/u);
+  await page.goto(`/付款管理/${paymentId}?tab=execution`);
   const open = page.getByRole("button", { name: "办理实付登记", exact: true });
   await open.click();
   const panel = page.getByRole("region", { name: "待办短信" });

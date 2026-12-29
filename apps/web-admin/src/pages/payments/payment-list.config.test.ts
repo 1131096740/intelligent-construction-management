@@ -217,34 +217,41 @@ describe("payment ledger page configuration", () => {
     expect(formatPaymentDateTime("")).toBe("—");
   });
 
-  it("integrates PaymentListPage with JgLedgerTable + JgRecordSummaryCell + JgPartyPair + schemaVersion 8 without raw t-tags, duplicate counts, or legacy gray table headers", () => {
-    const ledgerSource = readFileSync(new URL("./PaymentListPage.vue", import.meta.url), "utf8");
-    expect(ledgerSource).toContain("<JgLedgerTable");
-    expect(ledgerSource).toContain("<JgRecordSummaryCell");
-    expect(ledgerSource).toContain("<JgLedgerSummaryCell");
-    expect(ledgerSource).toContain("<JgPartyPair");
-    expect(ledgerSource).toContain("useTablePreferences");
-    expect(ledgerSource).toContain('pageId: "payment-ledger"');
-    expect(ledgerSource).toContain("schemaVersion: 8");
-    expect(ledgerSource).toContain('payerLabel: "付款方"');
-    expect(ledgerSource).toContain('payeeLabel: "收款方"');
-    expect(ledgerSource).toContain(':parties="mobilePaymentParties(row)"');
-    expect(ledgerSource).toContain('status-variant="dot"');
-    expect(ledgerSource).toContain(':total-content="false"');
-    expect(ledgerSource).toContain("expandPaymentExportColumnKeys");
-    expect(ledgerSource).toContain("@row-click=");
-    expect(ledgerSource).not.toContain("<t-tag");
-    expect(ledgerSource).not.toContain("#toolbar-left");
-    expect(ledgerSource).not.toContain(".payment-ledger-card :deep(.t-table th)");
-    expect(ledgerSource).not.toContain(':new-tab="true"');
-    expect(ledgerSource).not.toContain("lifecycleSummary.value.formal_ledger -");
-    expect(ledgerSource).toContain("@sort-change=");
-    expect(ledgerSource).toContain(":foot-data=");
-    expect(ledgerSource).toContain('scroll-mode="viewport"');
-    expect(ledgerSource).not.toContain(":header-affixed-top=");
-    expect(ledgerSource).not.toContain("<LedgerColumnSettings");
-    expect(ledgerSource).not.toContain("恢复默认 8 列");
-    expect(ledgerSource).not.toContain("height: var(--jg-layout-table-row-height)");
+  it("integrates PaymentWorkbenchListPage & FullPaymentLedgerPanel with JgLedgerTable + JgRecordSummaryCell + JgPartyPair without raw t-tags or legacy column modals", () => {
+    const workbenchListSource = readFileSync(new URL("./PaymentWorkbenchListPage.vue", import.meta.url), "utf8");
+    expect(workbenchListSource).toContain("<JgLedgerTable");
+    expect(workbenchListSource).toContain("<JgRecordSummaryCell");
+    expect(workbenchListSource).toContain("<JgLedgerSummaryCell");
+    expect(workbenchListSource).toContain("<JgPartyPair");
+    expect(workbenchListSource).toContain("useTablePreferences");
+    expect(workbenchListSource).toContain('pageId: "payment-workbench-unified"');
+    expect(workbenchListSource).toContain('payerLabel: "付款方"');
+    expect(workbenchListSource).toContain('payeeLabel: "收款方"');
+    expect(workbenchListSource).toContain(':parties="mobileRowParties(row)"');
+    expect(workbenchListSource).toContain('variant="dot"');
+    expect(workbenchListSource).toContain(':total-content="false"');
+    expect(workbenchListSource).toContain("expandPaymentWorkbenchExportColumnKeys");
+    expect(workbenchListSource).toContain("@row-click=");
+    expect(workbenchListSource).not.toContain("<t-tag");
+    expect(workbenchListSource).not.toContain("#toolbar-left");
+    expect(workbenchListSource).not.toContain(":new-tab=\"true\"");
+    expect(workbenchListSource).toContain("@sort-change=");
+    expect(workbenchListSource).toContain(":foot-data=");
+    expect(workbenchListSource).toContain('scroll-mode="viewport"');
+    expect(workbenchListSource).not.toContain(":header-affixed-top=");
+    expect(workbenchListSource).not.toContain("<LedgerColumnSettings");
+    expect(workbenchListSource).not.toContain("恢复默认 8 列");
+
+    const fullLedgerSource = readFileSync(
+      new URL("./components/FullPaymentLedgerPanel.vue", import.meta.url),
+      "utf8"
+    );
+    expect(fullLedgerSource).toContain("<JgLedgerTable");
+    expect(fullLedgerSource).toContain("useTablePreferences");
+    expect(fullLedgerSource).toContain('pageId: "full-payment-ledger"');
+    expect(fullLedgerSource).toContain('scroll-mode="viewport"');
+    expect(fullLedgerSource).not.toContain("<t-tag");
+    expect(fullLedgerSource).not.toContain("<LedgerColumnSettings");
 
     const registeredPanelSource = readFileSync(
       new URL("./RegisteredPaymentExecutionPanel.vue", import.meta.url),

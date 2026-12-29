@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import type { TableSort } from "tdesign-vue-next";
 import {
   downloadFundFlowExport,
@@ -53,6 +54,16 @@ function resolveOptionalAuthUserId(): string | null {
   }
 }
 
+function resolveOptionalCanOpenFundsWorkbench(): boolean {
+  if (!getActiveStoreRegistry()) return false;
+  try {
+    const user = useAuthStore().user;
+    return hasNavigationEntryAccess("fund_handling_workbench", user?.roleKeys, user?.globalRoleKeys);
+  } catch {
+    return false;
+  }
+}
+
 function parseTableSortContext(
   context?: TableSort | { sortBy?: string; descending?: boolean } | null
 ): PersonalTableSort | null {
@@ -79,6 +90,7 @@ function resolveNextDefaultDescSort(
 const route = useRoute();
 const router = useRouter();
 const isCompact = useCompactViewport();
+const canOpenFundsWorkbench = computed(() => resolveOptionalCanOpenFundsWorkbench());
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<ProjectParticipatingCompanyOption[]>([]);
 const projectId = ref(
@@ -95,6 +107,11 @@ const type = ref<FundFlowType | "">("");
 const keyword = ref("");
 const page = ref(1);
 const pageSize = ref(100);
+const fundsWorkbenchRouteLocation = computed(() =>
+  projectId.value
+    ? { path: "/统一资金办理工作台", query: { projectId: projectId.value } }
+    : "/统一资金办理工作台"
+);
 let syncingExternalFundFlowQuery = false;
 useUrlQuerySync({
   route,
@@ -593,6 +610,24 @@ onBeforeUnmount(() => {
         </t-button>
       </template>
     </JgPageHeader>
+
+    <div
+      class="jg-scope-cross-bar"
+      role="status"
+      data-testid="fund-flow-scope-tip"
+    >
+      <span class="jg-scope-cross-bar__text">
+        本页为全站已入账现金流分录（到账、实付、互转、退款与手续费），不含审批中与未付款申请单；处理已批待付单据与补传凭证 →
+      </span>
+      <JgBusinessRecordLink
+        v-if="canOpenFundsWorkbench"
+        :to="fundsWorkbenchRouteLocation"
+        size="small"
+        label="前往资金办理工作台"
+        :new-tab="false"
+        data-testid="fund-flow-to-workbench-link"
+      />
+    </div>
 
     <JgLedgerCard
       class="flow-ledger"

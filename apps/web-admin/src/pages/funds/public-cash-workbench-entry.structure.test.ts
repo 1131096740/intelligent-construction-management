@@ -18,12 +18,17 @@ describe("public cash workbench direct payment entry & custodian setup UX", () =
     expect(source).toContain('openPayment: "1"');
   });
 
-  it("guides non-contract payers from PaymentListPage to FundsWorkbenchPage with navigation access guard", () => {
-    const source = read("pages/payments/PaymentListPage.vue");
-    expect(source).toContain('hasNavigationEntryAccess(');
-    expect(source).toContain('"fund_handling_workbench"');
-    expect(source).toContain("/统一资金办理工作台");
-    expect(source).toContain("前往资金办理工作台");
+  it("guides non-contract payers from PaymentWorkbenchListPage and FullPaymentLedgerPanel to FundsWorkbenchPage with navigation access guard", () => {
+    for (const rel of [
+      "pages/payments/PaymentWorkbenchListPage.vue",
+      "pages/payments/components/FullPaymentLedgerPanel.vue"
+    ]) {
+      const source = read(rel);
+      expect(source, rel).toContain("hasNavigationEntryAccess(");
+      expect(source, rel).toContain('"fund_handling_workbench"');
+      expect(source, rel).toContain("/统一资金办理工作台");
+      expect(source, rel).toContain("前往资金办理工作台");
+    }
   });
 
   it("supports query tab jump, custodian setup alert, and opening auto-claim option in FundAccountsPage", () => {

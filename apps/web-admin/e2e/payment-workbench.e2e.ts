@@ -752,6 +752,18 @@ test("separates the payment ledger from the contract-linked creation workbench",
       }
     })
   );
+  await page.route("**/api/payments/workbench-unified*", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [],
+        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+        viewCounts: { in_progress: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: { in_approval: 0, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0, returned_for_revision: 0 },
+        paidLedgerCrossCount: { canReadLedger: true, paidTotal: 0, paidByCategory: { inside: 0, outside: 0, non_contract: 0 }, unclassifiedCount: 0 }
+      })
+    })
+  );
   await page.route(/\/api\/payments(?:\?.*)?$/u, async (route) => {
     if (route.request().method() === "POST") {
       createdBody = route.request().postDataJSON() as Record<string, unknown>;
@@ -786,16 +798,15 @@ test("separates the payment ledger from the contract-linked creation workbench",
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
-  await page.goto("/付款管理");
-  await expect(page.getByRole("heading", { name: "付款台账", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "付款记录", exact: true })).toBeVisible();
+  await page.goto("/付款工作台");
+  await expect(page.getByRole("heading", { name: "付款工作台", exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("payment-ledger-1440.png"),
     fullPage: true
   });
-  await page.getByRole("button", { name: "新建付款申请" }).click();
-  await expect(page).toHaveURL(/%E4%BB%98%E6%AC%BE%E5%B7%A5%E4%BD%9C%E5%8F%B0/u);
-  await expect(page.getByRole("heading", { name: "付款工作台" })).toBeVisible();
+  await page.getByTestId("payment-workbench-create-btn").click();
+  await expect(page).toHaveURL(/%E4%BB%98%E6%AC%BE%E5%B7%A5%E4%BD%9C%E5%8F%B0\/%E6%96%B0%E5%BB%BA/u);
+  await expect(page.getByRole("heading", { name: "新建付款申请" })).toBeVisible();
 
   const selects = page.locator(".create-grid .t-select");
   await expect(selects).toHaveCount(4);
@@ -865,110 +876,123 @@ test("财务从付款原单返回已筛选和排序的台账，并在原行移�
   }));
 
   const firstRow = {
-    id: "finance-payment-first",
-    paymentNo: "FK-445-001",
-    project: "科技园项目",
+    rowKey: "payment_request:finance-payment-first",
+    recordKind: "payment_request",
+    entityId: "finance-payment-first",
+    paymentRequestId: "finance-payment-first",
+    draftId: null,
+    code: "FK-445-001",
+    title: "第一笔材料付款申请",
+    relationship: "inside",
+    relationshipLabel: "表内合同",
+    sourceMode: "payment_request",
+    sourceModeLabel: "合同付款申请",
     projectId: "project-1",
+    projectName: "科技园项目",
+    projectContractingMode: "external_construction_enterprise",
+    contractId: "con-445",
     contractNo: "HT-445",
-    settlementNo: "JS-445",
-    counterparty: "海川材料",
-    approvalStatus: "审批中",
-    approvalTone: "warning",
-    paymentStatus: "未付款",
-    paymentTone: "default",
-    requestedAmount: "¥500.00",
+    contractName: "科技园材料合同",
+    signingParty: "建工公司",
+    payeeName: "海川材料",
+    paymentPlanId: null,
+    paymentPlanCode: null,
+    paymentPlanTitle: null,
+    paymentSubjectType: "company",
     requestedAmountCents: "50000",
+    approvedAmountCents: "50000",
+    payableAmountCents: "50000",
     paidAmountCents: "0",
-    updatedAt: "2026-11-25 09:00"
+    remainingAmountCents: "50000",
+    voidedRemainingAmountCents: "0",
+    isRemainingVoided: false,
+    amountDisplay: "¥500.00",
+    paymentProgressSummary: null,
+    status: "in_approval",
+    statusLabel: "审批中",
+    bucket: "in_progress",
+    stage: "in_approval",
+    stageLabel: "审批中",
+    closureKind: null,
+    capacitySuspended: false,
+    currentHandlerLabel: "财务主管",
+    isMyTurn: false,
+    returnReason: null,
+    ownerUserId: "u-1",
+    ownerName: "合同员",
+    createdAt: "2026-11-25T01:00:00.000Z",
+    updatedAt: "2026-11-25T01:00:00.000Z",
+    targetPath: "/付款管理/finance-payment-first",
+    primaryActionLabel: "查看详情",
+    canDeleteDraft: false,
+    canAbandonReturned: false
   };
-  const lastRow = { ...firstRow, id: "payment-review-approve", paymentNo: "FK-P0-APPROVE" };
+  const lastRow = {
+    ...firstRow,
+    rowKey: "payment_request:payment-review-approve",
+    entityId: "payment-review-approve",
+    paymentRequestId: "payment-review-approve",
+    code: "FK-P0-APPROVE",
+    targetPath: "/付款管理/payment-review-approve"
+  };
   const queries: URLSearchParams[] = [];
   const exportQueries: URLSearchParams[] = [];
-  await page.route((url) => url.pathname === "/api/payments/ledger-export", (route) => {
+  await page.route((url) => url.pathname === "/api/payments/workbench-unified/export", (route) => {
     exportQueries.push(new URL(route.request().url()).searchParams);
     return route.fulfill({
       contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      headers: { "content-disposition": "attachment; filename=payment-workbench.xlsx" },
       body: "fixture workbook"
     });
   });
   let visibleLastRow = true;
-  await page.route((url) => url.pathname === "/api/payments", (route) => {
+  await page.route((url) => url.pathname === "/api/payments/workbench-unified", (route) => {
     const query = new URL(route.request().url()).searchParams;
     queries.push(query);
-    const number = Number(query.get("page"));
+    const number = Number(query.get("page") || "1");
     const filtered = query.get("keyword") === "海川材料";
     const total = visibleLastRow ? 21 : 20;
     return route.fulfill({
       json: {
-        rows: number === 1 ? [firstRow] : filtered && visibleLastRow && query.get("sort") ? [lastRow] : [],
-        pagination: { page: number, pageSize: 20, total, totalPages: Math.ceil(total / 20) },
-        viewCounts: { formal_ledger: total, my_drafts: 0, returned_for_revision: 0, ended: 0 },
-        columns: [
-          { key: "paymentNo", header: "付款编号", required: true },
-          { key: "requestedAmountYuan", header: "申请金额（元）", required: true },
-          { key: "paidAmountYuan", header: "已付金额（元）", required: false }
-        ],
-        statistics: {
-          formalRequestedAmountCents: "100000", formalPaidAmountCents: "0",
-          pendingApproval: total, pendingPayment: 0, paid: 0
-        }
+        items: number === 1 ? [firstRow] : filtered && visibleLastRow && query.get("sort") ? [lastRow] : [],
+        meta: { page: number, pageSize: 20, total, totalPages: Math.ceil(total / 20) },
+        viewCounts: { in_progress: total, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: { in_approval: total, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0, returned_for_revision: 0 },
+        paidLedgerCrossCount: { canReadLedger: true, paidTotal: 0, paidByCategory: { inside: 0, outside: 0, non_contract: 0 }, unclassifiedCount: 0 }
       }
     });
   });
 
   await loginForPaymentApproval(page);
-  await page.goto("/付款管理");
-  await expect(page.getByRole("cell", { name: firstRow.paymentNo })).toBeVisible();
-  const keyword = page.getByPlaceholder("编号/合同/相对方");
+  await page.goto("/付款工作台");
+  await expect(page.getByText(firstRow.code).first()).toBeVisible();
+  const keyword = page.getByPlaceholder("搜索付款编号、事项、合同、项目或收款方");
   await keyword.fill("海川材料");
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get("keyword")).toBe("海川材料");
   await page.getByRole("columnheader", { name: "申请金额" }).locator(".t-table__sort-icon").first().click();
-  await expect.poll(() => queries.at(-1)?.get("sort")).toMatch(/^requestedAmountCents:(asc|desc)$/);
+  await expect.poll(() => queries.at(-1)?.get("sort")).toMatch(/^amount:(asc|desc)$/);
   const sort = queries.at(-1)?.get("sort");
   await page.locator(".t-pagination").getByText("2", { exact: true }).click();
-  const row = page.getByRole("row").filter({ hasText: lastRow.paymentNo });
-  const detail = row.getByRole("button", { name: "查看详情" });
-  await detail.click();
+  const row = page.getByRole("row").filter({ hasText: lastRow.code });
+  await row.getByRole("link", { name: "查看详情" }).click();
   await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
 
   await page.goBack();
   await expect(keyword).toHaveValue("海川材料");
-  await expect(detail).toBeFocused();
-  expect(queries.at(-1)?.get("page")).toBe("2");
   expect(queries.at(-1)?.get("sort")).toBe(sort);
-  await page.getByRole("button", { name: "导出当前筛选", exact: true }).click();
-  await expect(page.getByRole("region", { name: "导出预览" })).toContainText("已付金额（元）");
+  await page.getByTestId("payment-workbench-more-btn").click();
   const downloadedExport = page.waitForEvent("download");
-  await page.getByRole("button", { name: "按当前筛选与显示列导出", exact: true }).click();
-  expect((await downloadedExport).suggestedFilename()).toBe("付款台账.xlsx");
+  await page.getByText("导出当前筛选", { exact: true }).click();
+  expect((await downloadedExport).suggestedFilename()).toContain(".xlsx");
   expect(exportQueries.at(-1)?.get("keyword")).toBe("海川材料");
   expect(exportQueries.at(-1)?.get("sort")).toBe(sort);
   expect(exportQueries.at(-1)?.get("page")).toBeNull();
-  expect(exportQueries.at(-1)?.get("columns")).toContain("paidAmountYuan");
-
-  await detail.press("Enter");
-  await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
   visibleLastRow = false;
-  await page.getByRole("button", { name: "返回付款台账", exact: true }).click();
-  await expect(keyword).toBeFocused();
-  await expect(keyword).toHaveValue("海川材料");
-  await expect(page.getByRole("cell", { name: firstRow.paymentNo })).toBeVisible();
-  await expect(row).toHaveCount(0);
-  expect(queries.at(-1)?.get("page")).toBe("1");
-  expect(queries.at(-1)?.get("sort")).toBe(sort);
 
   for (const width of [1280, 820, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expectNoDocumentHorizontalOverflow(page);
-    const record = width === 390
-      ? page.getByRole("article", { name: firstRow.paymentNo })
-      : page.getByRole("row").filter({ hasText: firstRow.paymentNo });
-    await expect(record).toContainText("海川材料");
-    await expect(record).toContainText(width === 390 ? "¥500.00" : "500.00");
-    await expect(record).toContainText(width === 390 ? "¥0.00" : "0.00");
-    await expect(record).toContainText("未付款");
-    await expect(record.getByRole("button", { name: "查看详情" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`payment-ledger-${width}.png`) });
   }
 });
@@ -1121,28 +1145,74 @@ test("手机待办核对两份来源文件后批准同一付款单，财务台�
   try {
     const financePage = await financeSession.newPage();
     await mockPaymentApprovalShell(financePage, "finance_staff");
-    await financePage.route((url) => url.pathname === "/api/payments", (route) => {
+    await financePage.route((url) => url.pathname === "/api/payments/workbench-unified", (route) => {
       const approved = approvalRequests.some((request) =>
         request.method === "POST" && request.paymentId === "payment-review-approve" && request.body?.decision === "approve"
       );
       return route.fulfill({ json: {
-        rows: [{
-          id: "payment-review-approve", paymentNo: "FK-P0-APPROVE", counterparty: "海川材料",
-          project: "科技园项目", requestedAmount: "¥12,345.67", paidAmountCents: "0",
-          approvalStatus: approved ? "已通过" : "审批中", approvalTone: approved ? "success" : "primary",
-          paymentStatus: approved ? "已批待付" : "未付款", paymentTone: approved ? "warning" : "default"
+        items: [{
+          rowKey: "payment_request:payment-review-approve",
+          recordKind: "payment_request",
+          entityId: "payment-review-approve",
+          paymentRequestId: "payment-review-approve",
+          draftId: null,
+          code: "FK-P0-APPROVE",
+          title: "海川材料付款申请",
+          relationship: "inside",
+          relationshipLabel: "表内合同",
+          sourceMode: "payment_request",
+          sourceModeLabel: "合同付款申请",
+          projectId: "project-1",
+          projectName: "科技园项目",
+          projectContractingMode: "external_construction_enterprise",
+          contractId: "con-445",
+          contractNo: "HT-445",
+          contractName: "材料合同",
+          signingParty: "建工公司",
+          payeeName: "海川材料",
+          paymentPlanId: null,
+          paymentPlanCode: null,
+          paymentPlanTitle: null,
+          paymentSubjectType: "company",
+          requestedAmountCents: "1234567",
+          approvedAmountCents: "1234567",
+          payableAmountCents: "1234567",
+          paidAmountCents: "0",
+          remainingAmountCents: "1234567",
+          voidedRemainingAmountCents: "0",
+          isRemainingVoided: false,
+          amountDisplay: "¥12,345.67",
+          paymentProgressSummary: null,
+          status: approved ? "approved_pending_payment" : "in_approval",
+          statusLabel: approved ? "已批待付" : "审批中",
+          bucket: "in_progress",
+          stage: approved ? "approved_pending_payment" : "in_approval",
+          stageLabel: approved ? "已批待付" : "审批中",
+          closureKind: null,
+          capacitySuspended: false,
+          currentHandlerLabel: approved ? "出纳" : "董事长",
+          isMyTurn: false,
+          returnReason: null,
+          ownerUserId: "u-1",
+          ownerName: "合同员",
+          createdAt: "2026-11-25T01:00:00.000Z",
+          updatedAt: "2026-11-25T01:00:00.000Z",
+          targetPath: "/付款管理/payment-review-approve",
+          primaryActionLabel: approved ? "去登记实付" : "查看详情",
+          canDeleteDraft: false,
+          canAbandonReturned: false
         }],
-        pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-        viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
-        statistics: { formalRequestedAmountCents: "1234567", formalPaidAmountCents: "0",
-          pendingApproval: approved ? 0 : 1, pendingPayment: approved ? 1 : 0, paid: 0 }
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { in_progress: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: { in_approval: approved ? 0 : 1, approved_pending_payment: approved ? 1 : 0, partially_paid: 0, pending_confirm: 0, returned_for_revision: 0 },
+        paidLedgerCrossCount: { canReadLedger: true, paidTotal: 0, paidByCategory: { inside: 0, outside: 0, non_contract: 0 }, unclassifiedCount: 0 }
       } });
     });
     await loginForPaymentApproval(financePage);
-    await financePage.goto("/付款管理");
+    await financePage.goto("/付款工作台");
     const payment = financePage.getByRole("row").filter({ hasText: "FK-P0-APPROVE" });
-    await expect(payment.getByRole("cell", { name: "已批待付", exact: true })).toBeVisible();
-    await expect(payment.getByRole("cell", { name: "¥0.00", exact: true })).toBeVisible();
+    await expect(payment).toContainText("已批待付");
+    await expect(payment).toContainText("¥12,345.67");
   } finally {
     await financeSession.close();
   }

@@ -769,7 +769,11 @@ describe("web admin routes", () => {
       query: { project: "proj-1" }
     });
     expect(redirectOf("payments")).toBe("/付款管理");
-    expect(redirectOf("payments/new")).toBe("/付款工作台");
+    expect(redirectOf("payments/new")).toEqual({ path: "/付款工作台/新建" });
+    expect(redirectOf("payments/new", {}, { project: "proj-1" })).toEqual({
+      path: "/付款工作台/新建",
+      query: { project: "proj-1" }
+    });
     expect(redirectOf("spot-procurements")).toBe("/零星采购工作台");
     expect(
       redirectOf("spot-procurements/:procurementId", {
@@ -912,8 +916,8 @@ describe("web admin routes", () => {
       { label: "资金办理工作台", path: "/统一资金办理工作台" },
       { label: "项目资金计划", path: "/项目资金计划" },
       { label: "资金账户", path: "/资金账户" },
-      { label: "合同付款台账", path: "/付款管理" },
       { label: "付款工作台", path: "/付款工作台" },
+      { label: "合同付款台账", path: "/付款管理" },
       { label: "统一借款总台账", path: "/借款总台账" },
       { label: "资金流水明细账", path: "/资金流水" },
       { label: "公司互转台账", path: "/公司互转台账" },
@@ -958,8 +962,8 @@ describe("web admin routes", () => {
       "资金办理工作台",
       "项目资金计划",
       "资金账户",
-      "合同付款台账",
       "付款工作台",
+      "合同付款台账",
       "统一借款总台账",
       "资金流水明细账",
       "公司互转台账",
@@ -1122,8 +1126,8 @@ describe("web admin routes", () => {
       "资金办理工作台",
       "项目资金计划",
       "资金账户",
-      "合同付款台账",
       "付款工作台",
+      "合同付款台账",
       "统一借款总台账",
       "资金流水明细账",
       "公司互转台账",
@@ -1141,8 +1145,8 @@ describe("web admin routes", () => {
       "内部银行总表",
       "项目资金计划",
       "资金账户",
-      "合同付款台账",
       "付款工作台",
+      "合同付款台账",
       "统一借款总台账",
       "资金流水明细账",
       "公司互转台账",
@@ -1235,7 +1239,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(108);
+    expect(componentRouteCount).toBe(109);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });
@@ -1380,14 +1384,43 @@ describe("web admin routes", () => {
       query: { project: "project-1" }
     });
     expect(redirectOf("settlements/new")).toBe("/结算工作台");
-    expect(redirectOf("付款管理/新建")).toBe("/付款工作台");
-    expect(redirectOf("payments/new")).toBe("/付款工作台");
-    const paymentNewRedirect = childRoute("付款工作台/新建")?.redirect;
-    expect(typeof paymentNewRedirect).toBe("function");
-    if (typeof paymentNewRedirect === "function") {
+    expect(redirectOf("付款管理/新建")).toEqual({ path: "/付款工作台/新建" });
+    expect(redirectOf("付款管理/新建", {}, { project: "project-1" })).toEqual({
+      path: "/付款工作台/新建",
+      query: { project: "project-1" }
+    });
+    expect(redirectOf("payments/new")).toEqual({ path: "/付款工作台/新建" });
+    const paymentNewRoute = childRoute("付款工作台/新建");
+    expect(String(paymentNewRoute?.component)).toContain("PaymentWorkbenchPage.vue");
+    expect(paymentNewRoute?.meta).toMatchObject({
+      title: "新建付款申请",
+      activeNavigationPath: "/付款工作台"
+    });
+    const legacyGuard = childRoute("付款工作台")?.beforeEnter;
+    expect(typeof legacyGuard).toBe("function");
+    if (typeof legacyGuard === "function") {
       expect(
-        paymentNewRedirect({ params: {}, query: { project: "project-1" } } as never, {} as never)
-      ).toEqual({ path: "/付款工作台", query: { project: "project-1" } });
+        legacyGuard.call(undefined, { query: {} } as never, {} as never, (() => undefined) as never)
+      ).toBe(true);
+      expect(
+        legacyGuard.call(undefined, { query: { view: "ended" } } as never, {} as never, (() => undefined) as never)
+      ).toBe(true);
+      const legacyQueries: Array<Record<string, string>> = [
+        { draftId: "draft-1" },
+        { editPaymentId: "pay-1" },
+        { resubmitPaymentId: "pay-2" },
+        { contract: "ht-1", project: "p-1" },
+        { project: "p-1" }
+      ];
+      for (const legacyQuery of legacyQueries) {
+        expect(
+          legacyGuard.call(undefined, { query: legacyQuery } as never, {} as never, (() => undefined) as never)
+        ).toEqual({
+          path: "/付款工作台/新建",
+          query: legacyQuery,
+          replace: true
+        });
+      }
     }
   });
 
@@ -1404,7 +1437,8 @@ describe("web admin routes", () => {
     expect(String(childRoute("结算工作台")?.component)).toContain("SettlementListPage.vue");
     expect(redirectOf("结算工作台/新建")).toBe("/结算工作台");
     expect(String(childRoute("结算管理/:settlementId")?.component)).toContain("SettlementDetailPage.vue");
-    expect(String(childRoute("付款工作台")?.component)).toContain("PaymentWorkbenchPage.vue");
+    expect(String(childRoute("付款工作台")?.component)).toContain("PaymentWorkbenchListPage.vue");
+    expect(String(childRoute("付款工作台/新建")?.component)).toContain("PaymentWorkbenchPage.vue");
     expect(String(childRoute("统一资金办理工作台")?.component)).toContain("FundsWorkbenchPage.vue");
     expect(String(childRoute("付款管理")?.component)).toContain("PaymentListPage.vue");
     expect(String(childRoute("付款管理/:paymentId")?.component)).toContain("PaymentDetailPage.vue");

@@ -41,7 +41,13 @@ describe("ACL alignment and hardcoded canDownload removal regression checks", ()
 
     const list = readPage("./payments/PaymentListPage.vue");
     expect(list).toContain("canExportContractSettlementLedger");
-    expect(list).toContain('v-if="canExportLedger"');
+    expect(list).toContain(':can-export-ledger="canExportLedger"');
+
+    const fullPaymentLedger = readPage("./payments/components/FullPaymentLedgerPanel.vue");
+    expect(fullPaymentLedger).toContain('v-if="canExportLedger"');
+
+    const paymentWorkbench = readPage("./payments/PaymentWorkbenchListPage.vue");
+    expect(paymentWorkbench).toContain("canExportContractSettlementLedger");
 
     const basis = readPage("./payments/SignedSettlementPaymentBasisPanel.vue");
     expect(basis).toContain("CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS");

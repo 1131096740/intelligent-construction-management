@@ -36,7 +36,8 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "components/ContractRelationshipLedger.vue",
       "pages/settlements/SettlementListPage.vue",
       "pages/settlements/SignedSettlementLedgerPage.vue",
-      "pages/payments/PaymentListPage.vue",
+      "pages/payments/PaymentWorkbenchListPage.vue",
+      "pages/payments/components/FullPaymentLedgerPanel.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
       "pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue",
@@ -149,7 +150,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
   it("Scenario 6: full-page create entry triggers open in new tab across launchers, empty states, and toolbars", () => {
     expect(readSrc("components/JgResultState.vue")).toContain("<JgBusinessRecordLink");
     expect(readSrc("pages/contracts/ContractListPage.vue")).toContain('router.push("/合同工作台/新建")');
-    expect(readSrc("pages/payments/PaymentListPage.vue")).toContain(":to=\"createWorkbenchLocation\"");
+    expect(readSrc("pages/payments/PaymentWorkbenchListPage.vue")).toContain(':to="createPaymentLocation"');
     expect(readSrc("pages/expense-claims/ExpenseClaimWorkbenchPage.vue")).toContain(":to=\"createClaimLocation\"");
     expect(readSrc("pages/business-parties/BusinessPartyListPage.vue")).toContain("新建合作单位");
     expect(readSrc("pages/contracts/SignedContractRecordPage.vue")).toContain('to="/合同工作台/新建"');
