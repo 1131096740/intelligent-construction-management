@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-29
 - **分支**：`feat/contract-post-approval-flow`（最新同步 `origin/main` = `b37ffa960` / PR `#1009`，PR `#1007`）
-- **实测候选 SHA**：`b134c3486fa7a1667f48d405a8c1cbd5bd870534`（本回执提交紧随该候选 SHA，无代码改动）
+- **实测候选 SHA**：`996970300d94c6dda43f41192d4b22e94fd3fa91`（本回执提交紧随该候选 SHA，无代码改动）
 - **自动计算分档**：`T1`（`pnpm verify:verification-tier:local` 触发数据库迁移 `#426` 及 `approval`/`contract`/`me`/`file` 权限与状态核心路径）
 - **数据库迁移**：**新增 1 个迁移（同步 PR `#1009` 后为 `#426`）** `services/api/prisma/migrations/20261229020000_contract_v2_archive_images_and_staff_scope/migration.sql`（SHA-256：`f09048346d3efb0e836a0ff75aedd184c86dff6a89384b4839516a6420041387`），同步推进 3 层上行闭环锁与迁移基线（426 迁移，0 漂移）
 - **生产触碰**：**0 次**（未触碰 `jgzg-prod`、生产库或腾讯云 COS）
@@ -41,7 +41,7 @@
   - **全站 12 张详情页顶栏审批单 PDF 去重（统一收口至底部 `ApprovalProgressPanel`）**：清理 12 张详情页页头重复 `<ApprovalDocumentDownload>` 与旧兜底按钮/死代码（`ContractDetailPage`、`ExternalContractDetailPage`、`SettlementDetailPage`、`PaymentDetailPage`、`PaymentPlanDetailPage`、`ExpenseClaimDetailPage`、`TemporaryContractAdvanceDetailPage`、`OutboundLoanDetailPage`、`OutboundLoanWriteOffDetailPage`、`SpotProcurementDetailPage`、`SpotProcurementPaymentDetailPage`、`GeneralProcurementDetailPage`）；`ApprovalProgressPanel.vue` 增强 `hideDocumentDownload`（作废隐藏）、`documentBusinessId`（透传旧 V1 合同 `contract_seal` 的 `sealTask.id`）、`PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE`（`project_fund_plan`）实例 ID 锁定与 `documentRefreshNonce` 刷新重检；严格保留 4 处非详情/无底部进度条入口（`CompanyTransferPage`、`PersonnelDetailsDrawer`/`EmployeeApplicationsCard`、`ContractEconomicReviewPanel`、`SpotProcurementPaymentDetailPage` 出纳实付态）与 `PaymentDetailPage` 父资金计划 PDF 下载（`downloadParentPlanApprovalPdfWithCapability`）。
   - 同步更新 `scripts/lib/external-owner-contract-page-action-proof.mjs`、`scripts/lib/pol21-cross-domain-acceptance.mjs`、`services/api/prisma/{database-dynamic-gate-manifest.json,dynamic-gate-353.cjs,run-database-dynamic-gate-local.cjs,local-staged-tail-qualification.cjs}`、`docs/product/manifests/retired-web-api-wrappers.json`、`route-usage.registry.json`、`web-page-actions.registry.json`、`web-api-wrappers.json` 与 `web-page-actions.json`（597 actions，0 blockers；同步 `origin/main` `b37ffa960` 后零漂移）。
 
-## 二、验证命令与实测结果（最终候选 SHA `b134c3486fa7a1667f48d405a8c1cbd5bd870534`）
+## 二、验证命令与实测结果（最终候选 SHA `996970300d94c6dda43f41192d4b22e94fd3fa91`）
 
 | 门禁类别 | 执行命令 | 实测结果 |
 | --- | --- | --- |
@@ -56,5 +56,5 @@
 ## 三、未覆盖边界与后续步骤
 
 1. **PR `#1007` 全量远端 CI**：本次已获业务负责人确认更新分支 `feat/contract-post-approval-flow` 触发 PR `#1007` 远端全量 CI（含远端 PostgreSQL 16 迁移与受限角色门禁、全分片后端单测、全量前端单测与 E2E），需全部门禁绿灯；**严禁未经二次确认合入 `main`**。
-2. **本地真库预览环境与清理**：当前临时真 PG16 预览容器 `jiangkong-once-preview-pg16`（端口 `55439`）、本地预览 API（`127.0.0.1:3100`）与 Vite（`localhost:5173`）仅供业务负责人本地验收预览；验收结束后须按 `docs/runbooks/local-development-docker-cleanup.md` 清理临时容器与卷。
+2. **本地真库预览环境清理**：业务负责人本地验收通过后，已优雅停止本地预览 API（`127.0.0.1:3100`）与 Vite（`localhost:5173`），并按 `docs/runbooks/local-development-docker-cleanup.md` 精确移除一次性容器 `jiangkong-once-preview-pg16`（`4d7db5b91a44...`）及其匿名卷（`b9510ff08b73...`），核验 0 残留。
 3. **生产发布与迁移执行**：未触碰 `jgzg-prod` 与生产数据库；正式上线前需业务负责人本地预览验收确认并审批生产发布窗口，上线时执行迁移 `#425` 并按规程更新 `PROGRESS.md`。
