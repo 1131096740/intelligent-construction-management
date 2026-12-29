@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import type { FundAccount } from "../../../api/fund-account.api";
@@ -7,6 +7,7 @@ import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/fi
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 import { centsTextToYuanText } from "../../../lib/money";
@@ -98,10 +99,49 @@ const noteModel = computed({
   set: (value: string) => emit("update:note", value)
 });
 
-const voucherFilesModel = computed({
-  get: () => props.voucherFiles,
-  set: (value: UploadFile[]) => emit("update:voucherFiles", value)
-});
+const voucherUploaderItems = ref<JgUploaderFileItem[]>([]);
+
+watch(
+  () => props.voucherFiles,
+  (nextFiles) => {
+    const rawFiles = nextFiles
+      .map((entry) => entry.raw)
+      .filter((raw): raw is File => raw instanceof File);
+    if (rawFiles.length === 0) {
+      if (voucherUploaderItems.value.length > 0) {
+        voucherUploaderItems.value = [];
+      }
+      return;
+    }
+    const alreadySynced =
+      rawFiles.length === voucherUploaderItems.value.length &&
+      rawFiles.every((file, idx) => voucherUploaderItems.value[idx]?.localFile === file);
+    if (alreadySynced) return;
+    voucherUploaderItems.value = rawFiles.map((file, idx) => ({
+      id: `expense-payment-voucher-${idx}-${file.name}-${file.size}`,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size,
+      localFile: file,
+      uploadState: "pending"
+    }));
+  },
+  { immediate: true }
+);
+
+function onVoucherUploaderChange(items: JgUploaderFileItem[]) {
+  voucherUploaderItems.value = items;
+  emit(
+    "update:voucherFiles",
+    items
+      .filter((item): item is JgUploaderFileItem & { localFile: File } => item.localFile instanceof File)
+      .map((item) => ({
+        name: item.fileName,
+        size: item.sizeBytes ?? item.localFile.size,
+        raw: item.localFile
+      }))
+  );
+}
 
 const fundingScopeKeyModel = computed({
   get: () => props.fundingScopeKey,
@@ -367,13 +407,19 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
         :required-mark="voucherRequired"
       >
         <div class="expense-payment-execution-form__upload-well">
-          <t-upload
-            v-model="voucherFilesModel"
-            theme="file"
-            :auto-upload="false"
+          <JgFileUploader
+            :model-value="voucherUploaderItems"
+            variant="compact"
             :max="1"
+            :defer-upload="true"
             :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-            :tips="voucherTips"
+            :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :disabled="frozenPayment"
+            select-button-text="选择或拖入付款凭证"
+            :hint="voucherTips"
+            preview-reason="核对费用实付凭证"
+            download-reason="下载费用实付凭证"
+            @update:model-value="onVoucherUploaderChange"
           />
         </div>
       </t-form-item>
@@ -413,8 +459,7 @@ function updateCashCostAllocation(costImpactId: string, value: string) {
 
 .expense-payment-execution-form :deep(.t-select),
 .expense-payment-execution-form :deep(.t-date-picker),
-.expense-payment-execution-form :deep(.t-input__wrap),
-.expense-payment-execution-form :deep(.t-upload) {
+.expense-payment-execution-form :deep(.t-input__wrap) {
   width: 100%;
   min-width: 0;
 }

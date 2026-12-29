@@ -51,8 +51,8 @@ const ACTIONS = {
   "history-expense.excel-precheck": {
     page: PAGE,
     route: ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "jg-file-uploader",
+    event: "select-files",
     handler: "runExcelPrecheck",
     capability: "capability.actions.manage",
     triggerGate: MANAGE_GATE,

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import type { UploadFile } from "tdesign-vue-next";
 import { computed, reactive, ref, watch } from "vue";
 import type {
   SpotProcurementPaymentDetailReadModel,
   SpotProcurementPaymentMethod
 } from "../../../api/spot-procurement.api";
 import { calculateSpotProcurementLineAmountCents, formatCentsDisplay } from "../../../lib/money";
+import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
+import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 
@@ -48,7 +50,7 @@ const props = defineProps<{
   draft: PaymentApplicationDraft;
   initialStep: 0 | 1 | 2 | 3;
   historicalMerchants: string[];
-  attachmentFiles: UploadFile[];
+  attachmentFiles: JgUploaderFileItem[];
   retainedAttachmentIds: string[];
   busy?: boolean;
   error?: string;
@@ -59,7 +61,7 @@ const emit = defineEmits<{
   save: [draft: PaymentApplicationDraft, step: 0 | 1 | 2 | 3];
   submit: [draft: PaymentApplicationDraft];
   cancel: [];
-  "update:attachmentFiles": [files: UploadFile[]];
+  "update:attachmentFiles": [files: JgUploaderFileItem[]];
   "update:retainedAttachmentIds": [ids: string[]];
 }>();
 
@@ -112,6 +114,45 @@ const resolvedPayeeName = computed(() => {
     : form.merchantName.trim();
 });
 const selectedLines = computed(() => form.lines.filter((line) => line.included));
+const activeEvidenceFiles = computed(() =>
+  props.detail.evidenceFiles.filter((file) => file.status === "active")
+);
+const retainedEvidenceGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  activeEvidenceFiles.value
+    .filter((file) => props.retainedAttachmentIds.includes(file.fileId))
+    .map((file) => ({
+      id: file.fileId,
+      fileId: file.fileId,
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      tags: file.purpose ? [{ label: file.purpose }] : undefined,
+      metaItems: file.statusLabel ? [file.statusLabel] : undefined,
+      canDownload: file.canDownload,
+      disabledReason: file.disabledReason,
+      canRemove: !props.busy
+    }))
+);
+const removedEvidenceCount = computed(
+  () =>
+    activeEvidenceFiles.value.filter(
+      (file) => !props.retainedAttachmentIds.includes(file.fileId)
+    ).length
+);
+function removeRetainedEvidence(fileId: string) {
+  if (props.busy) return;
+  emit(
+    "update:retainedAttachmentIds",
+    props.retainedAttachmentIds.filter((id) => id !== fileId)
+  );
+}
+function restoreRetainedEvidence() {
+  if (props.busy) return;
+  emit(
+    "update:retainedAttachmentIds",
+    activeEvidenceFiles.value.map((file) => file.fileId)
+  );
+}
 const previewAmount = computed(() => {
   try {
     const cents = selectedLines.value.reduce(
@@ -407,27 +448,43 @@ function snapshot() {
           v-model="form.attachmentCategory"
           :options="[{label:'商家收据',value:'merchant_receipt'},{label:'商家报价单',value:'merchant_quote'},{label:'商家发票',value:'merchant_invoice'},{label:'其他',value:'other'}]"
         /></label>
-        <t-upload
+        <JgFileUploader
           :model-value="attachmentFiles"
-          theme="file-flow"
+          variant="compact"
           multiple
-          :auto-upload="false"
-          :upload-button="null"
-          :cancel-upload-button="null"
+          :defer-upload="true"
           :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-          :size-limit="{ size: SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes, unit: 'B' }"
-          tips="文件将在提交付款申请时一并上传。"
+          :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+          :disabled="busy"
+          select-button-text="选择或拖入付款依据"
+          hint="文件将在提交付款申请时一并上传。"
+          preview-reason="核对零星材料付款依据"
+          download-reason="下载零星材料付款依据"
           @update:model-value="emit('update:attachmentFiles', $event)"
         />
-        <label v-if="detail.evidenceFiles.length"><span>保留已有付款依据</span><t-checkbox-group
-          :model-value="retainedAttachmentIds"
-          @update:model-value="emit('update:retainedAttachmentIds', $event as string[])"
-        ><t-checkbox
-          v-for="file in detail.evidenceFiles"
-          :key="file.fileId"
-          :value="file.fileId"
-          :disabled="file.status !== 'active'"
-        >{{ file.fileName }} · {{ file.purpose }}</t-checkbox></t-checkbox-group></label>
+        <div v-if="detail.evidenceFiles.length">
+          <span>保留已有付款依据</span>
+          <JgInlineFileGallery
+            v-if="retainedEvidenceGalleryItems.length"
+            :items="retainedEvidenceGalleryItems"
+            :busy="busy"
+            :confirm-remove="false"
+            pdf-preview-mode="dialog"
+            preview-reason="核对已有付款依据"
+            download-reason="下载已有付款依据"
+            @remove="removeRetainedEvidence"
+          />
+          <small v-else>本次保存将移除全部已有付款依据。</small>
+          <t-button
+            v-if="removedEvidenceCount > 0"
+            size="small"
+            variant="text"
+            :disabled="busy"
+            @click="restoreRetainedEvidence"
+          >
+            恢复已移除的 {{ removedEvidenceCount }} 份依据
+          </t-button>
+        </div>
       </section>
     </div>
 

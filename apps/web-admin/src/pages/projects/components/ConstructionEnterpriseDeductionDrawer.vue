@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
-import { useAuthStore } from "../../../auth/auth.store";
-import DurableFilePicker from "../../../components/DurableFilePicker.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import {
   confirmConstructionPaymentCorrection,
   confirmProjectUpstreamFundFact,
@@ -44,15 +42,8 @@ const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit("update:modelValue", value)
 });
-const auth = useAuthStore();
-const registrationPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const correctionPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const registrationEvidenceFiles = ref<UploadFile[]>([]);
-const correctionEvidenceFiles = ref<UploadFile[]>([]);
-const deductionScopePrefix = `construction-deduction:${crypto.randomUUID()}`;
-const registrationScopeNonce = ref(crypto.randomUUID());
-const correctionScopeNonce = ref(crypto.randomUUID());
-const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
+const registrationEvidenceFiles = ref<JgUploaderFileItem[]>([]);
+const correctionEvidenceFiles = ref<JgUploaderFileItem[]>([]);
 
 const loading = ref(false);
 const error = ref("");
@@ -156,28 +147,14 @@ function canConfirmPendingCorrection(row: ProjectConstructionEnterpriseDeduction
   return row.entryKind === "original" && Boolean(row.pendingCorrection);
 }
 
-async function clearRegistrationEvidence() {
-  const stagedIds = registrationEvidenceFiles.value
-    .map((file) => (file.raw as (File & { uploadRequestKey?: string }) | undefined)?.uploadRequestKey)
-    .filter((id): id is string => Boolean(id));
-  if (stagedIds.length) {
-    await registrationPickerRef.value?.removeConfirmed(stagedIds).catch(() => undefined);
-  }
+function clearRegistrationEvidence() {
   registrationEvidenceFiles.value = [];
   registration.evidenceFile = null;
-  registrationScopeNonce.value = crypto.randomUUID();
 }
 
-async function clearCorrectionEvidence() {
-  const stagedIds = correctionEvidenceFiles.value
-    .map((file) => (file.raw as (File & { uploadRequestKey?: string }) | undefined)?.uploadRequestKey)
-    .filter((id): id is string => Boolean(id));
-  if (stagedIds.length) {
-    await correctionPickerRef.value?.removeConfirmed(stagedIds).catch(() => undefined);
-  }
+function clearCorrectionEvidence() {
   correctionEvidenceFiles.value = [];
   correctionEvidenceFile.value = null;
-  correctionScopeNonce.value = crypto.randomUUID();
 }
 
 async function load(reset = true) {
@@ -316,7 +293,7 @@ async function submitRegistration() {
     registration.feeName = "";
     registration.amountYuan = "";
     registration.occurredAt = today();
-    await clearRegistrationEvidence();
+    clearRegistrationEvidence();
     message.value = evidenceAttached
       ? "扣费已登记待确认；书面依据已引用，确认后才会减少施工企业持有资金。"
       : "扣费已登记待确认；未附依据按口头通知由财务主管确认后才计入。";
@@ -332,15 +309,15 @@ async function submitRegistration() {
   }
 }
 
-function onRegistrationEvidenceFilesChange(files: UploadFile[]) {
+function onRegistrationEvidenceFilesChange(files: JgUploaderFileItem[]) {
   registrationEvidenceFiles.value = files;
-  const latest = files[files.length - 1]?.raw;
+  const latest = files[files.length - 1]?.localFile;
   registration.evidenceFile = latest instanceof File ? latest : null;
 }
 
-function onCorrectionEvidenceFilesChange(files: UploadFile[]) {
+function onCorrectionEvidenceFilesChange(files: JgUploaderFileItem[]) {
   correctionEvidenceFiles.value = files;
-  const latest = files[files.length - 1]?.raw;
+  const latest = files[files.length - 1]?.localFile;
   correctionEvidenceFile.value = latest instanceof File ? latest : null;
 }
 
@@ -390,7 +367,6 @@ function openCorrection(row: ProjectConstructionEnterpriseDeductionListItemReadM
   correctionError.value = "";
   correctionEvidenceFiles.value = [];
   correctionEvidenceFile.value = null;
-  correctionScopeNonce.value = crypto.randomUUID();
   correctionForm.feeName = row.feeName;
   correctionForm.amountYuan = centsTextToInputYuanText(row.amountCents);
   correctionForm.occurredAt = dateText(row.occurredAt);
@@ -452,7 +428,7 @@ async function submitCorrectionRequest() {
       occurredAt: correctionForm.occurredAt || undefined,
       ...(evidenceFileId ? { evidenceFileId } : {})
     });
-    await clearCorrectionEvidence();
+    clearCorrectionEvidence();
     correctionStage.value = "confirm";
     confirmationError.value = "";
     correctionError.value = "";
@@ -576,15 +552,18 @@ async function submitCorrectionConfirmation() {
         </label>
         <div class="construction-deduction-drawer__upload">
           <span>依据文件（选填）</span>
-          <DurableFilePicker
-            ref="registrationPickerRef"
+          <JgFileUploader
             :model-value="registrationEvidenceFiles"
-            :owner="auth.user?.id || 'construction-deduction'"
-            :scope="`${deductionScopePrefix}:register:${projectId}:${registrationScopeNonce}`"
+            variant="compact"
+            :max="1"
+            :defer-upload="true"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            :limit-bytes="20 * 1024 * 1024"
+            :max-bytes="20 * 1024 * 1024"
             :disabled="registrationSubmitting || registrationAttempt !== null"
-            :run-mutation="runAttachmentMutation"
+            select-button-text="选择依据文件"
+            hint="支持 PDF、图片、Excel、Word，支持拖拽或粘贴，选完即支持在线预览"
+            preview-reason="施工企业扣费依据在线预览"
+            pdf-preview-mode="dialog"
             @update:model-value="onRegistrationEvidenceFilesChange"
           />
         </div>
@@ -867,15 +846,18 @@ async function submitCorrectionConfirmation() {
         </label>
         <div class="construction-deduction-drawer__upload">
           <span>新依据文件（选填，不选保留原依据）</span>
-          <DurableFilePicker
-            ref="correctionPickerRef"
+          <JgFileUploader
             :model-value="correctionEvidenceFiles"
-            :owner="auth.user?.id || 'construction-deduction'"
-            :scope="`${deductionScopePrefix}:correction:${projectId}:${correctionScopeNonce}`"
+            variant="compact"
+            :max="1"
+            :defer-upload="true"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            :limit-bytes="20 * 1024 * 1024"
+            :max-bytes="20 * 1024 * 1024"
             :disabled="correctionStage === 'confirm'"
-            :run-mutation="runAttachmentMutation"
+            select-button-text="选择新依据文件"
+            hint="支持 PDF、图片、Excel、Word，支持拖拽或粘贴，不选则保留原依据"
+            preview-reason="施工企业扣费更正依据在线预览"
+            pdf-preview-mode="dialog"
             @update:model-value="onCorrectionEvidenceFilesChange"
           />
         </div>

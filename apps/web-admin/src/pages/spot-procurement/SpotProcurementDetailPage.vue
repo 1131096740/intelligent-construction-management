@@ -33,7 +33,6 @@ import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
-import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
   defineAsyncComponent,
@@ -82,9 +81,9 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
-import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -219,9 +218,18 @@ function closeEdit() {
   if (hasUnsavedEdit.value) editCloseConfirm.value = true;
   else discardEdit();
 }
+function cleanupUncommittedEditAttachments() {
+  for (const item of [...editQuotationFiles.value, ...editReferencePhotoFiles.value]) {
+    if (item.uploadedInSession && item.fileId) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
 function discardEdit() {
   editProjectSwitchRequestId += 1;
   editAutosaveSaver.cancel();
+  cleanupUncommittedEditAttachments();
   uploadedEditFiles = new WeakMap();
   editQuotationFiles.value = [];
   editReferencePhotoFiles.value = [];
@@ -292,9 +300,85 @@ async function checkServerDraft() {
   }
 }
 
-const editQuotationFiles = ref<UploadFile[]>([]);
-const editReferencePhotoFiles = ref<UploadFile[]>([]);
+const editQuotationFiles = ref<JgUploaderFileItem[]>([]);
+const editReferencePhotoFiles = ref<JgUploaderFileItem[]>([]);
 const retainedAttachmentFileIds = ref<string[]>([]);
+const activeEditAttachments = computed(() =>
+  (detail.value?.attachments ?? []).filter((file) => file.status === "active")
+);
+const inactiveEditAttachments = computed(() =>
+  (detail.value?.attachments ?? []).filter((file) => file.status !== 'active')
+);
+const retainedAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  activeEditAttachments.value
+    .filter((file) => retainedAttachmentFileIds.value.includes(file.fileId))
+    .map((file) => ({
+      id: file.fileId,
+      fileId: file.fileId,
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      tags: file.purpose ? [{ label: file.purpose }] : undefined,
+      metaItems: file.statusLabel ? [file.statusLabel] : undefined,
+      canDownload: file.canDownload,
+      disabledReason: file.disabledReason,
+      canRemove: !actionBusy.value
+    }))
+);
+const removedActiveAttachmentCount = computed(
+  () =>
+    activeEditAttachments.value.filter(
+      (file) => !retainedAttachmentFileIds.value.includes(file.fileId)
+    ).length
+);
+function removeRetainedAttachment(fileId: string) {
+  if (actionBusy.value) return;
+  retainedAttachmentFileIds.value = retainedAttachmentFileIds.value.filter(
+    (id) => id !== fileId
+  );
+  queueEditSave();
+}
+function restoreRetainedAttachments() {
+  if (actionBusy.value) return;
+  retainedAttachmentFileIds.value = activeSpotProcurementAttachmentIds(
+    detail.value?.attachments ?? []
+  );
+  queueEditSave();
+}
+async function uploadEditQuotationFile(file: File) {
+  const current = detail.value;
+  if (!current) throw new Error("采购详情尚未读取完成");
+  const validationError = spotProcurementQuotationFileError(file);
+  if (validationError) throw new Error(validationError);
+  const uploaded = await uploadSpotProcurementDraftFileWithCapability(
+    current.procurement.id,
+    file
+  );
+  uploadedEditFiles.set(file, uploaded.id);
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
+}
+async function uploadEditReferencePhotoFile(file: File) {
+  const current = detail.value;
+  if (!current) throw new Error("采购详情尚未读取完成");
+  const validationError = spotProcurementReferencePhotoFileError(file);
+  if (validationError) throw new Error(validationError);
+  const uploaded = await uploadSpotProcurementDraftFileWithCapability(
+    current.procurement.id,
+    file
+  );
+  uploadedEditFiles.set(file, uploaded.id);
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
+}
 const editProjectOptions = ref<SpotProcurementCreateProjectOptionReadModel[]>([]);
 const editProjectSwitchVisible = ref(false);
 const pendingEditProjectId = ref("");
@@ -439,12 +523,6 @@ type SubmitActionContext = {
   procurementId: string;
   routeGeneration: number;
   operationId: number;
-};
-
-const quotationSizeLimit = {
-  size: SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
 };
 
 const procurementId = computed(() =>
@@ -1208,6 +1286,24 @@ async function saveDraft(automatic = false) {
   const submittedRetainedIds = [...retainedAttachmentFileIds.value];
   const submittedQuotationEntries = [...editQuotationFiles.value];
   const submittedPhotoEntries = [...editReferencePhotoFiles.value];
+  const anyEditAttachmentUploading =
+    submittedQuotationEntries.some((entry) => entry.uploadState === "uploading") ||
+    submittedPhotoEntries.some((entry) => entry.uploadState === "uploading");
+  if (anyEditAttachmentUploading) {
+    if (!automatic) {
+      editError.value = "附件正在上传，请等待上传完成后保存";
+    }
+    return;
+  }
+  const anyEditAttachmentFailed =
+    submittedQuotationEntries.some((entry) => entry.uploadState === "failed") ||
+    submittedPhotoEntries.some((entry) => entry.uploadState === "failed");
+  if (anyEditAttachmentFailed) {
+    if (!automatic) {
+      editError.value = "有附件上传失败，请先重试或移除失败项后再保存";
+    }
+    return;
+  }
   let effectiveSavedSignature = buildEditSignature(
     submittedForm,
     submittedRetainedIds,
@@ -1230,18 +1326,24 @@ async function saveDraft(automatic = false) {
     const attachments = retainedSpotProcurementAttachments(current.attachments, submittedRetainedIds);
     const seenAttachmentFileIds = new Set(attachments.map((item) => item.fileId));
     const newlyUploadedIds: string[] = [];
-    for (const file of selectedUploadFiles(submittedQuotationEntries)) {
-      const validationError = spotProcurementQuotationFileError(file);
-      if (validationError) throw new Error(validationError);
-      let uploadedFileId = uploadedEditFiles.get(file);
+    for (const entry of submittedQuotationEntries) {
+      let uploadedFileId = entry.fileId;
       if (!uploadedFileId) {
-        const uploaded = await uploadSpotProcurementDraftFileWithCapability(
-          current.procurement.id,
-          file
-        );
-        if (!saveIsCurrent()) return;
-        uploadedFileId = uploaded.id;
-        uploadedEditFiles.set(file, uploadedFileId);
+        const file = extractEditUploadFile(entry);
+        if (!file) continue;
+        const validationError = spotProcurementQuotationFileError(file);
+        if (validationError) throw new Error(validationError);
+        uploadedFileId = uploadedEditFiles.get(file);
+        if (!uploadedFileId) {
+          const uploaded = await uploadSpotProcurementDraftFileWithCapability(
+            current.procurement.id,
+            file
+          );
+          if (!saveIsCurrent()) return;
+          uploadedFileId = uploaded.id;
+          uploadedEditFiles.set(file, uploadedFileId);
+        }
+        entry.fileId = uploadedFileId;
       }
       if (!seenAttachmentFileIds.has(uploadedFileId)) {
         seenAttachmentFileIds.add(uploadedFileId);
@@ -1249,18 +1351,24 @@ async function saveDraft(automatic = false) {
       }
       newlyUploadedIds.push(uploadedFileId);
     }
-    for (const file of selectedUploadFiles(submittedPhotoEntries)) {
-      const validationError = spotProcurementReferencePhotoFileError(file);
-      if (validationError) throw new Error(validationError);
-      let uploadedFileId = uploadedEditFiles.get(file);
+    for (const entry of submittedPhotoEntries) {
+      let uploadedFileId = entry.fileId;
       if (!uploadedFileId) {
-        const uploaded = await uploadSpotProcurementDraftFileWithCapability(
-          current.procurement.id,
-          file
-        );
-        if (!saveIsCurrent()) return;
-        uploadedFileId = uploaded.id;
-        uploadedEditFiles.set(file, uploadedFileId);
+        const file = extractEditUploadFile(entry);
+        if (!file) continue;
+        const validationError = spotProcurementReferencePhotoFileError(file);
+        if (validationError) throw new Error(validationError);
+        uploadedFileId = uploadedEditFiles.get(file);
+        if (!uploadedFileId) {
+          const uploaded = await uploadSpotProcurementDraftFileWithCapability(
+            current.procurement.id,
+            file
+          );
+          if (!saveIsCurrent()) return;
+          uploadedFileId = uploaded.id;
+          uploadedEditFiles.set(file, uploadedFileId);
+        }
+        entry.fileId = uploadedFileId;
       }
       if (!seenAttachmentFileIds.has(uploadedFileId)) {
         seenAttachmentFileIds.add(uploadedFileId);
@@ -1307,6 +1415,9 @@ async function saveDraft(automatic = false) {
       if (!saveIsCurrent()) return;
       const confirmedQuotationSet = new Set(submittedQuotationEntries);
       const confirmedPhotoSet = new Set(submittedPhotoEntries);
+      for (const entry of [...submittedQuotationEntries, ...submittedPhotoEntries]) {
+        entry.uploadedInSession = false;
+      }
       editQuotationFiles.value = editQuotationFiles.value.filter(
         (entry) => !confirmedQuotationSet.has(entry)
       );
@@ -1358,6 +1469,9 @@ async function saveDraft(automatic = false) {
       ];
       const confirmedQuotationSet = new Set(submittedQuotationEntries);
       const confirmedPhotoSet = new Set(submittedPhotoEntries);
+      for (const entry of [...submittedQuotationEntries, ...submittedPhotoEntries]) {
+        entry.uploadedInSession = false;
+      }
       editQuotationFiles.value = editQuotationFiles.value.filter(
         (entry) => !confirmedQuotationSet.has(entry)
       );
@@ -1523,22 +1637,16 @@ const closeDialogVisible = ref(false);
 const closeDialogProcurementId = ref("");
 const closeDialogReason = ref("");
 const closeDialogError = ref("");
-const closeCompressionFeedback = ref("");
-const pendingCloseFiles = ref<Array<{ id: string; file: File; idempotencyKey: string; uploadedFileId?: string }>>([]);
+const closeUploaderItems = ref<JgUploaderFileItem[]>([]);
 
-const pendingClosePreviewItems = computed<InlineFileGalleryItem[]>(() =>
-  pendingCloseFiles.value.map((item) => ({
-    id: item.id,
-    fileName: item.file.name,
-    mimeType: item.file.type,
-    sizeBytes: item.file.size,
-    localFile: item.file,
-    uploadState: item.uploadedFileId ? "uploaded" : "pending",
-    uploadProgressText: item.uploadedFileId ? "已上传" : "确认完成时上传",
-    canDownload: false,
-    removable: !actionBusy.value
-  }))
-);
+function cleanupUncommittedCloseAttachments() {
+  for (const item of closeUploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
 
 const spotCloseAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const items = detail.value?.closeAttachments ?? [];
@@ -1570,42 +1678,43 @@ const showSpotCloseInfoCard = computed(() => {
 
 function openCloseDialog(procurementId: string) {
   invalidateWithdrawalDialog(false);
+  cleanupUncommittedCloseAttachments();
   closeDialogProcurementId.value = procurementId;
   closeDialogReason.value = "";
   closeDialogError.value = "";
-  closeCompressionFeedback.value = "";
-  pendingCloseFiles.value = [];
+  closeUploaderItems.value = [];
   closeDialogVisible.value = true;
 }
 
-function handleSpotCloseFilesSelect(files: UploadFile[]) {
+function cancelCloseDialog() {
+  cleanupUncommittedCloseAttachments();
   closeDialogError.value = "";
-  const incoming = files
-    .map((item) => item.raw)
-    .filter((raw): raw is File => raw instanceof File);
-  if (!incoming.length) return;
-  const remainingSlots = MAX_CLOSE_ATTACHMENTS - pendingCloseFiles.value.length;
-  if (remainingSlots <= 0) {
-    closeDialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
-    return;
-  }
-  const accepted = incoming.slice(0, remainingSlots);
-  if (incoming.length > remainingSlots) {
-    closeDialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
-  }
-  pendingCloseFiles.value = [
-    ...pendingCloseFiles.value,
-    ...accepted.map((file) => ({
-      id: crypto.randomUUID(),
-      file,
-      idempotencyKey: crypto.randomUUID()
-    }))
-  ];
+  closeUploaderItems.value = [];
 }
 
-function removeSpotPendingCloseFile(id: string) {
-  if (actionBusy.value) return;
-  pendingCloseFiles.value = pendingCloseFiles.value.filter((item) => item.id !== id);
+async function uploadCloseAttachmentFile(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  const current = detail.value;
+  if (
+    !current ||
+    !closeDialogProcurementId.value ||
+    current.procurement.id !== closeDialogProcurementId.value
+  ) {
+    throw new Error("采购记录已切换，本次上传未执行");
+  }
+  const uploaded = await uploadSpotProcurementCloseFileWithCapability(
+    current.procurement.id,
+    file,
+    options.idempotencyKey
+  );
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
 }
 
 async function confirmSpotClose() {
@@ -1620,32 +1729,44 @@ async function confirmSpotClose() {
     return;
   }
   if (actionBusy.value) return;
+  if (closeUploaderItems.value.some((item) => item.uploadState === "uploading")) {
+    closeDialogError.value = "完成附件正在上传，请等待上传完成后再确认完成。";
+    return;
+  }
+  if (closeUploaderItems.value.some((item) => item.uploadState === "failed")) {
+    closeDialogError.value = "有完成附件上传失败，请先重试或移除失败项后再确认完成。";
+    return;
+  }
   actionBusy.value = true;
   closeDialogError.value = "";
   try {
     const closeAttachmentFileIds: string[] = [];
-    for (const item of pendingCloseFiles.value) {
-      if (!item.uploadedFileId) {
-        const compressed = await smartCompressImage(item.file);
-        closeCompressionFeedback.value = compressed.summaryText;
+    for (const item of closeUploaderItems.value) {
+      let fileId = item.fileId;
+      if (!fileId && item.localFile instanceof File) {
         const uploaded = await uploadSpotProcurementCloseFileWithCapability(
           current.procurement.id,
-          compressed.file,
-          item.idempotencyKey
+          item.localFile,
+          crypto.randomUUID()
         );
-        item.uploadedFileId = uploaded.id;
+        fileId = uploaded.id;
+        item.fileId = fileId;
       }
-      closeAttachmentFileIds.push(item.uploadedFileId);
+      if (fileId) {
+        closeAttachmentFileIds.push(fileId);
+      }
     }
     await closeSpotProcurementWithCapability(
       current.procurement.id,
       closeDialogReason.value,
       closeAttachmentFileIds.length ? closeAttachmentFileIds : undefined
     );
+    for (const item of closeUploaderItems.value) {
+      item.uploadedInSession = false;
+    }
     closeDialogVisible.value = false;
     closeDialogReason.value = "";
-    pendingCloseFiles.value = [];
-    closeCompressionFeedback.value = "";
+    closeUploaderItems.value = [];
     showSuccess("零星采购已标记完成。");
     await loadDetail();
   } catch (error) {
@@ -2860,12 +2981,16 @@ function optionalText(value: string) {
   return normalized || null;
 }
 
-function selectedUploadFiles(files: UploadFile[]) {
-  return files.flatMap((file) => (file.raw instanceof File ? [file.raw] : []));
+function extractEditUploadFile(entry: JgUploaderFileItem & { raw?: File }): File | null {
+  if (entry.localFile instanceof File) return entry.localFile;
+  if (entry.raw instanceof File) return entry.raw;
+  return null;
 }
 
 function clearDetailRouteContext() {
   discardEdit();
+  cleanupUncommittedCloseAttachments();
+  closeUploaderItems.value = [];
   activeTab.value = "overview";
   detailRouteGeneration += 1;
   detailLoadRequestId += 1;
@@ -3782,55 +3907,72 @@ onBeforeUnmount(() => {
           v-model="editForm.note"
           :autosize="{ minRows: 2, maxRows: 4 }"
         /></label>
-        <label>
+        <div>
           <span>已有附件</span>
-          <small>取消勾选会从本次保存结果中移除该附件；已失效附件不会带入草稿或变更草稿。</small>
-          <t-checkbox-group
-            v-if="detail?.attachments.length"
-            v-model="retainedAttachmentFileIds"
-            class="existing-attachment-options"
-          >
-            <t-checkbox
-              v-for="file in detail.attachments"
-              :key="file.fileId"
-              :value="file.fileId"
-              :disabled="file.status !== 'active'"
-            >{{ file.fileName }} · {{ file.statusLabel }}</t-checkbox>
-          </t-checkbox-group>
+          <small>点击附件「移除」将从本次保存结果中移除该附件；已失效附件不会带入草稿或变更草稿。</small>
+          <JgInlineFileGallery
+            v-if="retainedAttachmentGalleryItems.length"
+            :items="retainedAttachmentGalleryItems"
+            :busy="actionBusy"
+            :confirm-remove="false"
+            pdf-preview-mode="dialog"
+            preview-reason="核对零星采购已有附件"
+            download-reason="下载零星采购已有附件"
+            @remove="removeRetainedAttachment"
+          />
+          <small v-else-if="activeEditAttachments.length">本次保存将移除全部已有有效附件。</small>
           <small v-else>暂无已有附件</small>
-        </label>
-        <label>
+          <t-button
+            v-if="removedActiveAttachmentCount > 0"
+            size="small"
+            variant="text"
+            :disabled="actionBusy"
+            @click="restoreRetainedAttachments"
+          >
+            恢复已移除的 {{ removedActiveAttachmentCount }} 份附件
+          </t-button>
+          <small v-if="inactiveEditAttachments.length">
+            已过滤 {{ inactiveEditAttachments.length }} 份已失效附件（不带入本次保存）。
+          </small>
+        </div>
+        <div>
           <span>补充报价单、材料清单或说明附件（可选）</span>
           <small>可补充 {{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。</small>
-          <t-upload
+          <JgFileUploader
             v-model="editQuotationFiles"
-            theme="file-flow"
+            variant="compact"
             multiple
-            :auto-upload="false"
-            :upload-button="null"
-            :cancel-upload-button="null"
             :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-            :size-limit="quotationSizeLimit"
+            :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :validate-file="spotProcurementQuotationFileError"
+            :upload="uploadEditQuotationFile"
             :disabled="actionBusy"
-            tips="文件将在提交保存时一并上传。"
+            select-button-text="选择或拖入报价单/附件"
+            preview-reason="核对零星采购补充报价附件"
+            download-reason="下载零星采购补充报价附件"
+            @uploaded="queueEditSave()"
+            @error="(msg) => { editError = msg; }"
           />
-        </label>
-        <label>
+        </div>
+        <div>
           <span>补充现场参考照片（可选）</span>
           <small>{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptText }}，{{ SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitText }}；仅作申请参考，不作为实际采购凭证。</small>
-          <t-upload
+          <JgFileUploader
             v-model="editReferencePhotoFiles"
-            theme="image-flow"
+            variant="compact"
             multiple
-            :auto-upload="false"
-            :upload-button="null"
-            :cancel-upload-button="null"
             :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
-            :size-limit="quotationSizeLimit"
+            :max-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
+            :validate-file="spotProcurementReferencePhotoFileError"
+            :upload="uploadEditReferencePhotoFile"
             :disabled="actionBusy"
-            tips="照片将在提交保存时一并上传。"
+            select-button-text="选择或拖入现场照片"
+            preview-reason="核对零星采购现场参考照片"
+            download-reason="下载零星采购现场参考照片"
+            @uploaded="queueEditSave()"
+            @error="(msg) => { editError = msg; }"
           />
-        </label>
+        </div>
         <label v-if="detail?.currentVersion.requestProtocolVersion === 2">
           <span>申请预计总金额（元，可空）</span>
           <JgMoneyInput
@@ -3917,8 +4059,8 @@ onBeforeUnmount(() => {
       :close-on-esc-keydown="!actionBusy"
       :close-on-overlay-click="false"
       destroy-on-close
-      @cancel="closeDialogError = ''"
-      @close="closeDialogError = ''"
+      @cancel="cancelCloseDialog"
+      @close="cancelCloseDialog"
       @confirm="confirmSpotClose"
     >
       <div class="spot-close-dialog">
@@ -3936,35 +4078,21 @@ onBeforeUnmount(() => {
           :maxlength="500"
         />
         <div class="spot-close-dialog__upload">
-          <div class="spot-close-dialog__upload-head">
-            <span>完成附件（选填，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
-            <t-upload
-              :model-value="[]"
-              theme="custom"
-              :auto-upload="false"
-              multiple
-              :disabled="actionBusy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
-              :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-              @change="handleSpotCloseFilesSelect"
-            >
-              <t-button
-                size="small"
-                variant="outline"
-                :disabled="actionBusy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
-              >
-                上传完成附件（可选）
-              </t-button>
-            </t-upload>
-          </div>
-          <JgImageCompressToggle
+          <span>完成附件（选填，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
+          <JgFileUploader
+            v-model="closeUploaderItems"
+            variant="compact"
+            multiple
+            :max="MAX_CLOSE_ATTACHMENTS"
+            :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+            :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :validate-file="spotProcurementQuotationFileError"
+            :upload="uploadCloseAttachmentFile"
             :disabled="actionBusy"
-            :feedback="closeCompressionFeedback"
-          />
-          <JgInlineFileGallery
-            v-if="pendingClosePreviewItems.length"
-            :items="pendingClosePreviewItems"
-            :busy="actionBusy"
-            @remove="removeSpotPendingCloseFile"
+            select-button-text="选择或拖入完成附件（可选）"
+            preview-reason="核对零星采购完成附件"
+            download-reason="下载零星采购完成附件"
+            @error="(msg) => { closeDialogError = msg; }"
           />
         </div>
       </div>
@@ -4120,7 +4248,6 @@ onBeforeUnmount(() => {
 
 .edit-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .edit-form__grid label:last-child { grid-column: 1 / -1; }
-.existing-attachment-options { display: grid; gap: var(--jg-space-xs); }
 .payment-merchant-payee-cell { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .payment-merchant-payee-cell__sub { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
 
@@ -4181,15 +4308,6 @@ onBeforeUnmount(() => {
 .spot-close-dialog__upload {
   display: grid;
   gap: var(--jg-space-sm);
-}
-.spot-close-dialog__upload-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
 }
 .spot-settlement-summary-card__head {
   display: flex;

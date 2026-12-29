@@ -28,6 +28,14 @@ interface BillEditor {
   toggleTag: (row: NotionBillRow, column: NotionBillColumn, tag: string) => void;
   createTag: (row: NotionBillRow, column: NotionBillColumn) => void;
   paste: (event: ClipboardEvent) => void;
+  fileDragOver: Ref<boolean>;
+  fileImportError: Ref<string>;
+  onFileDragEnter: (event: DragEvent) => void;
+  onFileDragOver: (event: DragEvent) => void;
+  onFileDragLeave: (event: DragEvent) => void;
+  onFileDrop: (event: DragEvent) => void;
+  startDrag: (event: DragEvent, id: string) => void;
+  finishDrag: () => void;
   mobileTextDrafts: Ref<Record<string, string>>;
   mobileTextValue: (row: NotionBillRow, column: NotionBillColumn) => string;
   onMobileTextInput: (row: NotionBillRow, column: NotionBillColumn, rawValue: string) => void;
@@ -229,5 +237,37 @@ describe("NotionBillTable", () => {
     expect(state.editing.value).toBeUndefined();
     expect(props.modelValue.rows[0].cells.unitPriceInclTax).toBeUndefined();
     expect(props.modelValue.totalAmountInclTaxYuan).toBe(0);
+  });
+
+  it("imports dropped .xlsx/.csv files, rejects unsupported extensions, and ignores row reorder drags", async () => {
+    const { state, props, emit } = await mount();
+    await state.addRow();
+
+    const xlsxFile = new File(["xlsx"], "合同清单.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const dragEvent = (files: File[], types: string[] = ["Files"]) =>
+      ({
+        preventDefault: vi.fn(),
+        dataTransfer: { types, files, dropEffect: "none", setData: vi.fn(), effectAllowed: "all" }
+      }) as unknown as DragEvent;
+
+    state.onFileDragEnter(dragEvent([xlsxFile]));
+    expect(state.fileDragOver.value).toBe(true);
+    state.onFileDrop(dragEvent([xlsxFile]));
+    expect(state.fileDragOver.value).toBe(false);
+    expect(state.fileImportError.value).toBe("");
+    expect(emit).toHaveBeenCalledWith("import", xlsxFile);
+
+    const badPdf = new File(["pdf"], "报价单.pdf", { type: "application/pdf" });
+    state.onFileDrop(dragEvent([badPdf]));
+    expect(state.fileImportError.value).toContain(".xlsx 或 .csv");
+    expect(emit).not.toHaveBeenCalledWith("import", badPdf);
+
+    // Row drag-reorder must not trigger spreadsheet file drop
+    state.startDrag(dragEvent([], ["text/plain"]), props.modelValue.rows[0].id);
+    state.onFileDrop(dragEvent([xlsxFile]));
+    expect(emit.mock.calls.filter((call) => call[0] === "import")).toHaveLength(1);
+    state.finishDrag();
   });
 });

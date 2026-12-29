@@ -241,9 +241,10 @@ describe("ConstructionEnterprisePaidDrawer & ConstructionEnterpriseDeductionDraw
       correctionStage: Ref<"request" | "confirm">;
       correctionForm: { confirmationPassword: string; feeName: string; amountYuan: string };
       registration: { feeName: string; amountYuan: string; occurredAt: string; evidenceFile: File | null };
-      registrationEvidenceFiles: Ref<Array<{ name: string; raw?: File }>>;
-      registrationScopeNonce: Ref<string>;
-      onRegistrationEvidenceFilesChange: (files: Array<{ name: string; raw?: File }>) => void;
+      registrationEvidenceFiles: Ref<Array<{ id: string; fileName: string; localFile?: File | null }>>;
+      onRegistrationEvidenceFilesChange: (
+        files: Array<{ id: string; fileName: string; localFile?: File | null }>
+      ) => void;
       submitRegistration: () => Promise<void>;
     };
     await vm.load(true);
@@ -263,20 +264,20 @@ describe("ConstructionEnterprisePaidDrawer & ConstructionEnterpriseDeductionDraw
       expect.objectContaining({ confirmationPassword: "secret" })
     );
 
-    // 2) Submitting a deduction resets staged evidence files AND rotates picker scope nonce
-    const initialNonce = vm.registrationScopeNonce.value;
+    // 2) Submitting a deduction resets staged evidence files in JgFileUploader
     const dummyFile = new File(["pdf"], "deduction-1.pdf", { type: "application/pdf" });
     vm.registration.feeName = "税金";
     vm.registration.amountYuan = "120.00";
     vm.registration.occurredAt = "2026-12-05";
-    vm.onRegistrationEvidenceFilesChange([{ name: "deduction-1.pdf", raw: dummyFile }]);
+    vm.onRegistrationEvidenceFilesChange([
+      { id: "ded-1", fileName: "deduction-1.pdf", localFile: dummyFile }
+    ]);
     expect(vm.registrationEvidenceFiles.value).toHaveLength(1);
     expect(vm.registration.evidenceFile).toBe(dummyFile);
 
     await vm.submitRegistration();
     expect(vm.registrationEvidenceFiles.value).toEqual([]);
     expect(vm.registration.evidenceFile).toBeNull();
-    expect(vm.registrationScopeNonce.value).not.toBe(initialNonce);
     scope.stop();
   });
 });

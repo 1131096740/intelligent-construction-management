@@ -68,8 +68,12 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     const orgDrawer = readSrc("pages/organization/components/OrganizationUserCreationDrawer.vue");
     expect(orgDrawer).toContain(':close-on-overlay-click="false"');
 
-    const durablePicker = readSrc("components/DurableFilePicker.vue");
-    expect(durablePicker).toContain("markImageBlobProcessed(rawFile)");
+    const fileUploader = readSrc("components/JgFileUploader.vue");
+    expect(fileUploader).toContain("smartCompressFiles");
+
+    const imageCompression = readSrc("lib/image-compression.ts");
+    expect(imageCompression).toContain("markImageBlobProcessed(file)");
+    expect(imageCompression).toContain("markImageBlobProcessed(finalized.file)");
   });
 
   it("exposes contract_legacy_debt_offset navigation entry to contract and comprehensive staff roles", () => {

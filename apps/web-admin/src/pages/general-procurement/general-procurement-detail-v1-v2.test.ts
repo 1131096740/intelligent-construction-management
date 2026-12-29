@@ -505,9 +505,21 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
       detail: { value: ProcurementDetail | undefined };
       closeVisible: { value: boolean };
       closeReason: { value: string };
-      pendingCloseFiles: { value: Array<{ id: string; file: File; idempotencyKey: string }> };
+      closeUploaderItems: {
+        value: Array<{
+          id: string;
+          fileId?: string;
+          fileName: string;
+          localFile?: File | null;
+          uploadState?: string;
+          uploadedInSession?: boolean;
+        }>;
+      };
       openClose: () => void;
-      handleCloseFilesSelect: (files: Array<{ raw?: File }>) => void;
+      uploadCloseAttachmentFile: (
+        file: File,
+        options: { idempotencyKey: string }
+      ) => Promise<{ fileId: string; fileName: string; mimeType: string; sizeBytes: number }>;
       confirmClose: () => Promise<void>;
     };
     setupResult.detail.value = closable;
@@ -539,8 +551,20 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     runtime.closeProcurement.mockResolvedValueOnce({ id: closable.id });
     setupResult.openClose();
     const pdfFile = new File(["%PDF-1.4"], "验收单.pdf", { type: "application/pdf" });
-    setupResult.handleCloseFilesSelect([{ raw: pdfFile }]);
-    expect(setupResult.pendingCloseFiles.value).toHaveLength(1);
+    const uploaded = await setupResult.uploadCloseAttachmentFile(pdfFile, {
+      idempotencyKey: "idem-gp-close-1"
+    });
+    setupResult.closeUploaderItems.value = [
+      {
+        id: "gp-close-item-1",
+        fileId: uploaded.fileId,
+        fileName: uploaded.fileName,
+        localFile: pdfFile,
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
+    ];
+    expect(setupResult.closeUploaderItems.value).toHaveLength(1);
     setupResult.closeReason.value = "附验收单";
     await setupResult.confirmClose();
     expect(runtime.uploadProcurementCloseFile).toHaveBeenCalledTimes(1);

@@ -476,8 +476,11 @@ describe("upward remittance Phase A frontend components and composable", () => {
             })
           };
         }
-        if (name === "../../../components/DurableFilePicker.vue") {
-          return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
+        if (name === "../../../components/JgFileUploader.vue") {
+          return { default: defineComponent({ render: () => h("JgFileUploader") }) };
+        }
+        if (name === "../../../lib/unlinked-file-cleanup") {
+          return { discardUnlinkedPrivateFileWithCapability: async () => null };
         }
         if (name === "../../../components/JgBusinessRecordLink.vue") {
           return {
@@ -762,8 +765,11 @@ describe("upward remittance Phase A frontend components and composable", () => {
           })
         };
       }
-      if (name === "../../../components/DurableFilePicker.vue") {
-        return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
+      if (name === "../../../components/JgFileUploader.vue") {
+        return { default: defineComponent({ render: () => h("JgFileUploader") }) };
+      }
+      if (name === "../../../lib/unlinked-file-cleanup") {
+        return { discardUnlinkedPrivateFileWithCapability: async () => null };
       }
       if (name === "../../../components/JgBusinessRecordLink.vue") {
         return { default: defineComponent({ props: ["to", "label"], render: () => h("JgBusinessRecordLink") }) };
@@ -970,7 +976,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
       if (name === "vue") return Vue;
       if (name === "./UpwardRemittanceFundLinkagePanel.vue") return { default: LinkagePanel };
       if (name === "../../../components/BusinessEntryForm.vue") return { default: defineComponent({ render: () => h("BusinessEntryForm") }) };
-      if (name === "../../../components/DurableFilePicker.vue") return { default: defineComponent({ render: () => h("DurableFilePicker") }) };
+      if (name === "../../../components/JgFileUploader.vue") return { default: defineComponent({ render: () => h("JgFileUploader") }) };
       if (name === "../../../components/JgBusinessRecordLink.vue") return { default: defineComponent({ render: () => h("JgBusinessRecordLink") }) };
       if (name === "../../../components/JgFilterBar.vue") return { default: defineComponent({ render: () => h("JgFilterBar") }) };
       if (name === "../../../components/JgLedgerTable.vue") {

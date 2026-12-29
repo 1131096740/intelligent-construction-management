@@ -50,6 +50,7 @@ import {
   fetchActiveCompanyEntities,
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
@@ -123,7 +124,30 @@ const notice = ref("");
 const recordVisible = ref(false);
 const recordBusy = ref(false);
 const recordError = ref("");
-const signedFiles = ref<UploadFile[]>([]);
+const signedUploaderItems = ref<JgUploaderFileItem[]>([]);
+const signedFiles = computed<UploadFile[]>({
+  get: () =>
+    signedUploaderItems.value
+      .filter((item) => item.localFile instanceof File)
+      .map((item) => ({ raw: item.localFile as File })),
+  set: (nextFiles) => {
+    signedUploaderItems.value = (nextFiles ?? [])
+      .filter((entry) => entry.raw instanceof File)
+      .map((entry, idx) => {
+        const raw = entry.raw as File;
+        return {
+          id: `signed-${idx}-${raw.name}`,
+          fileName: entry.name || raw.name,
+          mimeType: raw.type || undefined,
+          sizeBytes: raw.size,
+          localFile: raw,
+          uploadState: "pending" as const,
+          canDownload: false,
+          canRemove: true
+        };
+      });
+  }
+});
 const pricingMode = ref("固定总价");
 const form = ref(createForm());
 const initialRecordSnapshot = JSON.stringify(createForm());
@@ -434,7 +458,7 @@ function openRecord() {
     return;
   }
   form.value = createForm();
-  signedFiles.value = [];
+  signedUploaderItems.value = [];
   recordError.value = "";
   recordContext.value = {
     projectId: props.projectId,
@@ -475,17 +499,8 @@ watch(
   }
 );
 
-function handleSignedFilesChange(nextFiles: UploadFile[]) {
-  const raw = nextFiles[0]?.raw;
-  if (raw instanceof File) {
-    const formatError = validateContractDocumentFile(raw);
-    if (formatError) {
-      recordError.value = formatError;
-      signedFiles.value = [];
-      return;
-    }
-    recordError.value = "";
-  }
+function handleSignedUploaderError(message: string) {
+  recordError.value = message;
 }
 
 function submitRecord() {
@@ -599,7 +614,7 @@ function clearRecordSelection() {
     createProjectAffiliateCompanyContractRecordAttemptState();
   pricingMode.value = "固定总价";
   recordAttempted.value = false;
-  signedFiles.value = [];
+  signedUploaderItems.value = [];
   form.value = createForm();
   recordError.value = "";
 }
@@ -1061,15 +1076,20 @@ function errorMessage(error: unknown, fallback: string) {
             :disabled="recordAttempted"
           />
         </label>
-        <t-upload
-          v-model="signedFiles"
-          theme="file"
-          :auto-upload="false"
-          :multiple="false"
+        <JgFileUploader
+          v-model="signedUploaderItems"
+          variant="dropzone"
           :max="1"
+          :defer-upload="true"
           :disabled="recordAttempted"
           :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
-          @change="handleSignedFilesChange"
+          :validate-file="validateContractDocumentFile"
+          label="上传已签对上合同文件"
+          select-button-text="选择对上合同文件"
+          hint="支持 PDF、Word、Excel 与常见图片，支持拖拽、粘贴或移动端拍照，选完即支持在线预览"
+          preview-reason="对上合同文件在线预览"
+          pdf-preview-mode="dialog"
+          @error="handleSignedUploaderError"
         />
         <t-alert
           v-if="recordError"

@@ -30,7 +30,7 @@ describe("Epic #707 Phase 2 batch payment web-admin structure & #704 parity", ()
       expect(source).not.toMatch(/<Drawer\b/);
     }
     expect(batchPage).toContain("<JgActionPageShell");
-    expect(batchPage).toContain("<JgImageCompressToggle");
+    expect(batchPage).toContain("<JgFileUploader");
     expect(batchPage).toContain("<t-dialog");
     expect(batchPage).toContain("confirmationPassword");
     expect(batchPage).toContain("sessionStorage");
