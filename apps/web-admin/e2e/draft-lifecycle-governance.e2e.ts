@@ -170,12 +170,14 @@ test("付款生命周期视图隔离已放弃记录，并以保存时间执行 C
   await login(page);
 
   await page.goto("/付款管理?view=my_drafts");
-  await expect(page.getByText("付款申请不保存服务端草稿", { exact: true })).toBeVisible();
+  await expect(page.getByText("付款申请草稿已统一保存在付款工作台草稿箱，当前已自动切回正式台账。", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "前往付款工作台", exact: true })).toBeVisible();
+  await expect(page.getByText("我的草稿", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("FK-FORMAL-001", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("FK-END-001", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("当前条件下暂无付款记录", { exact: true })).toBeVisible();
 
   await page.getByText("已结束 1", { exact: true }).click();
-  await expect(page.getByText("FK-END-001", { exact: true })).toBeVisible();
+  await expect(page.getByText("FK-END-001", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("FK-RETURN-001", { exact: true })).toHaveCount(0);
 
   const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;

@@ -1291,6 +1291,8 @@ test("registered payment shows SMS retry only for the selected authorized failed
     return route.fulfill({ json: { attemptId: "registered-successor", status: "queued", canRetry: false } });
   });
   await page.goto("/付款管理?view=formal_ledger");
+  await page.getByRole("tab", { name: /^实付登记与已付/ }).click();
+  await expect(page).toHaveURL(/tab=executions/u);
   const open = page.getByRole("button", { name: "办理实付登记", exact: true });
   await open.click();
   const panel = page.getByRole("region", { name: "待办短信" });

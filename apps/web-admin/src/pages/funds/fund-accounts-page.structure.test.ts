@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FundAccountsReadModel, FundBalanceRegistration } from "../../api/fund-account.api";
 import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import {
+  FUND_ACCOUNTS_ACTIVE_VIEW_KEY,
   buildFundAccountsPoolMetricItems,
   formatFundRegistrationKindLabel,
   formatFundRegistrationStatusLabel
@@ -96,7 +97,12 @@ function compileFundAccountsPage(mocks: {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   }).outputText;
   const noop = defineComponent({ render: () => null });
-  const shell = defineComponent({ setup(_props, { slots }) { return () => h("div", { class: "shell" }, slots.default?.()); } });
+  const shell = defineComponent({
+    props: ["title", "description"],
+    setup(props, { slots }) {
+      return () => h("div", { class: "shell", "data-description": props.description }, slots.default?.());
+    }
+  });
   const exports = {} as { default: Vue.Component };
   const defaultTabBadges = vi.fn().mockResolvedValue({
     offlineBackfills: { pending: mocks.fetchOfflinePaidBackfills ? 1 : 0, returned: 0 },
@@ -180,6 +186,7 @@ function compileFundAccountsPage(mocks: {
     if (name === "../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };
     if (name === "./fund-account-ledger.helpers") {
       return {
+        FUND_ACCOUNTS_ACTIVE_VIEW_KEY,
         buildFundAccountsPoolMetricItems,
         formatFundRegistrationKindLabel,
         formatFundRegistrationStatusLabel
@@ -429,8 +436,7 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     app.unmount();
   });
 
-  it("各公司资金卡片同时展示待财务主管复核标签、原 E2E 提示语与直接处理复核按钮；无复核权仅显示查看核对记录", async () => {
-    // 有复核权（财务主管）
+  it("待复核提醒统一收口至顶部紧凑提醒条与页签徽标，各公司资金卡片不再重复刷屏待复核块，且副标题标清职责边界", async () => {
     const PageDirector = compileFundAccountsPage({
       fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel({ canConfirm: true })),
       fetchFundReview: vi.fn().mockResolvedValue(makePendingRow()),
@@ -442,31 +448,31 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     dirApp.mount(dirRoot);
     await flush();
 
+    // 1. 顶部 1 条紧凑提醒条仍保留待财务主管复核提醒
+    const summaryBar = findNodes(dirRoot, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(summaryBar).toBeDefined();
+    expect(collectText(summaryBar)).toContain("待财务主管复核");
+
+    // 2. 公司账户卡片聚焦余额与操作，不再重复嵌套待复核块
     const companyCard = findNodes(dirRoot, (node) => node.tag === "article" && node.props["data-account"] === "company:co-1")[0];
     expect(companyCard).toBeDefined();
-    expect(collectText(companyCard)).toContain("待财务主管复核");
-    expect(collectText(companyCard)).toContain("有待复核更正，当前余额仍按原有效登记显示");
-    expect(findNodes(companyCard, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))).toHaveLength(1);
+    expect(collectText(companyCard)).not.toContain("有待复核更正，当前余额仍按原有效登记显示");
+    expect(findNodes(companyCard, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))).toHaveLength(0);
+    expect(findNodes(companyCard, (node) => node.tag === "TButton" && collectText(node).includes("查看本账户明细"))).toHaveLength(1);
     dirApp.unmount();
 
-    // 无复核权（例如出纳本人查看）
-    const PageCashier = compileFundAccountsPage({
-      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel({ canConfirm: false })),
-      fetchFundReview: vi.fn(),
-      routeQuery: { tab: "company" }
-    });
-    const cashRoot = makeNode("root");
-    const cashApp = testRenderer.createApp(PageCashier);
-    registerTDesignStubs(cashApp);
-    cashApp.mount(cashRoot);
-    await flush();
+    // 3. 核验副标题职责边界、AST 证明原样保留及 FundAccountAdvanceReceipt 切入垫资子页签隐藏重复按钮
+    const pageSource = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountsPage.vue"), "utf8");
+    expect(pageSource).toContain("公司互转台账");
+    expect(pageSource).toContain("借款总台账");
+    expect(pageSource).toContain("资金对账流水");
+    expect(pageSource).toContain('v-if="!isTargetReview"');
+    expect(pageSource).toContain("provide(FUND_ACCOUNTS_ACTIVE_VIEW_KEY, activeView)");
 
-    const cashierCard = findNodes(cashRoot, (node) => node.tag === "article" && node.props["data-account"] === "company:co-1")[0];
-    expect(collectText(cashierCard)).toContain("待财务主管复核");
-    expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))).toHaveLength(0);
-    expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("查看核对记录"))).toHaveLength(1);
-    expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("查看本账户明细"))).toHaveLength(1);
-    cashApp.unmount();
+    const advanceSource = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountAdvanceReceipt.vue"), "utf8");
+    expect(advanceSource).toContain("inject(FUND_ACCOUNTS_ACTIVE_VIEW_KEY, null)");
+    expect(advanceSource).toContain("inAdvanceReceiptsTab");
+    expect(advanceSource).toContain("!pending && !inAdvanceReceiptsTab");
   });
 
   it("公共现金与公司账户卡片提供「查看本账户明细」入口，且明细面板使用表格展开行（无抽屉）", async () => {
@@ -638,7 +644,10 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(collectText(returnedBanner)).toContain("YYW-20261204-002");
     expect(collectText(returnedBanner)).toContain("修改并重提");
 
-    expect(collectText(root)).toContain("日常实时入账和历史收款补录");
+    const shellNode = findNodes(root, (node) => node.tag === "div" && node.props.class === "shell")[0];
+    expect(String(shellNode?.props["data-description"] ?? "")).toContain("公司互转台账");
+    expect(String(shellNode?.props["data-description"] ?? "")).toContain("借款总台账");
+    expect(String(shellNode?.props["data-description"] ?? "")).toContain("资金对账流水");
     const pageSource = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountsPage.vue"), "utf8");
     expect(pageSource).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
     app.unmount();
