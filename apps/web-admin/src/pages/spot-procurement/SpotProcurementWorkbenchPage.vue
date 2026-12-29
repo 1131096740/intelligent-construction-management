@@ -333,6 +333,14 @@ watch(
   }
 );
 
+const CENTS_INT_TEXT_PATTERN = /^-?\d+$/u;
+
+function safeCentsToYuanText(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return CENTS_INT_TEXT_PATTERN.test(trimmed) ? centsTextToYuanText(trimmed) : null;
+}
+
 const spotPageFootData = computed(() => {
   if (!rows.value.length) return [];
   const amounts = rows.value.map((row) =>
@@ -340,9 +348,7 @@ const spotPageFootData = computed(() => {
       ? row.estimatedTotalAmount == null
         ? null
         : String(row.estimatedTotalAmount)
-      : row.approvedAmountCents
-        ? centsTextToYuanText(row.approvedAmountCents)
-        : null
+      : safeCentsToYuanText(row.approvedAmountCents)
   );
   const { totalCents, count } = sumDisplayAmounts(amounts);
   const firstColKey = String(
@@ -1433,7 +1439,7 @@ onMounted(() => {
               </div>
             </template>
             <template #estimatedAmount="{ row }">
-              <span class="spot-amount-cell">{{ row.requestProtocolVersion === 2 ? (row.estimatedTotalAmount == null ? "待确定" : `${row.estimatedTotalAmount} 元`) : (row.approvedAmountCents ? formatCentsDisplay(row.approvedAmountCents) : "待确定") }}</span>
+              <span class="spot-amount-cell">{{ row.requestProtocolVersion === 2 ? (row.estimatedTotalAmount == null ? "待确定" : `${row.estimatedTotalAmount} 元`) : formatCentsDisplay(row.approvedAmountCents, { emptyText: "待确定" }) }}</span>
             </template>
             <template #materialReason="{ row }">
               <div class="two-line-cell">
@@ -1447,7 +1453,7 @@ onMounted(() => {
             <template #fulfillment="{ row }">
               <div class="two-line-cell">
                 <span v-if="row.mergedReimbursement && (row.mergedReimbursement.isMergedReimbursement || row.mergedReimbursement.linkedProcurementCount > 1)">
-                  合并整单 ¥{{ centsTextToYuanText(row.mergedReimbursement.totalAmountCents) }}（{{ row.mergedReimbursement.linkedProcurementCount }}张）{{ spotMergedReimbursementCount(row) > 1 ? ` · 共${spotMergedReimbursementCount(row)}笔报销` : "" }}
+                  合并整单 {{ formatCentsDisplay(row.mergedReimbursement.totalAmountCents) }}（{{ row.mergedReimbursement.linkedProcurementCount }}张）{{ spotMergedReimbursementCount(row) > 1 ? ` · 共${spotMergedReimbursementCount(row)}笔报销` : "" }}
                 </span>
                 <span v-else-if="row.mergedReimbursement">
                   已关联报销 {{ row.mergedReimbursement.claimCode }}{{ spotMergedReimbursementCount(row) > 1 ? ` 等${spotMergedReimbursementCount(row)}笔` : "" }}

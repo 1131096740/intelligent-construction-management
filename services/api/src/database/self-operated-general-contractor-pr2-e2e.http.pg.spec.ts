@@ -1506,7 +1506,7 @@ describePg16(
           await requestJson(
             financeDirector.token,
             "GET",
-            `/operating-projections/projects/${selfProject.id}`
+            `/operating-projections/project/${selfProject.id}`
           ),
           200
         );

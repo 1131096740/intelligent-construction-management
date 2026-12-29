@@ -10524,5 +10524,228 @@ describe("FileService", () => {
         outsiderClose.svc.assertCanDownloadFile(outsiderClose.tx as never, "gp-close-file-1", "reader-1")
       ).rejects.toThrow("当前账号无权下载该采购完成附件");
     });
+
+    it.each([
+      {
+        label: "projectCashReturnRegistration",
+        delegateKey: "projectCashReturnRegistration",
+        method: "findUnique",
+        record: { id: "cash-ret-1" },
+        expectedMessage: "当前账号无权读取项目现金回流凭证"
+      },
+      {
+        label: "offlinePaidBackfillRecord",
+        delegateKey: "offlinePaidBackfillRecord",
+        method: "findFirst",
+        record: { id: "offline-1" },
+        expectedMessage: "当前账号无权读取线下已付补录凭证"
+      },
+      {
+        label: "registeredFundAdvanceReceipt",
+        delegateKey: "registeredFundAdvanceReceipt",
+        method: "findUnique",
+        record: { id: "adv-1" },
+        expectedMessage: "当前账号无权读取垫资/借款凭证"
+      },
+      {
+        label: "nonOperatingIncomeRegistration",
+        delegateKey: "nonOperatingIncomeRegistration",
+        method: "findUnique",
+        record: { id: "noi-1" },
+        expectedMessage: "当前账号无权读取营业外收入凭证"
+      },
+      {
+        label: "contractLegacyDebtOffset",
+        delegateKey: "contractLegacyDebtOffset",
+        method: "findUnique",
+        record: { id: "ldo-1" },
+        expectedMessage: "当前账号无权读取老项目旧欠抵扣核销佐证文件"
+      },
+      {
+        label: "companyPoolReceipt",
+        delegateKey: "companyPoolReceipt",
+        method: "findUnique",
+        record: { id: "pool-1" },
+        expectedMessage: "当前账号无权读取统筹资金入账凭证"
+      },
+      {
+        label: "principalRepaymentBackfillRecord",
+        delegateKey: "principalRepaymentBackfillRecord",
+        method: "findUnique",
+        record: { id: "prb-1" },
+        expectedMessage: "当前账号无权读取已归还本金补录凭证"
+      },
+      {
+        label: "bankFeeRegistration",
+        delegateKey: "bankFeeRegistration",
+        method: "findUnique",
+        record: { id: "fee-1" },
+        expectedMessage: "当前账号无权读取银行手续费凭证"
+      },
+      {
+        label: "outboundLoanDisbursement",
+        delegateKey: "outboundLoanDisbursement",
+        method: "findUnique",
+        record: { id: "disb-1", outboundLoan: { createdByUserId: "other-creator" } },
+        expectedMessage: "当前账号无权读取对外出借放款回单"
+      },
+      {
+        label: "outboundLoanRepayment",
+        delegateKey: "outboundLoanRepayment",
+        method: "findUnique",
+        record: { id: "repay-1", status: "confirmed", createdByUserId: "other-creator" },
+        expectedMessage: "当前账号无权读取对外出借收回本金凭证"
+      },
+      {
+        label: "paymentExecutionOutboundLoanOffset",
+        delegateKey: "paymentExecutionOutboundLoanOffset",
+        method: "findUnique",
+        record: { id: "offset-1", paymentRequestId: "pay-1", projectId: "proj-1" },
+        expectedMessage: "当前账号无权读取合同实付跨名抵扣确认单"
+      },
+      {
+        label: "loanBilateralOffsetRecord",
+        delegateKey: "loanBilateralOffsetRecord",
+        method: "findUnique",
+        record: { id: "bilateral-1", status: "confirmed", createdByUserId: "other-creator" },
+        expectedMessage: "当前账号无权读取双向显式互抵确认单"
+      }
+    ])(
+      "returns ForbiddenException and logs file.access.denied (never 500) when employee/project-only actor accesses $label",
+      async ({ delegateKey, method, record, expectedMessage }) => {
+        audit.record.mockClear();
+        const tx: Record<string, unknown> = {
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: `file-${delegateKey}`,
+              bucket: "private-local",
+              objectKey: `uploads/${delegateKey}.pdf`,
+              originalName: `${delegateKey}.pdf`,
+              mimeType: "application/pdf",
+              sizeBytes: 128,
+              uploadedByUserId: "finance-uploader",
+              storageStatus: "active",
+              contentSha256: "a".repeat(64)
+            })
+          },
+          user: {
+            findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false })
+          },
+          // No global UserPosition (projectId: null) — triggers COMPANY_ROLE_RESOLUTION_ERROR in CompanyRoleResolverService
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue([])
+          },
+          projectMember: {
+            findMany: jest.fn().mockResolvedValue([{ positionKey: "employee" }])
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue([])
+          },
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          [delegateKey]: {
+            [method]: jest.fn().mockResolvedValue(record)
+          }
+        };
+        const prisma = {
+          $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx)))
+        } as unknown as PrismaService;
+        const svc = new FileService(
+          prisma,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+
+        const promise = svc.createDownloadTicket(`file-${delegateKey}`, {
+          actorUserId: "employee-user-1",
+          downloadReason: "越权读取核验"
+        });
+        await expect(promise).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(promise).rejects.toThrow(expectedMessage);
+        expect(audit.record).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            actorUserId: "employee-user-1",
+            action: "file.access.denied",
+            businessType: "file_object",
+            businessId: `file-${delegateKey}`
+          })
+        );
+      }
+    );
+
+    it("preserves project_manager fallback on PaymentExecutionOutboundLoanOffset when actor has no global UserPosition row and blocks inactive users", async () => {
+      const makeOffsetTx = (options: { isActive: boolean; projectRoleKey?: string }) => {
+        const tx: Record<string, unknown> = {
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "offset-file-1",
+              bucket: "private-local",
+              objectKey: "uploads/offset-file-1.pdf",
+              originalName: "跨名抵扣确认单.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 256,
+              uploadedByUserId: "finance-uploader",
+              storageStatus: "active",
+              contentSha256: "b".repeat(64)
+            })
+          },
+          user: {
+            findUnique: jest.fn().mockResolvedValue({
+              isActive: options.isActive,
+              mustChangePassword: false
+            })
+          },
+          userPosition: {
+            findMany: jest.fn().mockImplementation(async (args?: { where?: { projectId?: string | null } }) => {
+              if (args?.where?.projectId === null) {
+                return [];
+              }
+              return options.projectRoleKey ? [{ positionId: `pos-${options.projectRoleKey}` }] : [];
+            })
+          },
+          projectMember: {
+            findMany: jest.fn().mockResolvedValue(
+              options.projectRoleKey ? [{ positionKey: options.projectRoleKey }] : []
+            )
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue(
+              options.projectRoleKey
+                ? [{ id: `pos-${options.projectRoleKey}`, key: options.projectRoleKey }]
+                : []
+            )
+          },
+          paymentExecutionOutboundLoanOffset: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "offset-1",
+              paymentRequestId: "pay-1",
+              projectId: "proj-1"
+            })
+          },
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          $queryRaw: jest.fn().mockResolvedValue([])
+        };
+        const prisma = {
+          $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx)))
+        } as unknown as PrismaService;
+        const svc = new FileService(
+          prisma,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+        return { svc, tx: legacyFileTransaction(tx) };
+      };
+
+      const activePm = makeOffsetTx({ isActive: true, projectRoleKey: "project_manager" });
+      await expect(
+        activePm.svc.assertCanDownloadFile(activePm.tx as never, "offset-file-1", "pm-user-1")
+      ).resolves.toMatchObject({ id: "offset-file-1" });
+
+      const inactivePm = makeOffsetTx({ isActive: false, projectRoleKey: "project_manager" });
+      await expect(
+        inactivePm.svc.assertCanDownloadFile(inactivePm.tx as never, "offset-file-1", "pm-user-1")
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 });

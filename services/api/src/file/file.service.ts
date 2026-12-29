@@ -4724,7 +4724,7 @@ export class FileService {
         })
       : null;
     if (cashReturnEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4756,7 +4756,7 @@ export class FileService {
         })
       : null;
     if (offlineBackfillEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4781,7 +4781,7 @@ export class FileService {
         })
       : null;
     if (advanceReceiptEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4806,7 +4806,7 @@ export class FileService {
         })
       : null;
     if (nonOperatingIncomeEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4831,7 +4831,7 @@ export class FileService {
         })
       : null;
     if (legacyDebtOffsetEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "comprehensive_staff",
@@ -4859,7 +4859,7 @@ export class FileService {
         })
       : null;
     if (companyPoolReceiptEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4884,7 +4884,7 @@ export class FileService {
         })
       : null;
     if (principalRepaymentBackfillEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4909,7 +4909,7 @@ export class FileService {
         })
       : null;
     if (bankFeeEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4941,20 +4941,11 @@ export class FileService {
         throw new ForbiddenException("当前账号无权读取对外出借附件");
       }
       if (outboundLoanEvidence.createdByUserId === actorUserId) return;
-      let globalRoles: RoleKey[] = [];
-      try {
-        globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      } catch (error) {
-        if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
-          throw error;
-        }
-        const actorRow = typeof tx.user?.findUnique === "function"
-          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
-          : null;
-        if (!actorRow || !actorRow.isActive) {
-          throw new ForbiddenException("当前账号无权读取对外出借附件");
-        }
-      }
+      const globalRoles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借附件"
+      );
       const hasLedgerRole = globalRoles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role));
       if (hasLedgerRole) return;
       if (outboundLoanEvidence.entryMode === "approval") {
@@ -4986,7 +4977,11 @@ export class FileService {
         })
       : null;
     if (outboundLoanDisbVoucher) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借放款回单"
+      );
       if (
         outboundLoanDisbVoucher.outboundLoan?.createdByUserId !== actorUserId &&
         !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
@@ -5010,7 +5005,11 @@ export class FileService {
         if (outboundLoanRepaymentEvidence.createdByUserId === actorUserId) return;
         throw new ForbiddenException("当前账号无权读取对外出借收回本金凭证");
       }
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借收回本金凭证"
+      );
       if (
         outboundLoanRepaymentEvidence.createdByUserId !== actorUserId &&
         !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
@@ -5032,7 +5031,11 @@ export class FileService {
         })
       : null;
     if (paymentExecLoanOffsetEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const globalRoles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取合同实付跨名抵扣确认单"
+      );
       const hasLedgerRole = globalRoles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -5072,20 +5075,11 @@ export class FileService {
         throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
       }
       if (outboundLoanWriteOffEvidence.requestedByUserId === actorUserId) return;
-      let globalRoles: RoleKey[] = [];
-      try {
-        globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      } catch (error) {
-        if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
-          throw error;
-        }
-        const actorRow = typeof tx.user?.findUnique === "function"
-          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
-          : null;
-        if (!actorRow || !actorRow.isActive) {
-          throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
-        }
-      }
+      const globalRoles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借坏账核销佐证材料"
+      );
       const hasLedgerRole = globalRoles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role));
       if (hasLedgerRole) return;
       if (outboundLoanWriteOffEvidence.projectId) {
@@ -5122,7 +5116,11 @@ export class FileService {
         if (loanBilateralOffsetEvidence.createdByUserId === actorUserId) return;
         throw new ForbiddenException("当前账号无权读取双向显式互抵确认单");
       }
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取双向显式互抵确认单"
+      );
       if (
         loanBilateralOffsetEvidence.createdByUserId !== actorUserId &&
         !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
@@ -8328,6 +8326,29 @@ export class FileService {
         }
       }
       throw error;
+    }
+  }
+
+  private async resolveActiveCompanyRoleScopesOrEmpty(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    deniedMessage?: string
+  ): Promise<RoleKey[]> {
+    try {
+      return await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+    } catch (error) {
+      if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
+        throw error;
+      }
+      if (deniedMessage !== undefined) {
+        const actorRow = typeof tx.user?.findUnique === "function"
+          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
+          : null;
+        if (!actorRow || !actorRow.isActive) {
+          throw new ForbiddenException(deniedMessage);
+        }
+      }
+      return [];
     }
   }
 
