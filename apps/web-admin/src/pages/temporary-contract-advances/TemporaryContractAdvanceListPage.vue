@@ -17,11 +17,14 @@ import {
   type TemporaryContractAdvanceWorkbenchView
 } from "../../api/temporary-contract-advance.api";
 import { listBusinessParties } from "../../api/contract-workbench.api";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-form-draft.api";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFileUploader from "../../components/JgFileUploader.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, {
   type JgMobileRecordFact,
@@ -41,6 +44,8 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime, todayBeijingDate } from "../../lib/date-display";
+import { smartCompressFiles } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo
@@ -245,7 +250,25 @@ const formSummary = ref("");
 const formUrgencyReason = ref("");
 const formExpectedSignDate = ref("");
 const formAmountYuan = ref("");
+const TEMP_ADVANCE_ATTACHMENT_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx";
 const uploadedAttachments = ref<Array<{ id: string; originalName: string; sizeBytes: number }>>([]);
+const localAttachmentFiles = ref<Record<string, File>>({});
+const uploadedAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  uploadedAttachments.value.map((file) => {
+    const localFile = localAttachmentFiles.value[file.id] ?? null;
+    return {
+      id: file.id,
+      fileId: file.id,
+      fileName: file.originalName,
+      mimeType: localFile?.type || undefined,
+      sizeBytes: file.sizeBytes || localFile?.size,
+      localFile,
+      uploadState: "uploaded",
+      canDownload: Boolean(canCreateAny.value),
+      canRemove: !uploadingAttachment.value
+    };
+  })
+);
 
 const selectedProjectCompanies = computed(() => {
   const project = creatableProjects.value.find((p) => p.id === formProjectId.value);
@@ -257,6 +280,7 @@ watch(formProjectId, (nextProjectId) => {
   const project = creatableProjects.value.find((p) => p.id === nextProjectId);
   formPayerCompanyId.value = project?.participatingCompanies[0]?.companyEntityId ?? "";
   uploadedAttachments.value = [];
+  localAttachmentFiles.value = {};
 });
 
 const partyBankAutoFillHint = ref("");
@@ -329,6 +353,7 @@ function resetCreateFormFields() {
   formExpectedSignDate.value = formatBeijingDate(defaultDate, "");
   formAmountYuan.value = "";
   uploadedAttachments.value = [];
+  localAttachmentFiles.value = {};
 }
 
 async function resetCreateFormForNextEntry() {
@@ -417,6 +442,17 @@ function handleCreateDrawerVisibleChange(nextVisible: boolean) {
   }
 }
 
+async function handleAttachmentSelectFiles(files: File[]) {
+  if (!files.length) return;
+  const compressed = await smartCompressFiles(files);
+  await handleAttachmentUpload(
+    compressed.map((entry) => ({
+      raw: entry.file,
+      name: entry.file.name
+    }))
+  );
+}
+
 async function handleAttachmentUpload(files: UploadFile[]) {
   if (!canCreateAny.value || !files.length) return;
   if (!formProjectId.value) {
@@ -440,6 +476,10 @@ async function handleAttachmentUpload(files: UploadFile[]) {
       if (!uploadedAttachments.value.some((f) => f.id === uploaded.id)) {
         uploadedAttachments.value.push(uploaded);
       }
+      localAttachmentFiles.value = {
+        ...localAttachmentFiles.value,
+        [uploaded.id]: item.raw
+      };
     }
   } catch (error) {
     formError.value = formatUnknownApiError(error, "上传急付依据附件失败");
@@ -450,6 +490,10 @@ async function handleAttachmentUpload(files: UploadFile[]) {
 
 function removeAttachment(fileId: string) {
   uploadedAttachments.value = uploadedAttachments.value.filter((f) => f.id !== fileId);
+  const nextLocal = { ...localAttachmentFiles.value };
+  delete nextLocal[fileId];
+  localAttachmentFiles.value = nextLocal;
+  void discardUnlinkedPrivateFileWithCapability(fileId);
 }
 
 async function submitCreate() {
@@ -1228,57 +1272,29 @@ onMounted(async () => {
 
         <div class="temp-advance-field">
           <span class="temp-advance-field__label">急付依据附件（至少 1 份，如报价单、请示或沟通确认） <b aria-hidden="true">*</b></span>
-          <t-upload
+          <JgFileUploader
             :model-value="[]"
-            theme="custom"
-            :auto-upload="false"
+            variant="compact"
             multiple
+            :max="10"
+            :accept="TEMP_ADVANCE_ATTACHMENT_ACCEPT"
             :disabled="uploadingAttachment || !formProjectId"
-            @change="handleAttachmentUpload"
-          >
-            <t-button
-              variant="outline"
-              :loading="uploadingAttachment"
-              :disabled="!formProjectId"
-            >
-              上传急付依据附件
-            </t-button>
-          </t-upload>
-          <small
-            v-if="!formProjectId"
-            class="temp-advance-field__hint"
-          >
-            请先在上方选择所属项目，再上传急付依据附件。
-          </small>
-          <div
-            v-if="uploadedAttachments.length"
-            class="temp-advance-file-list"
-          >
-            <span
-              v-for="file in uploadedAttachments"
-              :key="file.id"
-              class="temp-advance-file-item"
-            >
-              <JgStatusTag
-                :label="file.originalName"
-                tone="primary"
-                :dot="false"
-              />
-              <t-popconfirm
-                theme="danger"
-                content="确认移除该附件？"
-                @confirm="removeAttachment(file.id)"
-              >
-                <t-button
-                  variant="text"
-                  theme="danger"
-                  size="small"
-                >
-                  移除
-                </t-button>
-              </t-popconfirm>
-            </span>
-          </div>
+            :disabled-reason="!formProjectId ? '请先在上方选择所属项目，再上传急付依据附件。' : ''"
+            :defer-upload="true"
+            :show-gallery="false"
+            select-button-text="上传急付依据附件"
+            hint="支持 PDF、图片、Word、Excel，支持拖拽或粘贴上传（最多 10 份）"
+            @select-files="handleAttachmentSelectFiles"
+          />
+          <JgInlineFileGallery
+            v-if="uploadedAttachmentGalleryItems.length"
+            :items="uploadedAttachmentGalleryItems"
+            :confirm-remove="false"
+            pdf-preview-mode="dialog"
+            :busy="uploadingAttachment"
+            preview-reason="急付依据附件在线预览"
+            @remove="removeAttachment"
+          />
         </div>
       </div>
 

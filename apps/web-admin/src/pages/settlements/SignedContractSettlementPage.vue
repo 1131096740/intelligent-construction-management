@@ -226,39 +226,30 @@
               theme="warning"
               message="当前账号对该合同暂无已签结算登记权限，如需补录或上传附件请联系本项目合同员或合同部主管。"
             />
-            <span
+            <JgFileUploader
               v-if="overview?.canRegister"
-              class="jg-file-trigger"
-            >
-              <!-- ui-rules-ignore: native-file-input - 本地 PDF 与照片的多选上传。 -->
-              <input
-                ref="signedFileInput"
-                aria-label="选择已签 PDF 或照片"
-                type="file"
-                hidden
-                multiple
-                accept="application/pdf,image/*"
-                :disabled="!projectId || busy || readOnly"
-                @change="addFiles"
-              >
-              <t-button
-                variant="outline"
-                size="small"
-                :disabled="!projectId || busy || readOnly"
-                @click="signedFileInput?.click()"
-              >
-                选择已签 PDF 或照片
-              </t-button>
-            </span>
-            <JgImageCompressToggle
-              v-if="overview?.canRegister"
+              :model-value="[]"
+              variant="dropzone"
+              multiple
+              accept="application/pdf,image/*"
               :disabled="!projectId || busy || readOnly"
-              :feedback="compressionFeedback"
+              :disabled-reason="!projectId ? '请先在上方选择项目后再上传附件' : readOnly ? '当前记录为只读状态' : ''"
+              :defer-upload="true"
+              :show-gallery="false"
+              :compress-images="true"
+              :enable-paste="true"
+              :enable-mobile-camera="true"
+              select-button-text="选择已签 PDF 或照片"
+              label="上传双方已签 PDF 或照片"
+              hint="支持拖拽、Ctrl+V 粘贴或移动端拍照；支持 PDF 与常见图片格式"
+              @select-files="addFiles"
             />
             <JgInlineFileGallery
               v-if="signedAttachmentGalleryItems.length"
               :items="signedAttachmentGalleryItems"
               :busy="busy"
+              :confirm-remove="false"
+              pdf-preview-mode="dialog"
               use-download-event
               preview-reason="已签结算附件在线预览"
               download-reason="已签结算附件下载"
@@ -494,7 +485,7 @@ import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgFileUploader from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgInvoiceSlotCard, {
@@ -508,6 +499,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -521,8 +513,6 @@ import {
   withdrawSignedSettlement,
   type SignedContractOption, type SignedSettlementFile, type SignedSettlementRow
 } from "../../api/signed-contract-settlement.api";
-
-const signedFileInput = ref<HTMLInputElement>();
 
 const route = useRoute();
 const auth = useAuthStore();
@@ -1297,14 +1287,15 @@ const signedAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const savedItems: InlineFileGalleryItem[] = attachments.value.map((file) => {
     const localFile = localFilesByFileId.value[file.fileId] ?? null;
     const savedReadable = isSavedAttachment(file.fileId) && Boolean(selected.value?.canReadAttachments);
+    const unsavedCreatorPreviewable = !isSavedAttachment(file.fileId) && Boolean(overview.value?.canRegister);
     const settlement = selected.value;
     return {
       id: file.fileId,
-      fileId: file.fileId,
+      fileId: savedReadable || unsavedCreatorPreviewable ? file.fileId : undefined,
       fileName: file.originalName,
       mimeType: file.mimeType,
       localFile,
-      canDownload: savedReadable || Boolean(localFile),
+      canDownload: savedReadable || unsavedCreatorPreviewable || Boolean(localFile),
       canRemove: !readOnly.value,
       loadPreviewBlob:
         !localFile && savedReadable && settlement
@@ -1319,10 +1310,10 @@ const signedAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   return [...savedItems, ...uploadingLocalItems.value];
 });
 
-function addFiles(event: Event) {
+function addFiles(input: File[] | Event) {
   if (!overview.value?.canRegister) return;
-  const picker = event.target as HTMLInputElement;
-  const files = Array.from(picker.files ?? []);
+  const picker = Array.isArray(input) ? null : (input.target as HTMLInputElement | null);
+  const files = Array.isArray(input) ? input : Array.from(picker?.files ?? []);
   if (!files.length) return;
   return run(async () => {
     try {
@@ -1346,7 +1337,7 @@ function addFiles(event: Event) {
       }
     } finally {
       uploadingLocalItems.value = [];
-      picker.value = "";
+      if (picker) picker.value = "";
     }
   });
 }
@@ -1356,10 +1347,14 @@ function isSavedAttachment(fileId: string) {
 }
 
 function removeFile(id: string) {
+  const wasSaved = isSavedAttachment(id);
   attachments.value = attachments.value.filter(file => file.fileId !== id);
   const nextLocal = { ...localFilesByFileId.value };
   delete nextLocal[id];
   localFilesByFileId.value = nextLocal;
+  if (!wasSaved) {
+    void discardUnlinkedPrivateFileWithCapability(id);
+  }
 }
 
 function save(submit: boolean) {

@@ -35,17 +35,20 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
+import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgDetailHeader, {
   type JgDetailHeaderKpiItem,
   type JgDetailHeaderPartyFact
 } from "../../components/JgDetailHeader.vue";
+import JgFileUploader from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgVoidRemainingPaymentDialog from "../../components/JgVoidRemainingPaymentDialog.vue";
@@ -56,6 +59,7 @@ import { useElementInViewport } from "../../composables/useElementInViewport";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
+import { smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import {
@@ -361,6 +365,8 @@ function syncFormDefaults(data: TemporaryContractAdvanceDetailReadModel) {
     id: a.fileId,
     originalName: a.originalName
   }));
+  reviseAttachmentLocalFiles.value = {};
+  reviseSessionUploadedIds.value = {};
 
   // Approval defaults
   approveAmountYuan.value = centsToPlainYuan(
@@ -618,6 +624,51 @@ function handleRevisePartySelect(value: string | number | boolean) {
   }
 }
 
+const TEMP_ADVANCE_ATTACHMENT_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx";
+const reviseAttachmentLocalFiles = ref<Record<string, File>>({});
+const reviseSessionUploadedIds = ref<Record<string, boolean>>({});
+const reviseAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  reviseAttachments.value.map((att) => {
+    const localFile = reviseAttachmentLocalFiles.value[att.id] ?? null;
+    const isSessionNew = Boolean(reviseSessionUploadedIds.value[att.id]);
+    return {
+      id: att.id,
+      fileId: att.id,
+      fileName: att.originalName,
+      mimeType: localFile?.type || undefined,
+      sizeBytes: localFile?.size,
+      localFile,
+      uploadState: "uploaded",
+      canDownload: false,
+      canRemove: !reviseUploading.value,
+      loadPreviewBlob:
+        !localFile && !isSessionNew
+          ? async (signal) => {
+              const res = await downloadPrivateFileByTicket(
+                att.id,
+                { downloadReason: "急付依据附件在线预览", accessMode: "preview" },
+                "preview-blob",
+                { signal }
+              );
+              if (!res) throw new Error("读取预览内容失败");
+              return res;
+            }
+          : undefined
+    };
+  })
+);
+
+async function handleReviseAttachmentSelectFiles(files: File[]) {
+  if (!files.length) return;
+  const compressed = await smartCompressFiles(files);
+  await handleReviseAttachmentUpload(
+    compressed.map((entry) => ({
+      raw: entry.file,
+      name: entry.file.name
+    }))
+  );
+}
+
 async function handleReviseAttachmentUpload(files: UploadFile[]) {
   if (!capabilities.value?.canRevise || !files.length || !item.value) return;
   const targetAdvanceId = item.value.id;
@@ -637,6 +688,14 @@ async function handleReviseAttachmentUpload(files: UploadFile[]) {
       if (!reviseAttachments.value.some((a) => a.id === uploaded.id)) {
         reviseAttachments.value.push({ id: uploaded.id, originalName: uploaded.originalName });
       }
+      reviseAttachmentLocalFiles.value = {
+        ...reviseAttachmentLocalFiles.value,
+        [uploaded.id]: file.raw
+      };
+      reviseSessionUploadedIds.value = {
+        ...reviseSessionUploadedIds.value,
+        [uploaded.id]: true
+      };
     }
   } catch (error) {
     if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
@@ -645,6 +704,20 @@ async function handleReviseAttachmentUpload(files: UploadFile[]) {
     if (seqAtStart === detailRequestSeq) {
       reviseUploading.value = false;
     }
+  }
+}
+
+function removeReviseAttachment(fileId: string) {
+  const wasSessionNew = Boolean(reviseSessionUploadedIds.value[fileId]);
+  reviseAttachments.value = reviseAttachments.value.filter((a) => a.id !== fileId);
+  const nextLocal = { ...reviseAttachmentLocalFiles.value };
+  delete nextLocal[fileId];
+  reviseAttachmentLocalFiles.value = nextLocal;
+  const nextSession = { ...reviseSessionUploadedIds.value };
+  delete nextSession[fileId];
+  reviseSessionUploadedIds.value = nextSession;
+  if (wasSessionNew) {
+    void discardUnlinkedPrivateFileWithCapability(fileId);
   }
 }
 
@@ -1227,6 +1300,39 @@ const execConfirmButtonLabel = computed(() =>
   resolvePaymentSubmitLabel("确认登记实付", isDirectorProxyExecution.value)
 );
 
+const execVoucherLocalFile = ref<File | null>(null);
+const execVoucherGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  if (!execVoucher.value) return [];
+  return [{
+    id: execVoucher.value.id,
+    fileId: execVoucher.value.id,
+    fileName: execVoucher.value.originalName,
+    mimeType: execVoucherLocalFile.value?.type || undefined,
+    sizeBytes: execVoucherLocalFile.value?.size,
+    localFile: execVoucherLocalFile.value,
+    uploadState: "uploaded",
+    canDownload: false,
+    canRemove: !execUploading.value && !execSubmitting.value
+  }];
+});
+
+async function handleExecVoucherSelectFiles(files: File[]) {
+  const first = files[0];
+  if (!first) return;
+  const compressed = await smartCompressFiles([first]);
+  const target = compressed[0]?.file ?? first;
+  await handleExecVoucherUpload([{ raw: target, name: target.name }]);
+}
+
+function removeExecVoucher() {
+  const staleId = execVoucher.value?.id;
+  execVoucher.value = null;
+  execVoucherLocalFile.value = null;
+  if (staleId) {
+    void discardUnlinkedPrivateFileWithCapability(staleId);
+  }
+}
+
 async function handleExecVoucherUpload(files: UploadFile[]) {
   const first = files[0];
   if (!capabilities.value?.canExecute || !first?.raw || !item.value) return;
@@ -1241,7 +1347,12 @@ async function handleExecVoucherUpload(files: UploadFile[]) {
       first.name || first.raw.name || "银行打款回单"
     );
     if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
+    const prevId = execVoucher.value?.id;
+    if (prevId && prevId !== uploaded.id) {
+      void discardUnlinkedPrivateFileWithCapability(prevId);
+    }
     execVoucher.value = { id: uploaded.id, originalName: uploaded.originalName };
+    execVoucherLocalFile.value = first.raw;
   } catch (error) {
     if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     feedbackError.value = formatUnknownApiError(error, "上传银行打款凭证失败");
@@ -1418,6 +1529,7 @@ async function confirmRecordExecution(values: { password: string }) {
     });
     execDialogVisible.value = false;
     execVoucher.value = null;
+    execVoucherLocalFile.value = null;
     execNote.value = "";
     execDirectorProxyReason.value = "";
     execVoidRemainingAfterPay.value = false;
@@ -1572,6 +1684,39 @@ const refundDialogVisible = ref(false);
 const refundSubmitting = ref(false);
 const refundDialogError = ref("");
 
+const refundVoucherLocalFile = ref<File | null>(null);
+const refundVoucherGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  if (!refundVoucher.value) return [];
+  return [{
+    id: refundVoucher.value.id,
+    fileId: refundVoucher.value.id,
+    fileName: refundVoucher.value.originalName,
+    mimeType: refundVoucherLocalFile.value?.type || undefined,
+    sizeBytes: refundVoucherLocalFile.value?.size,
+    localFile: refundVoucherLocalFile.value,
+    uploadState: "uploaded",
+    canDownload: false,
+    canRemove: !refundUploading.value && !refundSubmitting.value
+  }];
+});
+
+async function handleRefundVoucherSelectFiles(files: File[]) {
+  const first = files[0];
+  if (!first) return;
+  const compressed = await smartCompressFiles([first]);
+  const target = compressed[0]?.file ?? first;
+  await handleRefundVoucherUpload([{ raw: target, name: target.name }]);
+}
+
+function removeRefundVoucher() {
+  const staleId = refundVoucher.value?.id;
+  refundVoucher.value = null;
+  refundVoucherLocalFile.value = null;
+  if (staleId) {
+    void discardUnlinkedPrivateFileWithCapability(staleId);
+  }
+}
+
 async function handleRefundVoucherUpload(files: UploadFile[]) {
   const first = files[0];
   if (!capabilities.value?.canRefund || !first?.raw || !item.value) return;
@@ -1586,7 +1731,12 @@ async function handleRefundVoucherUpload(files: UploadFile[]) {
       first.name || first.raw.name || "银行退款回单"
     );
     if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
+    const prevId = refundVoucher.value?.id;
+    if (prevId && prevId !== uploaded.id) {
+      void discardUnlinkedPrivateFileWithCapability(prevId);
+    }
     refundVoucher.value = { id: uploaded.id, originalName: uploaded.originalName };
+    refundVoucherLocalFile.value = first.raw;
   } catch (error) {
     if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     feedbackError.value = formatUnknownApiError(error, "上传银行退款回单失败");
@@ -1644,6 +1794,7 @@ async function confirmRecordRefund(values: { password: string }) {
     });
     refundDialogVisible.value = false;
     refundVoucher.value = null;
+    refundVoucherLocalFile.value = null;
     refundReason.value = "";
     feedbackSuccess.value = "已登记对方退款核销，项目可用资金已同步恢复。";
     await loadDetail();
@@ -1738,13 +1889,13 @@ useUnsavedChangesGuard({
     approveComment.value = "";
     approveSelfReason.value = "";
     approveSelfPassword.value = "";
-    execVoucher.value = null;
+    removeExecVoucher();
     execNote.value = "";
     execDirectorProxyReason.value = "";
     bindContractId.value = defaultBindContractId.value;
     bindNote.value = "";
     refundExecutionId.value = defaultRefundExecutionId.value;
-    refundVoucher.value = null;
+    removeRefundVoucher();
     refundReason.value = "";
     expenseReason.value = "";
     expenseReviewComments.value = {};
@@ -1985,6 +2136,8 @@ function resetTemporaryAdvanceTransientState() {
   feedbackError.value = "";
   feedbackSuccess.value = "";
   reviseAttachments.value = [];
+  reviseAttachmentLocalFiles.value = {};
+  reviseSessionUploadedIds.value = {};
   reviseUploading.value = false;
   approveComment.value = "";
   approveAmountYuan.value = "";
@@ -2005,7 +2158,7 @@ function resetTemporaryAdvanceTransientState() {
   projectSwitchDialogVisible.value = false;
   execPaidAt.value = "";
   execAmountYuan.value = "";
-  execVoucher.value = null;
+  removeExecVoucher();
   execUploading.value = false;
   execDialogVisible.value = false;
   execDialogError.value = "";
@@ -2026,7 +2179,7 @@ function resetTemporaryAdvanceTransientState() {
   defaultRefundExecutionId.value = "";
   refundReceivedAt.value = "";
   refundAmountYuan.value = "";
-  refundVoucher.value = null;
+  removeRefundVoucher();
   refundUploading.value = false;
   refundDialogVisible.value = false;
   refundDialogError.value = "";
@@ -2388,43 +2541,28 @@ onBeforeUnmount(() => {
           </div>
           <div class="field-group">
             <span class="field-label">急付依据附件</span>
-            <t-upload
+            <JgFileUploader
               :model-value="[]"
-              theme="custom"
-              :auto-upload="false"
+              variant="compact"
               multiple
+              :max="10"
+              :accept="TEMP_ADVANCE_ATTACHMENT_ACCEPT"
               :disabled="reviseUploading"
-              @change="handleReviseAttachmentUpload"
-            >
-              <t-button
-                variant="outline"
-                size="small"
-                :loading="reviseUploading"
-              >
-                补充上传附件
-              </t-button>
-            </t-upload>
-            <div class="file-chip-list">
-              <div
-                v-for="att in reviseAttachments"
-                :key="att.id"
-                class="upload-inline"
-              >
-                <JgStatusTag
-                  :label="att.originalName"
-                  tone="primary"
-                  size="small"
-                />
-                <t-button
-                  size="small"
-                  variant="text"
-                  theme="danger"
-                  @click="reviseAttachments = reviseAttachments.filter((a) => a.id !== att.id)"
-                >
-                  移除
-                </t-button>
-              </div>
-            </div>
+              :defer-upload="true"
+              :show-gallery="false"
+              select-button-text="补充上传附件"
+              hint="支持 PDF、图片、Word、Excel，支持拖拽或粘贴上传"
+              @select-files="handleReviseAttachmentSelectFiles"
+            />
+            <JgInlineFileGallery
+              v-if="reviseAttachmentGalleryItems.length"
+              :items="reviseAttachmentGalleryItems"
+              :confirm-remove="false"
+              pdf-preview-mode="dialog"
+              :busy="reviseUploading"
+              preview-reason="急付依据附件在线预览"
+              @remove="removeReviseAttachment"
+            />
           </div>
           <div class="action-row">
             <t-button
@@ -2625,28 +2763,28 @@ onBeforeUnmount(() => {
           </div>
           <div class="field-group">
             <span class="field-label">银行打款回单凭证 *</span>
-            <div class="upload-inline">
-              <t-upload
-                :model-value="[]"
-                theme="custom"
-                :auto-upload="false"
-                :disabled="execUploading"
-                @change="handleExecVoucherUpload"
-              >
-                <t-button
-                  variant="outline"
-                  :loading="execUploading"
-                >
-                  上传银行打款回单
-                </t-button>
-              </t-upload>
-              <JgStatusTag
-                v-if="execVoucher"
-                :label="`已上传：${execVoucher.originalName}`"
-                tone="success"
-                size="small"
-              />
-            </div>
+            <JgFileUploader
+              :model-value="[]"
+              variant="compact"
+              :max="1"
+              :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+              :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+              :disabled="execUploading"
+              :defer-upload="true"
+              :show-gallery="false"
+              select-button-text="上传银行打款回单"
+              hint="支持 PDF、JPG、PNG、WEBP，支持拖拽或粘贴上传；可在线预览或点击 × 删除重传"
+              @select-files="handleExecVoucherSelectFiles"
+            />
+            <JgInlineFileGallery
+              v-if="execVoucherGalleryItems.length"
+              :items="execVoucherGalleryItems"
+              :confirm-remove="false"
+              pdf-preview-mode="dialog"
+              :busy="execUploading || execSubmitting"
+              preview-reason="银行打款回单在线预览"
+              @remove="removeExecVoucher"
+            />
           </div>
           <div class="field-group">
             <span class="field-label">打款备注（可选）</span>
@@ -2889,28 +3027,28 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field-group">
                   <span class="field-label">银行退款回单凭证 *</span>
-                  <div class="upload-inline">
-                    <t-upload
-                      :model-value="[]"
-                      theme="custom"
-                      :auto-upload="false"
-                      :disabled="refundUploading"
-                      @change="handleRefundVoucherUpload"
-                    >
-                      <t-button
-                        variant="outline"
-                        :loading="refundUploading"
-                      >
-                        上传银行退款回单
-                      </t-button>
-                    </t-upload>
-                    <JgStatusTag
-                      v-if="refundVoucher"
-                      :label="`已上传：${refundVoucher.originalName}`"
-                      tone="success"
-                      size="small"
-                    />
-                  </div>
+                  <JgFileUploader
+                    :model-value="[]"
+                    variant="compact"
+                    :max="1"
+                    :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+                    :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+                    :disabled="refundUploading"
+                    :defer-upload="true"
+                    :show-gallery="false"
+                    select-button-text="上传银行退款回单"
+                    hint="支持 PDF、JPG、PNG、WEBP，支持拖拽或粘贴上传；可在线预览或点击 × 删除重传"
+                    @select-files="handleRefundVoucherSelectFiles"
+                  />
+                  <JgInlineFileGallery
+                    v-if="refundVoucherGalleryItems.length"
+                    :items="refundVoucherGalleryItems"
+                    :confirm-remove="false"
+                    pdf-preview-mode="dialog"
+                    :busy="refundUploading || refundSubmitting"
+                    preview-reason="银行退款回单在线预览"
+                    @remove="removeRefundVoucher"
+                  />
                 </div>
                 <div class="field-group">
                   <span class="field-label">退款核销原因 *</span>

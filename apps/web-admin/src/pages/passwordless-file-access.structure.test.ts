@@ -19,7 +19,7 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(signedSettlement).not.toContain("预览已签结算附件");
     expect(signedSettlement).not.toContain("下载已签结算附件");
     expect(signedSettlement).toContain("<JgInlineFileGallery");
-    expect(signedSettlement).toContain("<JgImageCompressToggle");
+    expect(signedSettlement).toContain("<JgFileUploader");
 
     const basisPanel = readSrc("pages/payments/SignedSettlementPaymentBasisPanel.vue");
     expect(basisPanel).not.toContain("SensitiveActionDialog");
@@ -94,8 +94,8 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgImageCompressToggle");
-    expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgInlineFileGallery");
-    expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgImageCompressToggle");
+    expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgFileUploader");
+    expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgPdfPreviewDialog");
     const compressBar = readSrc("components/JgImageCompressToggle.vue");
     expect(compressBar).not.toContain("<t-checkbox");
     expect(compressBar).not.toContain("保留原图");

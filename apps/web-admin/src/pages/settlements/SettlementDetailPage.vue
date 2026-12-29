@@ -430,31 +430,25 @@
               >
                 <div class="action-title">
                   <strong>上传签章结算单</strong>
-                  <span>由具备权限的合同部成员提交</span>
+                  <span>由具备权限的合同部成员选择、拖拽或粘贴文件后立即上传并关联归档</span>
                 </div>
-                <label class="action-field action-field--wide">
+                <div class="action-field action-field--wide">
                   <span>签章结算单 <b aria-hidden="true">*</b></span>
-                  <t-upload
-                    v-model="settlementArchiveUploadFiles"
-                    theme="file-input"
-                    :auto-upload="false"
+                  <JgFileUploader
+                    v-model="settlementArchiveUploadItems"
+                    variant="compact"
                     :max="1"
                     :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-                    :size-limit="coreArchiveUploadSizeLimit"
+                    :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
                     :disabled="archiveActionBusy === 'upload'"
-                    placeholder="选择签章结算单"
+                    :upload="handleSettlementArchiveDirectUpload"
+                    :cleanup-unlinked-on-remove="false"
+                    select-button-text="上传签章结算单"
+                    hint="选完、拖拽或粘贴即自动上传并关联归档，无需二次点击提交"
+                    preview-reason="签章结算单在线预览"
+                    download-reason="签章结算单下载"
+                    pdf-preview-mode="dialog"
                   />
-                  <small>{{ settlementArchiveFileSummary }}</small>
-                </label>
-                <div class="action-buttons action-buttons--end">
-                  <t-button
-                    :theme="buttonTheme('upload_archive')"
-                    :variant="buttonVariant('upload_archive')"
-                    :loading="archiveActionBusy === 'upload'"
-                    @click="submitSettlementArchiveUpload"
-                  >
-                    提交归档件
-                  </t-button>
                 </div>
               </div>
 
@@ -464,21 +458,39 @@
               >
                 <div class="action-title">
                   <strong>主管确认归档</strong>
-                  <span>确认后结算生效</span>
+                  <span>在线核对签章结算单后一步确认，确认后结算生效</span>
                 </div>
-                <label class="action-field action-field--wide">
-                  <span>待确认归档件 <b aria-hidden="true">*</b></span>
+                <label
+                  v-if="settlementArchiveRecordOptions.length > 1"
+                  class="action-field action-field--wide"
+                >
+                  <span>切换待确认归档件（共 {{ settlementArchiveRecordOptions.length }} 份） <b aria-hidden="true">*</b></span>
                   <t-select
                     v-model="settlementArchiveForm.archiveFileId"
                     :options="settlementArchiveRecordOptions"
                     placeholder="选择待确认归档件"
                   />
                 </label>
+                <div class="action-field action-field--wide">
+                  <span>待确认归档件预览</span>
+                  <JgInlineFileGallery
+                    v-if="selectedConfirmArchiveGalleryItems.length"
+                    :items="selectedConfirmArchiveGalleryItems"
+                    pdf-preview-mode="dialog"
+                    :busy="archiveActionBusy === 'confirm'"
+                    use-download-event
+                    preview-reason="待确认结算归档件在线预览"
+                    download-reason="待确认结算归档件下载"
+                    @download="downloadSettlementConfirmArchiveFile"
+                  />
+                  <small v-else>暂无待确认归档件，请先由合同部上传签章结算单。</small>
+                </div>
                 <div class="action-buttons action-buttons--end">
                   <t-button
                     :theme="buttonTheme('confirm_archive')"
                     :variant="buttonVariant('confirm_archive')"
                     :loading="archiveActionBusy === 'confirm'"
+                    :disabled="!settlementArchiveForm.archiveFileId"
                     @click="requestSettlementArchiveConfirmation"
                   >
                     确认结算归档
@@ -691,7 +703,6 @@ import {
 } from "../../stores/continuous-approval.store";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import { formatTenThousandthsBigIntYuan, sumDisplayAmountsScaled } from "../../lib/ledger-totals";
-import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
@@ -714,11 +725,16 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { toastSuccess } from "../../lib/feedback-toast";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
-import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import type { SettlementDetailTone } from "./settlement-detail.config";
 import {
   buildSettlementDetailHeader,
@@ -819,7 +835,7 @@ const activeTab = ref("overview");
 const archiveActionBusy = ref("");
 const archiveActionMessage = ref("");
 const archiveActionMessageTone = ref<"success" | "danger">("success");
-const settlementArchiveUploadFiles = ref<UploadFile[]>([]);
+const settlementArchiveUploadItems = ref<JgUploaderFileItem[]>([]);
 let settlementDetailRequestId = 0;
 const sensitiveAction = reactive<SensitiveActionState>({
   visible: false,
@@ -1137,6 +1153,22 @@ const settlementArchiveRecordOptions = computed(() => settlementArchiveFilesView
   label: `${file.fileName}（${file.statusLabel}）`,
   value: file.recordId
 })));
+const selectedConfirmArchiveGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const target =
+    settlementArchiveFilesView.value.find(
+      (file) => file.recordId === settlementArchiveForm.archiveFileId
+    ) ?? settlementArchiveFilesView.value[0];
+  if (!target) return [];
+  const canAccess = Boolean(target.canDownload);
+  return [{
+    id: target.fileId,
+    fileId: canAccess ? target.fileId : undefined,
+    fileName: target.fileName,
+    tags: target.statusLabel ? [{ label: target.statusLabel }] : undefined,
+    canDownload: canAccess,
+    canRemove: false
+  }];
+});
 const settlementAvailableActionsView = computed(() =>
   (settlementDetail.value?.availableActions ?? []).map((action) =>
     (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
@@ -1186,18 +1218,6 @@ const canConfirmSettlementArchive = computed(() =>
 const showSettlementFileActions = computed(() =>
   canRunSettlementAction.value || isSettlementActionEnabled("generate_pdf_archive")
 );
-const selectedSettlementArchiveFile = computed(() => selectedUploadFile(settlementArchiveUploadFiles.value));
-const coreArchiveUploadSizeLimit = {
-  size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
-const settlementArchiveFileSummary = computed(() => buildFileUploadSummary(
-  selectedSettlementArchiveFile.value,
-  archiveActionBusy.value === "upload",
-  CORE_ARCHIVE_UPLOAD_POLICY.acceptText,
-  CORE_ARCHIVE_UPLOAD_POLICY.limitText
-));
 const loadErrorState = computed<"error" | "permission">(() =>
   settlementDetailLoadErrorStatus.value === 403 ? "permission" : "error"
 );
@@ -1314,7 +1334,7 @@ function clearSettlementDetailTransientState() {
   activeTab.value = "overview";
   archiveActionMessage.value = "";
   archiveActionBusy.value = "";
-  settlementArchiveUploadFiles.value = [];
+  settlementArchiveUploadItems.value = [];
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
   sensitiveAction.error = "";
@@ -1342,11 +1362,6 @@ function returnedId(result: unknown) {
 
 function apiDownloadUrl(url: string) {
   return url.startsWith("/files/") ? `/api${url}` : url;
-}
-
-function selectedUploadFile(files: UploadFile[]) {
-  const rawFile = files[0]?.raw;
-  return rawFile instanceof File ? rawFile : null;
 }
 
 function setActionError(error: unknown, fallback: string) {
@@ -1467,7 +1482,7 @@ async function generateSettlementPdfArchiveWithCapability(settlementId: string) 
 
 async function downloadSettlementPrivateFileWithCapability(
   fileId: string,
-  body: { confirmationPassword?: string; downloadReason?: string } = {}
+  body: { confirmationPassword?: string; downloadReason?: string; accessMode?: "download" | "preview" } = {}
 ) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   const operationAllowed = capability.availableActions.includes(
@@ -1477,16 +1492,37 @@ async function downloadSettlementPrivateFileWithCapability(
   return createPrivateFileDownloadTicket(fileId, body);
 }
 
-async function submitSettlementArchiveUpload() {
-  await runArchiveAction("upload", async () => {
-    const file = selectedSettlementArchiveFile.value;
-    if (!file) throw new Error("签章结算单文件不能为空");
+async function handleSettlementArchiveDirectUpload(file: File): Promise<JgFileUploadResult> {
+  let uploadedFileId = "";
+  const outcome = await runArchiveAction("upload", async () => {
     const result = await uploadSettlementArchiveWithCapability(
       currentSettlementId(),
       file
     );
-    settlementArchiveForm.archiveFileId = returnedId(result);
-    settlementArchiveUploadFiles.value = [];
+    const recordId = returnedId(result);
+    if (recordId) settlementArchiveForm.archiveFileId = recordId;
+    uploadedFileId =
+      result && typeof result === "object" && "fileId" in result
+        ? String((result as { fileId: unknown }).fileId)
+        : recordId;
+  });
+  if (!outcome.succeeded) {
+    throw new Error(archiveActionMessage.value || "签章结算单上传失败");
+  }
+  return {
+    fileId: uploadedFileId || `settlement-archive-${Date.now()}`,
+    fileName: file.name,
+    mimeType: file.type || undefined,
+    sizeBytes: file.size
+  };
+}
+
+async function downloadSettlementConfirmArchiveFile(fileId: string) {
+  await runReadOnlyDownloadAction("download", async () => {
+    const ticket = await downloadSettlementPrivateFileWithCapability(fileId, {
+      downloadReason: "待确认结算归档件下载"
+    });
+    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
   });
 }
 

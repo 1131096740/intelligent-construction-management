@@ -16,6 +16,18 @@ const SETTLEMENT_ROUTE = "/结算工作台/已签登记";
 const PAYMENT_BASIS_ROUTE = "/付款工作台";
 
 const ACTIONS = {
+  "contract-generated-archive.upload-file": {
+    page: DUAL_ARCHIVE_REVIEW_PAGE,
+    route: CONTRACT_ROUTE,
+    usage: "background",
+    element: "module",
+    event: "call",
+    handler: "uploadDualArchiveFileWithCapability",
+    capability: "canSubmitArchive",
+    readName: "fetchContractDetail",
+    loaderName: "reload",
+    wrapperNames: ["uploadPrivateFile"]
+  },
   "contract-generated-archive.submit-for-director": {
     page: DUAL_ARCHIVE_REVIEW_PAGE,
     route: CONTRACT_ROUTE,
@@ -25,7 +37,7 @@ const ACTIONS = {
     capability: "canSubmitArchive",
     readName: "fetchContractDetail",
     loaderName: "reload",
-    wrapperNames: ["submitSignedContractArchiveV2", "uploadPrivateFile"]
+    wrapperNames: ["submitSignedContractArchiveV2"]
   },
   "contract-generated-archive.director-confirm": {
     page: DUAL_ARCHIVE_REVIEW_PAGE,
@@ -137,6 +149,18 @@ const ACTIONS = {
     loaderName: "open",
     wrapperNames: ["reviewContractTaxRevision"]
   },
+  "contract-signed-change.upload-file": {
+    page: SIGNED_CHANGES_PAGE,
+    route: CONTRACT_ROUTE,
+    usage: "background",
+    element: "module",
+    event: "call",
+    handler: "uploadSignedChangeFileWithCapability",
+    capability: "detail.canSubmit",
+    readName: "fetchSignedContractChanges",
+    loaderName: "reload",
+    wrapperNames: ["uploadPrivateFile"]
+  },
   "contract-signed-change.submit": {
     page: SIGNED_CHANGES_PAGE,
     route: CONTRACT_ROUTE,
@@ -146,7 +170,7 @@ const ACTIONS = {
     capability: "detail.canSubmit",
     readName: "fetchSignedContractChanges",
     loaderName: "reload",
-    wrapperNames: ["uploadPrivateFile", "submitSignedContractChange"]
+    wrapperNames: ["submitSignedContractChange"]
   },
   "contract-signed-change.review": {
     page: SIGNED_CHANGES_PAGE,
@@ -217,8 +241,8 @@ const ACTIONS = {
   "signed-settlement.upload-file": {
     page: SIGNED_SETTLEMENT_PAGE,
     route: SETTLEMENT_ROUTE,
-    element: "input",
-    event: "change",
+    element: "jg-file-uploader",
+    event: "select-files",
     handler: "addFiles",
     capability: "overview.canRegister",
     readName: "fetchSignedSettlementOverview",
@@ -306,10 +330,11 @@ export function proveSignedPageAction({ action, wrapper, context, syntax }) {
   const spec = ACTIONS[action.id];
   if (!spec || !context?.candidate) return null;
   const { candidate } = context;
+  const expectedUsage = spec.usage ?? "page_action";
   const declaredNames = new Set(action.wrappers.map(entry => entry.name));
   if (
     action.sourceFile !== spec.page ||
-    action.usage !== "page_action" ||
+    action.usage !== expectedUsage ||
     action.semantic !== "business_write" ||
     action.routePaths.length !== 1 ||
     action.routePaths[0] !== spec.route ||

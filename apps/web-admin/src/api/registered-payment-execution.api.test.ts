@@ -1,7 +1,15 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
 const api=vi.hoisted(()=>vi.fn());
 vi.mock("./api-fetch",()=>({apiFetch:api}));
-import {fetchPaymentOutboundLoanOffsetOptions,recordRegisteredPayment,verifyRegisteredPaymentRecovery,RegisteredPaymentApiError} from "./registered-payment-execution.api";
+import {
+  attachRegisteredPaymentVoucher,
+  fetchPaymentOutboundLoanOffsetOptions,
+  fetchRegisteredPaymentVoucherPreviewBlob,
+  recordRegisteredPayment,
+  uploadRegisteredPaymentVoucher,
+  verifyRegisteredPaymentRecovery,
+  RegisteredPaymentApiError
+} from "./registered-payment-execution.api";
 const input={idempotencyKey:"key",expectedPaymentUpdatedAt:"t",amountCents:"100",paidAt:"2026-11-01",scopeKey:"a",expectedRegistrationId:"r",openingTreatment:"included" as const,openingReason:"r",openingEvidence:"e",sourceAllocations:[],confirmationPassword:"synthetic"};
 describe("付款错误响应分类",()=>{
  beforeEach(()=>api.mockReset());
@@ -91,5 +99,88 @@ describe("合同实付抵扣对外出借 API 封装", () => {
   expect(sent.sourceAllocations).toBeUndefined();
   expect(sent.bankFeeCents).toBeUndefined();
   expect(sent.outboundLoanOffset).toEqual(fullOffsetInput.outboundLoanOffset);
+ });
+});
+
+describe("后补实付凭证拆分接口与水印在线预览", () => {
+ beforeEach(() => api.mockReset());
+
+ it("uploadRegisteredPaymentVoucher 与 attachRegisteredPaymentVoucher 独立完成上传和关联", async () => {
+  api.mockResolvedValueOnce({
+   ok: true,
+   status: 201,
+   json: async () => ({ id: "file-voucher-1", originalName: "回单.pdf" })
+  });
+  const file = new File([new Uint8Array([1, 2, 3])], "回单.pdf", { type: "application/pdf" });
+  const uploaded = await uploadRegisteredPaymentVoucher("exec-1", file, "idem-1");
+  expect(uploaded).toEqual({ id: "file-voucher-1", originalName: "回单.pdf" });
+  const [uploadPath, uploadInit] = api.mock.calls[0]!;
+  expect(uploadPath).toBe("/payment-executions/exec-1/voucher-file-uploads");
+  expect(uploadInit.method).toBe("POST");
+  expect(uploadInit.body).toBeInstanceOf(FormData);
+
+  api.mockResolvedValueOnce({
+   ok: true,
+   status: 200,
+   json: async () => ({ voucherPending: false })
+  });
+  await expect(attachRegisteredPaymentVoucher("exec-1", "file-voucher-1")).resolves.toEqual({
+   voucherPending: false
+  });
+  const [attachPath, attachInit] = api.mock.calls[1]!;
+  expect(attachPath).toBe("/payment-executions/exec-1/voucher");
+  expect(JSON.parse(attachInit.body as string)).toEqual({ fileId: "file-voucher-1" });
+ });
+
+ it("fetchRegisteredPaymentVoucherPreviewBlob 请求 accessMode=preview 票据并返回 Blob", async () => {
+  const futureExpiry = new Date(Date.now() + 60_000).toISOString();
+  const sampleBlob = new Blob(["pdf-bytes"], { type: "application/pdf" });
+  api
+   .mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: async () => ({
+     downloadUrl: "/files/file-v1/download?token=abc",
+     expiresAt: futureExpiry,
+     fileName: "银行电子回单.pdf",
+     mimeType: "application/pdf"
+    })
+   })
+   .mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    blob: async () => sampleBlob
+   });
+
+  const preview = await fetchRegisteredPaymentVoucherPreviewBlob("exec-9");
+  expect(api.mock.calls[0]![0]).toBe("/payment-executions/exec-9/voucher-ticket?accessMode=preview");
+  expect(api.mock.calls[1]![0]).toBe("/files/file-v1/download?token=abc");
+  expect(preview.fileName).toBe("银行电子回单.pdf");
+  expect(preview.mimeType).toBe("application/pdf");
+  expect(preview.blob).toBe(sampleBlob);
+ });
+
+ it("fetchRegisteredPaymentVoucherPreviewBlob 拒绝非法或过期的预览票据", async () => {
+  api.mockResolvedValueOnce({
+   ok: true,
+   status: 200,
+   json: async () => ({
+    downloadUrl: "https://evil.example/file",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    fileName: "evil.pdf"
+   })
+  });
+  await expect(fetchRegisteredPaymentVoucherPreviewBlob("exec-9")).rejects.toThrow("付款凭证预览授权已失效");
+
+  api.mockResolvedValueOnce({
+   ok: true,
+   status: 200,
+   json: async () => ({
+    downloadUrl: "/files/file-v1/download?token=expired",
+    expiresAt: new Date(Date.now() - 10_000).toISOString(),
+    fileName: "expired.pdf"
+   })
+  });
+  await expect(fetchRegisteredPaymentVoucherPreviewBlob("exec-9")).rejects.toThrow("付款凭证预览授权已失效");
  });
 });

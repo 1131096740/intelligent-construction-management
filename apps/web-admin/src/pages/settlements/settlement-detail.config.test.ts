@@ -43,11 +43,14 @@ const sampleSettlementBaseInfo: SettlementDetailMetaItem[] = [
 ];
 
 describe("settlement detail page configuration", () => {
-  it("uses the shared detail shell, TDesign upload and sensitive dialog", () => {
+  it("uses the shared detail shell, unified JgFileUploader, confirm gallery and sensitive dialog", () => {
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
     expect(source).toContain("<JgDetailHeader");
     expect(source).toContain("<t-tabs");
-    expect(source).toContain("<t-upload");
+    expect(source).toContain("<JgFileUploader");
+    expect(source).toContain("<JgInlineFileGallery");
+    expect(source).not.toContain("<t-upload");
+    expect(source).not.toContain("提交归档件");
     expect(source).toContain("<JgAttachmentPanel");
     expect(source).toContain("<SensitiveActionDialog");
     expect(source).not.toContain("<input");

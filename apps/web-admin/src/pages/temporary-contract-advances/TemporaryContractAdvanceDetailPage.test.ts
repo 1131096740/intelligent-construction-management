@@ -100,8 +100,29 @@ vi.mock("../../api/contract-workbench.api", () => ({
 }));
 
 vi.mock("../../api/private-file.api", () => ({
+  deleteUnlinkedPrivateFile: vi.fn().mockResolvedValue({ deleted: true }),
   downloadPrivateFileByTicket: vi.fn(),
-  getPrivateFileDownloadTicketCapability: vi.fn()
+  getPrivateFileDownloadTicketCapability: vi.fn().mockResolvedValue({ availableActions: [] })
+}));
+
+vi.mock("../../components/JgFileUploader.vue", () => ({
+  default: defineComponent({
+    name: "JgFileUploader",
+    inheritAttrs: false,
+    props: {
+      selectButtonText: { type: String, default: "选择文件" },
+      hint: { type: String, default: "" },
+      disabledReason: { type: String, default: "" }
+    },
+    setup(props, { attrs }) {
+      return () =>
+        h("jg-file-uploader-stub", attrs, [
+          props.selectButtonText,
+          props.hint ? ` ${props.hint}` : "",
+          props.disabledReason ? ` ${props.disabledReason}` : ""
+        ]);
+    }
+  })
 }));
 
 vi.mock("../../components/JgDetailHeader.vue", () => ({

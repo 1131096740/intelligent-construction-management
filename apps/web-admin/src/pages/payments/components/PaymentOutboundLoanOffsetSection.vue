@@ -277,47 +277,31 @@
 
           <div class="offset-section__evidence">
             <span>对方书面确认单（选填）</span>
-            <t-upload
-              v-model="stagedFiles"
-              theme="file-input"
-              :auto-upload="false"
+            <JgFileUploader
+              :model-value="[]"
+              variant="compact"
               :max="1"
               :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-              :size-limit="uploadSizeLimit"
+              :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
               :disabled="disabled || evidenceUploading"
-              placeholder="可选上传对方书面扣款确认单"
-              @change="onEvidenceFileSelect"
+              :defer-upload="true"
+              :show-gallery="false"
+              select-button-text="上传跨名扣款确认单"
+              hint="支持 PDF、JPG、PNG、WEBP，支持拖拽或粘贴上传"
+              @select-files="onEvidenceFilesSelect"
             />
-            <div
-              v-if="crossPartyEvidenceFileId"
-              class="offset-section__evidence-bound"
-            >
-              <t-tag
-                theme="success"
-                variant="light"
-                size="small"
-              >
-                已上传：{{ crossPartyEvidenceFileName || '跨名扣款确认单' }}
-              </t-tag>
-              <t-button
-                size="small"
-                variant="text"
-                theme="primary"
-                :disabled="disabled || evidenceUploading"
-                @click="$emit('download-evidence', crossPartyEvidenceFileId)"
-              >
-                下载核对
-              </t-button>
-              <t-button
-                size="small"
-                variant="text"
-                theme="danger"
-                :disabled="disabled || evidenceUploading"
-                @click="clearEvidence"
-              >
-                移除
-              </t-button>
-            </div>
+            <JgInlineFileGallery
+              v-if="evidenceGalleryItems.length"
+              :items="evidenceGalleryItems"
+              :busy="disabled || evidenceUploading"
+              :confirm-remove="false"
+              pdf-preview-mode="dialog"
+              use-download-event
+              preview-reason="跨名扣款确认单在线预览"
+              download-reason="跨名扣款确认单下载"
+              @download="handleDownloadEvidence"
+              @remove="clearEvidence"
+            />
             <t-alert
               v-if="evidenceError"
               theme="error"
@@ -347,13 +331,15 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
 import type {
   PaymentOutboundLoanOffsetCandidate,
   PaymentOutboundLoanOffsetOptionsReadModel
 } from "../../../api/registered-payment-execution.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import JgFileUploader from "../../../components/JgFileUploader.vue";
+import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
+import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   CROSS_COMPANY_INTER_ENTITY_NOTICE,
@@ -396,21 +382,44 @@ const emit = defineEmits<{
   "open-loan-ledger": [counterpartyKey?: string];
 }>();
 
-const stagedFiles = ref<UploadFile[]>([]);
-const uploadSizeLimit = {
-  size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
+const localEvidenceFile = ref<File | null>(null);
 
 watch(
   () => props.crossPartyEvidenceFileId,
   (next) => {
-    if (!next) {
-      stagedFiles.value = [];
+    if (!next && !props.evidenceUploading) {
+      localEvidenceFile.value = null;
     }
   }
 );
+
+const evidenceGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  if (props.evidenceUploading && localEvidenceFile.value) {
+    return [{
+      id: `offset-evidence-uploading-${localEvidenceFile.value.name}`,
+      fileName: localEvidenceFile.value.name,
+      mimeType: localEvidenceFile.value.type || undefined,
+      sizeBytes: localEvidenceFile.value.size,
+      localFile: localEvidenceFile.value,
+      uploadState: "uploading",
+      uploadProgressText: "上传中…",
+      canDownload: false,
+      canRemove: false
+    }];
+  }
+  if (!props.crossPartyEvidenceFileId) return [];
+  return [{
+    id: props.crossPartyEvidenceFileId,
+    fileId: props.crossPartyEvidenceFileId,
+    fileName: props.crossPartyEvidenceFileName || localEvidenceFile.value?.name || "跨名扣款确认单",
+    mimeType: localEvidenceFile.value?.type || undefined,
+    sizeBytes: localEvidenceFile.value?.size,
+    localFile: localEvidenceFile.value,
+    uploadState: "uploaded",
+    canDownload: Boolean(props.crossPartyEvidenceFileId && props.options?.canConfirmCrossPartyOffset),
+    canRemove: !props.disabled && !props.evidenceUploading
+  }];
+});
 
 const hasCandidates = computed(() => (props.options?.candidates.length ?? 0) > 0);
 const primarySameParty = computed(() => props.options?.samePartyMatches[0] ?? null);
@@ -527,15 +536,21 @@ function onCrossPartyPasswordChange(value: unknown) {
   );
 }
 
-function onEvidenceFileSelect(files: UploadFile[]) {
-  const raw = files[files.length - 1]?.raw;
+function onEvidenceFilesSelect(files: File[]) {
+  const raw = files[0];
   if (raw instanceof File) {
+    localEvidenceFile.value = raw;
     emit("upload-evidence", raw);
   }
 }
 
+function handleDownloadEvidence(fileId: string) {
+  if (!fileId) return;
+  emit("download-evidence", fileId);
+}
+
 function clearEvidence() {
-  stagedFiles.value = [];
+  localEvidenceFile.value = null;
   emit("remove-evidence");
 }
 </script>
