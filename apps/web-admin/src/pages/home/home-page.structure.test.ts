@@ -10,6 +10,10 @@ const groups = readFileSync(
   fileURLToPath(new URL("./HomeActionGroups.vue", import.meta.url)),
   "utf8"
 );
+const handlingStrip = readFileSync(
+  fileURLToPath(new URL("./HomeHandlingFocusStrip.vue", import.meta.url)),
+  "utf8"
+);
 const projects = readFileSync(
   fileURLToPath(new URL("./HomeProjectSection.vue", import.meta.url)),
   "utf8"
@@ -147,7 +151,17 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
   it("reshapes <=767px mobile first screen with pending approval hero, top-3 preview, 3-stat strip, 4-column finance shortcuts, 4-equal queue tabs, and same-tab navigation", () => {
     expect(source).toContain('data-testid="home-mobile-hero"');
     expect(source).toContain('data-testid="home-mobile-approval-card"');
+    expect(source).toContain('data-testid="home-mobile-hero-metrics"');
+    expect(source).toContain('data-testid="home-mobile-handling-count"');
+    expect(source).toContain('data-testid="home-mobile-handling-btn"');
+    expect(source).toContain("<HomeHandlingFocusStrip");
+    expect(handlingStrip).toContain('data-testid="home-handling-focus-strip"');
+    expect(handlingStrip).toContain('data-testid="home-handling-direct-upload-link"');
+    expect(handlingStrip).toContain('data-testid="home-handling-upload-filter-btn"');
     expect(source).toContain("进入连续审批 ›");
+    expect(source).toContain("待我办理");
+    expect(groups).toContain('data-testid="home-action-group-upload-tag"');
+    expect(groups).toContain('data-testid="home-action-group-filter-go"');
     expect(source).toContain('data-testid="home-mobile-overdue-badge"');
     expect(source).toContain('data-testid="home-mobile-top3-list"');
     expect(source).toContain('data-testid="home-mobile-stats-3"');

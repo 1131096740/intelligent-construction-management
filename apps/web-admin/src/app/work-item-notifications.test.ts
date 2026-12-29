@@ -91,13 +91,72 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).toContain("padding: 12");
   });
 
-  it("removes duplicate numeric red badge from header bell while preserving popup notification list", async () => {
+  it("renders total pending numeric red badge on header bell (capped at 99+) and preserves popup notification list", async () => {
     const fs = await import("node:fs");
     const source = fs.readFileSync(new URL("./WorkItemNotifications.vue", import.meta.url), "utf8");
-    expect(source).not.toContain("<t-badge");
-    expect(source).not.toContain("work-notices__dot");
+    expect(source).toContain("<t-badge");
+    expect(source).toContain('data-testid="header-notices-badge"');
+    expect(source).toContain(':count="count"');
+    expect(source).toContain(':max-count="99"');
+    expect(source).toContain('v-if="count > 0"');
     expect(source).toContain("work-notices__list");
     expect(source).toContain("待我处理");
+
+    const buildApp = (count: number, pending: WorkItemReadModel[]) => {
+      const app = createSSRApp(WorkItemNotifications, {
+        header: true,
+        pending,
+        count,
+        newest: [],
+        newestCount: 0,
+        offset: 0,
+        pageSize: 10
+      });
+      app.component("TPopup", defineComponent({ setup(_, { slots }) { return () => h("div", [slots.default?.(), slots.content?.()]); } }));
+      app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+      app.component("TBadge", defineComponent({
+        props: ["count", "maxCount"],
+        setup(p) {
+          const n = Number(p.count ?? 0);
+          const max = Number(p.maxCount ?? 99);
+          return () => h("span", { "data-badge-text": n > max ? `${max}+` : String(n) }, n > max ? `${max}+` : String(n));
+        }
+      }));
+      app.component("TLink", defineComponent({
+        props: ["href"],
+        setup(p, { slots }) {
+          return () => h("a", { href: String(p.href ?? "") }, slots.default?.());
+        }
+      }));
+      app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+      app.component("RouterLink", defineComponent({ props: ["to"], setup(p, { slots }) { return () => h("a", { href: String(p.to ?? "") }, slots.default?.()); } }));
+      return app;
+    };
+
+    const zeroHtml = await renderToString(buildApp(0, []));
+    expect(zeroHtml).not.toContain("data-badge-text");
+
+    const contractUploadItem: WorkItemReadModel = {
+      id: "contract-v2-archive:ver-004",
+      type: "archive",
+      actionGroup: "supplement",
+      businessType: "contract_version",
+      title: "草海西片区配套工程合同",
+      projectName: "草海西片区项目",
+      businessCode: "CHYB-2026-其-004",
+      amountText: "¥500,000.00",
+      currentNode: "上传双方签章原件",
+      stayedText: "2 小时",
+      nextAction: "上传双方签章PDF后提交合同部主管确认",
+      targetPath: "/合同管理/CHYB-2026-其-004",
+      tone: "primary"
+    };
+
+    const activeHtml = await renderToString(buildApp(120, [contractUploadItem]));
+    expect(activeHtml).toContain('data-badge-text="99+"');
+    expect(activeHtml).toContain("合同待传双签件");
+    expect(activeHtml).toContain("去上传双签件");
+    expect(activeHtml).toContain("/合同管理/CHYB-2026-其-004");
   });
 
   it("renders structured 5-element summary (project, parties, summary, amount, currentNode) in notification bell items", async () => {
@@ -129,6 +188,8 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     });
     app.component("TPopup", defineComponent({ setup(_, { slots }) { return () => h("div", [slots.default?.(), slots.content?.()]); } }));
     app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TBadge", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TLink", defineComponent({ props: ["href"], setup(p, { slots }) { return () => h("a", { href: String(p.href ?? "") }, slots.default?.()); } }));
     app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
     app.component("RouterLink", defineComponent({ props: ["to"], setup(p, { slots }) { return () => h("a", { href: String(p.to ?? "") }, slots.default?.()); } }));
 
@@ -186,6 +247,8 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     });
     app.component("TPopup", defineComponent({ setup(_, { slots }) { return () => h("div", [slots.default?.(), slots.content?.()]); } }));
     app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TBadge", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TLink", defineComponent({ props: ["href"], setup(p, { slots }) { return () => h("a", { href: String(p.href ?? "") }, slots.default?.()); } }));
     app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
     app.component("RouterLink", defineComponent({ props: ["to"], setup(p, { slots }) { return () => h("a", { href: String(p.to ?? "") }, slots.default?.()); } }));
 

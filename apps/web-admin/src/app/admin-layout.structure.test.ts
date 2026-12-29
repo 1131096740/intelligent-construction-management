@@ -161,6 +161,9 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("admin-shell--mobile-focus-subpage");
     expect(layout).toContain("mobile-bottom__icon-slot");
     expect(layout).toContain("mobile-bottom__badge");
+    expect(layout).toContain('data-testid="mobile-bottom-home-badge"');
+    expect(layout).toContain(':count="homeTodoCount"');
+    expect(layout).toContain('const homeTodoCount = computed(() => navigationBadgeCounts.value["/首页"] ?? 0);');
     expect(layout).toContain("overflow: visible;");
   });
 
