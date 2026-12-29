@@ -198,7 +198,8 @@ describe("independentPendingWorkItems", () => {
       businessType: "signed_contract_settlement",
       actionGroup: "review",
       canHandle: true,
-      applicantName: "经办小王"
+      applicantName: "经办小王",
+      targetPath: "/结算工作台/已签登记?projectId=p-1&contractId=c-1&settlementId=scs-1"
     });
     expect(byId.get("contract-signed-change:csc-1")).toMatchObject({
       businessType: "contract_signed_change",
@@ -226,12 +227,14 @@ describe("independentPendingWorkItems", () => {
       businessType: "employee_registration",
       actionGroup: "approval",
       applicantName: "新员工甲",
+      targetPath: "/员工管理?view=people&applicationId=er-1",
       canHandle: true
     });
     expect(byId.get("employee-registration:er-2")).toMatchObject({
       businessType: "employee_registration",
       actionGroup: "approval",
       applicantName: "新员工乙",
+      targetPath: "/员工管理?view=people&applicationId=er-2",
       canHandle: true
     });
     expect(byId.get("payment-execution-correction:pec-1")).toMatchObject({
@@ -245,11 +248,13 @@ describe("independentPendingWorkItems", () => {
       businessType: "public_cash_handover",
       actionGroup: "review",
       applicantName: "原保管人",
+      targetPath: "/资金账户?tab=handover&handoverId=pch-1",
       canHandle: true
     });
     expect(byId.get("operating-cost-attribution:ocac-1")).toMatchObject({
       businessType: "operating_cost_attribution_confirmation",
       actionGroup: "review",
+      targetPath: "/项目经营?projectId=p-1&tab=operations&focusSection=cost-attribution&recordId=ocac-1",
       canHandle: true
     });
     // Retired fund_movement read-only ledger must not project into pendingApproval
@@ -574,23 +579,43 @@ describe("independentPendingWorkItems", () => {
       expect(businessTypes.has(retiredType)).toBe(false);
     }
     expect(allItems.find((i) => i.businessType === "contract_layout_template")?.targetPath).toBe(
-      "/合同模板库"
+      "/合同模板库?templateId=lt-1&versionId=cltv-1"
     );
     expect(allItems.find((i) => i.businessType === "company_history_expense_batch")?.targetPath).toBe(
       "/历史费用核实入账?recordId=cheb-1"
     );
+    expect(allItems.find((i) => i.businessType === "contract_takeover_batch")?.targetPath).toBe(
+      "/历史合同接管?projectId=p-1&batchId=ctb-1"
+    );
+    expect(allItems.find((i) => i.businessType === "contract_takeover_correction")?.targetPath).toBe(
+      "/历史合同接管?takeoverId=ct-1&correctionId=ctc-1"
+    );
+    expect(allItems.find((i) => i.id === "project-upstream-fund-fact:uff-written")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=operations&recordId=uff-written"
+    );
+    expect(allItems.find((i) => i.businessType === "project_upstream_settlement")?.targetPath).toBe(
+      "/业主结算与收款?projectId=p-1&recordId=us-1"
+    );
+    expect(allItems.find((i) => i.businessType === "project_owner_contract")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=contracts&recordId=oc-1"
+    );
+    expect(allItems.find((i) => i.businessType === "project_owner_contract_supplement")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=contracts&recordId=ocs-1"
+    );
     expect(allItems.every((i) => i.canHandle === true && Boolean(i.applicantName))).toBe(true);
     expect(allItems.some((i) => i.id.includes("uff-rev"))).toBe(false);
-    for (const affiliateType of [
-      "project_affiliate_contract_fact",
-      "project_affiliate_settlement_fact",
-      "project_affiliate_payment_fact",
-      "project_affiliate_company_contract"
-    ]) {
-      expect(allItems.find((i) => i.businessType === affiliateType)?.targetPath).toBe(
-        "/项目经营?projectId=p-1&tab=affiliate-business"
-      );
-    }
+    expect(allItems.find((i) => i.businessType === "project_affiliate_contract_fact")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=contract&recordId=acf-1"
+    );
+    expect(allItems.find((i) => i.businessType === "project_affiliate_settlement_fact")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=settlement&recordId=asf-1"
+    );
+    expect(allItems.find((i) => i.businessType === "project_affiliate_payment_fact")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&subTab=payment&recordId=apf-1"
+    );
+    expect(allItems.find((i) => i.businessType === "project_affiliate_company_contract")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=affiliate-business&recordId=acc-1"
+    );
     expect(allItems.find((i) => i.businessType === "operating_takeover_batch")?.targetPath).toBe(
       "/历史费用核实入账?projectId=p-1&recordId=otb-1"
     );
@@ -985,5 +1010,79 @@ describe("independentPendingWorkItems", () => {
         payeeName: "税务代扣收款方"
       })
     ]);
+  });
+
+  it("falls back to contract.id instead of temporaryCode for contract_signed_change and contract_tax_fact_revision targetPath", async () => {
+    const prisma = {
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "经办人" }])
+      },
+      contractSignedChange: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "csc-nocode",
+            contractId: "con-nocode-1",
+            sequenceNo: 1,
+            status: "pending_review",
+            summary: "补充协议",
+            amountDeltaYuan: { toFixed: () => "100.0000" },
+            submittedByUserId: "u-staff",
+            createdAt: T1,
+            contract: {
+              id: "con-nocode-1",
+              projectId: "p-1",
+              code: null,
+              temporaryCode: "TMP-CSC-1",
+              name: "未编号合同A",
+              voidedAt: null
+            }
+          }
+        ])
+      },
+      contractTaxFactRevision: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ctfr-nocode",
+            projectId: "p-1",
+            contractId: "con-nocode-2",
+            revisionNo: 1,
+            status: "pending_finance_review",
+            createdByUserId: "u-staff",
+            submittedByUserId: "u-staff",
+            submittedAt: T1,
+            updatedAt: T1
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "con-nocode-2",
+            code: null,
+            temporaryCode: "TMP-TAX-2",
+            name: "未编号合同B"
+          }
+        ])
+      }
+    };
+
+    const items = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-director",
+      scopes: [{ projectId: "p-1", roleKeys: ["contract_director", "finance_director"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+
+    expect(items.find((i) => i.businessType === "contract_signed_change")).toMatchObject({
+      businessCode: "TMP-CSC-1",
+      targetPath: "/合同管理/con-nocode-1"
+    });
+    expect(items.find((i) => i.businessType === "contract_tax_fact_revision")).toMatchObject({
+      businessCode: "TMP-TAX-2",
+      targetPath: "/合同管理/con-nocode-2"
+    });
   });
 });

@@ -185,7 +185,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
     const base = {businessType:"company_transfer",businessTypeLabel:transferBusinessTypeLabel,businessId:r.id,businessCode:r.code,
       summary:transferSummary,...(transferSummaryTags?.length ? { summaryTags: transferSummaryTags } : {}),payerName,payeeName,
       projectId:r.sourceProjectId ?? undefined,projectName:r.sourceProjectId || r.destinationProjectId ? "项目资金" : "公司自有资金",
-      stayedText:`申请于 ${chinaDateOnly(r.createdAt)}`,targetPath:"/公司互转台账",tone:"warning" as const,applicantName,canHandle:true};
+      stayedText:`申请于 ${chinaDateOnly(r.createdAt)}`,targetPath:path,tone:"warning" as const,applicantName,canHandle:true};
     if (r.status === "submitted" && r.approvalInstanceId) {
       const approval=await tx.approvalInstance.findUnique({where:{id:r.approvalInstanceId}});
       if (companyTransferFinalReviewer(r,approval,actor,roles)) items.push({...base,
@@ -214,7 +214,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
       for (const duty of currentCompanyTransferCashDuties(r,events,actor)) {
         if (!cashier && duty.key !== "outgoing") continue;
         items.push({...base,type:"payment_execution" as const,actionGroup:"payment" as const,[workItemNoticeAt]:duty.createdAt,id:`company_transfer:${r.id}:${duty.key}`,
-          ...(parallel ? {targetPath:path} : {}),title:duty.label,currentNode:duty.label,nextAction:duty.label,amountText:`${formatMoneyCentsAsPlainYuan(duty.amountCents)} 元`});
+          title:duty.label,currentNode:duty.label,nextAction:duty.label,amountText:`${formatMoneyCentsAsPlainYuan(duty.amountCents)} 元`});
       }
     }
   }

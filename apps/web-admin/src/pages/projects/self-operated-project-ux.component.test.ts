@@ -491,6 +491,19 @@ describe("self-operated general contractor project UX components", () => {
             })
           };
         }
+        if (name === "../../../components/JgStatusTag.vue") {
+          return {
+            default: defineComponent({
+              props: ["label", "tone", "size", "dot"],
+              setup(props) {
+                return () => h("JgStatusTag", { label: props.label }, props.label ?? "");
+              }
+            })
+          };
+        }
+        if (name === "../../../lib/deep-link-focus") {
+          return { scrollDeepLinkTargetIntoView: () => false };
+        }
         if (name === "../../../composables/useCompactViewport") {
           return { useCompactViewport: () => ref(false) };
         }
@@ -846,6 +859,12 @@ describe("self-operated general contractor project UX components", () => {
       }
       if (name === "../lib/date-display") {
         return { formatBeijingDate: (v: string) => v, formatBeijingDateTime: (v: string) => v };
+      }
+      if (name === "../lib/new-tab-navigation") {
+        return {
+          readSingleRouteQuery: (query: Record<string, unknown>, key: string) =>
+            typeof query?.[key] === "string" ? query[key].trim() : ""
+        };
       }
       if (name === "./jg-ledger-table.config") {
         return {

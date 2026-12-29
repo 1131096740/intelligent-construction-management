@@ -1006,6 +1006,20 @@ describe("upward remittance Phase A frontend components and composable", () => {
           })
         };
       }
+      if (name === "../../../components/JgStatusTag.vue") {
+        return {
+          default: defineComponent({
+            name: "JgStatusTag",
+            props: ["label", "tone", "size", "dot"],
+            setup(props) {
+              return () => h("span", { class: "jg-status-tag-stub" }, props.label ?? "");
+            }
+          })
+        };
+      }
+      if (name === "../../../lib/deep-link-focus") {
+        return { scrollDeepLinkTargetIntoView: () => false };
+      }
       if (name === "../../../composables/useCompactViewport") {
         return { useCompactViewport: () => Vue.ref(false) };
       }

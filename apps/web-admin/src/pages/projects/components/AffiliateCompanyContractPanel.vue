@@ -13,6 +13,7 @@ import {
 } from "../../../lib/contract-pricing-mode";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -53,17 +54,22 @@ import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.v
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { scrollDeepLinkTargetIntoView } from "../../../lib/deep-link-focus";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
 const props = defineProps<{
   projectId: string;
   autoOpenCreate?: boolean;
   openCreateSignal?: number;
+  focusRecordId?: string;
 }>();
+
+const normalizedFocusRecordId = computed(() => props.focusRecordId?.trim() ?? "");
 
 const emit = defineEmits<{
   changed: [];
@@ -786,6 +792,17 @@ function selectedConfirmActionEnabled(key: "confirm") {
   );
 }
 
+watch(
+  [normalizedFocusRecordId, sortedContracts],
+  ([targetId, contracts]) => {
+    if (!targetId || !contracts.some((row) => row.id === targetId)) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId);
+    });
+  },
+  { immediate: true }
+);
+
 function createForm() {
   return {
     contractType: "other" as UpwardContractTypeKey,
@@ -868,6 +885,8 @@ function errorMessage(error: unknown, fallback: string) {
         <JgMobileRecordCard
           v-for="row in sortedContracts"
           :key="row.id"
+          :data-deep-link-id="row.id"
+          :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
           :title="row.contractName || row.contractReference"
           :code="row.contractReference"
           :status-label="statusLabel(row.status)"
@@ -876,6 +895,17 @@ function errorMessage(error: unknown, fallback: string) {
           :amount="row.amountCents != null ? formatContractAmount(row) : undefined"
           :facts="mobileContractFacts(row)"
         >
+          <template
+            v-if="normalizedFocusRecordId === row.id"
+            #tags
+          >
+            <JgStatusTag
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
+          </template>
           <template #actions>
             <t-button
               v-if="confirmActionEnabled(row.id, 'confirm')"
@@ -918,12 +948,26 @@ function errorMessage(error: unknown, fallback: string) {
           <JgLedgerSummaryCell :text="row.rightsObligationsSummary" />
         </template>
         <template #status="{ row }">
-          <t-tag
-            variant="light"
-            :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+          <t-space
+            size="small"
+            align="center"
+            :data-deep-link-id="row.id"
+            :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
           >
-            {{ statusLabel(row.status) }}
-          </t-tag>
+            <t-tag
+              variant="light"
+              :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+            >
+              {{ statusLabel(row.status) }}
+            </t-tag>
+            <JgStatusTag
+              v-if="normalizedFocusRecordId === row.id"
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
+          </t-space>
         </template>
         <template #operation="{ row }">
           <t-space size="small" break-line>

@@ -112,6 +112,7 @@
     <OwnerContractPanel
       :project-id="projectId"
       :auto-open-create="quickAction === 'owner'"
+      :focus-record-id="focusRecordId"
       @changed="emit('changed')"
     />
 
@@ -319,9 +320,11 @@ const props = withDefaults(defineProps<{
   projectId: string;
   quickAction?: "owner" | "outside" | "upward" | "";
   isSelfOperated?: boolean;
+  focusRecordId?: string;
 }>(), {
   quickAction: "",
-  isSelfOperated: false
+  isSelfOperated: false,
+  focusRecordId: ""
 });
 
 const emit = defineEmits<{

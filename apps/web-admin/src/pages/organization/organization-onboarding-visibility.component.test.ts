@@ -1,6 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
+import * as vueRouter from "vue-router";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -9,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import * as errorMessage from "../../api/error-message";
 import * as dateDisplay from "../../lib/date-display";
+import * as deepLinkFocus from "../../lib/deep-link-focus";
 import * as ledgerPlainText from "../../lib/ledger-plain-text";
+import * as newTabNavigation from "../../lib/new-tab-navigation";
 import * as tablePreferences from "../../app/use-table-preferences";
 import * as orgConfig from "./organization.config";
 import * as orgLedgerConfig from "./organization-ledger.config";
@@ -83,15 +86,19 @@ const fetchOrganizationManagementCapabilities = vi.fn();
 const fetchActiveCompanyEntities = vi.fn();
 
 const EmployeeApplicationsCard = compile("./components/EmployeeApplicationsCard.vue", {
+  "vue-router": vueRouter,
   "@jiangkong/shared-domain": sharedDomain,
   "../../../auth/auth.store": { useAuthStore },
   "../../../app/use-table-preferences": tablePreferences,
   "../../../lib/date-display": dateDisplay,
+  "../../../lib/deep-link-focus": deepLinkFocus,
   "../../../lib/ledger-plain-text": ledgerPlainText,
+  "../../../lib/new-tab-navigation": newTabNavigation,
   "../../../components/approval/ApprovalDocumentDownload.vue": { default: ApprovalDocumentDownloadStub },
   "../../../components/BusinessEntryForm.vue": { default: passthrough("entry-form") },
   "../../../components/JgFullscreenActionPage.vue": { default: passthrough("fullscreen-page") },
   "../../../components/JgLedgerTable.vue": { default: passthrough("ledger-table") },
+  "../../../components/JgStatusTag.vue": { default: passthrough("status-tag") },
   "../../../components/AccountCredentialDialog.vue": { default: passthrough("credential-dialog") },
   "../../../api/organization.api": {
     DUAL_SCOPE_ORGANIZATION_ROLE_KEYS: [],

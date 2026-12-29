@@ -33,7 +33,7 @@ describe("新增办理待办保持项目和独立复核权限", () => {
       businessType: "contract_economic_review",
       projectId: "p",
       title: "履约重复财务复核",
-      targetPath: "/合同工作台?projectId=p&ledgerSection=contracts"
+      targetPath: "/合同工作台?projectId=p&ledgerSection=contracts&reviewId=r"
     });
   });
 });

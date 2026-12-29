@@ -3,7 +3,8 @@ import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
-import { computed,onBeforeUnmount,ref,watch } from "vue";
+import JgStatusTag from "./JgStatusTag.vue";
+import { computed,nextTick,onBeforeUnmount,ref,watch } from "vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "./ApprovalWithdrawDialog.vue";
 import { broadcastWorkItemsMutated } from "../app/work-item-sync";
 import {
@@ -18,10 +19,13 @@ import {
   type EconomicReviewData
 } from "../api/contract-economic-review.api";
 import { formatUnknownApiError } from "../api/error-message";
+import { scrollDeepLinkTargetIntoView } from "../lib/deep-link-focus";
 import { centsTextToYuanText,yuanTextToCentsText } from "../lib/money";
 const auth = useAuthStore();
-const props=defineProps<{projectId:string}>();
+const props=defineProps<{projectId:string;focusReviewId?:string}>();
 const emit=defineEmits<{changed:[]}>();
+const rootEl = ref<HTMLElement | null>(null);
+const normalizedFocusReviewId = computed(() => props.focusReviewId?.trim() ?? "");
 const data=ref<EconomicReviewData|null>(null),error=ref("");const busy=ref(false),show=ref(false);
 const supersedes=ref<string|undefined>();
 const targetSource=ref("");
@@ -64,6 +68,16 @@ async function save(){if(busy.value)return;if(editingDraftId.value){await saveDr
  password.value="";show.value=false;await load();emit("changed");
  }catch(e){error.value=formatUnknownApiError(e,"履约复核办理失败");}finally{busy.value=false;}}
 watch(()=>props.projectId,()=>{show.value=false;scopeVisible.value=false;password.value="";void load();},{immediate:true});
+watch(
+  [normalizedFocusReviewId, () => data.value?.reviews],
+  ([targetId, reviews]) => {
+    if (!targetId || !reviews?.some((item) => item.id === targetId)) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId, rootEl.value);
+    });
+  },
+  { immediate: true }
+);
 onBeforeUnmount(()=>{alive=false;sequence++;password.value="";});
 
 async function prepareEconomicReviewWithCapability(arg0: Parameters<typeof prepareEconomicReview>[0]) {
@@ -111,6 +125,7 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
 </script>
 <template>
   <section
+    ref="rootEl"
     aria-label="经济重复与履约复核"
     class="economic-review"
   >
@@ -149,8 +164,18 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
       v-for="r in data?.reviews"
       :key="r.id"
       class="economic-review__row"
+      :data-deep-link-id="r.id"
+      :data-deep-link-focus="normalizedFocusReviewId === r.id ? 'true' : undefined"
     >
-      <strong>{{ statuses[r.status] }}</strong><p>{{ label(r.leftSourceRef) }} / {{ label(r.rightSourceRef) }}</p>
+      <strong>{{ statuses[r.status] }}</strong>
+      <JgStatusTag
+        v-if="normalizedFocusReviewId === r.id"
+        label="当前待复核"
+        tone="primary"
+        size="small"
+        :dot="false"
+      />
+      <p>{{ label(r.leftSourceRef) }} / {{ label(r.rightSourceRef) }}</p>
       <p>{{ relations.find(item=>item.value===r.relation)?.label }}：{{ r.reason }}</p>
       <p
         v-for="line in r.coverage"

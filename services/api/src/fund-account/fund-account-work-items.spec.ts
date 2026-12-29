@@ -8,6 +8,7 @@ import {
   fundTransferWorkItems,
   outboundLoanDisbursementWorkItems
 } from "./fund-account-work-items";
+import { fundReviewNodes } from "./fund-account-duty";
 
 it("lists correction duties using only fields in the base balance registration", async () => {
   const findMany = jest.fn().mockResolvedValue([]);
@@ -22,6 +23,79 @@ it("lists correction duties using only fields in the base balance registration",
     where: { kind: "correction", status: "pending_review" },
     orderBy: { createdAt: "desc" },
     select: { id: true, approvalInstanceId: true, balanceYuan: true, createdByUserId: true, createdAt: true }
+  });
+});
+
+it("links started fund balance correction review items directly to /资金余额复核/:id", async () => {
+  const now = new Date("2026-12-28T03:00:00.000Z");
+  const tx = {
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ id: "u-staff", isActive: true }),
+      findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "梁出纳" }])
+    },
+    userPosition: {
+      findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fs" }])
+    },
+    position: {
+      findMany: jest.fn().mockResolvedValue([{ id: "pos-fs", key: "finance_staff" }])
+    },
+    fundAccountBalanceRegistration: {
+      findMany: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: "reg-started-1",
+            approvalInstanceId: "ap-reg-1",
+            balanceYuan: new Prisma.Decimal("1200.0000"),
+            createdByUserId: "u-staff",
+            createdAt: now
+          }
+        ])
+        .mockResolvedValueOnce([{ id: "reg-prev-1" }]),
+      findUnique: jest.fn().mockResolvedValue({
+        id: "reg-started-1",
+        accountId: "acc-1",
+        kind: "correction",
+        status: "pending_review",
+        approvalInstanceId: "ap-reg-1",
+        previousRegistrationId: "reg-prev-1",
+        createdByUserId: "u-staff"
+      })
+    },
+    approvalInstance: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "ap-reg-1",
+        businessType: "fund_account_balance_registration",
+        flowType: "fund_account_balance_correction",
+        businessId: "reg-started-1",
+        applicantUserId: "u-staff",
+        status: "in_progress",
+        currentNodeIndex: 0,
+        frozenNodes: fundReviewNodes()
+      })
+    },
+    registeredFundAccount: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "acc-1",
+        kind: "company",
+        companyEntityId: "co-1"
+      })
+    },
+    companyEntity: {
+      findUnique: jest.fn().mockResolvedValue({ name: "甲建工公司" })
+    }
+  };
+  const prisma = {
+    ...tx,
+    $transaction: async (read: (connection: typeof tx) => Promise<unknown>) => read(tx)
+  } as unknown as PrismaService;
+
+  const items = await fundReviewWorkItems(prisma, "u-staff", "started");
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({
+    businessId: "reg-started-1",
+    targetPath: "/资金余额复核/reg-started-1",
+    canHandle: false
   });
 });
 
@@ -844,12 +918,14 @@ describe("fundTransferWorkItems", () => {
     expect(receiveItem).toMatchObject({
       type: "approval",
       actionGroup: "review",
-      tone: "warning"
+      tone: "warning",
+      targetPath: "/资金账户?tab=transfers&transferId=tr-recv"
     });
     expect(rejectItem).toMatchObject({
       type: "draft",
       actionGroup: "supplement",
-      tone: "danger"
+      tone: "danger",
+      targetPath: "/资金账户?tab=transfers&transferId=tr-rej"
     });
 
     const pendingApproval = items.filter(

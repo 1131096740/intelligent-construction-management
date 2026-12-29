@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
@@ -46,6 +46,7 @@ import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/Jg
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import UpwardRemittanceFundLinkagePanel from "./components/UpwardRemittanceFundLinkagePanel.vue";
 import { useUpwardRemittanceFundLinkage } from "./components/useUpwardRemittanceFundLinkage";
@@ -54,6 +55,7 @@ import {
   formatBeijingDateTime,
   todayBeijingDate
 } from "../../lib/date-display";
+import { scrollDeepLinkTargetIntoView } from "../../lib/deep-link-focus";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatYuanDisplay } from "../../lib/money";
 import {
@@ -80,6 +82,7 @@ const canViewProjectOverview = computed(() => {
 const projects = ref<ProjectOptionReadModel[]>([]);
 const loadingProjects = ref(false);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
+const focusRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 
 const overview = ref<OwnerSettlementPaymentOverview | null>(null);
 const projectProfile = ref<ProjectOperatingProfileReadModel | null>(null);
@@ -897,6 +900,27 @@ watch(
   }
 );
 
+watch(
+  [focusRecordId, settlements, payments],
+  ([targetId, settlementRows, paymentRows]) => {
+    if (!targetId) return;
+    if (settlementRows.some((row) => row.id === targetId)) {
+      activeTab.value = "settlements";
+      void nextTick(() => {
+        scrollDeepLinkTargetIntoView(targetId);
+      });
+      return;
+    }
+    if (paymentRows.some((row) => row.id === targetId)) {
+      activeTab.value = "payments";
+      void nextTick(() => {
+        scrollDeepLinkTargetIntoView(targetId);
+      });
+    }
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
   void loadProjects();
 });
@@ -1205,6 +1229,8 @@ defineExpose({
                 <JgMobileRecordCard
                   v-for="row in settlements"
                   :key="row.id"
+                  :data-deep-link-id="row.id"
+                  :data-deep-link-focus="focusRecordId === row.id ? 'true' : undefined"
                   :title="row.periodLabel || '业主结算'"
                   :amount="row.amountYuan"
                   amount-label="结算金额"
@@ -1212,9 +1238,16 @@ defineExpose({
                   :facts="mobileSettlementFacts(row)"
                 >
                   <template
-                    v-if="row.isHistorical || isNegativeYuan(row.amountYuan)"
+                    v-if="focusRecordId === row.id || row.isHistorical || isNegativeYuan(row.amountYuan)"
                     #tags
                   >
+                    <JgStatusTag
+                      v-if="focusRecordId === row.id"
+                      label="当前定位"
+                      tone="primary"
+                      size="small"
+                      :dot="false"
+                    />
                     <t-tag
                       v-if="row.isHistorical"
                       size="small"
@@ -1278,8 +1311,19 @@ defineExpose({
               aria-label="业主每期结算台账"
             >
               <template #periodLabel="{ row }">
-                <div class="owner-ledger-cell-stack">
+                <div
+                  class="owner-ledger-cell-stack"
+                  :data-deep-link-id="row.id"
+                  :data-deep-link-focus="focusRecordId === row.id ? 'true' : undefined"
+                >
                   <span>{{ row.periodLabel || "—" }}</span>
+                  <JgStatusTag
+                    v-if="focusRecordId === row.id"
+                    label="当前定位"
+                    tone="primary"
+                    size="small"
+                    :dot="false"
+                  />
                   <small
                     v-if="row.remark"
                     class="owner-ledger-cell-remark"
@@ -1381,6 +1425,8 @@ defineExpose({
                 <JgMobileRecordCard
                   v-for="row in payments"
                   :key="row.id"
+                  :data-deep-link-id="row.id"
+                  :data-deep-link-focus="focusRecordId === row.id ? 'true' : undefined"
                   :title="row.periodLabel || '业主付款'"
                   :status-label="row.status === 'pending_confirm' ? '待确认' : undefined"
                   :status-tone="row.status === 'pending_confirm' ? 'warning' : undefined"
@@ -1390,10 +1436,18 @@ defineExpose({
                   :facts="mobilePaymentFacts(row)"
                 >
                   <template
-                    v-if="row.isHistorical"
+                    v-if="focusRecordId === row.id || row.isHistorical"
                     #tags
                   >
+                    <JgStatusTag
+                      v-if="focusRecordId === row.id"
+                      label="当前定位"
+                      tone="primary"
+                      size="small"
+                      :dot="false"
+                    />
                     <t-tag
+                      v-if="row.isHistorical"
                       size="small"
                       variant="light"
                       theme="default"
@@ -1447,8 +1501,19 @@ defineExpose({
               aria-label="业主实际付款台账"
             >
               <template #periodLabel="{ row }">
-                <div class="owner-ledger-cell-stack">
+                <div
+                  class="owner-ledger-cell-stack"
+                  :data-deep-link-id="row.id"
+                  :data-deep-link-focus="focusRecordId === row.id ? 'true' : undefined"
+                >
                   <span>{{ row.periodLabel || "—" }}</span>
+                  <JgStatusTag
+                    v-if="focusRecordId === row.id"
+                    label="当前定位"
+                    tone="primary"
+                    size="small"
+                    :dot="false"
+                  />
                   <small
                     v-if="row.remark"
                     class="owner-ledger-cell-remark"

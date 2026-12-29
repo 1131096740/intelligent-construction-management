@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import type { TableSort } from "tdesign-vue-next";
 import type { RouteLocationRaw } from "vue-router";
@@ -29,8 +29,10 @@ import ApprovalWithdrawDialog, {
 } from "../../../components/ApprovalWithdrawDialog.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
+import { scrollDeepLinkTargetIntoView } from "../../../lib/deep-link-focus";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatOperatingCents, formatOperatingDate } from "../project-operating-metrics";
 import {
@@ -45,7 +47,10 @@ const props = defineProps<{
   needsReview: boolean;
   error: string;
   projectId?: string;
+  focusRecordId?: string;
 }>();
+
+const normalizedFocusRecordId = computed(() => props.focusRecordId?.trim() ?? "");
 
 const emit = defineEmits<{
   changed: [page: CostAttributionPage | null];
@@ -226,6 +231,21 @@ const sortedConfirmationRows = computed(() => {
     return b.id.localeCompare(a.id);
   });
 });
+
+watch(
+  [normalizedFocusRecordId, sortedCandidateRows, sortedConfirmationRows],
+  ([targetId, candidates, confirmations]) => {
+    if (!targetId) return;
+    const matched =
+      candidates.some((row) => row.activeConfirmationId === targetId) ||
+      confirmations.some((row) => row.id === targetId);
+    if (!matched) return;
+    void nextTick(() => {
+      scrollDeepLinkTargetIntoView(targetId);
+    });
+  },
+  { immediate: true }
+);
 
 function candidateStatusLabel(candidate: CostAttributionCandidate): string {
   if (candidate.cashEvidenceChanged) return "实付证据已变化";
@@ -585,13 +605,26 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
           <JgLedgerSummaryCell :text="row.description ?? '公共现金支出'" />
         </template>
         <template #status="{ row }">
-          <t-tag
-            size="small"
-            variant="light"
-            :theme="candidateStatusTheme(row)"
+          <div
+            class="cost-attribution-panel__status-cell"
+            :data-deep-link-id="row.activeConfirmationId || undefined"
+            :data-deep-link-focus="normalizedFocusRecordId && row.activeConfirmationId === normalizedFocusRecordId ? 'true' : undefined"
           >
-            {{ candidateStatusLabel(row) }}
-          </t-tag>
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="candidateStatusTheme(row)"
+            >
+              {{ candidateStatusLabel(row) }}
+            </t-tag>
+            <JgStatusTag
+              v-if="normalizedFocusRecordId && row.activeConfirmationId === normalizedFocusRecordId"
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
+          </div>
         </template>
         <template #actions="{ row }">
           <div class="cost-attribution-panel__actions">
@@ -611,6 +644,8 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
         v-for="row in sortedCandidateRows"
         :key="row._rowKey"
         class="cost-attribution-panel__card"
+        :data-deep-link-id="row.activeConfirmationId || undefined"
+        :data-deep-link-focus="normalizedFocusRecordId && row.activeConfirmationId === normalizedFocusRecordId ? 'true' : undefined"
       >
         <div class="cost-attribution-panel__card-head">
           <JgBusinessRecordLink
@@ -619,13 +654,22 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
             :label="row.sourceBusinessCode || '—'"
             mono
           />
-          <t-tag
-            size="small"
-            variant="light"
-            :theme="candidateStatusTheme(row)"
-          >
-            {{ candidateStatusLabel(row) }}
-          </t-tag>
+          <t-space size="small" align="center">
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="candidateStatusTheme(row)"
+            >
+              {{ candidateStatusLabel(row) }}
+            </t-tag>
+            <JgStatusTag
+              v-if="normalizedFocusRecordId && row.activeConfirmationId === normalizedFocusRecordId"
+              label="当前定位"
+              tone="primary"
+              size="small"
+              :dot="false"
+            />
+          </t-space>
         </div>
         <div class="cost-attribution-panel__card-meta">
           <span>{{ formatOperatingDate(row.occurredAt) }}</span>
@@ -672,7 +716,11 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
             <span class="jg-money">{{ row.attributedAmountCents ? formatOperatingCents(row.attributedAmountCents) : "—" }}</span>
           </template>
           <template #statusLabel="{ row }">
-            <div class="cost-attribution-panel__status-cell">
+            <div
+              class="cost-attribution-panel__status-cell"
+              :data-deep-link-id="row.id"
+              :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
+            >
               <t-tag
                 size="small"
                 variant="light"
@@ -680,6 +728,13 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
               >
                 {{ row.statusLabel }}
               </t-tag>
+              <JgStatusTag
+                v-if="normalizedFocusRecordId === row.id"
+                label="当前定位"
+                tone="primary"
+                size="small"
+                :dot="false"
+              />
               <t-button
                 v-if="canWithdrawRow(row)"
                 variant="text"
@@ -750,6 +805,8 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
           v-for="row in sortedConfirmationRows"
           :key="row.id"
           class="cost-attribution-panel__card"
+          :data-deep-link-id="row.id"
+          :data-deep-link-focus="normalizedFocusRecordId === row.id ? 'true' : undefined"
         >
           <div class="cost-attribution-panel__card-head">
             <JgBusinessRecordLink
@@ -758,13 +815,22 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
               :label="row.factCode || '—'"
               mono
             />
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="confirmationStatusTheme(row.status)"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
+            <t-space size="small" align="center">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="confirmationStatusTheme(row.status)"
+              >
+                {{ row.statusLabel }}
+              </t-tag>
+              <JgStatusTag
+                v-if="normalizedFocusRecordId === row.id"
+                label="当前定位"
+                tone="primary"
+                size="small"
+                :dot="false"
+              />
+            </t-space>
           </div>
           <div class="cost-attribution-panel__card-meta">
             <span>{{ formatOperatingDate(row.requestedAt) }}</span>
