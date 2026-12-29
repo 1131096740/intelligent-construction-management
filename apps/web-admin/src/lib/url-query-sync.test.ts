@@ -246,7 +246,7 @@ describe("url-query-sync (#675 M3)", () => {
     const ledgers = [
       "pages/contracts/ContractListPage.vue",
       "pages/settlements/SettlementListPage.vue",
-      "pages/payments/PaymentListPage.vue",
+      "pages/payments/PaymentWorkbenchListPage.vue",
       "pages/payment-plans/PaymentPlanListPage.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",

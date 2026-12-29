@@ -76,7 +76,7 @@ export const MOBILE_QUICK_ACTION_DEFINITIONS: readonly MobileQuickAction[] = [
     key: "new-payment",
     label: "发起付款",
     description: "发起付款申请",
-    path: "/付款工作台",
+    path: "/付款工作台/新建",
     icon: "payment",
     access: "payment_workbench",
     requiredAction: "payment.create"

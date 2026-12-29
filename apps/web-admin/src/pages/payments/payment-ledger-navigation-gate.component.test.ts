@@ -182,10 +182,12 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
     });
   });
 
-  it("hides 返回付款台账 on PaymentWorkbenchPage for contract_staff and routes 放弃填写 to /首页", async () => {
+  it("never exposes ledger_payment links on PaymentWorkbenchPage for contract_staff and routes 返回/放弃 to /付款工作台", async () => {
     const html = await renderWorkbenchHtml(["contract_staff"]);
     expect(html).not.toContain("返回付款台账");
     expect(html).not.toContain("前往付款台账");
+    expect(html).not.toContain("前往合同付款台账");
+    expect(html).toContain("返回付款工作台");
     expect(html).toContain("新建付款申请");
 
     const { bindings, scope } = setupWorkbenchBindings(["contract_staff"]);
@@ -193,17 +195,17 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
     expect(bindings.canOpenPaymentLedger.value).toBe(false);
     expect(runtime.routerReplace).not.toHaveBeenCalled();
     bindings.requestBackToLedger();
-    expect(runtime.routerPush).toHaveBeenCalledWith("/首页");
+    expect(runtime.routerPush).toHaveBeenCalledWith("/付款工作台");
     scope.stop();
   });
 
-  it("shows 返回付款台账 on PaymentWorkbenchPage for comprehensive_director and project_manager", async () => {
+  it("shows 返回付款工作台 on PaymentWorkbenchPage for comprehensive_director and project_manager", async () => {
     for (const [roleKeys, globalRoleKeys] of [
       [["comprehensive_director"], ["comprehensive_director"]],
       [["project_manager"], []]
     ] as Array<[RoleKey[], RoleKey[]]>) {
       const html = await renderWorkbenchHtml(roleKeys, globalRoleKeys);
-      expect(html).toContain("返回付款台账");
+      expect(html).toContain("返回付款工作台");
 
       runtime.routerPush.mockReset();
       runtime.routerReplace.mockReset();
@@ -212,31 +214,39 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
       expect(bindings.canOpenPaymentLedger.value).toBe(true);
       expect(runtime.routerReplace).not.toHaveBeenCalled();
       bindings.requestBackToLedger();
-      expect(runtime.routerPush).toHaveBeenCalledWith("/付款管理");
+      expect(runtime.routerPush).toHaveBeenCalledWith("/付款工作台");
       scope.stop();
     }
   });
 
-  it("auto-redirects PaymentWorkbenchPage to /付款管理 for non-creator roles with ledger_payment access", async () => {
+  it("shows friendly notice without auto-redirect on PaymentWorkbenchPage (/付款工作台/新建) for non-creator roles", async () => {
     for (const [roleKeys, globalRoleKeys] of [
       [["finance_staff"], ["finance_staff"]],
       [["finance_director"], ["finance_director"]],
       [["chairman"], ["chairman"]]
     ] as Array<[RoleKey[], RoleKey[]]>) {
+      runtime.routerPush.mockReset();
       runtime.routerReplace.mockReset();
       const { bindings, scope } = setupWorkbenchBindings(roleKeys, globalRoleKeys);
       expect(bindings.canCreatePayment.value).toBe(false);
       expect(bindings.canOpenPaymentLedger.value).toBe(true);
-      expect(runtime.routerReplace).toHaveBeenCalledWith("/付款管理");
+      expect(runtime.routerReplace).not.toHaveBeenCalled();
+      bindings.requestBackToLedger();
+      const expectedBackPath = hasNavigationEntryAccess("payment_workbench", roleKeys, globalRoleKeys)
+        ? "/付款工作台"
+        : "/付款管理";
+      expect(runtime.routerPush).toHaveBeenCalledWith(expectedBackPath);
       scope.stop();
     }
 
     runtime.routerReplace.mockReset();
     const html = await renderWorkbenchHtml(["finance_staff"], ["finance_staff"]);
-    expect(runtime.routerReplace).toHaveBeenCalledWith("/付款管理");
+    expect(runtime.routerReplace).not.toHaveBeenCalled();
     expect(html).toContain("当前岗位无需新建付款申请");
-    expect(html).toContain("返回付款台账");
-    expect(html).toContain("前往付款台账");
+    const expectedLabel = hasNavigationEntryAccess("payment_workbench", ["finance_staff"], ["finance_staff"])
+      ? "返回付款工作台"
+      : "前往合同付款台账";
+    expect(html).toContain(expectedLabel);
   });
 
   it("never exposes ledger_payment return buttons or redirects for material_staff, material_director, or engineering_director", async () => {
@@ -249,6 +259,8 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
       const html = await renderWorkbenchHtml(roleKeys, globalRoleKeys);
       expect(html).not.toContain("返回付款台账");
       expect(html).not.toContain("前往付款台账");
+      expect(html).not.toContain("前往合同付款台账");
+      expect(html).toContain("返回付款工作台");
       expect(runtime.routerReplace).not.toHaveBeenCalled();
 
       runtime.routerPush.mockReset();
@@ -257,7 +269,7 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
       expect(bindings.canOpenPaymentLedger.value).toBe(false);
       expect(runtime.routerReplace).not.toHaveBeenCalled();
       bindings.requestBackToLedger();
-      expect(runtime.routerPush).toHaveBeenCalledWith("/首页");
+      expect(runtime.routerPush).toHaveBeenCalledWith("/付款工作台");
       scope.stop();
     }
   });

@@ -13,7 +13,7 @@ const PAYMENT_BASIS_PAGE = `${WEB}/pages/payments/SignedSettlementPaymentBasisPa
 
 const CONTRACT_ROUTE = "/合同管理/:contractId";
 const SETTLEMENT_ROUTE = "/结算工作台/已签登记";
-const PAYMENT_BASIS_ROUTE = "/付款工作台";
+const PAYMENT_BASIS_ROUTE = "/付款工作台/新建";
 
 const ACTIONS = {
   "contract-generated-archive.upload-file": {

@@ -1,4 +1,4 @@
-import type { LocationQuery, RouteRecordRaw } from "vue-router";
+import type { LocationQuery, RouteLocationNormalized, RouteRecordRaw } from "vue-router";
 import {
   ACTION_REQUIRED_ROLES,
   ARCHIVE_READ_ROLE_KEYS,
@@ -67,6 +67,28 @@ const contractDetailRedirect = (to: RedirectTarget) => `/合同管理/${String(t
 const contractWorkbenchRedirect = (to: RedirectTarget) => `/合同工作台/${String(to.params.contractId)}`;
 const settlementRedirect = (to: RedirectTarget) => `/结算管理/${String(to.params.settlementId)}`;
 const paymentRedirect = (to: RedirectTarget) => `/付款管理/${String(to.params.paymentId)}`;
+const paymentCreateRedirect = (to: RedirectTarget) => ({
+  path: "/付款工作台/新建",
+  ...(to.query && Object.keys(to.query).length ? { query: to.query } : {})
+});
+const PAYMENT_WORKBENCH_LEGACY_CREATE_QUERY_KEYS = [
+  "draftId",
+  "editPaymentId",
+  "resubmitPaymentId",
+  "contract",
+  "project"
+] as const;
+const paymentWorkbenchLegacyCreateGuard = (to: RouteLocationNormalized) => {
+  const hasLegacyCreateParam = PAYMENT_WORKBENCH_LEGACY_CREATE_QUERY_KEYS.some((key) => {
+    const raw = to.query[key];
+    if (Array.isArray(raw)) {
+      return raw.some((item) => typeof item === "string" && item.trim().length > 0);
+    }
+    return typeof raw === "string" && raw.trim().length > 0;
+  });
+  if (!hasLegacyCreateParam) return true;
+  return { path: "/付款工作台/新建", query: to.query, replace: true };
+};
 const spotProcurementRedirect = (to: RedirectTarget) =>
   `/零星采购/${String(to.params.procurementId)}`;
 const spotProcurementPaymentRedirect = (to: RedirectTarget) =>
@@ -771,12 +793,19 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "付款工作台",
-        component: () => import("../pages/payments/PaymentWorkbenchPage.vue"),
+        component: () => import("../pages/payments/PaymentWorkbenchListPage.vue"),
+        beforeEnter: paymentWorkbenchLegacyCreateGuard,
         meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("payment_workbench"), title: "付款工作台" }
       },
       {
         path: "付款工作台/新建",
-        redirect: (to) => ({ path: "/付款工作台", query: to.query })
+        component: () => import("../pages/payments/PaymentWorkbenchPage.vue"),
+        meta: {
+          accessMode: "role_scoped",
+          requiredRoleKeys: navigationEntryRoleKeys("payment_workbench"),
+          title: "新建付款申请",
+          activeNavigationPath: "/付款工作台"
+        }
       },
       {
         path: "更正中心",
@@ -790,7 +819,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "付款管理/新建",
-        redirect: "/付款工作台"
+        redirect: paymentCreateRedirect
       },
       {
         path: "付款管理/:paymentId",
@@ -1004,7 +1033,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "settlements/:settlementId", redirect: settlementRedirect },
       { path: "project-fund-plans", redirect: "/项目资金计划" },
       { path: "payments", redirect: "/付款管理" },
-      { path: "payments/new", redirect: "/付款工作台" },
+      { path: "payments/new", redirect: paymentCreateRedirect },
       { path: "payments/:paymentId", redirect: paymentRedirect },
       { path: "temporary-contract-advances", redirect: "/待补合同暂付款" },
       { path: "spot-procurements", redirect: "/零星采购工作台" },

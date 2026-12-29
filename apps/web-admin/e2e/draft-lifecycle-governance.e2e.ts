@@ -163,20 +163,86 @@ test("付款生命周期视图隔离已放弃记录，并以保存时间执行 C
   await page.route("**/api/payments/FK-RETURN-001", (route) =>
     route.fulfill({ contentType: "application/json", body: JSON.stringify(returnedPaymentDetail(abandoned)) })
   );
+  await page.route("**/api/projects", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify([{ id: "proj-1", code: "P-1", name: "一号项目" }]) })
+  );
+  await page.route("**/api/payments/workbench-unified*", (route) => {
+    const view = new URL(route.request().url()).searchParams.get("view") ?? "in_progress";
+    const row = paymentRow(view === "ended" ? "ended" : view === "returned_for_revision" ? "returned_for_revision" : "formal_ledger");
+    const unifiedItem = {
+      rowKey: `payment_request:${row.id}`,
+      recordKind: "payment_request",
+      entityId: row.id,
+      paymentRequestId: row.id,
+      draftId: null,
+      code: row.paymentNo,
+      title: row.contractNo,
+      relationship: "inside",
+      relationshipLabel: "表内合同",
+      sourceMode: "payment_request",
+      sourceModeLabel: "合同付款申请",
+      projectId: "proj-1",
+      projectName: row.project,
+      projectContractingMode: "external_construction_enterprise",
+      contractId: "con-1",
+      contractNo: "HT-2026-001",
+      contractName: "材料采购合同",
+      signingParty: "我方公司",
+      payeeName: "材料供应商",
+      paymentPlanId: null,
+      paymentPlanCode: null,
+      paymentPlanTitle: null,
+      paymentSubjectType: "company",
+      requestedAmountCents: row.requestedAmountCents,
+      approvedAmountCents: row.requestedAmountCents,
+      payableAmountCents: row.requestedAmountCents,
+      paidAmountCents: row.paidAmountCents,
+      remainingAmountCents: row.requestedAmountCents,
+      voidedRemainingAmountCents: "0",
+      isRemainingVoided: false,
+      amountDisplay: row.requestedAmount,
+      paymentProgressSummary: null,
+      status: view === "ended" ? "abandoned" : view === "returned_for_revision" ? "returned" : "in_approval",
+      statusLabel: row.approvalStatus,
+      bucket: view === "ended" ? "ended" : view === "returned_for_revision" ? "returned_for_revision" : "in_progress",
+      stage: view === "ended" ? "ended" : view === "returned_for_revision" ? "returned" : "in_approval",
+      stageLabel: row.approvalStatus,
+      closureKind: view === "ended" ? "full_unpaid_withdrawn" : null,
+      capacitySuspended: false,
+      currentHandlerLabel: row.pendingOwner,
+      isMyTurn: false,
+      returnReason: row.returnReason === "—" ? null : row.returnReason,
+      ownerUserId: "draft-governance-user",
+      ownerName: "生命周期验收用户",
+      createdAt: savedAt,
+      updatedAt: savedAt,
+      targetPath: `/付款管理/${row.id}`,
+      primaryActionLabel: row.nextAction,
+      canDeleteDraft: false,
+      canAbandonReturned: view === "returned_for_revision"
+    };
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [unifiedItem],
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { in_progress: 1, my_drafts: 0, returned_for_revision: 1, ended: 1 },
+        stageCounts: { in_approval: 1, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0, returned_for_revision: 1 },
+        paidLedgerCrossCount: { canReadLedger: true, paidTotal: 0, paidByCategory: { inside: 0, outside: 0, non_contract: 0 }, unclassifiedCount: 0 }
+      })
+    });
+  });
   await page.route("**/api/payments?*", (route) => {
     const view = new URL(route.request().url()).searchParams.get("view") ?? "formal_ledger";
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(paymentLedger(view)) });
   });
   await login(page);
 
-  await page.goto("/付款管理?view=my_drafts");
-  await expect(page.getByText("付款申请草稿已统一保存在付款工作台草稿箱，当前已自动切回正式台账。", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "前往付款工作台", exact: true })).toBeVisible();
-  await expect(page.getByText("我的草稿", { exact: false })).toHaveCount(0);
+  await page.goto("/付款工作台");
   await expect(page.getByText("FK-FORMAL-001", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("FK-END-001", { exact: true })).toHaveCount(0);
 
-  await page.getByText("已结束 1", { exact: true }).click();
+  await page.getByText("已结束/已作废", { exact: false }).first().click();
   await expect(page.getByText("FK-END-001", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("FK-RETURN-001", { exact: true })).toHaveCount(0);
 

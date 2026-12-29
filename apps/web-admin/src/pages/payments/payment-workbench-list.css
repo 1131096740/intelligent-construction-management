@@ -1,0 +1,153 @@
+.payment-workbench-list-page .payment-workbench-body {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.payment-workbench-list-page .payment-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.payment-workbench-list-page .payment-dropdown-chevron {
+  display: block;
+  flex-shrink: 0;
+}
+
+.payment-workbench-list-page .payment-stage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.payment-workbench-list-page .payment-quick-chips {
+  flex-wrap: wrap;
+}
+
+.payment-workbench-list-page .payment-filter-select {
+  min-width: 150px;
+}
+
+.payment-workbench-list-page .payment-filter-select--relationship {
+  flex: 0 1 168px;
+}
+
+.payment-workbench-list-page .payment-filter-select--project {
+  flex: 0 1 196px;
+}
+
+.payment-workbench-list-page .payment-filter-select--stage {
+  flex: 0 1 172px;
+}
+
+.payment-workbench-list-page .payment-advanced-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  min-width: 170px;
+}
+
+.payment-workbench-list-page .payment-advanced-field__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.payment-workbench-list-page .payment-workbench-card {
+  min-width: 0;
+}
+
+.payment-workbench-list-page .payment-amount-cell {
+  display: grid;
+  justify-items: end;
+  gap: var(--jg-space-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-workbench-list-page .payment-amount {
+  color: var(--jg-color-text-primary);
+}
+
+.payment-workbench-list-page .payment-amount-cell__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-mini);
+  line-height: var(--jg-line-height-compact);
+}
+
+.payment-workbench-list-page .payment-status-cell,
+.payment-workbench-list-page .payment-dual-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.payment-workbench-list-page .payment-dual-cell__primary {
+  color: var(--jg-color-text-primary);
+}
+
+.payment-workbench-list-page .payment-dual-cell__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-mini);
+}
+
+.payment-workbench-list-page .payment-tabular {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.payment-workbench-list-page .payment-footer-range {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-workbench-list-page .data-feedback {
+  margin: var(--jg-space-md);
+}
+
+.payment-workbench-list-page .record-list {
+  display: grid;
+  gap: var(--jg-space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.payment-workbench-list-page .payment-record {
+  min-width: 0;
+}
+
+.payment-workbench-list-page .payment-mobile-handler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-workbench-list-page .payment-mobile-handler__label {
+  color: var(--jg-color-text-tertiary);
+}
+
+.payment-workbench-list-page .record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+@media (max-width: 767px) {
+  .payment-workbench-list-page .payment-filter-select--relationship,
+  .payment-workbench-list-page .payment-filter-select--project,
+  .payment-workbench-list-page .payment-filter-select--stage,
+  .payment-workbench-list-page .payment-advanced-field {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+}

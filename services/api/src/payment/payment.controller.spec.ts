@@ -5,7 +5,12 @@ import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.dec
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { createApiValidationPipe } from "../validation/api-validation";
+import {
+  PAYMENT_WORKBENCH_READ_ROLE_KEYS,
+  SENSITIVE_LEDGER_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import { PaymentController } from "./payment.controller";
+import { PaymentWorkbenchUnifiedExportQueryDto } from "./dto/payment-workbench-unified.dto";
 
 type PaymentBodyMethod =
   | "create"
@@ -672,5 +677,34 @@ describe("PaymentController authorization wiring", () => {
         idempotencyKey: "upload-disk-1"
       })
     );
+  });
+
+  it("wires scheme B unified payment workbench, export, and ledger-cross-counts position guards and export columns DTO", async () => {
+    const workbenchRoles = Reflect.getMetadata(
+      REQUIRED_POSITIONS_KEY,
+      PaymentController.prototype.workbenchUnified
+    );
+    const exportRoles = Reflect.getMetadata(
+      REQUIRED_POSITIONS_KEY,
+      PaymentController.prototype.exportWorkbenchUnified
+    );
+    const crossCountRoles = Reflect.getMetadata(
+      REQUIRED_POSITIONS_KEY,
+      PaymentController.prototype.ledgerCrossCounts
+    );
+    expect(workbenchRoles).toEqual([...PAYMENT_WORKBENCH_READ_ROLE_KEYS]);
+    expect(workbenchRoles).toHaveLength(14);
+    expect(exportRoles).toEqual([...SENSITIVE_LEDGER_READ_ROLE_KEYS]);
+    expect(crossCountRoles).toEqual([...SENSITIVE_LEDGER_READ_ROLE_KEYS]);
+
+    const validatedExport = await createApiValidationPipe().transform(
+      { view: "in_progress", relationship: "inside", columns: "code,title,statusLabel" },
+      { type: "query", metatype: PaymentWorkbenchUnifiedExportQueryDto, data: undefined }
+    );
+    expect(validatedExport).toMatchObject({
+      view: "in_progress",
+      relationship: "inside",
+      columns: "code,title,statusLabel"
+    });
   });
 });

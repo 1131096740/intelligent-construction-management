@@ -18,6 +18,7 @@ import { ForbiddenException, Inject, Injectable, Optional, ServiceUnavailableExc
 import { Prisma } from "@prisma/client";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 
@@ -28,7 +29,8 @@ export class RegisteredPaymentExecutionService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(REGISTERED_PAYMENT_IMPACT_READER)
-    private readonly impactReader?: RegisteredPaymentImpactReader | Task16RegisteredPaymentImpactRuntime
+    private readonly impactReader?: RegisteredPaymentImpactReader | Task16RegisteredPaymentImpactRuntime,
+    @Optional() private readonly visibility?: ProjectVisibilityService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
   }
@@ -96,6 +98,14 @@ export class RegisteredPaymentExecutionService {
   async recordedItems(actorUserId: string, paymentId?: string) {
     return runReadOnlyTransaction(this.prisma, async tx=>{
       if (!(await this.canRegister(tx,actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查看已登记实付");
+      const visibleProjectIds =
+        this.visibility && typeof this.visibility.visibleProjectIdsInTransaction === "function"
+          ? await this.visibility.visibleProjectIdsInTransaction(tx, actorUserId)
+          : null;
+      if (visibleProjectIds !== null && visibleProjectIds.length === 0) {
+        return { items: [], total: 0 };
+      }
+      const visibleProjectSet = visibleProjectIds !== null ? new Set(visibleProjectIds) : null;
       const executions = await tx.paymentExecution.findMany({
         where: paymentId ? { paymentRequestId: paymentId } : undefined,
         orderBy: { createdAt: "desc" }
@@ -199,7 +209,14 @@ export class RegisteredPaymentExecutionService {
         }
       }
 
-      const supportedExecutions = executions.filter((execution) => supportedRequestIds.has(execution.paymentRequestId));
+      const supportedExecutions = executions.filter((execution) => {
+        if (!supportedRequestIds.has(execution.paymentRequestId)) return false;
+        if (visibleProjectSet !== null) {
+          const req = requestById.get(execution.paymentRequestId);
+          if (!req || !visibleProjectSet.has(req.projectId)) return false;
+        }
+        return true;
+      });
       if (supportedExecutions.length === 0) return { items: [], total: 0 };
 
       const supportedRequests = [...new Map(
@@ -320,13 +337,100 @@ export class RegisteredPaymentExecutionService {
           }) => Promise<Array<{ paymentExecutionId: string; cashPaidCents: bigint }>>;
         };
       }).paymentExecutionOutboundLoanOffset;
-      if (supportedExecutionIds.length > 0 && typeof offsetClient?.findMany === "function") {
-        const offsets = await offsetClient.findMany({
-          where: { paymentExecutionId: { in: supportedExecutionIds } },
-          select: { paymentExecutionId: true, cashPaidCents: true }
-        });
-        for (const row of offsets) {
-          offsetByExecutionId.set(row.paymentExecutionId, { cashPaidCents: row.cashPaidCents });
+      const refundClient = (tx as unknown as {
+        paymentExecutionRefund?: {
+          findMany?: (args: {
+            where: { paymentExecutionId: { in: string[] }; executionType: string };
+            select: { paymentExecutionId: true; amountCents: true };
+          }) => Promise<Array<{ paymentExecutionId: string | null; amountCents: bigint }>>;
+        };
+      }).paymentExecutionRefund;
+      const correctionClient = (tx as unknown as {
+        paymentExecutionCorrection?: {
+          findMany?: (args: {
+            where: { paymentExecutionId: { in: string[] }; status: string };
+            select: {
+              paymentExecutionId: true;
+              amountDeltaCents: true;
+              correctedPaidAt: true;
+              confirmedAt: true;
+              createdAt: true;
+            };
+          }) => Promise<
+            Array<{
+              paymentExecutionId: string;
+              amountDeltaCents: bigint;
+              correctedPaidAt?: Date | null;
+              confirmedAt?: Date | null;
+              createdAt?: Date | null;
+            }>
+          >;
+        };
+      }).paymentExecutionCorrection;
+      const [offsets, refunds, corrections] = await Promise.all([
+        supportedExecutionIds.length > 0 && typeof offsetClient?.findMany === "function"
+          ? offsetClient.findMany({
+              where: { paymentExecutionId: { in: supportedExecutionIds } },
+              select: { paymentExecutionId: true, cashPaidCents: true }
+            })
+          : Promise.resolve([]),
+        supportedExecutionIds.length > 0 && typeof refundClient?.findMany === "function"
+          ? refundClient.findMany({
+              where: {
+                paymentExecutionId: { in: supportedExecutionIds },
+                executionType: "payment_execution"
+              },
+              select: { paymentExecutionId: true, amountCents: true }
+            })
+          : Promise.resolve([]),
+        supportedExecutionIds.length > 0 && typeof correctionClient?.findMany === "function"
+          ? correctionClient.findMany({
+              where: {
+                paymentExecutionId: { in: supportedExecutionIds },
+                status: "confirmed"
+              },
+              select: {
+                paymentExecutionId: true,
+                amountDeltaCents: true,
+                correctedPaidAt: true,
+                confirmedAt: true,
+                createdAt: true
+              }
+            })
+          : Promise.resolve([])
+      ]);
+      for (const row of offsets) {
+        offsetByExecutionId.set(row.paymentExecutionId, { cashPaidCents: row.cashPaidCents });
+      }
+      const refundByExecutionId = new Map<string, bigint>();
+      for (const row of refunds) {
+        if (!row.paymentExecutionId) continue;
+        refundByExecutionId.set(
+          row.paymentExecutionId,
+          (refundByExecutionId.get(row.paymentExecutionId) ?? 0n) + row.amountCents
+        );
+      }
+      const correctionDeltaByExecutionId = new Map<string, bigint>();
+      const latestCorrectedPaidAtByExecutionId = new Map<string, { paidAt: Date; sortKey: number }>();
+      for (const row of corrections) {
+        correctionDeltaByExecutionId.set(
+          row.paymentExecutionId,
+          (correctionDeltaByExecutionId.get(row.paymentExecutionId) ?? 0n) + row.amountDeltaCents
+        );
+        if (row.correctedPaidAt instanceof Date && !Number.isNaN(row.correctedPaidAt.getTime())) {
+          const sortKey =
+            row.confirmedAt instanceof Date
+              ? row.confirmedAt.getTime()
+              : row.createdAt instanceof Date
+                ? row.createdAt.getTime()
+                : 0;
+          const prev = latestCorrectedPaidAtByExecutionId.get(row.paymentExecutionId);
+          if (!prev || sortKey >= prev.sortKey) {
+            latestCorrectedPaidAtByExecutionId.set(row.paymentExecutionId, {
+              paidAt: row.correctedPaidAt,
+              sortKey
+            });
+          }
         }
       }
 
@@ -337,6 +441,12 @@ export class RegisteredPaymentExecutionService {
         const receipt = fundingByExecutionId.get(execution.id);
         const outboundOffset = offsetByExecutionId.get(execution.id);
         const isZeroCashFullOffset = Boolean(outboundOffset && outboundOffset.cashPaidCents === 0n);
+        const refundedCents = refundByExecutionId.get(execution.id) ?? 0n;
+        const correctionDeltaCents = correctionDeltaByExecutionId.get(execution.id) ?? 0n;
+        const rawNetCents = execution.amountCents + correctionDeltaCents - refundedCents;
+        const netCents = rawNetCents > 0n ? rawNetCents : 0n;
+        const isFullyRefunded = netCents === 0n && refundedCents > 0n;
+        const effectivePaidAt = latestCorrectedPaidAtByExecutionId.get(execution.id)?.paidAt ?? execution.paidAt;
         const snapshot = receipt?.actualPayerSnapshot;
         const actualPayerName = receipt
           ? (receipt.actualPayerKind === "public_cash"
@@ -349,7 +459,7 @@ export class RegisteredPaymentExecutionService {
             : (execution.companyEntityNameSnapshot?.trim() || "历史实付账户待核对");
         const resolvedVoucherFileId =
           execution.voucherFileId ?? supplementaryVoucherByExecutionId.get(execution.id) ?? null;
-        const voucherPending = isZeroCashFullOffset ? false : resolvedVoucherFileId === null;
+        const voucherPending = isZeroCashFullOffset || netCents === 0n ? false : resolvedVoucherFileId === null;
         const projectName = projectNameCache.get(request.projectId) ?? null;
         let payeeName: string | null = null;
         if (request.contractId && canBatchContracts) {
@@ -365,8 +475,11 @@ export class RegisteredPaymentExecutionService {
         const createdAtIso = (execution.createdAt instanceof Date ? execution.createdAt : execution.paidAt).toISOString();
         items.push({executionId:execution.id,paymentId:request.id,paymentRequestId:request.id,code:request.code,projectId:request.projectId,
           projectName,payeeName,paymentMatter,createdAt:createdAtIso,
-          amountCents:execution.amountCents.toString(),paidAt:chinaDateOnly(execution.paidAt),registeredByName:actorNameById.get(execution.executedByUserId)??"原登记人",actualPayerName,
-          voucherPending,canSupplementVoucher:Boolean(!isZeroCashFullOffset && receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
+          amountCents:netCents.toString(),
+          ...(netCents !== execution.amountCents ? { originalAmountCents: execution.amountCents.toString() } : {}),
+          ...(refundedCents > 0n ? { refundedAmountCents: refundedCents.toString(), fullyRefunded: isFullyRefunded } : {}),
+          paidAt:chinaDateOnly(effectivePaidAt),registeredByName:actorNameById.get(execution.executedByUserId)??"原登记人",actualPayerName,
+          voucherPending,canSupplementVoucher:Boolean(!isZeroCashFullOffset && netCents > 0n && receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
       }
       return {items,total:items.length};
     });
@@ -515,8 +628,20 @@ export class RegisteredPaymentExecutionService {
       } else if (!roles.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role))) {
         return null;
       }
+      const visibleProjectIds =
+        this.visibility && typeof this.visibility.visibleProjectIdsInTransaction === "function"
+          ? await this.visibility.visibleProjectIdsInTransaction(tx, actorUserId)
+          : null;
+      if (visibleProjectIds !== null && visibleProjectIds.length === 0) {
+        return { items: [], total: 0 };
+      }
       const requests = await tx.paymentRequest.findMany({
-        where: { status: { in: ["approved_pending_payment", "partially_paid"] }, paymentSubjectType: "our_company", remainingWithdrawnCents: null },
+        where: {
+          status: { in: ["approved_pending_payment", "partially_paid"] },
+          paymentSubjectType: "our_company",
+          remainingWithdrawnCents: null,
+          ...(visibleProjectIds !== null ? { projectId: { in: visibleProjectIds } } : {})
+        },
         orderBy: { id: "asc" }
       });
       const planRequestIds = requests.filter((r) => Boolean(r.paymentPlanId)).map((r) => r.id);

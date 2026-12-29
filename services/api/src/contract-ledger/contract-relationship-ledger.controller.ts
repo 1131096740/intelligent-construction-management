@@ -54,7 +54,16 @@ export class ContractRelationshipLedgerController {
     const result = await this.ledger.list(user.id, query);
     const isContracts = (query.section ?? "contracts") === "contracts";
     const isSettlements = (query.section ?? "contracts") === "settlements";
+    const isPayments = (query.section ?? "contracts") === "payments";
     const sourceModeLabel = (mode: string | undefined, relationship?: string) => {
+      if (isPayments) {
+        if (mode === "company_execution") return "我方实付";
+        if (mode === "legacy_takeover") return "历史接管期初/明细";
+        if (mode === "affiliate_payment") return "表外施工企业实付";
+        if (mode === "proxy_execution") return "跨主体代付";
+        if (mode === "temp_advance_conversion") return "暂付款转挂";
+        return "—";
+      }
       if (isSettlements) {
         if (mode === "legacy_takeover") return "历史接管期初";
         if (mode === "signed_settlement") return "已签结算";
@@ -71,7 +80,9 @@ export class ContractRelationshipLedgerController {
       ? "全口径合同总台账"
       : isSettlements
         ? "全口径结算台账"
-        : "签约关系分类台账";
+        : isPayments
+          ? "合同付款台账"
+          : "签约关系分类台账";
     const watermark = await resolveStreamLedgerWatermark(this.prisma, user.id, {
       name: user.name,
       phone: user.phone

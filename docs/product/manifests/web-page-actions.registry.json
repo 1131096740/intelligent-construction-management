@@ -2063,7 +2063,7 @@
       "id": "payment-request.create-local-form",
       "usage": "background",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
       "trigger": {
@@ -5399,7 +5399,6 @@
         "/结算管理/:settlementId",
         "/费用与报销/:claimId",
         "/零星材料付款/:paymentId",
-        "/付款管理",
         "/付款管理/:paymentId",
         "/资金账户",
         "/资金余额复核/:registrationId",
@@ -6152,7 +6151,6 @@
       "id": "registered-payment.register",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -6177,7 +6175,6 @@
       "id": "registered-payment.lookup-original",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -6206,7 +6203,6 @@
       "id": "registered-payment.upload-voucher",
       "usage": "background",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -6231,7 +6227,6 @@
       "id": "registered-payment.supplement-voucher",
       "usage": "page_action",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -6792,7 +6787,7 @@
       "id": "payment-basis.download-signed-attachment",
       "usage": "page_action",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
       "trigger": {
@@ -10047,7 +10042,7 @@
         "/资金账户/垫资借款/新建",
         "/资金账户/营业外收入/新建",
         "/线下已付补录/新建",
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款"
       ],
       "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
@@ -10077,7 +10072,7 @@
         "/资金账户/垫资借款/新建",
         "/资金账户/营业外收入/新建",
         "/线下已付补录/新建",
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款"
       ],
       "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
@@ -10107,7 +10102,7 @@
         "/资金账户/垫资借款/新建",
         "/资金账户/营业外收入/新建",
         "/线下已付补录/新建",
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款"
       ],
       "sourceFile": "apps/web-admin/src/composables/useServerFormDraft.ts",
@@ -10134,7 +10129,7 @@
       "usage": "background",
       "routePaths": [
         "/资金账户",
-        "/付款工作台",
+        "/付款工作台/新建",
         "/待补合同暂付款"
       ],
       "sourceFile": "apps/web-admin/src/components/JgFormDraftListPanel.vue",
@@ -10627,7 +10622,6 @@
       "id": "registered-payment.outbound-loan-offset.evidence.upload",
       "usage": "background",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -10652,7 +10646,6 @@
       "id": "registered-payment.outbound-loan-offset.evidence.download",
       "usage": "background",
       "routePaths": [
-        "/付款管理",
         "/付款管理/:paymentId"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -12759,7 +12752,7 @@
       "id": "payment-request.workbench.save-draft",
       "usage": "background",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
       "trigger": {
@@ -12784,7 +12777,7 @@
       "id": "payment-request.workbench.revise-and-submit",
       "usage": "background",
       "routePaths": [
-        "/付款工作台"
+        "/付款工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
       "trigger": {
@@ -15017,6 +15010,31 @@
         {
           "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "deleteUnlinkedPrivateFile"
+        }
+      ]
+    },
+    {
+      "id": "payment-workbench.user-form-draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deletePaymentWorkbenchUserFormDraftWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "delete_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/user-form-draft.api.ts",
+          "name": "deleteUserFormDraft"
         }
       ]
     }

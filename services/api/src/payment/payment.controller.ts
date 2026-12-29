@@ -7,6 +7,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  InternalServerErrorException,
   Optional,
   Param,
   Patch,
@@ -19,6 +20,10 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import { IsNotEmpty, IsOptional, IsString } from "class-validator";
+import {
+  PAYMENT_WORKBENCH_READ_ROLE_KEYS,
+  SENSITIVE_LEDGER_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
@@ -27,6 +32,7 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
+import { XLSX_MIME } from "../core-flow/ledger-excel";
 import {
   PaymentLedgerExportQueryDto,
   PaymentListQueryDto
@@ -54,6 +60,12 @@ import { VoidRemainingPaymentDto } from "./payment-remaining-void.dto";
 import { PaymentReadService } from "./payment-read.service";
 import { PaymentRequestService } from "./payment-request.service";
 import { PAYMENT_REQUEST_ENTRY_DEFINITION } from "./payment-request-business-entry-definition";
+import { PaymentWorkbenchUnifiedService } from "./payment-workbench-unified.service";
+import {
+  PaymentLedgerCrossCountsQueryDto,
+  PaymentWorkbenchUnifiedExportQueryDto,
+  PaymentWorkbenchUnifiedQueryDto
+} from "./dto/payment-workbench-unified.dto";
 
 export class PaymentCreateCapabilityQueryDto {
   @IsString({ message: "项目参数必须为字符串" })
@@ -88,7 +100,8 @@ export class PaymentController {
     private readonly payments: PaymentRequestService,
     private readonly projectVisibility: ProjectVisibilityService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly approvalNotifications?: PaymentApprovalNotificationService
+    @Optional() private readonly approvalNotifications?: PaymentApprovalNotificationService,
+    @Optional() private readonly unifiedWorkbench?: PaymentWorkbenchUnifiedService
   ) {}
 
   @Post()
@@ -179,6 +192,53 @@ export class PaymentController {
     );
     response.set(ledgerExportHeaders(result));
     return new StreamableFile(result.buffer);
+  }
+
+  @Get("workbench-unified")
+  @RequireScopedPositions(...PAYMENT_WORKBENCH_READ_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按敏感台账隔离红线、可见项目、分项目岗位与草稿隐私严格过滤统一付款工作台")
+  async workbenchUnified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query?: PaymentWorkbenchUnifiedQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一付款工作台服务尚未就绪");
+    }
+    return this.unifiedWorkbench.listUnified(user.id, query ?? {});
+  }
+
+  @Get("workbench-unified/export")
+  @RequireScopedPositions(...SENSITIVE_LEDGER_READ_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按敏感台账岗位、可见项目与当前筛选条件全量导出统一付款工作台")
+  async exportWorkbenchUnified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true })
+    response: { set: (headers: Record<string, string>) => void },
+    @Query() query?: PaymentWorkbenchUnifiedExportQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一付款工作台服务尚未就绪");
+    }
+    const result = await this.unifiedWorkbench.exportUnified(user.id, query ?? {});
+    response.set({
+      "Content-Type": XLSX_MIME,
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
+      "Content-Length": String(result.buffer.length)
+    });
+    return new StreamableFile(result.buffer);
+  }
+
+  @Get("ledger-cross-counts")
+  @RequireScopedPositions(...SENSITIVE_LEDGER_READ_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目返回付款工作台办理中与合同付款台账同源对账计数")
+  async ledgerCrossCounts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query?: PaymentLedgerCrossCountsQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一付款工作台服务尚未就绪");
+    }
+    return this.unifiedWorkbench.getLedgerCrossCounts(user.id, query?.projectId);
   }
 
   @Get(":paymentId/approval/duty-sms")

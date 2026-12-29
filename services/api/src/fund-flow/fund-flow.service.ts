@@ -365,11 +365,20 @@ function resolveFundFlowTargetPath(input: {
     case "project_owner_settlement_entry":
     case "owner_receipt":
     case "project_receipt":
-      return `/项目经营?projectId=${encodeURIComponent(input.projectId)}&tab=upstream`;
-    case "project_upstream_fund_fact":
+      return `/业主结算与收款?projectId=${encodeURIComponent(input.projectId)}`;
+    case "project_upstream_fund_fact": {
+      const factType = text(snapshot.factType);
+      if (
+        factType === "owner_payment_to_company" ||
+        factType === "owner_payment_to_affiliate"
+      ) {
+        return `/业主结算与收款?projectId=${encodeURIComponent(input.projectId)}`;
+      }
+      return `/项目经营?projectId=${encodeURIComponent(input.projectId)}&tab=affiliate-business`;
+    }
     case "project_affiliate_payment_fact":
     case "project_affiliate_contract_fact":
-      return `/项目经营?projectId=${encodeURIComponent(input.projectId)}&tab=affiliate`;
+      return `/项目经营?projectId=${encodeURIComponent(input.projectId)}&tab=affiliate-business`;
     case "history_expense":
     case "history_expense_batch":
     case "historical_expense": {
@@ -463,11 +472,15 @@ function classify(
       ? "out"
       : "in"
     : direction;
+  const upstreamFactType =
+    fact.sourceType === "project_upstream_fund_fact"
+      ? text(record(fact.sourceSnapshot).factType)
+      : null;
   if (
     fact.factKind === "fund_movement" ||
-    ["company_transfer_event", "fund_movement", "project_upstream_fund_fact"].includes(
-      fact.sourceType
-    )
+    ["company_transfer_event", "fund_movement"].includes(fact.sourceType) ||
+    (fact.sourceType === "project_upstream_fund_fact" &&
+      upstreamFactType === "affiliate_remittance_to_company")
   ) {
     return effectiveDirection === "in" ? "transfer_in" : "transfer_out";
   }
@@ -1340,7 +1353,11 @@ export class FundFlowService {
               )
               THEN 'refund'
             WHEN f."factKind" = 'fund_movement'
-              OR f."sourceType" IN ('company_transfer_event', 'fund_movement', 'project_upstream_fund_fact')
+              OR f."sourceType" IN ('company_transfer_event', 'fund_movement')
+              OR (
+                f."sourceType" = 'project_upstream_fund_fact'
+                AND f."sourceSnapshot"->>'factType' = 'affiliate_remittance_to_company'
+              )
               THEN CASE
                 WHEN ${isNegativeAdjSql}
                   THEN CASE WHEN i."direction" = 'increase' THEN 'transfer_out' ELSE 'transfer_in' END

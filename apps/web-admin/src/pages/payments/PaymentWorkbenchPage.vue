@@ -1,7 +1,7 @@
 <template>
   <section class="payment-workbench-page jg-responsive-flow">
     <JgPageHeader
-      title="付款工作台"
+      :title="editingPayment ? '编辑付款申请' : '新建付款申请'"
     >
       <template #actions>
         <JgBusinessRecordLink
@@ -12,11 +12,11 @@
           label="打包报批：项目资金计划"
         />
         <t-button
-          v-if="canOpenPaymentLedger"
+          v-if="canOpenPaymentWorkbench"
           variant="outline"
           @click="requestBackToLedger"
         >
-          返回付款台账
+          返回付款工作台
         </t-button>
       </template>
     </JgPageHeader>
@@ -25,8 +25,8 @@
       v-if="!canCreatePayment"
       state="info"
       title="当前岗位无需新建付款申请"
-      description="当前岗位仅支持查阅与审批付款，无需在此新建付款申请。"
-      :action-label="canOpenPaymentLedger ? '前往付款台账' : undefined"
+      description="当前岗位仅支持查阅与审批付款，无需在此新建付款申请；请返回付款工作台查看办理进度。"
+      :action-label="canOpenPaymentWorkbench ? '返回付款工作台' : (canOpenPaymentLedger ? '前往合同付款台账' : undefined)"
       @action="requestBackToLedger"
     />
 
@@ -700,18 +700,14 @@ const canOpenPaymentLedger = computed(() => {
     authStore.user.globalRoleKeys
   );
 });
-const shouldRedirectToPaymentLedger = computed(
-  () => !canCreatePayment.value && canOpenPaymentLedger.value
-);
-watch(
-  shouldRedirectToPaymentLedger,
-  (shouldRedirect) => {
-    if (shouldRedirect) {
-      void router.replace("/付款管理");
-    }
-  },
-  { immediate: true }
-);
+const canOpenPaymentWorkbench = computed(() => {
+  if (!authStore?.user) return true;
+  return hasNavigationEntryAccess(
+    "payment_workbench",
+    authStore.user.roleKeys,
+    authStore.user.globalRoleKeys
+  );
+});
 const canOpenPaymentPlans = computed(() => {
   if (!authStore?.user) return false;
   return hasNavigationEntryAccess(
@@ -2262,6 +2258,10 @@ async function executeCreatePayment() {
 }
 
 function requestBackToLedger() {
+  if (canOpenPaymentWorkbench.value) {
+    void router.push("/付款工作台");
+    return;
+  }
   void router.push(canOpenPaymentLedger.value ? "/付款管理" : "/首页");
 }
 

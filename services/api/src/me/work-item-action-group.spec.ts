@@ -74,7 +74,7 @@ describe("work item action group projection", () => {
     expect(groups[0].items).toHaveLength(3);
     expect(groups[0].items.map((entry) => entry.id)).toEqual(["approval:1", "approval:2", "approval:3"]);
     expect(groups[1]).toMatchObject({ key: "payment", count: 1, title: "待付款" });
-    expect(groups[1].targetPath).toBe("/付款管理");
+    expect(groups[1].targetPath).toBe("/付款工作台");
   });
 
   it("每个分组都有中文标题、描述与直达路径", () => {

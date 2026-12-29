@@ -8,22 +8,22 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 786,
-    "transportWrapperCount": 774,
+    "exportedFunctionCount": 787,
+    "transportWrapperCount": 775,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 836,
+    "mainRequestBindingCount": 837,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 786,
-    "productionConsumerCount": 769,
+    "requestEdgeCount": 787,
+    "productionConsumerCount": 770,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
-    "duplicateNormalizedRouteGroupCount": 13,
+    "duplicateNormalizedRouteGroupCount": 12,
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 563,
-    "reachableProductionModuleCount": 556
+    "productionModuleCount": 565,
+    "reachableProductionModuleCount": 558
   },
   "wrappers": [
     {
@@ -1479,6 +1479,7 @@
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue"
@@ -4712,7 +4713,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 39,
+          "sourceLine": 59,
           "method": "GET",
           "path": "/contract-relationship-ledger/export?:param",
           "normalizedPath": "/contract-relationship-ledger/export",
@@ -4728,6 +4729,7 @@
       "productionConsumers": [
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
       "testConsumers": [],
@@ -4741,7 +4743,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 45,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/contract-relationship-ledger/preflight?:param",
           "normalizedPath": "/contract-relationship-ledger/preflight",
@@ -4769,7 +4771,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 29,
+          "sourceLine": 49,
           "method": "GET",
           "path": "/contract-relationship-ledger?:param",
           "normalizedPath": "/contract-relationship-ledger",
@@ -4785,6 +4787,7 @@
       "productionConsumers": [
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/search/GlobalSearchPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
@@ -5274,6 +5277,7 @@
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
       ],
@@ -14148,7 +14152,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/abandonment",
           "normalizedPath": "/payments/:param/abandonment",
@@ -14178,7 +14182,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments",
           "normalizedPath": "/payments",
@@ -14208,7 +14212,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/approval-delegation",
           "normalizedPath": "/payments/:param/approval-delegation",
@@ -14231,34 +14235,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "downloadPaymentLedgerExport",
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/ledger-export?:param",
-          "normalizedPath": "/payments/ledger-export",
-          "normalizedKey": "GET /payments/ledger-export",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadPaymentLedgerExport",
-              "downloadWorkbook"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentListPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "executePaymentApprovalReviewAction",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -14266,7 +14242,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/approval",
           "normalizedPath": "/payments/:param/approval",
@@ -14289,6 +14265,36 @@
       "unreachableConsumers": []
     },
     {
+      "name": "exportPaymentWorkbenchUnified",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 115,
+          "method": "GET",
+          "path": "/payments/workbench-unified/export",
+          "normalizedPath": "/payments/workbench-unified/export",
+          "normalizedKey": "GET /payments/workbench-unified/export",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "exportPaymentWorkbenchUnified",
+              "downloadWorkbook"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/payment-workbench-unified.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchAffiliateContractPaymentApplication",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -14296,7 +14302,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/affiliate-contract-application?:param",
           "normalizedPath": "/payments/affiliate-contract-application",
@@ -14324,7 +14330,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/contract-application?contractVersionId=:param",
           "normalizedPath": "/payments/contract-application",
@@ -14354,7 +14360,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/:param/capability",
           "normalizedPath": "/payments/:param/capability",
@@ -14383,7 +14389,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/contracts/payment-create-options?projectId=:param",
           "normalizedPath": "/contracts/payment-create-options",
@@ -14413,7 +14419,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/create-capability?projectId=:param",
           "normalizedPath": "/payments/create-capability",
@@ -14441,7 +14447,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -14472,7 +14478,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments",
           "normalizedPath": "/payments",
@@ -14496,32 +14502,32 @@
       "unreachableConsumers": []
     },
     {
-      "name": "fetchPaymentLifecycleLedger",
+      "name": "fetchPaymentLedgerCrossCounts",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
       "returnProvenance": "transparent_main_response",
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
-          "path": "/payments?:param",
-          "normalizedPath": "/payments",
-          "normalizedKey": "GET /payments",
+          "path": "/payments/ledger-cross-counts",
+          "normalizedPath": "/payments/ledger-cross-counts",
+          "normalizedKey": "GET /payments/ledger-cross-counts",
           "bodyKind": "none",
           "localCallChains": [
             [
-              "fetchPaymentLifecycleLedger",
+              "fetchPaymentLedgerCrossCounts",
               "readJson"
             ]
           ]
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+        "apps/web-admin/src/api/payment-workbench-unified.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentListPage.vue"
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -14533,7 +14539,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/:param/outbound-loan-offset-options",
           "normalizedPath": "/payments/:param/outbound-loan-offset-options",
@@ -14556,6 +14562,37 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchPaymentWorkbenchUnified",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 65,
+          "method": "GET",
+          "path": "/payments/workbench-unified",
+          "normalizedPath": "/payments/workbench-unified",
+          "normalizedKey": "GET /payments/workbench-unified",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentWorkbenchUnified",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts",
+        "apps/web-admin/src/api/payment-workbench-unified.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "generatePaymentPdfArchive",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -14563,7 +14600,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/pdf-generation",
           "normalizedPath": "/payments/:param/pdf-generation",
@@ -14593,7 +14630,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 65,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -14624,7 +14661,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/pdf-archive",
           "normalizedPath": "/payments/:param/pdf-archive",
@@ -14654,7 +14691,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/revision-submission",
           "normalizedPath": "/payments/:param/revision-submission",
@@ -14683,7 +14720,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 84,
+          "sourceLine": 82,
           "method": "PATCH",
           "path": "/payments/:param/draft",
           "normalizedPath": "/payments/:param/draft",
@@ -14712,7 +14749,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/approval-transfer",
           "normalizedPath": "/payments/:param/approval-transfer",
@@ -14742,7 +14779,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 93,
           "method": "POST",
           "path": "/payments/:param/pdf-archive-file-uploads",
           "normalizedPath": "/payments/:param/pdf-archive-file-uploads",
@@ -14770,7 +14807,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/void-remaining",
           "normalizedPath": "/payments/:param/void-remaining",
@@ -14798,7 +14835,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/approval-withdrawal",
           "normalizedPath": "/payments/:param/approval-withdrawal",
@@ -14828,7 +14865,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 71,
           "method": "POST",
           "path": "/payments/:param/remainder-withdrawal",
           "normalizedPath": "/payments/:param/remainder-withdrawal",
@@ -16738,6 +16775,8 @@
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
         "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
@@ -16831,6 +16870,8 @@
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
         "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
@@ -17824,8 +17865,9 @@
         "apps/web-admin/src/pages/home/HomePage.vue",
         "apps/web-admin/src/pages/payment-plans/PaymentPlanFormPage.vue",
         "apps/web-admin/src/pages/payment-plans/PaymentPlanListPage.vue",
-        "apps/web-admin/src/pages/payments/PaymentListPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue",
         "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
+        "apps/web-admin/src/pages/payments/components/FullPaymentLedgerPanel.vue",
         "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
         "apps/web-admin/src/pages/projects/OwnerSettlementPaymentPage.vue",
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
@@ -23496,7 +23538,8 @@
       "productionConsumers": [
         "apps/web-admin/src/components/JgFormDraftListPanel.vue",
         "apps/web-admin/src/composables/useServerFormDraft.ts",
-        "apps/web-admin/src/pages/home/HomePage.vue"
+        "apps/web-admin/src/pages/home/HomePage.vue",
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -23587,7 +23630,8 @@
       "productionConsumers": [
         "apps/web-admin/src/components/JgFormDraftListPanel.vue",
         "apps/web-admin/src/composables/useServerFormDraft.ts",
-        "apps/web-admin/src/pages/home/HomePage.vue"
+        "apps/web-admin/src/pages/home/HomePage.vue",
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchListPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -24077,19 +24121,6 @@
         {
           "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
           "wrapper": "fetchRegisteredPaymentVoucherPreviewBlob"
-        }
-      ]
-    },
-    {
-      "normalizedKey": "GET /payments",
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "fetchPaymentLedger"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "fetchPaymentLifecycleLedger"
         }
       ]
     },

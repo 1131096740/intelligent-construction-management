@@ -45,7 +45,7 @@ export const WORK_ITEM_ACTION_GROUPS: readonly WorkItemActionGroupDefinition[] =
     key: "payment",
     title: "待付款",
     description: "已批准待实付，等你登记付款与凭证。",
-    targetPath: "/付款管理"
+    targetPath: "/付款工作台"
   },
   {
     key: "supplement",

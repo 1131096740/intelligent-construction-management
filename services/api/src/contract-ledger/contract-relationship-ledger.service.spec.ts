@@ -127,7 +127,8 @@ describe("跨页面统一签约关系台账", () => {
     ]);
   });
   it("支付分类跟随签约版本；历史实付保留，未找到生效版本的金额进入待确认", async () => {
-    const { service, tx } = harness();
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_staff"]]]));
     tx.paymentRequest.findMany.mockResolvedValue([{ id: "pr", contractId: "c", contractVersionId: "v2", code: "FK1" }]);
     tx.paymentExecution.findMany.mockResolvedValue([{ id: "pe", paymentRequestId: "pr", amountCents: 250000000n, paidAt: date, paymentSubjectType: "affiliate" }]);
     tx.contractTakeover.findMany.mockResolvedValue([{ id: "t", contractId: "c", contractVersionId: "old-version" }]);
@@ -142,7 +143,8 @@ describe("跨页面统一签约关系台账", () => {
     expect(tx.projectUpstreamFundFact.findMany).not.toHaveBeenCalled();
   });
   it("旧施工企业付款进入台账；无冻结签约身份的金额保留为待确认，不能凭付款人归类", async () => {
-    const { service, tx } = harness();
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_staff"]]]));
     tx.projectProxyPayment.findMany.mockResolvedValue([
       { id: "proxy1", projectId: "p", contractId: "c", paidAt: date, amountCents: 5000n, affiliateNameSnapshot: "施工企业甲", paidTargetName: "班组" },
       { id: "proxy2", projectId: "p", contractId: "c", paidAt: date, amountCents: 3000n, affiliateNameSnapshot: "施工企业甲", paidTargetName: "供应商" }
@@ -340,8 +342,9 @@ describe("跨页面统一签约关系台账", () => {
     ]);
   });
 
-  it("emits synthetic simple-opening-paid rows ONLY for confirmed simple takeovers without detailed payments and annotates advance balances", async () => {
-    const { service, tx } = harness();
+  it("emits synthetic opening-paid rows for confirmed simple AND legacy takeovers without detailed payments and annotates advance balances (B8)", async () => {
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_staff"]]]));
     const activatedAt = new Date("2026-10-18T10:00:00.000Z");
     tx.contract.findMany.mockResolvedValue([
       { id: "c-simple-paid", projectId: "p", code: "HT-S1", name: "极简接管已付合同", counterparty: "供应商1", source: "historical_takeover" },
@@ -436,8 +439,16 @@ describe("跨页面统一签约关系台账", () => {
       accountingEffect: "历史合同接管期初已付（含历史预付余额；核销期初应付/历史已付成本，不扣减当前可用资金）"
     });
     expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-legacy")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "historical-opening-paid:tk-legacy")).toMatchObject({
+      relationship: "inside",
+      amountCents: "700000",
+      sourceMode: "legacy_takeover",
+      voucherStatus: "not_applicable"
+    });
     expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-unconfirmed")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "historical-opening-paid:tk-unconfirmed")).toBeUndefined();
     expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-detailed")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "historical-opening-paid:tk-detailed")).toBeUndefined();
     expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-upward")).toBeUndefined();
     expect(result.rows.find((r) => r.id === "hp-detailed-1")).toMatchObject({
       relationship: "inside",
@@ -461,7 +472,8 @@ describe("跨页面统一签约关系台账", () => {
         }
       }
     };
-    const { service, tx } = harness();
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_staff"]]]));
     const activatedAt = new Date("2026-10-18T00:00:00.000Z");
     tx.contract.findMany.mockResolvedValue([
       { id: "c-opt-a-upward", projectId: "p", code: "DS-682", name: "对上简易接管合同", counterparty: "我方甲", source: "historical_takeover" }
@@ -825,7 +837,8 @@ describe("跨页面统一签约关系台账", () => {
   });
 
   it("includes convertedTempAdvances, nets refunds/corrections, and applies NONE/deducted/proxy rules on simple opening paid", async () => {
-    const { service, tx } = harness();
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_staff"]]]));
     const activatedAt = new Date("2026-10-18T00:00:00.000Z");
     const paidAt = new Date("2026-10-19T00:00:00.000Z");
     tx.contract.findMany.mockResolvedValue([
@@ -975,7 +988,8 @@ describe("跨页面统一签约关系台账", () => {
   });
 
   it("B20: does not filter contractVersion by effectiveAt <= cutoff on payments/settlements section so historical asOf backdating does not degrade rows to unclassified", async () => {
-    const { service, tx } = harness();
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_staff"]]]));
     tx.paymentRequest.findMany.mockResolvedValue([
       { id: "pr-back", contractId: "c", contractVersionId: "v2", code: "FK-BACK" }
     ]);
@@ -994,6 +1008,94 @@ describe("跨页面统一签约关系台账", () => {
       contractId: "c",
       relationship: "inside"
     });
+  });
+
+  it("tightens section=payments strictly to SENSITIVE_LEDGER_READ_ROLE_KEYS (rejects contract_staff, material_director, super_admin)", async () => {
+    const { service, visibility, tx } = harness();
+    for (const deniedRole of ["contract_staff", "material_staff", "material_director", "engineering_director", "super_admin"] as const) {
+      visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", [deniedRole]]]));
+      await expect(service.list("actor", { section: "payments" })).rejects.toThrow("无权读取合同付款台账");
+      await expect(service.list("actor", { section: "payments", projectId: "p" })).rejects.toThrow("无权读取合同付款台账");
+    }
+    expect(tx.paymentExecution.findMany).not.toHaveBeenCalled();
+
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["contract_director"]]]));
+    await expect(service.list("actor", { section: "payments" })).resolves.toMatchObject({ rows: [] });
+  });
+
+  it("B6 & B8: applies latest confirmed correctedPaidAt to occurredAt/asOf/dateFrom-dateTo, omits 100%-refunded 0-net executions from row count, and populates payment sourceMode & voucherStatus", async () => {
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["finance_director"]]]));
+    tx.paymentRequest.findMany.mockResolvedValue([
+      { id: "pr-1", code: "FK-CORR-DATE", projectId: "p", contractId: "c", contractVersionId: "v2" },
+      { id: "pr-2", code: "FK-FULL-REFUND", projectId: "p", contractId: "c", contractVersionId: "v2" }
+    ]);
+    tx.paymentExecution.findMany.mockResolvedValue([
+      {
+        id: "exec-date-moved",
+        paymentRequestId: "pr-1",
+        amountCents: 100_000n,
+        paidAt: new Date("2026-12-31T00:00:00.000Z"),
+        voucherFileId: "vf-1",
+        companyEntityIdSnapshot: "company",
+        companyEntityNameSnapshot: "我方甲",
+        paymentSubjectType: "our_company",
+        payerAttestation: null
+      },
+      {
+        id: "exec-100-refunded",
+        paymentRequestId: "pr-2",
+        amountCents: 80_000n,
+        paidAt: new Date("2026-12-10T00:00:00.000Z"),
+        voucherFileId: null,
+        companyEntityIdSnapshot: "company",
+        companyEntityNameSnapshot: "我方甲",
+        paymentSubjectType: "our_company",
+        payerAttestation: null
+      }
+    ]);
+    Object.assign(tx, {
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-100-refunded", amountCents: 80_000n }
+        ])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "corr-1",
+            paymentExecutionId: "exec-date-moved",
+            amountDeltaCents: 0n,
+            correctedPaidAt: new Date("2026-12-15T00:00:00.000Z"),
+            confirmedAt: new Date("2026-12-16T00:00:00.000Z"),
+            createdAt: new Date("2026-12-16T00:00:00.000Z")
+          }
+        ])
+      },
+      registeredPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionOutboundLoanOffset: { findMany: jest.fn().mockResolvedValue([]) }
+    });
+
+    const result = await service.list("actor", {
+      section: "payments",
+      asOf: "2026-12-20",
+      dateFrom: "2026-12-14",
+      dateTo: "2026-12-16",
+      sourceMode: "company_execution"
+    });
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "exec-date-moved",
+      paymentRequestId: "pr-1",
+      sourceMode: "company_execution",
+      voucherStatus: "uploaded",
+      voucherStatusLabel: "已传凭证",
+      occurredAt: "2026-12-15T00:00:00.000Z",
+      amountCents: "100000"
+    });
+    expect(result.totals).toEqual([
+      expect.objectContaining({ relationship: "inside", count: 1, knownAmountCents: "100000" })
+    ]);
   });
 
 });

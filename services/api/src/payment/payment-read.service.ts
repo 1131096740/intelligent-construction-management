@@ -1133,26 +1133,39 @@ export class PaymentReadService {
       const latestApproval = latestApprovalByPaymentId.get(payment.id);
       const returnedForRevision = payment.status === "draft" &&
         Boolean(latestApproval && editableRoundIds.has(latestApproval.id));
-      const ended = ["abandoned", "withdrawn", "approval_rejected", "rejected", "voided"].includes(
-        payment.status
-      );
-      const ledgerView = ended
-        ? "ended"
-        : returnedForRevision
-          ? "returned_for_revision"
-          : "formal_ledger";
       const grossPaidAmountCents = paidByPaymentId.get(payment.id) ?? payment.paidAmountCents;
       const refundedAmountCents = refundedByPaymentId.get(payment.id) ?? 0n;
       const correctionDeltaCents = correctionDeltaByPaymentId.get(payment.id) ?? 0n;
       const paidAmountCents = grossPaidAmountCents + correctionDeltaCents - refundedAmountCents;
       const payableAmountCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
+      const remainderWithdrawn = payment.remainingWithdrawnCents != null;
+      const remainingVoidedAt = (payment as { remainingVoidedAt?: Date | null }).remainingVoidedAt ?? null;
+      const isZeroPaidFullVoid =
+        remainderWithdrawn && remainingVoidedAt !== null && paidAmountCents === 0n;
+      const ended =
+        ["abandoned", "withdrawn", "approval_rejected", "rejected", "voided"].includes(
+          payment.status
+        ) || isZeroPaidFullVoid;
+      const isPlainDraft = payment.status === "draft" && !returnedForRevision;
+      const ledgerView = ended
+        ? "ended"
+        : returnedForRevision
+          ? "returned_for_revision"
+          : isPlainDraft
+            ? "my_drafts"
+            : "formal_ledger";
       const withdrawnForRevision = returnedForRevision && latestApproval?.status === "withdrawn";
       const revisionStatus = withdrawnForRevision ? "withdrawn_for_revision" : "returned_for_revision";
       const approval = this.approvalStatusView(returnedForRevision ? revisionStatus : payment.status);
-      const remainderWithdrawn = payment.remainingWithdrawnCents != null;
-      const execution = remainderWithdrawn
-        ? { label: "余款已撤回", tone: "default" as const, complete: true }
-        : this.executionStatusView(payment.status, paidAmountCents, payableAmountCents);
+      const execution = !remainderWithdrawn
+        ? this.executionStatusView(payment.status, paidAmountCents, payableAmountCents)
+        : remainingVoidedAt !== null
+          ? {
+              label: paidAmountCents === 0n ? "已整单作废（未付）" : "已按实结清（余款已作废）",
+              tone: "default" as const,
+              complete: true
+            }
+          : { label: "余款已撤回", tone: "default" as const, complete: true };
       const nextAction = ended || remainderWithdrawn
         ? "已结束"
         : returnedForRevision
@@ -1595,7 +1608,7 @@ export class PaymentReadService {
       },
       viewCounts: {
         formal_ledger: rowsByView.formal_ledger.length,
-        my_drafts: 0,
+        my_drafts: rowsByView.my_drafts.length,
         returned_for_revision: rowsByView.returned_for_revision.length,
         ended: rowsByView.ended.length
       },
@@ -1609,7 +1622,12 @@ export class PaymentReadService {
         pendingApproval: formalRows.filter((row) => row.approvalStatus === "审批中").length,
         pendingPayment: formalRows.filter((row) => row.paymentStatus === "已批待付").length,
         partiallyPaid: formalRows.filter((row) => row.paymentStatus === "部分付款").length,
-        paid: formalRows.filter((row) => row.paymentStatus === "已付款").length
+        paid: formalRows.filter(
+          (row) =>
+            row.paymentStatus === "已付款" ||
+            (["已按实结清（余款已作废）", "余款已撤回"].includes(row.paymentStatus) &&
+              BigInt(row.paidAmountCents) > 0n)
+        ).length
       },
       filters: {
         projectId: normalized.projectId ?? null,
@@ -1675,12 +1693,8 @@ export class PaymentReadService {
   ) {
     return {
       formal_ledger: rows.filter((row) => row.ledgerView === "formal_ledger"),
-      my_drafts: [],
-      returned_for_revision: rows.filter(
-        (row) =>
-          row.ledgerView === "returned_for_revision" &&
-          row.availableActions.includes("abandon_application")
-      ),
+      my_drafts: rows.filter((row) => row.ledgerView === "my_drafts"),
+      returned_for_revision: rows.filter((row) => row.ledgerView === "returned_for_revision"),
       ended: rows.filter((row) => row.ledgerView === "ended")
     } satisfies Record<PaymentLedgerView, typeof rows>;
   }
@@ -2369,8 +2383,15 @@ export class PaymentReadService {
       payment.updatedAt instanceof Date &&
       roleKeys.includes("comprehensive_director") &&
       payableAmountCents > paidAmountCents;
+    const canVoidRemaining =
+      payment.approvedAmountCents !== null &&
+      remainingWithdrawnCents === null &&
+      ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
+      payableAmountCents > paidAmountCents &&
+      (isCurrentProjectCashier || roleKeys.includes("finance_staff") || roleKeys.includes("finance_director"));
+    // B18：表外待确认实付前置拦截同时作用于作废待付/余款（出纳/财务主管）与撤回余款（综合主管），禁止挂在 supportsRemainder 后短路。
     const hasPendingAffiliatePaymentFact =
-      supportsRemainder &&
+      (supportsRemainder || canVoidRemaining) &&
       payment.paymentSubjectType === "affiliate" &&
       typeof this.prisma.projectAffiliatePaymentFact?.findFirst === "function"
         ? Boolean(
@@ -2391,12 +2412,6 @@ export class PaymentReadService {
             remainingAmountCents: moneyCentsToApi(payableAmountCents - paidAmountCents)
           }
         : undefined;
-    const canVoidRemaining =
-      payment.approvedAmountCents !== null &&
-      remainingWithdrawnCents === null &&
-      ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
-      payableAmountCents > paidAmountCents &&
-      (isCurrentProjectCashier || roleKeys.includes("finance_staff") || roleKeys.includes("finance_director"));
     if (canVoidRemaining) {
       availableActions.push(
         detailAction({
@@ -4682,12 +4697,15 @@ export class PaymentReadService {
     const views: Record<string, { label: string; tone: CoreFlowTone }> = {
       draft: { label: "草拟中", tone: "default" },
       approval_pending: { label: "审批中", tone: "primary" },
+      in_approval: { label: "审批中", tone: "primary" },
       approved_pending_payment: { label: "已通过", tone: "success" },
       partially_paid: { label: "已通过", tone: "success" },
       paid: { label: "已通过", tone: "success" },
       completed: { label: "已通过", tone: "success" },
       rejected: { label: "已退回", tone: "danger" },
       approval_rejected: { label: "已退回", tone: "danger" },
+      withdrawn: { label: "已撤回", tone: "default" },
+      voided: { label: "已作废", tone: "default" },
       abandoned: { label: "已结束", tone: "default" },
       returned_for_revision: { label: "退回待修改", tone: "warning" },
       withdrawn_for_revision: { label: "撤回待修改", tone: "warning" }

@@ -56,17 +56,17 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(source).toContain("fetchContractLedgerCrossCounts");
   });
 
-  it("migrates PaymentListPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with expanded core columns and date @change", () => {
-    const source = readPage("../payments/PaymentListPage.vue");
-    expect(source).toContain("<JgLedgerCard");
-    expect(source).toContain("<JgFilterBar");
-    expect(source).toContain("<JgLedgerTable");
-    expect(source).toContain("useTablePreferences");
-    expect(source).toContain('filter-mode="server"');
-    expect(source).not.toContain("<BusinessTableToolbar");
-    expect(source).toContain(":show-search-button=\"true\"");
-    expect(source).toContain(":show-reset=\"true\"");
-    expect(source).not.toContain("恢复默认 8 列");
+  it("migrates PaymentWorkbenchListPage & FullPaymentLedgerPanel to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with expanded core columns and date @change", () => {
+    const workbenchSource = readPage("../payments/PaymentWorkbenchListPage.vue");
+    expect(workbenchSource).toContain("<JgLedgerCard");
+    expect(workbenchSource).toContain("<JgFilterBar");
+    expect(workbenchSource).toContain("<JgLedgerTable");
+    expect(workbenchSource).toContain("useTablePreferences");
+    expect(workbenchSource).toContain('filter-mode="server"');
+    expect(workbenchSource).not.toContain("<BusinessTableToolbar");
+    expect(workbenchSource).toContain(":show-search-button=\"true\"");
+    expect(workbenchSource).toContain(":show-reset=\"true\"");
+    expect(workbenchSource).not.toContain("恢复默认 8 列");
     expect(defaultPaymentLedgerColumnKeys).toEqual([
       "matterSummary",
       "counterparty",
@@ -78,11 +78,20 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     const paymentNoCol = paymentLedgerColumns.find((col) => col.colKey === "paymentNo");
     expect(paymentNoCol?.ellipsis).not.toBe(true);
     expect(Number(paymentNoCol?.width)).toBeGreaterThanOrEqual(184);
-    const datePickerMatches = source.match(/<t-date-picker[\s\S]*?\/>/g) ?? [];
+    const datePickerMatches = workbenchSource.match(/<t-date-picker[\s\S]*?\/>/g) ?? [];
     expect(datePickerMatches.length).toBe(2);
     for (const picker of datePickerMatches) {
-      expect(picker).toContain('@change="applyPaymentFilters"');
+      expect(picker).toContain('@change="applyServerFilters"');
     }
+
+    const fullLedgerSource = readPage("../payments/components/FullPaymentLedgerPanel.vue");
+    expect(fullLedgerSource).toContain("<JgPageHeader");
+    expect(fullLedgerSource).toContain("<JgFilterBar");
+    expect(fullLedgerSource).toContain("<JgLedgerTable");
+    expect(fullLedgerSource).toContain("useTablePreferences");
+    expect(fullLedgerSource).toContain('filter-mode="server"');
+    expect(fullLedgerSource).toContain("fetchPaymentLedgerCrossCounts");
+    expect(fullLedgerSource).toContain("fetchContractRelationshipLedger");
   });
 
   it("migrates ApprovalCenterPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable and preserves newTab rules", () => {
