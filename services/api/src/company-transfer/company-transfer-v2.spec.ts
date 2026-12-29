@@ -1,6 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
-import { CompanyTransferRegisteredExecutionService } from "./company-transfer-registered-execution.service";
+import {
+  CompanyTransferRegisteredExecutionService,
+  decimalToCents
+} from "./company-transfer-registered-execution.service";
 import { CompanyTransferService } from "./company-transfer.service";
 import { companyTransferWorkItems } from "./company-transfer-workitems";
 import { companyTransferV2Duties } from "./company-transfer.domain";
@@ -796,5 +799,303 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
     });
     expect(createdDestBatches[0].amountYuan.toFixed(4)).toBe("5000.0000");
     expect(createdDestBatches[0].sourceName).toContain("合并2笔");
+  });
+
+  it("floors 4dp sub-cent tails in decimalToCents() instead of HALF-UP rounding to prevent FIFO overdraw", () => {
+    expect(decimalToCents(new Prisma.Decimal("100.0050"))).toBe(10000n);
+    expect(decimalToCents(new Prisma.Decimal("100.0060"))).toBe(10000n);
+    expect(decimalToCents(new Prisma.Decimal("100.0099"))).toBe(10000n);
+    expect(decimalToCents(new Prisma.Decimal("100.0100"))).toBe(10001n);
+    expect(decimalToCents(new Prisma.Decimal("0.0099"))).toBe(0n);
+  });
+
+  it("sets sourceStatus='pending' and sourceName=null when merging storage batches that contain any pending batch", async () => {
+    const createdDestBatches: Array<{
+      registrationId: string;
+      sourceStatus: string;
+      sourceName: string | null;
+      amountYuan: Prisma.Decimal;
+    }> = [];
+    const sourceCurrentBatches = [
+      { id: "b-known-1", lineNo: 1, amountYuan: new Prisma.Decimal("300.0060"), sourceStatus: "known", sourceName: "已知来款", projectStatus: "project", projectId: "proj-1", previousSourceBatchId: null },
+      { id: "b-pend-1", lineNo: 2, amountYuan: new Prisma.Decimal("200.0000"), sourceStatus: "pending", sourceName: null, projectStatus: "project", projectId: "proj-1", previousSourceBatchId: null }
+    ];
+    const tx = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ position: { key: "finance_staff" } }]) },
+      companyTransfer: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "tr-merge-pending",
+          code: "HZ-20261229-PEND",
+          kind: "storage",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: "proj-1",
+          destinationProjectId: null,
+          amountCents: 50000n,
+          voidedRemainingAmountCents: 0n,
+          reason: "含待核对来源合并转存",
+          frozenParties: { source: { name: "甲建工" }, destination: { name: "乙建工" } },
+          registeredExecutions: []
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "tr-merge-pending",
+          code: "HZ-20261229-PEND",
+          kind: "storage",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: "proj-1",
+          destinationProjectId: null,
+          amountCents: 50000n,
+          voidedRemainingAmountCents: 0n,
+          reason: "含待核对来源合并转存",
+          frozenParties: { source: { name: "甲建工" }, destination: { name: "乙建工" } },
+          originalFundMovementRelationshipId: null
+        })
+      },
+      registeredFundAccount: {
+        findFirst: jest.fn().mockImplementation(async (args: { where: { companyEntityId: string } }) =>
+          args.where.companyEntityId === "comp-a"
+            ? { id: "acc-a", scopeKey: "company:comp-a", kind: "company", companyEntityId: "comp-a", company: { id: "comp-a", name: "甲建工", isActive: true } }
+            : { id: "acc-b", scopeKey: "company:comp-b", kind: "company", companyEntityId: "comp-b", company: { id: "comp-b", name: "乙建工", isActive: true } }
+        ),
+        update: jest.fn().mockResolvedValue({})
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockImplementation(async (args: { where: { accountId: string; status?: string }; include?: unknown }) => {
+          if (args.where.status === "pending_review") return null;
+          if (args.where.accountId === "acc-a") {
+            return {
+              id: "reg-a-1",
+              accountId: "acc-a",
+              version: 1,
+              asOfDate: "2026-12-01",
+              balanceYuan: new Prisma.Decimal("500.0060"),
+              coveredExecutionIds: [],
+              ...(args.include ? { sources: sourceCurrentBatches } : {})
+            };
+          }
+          return {
+            id: "reg-b-1",
+            accountId: "acc-b",
+            version: 1,
+            asOfDate: "2026-12-01",
+            balanceYuan: new Prisma.Decimal("100.0000"),
+            coveredExecutionIds: [],
+            ...(args.include ? { sources: [] } : {})
+          };
+        }),
+        findMany: jest.fn().mockResolvedValue([{ id: "reg-a-1" }]),
+        create: jest.fn().mockImplementation(async (args: { data: { kind: string } }) => ({
+          id: args.data.kind === "company_transfer_out" ? "reg-a-2" : "reg-b-2",
+          ...args.data
+        }))
+      },
+      registeredFundPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
+      fundAccountSourceBatch: {
+        findMany: jest.fn().mockResolvedValue(sourceCurrentBatches.map((b) => ({ id: b.id, previousSourceBatchId: null }))),
+        createMany: jest.fn().mockImplementation(async (args: { data: typeof createdDestBatches }) => {
+          for (const row of args.data) {
+            if (row.registrationId === "reg-b-2") createdDestBatches.push(row);
+          }
+          return { count: args.data.length };
+        })
+      },
+      registeredCompanyTransferExecution: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation(async (args: { data: Record<string, unknown> }) => ({
+          ...args.data,
+          reversedAt: null,
+          reversedByUserId: null,
+          reversalReason: null,
+          sourceReversalRegistrationId: null,
+          destinationReversalRegistrationId: null,
+          createdAt: new Date("2026-12-29T00:00:00.000Z")
+        }))
+      },
+      registeredCompanyTransferExecutionAllocation: {
+        createMany: jest.fn().mockResolvedValue({ count: 2 })
+      },
+      fileObject: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-voucher-pend",
+          uploadedByUserId: "u-cashier",
+          storageStatus: "active",
+          contentSha256: "sha-pend",
+          purgeReceiptId: null,
+          supersedesFileObjectId: null
+        })
+      },
+      $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[] } | string) => {
+        const sql = typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+        if (sql.includes("RegisteredFundAccount")) {
+          return [{ id: "acc-a" }, { id: "acc-b" }];
+        }
+        return [{ key: "finance_staff" }];
+      }),
+      $executeRaw: jest.fn().mockResolvedValue(1)
+    };
+    const prisma = { ...tx, $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx) };
+    const service = new CompanyTransferRegisteredExecutionService(
+      prisma as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      {
+        lockFundingContext: jest.fn().mockResolvedValue(undefined),
+        assertPersistedProjectFundingLedgerCoverage: jest.fn().mockResolvedValue(undefined)
+      } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    await service.execute("u-cashier", "tr-merge-pending", {
+      paidOn: "2026-12-29",
+      amountCents: "50000",
+      expectedSourceRegistrationId: "reg-a-1",
+      expectedDestinationRegistrationId: "reg-b-1",
+      projectAllocations: [{ projectStatus: "project", projectId: "proj-1", amountCents: "50000" }],
+      voucherFileId: "file-voucher-pend",
+      confirmationPassword: "pw",
+      idempotencyKey: "idem-merge-pend"
+    });
+
+    expect(createdDestBatches).toHaveLength(1);
+    expect(createdDestBatches[0]).toMatchObject({
+      sourceStatus: "pending",
+      sourceName: null
+    });
+    expect(createdDestBatches[0].amountYuan.toFixed(4)).toBe("500.0000");
+  });
+
+  it("releases voidedRemainingAmountCents on prior short-closed V2 repayments when creating a replacement repayment", async () => {
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([{ key: "finance_staff" }])
+        .mockResolvedValueOnce([
+          { id: "u-dir", key: "finance_director" },
+          { id: "u-gm", key: "general_manager" }
+        ]),
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      companyTransfer: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id?: string; idempotencyKey?: string } }) => {
+          if (where.idempotencyKey) return null;
+          if (where.id === "loan-1") {
+            return {
+              id: "loan-1",
+              kind: "loan",
+              status: "approved",
+              sourceCompanyId: "comp-b",
+              destinationCompanyId: "comp-a",
+              sourceProjectId: null,
+              destinationProjectId: null,
+              amountCents: 100000n
+            };
+          }
+          return null;
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "repay-short-closed",
+            amountCents: 100000n,
+            voidedRemainingAmountCents: 40000n
+          }
+        ]),
+        create: jest.fn().mockImplementation(({ data }) => ({ ...data, status: "submitted" }))
+      },
+      companyTransferEvent: {
+        findMany: jest.fn().mockResolvedValue([]),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+      },
+      registeredCompanyTransferExecution: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 100000n }])
+      },
+      companyEntity: {
+        findUnique: jest.fn().mockImplementation(({ where }) => ({
+          id: where.id,
+          name: where.id === "comp-a" ? "甲公司" : "乙公司",
+          isActive: true,
+          unifiedSocialCreditCode: `91310000${where.id}`
+        }))
+      },
+      approvalInstance: {
+        create: jest.fn().mockImplementation(({ data }) => ({ ...data, id: "apr-repay-2" }))
+      }
+    };
+    const prisma = { $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx) };
+    const service = new CompanyTransferService(
+      prisma as never,
+      {} as never,
+      { confirmPassword: async () => undefined } as never,
+      { record: async () => undefined } as never,
+      { lockFundingContext: async () => undefined } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never
+    );
+
+    const created = await service.create("u-cashier", {
+      kind: "repayment",
+      sourceCompanyId: "comp-a",
+      destinationCompanyId: "comp-b",
+      originalTransferId: "loan-1",
+      amountCents: "40000",
+      reason: "补还前单已作废剩余金额",
+      confirmationPassword: "ok",
+      idempotencyKey: "idem-repay-replace-1"
+    });
+    expect(created.status).toBe("submitted");
+  });
+
+  it("stops dispatching cashier SMS reminders in CompanyTransferNotificationService once V2 transfer is short-closed", async () => {
+    const findUnique = jest.fn().mockResolvedValue({
+      id: "tr-short-1",
+      protocolVersion: 2,
+      status: "approved",
+      approvalInstanceId: "apr-1",
+      applicantUserId: "u-app",
+      code: "HZ-20261229-SHORT",
+      amountCents: 100000n,
+      voidedRemainingAmountCents: 40000n,
+      frozenParties: { source: { name: "甲公司" }, destination: { name: "乙公司" } },
+      sourceProjectId: null,
+      destinationProjectId: null,
+      approvedAt: new Date("2026-12-28T00:00:00Z"),
+      createdAt: new Date("2026-12-28T00:00:00Z"),
+      requiresParallelRepaymentApproval: false,
+      originalTransferId: null,
+      originalProxyId: null,
+      originalFundMovementRelationshipId: null,
+      originalInterEntityRelationshipId: null,
+      originalOperationalPaymentId: null
+    });
+    const tx = {
+      companyTransfer: { findUnique },
+      registeredCompanyTransferExecution: {
+        findMany: jest.fn().mockResolvedValue([{ status: "confirmed", amountCents: 60000n }])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_staff" }])
+    };
+    const svc = new CompanyTransferNotificationService({} as never, { available: () => true } as never);
+    const msg = await (
+      svc as unknown as {
+        currentCashMessage: (
+          client: typeof tx,
+          intent: { businessId: string; metadata: { recipientId: string; key: string } }
+        ) => Promise<unknown>;
+      }
+    ).currentCashMessage(tx, {
+      businessId: "tr-short-1",
+      metadata: { recipientId: "u-cashier", key: "registered_execution" }
+    });
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ voidedRemainingAmountCents: true })
+      })
+    );
+    expect(msg).toBeNull();
   });
 });

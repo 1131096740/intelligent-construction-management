@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 425,
     "terminalMigration": "20261229010000_cashier_transfer_batch_merge_void_and_priority",
-    "terminalMigrationChecksum": "2c8f074950cb4ce8e840b9302d0799d217642faf5b232266f884d4d0cfb60f0b",
+    "terminalMigrationChecksum": "70e69d844ac11959a0321d30a716637d490384efc329948d49329df7f0ec7ffc",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

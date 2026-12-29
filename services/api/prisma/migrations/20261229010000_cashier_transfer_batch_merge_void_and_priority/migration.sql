@@ -84,6 +84,237 @@ ALTER TABLE public."ExpenseClaim"
     )
   );
 
+-- Allow void-remaining OperatingFact corrections (and replay of full-voided originals) for
+-- project-borne / unassigned cost-bearer ExpenseClaims whose original approval fact has no
+-- costBearingCompany.
+DO $patch_operating_fact_validator$
+DECLARE
+  owner_oid oid := current_user::regrole::oid;
+  current_body text;
+  definition text;
+  next_body text;
+  old_clause CONSTANT text := $old_v$          AND (expense."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+            OR (expense."claimType" = 'reimbursement' AND expense."status" = 'offset_completed'))
+          AND expense."voidedAt" IS NULL
+          AND expense."costBearingCompanySpecified" AND expense."costBearingCompanyEntityId" IS NULL
+      ), false)
+    THEN
+      RAISE EXCEPTION '费用事实必须填写成本承担公司' USING ERRCODE = '23514';
+    END IF;$old_v$;
+  new_clause CONSTANT text := $new_v$          AND (
+            (
+              (expense."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+                OR (expense."claimType" = 'reimbursement' AND expense."status" = 'offset_completed'))
+              AND expense."voidedAt" IS NULL
+            )
+            OR (
+              expense."status" = 'voided'
+              AND expense."approvedAt" IS NOT NULL
+              AND expense."voidedRemainingAmountCents" > 0
+              AND expense."closedShortAt" IS NOT NULL
+            )
+          )
+          AND expense."costBearingCompanySpecified" AND expense."costBearingCompanyEntityId" IS NULL
+      ), false)
+      AND NOT coalesce(
+        NEW."sourceType" = 'expense_claim_approval'
+        AND NEW."entryKind" = 'correction'
+        AND NEW."adjustsFactId" IS NOT NULL
+        AND NEW."historicalTakeoverBatchId" IS NULL
+        AND NEW."numericProtocolVersion" = 1
+        AND NEW."status" = 'confirmed'
+        AND NEW."operatingLevel" = 'project'
+        AND NEW."evidenceLevel" = 'A'
+        AND NEW."direction" = 'inflow'
+        AND NEW."sourceVersion" >= 2
+        AND NEW."idempotencyKey" = ('expense_claim_approval:' || NEW."sourceBusinessId")
+        AND NEW."sourceSnapshot"->>'formalStatus' = 'confirmed'
+        AND EXISTS (
+          SELECT 1
+          FROM public."OperatingFact" original
+          JOIN public."ExpenseClaim" expense
+            ON expense."id" = original."sourceBusinessId"
+          WHERE original."id" = NEW."adjustsFactId"
+            AND original."projectId" = NEW."projectId"
+            AND original."sourceType" = 'expense_claim_approval'
+            AND original."entryKind" = 'original'
+            AND original."factKind" = 'expense'
+            AND original."status" = 'confirmed'
+            AND original."costBearingCompanySubjectKind" IS NULL
+            AND original."costBearingCompanySubjectId" IS NULL
+            AND NEW."sourceBusinessId" = (original."sourceBusinessId" || ':void_remaining')
+            AND expense."projectId" = NEW."projectId"
+            AND expense."claimType" IN ('reimbursement', 'incidental_expense')
+            AND expense."costBearingCompanyEntityId" IS NULL
+            AND expense."voidedRemainingAmountCents" > 0
+            AND expense."voidedRemainingAmountCents" = NEW."amountCents"
+            AND expense."closedShortAt" IS NOT NULL
+            AND expense."closedShortByUserId" IS NOT NULL
+            AND nullif(btrim(expense."closedShortReason"), '') IS NOT NULL
+        ), false)
+    THEN
+      RAISE EXCEPTION '费用事实必须填写成本承担公司' USING ERRCODE = '23514';
+    END IF;$new_v$;
+BEGIN
+  SELECT p.prosrc, pg_get_functiondef(p.oid) INTO STRICT current_body, definition
+  FROM pg_proc p
+  WHERE p.oid = 'public."validateOperatingFactReferences"()'::regprocedure
+    AND p.proowner = owner_oid;
+  IF strpos(current_body, new_clause) > 0 THEN
+    NULL;
+  ELSIF strpos(current_body, old_clause) > 0 THEN
+    next_body := replace(current_body, old_clause, new_clause);
+    EXECUTE replace(definition, current_body, next_body);
+  ELSE
+    RAISE EXCEPTION 'EXPENSE_VOID_REMAINING_VALIDATOR_PREIMAGE' USING ERRCODE = '55000';
+  END IF;
+END;
+$patch_operating_fact_validator$;
+REVOKE ALL ON FUNCTION public."validateOperatingFactReferences"() FROM PUBLIC;
+
+-- Release ActualPurchaseBatch exposure when an ExpenseClaim is short-closed / voided remaining
+CREATE OR REPLACE FUNCTION public."guard_general_procurement_payment"()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  source public."GeneralProcurement"%ROWTYPE;
+  batch public."ActualPurchaseBatch"%ROWTYPE;
+  batch_used NUMERIC;
+  batch_refunded NUMERIC;
+  next_exposure NUMERIC;
+  previous_exposure NUMERIC := 0;
+  active_claims CONSTANT TEXT[] := ARRAY['approval_pending','approved_pending_payment','partially_paid','paid','offset_completed'];
+BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW."generalProcurementId", NEW."generalProcurementRequestKey", NEW."generalProcurementFingerprint") IS DISTINCT FROM (OLD."generalProcurementId", OLD."generalProcurementRequestKey", OLD."generalProcurementFingerprint") THEN
+    -- Allow #388 historical backfill to clear legacy reimbursement columns once the link row is materialized.
+    IF NOT (
+      OLD."claimType" = 'reimbursement'
+      AND OLD."actualPurchaseBatchId" IS NULL
+      AND OLD."generalProcurementId" IS NOT NULL
+      AND NEW."claimType" = 'reimbursement'
+      AND NEW."generalProcurementId" IS NULL
+      AND NEW."generalProcurementRequestKey" IS NULL
+      AND NEW."generalProcurementFingerprint" IS NULL
+      AND NEW."linkedProcurementKind" = 'general'
+      AND EXISTS (
+        SELECT 1 FROM public."ExpenseClaimProcurementLink" l
+        WHERE l."expenseClaimId" = NEW."id"
+          AND l."procurementKind" = 'general'
+          AND l."generalProcurementId" = OLD."generalProcurementId"
+      )
+    ) THEN
+      RAISE EXCEPTION 'procurement payment source is immutable' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  IF NEW."generalProcurementId" IS NULL THEN RETURN NEW; END IF;
+
+  IF NEW."claimType" IS DISTINCT FROM 'incidental_expense' THEN
+    RAISE EXCEPTION 'procurement payment source mismatch' USING ERRCODE = '23514';
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND NEW."actualPurchaseBatchId" IS DISTINCT FROM OLD."actualPurchaseBatchId" THEN
+    RAISE EXCEPTION 'procurement payment batch is immutable' USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW."actualPurchaseBatchId" IS NOT NULL THEN
+    SELECT * INTO batch FROM public."ActualPurchaseBatch" WHERE "id" = NEW."actualPurchaseBatchId" FOR UPDATE;
+    SELECT * INTO source FROM public."GeneralProcurement" WHERE "id" = NEW."generalProcurementId" FOR KEY SHARE;
+    IF batch."kind" IS DISTINCT FROM 'general' OR batch."procurementId" IS DISTINCT FROM source."id"
+      OR batch."status" = 'voided'
+      OR source."requestProtocolVersion" IS DISTINCT FROM 2
+      OR (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'approved_pending_procurement')
+      OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('approved_pending_procurement', 'closed'))
+      OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
+      OR NEW."claimType" IS DISTINCT FROM 'incidental_expense'
+      OR NEW."projectId" IS DISTINCT FROM source."projectId"
+      OR NEW."projectId" IS DISTINCT FROM batch."projectId"
+      OR (batch."companyEntityId" IS NOT NULL AND NEW."companyEntityId" IS NOT NULL AND NEW."companyEntityId" IS DISTINCT FROM batch."companyEntityId")
+      OR NEW."incidentalExpenseCategory" IS DISTINCT FROM ('procurement_' || source."category")
+      OR nullif(btrim(NEW."generalProcurementRequestKey"),'') IS NULL
+      OR NOT coalesce(NEW."generalProcurementFingerprint" ~ '^[a-f0-9]{64}$',false)
+    THEN
+      RAISE EXCEPTION 'procurement payment batch source mismatch' USING ERRCODE = '23514';
+    END IF;
+
+    -- ActualPurchaseBatch remains mutually exclusive with active reimbursement links.
+    IF (
+      TG_OP = 'INSERT'
+      OR (
+        NEW."voidedAt" IS NULL
+        AND NEW."status" NOT IN ('rejected', 'voided', 'withdrawn')
+        AND OLD."status" = 'draft'
+      )
+    ) AND EXISTS (
+      SELECT 1 FROM public."ExpenseClaimProcurementLink" l
+      WHERE l."generalProcurementId" = source."id" AND l."isActive" = true
+    ) THEN
+      RAISE EXCEPTION '该综合采购申请已关联员工垫付报销，不能再发起实际采购批次付款' USING ERRCODE = '23514';
+    END IF;
+
+    next_exposure := NEW."fundedAmountCents" + CASE WHEN NEW."status" = ANY(active_claims)
+      THEN greatest(NEW."requestedAmountCents" - NEW."voidedRemainingAmountCents" - NEW."fundedAmountCents", 0) ELSE 0 END;
+    IF TG_OP = 'UPDATE' THEN
+      previous_exposure := OLD."fundedAmountCents" + CASE WHEN OLD."status" = ANY(active_claims)
+        THEN greatest(OLD."requestedAmountCents" - OLD."voidedRemainingAmountCents" - OLD."fundedAmountCents", 0) ELSE 0 END;
+    END IF;
+    IF next_exposure > previous_exposure THEN
+      SELECT coalesce(sum(c."fundedAmountCents" + CASE WHEN c."status" = ANY(active_claims)
+        THEN greatest(c."requestedAmountCents" - c."voidedRemainingAmountCents" - c."fundedAmountCents", 0) ELSE 0 END), 0)
+      INTO batch_used FROM public."ExpenseClaim" c
+      WHERE c."actualPurchaseBatchId" = batch."id" AND c."id" <> NEW."id";
+      SELECT coalesce(sum(r."amountCents"), 0) INTO batch_refunded
+      FROM public."PaymentExecutionRefund" r
+      JOIN public."ExpenseClaimPaymentExecution" e ON e."id" = r."expenseClaimPaymentExecutionId"
+      JOIN public."ExpenseClaim" c ON c."id" = e."expenseClaimId"
+      WHERE r."executionType" = 'expense_claim_payment_execution' AND c."actualPurchaseBatchId" = batch."id";
+      IF batch_used + next_exposure - batch_refunded > batch."effectiveTotalAmountCents" THEN
+        RAISE EXCEPTION 'procurement payment exceeds actual purchase batch amount' USING ERRCODE = '23514';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO source FROM public."GeneralProcurement" WHERE "id" = NEW."generalProcurementId" FOR UPDATE;
+
+  IF source."requestProtocolVersion" = 2 THEN
+    IF (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'approved_pending_procurement')
+      OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('approved_pending_procurement', 'closed'))
+      OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
+      OR NEW."claimType" IS DISTINCT FROM 'incidental_expense'
+      OR NEW."projectId" IS DISTINCT FROM source."projectId"
+      OR NEW."incidentalExpenseCategory" IS DISTINCT FROM ('procurement_' || source."category")
+      OR nullif(btrim(NEW."generalProcurementRequestKey"),'') IS NULL
+      OR NOT coalesce(NEW."generalProcurementFingerprint" ~ '^[a-f0-9]{64}$', false)
+    THEN
+      RAISE EXCEPTION 'procurement payment source mismatch' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF source."requestProtocolVersion" = 1 THEN
+    IF (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'archived')
+      OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('archived', 'closed'))
+      OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
+      OR NEW."claimType" IS DISTINCT FROM 'incidental_expense'
+      OR source."projectId" IS NULL
+      OR NEW."projectId" IS DISTINCT FROM source."projectId"
+      OR NEW."incidentalExpenseCategory" IS DISTINCT FROM ('procurement_' || source."category")
+      OR nullif(btrim(NEW."generalProcurementRequestKey"),'') IS NULL
+      OR NOT coalesce(NEW."generalProcurementFingerprint" ~ '^[a-f0-9]{64}$', false)
+    THEN
+      RAISE EXCEPTION 'procurement payment source mismatch' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'procurement payment source mismatch' USING ERRCODE = '23514';
+END;
+$$;
+REVOKE ALL ON FUNCTION public."guard_general_procurement_payment"() FROM PUBLIC;
+
 -- 2b. PaymentRequest (extends existing remainingWithdrawnCents with audit columns & all sourceTypes)
 ALTER TABLE public."PaymentRequest"
   ADD COLUMN IF NOT EXISTS "remainingVoidedAt" TIMESTAMP(3),
@@ -137,7 +368,7 @@ ALTER TABLE public."SpotProcurementPayment"
   ADD COLUMN IF NOT EXISTS "closedShortByUserId" TEXT,
   ADD COLUMN IF NOT EXISTS "closedShortReason" TEXT;
 
--- 2d. TemporaryContractAdvance (partial-paid short-close -> paid_open; 0-paid full void uses abandoned)
+-- 2d. TemporaryContractAdvance (partial-paid short-close -> paid_open/closed; 0-paid full void -> abandoned)
 ALTER TABLE public."TemporaryContractAdvance"
   ADD COLUMN IF NOT EXISTS "voidedRemainingAmountCents" BIGINT NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS "closedShortAt" TIMESTAMP(3),
@@ -161,6 +392,16 @@ ALTER TABLE public."TemporaryContractAdvance"
         AND "paidAmountCents" > 0
         AND "paidAmountCents" + "voidedRemainingAmountCents" = "approvedAmountCents"
         AND "status" IN ('paid_open', 'closed')
+        AND "closedShortAt" IS NOT NULL
+        AND "closedShortByUserId" IS NOT NULL
+        AND nullif(btrim("closedShortReason"), '') IS NOT NULL
+      )
+      OR (
+        "status" = 'abandoned'
+        AND "paidAmountCents" = 0
+        AND "approvedAmountCents" IS NOT NULL
+        AND "voidedRemainingAmountCents" > 0
+        AND "voidedRemainingAmountCents" = "approvedAmountCents"
         AND "closedShortAt" IS NOT NULL
         AND "closedShortByUserId" IS NOT NULL
         AND nullif(btrim("closedShortReason"), '') IS NOT NULL
@@ -311,10 +552,180 @@ RETURNS BIGINT LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
 $$;
 REVOKE ALL ON FUNCTION public.jg_company_transfer_original_used(text, timestamp without time zone, text) FROM PUBLIC;
 
+-- Update guard_company_transfer_original_reservation to exclude voidedRemainingAmountCents
+CREATE OR REPLACE FUNCTION public.guard_company_transfer_original_reservation()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE cap BIGINT;
+BEGIN
+  IF NEW.kind <> 'repayment' OR NEW.status NOT IN ('submitted','approved') THEN RETURN NEW; END IF;
+  cap := public.company_transfer_debt_limit(NEW, NULL);
+  IF public.jg_company_transfer_original_used(public.jg_company_transfer_original_source(NEW), NULL, NEW.id) + (NEW."amountCents" - NEW."voidedRemainingAmountCents") > cap THEN
+    RAISE EXCEPTION 'company_transfer_original_capacity';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.guard_company_transfer_original_reservation() FROM PUBLIC;
+
+-- 2f. RegisteredPrincipalReturnApplication (short-close audit columns & post-short-close reversal guard)
+ALTER TABLE public."RegisteredPrincipalReturnApplication"
+  ADD COLUMN IF NOT EXISTS "closedShortAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "closedShortByUserId" TEXT,
+  ADD COLUMN IF NOT EXISTS "closedShortReason" TEXT;
+
+ALTER TABLE public."RegisteredPrincipalReturnApplication"
+  DROP CONSTRAINT IF EXISTS "RegisteredPrincipalReturnApplication_closed_short_check",
+  ADD CONSTRAINT "RegisteredPrincipalReturnApplication_closed_short_check" CHECK (
+    (
+      "closedShortAt" IS NULL
+      AND "closedShortByUserId" IS NULL
+      AND "closedShortReason" IS NULL
+    )
+    OR (
+      "closedShortAt" IS NOT NULL
+      AND "closedShortByUserId" IS NOT NULL
+      AND nullif(btrim("closedShortReason"), '') IS NOT NULL
+      AND "status" IN ('paid', 'withdrawn')
+      AND "approvedYuan" IS NOT NULL
+      AND "approvedYuan" = "paidYuan"
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public."jg_registered_principal_return_immutable"()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'RegisteredPrincipalReturnApplication'
+     AND NEW."revision" = OLD."revision" + 1 THEN
+    IF OLD."status" = 'draft'
+       AND NEW."status" IN ('draft', 'pending', 'abandoned')
+       AND NEW."id" = OLD."id"
+       AND NEW."createdByUserId" = OLD."createdByUserId"
+       AND NEW."createdAt" = OLD."createdAt"
+       AND NEW."approvedYuan" IS NULL
+       AND NEW."paidYuan" = 0
+       AND NEW."closedShortAt" IS NULL
+       AND NEW."closedShortByUserId" IS NULL
+       AND NEW."closedShortReason" IS NULL THEN
+      RETURN NEW;
+    END IF;
+
+    IF (to_jsonb(NEW) - ARRAY['status','approvedYuan','paidYuan','revision','closedShortAt','closedShortByUserId','closedShortReason']) =
+       (to_jsonb(OLD) - ARRAY['status','approvedYuan','paidYuan','revision','closedShortAt','closedShortByUserId','closedShortReason']) AND (
+      (
+        NEW."paidYuan" >= OLD."paidYuan"
+        AND OLD."closedShortAt" IS NULL
+        AND (
+          (
+            OLD."status" = 'pending'
+            AND NEW."status" IN ('pending','draft','rejected','withdrawn','approved')
+            AND NEW."closedShortAt" IS NULL
+            AND NEW."closedShortByUserId" IS NULL
+            AND NEW."closedShortReason" IS NULL
+          ) OR (
+            OLD."status" IN ('approved','partially_paid')
+            AND NEW."status" IN ('approved','partially_paid','paid','withdrawn')
+            AND NEW."approvedYuan" <= OLD."approvedYuan"
+            AND (
+              (
+                NEW."closedShortAt" IS NULL
+                AND NEW."closedShortByUserId" IS NULL
+                AND NEW."closedShortReason" IS NULL
+              ) OR (
+                NEW."closedShortAt" IS NOT NULL
+                AND NEW."closedShortByUserId" IS NOT NULL
+                AND nullif(btrim(NEW."closedShortReason"), '') IS NOT NULL
+                AND NEW."approvedYuan" < OLD."approvedYuan"
+                AND NEW."approvedYuan" = NEW."paidYuan"
+                AND NEW."status" IN ('paid', 'withdrawn')
+              )
+            )
+          )
+        )
+      ) OR (
+        OLD."status" IN ('partially_paid', 'paid')
+        AND OLD."closedShortAt" IS NULL
+        AND NEW."closedShortAt" IS NULL
+        AND NEW."closedShortByUserId" IS NULL
+        AND NEW."closedShortReason" IS NULL
+        AND NEW."status" IN ('approved', 'partially_paid')
+        AND NEW."approvedYuan" IS NOT DISTINCT FROM OLD."approvedYuan"
+        AND NEW."paidYuan" >= 0
+        AND NEW."paidYuan" < OLD."paidYuan"
+      )
+    ) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'RegisteredPrincipalReturnPayment' AND
+    OLD."status" = 'confirmed' AND NEW."status" = 'reversed' AND
+    (to_jsonb(NEW) - ARRAY['status','reversedAt','reversedByUserId','reversalReason','reversalRegistrationId','reversalIdempotencyKey']) =
+    (to_jsonb(OLD) - ARRAY['status','reversedAt','reversedByUserId','reversalReason','reversalRegistrationId','reversalIdempotencyKey']) THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public."RegisteredPrincipalReturnApplication" app
+      WHERE app."id" = OLD."applicationId"
+        AND app."closedShortAt" IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'principal_return_reversal_blocked_after_short_close' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'principal return facts are append-only' USING ERRCODE = '23514';
+END;
+$$;
+REVOKE ALL ON FUNCTION public."jg_registered_principal_return_immutable"() FROM PUBLIC;
+
 -- =============================================================================
 -- 3. CompanyTransfer V2 merged destination source batch (Requirement 1)
 -- =============================================================================
-DROP INDEX IF EXISTS public."RegisteredCompanyTransferExecutionAllocation_receivedSourceBatchId_key";
+DO $$
+DECLARE
+  rec RECORD;
+BEGIN
+  -- Drop any UNIQUE constraint on RegisteredCompanyTransferExecutionAllocation("receivedSourceBatchId")
+  FOR rec IN
+    SELECT c.conname
+    FROM pg_catalog.pg_constraint c
+    JOIN pg_catalog.pg_attribute a
+      ON a.attrelid = c.conrelid
+     AND a.attnum = ANY(c.conkey)
+    WHERE c.conrelid = 'public."RegisteredCompanyTransferExecutionAllocation"'::regclass
+      AND c.contype = 'u'
+      AND array_length(c.conkey, 1) = 1
+      AND a.attname = 'receivedSourceBatchId'
+  LOOP
+    EXECUTE pg_catalog.format(
+      'ALTER TABLE public."RegisteredCompanyTransferExecutionAllocation" DROP CONSTRAINT %I',
+      rec.conname
+    );
+  END LOOP;
+
+  -- Fallback: drop any standalone unique index solely on ("receivedSourceBatchId")
+  FOR rec IN
+    SELECT idx_cls.relname AS index_name
+    FROM pg_catalog.pg_index idx
+    JOIN pg_catalog.pg_class idx_cls ON idx_cls.oid = idx.indexrelid
+    JOIN pg_catalog.pg_attribute a
+      ON a.attrelid = idx.indrelid
+     AND a.attnum = ANY(idx.indkey)
+    LEFT JOIN pg_catalog.pg_constraint c ON c.conindid = idx.indexrelid
+    WHERE idx.indrelid = 'public."RegisteredCompanyTransferExecutionAllocation"'::regclass
+      AND idx.indisunique
+      AND NOT idx.indisprimary
+      AND idx.indnkeyatts = 1
+      AND idx.indnatts = 1
+      AND a.attname = 'receivedSourceBatchId'
+      AND c.oid IS NULL
+  LOOP
+    EXECUTE pg_catalog.format('DROP INDEX IF EXISTS public.%I', rec.index_name);
+  END LOOP;
+END
+$$;
 CREATE INDEX IF NOT EXISTS "RegCompanyTransferExecAlloc_receivedBatchId_idx"
   ON public."RegisteredCompanyTransferExecutionAllocation"("receivedSourceBatchId");
 
@@ -522,8 +933,19 @@ BEGIN
               )
               OR (
                 recv_grp.cnt > 1
-                AND rb."sourceStatus" = CASE WHEN recv_grp.all_known THEN 'known' ELSE 'pending' END
-                AND rb."sourceName" IS NOT NULL AND length(btrim(rb."sourceName")) > 0
+                AND (
+                  (
+                    recv_grp.all_known
+                    AND rb."sourceStatus" = 'known'
+                    AND rb."sourceName" IS NOT NULL
+                    AND length(btrim(rb."sourceName")) > 0
+                  )
+                  OR (
+                    NOT recv_grp.all_known
+                    AND rb."sourceStatus" = 'pending'
+                    AND rb."sourceName" IS NULL
+                  )
+                )
               )
             )
           )
@@ -599,6 +1021,7 @@ SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   exec public."RegisteredCompanyTransferExecution";
+  transfer public."CompanyTransfer";
   src_origin_reg public."FundAccountBalanceRegistration";
   dst_origin_reg public."FundAccountBalanceRegistration";
   src_rev_reg public."FundAccountBalanceRegistration";
@@ -638,6 +1061,11 @@ BEGIN
     OR exec."sourceReversalRegistrationId" IS NULL
     OR exec."destinationReversalRegistrationId" IS NULL THEN
     RAISE EXCEPTION 'company_transfer_reversal_incomplete' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT * INTO STRICT transfer FROM public."CompanyTransfer" WHERE "id" = exec."transferId";
+  IF transfer."voidedRemainingAmountCents" > 0 OR transfer."closedShortAt" IS NOT NULL THEN
+    RAISE EXCEPTION 'company_transfer_reversal_blocked_after_short_close' USING ERRCODE = '23514';
   END IF;
 
   SELECT * INTO STRICT src_origin_reg FROM public."FundAccountBalanceRegistration" WHERE "id" = exec."sourceRegistrationId";
@@ -949,32 +1377,97 @@ ALTER TABLE public."OutboundLoan"
             AND "scopeKey" IS NULL
             AND "accountNameSnapshot" IS NULL
             AND "companyEntityId" IS NULL
+            AND nullif(btrim("externalChannelLabel"), '') IS NOT NULL
             AND "custodianUserId" IS NULL
             AND "registrationId" IS NULL
             AND "reversalRegistrationId" IS NULL
-            AND nullif(btrim("externalChannelLabel"), '') IS NOT NULL
           )
         )
         AND (
-          ("status" = 'draft' AND "confirmedAt" IS NULL AND "confirmedByUserId" IS NULL AND "registrationId" IS NULL AND "returnedAt" IS NULL AND "returnedByUserId" IS NULL AND "cancelledAt" IS NULL AND "cancelledByUserId" IS NULL AND "reversedAt" IS NULL AND "reversedByUserId" IS NULL AND "reversalRegistrationId" IS NULL)
-          OR ("status" = 'pending_review' AND "confirmedAt" IS NULL AND "confirmedByUserId" IS NULL AND "registrationId" IS NULL AND "cancelledAt" IS NULL AND "cancelledByUserId" IS NULL AND "reversedAt" IS NULL AND "reversedByUserId" IS NULL AND "reversalRegistrationId" IS NULL)
-          OR ("status" = 'returned' AND "confirmedAt" IS NULL AND "confirmedByUserId" IS NULL AND "registrationId" IS NULL AND "returnedAt" IS NOT NULL AND "returnedByUserId" IS NOT NULL AND nullif(btrim("returnReason"), '') IS NOT NULL AND "cancelledAt" IS NULL AND "cancelledByUserId" IS NULL AND "reversedAt" IS NULL AND "reversedByUserId" IS NULL AND "reversalRegistrationId" IS NULL)
-          OR ("status" = 'cancelled' AND "confirmedAt" IS NULL AND "confirmedByUserId" IS NULL AND "registrationId" IS NULL AND "cancelledAt" IS NOT NULL AND "cancelledByUserId" IS NOT NULL AND nullif(btrim("cancelReason"), '') IS NOT NULL AND "reversedAt" IS NULL AND "reversedByUserId" IS NULL AND "reversalRegistrationId" IS NULL)
-          OR (
+          "fundingChannel" = 'external_channel'
+          OR ("openingTreatment" = 'included_in_opening' AND "disbursedOn" <= "anchorAsOfDate")
+          OR ("openingTreatment" = 'post_opening_deduct' AND "disbursedOn" >= "anchorAsOfDate")
+        )
+        AND (
+          (
+            "status" IN ('draft', 'pending_review')
+            AND ("fundingChannel" <> 'public_cash' OR "openingTreatment" = 'included_in_opening')
+            AND "registrationId" IS NULL
+            AND "confirmedAt" IS NULL
+            AND "confirmedByUserId" IS NULL
+            AND "returnedAt" IS NULL
+            AND "returnedByUserId" IS NULL
+            AND "returnReason" IS NULL
+            AND "cancelledAt" IS NULL
+            AND "cancelledByUserId" IS NULL
+            AND "cancelReason" IS NULL
+            AND "reversedAt" IS NULL
+            AND "reversedByUserId" IS NULL
+            AND "reversalReason" IS NULL
+            AND "reversalRegistrationId" IS NULL
+            AND "reversalIdempotencyKey" IS NULL
+          ) OR (
+            "status" = 'returned'
+            AND ("fundingChannel" <> 'public_cash' OR "openingTreatment" = 'included_in_opening')
+            AND "registrationId" IS NULL
+            AND "confirmedAt" IS NULL
+            AND "confirmedByUserId" IS NULL
+            AND "returnedAt" IS NOT NULL
+            AND "returnedByUserId" IS NOT NULL
+            AND nullif(btrim("returnReason"), '') IS NOT NULL
+            AND "cancelledAt" IS NULL
+            AND "cancelledByUserId" IS NULL
+            AND "cancelReason" IS NULL
+            AND "reversedAt" IS NULL
+            AND "reversedByUserId" IS NULL
+            AND "reversalReason" IS NULL
+            AND "reversalRegistrationId" IS NULL
+            AND "reversalIdempotencyKey" IS NULL
+          ) OR (
+            "status" = 'cancelled'
+            AND ("fundingChannel" <> 'public_cash' OR "openingTreatment" = 'included_in_opening')
+            AND "registrationId" IS NULL
+            AND "confirmedAt" IS NULL
+            AND "confirmedByUserId" IS NULL
+            AND "cancelledAt" IS NOT NULL
+            AND "cancelledByUserId" IS NOT NULL
+            AND nullif(btrim("cancelReason"), '') IS NOT NULL
+            AND "reversedAt" IS NULL
+            AND "reversedByUserId" IS NULL
+            AND "reversalReason" IS NULL
+            AND "reversalRegistrationId" IS NULL
+            AND "reversalIdempotencyKey" IS NULL
+          ) OR (
             "status" = 'confirmed'
-            AND "confirmedAt" IS NOT NULL AND "confirmedByUserId" IS NOT NULL
-            AND "cancelledAt" IS NULL AND "cancelledByUserId" IS NULL
-            AND "reversedAt" IS NULL AND "reversedByUserId" IS NULL AND "reversalRegistrationId" IS NULL
-            AND (("openingTreatment" = 'post_opening_deduct' AND "registrationId" IS NOT NULL) OR ("openingTreatment" = 'included_in_opening' AND "registrationId" IS NULL))
-          )
-          OR (
+            AND "confirmedAt" IS NOT NULL
+            AND "confirmedByUserId" IS NOT NULL
+            AND "cancelledAt" IS NULL
+            AND "cancelledByUserId" IS NULL
+            AND "cancelReason" IS NULL
+            AND "reversedAt" IS NULL
+            AND "reversedByUserId" IS NULL
+            AND "reversalReason" IS NULL
+            AND "reversalRegistrationId" IS NULL
+            AND "reversalIdempotencyKey" IS NULL
+            AND (
+              ("openingTreatment" = 'post_opening_deduct' AND "registrationId" IS NOT NULL)
+              OR ("openingTreatment" = 'included_in_opening' AND "registrationId" IS NULL)
+            )
+          ) OR (
             "status" = 'reversed'
-            AND "confirmedAt" IS NOT NULL AND "confirmedByUserId" IS NOT NULL
-            AND "reversedAt" IS NOT NULL AND "reversedByUserId" IS NOT NULL
+            AND "confirmedAt" IS NOT NULL
+            AND "confirmedByUserId" IS NOT NULL
+            AND "cancelledAt" IS NULL
+            AND "cancelledByUserId" IS NULL
+            AND "cancelReason" IS NULL
+            AND "reversedAt" IS NOT NULL
+            AND "reversedByUserId" IS NOT NULL
             AND nullif(btrim("reversalReason"), '') IS NOT NULL
-            AND "reversalIdempotencyKey" IS NOT NULL
-            AND "cancelledAt" IS NULL AND "cancelledByUserId" IS NULL
-            AND (("openingTreatment" = 'post_opening_deduct' AND "registrationId" IS NOT NULL AND "reversalRegistrationId" IS NOT NULL) OR ("openingTreatment" = 'included_in_opening' AND "registrationId" IS NULL AND "reversalRegistrationId" IS NULL))
+            AND nullif(btrim("reversalIdempotencyKey"), '') IS NOT NULL
+            AND (
+              ("openingTreatment" = 'post_opening_deduct' AND "registrationId" IS NOT NULL AND "reversalRegistrationId" IS NOT NULL)
+              OR ("openingTreatment" = 'included_in_opening' AND "registrationId" IS NULL AND "reversalRegistrationId" IS NULL)
+            )
           )
         )
       )
@@ -1160,6 +1653,79 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public."jg_outbound_loan_immutable"() FROM PUBLIC;
 
+-- Update jg_outbound_loan_disb_cap_check() and trigger to enforce voidedRemainingYuan cap & short-close / full-void states
+CREATE OR REPLACE FUNCTION public."jg_outbound_loan_disb_cap_check"()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  loan_id TEXT;
+  loan public."OutboundLoan";
+  total_rows INTEGER;
+  confirmed_sum NUMERIC(24,4);
+BEGIN
+  IF TG_TABLE_NAME = 'OutboundLoan' THEN
+    loan_id := NEW."id";
+  ELSE
+    loan_id := NEW."outboundLoanId";
+  END IF;
+
+  SELECT * INTO STRICT loan FROM public."OutboundLoan" WHERE "id" = loan_id;
+
+  SELECT count(*)::int,
+         coalesce(sum(CASE WHEN d."status" = 'confirmed' THEN d."amountYuan" ELSE 0 END), 0)
+  INTO total_rows, confirmed_sum
+  FROM public."OutboundLoanDisbursement" d
+  WHERE d."outboundLoanId" = loan."id";
+
+  IF loan."entryMode" = 'backfill' THEN
+    IF total_rows > 0 OR loan."disbursedYuan" <> 0 THEN
+      RAISE EXCEPTION 'backfill outbound loan cannot have OutboundLoanDisbursement rows' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  IF loan."approvedAt" IS NULL THEN
+    IF total_rows > 0 OR loan."disbursedYuan" <> 0 THEN
+      RAISE EXCEPTION 'unapproved outbound loan cannot have disbursement rows' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  IF confirmed_sum > loan."amountYuan" - loan."voidedRemainingYuan"
+    OR loan."disbursedYuan" <> confirmed_sum
+    OR (
+      confirmed_sum = 0
+      AND NOT (
+        (loan."voidedRemainingYuan" = 0 AND loan."status" = 'approved_pending_disbursement')
+        OR (loan."voidedRemainingYuan" = loan."amountYuan" AND loan."status" = 'abandoned')
+      )
+    )
+    OR (
+      confirmed_sum > 0
+      AND confirmed_sum + loan."voidedRemainingYuan" < loan."amountYuan"
+      AND NOT (loan."voidedRemainingYuan" = 0 AND loan."status" = 'partially_disbursed')
+    )
+    OR (
+      confirmed_sum > 0
+      AND confirmed_sum + loan."voidedRemainingYuan" = loan."amountYuan"
+      AND loan."status" <> 'disbursed'
+    ) THEN
+    RAISE EXCEPTION 'outbound loan disbursed amount or status violates approved principal cap' USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public."jg_outbound_loan_disb_cap_check"() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "OutboundLoan_disb_cap_check" ON public."OutboundLoan";
+CREATE CONSTRAINT TRIGGER "OutboundLoan_disb_cap_check"
+  AFTER INSERT OR UPDATE OF "status", "disbursedYuan", "amountYuan", "approvedAt", "voidedRemainingYuan" ON public."OutboundLoan"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  EXECUTE FUNCTION public."jg_outbound_loan_disb_cap_check"();
+
 -- =============================================================================
 -- 5. Least-privilege grants for jiangkong_runtime & jiangkong_backup_reader
 -- =============================================================================
@@ -1168,12 +1734,22 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'jiangkong_runtime') THEN
     REVOKE ALL ON TABLE public."PaymentQueuePriority" FROM jiangkong_runtime;
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."PaymentQueuePriority" TO jiangkong_runtime;
+    GRANT UPDATE (
+      "closedShortAt",
+      "closedShortByUserId",
+      "closedShortReason"
+    ) ON TABLE public."RegisteredPrincipalReturnApplication" TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public."validateOperatingFactReferences"() TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public."guard_general_procurement_payment"() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public.jg_guard_payment_remaining_withdrawal_v1() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public.guard_company_transfer() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public.jg_company_transfer_original_used(text, timestamp without time zone, text) TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public.guard_company_transfer_original_reservation() TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public."jg_registered_principal_return_immutable"() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public."jg_registered_company_transfer_execution_check"() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public."jg_registered_company_transfer_reversal_check"() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public."jg_outbound_loan_immutable"() TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public."jg_outbound_loan_disb_cap_check"() TO jiangkong_runtime;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'jiangkong_backup_reader') THEN
     REVOKE ALL ON TABLE public."PaymentQueuePriority" FROM jiangkong_backup_reader;

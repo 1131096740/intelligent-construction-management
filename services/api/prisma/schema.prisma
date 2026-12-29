@@ -9619,23 +9619,26 @@ model RegisteredPrincipalReturnSource {
 }
 
 model RegisteredPrincipalReturnApplication {
-  id                 String                             @id @default(uuid())
-  sourceKind         String
-  sourceId           String
-  projectId          String?
-  contributorName    String
-  requestedYuan      Decimal                            @db.Decimal(24, 4)
-  approvedYuan       Decimal?                           @db.Decimal(24, 4)
-  paidYuan           Decimal                            @default(0) @db.Decimal(24, 4)
-  reason             String
-  status             String
-  revision           Int                                @default(1)
-  approvalInstanceId String                             @unique
-  createdByUserId    String
-  createdAt          DateTime                           @default(now())
-  source             RegisteredPrincipalReturnSource    @relation(fields: [sourceKind, sourceId], references: [kind, sourceId], onDelete: Restrict)
-  payments           RegisteredPrincipalReturnPayment[]
-  commands           RegisteredPrincipalReturnCommand[]
+  id                  String                             @id @default(uuid())
+  sourceKind          String
+  sourceId            String
+  projectId           String?
+  contributorName     String
+  requestedYuan       Decimal                            @db.Decimal(24, 4)
+  approvedYuan        Decimal?                           @db.Decimal(24, 4)
+  paidYuan            Decimal                            @default(0) @db.Decimal(24, 4)
+  reason              String
+  status              String
+  revision            Int                                @default(1)
+  approvalInstanceId  String                             @unique
+  createdByUserId     String
+  closedShortAt       DateTime?
+  closedShortByUserId String?
+  closedShortReason   String?
+  createdAt           DateTime                           @default(now())
+  source              RegisteredPrincipalReturnSource    @relation(fields: [sourceKind, sourceId], references: [kind, sourceId], onDelete: Restrict)
+  payments            RegisteredPrincipalReturnPayment[]
+  commands            RegisteredPrincipalReturnCommand[]
 
   @@index([sourceKind, sourceId])
 }

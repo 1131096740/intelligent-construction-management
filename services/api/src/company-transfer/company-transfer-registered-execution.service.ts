@@ -68,8 +68,8 @@ function centsToDecimal(cents: bigint): Prisma.Decimal {
   return new RegisteredBalanceDecimal(cents.toString()).div(100);
 }
 
-function decimalToCents(value: Prisma.Decimal): bigint {
-  return BigInt(value.mul(100).toFixed(0));
+export function decimalToCents(value: Prisma.Decimal): bigint {
+  return BigInt(new RegisteredBalanceDecimal(value.toString()).mul(100).floor().toFixed(0));
 }
 
 function sourceScopeGroupKey(projectStatus: string, projectId: string | null): string {
@@ -816,7 +816,9 @@ export class CompanyTransferRegisteredExecutionService {
                 lineNo: maxDestLineNo + receivedIndex,
                 amountYuan: groupYuan,
                 sourceStatus: allKnown ? "known" : "pending",
-                sourceName: mergedName.length <= 120 ? mergedName : mergedName.slice(0, 120),
+                sourceName: allKnown
+                  ? (mergedName.length <= 120 ? mergedName : mergedName.slice(0, 120))
+                  : null,
                 projectStatus: firstSrc.projectStatus,
                 projectId: firstSrc.projectId,
                 previousSourceBatchId: null
