@@ -16950,7 +16950,11 @@ export async function proveReadOnlyPaymentRecovery(root) {
     }],
     ["payment/payment-outbound-loan-offset.ts", {
       outboundLoanOffsetFingerprint: ["createHash().update().digest", "createHash().update", "createHash", "JSON.stringify", "params.totalAmountCents.toString", "params.cashPaidCents.toString", "params.offsetAmountCents.toString", "?.trim"],
-      normalizeOutboundLoanOffsetInput: ["raw.counterpartyKey.trim", "new BadRequestException", "parseOutboundLoanCounterpartyKey", "new BadRequestException", "String().trim", "String", "parseMoneyCentsInput", "String().trim", "String", "new BadRequestException", "String().trim", "String", "normalizeBusinessAmount", "String().trim", "String", "new BadRequestException", "businessAmountToLegacyCents", "new BadRequestException", "BigInt", "new BadRequestException", "centsToExactYuan4", "new BadRequestException", "new BadRequestException", "new BadRequestException", "new BadRequestException", "raw.offsetNote.trim", "new BadRequestException", "raw.crossPartyBasis.trim", "raw.crossPartyBasis.trim", "new BadRequestException", "raw.crossPartyEvidenceFileId.trim", "raw.crossPartyEvidenceFileId.trim", "raw.confirmationPassword.trim", "centsToExactYuan4"],
+      normalizeOutboundLoanOffsetInput: [
+        "raw.counterpartyKey.trim", "new BadRequestException", "parseOutboundLoanCounterpartyKey", "new BadRequestException", "String().trim", "String", "parseMoneyCentsInput", "String().trim", "String", "new BadRequestException", "String().trim", "String", "normalizeBusinessAmount", "String().trim", "String", "new BadRequestException", "businessAmountToLegacyCents", "new BadRequestException", "BigInt", "new BadRequestException", "centsToExactYuan4", "new BadRequestException", "new BadRequestException", "new BadRequestException", "new BadRequestException", "raw.offsetNote.trim", "new BadRequestException", "raw.crossPartyBasis.trim", "raw.crossPartyBasis.trim", "new BadRequestException", "raw.crossPartyEvidenceFileId.trim", "raw.crossPartyEvidenceFileId.trim",
+        "raw.confirmationPassword.trim",
+        "centsToExactYuan4"
+      ],
       centsToExactYuan4: ["?.toString().padStart", "?.toString"]
     }],
     ["money/decimal-money.ts", {

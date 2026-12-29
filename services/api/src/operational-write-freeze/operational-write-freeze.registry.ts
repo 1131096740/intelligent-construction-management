@@ -70,6 +70,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   PaymentController: "payment",
   PaymentFinancialController: "payment",
   PaymentPlanController: "payment",
+  PaymentQueuePriorityController: "payment",
   RegisteredPaymentExecutionController: "payment",
   ProjectController: "project",
   SettlementController: "settlement",
