@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { HomeActionGroupCard } from "./home.config";
 
 defineProps<{ groups: readonly HomeActionGroupCard[] }>();
@@ -25,7 +26,17 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
         :data-action-group="group.key"
       >
         <header class="home-action-group__head">
-          <h3>{{ group.title }}</h3>
+          <div class="home-action-group__title-wrap">
+            <h3>{{ group.title }}</h3>
+            <JgStatusTag
+              v-if="group.signedUploadCount > 0"
+              :label="`含 ${group.signedUploadCount} 份待传双签件`"
+              tone="warning"
+              size="small"
+              :dot="false"
+              data-testid="home-action-group-upload-tag"
+            />
+          </div>
           <span
             class="home-action-group__count"
             :aria-label="`${group.title} ${group.countText} 项`"
@@ -47,7 +58,7 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
             >
               <span class="home-action-group__item-body">
                 <span>{{ item.title }}</span>
-                <small>{{ item.meta }}</small>
+                <small>{{ item.isSignedUpload ? `${item.businessTypeLabel} · ${item.meta}` : item.meta }}</small>
               </span>
             </JgBusinessRecordLink>
           </li>
@@ -67,10 +78,21 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
             查看全部 {{ group.countText }} 项
           </t-button>
           <JgBusinessRecordLink
+            v-if="group.actionMode === 'route' && group.targetPath"
             :new-tab="true"
             :to="group.targetPath"
             label="前往办理"
           />
+          <t-button
+            v-else
+            size="small"
+            theme="primary"
+            variant="text"
+            data-testid="home-action-group-filter-go"
+            @click="emit('viewAll', group.key)"
+          >
+            前往办理
+          </t-button>
         </footer>
       </article>
     </div>
@@ -84,7 +106,8 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
 .home-action-groups__head span { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .home-action-groups__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--jg-space-md); align-items: stretch; }
 .home-action-group { display: flex; flex-direction: column; gap: var(--jg-space-sm); height: 100%; padding: var(--jg-space-lg); background: var(--jg-color-bg-surface); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.home-action-group__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--jg-space-sm); }
+.home-action-group__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
+.home-action-group__title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); min-width: 0; }
 .home-action-group__head h3 { margin: 0; font-size: var(--jg-font-size-body); }
 .home-action-group__count { min-width: 28px; padding: 0 var(--jg-space-sm); text-align: center; color: var(--jg-color-text-inverse); background: var(--jg-color-brand); border-radius: 999px; font-size: var(--jg-font-size-meta); line-height: 22px; }
 .home-action-group__items { display: grid; gap: var(--jg-space-xs); margin: 0; padding: 0; list-style: none; }
