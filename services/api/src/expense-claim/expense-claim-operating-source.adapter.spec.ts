@@ -917,6 +917,122 @@ describe("POL-06 expense operating source adapters", () => {
       id: "company-1"
     });
   });
+
+  it("reconstructs original approval payable and emits :void_remaining correction for short-closed and approved-then-voided claims", async () => {
+    const adapter = new ExpenseClaimApprovalOperatingSourceAdapter();
+    const approvedAt = new Date("2026-12-20T01:00:00.000Z");
+    const closedShortAt = new Date("2026-12-29T02:00:00.000Z");
+    const effectiveDate = new Date("2026-01-01T00:00:00.000Z");
+    const claimRow = {
+      id: "claim-voided-1",
+      code: "FY-20261229-V1",
+      claimType: "reimbursement",
+      incidentalExpenseCategory: null,
+      actualPurchaseBatchId: null,
+      projectId: "project-1",
+      companyEntityId: "company-1",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null,
+      applicantUserId: "employee-1",
+      applicantNameSnapshot: "张三",
+      applicantPhoneSnapshot: "13800000001",
+      payeeNameSnapshot: "张三",
+      requestedAmountCents: 10000n,
+      requestedAmountYuan: null,
+      companyPayableAmountCents: 0n,
+      voidedRemainingAmountCents: 10000n,
+      closedShortAt,
+      closedShortByUserId: "u-custodian",
+      closedShortReason: "取消报销整单作废",
+      approvedAt,
+      status: "voided"
+    };
+    const tx = {
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([claimRow]),
+        findUnique: jest.fn().mockResolvedValue(claimRow)
+      },
+      expenseClaimLine: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "line-1",
+            sortOrder: 1,
+            expenseCategory: "现场交通",
+            occurredOn: new Date("2026-12-19T00:00:00.000Z"),
+            purpose: "交通",
+            amountCents: 10000n,
+            amountYuan: null
+          }
+        ])
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({ id: "inst-1" })
+      },
+      approvalActionLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          actorUserId: "gm-1",
+          createdAt: new Date("2026-12-20T01:30:00.000Z")
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ operatingLedgerEffectiveDate: effectiveDate })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-1",
+          businessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null
+        })
+      },
+      operatingFact: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "fact-orig-v1",
+          operatingLedgerEffectiveDateSnapshot: effectiveDate,
+          affiliateAssignmentId: "aff-1",
+          affiliateBusinessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null
+        })
+      }
+    };
+
+    const snapshots = await adapter.readProjectSnapshots(tx as never, "project-1");
+    expect(snapshots).toHaveLength(2);
+
+    const originalMapped = adapter.toOperatingFactInput(snapshots[0]!);
+    expect(originalMapped.entryKind).toBe("original");
+    expect(originalMapped.input.sourceBusinessId).toBe("claim-voided-1");
+    expect(originalMapped.input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ impactKind: "payable_increase", amountCents: 10000n })
+      ])
+    );
+
+    const correctionMapped = adapter.toOperatingFactInput(snapshots[1]!);
+    expect(correctionMapped.entryKind).toBe("correction");
+    expect(correctionMapped.input).toMatchObject({
+      sourceBusinessId: "claim-voided-1:void_remaining",
+      adjustsFactId: "fact-orig-v1",
+      amountCents: 10000n,
+      direction: "inflow",
+      subjects: { payee: { kind: "employee", id: "employee-1" } }
+    });
+    expect(correctionMapped.input.subjects.costBearingCompany).toBeUndefined();
+    expect(correctionMapped.input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ impactKind: "confirmed_cost", direction: "decrease", amountCents: 10000n }),
+        expect.objectContaining({ impactKind: "payable_decrease", direction: "decrease", amountCents: 10000n })
+      ])
+    );
+
+    const singleCorrection = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "expense_claim_approval",
+      sourceBusinessId: "claim-voided-1:void_remaining"
+    });
+    expect(singleCorrection?.sourceBusinessId).toBe("claim-voided-1:void_remaining");
+  });
 })
 
 function snapshot(

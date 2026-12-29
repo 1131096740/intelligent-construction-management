@@ -1,4 +1,8 @@
 import { readRegisteredProjectAdvanceStatus, registeredPaymentFingerprint } from "./registered-payment-funding";
+import {
+  normalizeOutboundLoanOffsetInput,
+  outboundLoanOffsetFingerprint
+} from "./payment-outbound-loan-offset";
 import type { RegisteredPaymentRecoveryProofDto } from "./dto/record-registered-payment-execution.dto";
 import { requireLegacyOperatingCents } from "../operating-ledger/operating-money-protocol";
 import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
@@ -387,6 +391,32 @@ export class RegisteredPaymentExecutionService {
             ? await offsetClient.findUnique({ where: { paymentExecutionId: execution.id } })
             : null;
         if (!offset || offset.cashPaidCents !== 0n || !input.outboundLoanOffset) return unconfirmed;
+        const normalizedOffset = normalizeOutboundLoanOffsetInput(
+          input.outboundLoanOffset,
+          execution.amountCents
+        );
+        if (!normalizedOffset || normalizedOffset.cashPaidCents !== 0n) return unconfirmed;
+        const expectedOffsetFingerprint = outboundLoanOffsetFingerprint({
+          paymentRequestId: execution.paymentRequestId,
+          actorUserId,
+          idempotencyKey: input.idempotencyKey.trim().toLowerCase(),
+          totalAmountCents: execution.amountCents,
+          cashPaidCents: normalizedOffset.cashPaidCents,
+          offsetAmountCents: normalizedOffset.offsetAmountCents,
+          counterpartyKey: normalizedOffset.counterpartyKey,
+          offsetNote: normalizedOffset.offsetNote,
+          crossPartyBasis: offset.isCrossParty ? normalizedOffset.crossPartyBasis : null,
+          crossPartyEvidenceFileId: offset.isCrossParty
+            ? normalizedOffset.crossPartyEvidenceFileId
+            : null,
+          ...(input.voidRemainingAfterPayment === true
+            ? {
+                voidRemainingAfterPayment: true,
+                voidRemainingReason: (input.voidRemainingReason ?? "").trim()
+              }
+            : {})
+        });
+        if (offset.payloadFingerprint !== expectedOffsetFingerprint) return unconfirmed;
         return {status:"matched",executionId:execution.id} as const;
       }
       if (funding.payloadFingerprint !== registeredPaymentFingerprint(execution.paymentRequestId,actorUserId,input)) return unconfirmed;

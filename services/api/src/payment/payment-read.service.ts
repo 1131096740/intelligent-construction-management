@@ -3017,7 +3017,10 @@ export class PaymentReadService {
           : []),
         { label: "本笔已付金额", value: this.formatMoney(paidAmountCents) },
         ...(remainingWithdrawnCents === null ? [] : [
-          { label: "已撤回余款", value: this.formatMoney(remainingWithdrawnCents) }
+          {
+            label: remainingVoidedAt !== null ? "已作废余款" : "已撤回余款",
+            value: this.formatMoney(remainingWithdrawnCents)
+          }
         ]),
         ...(refundedAmountCents > 0n
           ? [

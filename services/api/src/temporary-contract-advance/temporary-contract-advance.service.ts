@@ -2650,6 +2650,12 @@ export class TemporaryContractAdvanceService {
         if (existing.temporaryAdvanceId !== id || existing.amountCents !== amountCents) {
           throw new ConflictException("实付登记幂等键已用于其他请求");
         }
+        await this.assertSameExecutionVoidRemainingReplay(
+          this.prisma as unknown as Prisma.TransactionClient,
+          id,
+          existing.id,
+          { voidRemainingAfterPayment, voidRemainingReason }
+        );
         return {
           id: existing.id,
           temporaryAdvanceId: existing.temporaryAdvanceId,
@@ -2704,6 +2710,17 @@ export class TemporaryContractAdvanceService {
           effectiveRoles: actorRoles
         }
       );
+      if (voidRemainingAfterPayment) {
+        await assertVoidRemainingAuthority(
+          this.prisma as unknown as Prisma.TransactionClient,
+          {
+            actorUserId,
+            channel: "company",
+            globalRoles: actorScopes.globalRoleKeys,
+            projectRoles: actorScopes.projectRoleKeys
+          }
+        );
+      }
       if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
         throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
       }
@@ -2711,11 +2728,15 @@ export class TemporaryContractAdvanceService {
         throw new ConflictException("只有已批准待实付或部分实付状态的单据可以登记实付");
       }
       const approvedCents = current.approvedAmountCents ?? current.requestedAmountCents;
-      const remainingPayableCents = approvedCents - current.paidAmountCents;
+      const preVoidedCents = current.voidedRemainingAmountCents ?? 0n;
+      const remainingPayableCents = approvedCents - preVoidedCents - current.paidAmountCents;
       if (amountCents > remainingPayableCents) {
         throw new BadRequestException(
           `实付金额超过剩余可付额度，当前最多可实付 ${formatYuanFromCents(remainingPayableCents)} 元`
         );
+      }
+      if (voidRemainingAfterPayment && amountCents === remainingPayableCents) {
+        throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
       }
     }
 
@@ -2739,6 +2760,12 @@ export class TemporaryContractAdvanceService {
           if (existing.temporaryAdvanceId !== id || existing.amountCents !== amountCents) {
             throw new ConflictException("实付登记幂等键已用于其他请求");
           }
+          await this.assertSameExecutionVoidRemainingReplay(
+            tx,
+            id,
+            existing.id,
+            { voidRemainingAfterPayment, voidRemainingReason }
+          );
           return {
             id: existing.id,
             temporaryAdvanceId: existing.temporaryAdvanceId,
@@ -2789,6 +2816,14 @@ export class TemporaryContractAdvanceService {
           globalRoles: actorScopes.globalRoleKeys,
           effectiveRoles: actorRoles
         });
+        if (voidRemainingAfterPayment) {
+          await assertVoidRemainingAuthority(tx, {
+            actorUserId,
+            channel: "company",
+            globalRoles: actorScopes.globalRoleKeys,
+            projectRoles: actorScopes.projectRoleKeys
+          });
+        }
         if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
           throw new ConflictException("待补合同暂付款状态已变化，请刷新后重试");
         }
@@ -2802,6 +2837,9 @@ export class TemporaryContractAdvanceService {
           throw new BadRequestException(
             `实付金额超过剩余可付额度，当前最多可实付 ${formatYuanFromCents(remainingPayableCents)} 元`
           );
+        }
+        if (voidRemainingAfterPayment && amountCents === remainingPayableCents) {
+          throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
         }
 
         if (!this.auth) {
@@ -3198,11 +3236,18 @@ export class TemporaryContractAdvanceService {
           if (execCount > 0) {
             throw new ConflictException("该待补合同暂付款已存在实际付款记录，请刷新后重试");
           }
+          if (current.approvedAmountCents === null) {
+            throw new ConflictException("待补合同暂付款缺少批准金额，不能整单作废");
+          }
           nextStatus = "abandoned";
           await tx.temporaryContractAdvance.update({
             where: { id: current.id },
             data: {
-              status: "abandoned"
+              status: "abandoned",
+              voidedRemainingAmountCents: remainingCents,
+              closedShortAt: now,
+              closedShortByUserId: actorUserId,
+              closedShortReason: reason
             }
           });
         } else {
@@ -3259,8 +3304,76 @@ export class TemporaryContractAdvanceService {
       { label: "temporary_contract_advance.void_remaining" }
     );
 
+    await this.approvalForms?.tryRefreshLatestForBusiness(
+      TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+      id,
+      actorUserId,
+      "temporary_contract_advance.remaining_voided"
+    );
     afterVoidRemainingCommitted();
     return result;
+  }
+
+  private async assertSameExecutionVoidRemainingReplay(
+    tx: Prisma.TransactionClient,
+    advanceId: string,
+    executionId: string,
+    requested: { voidRemainingAfterPayment: boolean; voidRemainingReason: string }
+  ): Promise<void> {
+    const advance =
+      typeof tx.temporaryContractAdvance?.findUnique === "function"
+        ? await tx.temporaryContractAdvance.findUnique({
+            where: { id: advanceId },
+            select: {
+              voidedRemainingAmountCents: true,
+              closedShortAt: true,
+              closedShortReason: true
+            }
+          })
+        : null;
+    const advanceWasShortClosed = Boolean(
+      advance &&
+        (advance.closedShortAt != null || (advance.voidedRemainingAmountCents ?? 0n) > 0n)
+    );
+    let didVoidOnThisExecution = false;
+    if (advanceWasShortClosed) {
+      const auditClient = (tx as unknown as {
+        auditLog?: {
+          findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null>;
+        };
+      }).auditLog;
+      if (typeof auditClient?.findFirst === "function") {
+        const voidAudit = await auditClient.findFirst({
+          where: {
+            action: "temporary_contract_advance.remaining_voided",
+            businessType: TEMPORARY_CONTRACT_ADVANCE_BUSINESS_TYPE,
+            businessId: advanceId
+          },
+          orderBy: { createdAt: "desc" },
+          select: { metadata: true }
+        });
+        const meta =
+          voidAudit?.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+            ? (voidAudit.metadata as Record<string, unknown>)
+            : null;
+        if (meta && typeof meta.triggeredByExecutionId === "string") {
+          didVoidOnThisExecution = meta.triggeredByExecutionId === executionId;
+        } else {
+          didVoidOnThisExecution = true;
+        }
+      } else {
+        didVoidOnThisExecution = true;
+      }
+    }
+    if (requested.voidRemainingAfterPayment !== didVoidOnThisExecution) {
+      throw new ConflictException("实付登记幂等键已用于其他请求");
+    }
+    if (
+      requested.voidRemainingAfterPayment &&
+      (advance?.closedShortReason ?? "").trim() !== requested.voidRemainingReason
+    ) {
+      throw new ConflictException("实付登记幂等键已用于其他请求");
+    }
   }
 
   /**

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { businessAmountFromLegacyCents, businessAmountToLegacyCents, normalizeBusinessAmount, sumBusinessAmounts, tryBuildEmployeeLoanBorrowerKey, type PrimaryCostCategoryCode } from "@jiangkong/shared-domain";
 import type { OperatingMoneyInput } from "../operating-ledger/operating-money-protocol";
 import { observeRegisteredOperationalPaymentSource } from "../fund-account/registered-operational-payment";
+import { OTHER_PROJECT_PAYMENT_CATEGORIES } from "./other-project-payment";
 
 import {
   frozenAffiliateFromJson,
@@ -65,8 +66,89 @@ type ExpenseClaimApprovalRow = {
   requestedAmountCents: bigint;
   requestedAmountYuan?: Prisma.Decimal | null;
   companyPayableAmountCents: bigint;
+  voidedRemainingAmountCents?: bigint;
+  closedShortAt?: Date | null;
+  closedShortByUserId?: string | null;
+  closedShortReason?: string | null;
   approvedAt: Date | null;
+  status?: string;
 };
+
+export interface ExpenseClaimVoidRemainingOperatingSnapshotParams {
+  claim: {
+    id: string;
+    code: string;
+    claimType: string;
+    projectId: string;
+    companyEntityId: string | null;
+    costBearingCompanySpecified?: boolean;
+    costBearingCompanyEntityId?: string | null;
+    actualPurchaseBatchId?: string | null;
+    incidentalExpenseCategory?: string | null;
+    applicantUserId: string | null;
+    applicantNameSnapshot: string;
+    applicantPhoneSnapshot?: string | null;
+    payeeNameSnapshot?: string | null;
+  };
+  originalFact: {
+    id: string;
+    operatingLedgerEffectiveDateSnapshot: Date;
+    affiliateAssignmentId: string;
+    affiliateBusinessPartyVersionId: string;
+    affiliateNameSnapshot: string;
+    affiliateCreditCodeSnapshot?: string | null;
+  };
+  voidedCents: bigint;
+  actorUserId: string;
+  reason: string;
+  confirmedAt: Date;
+}
+
+export function buildExpenseClaimVoidRemainingOperatingSnapshot(
+  params: ExpenseClaimVoidRemainingOperatingSnapshotParams
+): OperatingSourceSnapshot {
+  const { claim, originalFact, voidedCents, actorUserId, reason, confirmedAt } = params;
+  const correctionBusinessId = `${claim.id}:void_remaining`;
+  return {
+    projectId: claim.projectId,
+    sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
+    sourceBusinessId: correctionBusinessId,
+    sourceBusinessCode: `${claim.code}/作废余款`,
+    sourceVersion: 2,
+    status: "confirmed",
+    sourceSnapshot: sourceJson({
+      formalStatus: "confirmed",
+      correctionKind: "void_remaining",
+      claimId: claim.id,
+      claimType: claim.claimType,
+      incidentalExpenseCategory: claim.incidentalExpenseCategory ?? null,
+      actualPurchaseBatchId: claim.actualPurchaseBatchId ?? null,
+      companyEntityId: claim.companyEntityId ?? null,
+      ...(claim.costBearingCompanySpecified
+        ? { costBearingCompanyEntityId: claim.costBearingCompanyEntityId ?? null }
+        : {}),
+      applicantUserId: claim.applicantUserId,
+      applicantNameSnapshot: claim.applicantNameSnapshot,
+      applicantPhoneSnapshot: claim.applicantPhoneSnapshot ?? null,
+      payeeNameSnapshot: claim.payeeNameSnapshot?.trim() || claim.applicantNameSnapshot,
+      originalOperatingFactId: originalFact.id,
+      voidedRemainingAmountCents: voidedCents.toString(),
+      reason,
+      confirmedAt: confirmedAt.toISOString(),
+      confirmedByUserId: actorUserId,
+      operatingLedgerEffectiveDate:
+        originalFact.operatingLedgerEffectiveDateSnapshot.toISOString(),
+      affiliate: {
+        assignmentId: originalFact.affiliateAssignmentId,
+        businessPartyVersionId: originalFact.affiliateBusinessPartyVersionId,
+        name: originalFact.affiliateNameSnapshot,
+        ...(originalFact.affiliateCreditCodeSnapshot
+          ? { creditCode: originalFact.affiliateCreditCodeSnapshot }
+          : {})
+      }
+    })
+  };
+}
 
 type ExpenseClaimPaymentExecutionRow = {
   id: string;
@@ -127,43 +209,71 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
       where: {
         projectId,
         claimType: { in: ["reimbursement", "incidental_expense"] },
-        status: { in: [...APPROVED_EXPENSE_CLAIM_STATUSES] },
-        approvedAt: { not: null }
+        approvedAt: { not: null },
+        OR: [
+          { status: { in: [...APPROVED_EXPENSE_CLAIM_STATUSES] } },
+          {
+            status: "voided",
+            voidedRemainingAmountCents: { gt: 0n },
+            closedShortAt: { not: null }
+          }
+        ]
       },
       select: expenseClaimApprovalSelect(),
       orderBy: [{ approvedAt: "asc" }, { id: "asc" }]
     });
-    return Promise.all(
-      rows.map((row) => this.snapshot(tx, row as ExpenseClaimApprovalRow))
-    );
+    const snapshots: OperatingSourceSnapshot[] = [];
+    for (const rawRow of rows) {
+      const row = rawRow as ExpenseClaimApprovalRow;
+      snapshots.push(await this.snapshot(tx, row));
+      const correction = await this.voidRemainingSnapshot(tx, row);
+      if (correction) snapshots.push(correction);
+    }
+    return snapshots;
   }
 
   async readSourceSnapshot(
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     locator: OperatingSourceLocator
   ): Promise<OperatingSourceSnapshot | null> {
+    const isVoidRemaining = locator.sourceBusinessId.endsWith(":void_remaining");
+    const claimId = isVoidRemaining
+      ? locator.sourceBusinessId.slice(0, -":void_remaining".length)
+      : locator.sourceBusinessId;
     const row = await tx.expenseClaim.findUnique({
-      where: { id: locator.sourceBusinessId },
+      where: { id: claimId },
       select: expenseClaimApprovalSelect()
     });
-    if (
-      !row ||
-      row.projectId !== locator.projectId ||
-      !["reimbursement", "incidental_expense"].includes(row.claimType) ||
-      !APPROVED_EXPENSE_CLAIM_STATUSES.includes(
+    if (!row) return null;
+    const typedRow = row as ExpenseClaimApprovalRow;
+    const isApprovedOrVoidedAfterApproval =
+      APPROVED_EXPENSE_CLAIM_STATUSES.includes(
         row.status as (typeof APPROVED_EXPENSE_CLAIM_STATUSES)[number]
       ) ||
+      (row.status === "voided" &&
+        (typedRow.voidedRemainingAmountCents ?? 0n) > 0n &&
+        typedRow.closedShortAt != null);
+    if (
+      row.projectId !== locator.projectId ||
+      !["reimbursement", "incidental_expense"].includes(row.claimType) ||
+      !isApprovedOrVoidedAfterApproval ||
       !row.approvedAt
     ) {
       return null;
     }
-    return this.snapshot(tx, row as ExpenseClaimApprovalRow);
+    if (isVoidRemaining) {
+      return this.voidRemainingSnapshot(tx, typedRow);
+    }
+    return this.snapshot(tx, typedRow);
   }
 
   toOperatingFactInput(
     snapshot: OperatingSourceSnapshot
   ): OperatingSourceFactInput {
     const source = requiredJsonRecord(snapshot.sourceSnapshot, "费用确认正式来源");
+    if (source.correctionKind === "void_remaining") {
+      return this.toVoidRemainingCorrectionFactInput(snapshot, source);
+    }
     const affiliate = frozenAffiliateFromJson(source, "费用确认");
     const occurredAt = requiredJsonDate(source, "approvedAt", "费用确认");
     const confirmedAt = requiredJsonDate(source, "confirmedAt", "费用确认");
@@ -329,11 +439,11 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
         payeeNameSnapshot: row.payeeNameSnapshot,
         requestedAmountCents: row.requestedAmountCents.toString(),
         ...(row.requestedAmountYuan == null ? {} : { requestedAmountYuan: row.requestedAmountYuan.toFixed(4) }),
-        // 零星费用/无合同直接付款审批通过时应付等于原批准金额；事后财务更正另行追加 correction 事实，重放原审批事实时应保持原批准口径
+        // 零星费用/无合同直接付款审批通过时应付等于原批准金额；报销事后作废未付余额时会扣减 companyPayableAmountCents，重放原审批事实时应加回 voidedRemainingAmountCents 恢复原批准口径
         companyPayableAmountCents:
           row.claimType === "incidental_expense"
             ? row.requestedAmountCents.toString()
-            : row.companyPayableAmountCents.toString(),
+            : (row.companyPayableAmountCents + (row.voidedRemainingAmountCents ?? 0n)).toString(),
         approvedAt: row.approvedAt.toISOString(),
         confirmedByUserId: confirmation.actorUserId,
         confirmedAt: confirmation.createdAt.toISOString(),
@@ -348,6 +458,176 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
         })),
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
         affiliate
+      })
+    };
+  }
+
+  private async voidRemainingSnapshot(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    row: ExpenseClaimApprovalRow
+  ): Promise<OperatingSourceSnapshot | null> {
+    const voidedCents = row.voidedRemainingAmountCents ?? 0n;
+    if (
+      !row.projectId ||
+      voidedCents <= 0n ||
+      !row.closedShortAt ||
+      !row.closedShortByUserId ||
+      typeof tx.operatingFact?.findUnique !== "function"
+    ) {
+      return null;
+    }
+    const original = await tx.operatingFact.findUnique({
+      where: {
+        sourceType_sourceBusinessId: {
+          sourceType: this.sourceType,
+          sourceBusinessId: row.id
+        }
+      },
+      select: {
+        id: true,
+        operatingLedgerEffectiveDateSnapshot: true,
+        affiliateAssignmentId: true,
+        affiliateBusinessPartyVersionId: true,
+        affiliateNameSnapshot: true,
+        affiliateCreditCodeSnapshot: true
+      }
+    });
+    if (
+      !original ||
+      !original.affiliateAssignmentId ||
+      !original.affiliateBusinessPartyVersionId ||
+      !original.affiliateNameSnapshot
+    ) {
+      return null;
+    }
+    return buildExpenseClaimVoidRemainingOperatingSnapshot({
+      claim: {
+        id: row.id,
+        code: row.code,
+        claimType: row.claimType,
+        projectId: row.projectId,
+        companyEntityId: row.companyEntityId,
+        costBearingCompanySpecified: row.costBearingCompanySpecified,
+        costBearingCompanyEntityId: row.costBearingCompanyEntityId,
+        actualPurchaseBatchId: row.actualPurchaseBatchId,
+        incidentalExpenseCategory: row.incidentalExpenseCategory,
+        applicantUserId: row.applicantUserId,
+        applicantNameSnapshot: row.applicantNameSnapshot,
+        applicantPhoneSnapshot: row.applicantPhoneSnapshot,
+        payeeNameSnapshot: row.payeeNameSnapshot
+      },
+      originalFact: {
+        id: original.id,
+        operatingLedgerEffectiveDateSnapshot: original.operatingLedgerEffectiveDateSnapshot,
+        affiliateAssignmentId: original.affiliateAssignmentId,
+        affiliateBusinessPartyVersionId: original.affiliateBusinessPartyVersionId,
+        affiliateNameSnapshot: original.affiliateNameSnapshot,
+        affiliateCreditCodeSnapshot: original.affiliateCreditCodeSnapshot
+      },
+      voidedCents,
+      actorUserId: row.closedShortByUserId,
+      reason: row.closedShortReason?.trim() ?? "",
+      confirmedAt: row.closedShortAt
+    });
+  }
+
+  private toVoidRemainingCorrectionFactInput(
+    snapshot: OperatingSourceSnapshot,
+    source: Record<string, Prisma.InputJsonValue>
+  ): OperatingSourceFactInput {
+    const affiliate = frozenAffiliateFromJson(source, "费用作废余款更正");
+    const confirmedAt = requiredJsonDate(source, "confirmedAt", "费用作废余款更正");
+    const effectiveDate = requiredJsonDate(
+      source,
+      "operatingLedgerEffectiveDate",
+      "费用作废余款更正"
+    );
+    const voidedCents = requiredJsonMoney(
+      source,
+      "voidedRemainingAmountCents",
+      "费用作废余款更正"
+    );
+    if (voidedCents <= 0n) {
+      throw new BadRequestException("费用作废余款更正金额必须大于 0");
+    }
+    const claimId = requiredJsonText(source, "claimId", "费用作废余款更正");
+    const claimType = requiredJsonText(source, "claimType", "费用作废余款更正");
+    const originalOperatingFactId = requiredJsonText(
+      source,
+      "originalOperatingFactId",
+      "费用作废余款更正"
+    );
+    const companyId =
+      source.costBearingCompanyEntityId === null
+        ? null
+        : source.costBearingCompanyEntityId !== undefined
+          ? requiredJsonText(source, "costBearingCompanyEntityId", "费用作废余款更正")
+          : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
+            ? source.companyEntityId.trim()
+            : null;
+    const company: OperatingSubjectReference | null = companyId
+      ? { kind: "participating_company", id: companyId }
+      : null;
+    const payee = claimPayee(source, claimType, "费用作废余款更正");
+    const batchLinked =
+      typeof source.actualPurchaseBatchId === "string" &&
+      source.actualPurchaseBatchId.trim().length > 0;
+    const incidentalCategory =
+      typeof source.incidentalExpenseCategory === "string"
+        ? source.incidentalExpenseCategory
+        : null;
+    const costCategoryCode: PrimaryCostCategoryCode =
+      claimType === "incidental_expense"
+        ? (OTHER_PROJECT_PAYMENT_CATEGORIES.find(
+            (item) => item.key === incidentalCategory
+          )?.costCategoryCode ?? "other_project_cost")
+        : "project_daily_expense";
+
+    const impacts: OperatingImpactInput[] = [];
+    if (!batchLinked) {
+      impacts.push({
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
+        sourceImpactKey: "confirmed_cost",
+        impactKind: "confirmed_cost",
+        amountCents: voidedCents,
+        direction: "decrease",
+        ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
+        costCategoryCode,
+        description: "作废费用未付余额调减项目成本"
+      });
+    }
+    impacts.push({
+      idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
+      sourceImpactKey: "payable",
+      impactKind: "payable_decrease",
+      amountCents: voidedCents,
+      direction: "decrease",
+      subjectRole: "payee",
+      subject: payee,
+      description: "作废费用未付余额减少待付应付"
+    });
+
+    return {
+      entryKind: "correction",
+      input: formalInput({
+        snapshot,
+        source,
+        affiliate,
+        occurredAt: confirmedAt,
+        confirmedAt,
+        effectiveDate,
+        amountCents: voidedCents,
+        confirmedByUserId: requiredJsonText(source, "confirmedByUserId", "费用作废余款更正"),
+        factKind: "expense",
+        direction: "inflow",
+        adjustsFactId: originalOperatingFactId,
+        subjects: { ...(company ? { costBearingCompany: company } : {}), payee },
+        impacts,
+        basisSnapshot: sourceJson({
+          authority: "expense_claim_void_remaining",
+          claimId,
+          voidedRemainingAmountCents: voidedCents.toString()
+        })
       })
     };
   }
@@ -1030,6 +1310,10 @@ function expenseClaimApprovalSelect() {
     requestedAmountCents: true,
     requestedAmountYuan: true,
     companyPayableAmountCents: true,
+    voidedRemainingAmountCents: true,
+    closedShortAt: true,
+    closedShortByUserId: true,
+    closedShortReason: true,
     approvedAt: true,
     status: true
   } as const;

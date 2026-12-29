@@ -65,6 +65,7 @@ import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import {
   missingOperatingSourceReplayService,
   OperatingSourceReplayService,
@@ -101,8 +102,10 @@ import { isSpotPaymentPayerTaskComplete } from "./spot-payment-payer-task";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
 import {
+  buildSpotPaymentVoidRemainingOperatingSnapshot,
   SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
-  SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE
+  SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
+  SpotProcurementPaymentApprovalOperatingSourceAdapter
 } from "./spot-procurement-operating-source.adapter";
 import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "./spot-procurement.constants";
 import { calculateSpotProcurementLine } from "./spot-procurement-money";
@@ -212,6 +215,8 @@ type PaymentLockRow = {
   draftOrigin: string | null;
   actualPurchaseBatchId?: string | null;
   actualLines?: Prisma.JsonValue | null;
+  closedShortAt?: Date | null;
+  closedShortReason?: string | null;
   sourcePaymentId: string | null;
   updatedAt: Date;
 };
@@ -283,7 +288,8 @@ export class SpotProcurementPaymentService {
       missingOperatingSourceReplayService(),
     @Optional() private readonly paymentNotifications?: SpotPaymentExecutionNotificationService,
     @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService,
-    @Optional() private readonly bankFees?: BankFeeService
+    @Optional() private readonly bankFees?: BankFeeService,
+    @Optional() private readonly operatingLedger?: OperatingLedgerService
   ) {}
 
   /** Internal cutover operation for an authorized caller with application writers frozen. */
@@ -605,6 +611,20 @@ export class SpotProcurementPaymentService {
           globalRoles: actorRoles.globalRoleKeys,
           effectiveRoles: actorRoles.effectiveRoleKeys
         });
+        if (voidRemainingAfterPayment) {
+          const voidChannel =
+            payment.payerAccountKind === "public_cash"
+              ? "public_cash"
+              : payment.payerAccountKind === "company"
+                ? "company"
+                : "any";
+          await assertVoidRemainingAuthority(tx, {
+            actorUserId,
+            channel: voidChannel,
+            globalRoles: actorRoles.globalRoleKeys,
+            projectRoles: actorRoles.projectRoleKeys
+          });
+        }
 
         const registeredOperation = {
           sourceType: "spot_procurement_payment_execution" as const,
@@ -654,6 +674,12 @@ export class SpotProcurementPaymentService {
               voucherFileId
             });
           }
+          await this.assertSameVoidRemainingExecutionFacts(
+            tx,
+            payment,
+            existingByIdempotencyKey.id,
+            { voidRemainingAfterPayment, voidRemainingReason }
+          );
           const funding = input.registeredFunding || existingByIdempotencyKey.registeredOperationalPayment
             ? await readRegisteredOperationalPayment(tx, { ...registeredOperation, executionId: existingByIdempotencyKey.id,
               funding: input.registeredFunding })
@@ -752,6 +778,12 @@ export class SpotProcurementPaymentService {
                 : 0n
             )}`
           );
+        }
+        if (
+          voidRemainingAfterPayment &&
+          amountCents === remainingCompanyPaymentAmountCents
+        ) {
+          throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
         }
 
         const vouchers = isRealFormPayment
@@ -959,6 +991,14 @@ export class SpotProcurementPaymentService {
           );
         }
         if (didVoidRemaining) {
+          await this.appendVoidRemainingOperatingCorrection(
+            tx,
+            payment,
+            remainingAfterThisCents,
+            actorUserId,
+            voidRemainingReason,
+            voidedNow!
+          );
           await finalizeVoidRemainingSideEffects(tx, {
             audit: this.audit,
             actorUserId,
@@ -1087,7 +1127,9 @@ export class SpotProcurementPaymentService {
             paymentMethod: input.paymentMethod,
             voucherFileIds,
             paymentChannelId,
-            idempotencyKey
+            idempotencyKey,
+            voidRemainingAfterPayment,
+            voidRemainingReason
           });
         if (concurrentResult) {
           await this.approvalForms.tryRefreshLatestForBusiness(
@@ -1117,7 +1159,9 @@ export class SpotProcurementPaymentService {
             paymentMethod: input.paymentMethod,
             voucherFileIds,
             paymentChannelId,
-            idempotencyKey
+            idempotencyKey,
+            voidRemainingAfterPayment,
+            voidRemainingReason
           });
         if (concurrentResult) {
           await this.approvalForms.tryRefreshLatestForBusiness(
@@ -2687,6 +2731,60 @@ export class SpotProcurementPaymentService {
   ) {
     const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
 
+    const hasPreCheckPrisma =
+      typeof (this.prisma as unknown as { spotProcurementPayment?: { findUnique?: unknown } })
+        ?.spotProcurementPayment?.findUnique === "function";
+    if (hasPreCheckPrisma) {
+      const prePayment = await this.prisma.spotProcurementPayment.findUnique({
+        where: { id: paymentId },
+        select: {
+          id: true,
+          projectId: true,
+          status: true,
+          invalidatedAt: true,
+          payerAccountKind: true
+        }
+      });
+      if (!prePayment) {
+        throw new NotFoundException("零星采购付款申请不存在");
+      }
+      this.pilot.assertEnabled(prePayment.projectId);
+      if (
+        prePayment.invalidatedAt !== null ||
+        !["approved_pending_payment", "partially_paid"].includes(prePayment.status)
+      ) {
+        throw new ConflictException("仅已审批待付或部分支付中的零星采购付款单可以作废未付余额");
+      }
+      const preScopes = await this.loadActorRoleScopes(
+        this.prisma as unknown as Prisma.TransactionClient,
+        actorUserId,
+        prePayment.projectId
+      );
+      await this.requireActiveUser(
+        this.prisma as unknown as Prisma.TransactionClient,
+        actorUserId,
+        "操作人不存在或已停用"
+      );
+      if (preScopes.isSuperAdmin) {
+        throw new ForbiddenException("技术管理员不能作废已审批零星采购付款单");
+      }
+      const preChannel =
+        prePayment.payerAccountKind === "public_cash"
+          ? "public_cash"
+          : prePayment.payerAccountKind === "company"
+            ? "company"
+            : "any";
+      await assertVoidRemainingAuthority(
+        this.prisma as unknown as Prisma.TransactionClient,
+        {
+          actorUserId,
+          channel: preChannel,
+          globalRoles: preScopes.globalRoleKeys,
+          projectRoles: preScopes.projectRoleKeys
+        }
+      );
+    }
+
     const assertPasswordInTx =
       typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
       typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
@@ -2695,7 +2793,6 @@ export class SpotProcurementPaymentService {
 
     return this.runWrite(async () => {
       const result = await this.runSerializable(async (tx) => {
-        await assertPasswordInTx(tx);
         const version = await this.requireLockedVersionForPayment(tx, paymentId);
         this.pilot.assertEnabled(version.projectId);
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
@@ -2725,6 +2822,8 @@ export class SpotProcurementPaymentService {
           globalRoles: actorScopes.globalRoleKeys,
           projectRoles: actorScopes.projectRoleKeys
         });
+
+        await assertPasswordInTx(tx);
 
         const effectiveCompanyPaymentAmountCents =
           this.effectiveCompanyPaymentAmount(payment);
@@ -2787,6 +2886,15 @@ export class SpotProcurementPaymentService {
           throw new ConflictException("付款状态或已付金额已变化，请刷新后重试");
         }
 
+        await this.appendVoidRemainingOperatingCorrection(
+          tx,
+          payment,
+          remainingCents,
+          actorUserId,
+          reason,
+          now
+        );
+
         await finalizeVoidRemainingSideEffects(tx, {
           audit: this.audit,
           actorUserId,
@@ -2834,9 +2942,166 @@ export class SpotProcurementPaymentService {
         actorUserId,
         "payment.remaining_voided"
       );
+      if (result.status === "paid" || result.status === "settled") {
+        await this.archives?.tryCreateVersion(
+          paymentId,
+          actorUserId,
+          "payment.remaining_voided"
+        );
+      }
       afterVoidRemainingCommitted();
       return result;
     });
+  }
+
+  private async appendVoidRemainingOperatingCorrection(
+    tx: Prisma.TransactionClient,
+    payment: Pick<
+      PaymentLockRow,
+      "id" | "projectId" | "procurementId" | "code" | "draftOrigin" | "actualPurchaseBatchId"
+    >,
+    voidedCents: bigint,
+    actorUserId: string,
+    reason: string,
+    confirmedAt: Date
+  ): Promise<void> {
+    const ledger =
+      this.operatingLedger ??
+      (this.operatingSources as unknown as { operatingLedger?: OperatingLedgerService })
+        ?.operatingLedger;
+    if (
+      !ledger ||
+      payment.draftOrigin !== "direct_v2" ||
+      payment.actualPurchaseBatchId != null ||
+      voidedCents <= 0n ||
+      typeof tx.operatingFact?.findUnique !== "function"
+    ) {
+      return;
+    }
+    const original = await tx.operatingFact.findUnique({
+      where: {
+        sourceType_sourceBusinessId: {
+          sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+          sourceBusinessId: payment.id
+        }
+      },
+      select: {
+        id: true,
+        operatingLedgerEffectiveDateSnapshot: true,
+        affiliateAssignmentId: true,
+        affiliateBusinessPartyVersionId: true,
+        affiliateNameSnapshot: true,
+        affiliateCreditCodeSnapshot: true,
+        costBearingCompanySubjectKind: true,
+        costBearingCompanySubjectId: true
+      }
+    });
+    if (
+      !original ||
+      !original.affiliateAssignmentId ||
+      !original.affiliateBusinessPartyVersionId ||
+      !original.affiliateNameSnapshot ||
+      (original.costBearingCompanySubjectKind !== "participating_company" &&
+        original.costBearingCompanySubjectKind !== "construction_enterprise") ||
+      !original.costBearingCompanySubjectId
+    ) {
+      return;
+    }
+    const correctionBusinessId = `${payment.id}:void_remaining`;
+    const existingCorrection = await tx.operatingFact.findUnique({
+      where: {
+        sourceType_sourceBusinessId: {
+          sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+          sourceBusinessId: correctionBusinessId
+        }
+      },
+      select: { id: true }
+    });
+    if (existingCorrection) return;
+
+    const snapshot = buildSpotPaymentVoidRemainingOperatingSnapshot({
+      payment: {
+        id: payment.id,
+        projectId: payment.projectId,
+        procurementId: payment.procurementId,
+        code: payment.code
+      },
+      originalFact: {
+        id: original.id,
+        operatingLedgerEffectiveDateSnapshot: original.operatingLedgerEffectiveDateSnapshot,
+        affiliateAssignmentId: original.affiliateAssignmentId,
+        affiliateBusinessPartyVersionId: original.affiliateBusinessPartyVersionId,
+        affiliateNameSnapshot: original.affiliateNameSnapshot,
+        affiliateCreditCodeSnapshot: original.affiliateCreditCodeSnapshot,
+        costBearingCompanySubjectKind: original.costBearingCompanySubjectKind,
+        costBearingCompanySubjectId: original.costBearingCompanySubjectId
+      },
+      voidedCents,
+      actorUserId,
+      reason,
+      confirmedAt
+    });
+    const mapped =
+      new SpotProcurementPaymentApprovalOperatingSourceAdapter().toOperatingFactInput(
+        snapshot
+      );
+    await ledger.appendConfirmedSourceInTransaction(
+      tx,
+      mapped.input,
+      actorUserId,
+      "correction"
+    );
+  }
+
+  private async assertSameVoidRemainingExecutionFacts(
+    tx: Pick<Prisma.TransactionClient | PrismaService, "auditLog">,
+    payment: {
+      id: string;
+      closedShortAt?: Date | null;
+      closedShortReason?: string | null;
+    },
+    executionId: string,
+    requested: { voidRemainingAfterPayment: boolean; voidRemainingReason: string }
+  ): Promise<void> {
+    let didVoidOnThisExecution = false;
+    if (payment.closedShortAt != null) {
+      const auditClient = (tx as unknown as {
+        auditLog?: {
+          findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null>;
+        };
+      }).auditLog;
+      if (typeof auditClient?.findFirst === "function") {
+        const voidAudit = await auditClient.findFirst({
+          where: {
+            action: "spot_procurement.payment.remaining_voided",
+            businessType: "spot_procurement_payment",
+            businessId: payment.id
+          },
+          orderBy: { createdAt: "desc" },
+          select: { metadata: true }
+        });
+        const meta =
+          voidAudit?.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+            ? (voidAudit.metadata as Record<string, unknown>)
+            : null;
+        if (meta && typeof meta.triggeredByExecutionId === "string") {
+          didVoidOnThisExecution = meta.triggeredByExecutionId === executionId;
+        } else {
+          didVoidOnThisExecution = true;
+        }
+      } else {
+        didVoidOnThisExecution = true;
+      }
+    }
+    if (requested.voidRemainingAfterPayment !== didVoidOnThisExecution) {
+      throw new ConflictException("幂等键已用于不同的实际付款事实");
+    }
+    if (
+      requested.voidRemainingAfterPayment &&
+      (payment.closedShortReason ?? "").trim() !== requested.voidRemainingReason
+    ) {
+      throw new ConflictException("幂等键已用于不同的实际付款事实");
+    }
   }
 
   voidPayment(
@@ -3385,6 +3650,8 @@ export class SpotProcurementPaymentService {
         "draftOrigin",
         "actualPurchaseBatchId",
         "actualLines",
+        "closedShortAt",
+        "closedShortReason",
         "sourcePaymentId",
         "updatedAt"
       FROM "SpotProcurementPayment"
@@ -3565,6 +3832,8 @@ export class SpotProcurementPaymentService {
     voucherFileIds: string[];
     paymentChannelId: string | null;
     idempotencyKey: string;
+    voidRemainingAfterPayment: boolean;
+    voidRemainingReason: string;
   }) {
     const existing =
       await this.prisma.spotProcurementPaymentExecution.findUnique({
@@ -3582,6 +3851,8 @@ export class SpotProcurementPaymentService {
             paidAmountCents: true,
             companyPaymentAmountCents: true,
             canceledCompanyPaymentAmountCents: true,
+            closedShortAt: true,
+            closedShortReason: true,
             paymentType: true
           }
         });
@@ -3592,12 +3863,30 @@ export class SpotProcurementPaymentService {
       }
       if (payment.paymentType) {
         await this.assertSameRealExecutionFacts(this.prisma, existing, input);
+        await this.assertSameVoidRemainingExecutionFacts(
+          this.prisma,
+          payment,
+          existing.id,
+          {
+            voidRemainingAfterPayment: input.voidRemainingAfterPayment,
+            voidRemainingReason: input.voidRemainingReason
+          }
+        );
         return this.executionReadModel(existing, payment, input.voucherFileIds);
       }
       this.assertSameExecutionFacts(existing, {
         ...input,
         voucherFileId: input.voucherFileIds[0]
       });
+      await this.assertSameVoidRemainingExecutionFacts(
+        this.prisma,
+        payment,
+        existing.id,
+        {
+          voidRemainingAfterPayment: input.voidRemainingAfterPayment,
+          voidRemainingReason: input.voidRemainingReason
+        }
+      );
       return this.executionReadModel(existing, payment);
     }
     const voucher = await this.prisma.spotProcurementPaymentExecution.findFirst({

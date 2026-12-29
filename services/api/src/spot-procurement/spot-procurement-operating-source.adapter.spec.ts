@@ -425,6 +425,113 @@ describe("POL-07 spot procurement operating sources", () => {
       })
     );
   });
+
+  it("emits original approval and :void_remaining material cost decrease for voided/short-closed direct_v2 spot payments", async () => {
+    const adapter = new SpotProcurementPaymentApprovalOperatingSourceAdapter();
+    const approvedAt = new Date("2026-12-20T01:00:00.000Z");
+    const closedShortAt = new Date("2026-12-29T03:00:00.000Z");
+    const effectiveDate = new Date("2026-01-01T00:00:00.000Z");
+    const paymentRow = {
+      id: "spot-pay-void-1",
+      projectId: "project-1",
+      procurementId: "proc-1",
+      procurementVersionId: "ver-1",
+      code: "LC-20261229-V1",
+      merchantNameSnapshot: "建材商行",
+      approvalAmountCents: 12000n,
+      canceledCompanyPaymentAmountCents: 12000n,
+      closedShortAt,
+      closedShortByUserId: "u-cashier",
+      closedShortReason: "零采取消整单作废",
+      approvedAt,
+      handlerUserId: "u-material"
+    };
+    const tx = {
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([paymentRow]),
+        findFirst: jest.fn().mockResolvedValue(paymentRow)
+      },
+      spotProcurement: {
+        findFirst: jest.fn().mockResolvedValue({ id: "proc-1", code: "LXCG-2026-V1" })
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({ id: "inst-1" })
+      },
+      approvalActionLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          actorUserId: "gm-1",
+          createdAt: new Date("2026-12-20T02:00:00.000Z")
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          operatingLedgerEffectiveDate: effectiveDate,
+          contractingMode: "external_construction_enterprise",
+          generalContractorCompanyEntityId: null
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-1",
+          businessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null
+        })
+      },
+      operatingFact: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "fact-spot-orig-v1",
+          operatingLedgerEffectiveDateSnapshot: effectiveDate,
+          affiliateAssignmentId: "aff-1",
+          affiliateBusinessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null,
+          costBearingCompanySubjectKind: "construction_enterprise",
+          costBearingCompanySubjectId: "bpv-1"
+        })
+      }
+    };
+
+    const snapshots = await adapter.readProjectSnapshots(tx as never, "project-1");
+    expect(snapshots).toHaveLength(2);
+
+    const originalMapped = adapter.toOperatingFactInput(snapshots[0]!);
+    expect(originalMapped.entryKind).toBe("original");
+    expect(originalMapped.input.impacts[0]).toMatchObject({
+      impactKind: "confirmed_cost",
+      direction: "increase",
+      costCategoryCode: "material",
+      amountCents: 12000n
+    });
+
+    const correctionMapped = adapter.toOperatingFactInput(snapshots[1]!);
+    expect(correctionMapped.entryKind).toBe("correction");
+    expect(correctionMapped.input).toMatchObject({
+      sourceBusinessId: "spot-pay-void-1:void_remaining",
+      adjustsFactId: "fact-spot-orig-v1",
+      amountCents: 12000n,
+      direction: "inflow",
+      subjects: {
+        costBearingCompany: { kind: "construction_enterprise", id: "bpv-1" }
+      },
+      impacts: [
+        expect.objectContaining({
+          impactKind: "confirmed_cost",
+          direction: "decrease",
+          costCategoryCode: "material",
+          amountCents: 12000n,
+          subject: { kind: "construction_enterprise", id: "bpv-1" }
+        })
+      ]
+    });
+
+    const singleCorrection = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "spot_procurement_payment_approval",
+      sourceBusinessId: "spot-pay-void-1:void_remaining"
+    });
+    expect(singleCorrection?.sourceBusinessId).toBe("spot-pay-void-1:void_remaining");
+  });
 });
 
 function snapshot(

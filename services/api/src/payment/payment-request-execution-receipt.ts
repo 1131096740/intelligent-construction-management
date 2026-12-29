@@ -102,7 +102,13 @@ export async function readRegisteredPaymentReceiptStatus(
         crossPartyBasis: persistedOffset?.isCrossParty ? normalizedOffset.crossPartyBasis : null,
         crossPartyEvidenceFileId: persistedOffset?.isCrossParty
           ? normalizedOffset.crossPartyEvidenceFileId
-          : null
+          : null,
+        ...(input.voidRemainingAfterPayment === true
+          ? {
+              voidRemainingAfterPayment: true,
+              voidRemainingReason: (input.voidRemainingReason ?? "").trim()
+            }
+          : {})
       })
     : null;
   const receipt = await tx.registeredPaymentFunding.findUnique({ where: { executionId: execution.id } });
@@ -184,6 +190,8 @@ export async function assertPaymentExecutionReceiptReplay(
     observationSelectionRef: string | null;
     bankReceiptReference?: string;
     outboundLoanOffset?: ReturnType<typeof normalizeOutboundLoanOffsetInput>;
+    voidRemainingAfterPayment?: boolean;
+    voidRemainingReason?: string;
   }
 ) {
   const payment = await tx.paymentRequest.findFirst({
@@ -196,7 +204,10 @@ export async function assertPaymentExecutionReceiptReplay(
       contractId: true,
       settlementId: true,
       contractVersionId: true,
-      paymentSubjectType: true
+      paymentSubjectType: true,
+      remainingWithdrawnCents: true,
+      remainingVoidedAt: true,
+      remainingVoidReason: true
     }
   });
   if (!payment || payment.paymentSubjectType !== "our_company" || !payment.contractVersionId) {
@@ -269,11 +280,60 @@ export async function assertPaymentExecutionReceiptReplay(
         : null,
       crossPartyEvidenceFileId: persistedOffset.isCrossParty
         ? input.outboundLoanOffset.crossPartyEvidenceFileId
-        : null
+        : null,
+      ...(input.voidRemainingAfterPayment === true
+        ? {
+            voidRemainingAfterPayment: true,
+            voidRemainingReason: (input.voidRemainingReason ?? "").trim()
+          }
+        : {})
     });
     if (persistedOffset.payloadFingerprint !== expectedFp) {
       throw new ConflictException("该付款实付登记幂等键已绑定不同的对外出借抵扣载荷");
     }
+  }
+
+  const requestedVoidRemaining = input.voidRemainingAfterPayment === true;
+  const requestedVoidReason = (input.voidRemainingReason ?? "").trim();
+  const paymentRemainingVoidedAt =
+    (payment as { remainingVoidedAt?: Date | null }).remainingVoidedAt ?? null;
+  const paymentRemainingVoidReason =
+    (payment as { remainingVoidReason?: string | null }).remainingVoidReason ?? null;
+  let didVoidOnThisExecution = false;
+  if (paymentRemainingVoidedAt != null) {
+    const auditClient = (tx as unknown as {
+      auditLog?: {
+        findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null>;
+      };
+    }).auditLog;
+    if (typeof auditClient?.findFirst === "function") {
+      const voidAudit = await auditClient.findFirst({
+        where: {
+          action: "payment.request.remaining_voided",
+          businessType: "payment_request",
+          businessId: payment.id
+        },
+        orderBy: { createdAt: "desc" },
+        select: { metadata: true }
+      });
+      const meta =
+        voidAudit?.metadata && typeof voidAudit.metadata === "object" && !Array.isArray(voidAudit.metadata)
+          ? (voidAudit.metadata as Record<string, unknown>)
+          : null;
+      if (meta && typeof meta.triggeredByExecutionId === "string") {
+        didVoidOnThisExecution = meta.triggeredByExecutionId === existing.id;
+      } else {
+        didVoidOnThisExecution = true;
+      }
+    } else {
+      didVoidOnThisExecution = true;
+    }
+  }
+  if (requestedVoidRemaining !== didVoidOnThisExecution) {
+    throw new ConflictException("该付款实付登记幂等键已绑定不同的作废余款选项");
+  }
+  if (requestedVoidRemaining && (paymentRemainingVoidReason ?? "").trim() !== requestedVoidReason) {
+    throw new ConflictException("该付款实付登记幂等键已绑定不同的作废余款原因");
   }
 
   const bindingClient = (tx as unknown as {
@@ -414,6 +474,8 @@ export async function resolveConcurrentPaymentExecution(deps: Pick<PaymentReques
   observationSelectionRef: string | null;
   bankReceiptReference?: string;
   outboundLoanOffset?: ReturnType<typeof normalizeOutboundLoanOffsetInput>;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
 }): Promise<PaymentExecutionFactRow | null> {
   if (!deps.prisma) return null;
   return deps.prisma.$transaction(async (tx) => {

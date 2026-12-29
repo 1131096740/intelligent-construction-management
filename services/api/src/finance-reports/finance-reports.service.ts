@@ -1965,7 +1965,8 @@ export class FinanceReportsService {
                 status: true,
                 requestedAmountCents: true,
                 requestedAmountYuan: true,
-                fundedAmountCents: true
+                fundedAmountCents: true,
+                voidedRemainingAmountCents: true
               }
             })
           : Promise.resolve([]),
@@ -2112,18 +2113,22 @@ export class FinanceReportsService {
         }
         for (const claim of linkedClaims) {
           const claimRefund = batchClaimRefundByClaimId.get(claim.id) ?? 0n;
-          if (claim.claimType === "reimbursement") {
-            const grossClaim =
-              claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
-                ? decimalOrStringToCents(claim.requestedAmountYuan)
-                : claim.requestedAmountCents;
+          const claimVoidedCents =
+            (claim as { voidedRemainingAmountCents?: bigint | null }).voidedRemainingAmountCents ?? 0n;
+          const grossClaim =
+            claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
+              ? decimalOrStringToCents(claim.requestedAmountYuan)
+              : claim.requestedAmountCents;
+          if (claimVoidedCents > 0n) {
+            // Short-closed claim: voidedRemainingAmountCents already equals (payable - netPaid),
+            // so (grossClaim - claimVoidedCents) equals (loanOffset + netPaid) without double-subtracting refunds.
+            settledAgainstBatchCents += maxZero(grossClaim - claimVoidedCents);
+          } else if (claim.claimType === "reimbursement") {
             settledAgainstBatchCents += maxZero(grossClaim - claimRefund);
           } else {
             const paidClaim =
               claim.status === "paid" || claim.status === "offset_completed"
-                ? claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
-                  ? decimalOrStringToCents(claim.requestedAmountYuan)
-                  : claim.requestedAmountCents
+                ? grossClaim
                 : (claim.fundedAmountCents ?? 0n);
             settledAgainstBatchCents += maxZero(paidClaim - claimRefund);
           }

@@ -8,6 +8,24 @@ import { loadActorGlobalRoleKeys } from "../payment-queue-priority/payment-queue
 
 export type VoidRemainingChannel = "company" | "public_cash" | "any";
 
+export const PAYMENT_DUTY_OUTBOX_NOTICE_KINDS_BY_BUSINESS_TYPE: Readonly<
+  Record<PaymentQueuePriorityBusinessType, readonly string[]>
+> = {
+  payment_request: ["registered_payment_execution_notification_v1"],
+  expense_claim: ["expense_claim_funding_duty_notification"],
+  spot_procurement_payment: ["spot_payment_execution_duty_notification"],
+  temporary_contract_advance: ["temporary_contract_advance_duty_notification"],
+  company_transfer: ["company_transfer_cash_duty_notification"],
+  registered_principal_return: [
+    "principal_return_duty_notification",
+    "fund_principal_return_duty_notification"
+  ],
+  outbound_loan: [
+    "outbound_loan_disbursement_duty_notification",
+    "outbound_loan_funding_duty_notification"
+  ]
+};
+
 export function validateVoidRemainingInputs(input: {
   reason?: string | null;
   confirmationPassword?: string | null;
@@ -207,20 +225,23 @@ export async function finalizeVoidRemainingSideEffects(
     });
   }
 
-  // Cancel any queued payment-duty SMS notifications for this document
+  // Cancel any pending payment-duty SMS notifications for this document
   const outboxDelegate = (
     tx as unknown as {
       dutyNotificationOutbox?: { updateMany?: (args: Record<string, unknown>) => Promise<unknown> };
     }
   ).dutyNotificationOutbox;
-  if (typeof outboxDelegate?.updateMany === "function") {
+  const paymentDutyNoticeKinds =
+    PAYMENT_DUTY_OUTBOX_NOTICE_KINDS_BY_BUSINESS_TYPE[params.businessType];
+  if (typeof outboxDelegate?.updateMany === "function" && paymentDutyNoticeKinds?.length) {
     await outboxDelegate.updateMany({
       where: {
         businessId: params.businessId,
-        status: "queued"
+        noticeKind: { in: [...paymentDutyNoticeKinds] },
+        status: "pending"
       },
       data: {
-        status: "cancelled",
+        status: "dead",
         lastError: "payment_remaining_voided"
       }
     });

@@ -17,6 +17,7 @@ import {
 } from "./payment-execution-authority";
 import {
   afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
   finalizeVoidRemainingSideEffects
 } from "./payment-remaining-void.helper";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
@@ -63,7 +64,7 @@ import { isPostgresSerializationFailure } from "../project/project-operating-con
 import { PAYMENT_EXECUTION_SOURCE_TYPE } from "./payment-operating-source.adapter";
 import { mapBigIntMoneyFieldsToApi, moneyCentsToApi } from "../money/decimal-money";
 import type { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
-import { assertCurrentProjectFinanceStaff } from "./payment-request-access";
+import { assertCurrentProjectFinanceStaff, loadActorRoleKeys } from "./payment-request-access";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import {
   assertHistoricalTakeoverPaymentReady,
@@ -447,6 +448,28 @@ export async function executePayment(
             preCheckDirectorProxyReason
           );
         }
+        if (
+          voidRemainingAfterPayment &&
+          prePayment.projectId &&
+          typeof (deps.prisma as unknown as { userPosition?: { findMany?: unknown } })?.userPosition?.findMany === "function"
+        ) {
+          const preVoidProjectRoles =
+            typeof (deps.prisma as unknown as { projectMember?: { findMany?: unknown } })?.projectMember?.findMany === "function"
+              ? await loadActorRoleKeys(
+                  deps.prisma as unknown as Prisma.TransactionClient,
+                  actorUserId,
+                  prePayment.projectId
+                )
+              : [];
+          await assertVoidRemainingAuthority(
+            deps.prisma as unknown as Prisma.TransactionClient,
+            {
+              actorUserId,
+              channel: "company",
+              projectRoles: preVoidProjectRoles
+            }
+          );
+        }
         if (wagePayableBindings.length > 0) {
           throw new GoneException("付款登记已停止新增工资应付关联，可查询历史记录");
         }
@@ -551,7 +574,9 @@ export async function executePayment(
           payerAttestation,
           observationSelectionRef,
           bankReceiptReference: input.bankReceiptReference,
-          outboundLoanOffset: normalizedOffset
+          outboundLoanOffset: normalizedOffset,
+          voidRemainingAfterPayment,
+          voidRemainingReason
         });
         return existingExecution;
       }
@@ -623,6 +648,19 @@ export async function executePayment(
           payment.projectId,
           effectiveProxyReason
         );
+      }
+      if (voidRemainingAfterPayment) {
+        const voidProjectRoles =
+          typeof (tx as unknown as { projectMember?: { findMany?: unknown } }).projectMember?.findMany === "function" &&
+          typeof (tx as unknown as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function"
+            ? await loadActorRoleKeys(tx, actorUserId, payment.projectId)
+            : [];
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId,
+          channel: "company",
+          ...(registeredRoles ? { globalRoles: registeredRoles } : {}),
+          projectRoles: voidProjectRoles
+        });
       }
       if (wagePayableBindings.length > 0) {
         throw new GoneException("付款登记已停止新增工资应付关联，可查询历史记录");
@@ -748,6 +786,12 @@ export async function executePayment(
         const message = `实付金额超过付款申请剩余可实付金额，当前最多可实付 ${formatYuan(remainingAmountCents > 0n ? remainingAmountCents : 0n)} 元`;
         throw new BadRequestException(message);
       }
+      if (voidRemainingAfterPayment && payment.approvedAmountCents === null) {
+        throw new ConflictException("付款申请缺少明确的批准金额，不能作废剩余未付金额");
+      }
+      if (voidRemainingAfterPayment && amountCents === remainingAmountCents) {
+        throw new BadRequestException("本次实付已全额结清，无剩余未付金额可作废");
+      }
 
       if (payment.sourceType === "signed_settlement") {
         await assertSignedSettlementPaymentExecutionCapacity(
@@ -852,7 +896,9 @@ export async function executePayment(
           actorUserId,
           idempotencyKey,
           totalAmountCents: amountCents,
-          normalized: normalizedOffset
+          normalized: normalizedOffset,
+          voidRemainingAfterPayment,
+          voidRemainingReason
         });
       }
       if (registered && payment.companyDirectoryIsActive === false) await assertInactiveOriginalCompanyReference(tx,payment);
@@ -1049,6 +1095,7 @@ export async function executePayment(
       const remainingAfterThisCents = approvedAmountCents - newPaymentPaidAmountCents;
       const didVoidRemaining =
         voidRemainingAfterPayment &&
+        payment.approvedAmountCents !== null &&
         remainingAfterThisCents > 0n &&
         payment.remainingWithdrawnCents == null;
       if (didVoidRemaining) {
@@ -1233,7 +1280,9 @@ export async function executePayment(
         payerAttestation,
         observationSelectionRef,
         bankReceiptReference: input.bankReceiptReference,
-        outboundLoanOffset: normalizedOffset
+        outboundLoanOffset: normalizedOffset,
+        voidRemainingAfterPayment,
+        voidRemainingReason
       });
       if (concurrentExecution) {
         return wagePayableBindings.length > 0

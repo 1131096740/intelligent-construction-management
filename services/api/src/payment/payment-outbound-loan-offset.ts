@@ -165,6 +165,8 @@ export function outboundLoanOffsetFingerprint(params: {
   offsetNote: string;
   crossPartyBasis: string | null;
   crossPartyEvidenceFileId: string | null;
+  voidRemainingAfterPayment?: boolean;
+  voidRemainingReason?: string;
 }): string {
   return createHash("sha256")
     .update(
@@ -179,7 +181,13 @@ export function outboundLoanOffsetFingerprint(params: {
         counterpartyKey: params.counterpartyKey,
         offsetNote: params.offsetNote,
         crossPartyBasis: params.crossPartyBasis,
-        crossPartyEvidenceFileId: params.crossPartyEvidenceFileId
+        crossPartyEvidenceFileId: params.crossPartyEvidenceFileId,
+        ...(params.voidRemainingAfterPayment === true
+          ? {
+              voidRemainingAfterPayment: true,
+              voidRemainingReason: (params.voidRemainingReason ?? "").trim()
+            }
+          : {})
       }),
       "utf8"
     )
@@ -956,6 +964,8 @@ export async function prepareOutboundLoanOffsetInTx(
     idempotencyKey: string;
     totalAmountCents: bigint;
     normalized: NormalizedOutboundLoanOffsetInput;
+    voidRemainingAfterPayment?: boolean;
+    voidRemainingReason?: string;
   }
 ): Promise<PreparedOutboundLoanOffset> {
   const { payment, debtorCompanyEntityId, actorUserId, idempotencyKey, totalAmountCents, normalized } =
@@ -1081,7 +1091,13 @@ export async function prepareOutboundLoanOffsetInTx(
     counterpartyKey: normalized.counterpartyKey,
     offsetNote: normalized.offsetNote,
     crossPartyBasis: isCrossParty ? normalized.crossPartyBasis : null,
-    crossPartyEvidenceFileId: isCrossParty ? normalized.crossPartyEvidenceFileId : null
+    crossPartyEvidenceFileId: isCrossParty ? normalized.crossPartyEvidenceFileId : null,
+    ...(params.voidRemainingAfterPayment === true
+      ? {
+          voidRemainingAfterPayment: true,
+          voidRemainingReason: (params.voidRemainingReason ?? "").trim()
+        }
+      : {})
   });
 
   return {

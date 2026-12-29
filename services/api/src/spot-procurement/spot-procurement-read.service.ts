@@ -4988,6 +4988,8 @@ function realPaymentFactReadModel(
     0n
   );
   const approvalAmountCents = payment.approvalAmountCents;
+  const canceledCompanyPaymentAmountCents =
+    payment.canceledCompanyPaymentAmountCents ?? 0n;
   const netPaidAmountCents = actualPaidAmountCents - refundAmountCents;
   return {
     approvalAmountCents: approvalAmountCents.toString(),
@@ -4995,7 +4997,7 @@ function realPaymentFactReadModel(
     refundAmountCents: refundAmountCents.toString(),
     netPaidAmountCents: netPaidAmountCents.toString(),
     remainingAmountCents: nonNegative(
-      approvalAmountCents - netPaidAmountCents
+      approvalAmountCents - canceledCompanyPaymentAmountCents - netPaidAmountCents
     ).toString()
   };
 }
