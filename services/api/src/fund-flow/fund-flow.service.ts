@@ -349,10 +349,6 @@ function resolveFundFlowTargetPath(input: {
         ? `/公司互转台账?recordId=${encodeURIComponent(eventId)}`
         : null;
     }
-    case "fund_movement":
-      return sourceId
-        ? `/资金移动工作台?recordId=${encodeURIComponent(sourceId)}`
-        : "/资金移动工作台";
     case "fund_principal_return":
     case "principal_return": {
       const appId = text(snapshot.applicationId) ?? sourceId;

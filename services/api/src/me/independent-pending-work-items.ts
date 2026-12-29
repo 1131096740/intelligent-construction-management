@@ -1577,7 +1577,7 @@ export async function independentPendingWorkItems(
               amountText: `v${row.versionNo}`,
               currentNode: "合同主管审核发布",
               nextAction: mode === "started" ? "等待合同主管审核发布" : "核对版式预览并发布",
-              targetPath: `/合同模板库/版式/${encodeURIComponent(row.layoutTemplateId)}/维护`,
+              targetPath: "/合同模板库",
               stayedAt: row.updatedAt
             },
             row.submittedByUserId

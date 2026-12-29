@@ -131,7 +131,7 @@ export function iconForCommandPath(path: string): JgNavIconName {
   if (path.startsWith("/项目资金计划") || path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
   if (path.startsWith("/资金账户") || path.startsWith("/统一资金")) return "fund";
   if (path.startsWith("/财务报表中心") || path.startsWith("/资金流水")) return "flow";
-  if (path.startsWith("/公司互转") || path.startsWith("/资金移动")) return "transfer";
+  if (path.startsWith("/公司互转")) return "transfer";
   if (path.startsWith("/更正")) return "correction";
   if (path.startsWith("/审计")) return "audit";
   if (path.startsWith("/我方公司") || path.startsWith("/business-parties") || path.startsWith("/合作单位")) return "company";

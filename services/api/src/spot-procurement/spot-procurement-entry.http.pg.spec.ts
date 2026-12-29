@@ -20,6 +20,7 @@ import { Test } from "@nestjs/testing";
 import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
 import { seedConfirmedProjectOwnCashForTest } from "../database/project-own-cash-fixture.test-support";
+import { seedVerifiedBankObservationForTest } from "../database/contract-bank-observation.test-support";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import sharpModule = require("sharp");
@@ -681,16 +682,13 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const amountCents = "2000";
     async function verified(companyEntityId: string, accountNumber: string, direction: "outflow" | "inflow") {
       const date = "2026-09-18";
-      const request = await post<{id: string}>("登记合成银行流水", "/contract-bank-verifications", executor, {
+      const seeded = await seedVerifiedBankObservationForTest(prisma, {
         projectId, companyEntityId, accountNumber, direction, bankReference: randomUUID(), amountCents, occurredAt: date,
-        evidenceFileId: (await evidence(executor)).id, reason: "同银行流水原债更正",
-        idempotencyKey: randomUUID(), confirmationPassword: accountPassword,
+        recordedByUserId: (executor.user as {id: string}).id, confirmedByUserId: (reviewer.user as {id: string}).id,
+        evidenceFileId: (await evidence(executor)).id, holderEvidenceFileId: (await evidence(reviewer)).id,
+        reason: "同银行流水原债更正"
       });
-      await post("确认合成银行流水", `/contract-bank-verifications/${request.id}/decision`, reviewer, {
-        decision: "confirm", accountNumber, holderEvidenceFileId: (await evidence(reviewer)).id,
-        confirmationPassword: accountPassword,
-      });
-      return (await prisma.contractBankVerificationRequest.findUniqueOrThrow({where: {id: request.id}})).observationId!;
+      return seeded.observationId;
     }
 
     const transfer = await post<{id: string}>("从零采原债申请归还", "/company-transfers", keeper, {

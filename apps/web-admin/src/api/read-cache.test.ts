@@ -301,7 +301,7 @@ describe("read-cache", () => {
       "/public-cash-handovers",
       "/company-transfers",
       "/spot-procurement-payments",
-      "/upward-receipt-matches",
+      "/upward-remittance",
       "/project-fund-plans"
     ]) {
       await cachedFetch("/fund-accounts");
@@ -312,8 +312,8 @@ describe("read-cache", () => {
     }
 
     for (const writePath of [
-      "/upward-receipt-matches",
-      "/upward-contract-amount-revisions"
+      "/contracts",
+      "/contract-economic-reviews"
     ]) {
       await cachedFetch("/contract-relationship-ledger");
       const before = rawFetch.mock.calls.length;

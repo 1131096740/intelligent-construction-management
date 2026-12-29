@@ -190,7 +190,7 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "spot_procurement_receipt") {
     const review = await db.spotProcurementReceiptReview?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
     const procurementId = text(review?.procurementId);
-    return procurementId ? approvalDutyTarget("spotReceipt", procurementId) : null;
+    return procurementId ? approvalDutyTarget("spotProcurement", procurementId) : null;
   }
   if (businessType === "receipt_review") {
     const receipt = await db.spotProcurementReceipt?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
@@ -309,24 +309,15 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "company_transfer_original_debt_correction") {
     return "/公司互转台账";
   }
-  if (businessType === "fund_movement") {
-    return "/资金移动工作台";
-  }
   if (businessType === "operating_takeover_batch" || businessType === "company_history_expense_batch") {
     return "/历史费用核实入账";
   }
-  if (businessType === "contract_template") {
-    const version = await db.contractBusinessTemplateVersion?.findUnique?.({ where: { id: businessId }, select: { templateId: true } });
-    const templateId = text(version?.templateId);
-    return templateId ? `/合同模板库/${encodeURIComponent(templateId)}` : "/合同模板库";
-  }
-  if (businessType === "layout_template") {
-    const version = await db.contractLayoutTemplateVersion?.findUnique?.({ where: { id: businessId }, select: { layoutTemplateId: true } });
-    const layoutId = text(version?.layoutTemplateId);
-    return layoutId ? `/合同模板库/版式/${encodeURIComponent(layoutId)}` : "/合同模板库";
-  }
-  if (businessType === "standard_clause") {
-    return "/合同模板库/标准条款";
+  if (
+    businessType === "contract_template" ||
+    businessType === "layout_template" ||
+    businessType === "standard_clause"
+  ) {
+    return "/合同模板库";
   }
   if (INDEPENDENT_REVIEW_KINDS.has(businessType as never)) {
     return approvalIndependentDutyTarget(
