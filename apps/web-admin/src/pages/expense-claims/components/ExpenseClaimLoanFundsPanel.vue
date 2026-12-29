@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { fetchFundAccounts, type FundAccount } from "../../../api/fund-account.api";
 import {
@@ -34,6 +33,7 @@ import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import JgVoidRemainingAfterPayField from "../../../components/JgVoidRemainingAfterPayField.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { planOperationalAutoAllocations } from "../../../lib/registered-operational-funding";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
@@ -97,7 +97,7 @@ const disburseOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_in
 const disburseOpeningReason = ref("");
 const disburseOpeningEvidence = ref("");
 const disburseAllocations = ref<Record<string, string>>({});
-const disburseVoucherFiles = ref<UploadFile[]>([]);
+const disburseVoucherFiles = ref<JgUploaderFileItem[]>([]);
 
 // 3. 一步登记余款退回
 const repayDialogVisible = ref(false);
@@ -110,7 +110,7 @@ const repayForm = ref({
   note: "",
   confirmationPassword: ""
 });
-const repayVoucherFiles = ref<UploadFile[]>([]);
+const repayVoucherFiles = ref<JgUploaderFileItem[]>([]);
 
 // 4. 财务主管冲销退回记录
 const reverseDialogVisible = ref(false);
@@ -593,7 +593,7 @@ async function submitDisbursement() {
       account.kind === "company"
     );
     const voucher = disburseVoucherFiles.value
-      .map((file) => file.raw)
+      .map((file) => file.localFile)
       .find((file): file is File => file instanceof File);
     if (!voucher) throw new Error("请上传本次放款凭证");
 
@@ -717,7 +717,7 @@ async function submitRepayment() {
     const account = selectedRepayAccount.value;
     if (!account?.currentRegistrationId) throw new Error("请选择实际收款的资金账户");
     const voucher = repayVoucherFiles.value
-      .map((file) => file.raw)
+      .map((file) => file.localFile)
       .find((file): file is File => file instanceof File);
     if (!voucher) throw new Error("请上传收款凭据或转账回单");
 
@@ -1169,14 +1169,18 @@ async function generateFinalDisbursementPdf() {
           label="放款凭证（收条 / 付款回单）"
           required-mark
         >
-          <t-upload
+          <JgFileUploader
             v-model="disburseVoucherFiles"
-            :auto-upload="false"
+            variant="compact"
             :max="1"
+            :defer-upload="true"
             :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-            :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
-            theme="file"
-            tips="上传放款收条或银行付款回单"
+            :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+            :disabled="disburseSubmitting"
+            select-button-text="选择或拖入放款凭证"
+            hint="上传放款收条或银行付款回单"
+            preview-reason="核对暂支放款凭证"
+            download-reason="下载暂支放款凭证"
           />
         </t-form-item>
 
@@ -1303,14 +1307,18 @@ async function generateFinalDisbursementPdf() {
           label="收款凭据（现金收据 / 银行回单）"
           required-mark
         >
-          <t-upload
+          <JgFileUploader
             v-model="repayVoucherFiles"
-            :auto-upload="false"
+            variant="compact"
             :max="1"
+            :defer-upload="true"
             :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-            :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
-            theme="file"
-            tips="上传退还收款凭据"
+            :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+            :disabled="repaySubmitting"
+            select-button-text="选择或拖入收款凭据"
+            hint="上传退还收款凭据"
+            preview-reason="核对暂支余款退回收款凭据"
+            download-reason="下载暂支余款退回收款凭据"
           />
         </t-form-item>
 

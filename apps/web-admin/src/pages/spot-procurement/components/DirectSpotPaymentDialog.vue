@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { toastSuccess } from "../../../lib/feedback-toast";
 import { vInputMode } from "../../../lib/input-mode";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
@@ -24,6 +23,8 @@ import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
   spotProcurementQuotationFileError
 } from "../../../components/file-upload-policy.config";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
@@ -72,15 +73,17 @@ const emit = defineEmits<{
   (e: "updated", payload: { id: string; code: string; status: string; submitted: boolean }): void;
 }>();
 
+type DirectAttachmentCategory = "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other";
+
 const auth = useAuthStore();
 const busy = ref(false);
 const errorMessage = ref("");
 const companies = ref<Array<{ id: string; name: string }>>([]);
-const uploadedAttachments = ref<
-  Array<{ fileId: string; name: string; category: "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other" }>
->([]);
-const uploadFiles = ref<UploadFile[]>([]);
-const uploading = ref(false);
+const attachmentItems = ref<JgUploaderFileItem[]>([]);
+const attachmentCategories = ref<Record<string, DirectAttachmentCategory>>({});
+const uploading = computed(() =>
+  attachmentItems.value.some((item) => item.uploadState === "uploading")
+);
 const amountManuallyEdited = ref(false);
 const lastAutoMerchant = ref("");
 const existingBankAccountLast4 = ref("");
@@ -347,7 +350,7 @@ function serializeDialogForm(): string {
     channelNote: form.channelNote,
     paymentNote: form.paymentNote,
     actualLines: form.actualLines,
-    attachmentIds: uploadedAttachments.value.map((item) => item.fileId)
+    attachmentIds: attachmentItems.value.map((item) => item.fileId ?? item.id)
   });
 }
 const hasUnsavedChanges = computed(
@@ -363,10 +366,20 @@ const unsavedGuard = useUnsavedChangesGuard({
   message: "零星材料付款弹窗中有未保存的填写内容，关闭后将丢失，确定要离开吗？"
 });
 
+function cleanupUncommittedAttachments() {
+  for (const item of attachmentItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
 function initFromProps() {
   errorMessage.value = "";
-  uploadedAttachments.value = [];
-  uploadFiles.value = [];
+  cleanupUncommittedAttachments();
+  attachmentItems.value = [];
+  attachmentCategories.value = {};
   amountManuallyEdited.value = false;
   lastAutoMerchant.value = "";
   existingBankAccountLast4.value = "";
@@ -420,13 +433,24 @@ function initFromProps() {
       form.actualLines = props.lines.map(prefillLineFromProcurement);
     }
 
-    uploadedAttachments.value = (editing.evidenceFiles ?? [])
+    const nextCategories: Record<string, DirectAttachmentCategory> = {};
+    attachmentItems.value = (editing.evidenceFiles ?? [])
       .filter((file) => file.status === "active")
-      .map((file) => ({
-        fileId: file.fileId,
-        name: file.fileName,
-        category: normalizeAttachmentCategory(file.purpose)
-      }));
+      .map((file) => {
+        nextCategories[file.fileId] = normalizeAttachmentCategory(file.purpose);
+        return {
+          id: file.fileId,
+          fileId: file.fileId,
+          fileName: file.fileName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          uploadState: "uploaded" as const,
+          uploadedInSession: false,
+          canDownload: file.canDownload,
+          disabledReason: file.disabledReason
+        };
+      });
+    attachmentCategories.value = nextCategories;
 
     if (form.requestedAmountYuan) {
       const linesTotal = computeTotalYuanFromLines(form.actualLines);
@@ -465,8 +489,13 @@ function initFromProps() {
 
 watch(
   () => props.visible,
-  async (open) => {
-    if (!open) return;
+  async (open, wasOpen) => {
+    if (!open) {
+      if (wasOpen) {
+        cleanupUncommittedAttachments();
+      }
+      return;
+    }
     initFromProps();
     if (!companies.value.length) {
       try {
@@ -671,53 +700,46 @@ async function createDirectSpotPaymentWithCapability(
   return createDirectSpotPayment(procurementIdCoordinate, payload);
 }
 
-async function onUploadChange(files: UploadFile[]) {
-  uploadFiles.value = files;
-  const raw = files.at(-1)?.raw;
-  if (!raw) return;
-  const fileError = spotProcurementQuotationFileError(raw);
+async function handleAttachmentUpload(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  errorMessage.value = "";
+  const fileError = spotProcurementQuotationFileError(file);
   if (fileError) {
     errorMessage.value = fileError;
-    uploadFiles.value = [];
-    return;
+    throw new Error(fileError);
   }
-  uploading.value = true;
-  errorMessage.value = "";
-  try {
-    const editingId = props.editPayment?.payment.id;
-    const uploaded = editingId && props.uploadDraftFile
-      ? await props.uploadDraftFile(editingId, raw, raw.name, generateIdempotencyKey())
-      : await uploadSpotProcurementDirectPaymentFileWithCapability(
-          props.procurementId,
-          raw,
-          raw.name,
-          generateIdempotencyKey()
-        );
-    uploadedAttachments.value.push({
-      fileId: uploaded.id,
-      name: raw.name,
-      category: "merchant_quote"
-    });
-    uploadFiles.value = [];
-    toastSuccess(`已上传附件：${raw.name}`);
-  } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "上传付款附件失败");
-    uploadFiles.value = [];
-  } finally {
-    uploading.value = false;
-  }
-}
-
-function removeUploadedAttachment(index: number) {
-  uploadedAttachments.value.splice(index, 1);
+  const editingId = props.editPayment?.payment.id;
+  const uploaded = editingId && props.uploadDraftFile
+    ? await props.uploadDraftFile(editingId, file, file.name, options.idempotencyKey)
+    : await uploadSpotProcurementDirectPaymentFileWithCapability(
+        props.procurementId,
+        file,
+        file.name,
+        options.idempotencyKey
+      );
+  attachmentCategories.value[uploaded.id] = "merchant_quote";
+  toastSuccess(`已上传附件：${file.name}`);
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
 }
 
 async function close() {
   if (busy.value || uploading.value) return;
   const allow = await unsavedGuard.requestClose();
   if (!allow) return;
+  cleanupUncommittedAttachments();
   emit("update:visible", false);
 }
+
+onBeforeUnmount(() => {
+  cleanupUncommittedAttachments();
+});
 
 async function submit(submitImmediately: boolean) {
   if (busy.value || uploading.value) return;
@@ -808,10 +830,16 @@ async function submit(submitImmediately: boolean) {
   };
   const mismatchNote = form.merchantPayeeMismatchNote.trim();
   const paymentNote = form.paymentNote.trim();
-  const attachmentsPayload = uploadedAttachments.value.map((item) => ({
-    fileId: item.fileId,
-    category: item.category
-  }));
+  if (attachmentItems.value.some((item) => item.uploadState === "failed")) {
+    errorMessage.value = "有支撑附件上传失败，请先重试或移除失败项后再提交";
+    return;
+  }
+  const attachmentsPayload = attachmentItems.value
+    .filter((item): item is JgUploaderFileItem & { fileId: string } => Boolean(item.fileId))
+    .map((item) => ({
+      fileId: item.fileId,
+      category: attachmentCategories.value[item.fileId] ?? "merchant_quote"
+    }));
 
   busy.value = true;
   try {
@@ -838,6 +866,9 @@ async function submit(submitImmediately: boolean) {
         if (!props.submitDraft) throw new Error("当前页面不支持提交付款审批，请刷新后重试");
         const submitted = await props.submitDraft(editingId);
         finalStatus = submitted.status;
+      }
+      for (const item of attachmentItems.value) {
+        item.uploadedInSession = false;
       }
       unsavedGuard.markSubmitted();
       toastSuccess(
@@ -876,6 +907,9 @@ async function submit(submitImmediately: boolean) {
       actualLines,
       submitImmediately
     });
+    for (const item of attachmentItems.value) {
+      item.uploadedInSession = false;
+    }
     unsavedGuard.markSubmitted();
     toastSuccess(
       submitImmediately
@@ -1241,33 +1275,20 @@ async function submit(submitImmediately: boolean) {
 
         <div class="field field--full">
           <span>支撑附件（送货单/报价单/收据，可选；发票也可付款后再补传）</span>
-          <t-upload
-            :files="uploadFiles"
-            :auto-upload="false"
-            :disabled="uploading || busy"
+          <JgFileUploader
+            v-model="attachmentItems"
+            variant="compact"
+            multiple
             :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-            theme="file"
-            @change="onUploadChange"
+            :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :validate-file="spotProcurementQuotationFileError"
+            :upload="handleAttachmentUpload"
+            :disabled="busy"
+            select-button-text="选择或拖入支撑附件"
+            preview-reason="核对零星材料付款附件"
+            download-reason="下载零星材料付款附件"
+            @error="(msg) => { errorMessage = msg; }"
           />
-          <ul
-            v-if="uploadedAttachments.length"
-            class="attachment-list"
-          >
-            <li
-              v-for="(item, idx) in uploadedAttachments"
-              :key="item.fileId"
-            >
-              <span>{{ item.name }}</span>
-              <t-button
-                size="small"
-                variant="text"
-                theme="danger"
-                @click="removeUploadedAttachment(idx)"
-              >
-                移除
-              </t-button>
-            </li>
-          </ul>
         </div>
       </div>
 
@@ -1397,27 +1418,6 @@ async function submit(submitImmediately: boolean) {
 }
 .line-field__label {
   display: none;
-}
-.attachment-list {
-  list-style: none;
-  margin: var(--jg-space-xs) 0 0;
-  padding: 0;
-  display: grid;
-  gap: var(--jg-space-xs);
-}
-.attachment-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-xs) var(--jg-space-sm);
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-}
-.attachment-list li > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .dialog-actions {
   display: flex;

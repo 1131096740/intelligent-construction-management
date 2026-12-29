@@ -6,7 +6,6 @@ import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, uploadProcurementCloseFile, withdrawProcurement, type GeneralProcurementSettlementSummary, type ProcurementDetail } from "../../api/general-procurement.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
@@ -20,7 +19,8 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
-import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import JgInlineApprovalPanel, {
   type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
@@ -39,7 +39,6 @@ import GeneralProcurementRequestGrid from "./components/GeneralProcurementReques
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 import GeneralProcurementPaymentDialog from "./components/GeneralProcurementPaymentDialog.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
-import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 
 const auth = useAuthStore();
@@ -176,13 +175,25 @@ const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: ""
 const withdrawReason = ref("");
 const abandonReason = ref("");
 const closeReason = ref("");
-const pendingCloseFiles = ref<Array<{ id: string; file: File; idempotencyKey: string; uploadedFileId?: string }>>([]);
-const closeCompressionFeedback = ref("");
+const closeUploaderItems = ref<JgUploaderFileItem[]>([]);
 const archiveNote = ref("");
-const archiveFiles = ref<UploadFile[]>([]);
-const archiveCompressionFeedback = ref("");
-const uploadKey = ref("");
-const uploadedArchive = ref<{ file: File; id: string }>();
+const archiveUploaderItems = ref<JgUploaderFileItem[]>([]);
+function cleanupUncommittedArchiveFiles() {
+  for (const item of archiveUploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+function cleanupUncommittedCloseFiles() {
+  for (const item of closeUploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
 const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   const archive = detail.value?.archive;
   if (!archive) return [];
@@ -228,33 +239,6 @@ const showCloseInfoCard = computed(() => {
     row.closeNote?.trim() ||
     (row.closeAttachments?.length ?? 0) > 0
   );
-});
-const pendingClosePreviewItems = computed<InlineFileGalleryItem[]>(() =>
-  pendingCloseFiles.value.map((item) => ({
-    id: item.id,
-    fileName: item.file.name,
-    mimeType: item.file.type,
-    sizeBytes: item.file.size,
-    localFile: item.file,
-    uploadState: item.uploadedFileId ? "uploaded" : "pending",
-    uploadProgressText: item.uploadedFileId ? "已上传" : "确认完成时上传",
-    canDownload: false,
-    removable: !busy.value
-  }))
-);
-const pendingArchivePreviewItems = computed<InlineFileGalleryItem[]>(() => {
-  const raw = archiveFiles.value[0]?.raw;
-  if (!(raw instanceof File)) return [];
-  return [{
-    id: `local-procurement-archive-${raw.name}-${raw.size}`,
-    fileName: raw.name,
-    mimeType: raw.type,
-    sizeBytes: raw.size,
-    localFile: raw,
-    uploadState: "pending",
-    uploadProgressText: archiveCompressionFeedback.value || "待归档上传",
-    canDownload: false
-  }];
 });
 const activeCompanies = ref<CompanyEntityModel[]>([]);
 const cancelVisible = ref(false);
@@ -731,12 +715,11 @@ function resetGeneralProcurementTransientState() {
   abandonReason.value = "";
   closeReason.value = "";
   cancelReason.value = "";
-  pendingCloseFiles.value = [];
-  closeCompressionFeedback.value = "";
+  cleanupUncommittedCloseFiles();
+  closeUploaderItems.value = [];
   archiveNote.value = "";
-  archiveFiles.value = [];
-  archiveCompressionFeedback.value = "";
-  uploadedArchive.value = undefined;
+  cleanupUncommittedArchiveFiles();
+  archiveUploaderItems.value = [];
 }
 
 async function load() {
@@ -1024,34 +1007,69 @@ async function withdraw() {
 function openArchive() {
   error.value = "";
   dialogError.value = "";
-  archiveFiles.value = [];
+  cleanupUncommittedArchiveFiles();
+  archiveUploaderItems.value = [];
   archiveNote.value = "";
-  archiveCompressionFeedback.value = "";
-  uploadKey.value = crypto.randomUUID();
-  uploadedArchive.value = undefined;
   archiveVisible.value = true;
+}
+
+function cancelArchiveDialog() {
+  cleanupUncommittedArchiveFiles();
+  archiveUploaderItems.value = [];
+  clearDialogError();
+}
+
+async function uploadArchiveEvidenceFile(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  const currentDetail = detail.value;
+  if (!currentDetail) throw new Error("采购详情尚未读取完成");
+  const uploaded = await uploadProcurementArchiveWithCapability(
+    currentDetail.id,
+    file,
+    options.idempotencyKey
+  );
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
 }
 
 async function archive() {
   const targetId = detail.value?.id ?? String(route.params.procurementId ?? "");
   let archived = false;
   await runDialogAction(async () => {
-    const selectedFile = archiveFiles.value[0]?.raw;
-    if (!selectedFile || !archiveNote.value.trim()) throw new Error("请上传采购依据并填写归档说明");
-    const compressed = await smartCompressImage(selectedFile);
-    archiveCompressionFeedback.value = compressed.summaryText;
-    const file = compressed.file;
-    if (uploadedArchive.value?.file !== selectedFile) {
-      if (uploadedArchive.value) uploadKey.value = crypto.randomUUID();
-      const uploaded = await uploadProcurementArchiveWithCapability(detail.value!.id, file, uploadKey.value);
-      uploadedArchive.value = { file: selectedFile, id: uploaded.id };
+    if (archiveUploaderItems.value.some((item) => item.uploadState === "uploading")) {
+      throw new Error("采购依据正在上传，请等待上传完成后再确认归档");
     }
+    if (archiveUploaderItems.value.some((item) => item.uploadState === "failed")) {
+      throw new Error("采购依据上传失败，请重试或重新选择文件后再确认归档");
+    }
+    const item = archiveUploaderItems.value[0];
+    let fileId = item?.fileId;
+    if (!fileId && item?.localFile instanceof File) {
+      const uploaded = await uploadProcurementArchiveWithCapability(
+        detail.value!.id,
+        item.localFile,
+        crypto.randomUUID()
+      );
+      fileId = uploaded.id;
+      item.fileId = fileId;
+    }
+    if (!fileId || !archiveNote.value.trim()) throw new Error("请上传采购依据并填写归档说明");
     await archiveProcurementWithCapability(
       detail.value!.id,
       detail.value!.revision,
-      uploadedArchive.value!.id,
+      fileId,
       archiveNote.value.trim()
     );
+    for (const entry of archiveUploaderItems.value) {
+      entry.uploadedInSession = false;
+    }
+    archiveUploaderItems.value = [];
     archiveVisible.value = false;
     archived = true;
     toastSuccess("采购资料已归档");
@@ -1083,57 +1101,60 @@ function openClose() {
   error.value = "";
   dialogError.value = "";
   closeReason.value = "";
-  pendingCloseFiles.value = [];
-  closeCompressionFeedback.value = "";
+  cleanupUncommittedCloseFiles();
+  closeUploaderItems.value = [];
   closeVisible.value = true;
 }
 
-function handleCloseFilesSelect(files: UploadFile[]) {
-  dialogError.value = "";
-  const incoming = files
-    .map((item) => item.raw)
-    .filter((raw): raw is File => raw instanceof File);
-  if (!incoming.length) return;
-  const remainingSlots = MAX_CLOSE_ATTACHMENTS - pendingCloseFiles.value.length;
-  if (remainingSlots <= 0) {
-    dialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
-    return;
-  }
-  const accepted = incoming.slice(0, remainingSlots);
-  if (incoming.length > remainingSlots) {
-    dialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
-  }
-  pendingCloseFiles.value = [
-    ...pendingCloseFiles.value,
-    ...accepted.map((file) => ({
-      id: crypto.randomUUID(),
-      file,
-      idempotencyKey: crypto.randomUUID()
-    }))
-  ];
+function cancelCloseDialog() {
+  cleanupUncommittedCloseFiles();
+  closeUploaderItems.value = [];
+  clearDialogError();
 }
 
-function removePendingCloseFile(id: string) {
-  if (busy.value) return;
-  pendingCloseFiles.value = pendingCloseFiles.value.filter((item) => item.id !== id);
+async function uploadCloseAttachmentFile(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  const currentDetail = detail.value;
+  if (!currentDetail) throw new Error("采购详情尚未读取完成");
+  const uploaded = await uploadProcurementCloseFileWithCapability(
+    currentDetail.id,
+    file,
+    options.idempotencyKey
+  );
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
 }
 
 async function confirmClose() {
   await runDialogAction(async () => {
     const currentDetail = detail.value!;
+    if (closeUploaderItems.value.some((item) => item.uploadState === "uploading")) {
+      throw new Error("完成附件正在上传，请等待上传完成后再确认完成");
+    }
+    if (closeUploaderItems.value.some((item) => item.uploadState === "failed")) {
+      throw new Error("有完成附件上传失败，请先重试或移除失败项后再确认完成");
+    }
     const closeAttachmentFileIds: string[] = [];
-    for (const item of pendingCloseFiles.value) {
-      if (!item.uploadedFileId) {
-        const compressed = await smartCompressImage(item.file);
-        closeCompressionFeedback.value = compressed.summaryText;
+    for (const item of closeUploaderItems.value) {
+      let fileId = item.fileId;
+      if (!fileId && item.localFile instanceof File) {
         const uploaded = await uploadProcurementCloseFileWithCapability(
           currentDetail.id,
-          compressed.file,
-          item.idempotencyKey
+          item.localFile,
+          crypto.randomUUID()
         );
-        item.uploadedFileId = uploaded.id;
+        fileId = uploaded.id;
+        item.fileId = fileId;
       }
-      closeAttachmentFileIds.push(item.uploadedFileId);
+      if (fileId) {
+        closeAttachmentFileIds.push(fileId);
+      }
     }
     await closeProcurementWithCapability(
       currentDetail.id,
@@ -1141,10 +1162,12 @@ async function confirmClose() {
       closeReason.value,
       closeAttachmentFileIds.length ? closeAttachmentFileIds : undefined
     );
+    for (const item of closeUploaderItems.value) {
+      item.uploadedInSession = false;
+    }
     closeVisible.value = false;
     closeReason.value = "";
-    pendingCloseFiles.value = [];
-    closeCompressionFeedback.value = "";
+    closeUploaderItems.value = [];
     toastSuccess("综合采购已标记完成");
   });
 }
@@ -1266,6 +1289,8 @@ watch(
 
 onMounted(load);
 onBeforeUnmount(() => {
+  cleanupUncommittedArchiveFiles();
+  cleanupUncommittedCloseFiles();
   loadRequestId += 1;
 });
 </script>
@@ -1810,8 +1835,8 @@ onBeforeUnmount(() => {
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
-      @cancel="clearDialogError"
-      @close="clearDialogError"
+      @cancel="cancelArchiveDialog"
+      @close="cancelArchiveDialog"
       @confirm="archive"
     >
       <div class="procurement-form">
@@ -1819,20 +1844,21 @@ onBeforeUnmount(() => {
           v-if="dialogError"
           theme="error"
           :message="dialogError"
-        /><p>上传报价、采购清单或费用凭证。归档后保留审批内容，综合部可继续请款。</p><t-upload
-          v-model="archiveFiles"
-          :auto-upload="false"
-          :multiple="false"
+        /><p>上传报价、采购清单或费用凭证。归档后保留审批内容，综合部可继续请款。</p>
+        <JgFileUploader
+          v-model="archiveUploaderItems"
+          variant="compact"
           :max="1"
           :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-        /><JgImageCompressToggle
+          :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+          :upload="uploadArchiveEvidenceFile"
           :disabled="busy"
-          :feedback="archiveCompressionFeedback"
-        /><JgInlineFileGallery
-          v-if="pendingArchivePreviewItems.length"
-          :items="pendingArchivePreviewItems"
-          :busy="busy"
-        /><t-textarea
+          select-button-text="选择或拖入采购依据"
+          preview-reason="核对综合采购归档依据"
+          download-reason="下载综合采购归档依据"
+          @error="(msg) => { dialogError = msg; }"
+        />
+        <t-textarea
           v-model="archiveNote"
           placeholder="说明已核实的采购内容和凭证"
         />
@@ -1847,8 +1873,8 @@ onBeforeUnmount(() => {
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
-      @cancel="clearDialogError"
-      @close="clearDialogError"
+      @cancel="cancelCloseDialog"
+      @close="cancelCloseDialog"
       @confirm="confirmClose"
     >
       <div class="procurement-form">
@@ -1864,35 +1890,20 @@ onBeforeUnmount(() => {
           :maxlength="500"
         />
         <div class="procurement-close-upload">
-          <div class="procurement-close-upload__head">
-            <span>完成附件（选填，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
-            <t-upload
-              :model-value="[]"
-              theme="custom"
-              :auto-upload="false"
-              multiple
-              :disabled="busy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
-              :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-              @change="handleCloseFilesSelect"
-            >
-              <t-button
-                size="small"
-                variant="outline"
-                :disabled="busy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
-              >
-                上传完成附件（可选）
-              </t-button>
-            </t-upload>
-          </div>
-          <JgImageCompressToggle
+          <span>完成附件（选填，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
+          <JgFileUploader
+            v-model="closeUploaderItems"
+            variant="compact"
+            multiple
+            :max="MAX_CLOSE_ATTACHMENTS"
+            :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+            :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :upload="uploadCloseAttachmentFile"
             :disabled="busy"
-            :feedback="closeCompressionFeedback"
-          />
-          <JgInlineFileGallery
-            v-if="pendingClosePreviewItems.length"
-            :items="pendingClosePreviewItems"
-            :busy="busy"
-            @remove="removePendingCloseFile"
+            select-button-text="选择或拖入完成附件（可选）"
+            preview-reason="核对综合采购完成附件"
+            download-reason="下载综合采购完成附件"
+            @error="(msg) => { dialogError = msg; }"
           />
         </div>
       </div>
@@ -1965,7 +1976,6 @@ onBeforeUnmount(() => {
 .procurement-facts dd { margin: 0; color: var(--jg-color-text-primary); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }
 .procurement-form label { display: grid; gap: var(--jg-space-xs); }
 .procurement-close-upload { display: grid; gap: var(--jg-space-sm); }
-.procurement-close-upload__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .procurement-close-attachments { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-md); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
 .procurement-close-attachments__title { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 .procurement-round, .procurement-payment-row { padding-block: 10px; border-bottom: 1px solid var(--jg-color-border); overflow-wrap: anywhere; }

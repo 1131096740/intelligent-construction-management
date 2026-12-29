@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { UploadFile } from "tdesign-vue-next";
 import { computed, reactive, ref, watch, type DirectiveBinding } from "vue";
 import type {
   SpotProcurementPaymentChannelReadModel,
@@ -7,6 +6,7 @@ import type {
   SpotProcurementPaymentMethod
 } from "../../../api/spot-procurement.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
@@ -56,7 +56,7 @@ const emit = defineEmits<{
 
 const confirming = ref(false);
 const validationError = ref("");
-const voucherFiles = ref<UploadFile[]>([]);
+const voucherFiles = ref<JgUploaderFileItem[]>([]);
 const vInnerInputLabel = {
   mounted: setInnerInputLabel,
   updated: setInnerInputLabel
@@ -151,7 +151,7 @@ function hydrateForm() {
 
 function selectedFiles() {
   return voucherFiles.value
-    .map((file) => file.raw)
+    .map((file) => file.localFile)
     .filter((file): file is File => file instanceof File);
 }
 
@@ -294,17 +294,22 @@ function setInnerInputLabel(
           :paid-at="form.paidAt"
           :amount-yuan="form.amountYuan"
         />
-        <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
-          v-model="voucherFiles"
-          theme="file-flow"
-          multiple
-          :auto-upload="false"
-          :upload-button="null"
-          :cancel-upload-button="null"
-          :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-          :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
-          tips="凭证将在确认登记时上传并与本次实付一并登记。"
-        /></label>
+        <div v-if="!locked">
+          <span>{{ voucherLabel }}</span>
+          <JgFileUploader
+            v-model="voucherFiles"
+            variant="compact"
+            multiple
+            :defer-upload="true"
+            :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+            :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+            :disabled="busy || locked"
+            select-button-text="选择或拖入实付凭证"
+            hint="凭证将在确认登记时上传并与本次实付一并登记。"
+            preview-reason="核对零星材料实付凭证"
+            download-reason="下载零星材料实付凭证"
+          />
+        </div>
         <t-button
           v-else-if="!registeredAttempt"
           variant="text"
@@ -422,17 +427,22 @@ function setInnerInputLabel(
           :paid-at="form.paidAt"
           :amount-yuan="form.amountYuan"
         />
-        <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
-          v-model="voucherFiles"
-          theme="file-flow"
-          multiple
-          :auto-upload="false"
-          :upload-button="null"
-          :cancel-upload-button="null"
-          :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-          :size-limit="{ size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes, unit: 'B' }"
-          tips="凭证将在确认登记时上传并与本次实付一并登记。"
-        /></label>
+        <div v-if="!locked">
+          <span>{{ voucherLabel }}</span>
+          <JgFileUploader
+            v-model="voucherFiles"
+            variant="compact"
+            multiple
+            :defer-upload="true"
+            :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+            :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+            :disabled="busy || locked"
+            select-button-text="选择或拖入实付凭证"
+            hint="凭证将在确认登记时上传并与本次实付一并登记。"
+            preview-reason="核对零星材料实付凭证"
+            download-reason="下载零星材料实付凭证"
+          />
+        </div>
         <t-button
           v-else-if="!registeredAttempt"
           variant="text"

@@ -17,10 +17,10 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
 import { toastWarning } from "../../lib/feedback-toast";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
-import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
@@ -162,11 +162,6 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const isMobile = useCompactViewport();
-const refundUploadSizeLimit = {
-  size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
 
 const paymentWorkbenchReturn = computed(() => ({
   path: "/付款工作台",
@@ -289,7 +284,7 @@ function handleApprovalProgressLoaded(flow: ApprovalProgress | null) {
 const executionError = ref("");
 const companies = ref<CompanyEntityModel[]>([]);
 const historicalMerchants = ref<string[]>([]);
-const attachmentFiles = ref<UploadFile[]>([]);
+const attachmentFiles = ref<JgUploaderFileItem[]>([]);
 const executionAttempt = ref<ExecutionAttempt | null>(null);
 const fundingAccounts = ref<FundAccount[]>([]);
 const fundingLoading = ref(false);
@@ -336,7 +331,7 @@ watch(fundingOpeningTreatment, (treatment) => {
   if (treatment === "included_in_opening") fundingAmounts.value = {};
 });
 
-const refundFiles = ref<UploadFile[]>([]);
+const refundFiles = ref<JgUploaderFileItem[]>([]);
 const refundAttempt = ref<{
   paymentId: string;
   procurementId: string;
@@ -457,11 +452,24 @@ const nextStepLabel = computed(() => {
   if (payment.value.status === "paid") return "已付清，可按需补传发票资料";
   return detail.value.approval.currentNodeName;
 });
-const invoiceUploadFiles = ref<UploadFile[]>([]);
+const invoiceUploadFiles = ref<JgUploaderFileItem[]>([]);
 const invoiceBusy = ref(false);
 const invoiceError = ref("");
 const invoiceInvalidateTarget = ref<{ id: string; fileName: string } | null>(null);
 const invoiceInvalidateError = ref("");
+const activeInvoiceGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  (detail.value?.invoice?.invoices ?? [])
+    .filter((inv) => inv.status === "active")
+    .map((inv) => ({
+      id: `spot-payment-invoice-${inv.id}`,
+      fileId: inv.fileId,
+      fileName: inv.file?.originalName ?? "发票附件",
+      mimeType: inv.file?.mimeType ?? undefined,
+      sizeBytes: inv.file?.sizeBytes ?? undefined,
+      metaItems: inv.createdAt ? [`上传时间：${dateTime(inv.createdAt)}`] : undefined,
+      onDownload: () => downloadInvoiceFile(inv.fileId)
+    }))
+);
 
 async function uploadSpotPaymentInvoiceFileWithCapability(
   paymentIdCoordinate: string,
@@ -550,9 +558,8 @@ async function invalidateSpotProcurementPaymentInvoiceWithCapability(
   return invalidateSpotProcurementPaymentInvoice(paymentIdCoordinate, invoiceId, body);
 }
 
-async function onInvoiceFileChange(files: UploadFile[]) {
-  invoiceUploadFiles.value = files;
-  const raw = files.at(-1)?.raw;
+async function onInvoiceFilesSelected(files: File[]) {
+  const raw = files[0];
   const current = detail.value;
   if (!raw || !current) return;
   invoiceBusy.value = true;
@@ -2653,7 +2660,7 @@ function resetExecutionAttempt() {
   spotVoidRemainingAfterPay.value = false;
   spotVoidRemainingReason.value = "";
 }
-function selectedUploadFiles(files: UploadFile[]) { return files.map((file) => file.raw).filter((file): file is File => file instanceof File); }
+function selectedUploadFiles(files: JgUploaderFileItem[]) { return files.map((file) => file.localFile).filter((file): file is File => file instanceof File); }
 function paymentDraftPreparationInput(
   current: SpotProcurementPaymentDetailReadModel,
   source: PaymentApplicationDraft = editForm
@@ -3675,7 +3682,22 @@ function canInvalidateInvoiceRow(row: {
             <label><span>退款到账金额</span><t-input :value="money(detail.discrepancy.refundExpectedAmountCents)" readonly /></label>
             <label><span>到账日期</span><t-date-picker v-model="refundForm.receivedAt" value-type="YYYY-MM-DD" /></label>
             <label><span>到账方式</span><t-radio-group v-model="refundForm.refundMethod"><t-radio value="bank_transfer">银行转账</t-radio><t-radio value="cash">现金</t-radio></t-radio-group></label>
-            <label><span>退款到账凭证</span><t-upload v-model="refundFiles" theme="file-flow" :auto-upload="false" :multiple="false" :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute" :size-limit="refundUploadSizeLimit" :upload-button="null" :cancel-upload-button="null" tips="凭证将在确认登记退款时一并上传。" /></label>
+            <div>
+              <span>退款到账凭证</span>
+              <JgFileUploader
+                v-model="refundFiles"
+                variant="compact"
+                :max="1"
+                :defer-upload="true"
+                :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+                :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+                :disabled="actionBusy"
+                select-button-text="选择或拖入退款凭证"
+                hint="凭证将在确认登记退款时一并上传。"
+                preview-reason="核对零星材料退款到账凭证"
+                download-reason="下载零星材料退款到账凭证"
+              />
+            </div>
           </div>
           <t-popconfirm content="退款金额必须等于待退款差额，确认后写入到账事实。" @confirm="submitRefund">
             <t-button theme="primary" :loading="actionBusy">确认登记退款</t-button>
@@ -3894,16 +3916,29 @@ function canInvalidateInvoiceRow(row: {
             v-if="detail.invoice?.canAppend"
             class="invoice-upload-box"
           >
-            <t-upload
-              :files="invoiceUploadFiles"
-              :auto-upload="false"
-              :disabled="invoiceBusy"
+            <JgFileUploader
+              v-model="invoiceUploadFiles"
+              variant="compact"
+              :max="1"
               accept="image/*,.pdf"
-              theme="file"
-              tips="支持上传图片（JPG/PNG）或 PDF 电子发票，付款后可多次补传"
-              @change="onInvoiceFileChange"
+              :defer-upload="true"
+              :show-gallery="false"
+              :cleanup-unlinked-on-remove="false"
+              :disabled="invoiceBusy"
+              :loading="invoiceBusy"
+              select-button-text="选择或拖入发票（图片/PDF）"
+              hint="支持上传图片（JPG/PNG）或 PDF 电子发票，付款后可多次补传"
+              @select-files="onInvoiceFilesSelected"
+              @error="(msg) => { invoiceError = msg; }"
             />
           </div>
+          <JgInlineFileGallery
+            v-if="activeInvoiceGalleryItems.length"
+            :items="activeInvoiceGalleryItems"
+            pdf-preview-mode="dialog"
+            preview-reason="零星材料付款发票在线预览"
+            download-reason="零星材料付款发票下载"
+          />
           <t-alert
             v-else-if="!detail.executions.some((item) => item.active)"
             theme="info"

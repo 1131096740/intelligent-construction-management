@@ -1,7 +1,12 @@
 <template>
   <section
     class="bill"
+    :class="{ 'bill--file-dragover': fileDragOver }"
     aria-label="合同清单"
+    @dragenter="onFileDragEnter"
+    @dragover="onFileDragOver"
+    @dragleave="onFileDragLeave"
+    @drop="onFileDrop"
   >
     <div class="bill-toolbar">
       <div
@@ -24,6 +29,12 @@
         >
           导出 Excel
         </t-button>
+        <span
+          v-if="!disabled"
+          class="bill-import-hint"
+        >
+          支持将 .xlsx / .csv 文件直接拖入清单区导入
+        </span>
         <!-- ui-rules-ignore: native-file-input -->
         <input
           ref="fileInput"
@@ -71,6 +82,21 @@
         </t-button>
       </div>
     </div>
+
+    <div
+      v-if="fileDragOver"
+      class="bill-drop-banner"
+      role="status"
+    >
+      松开鼠标即可导入 Excel (.xlsx/.csv) 合同清单
+    </div>
+    <t-alert
+      v-if="fileImportError"
+      theme="warning"
+      :close="true"
+      :message="fileImportError"
+      @close="fileImportError = ''"
+    />
 
     <div
       v-if="!isCompact"
@@ -921,10 +947,67 @@ function paste(event: ClipboardEvent) {
   emit("update:modelValue", pasteBillCells(props.modelValue, parseSpreadsheet(text, "\t"), row, column, props.defaultTaxRate));
 }
 
+const fileDragOver = ref(false);
+const fileImportError = ref("");
+let fileDragDepth = 0;
+
+function isSupportedSpreadsheetFile(file: File): boolean {
+  return /\.(?:xlsx|csv)$/iu.test(file.name.trim());
+}
+
+function isFileDragEvent(event: DragEvent): boolean {
+  if (props.disabled || dragging.value) return false;
+  const types = event.dataTransfer?.types;
+  if (!types) return false;
+  return Array.from(types).includes("Files");
+}
+
+function onFileDragEnter(event: DragEvent) {
+  if (!isFileDragEvent(event)) return;
+  event.preventDefault();
+  fileDragDepth += 1;
+  fileDragOver.value = true;
+}
+
+function onFileDragOver(event: DragEvent) {
+  if (!isFileDragEvent(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = "copy";
+  }
+  fileDragOver.value = true;
+}
+
+function onFileDragLeave(event: DragEvent) {
+  if (!isFileDragEvent(event) && !fileDragOver.value) return;
+  fileDragDepth = Math.max(0, fileDragDepth - 1);
+  if (fileDragDepth === 0) {
+    fileDragOver.value = false;
+  }
+}
+
+function onFileDrop(event: DragEvent) {
+  if (!isFileDragEvent(event)) return;
+  event.preventDefault();
+  fileDragDepth = 0;
+  fileDragOver.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (!isSupportedSpreadsheetFile(file)) {
+    fileImportError.value = `仅支持拖入 .xlsx 或 .csv 表格文件（当前文件：${file.name || "未命名文件"}）`;
+    return;
+  }
+  fileImportError.value = "";
+  emit("import", file);
+}
+
 function importFile(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (file) emit("import", file);
+  if (file) {
+    fileImportError.value = "";
+    emit("import", file);
+  }
   input.value = "";
 }
 
@@ -963,6 +1046,9 @@ function finishDrag() {
 
 <style scoped>
 .bill { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.bill--file-dragover { outline: var(--jg-border-width-accent) dashed var(--jg-color-border-strong); outline-offset: var(--jg-space-xs); border-radius: var(--jg-radius-panel); }
+.bill-import-hint { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.bill-drop-banner { padding: var(--jg-space-xs) var(--jg-space-md); border: var(--jg-border-width-base) dashed var(--jg-color-border-strong); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); color: var(--jg-color-text-primary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .bill-toolbar, .bill-actions, .bill-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .bill-toolbar, .bill-summary { justify-content: space-between; }
 .bill-summary { padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-bg-muted);

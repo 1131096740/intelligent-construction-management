@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { canPerform, type SpotProcurementStatus } from "@jiangkong/shared-domain";
-import type { TableSort, UploadFile } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import {
@@ -20,7 +20,8 @@ import {
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { centsTextToYuanText, formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import SpotProcurementPaymentTabPanel from "./components/SpotProcurementPaymentTabPanel.vue";
@@ -90,9 +91,8 @@ const canCreateSpotProcurement = computed(() =>
   ])
 );
 const isCompact = useCompactViewport();
-const quotationPicker = ref<InstanceType<typeof DurableFilePicker>>();
-const photoPicker = ref<InstanceType<typeof DurableFilePicker>>();
-const fileBusy = reactive({ quotation: false, photo: false });
+const quotationPicker = ref<InstanceType<typeof JgFileUploader>>();
+const photoPicker = ref<InstanceType<typeof JgFileUploader>>();
 const localDraftId = ref<string>(crypto.randomUUID());
 const recoveryMessage = ref("");
 const submissionUncertain = ref(false);
@@ -155,6 +155,7 @@ const visibleApplicationTextSuggestions = computed(() =>
     .filter((suggestion) => Boolean(suggestion.label))
 );
 const hasUnsavedCreate = computed(() => createEditorBuffered.value || submissionUncertain.value ||
+  quotationFiles.value.length > 0 || referencePhotoFiles.value.length > 0 ||
   (savedRequestDraft.value ? JSON.stringify(createForm) !== savedCreateSignature :
     createForm.lines.some(row => ["materialName", "specification", "unit", "quantity", "estimatedUnitPrice", "estimatedAmount", "note"].some(key => row[key]?.trim())) ||
     [cleanDepartmentText(createForm.applicationDepartment), createForm.applicationName, createForm.requestedArrivalAt, createForm.estimatedTotalAmount, createForm.reason, createForm.note].some(value => value.trim())));
@@ -169,9 +170,18 @@ function closeCreate() {
   if (hasUnsavedCreate.value) createCloseConfirm.value = true;
   else createVisible.value = false;
 }
+function cleanupUncommittedCreateAttachments() {
+  for (const item of [...quotationFiles.value, ...referencePhotoFiles.value]) {
+    if (item.uploadedInSession && item.fileId) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
 function discardCreate() {
   clearTimeout(createSaveTimer);
   recoverySaver.cancel();
+  cleanupUncommittedCreateAttachments();
   try {
     recovery?.complete();
   } catch {
@@ -202,6 +212,7 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => {
+  cleanupUncommittedCreateAttachments();
   recoverySaver.flush(false);
   if (typeof window !== "undefined") {
     window.removeEventListener("beforeunload", beforeCreateUnload);
@@ -224,8 +235,13 @@ function queueCreateSave() {
 }
 onBeforeUnmount(() => clearTimeout(createSaveTimer));
 
-const quotationFiles = ref<UploadFile[]>([]);
-const referencePhotoFiles = ref<UploadFile[]>([]);
+const quotationFiles = ref<JgUploaderFileItem[]>([]);
+const referencePhotoFiles = ref<JgUploaderFileItem[]>([]);
+const attachmentsUploading = computed(
+  () =>
+    quotationFiles.value.some((item) => item.uploadState === "uploading") ||
+    referencePhotoFiles.value.some((item) => item.uploadState === "uploading")
+);
 let capabilityRequestId = 0;
 let workbenchRequestId = 0;
 let createOpenGeneration = 0;
@@ -426,16 +442,7 @@ function schedulePersistRecovery() {
   recoverySaver.schedule();
 }
 watch(createForm, schedulePersistRecovery, { deep: true });
-const projectLockedByAttachments = computed(() => Boolean(savedRequestDraft.value) || createBusy.value || fileBusy.quotation || fileBusy.photo || quotationFiles.value.length > 0 || referencePhotoFiles.value.length > 0);
-async function changeAttachments(task: () => Promise<void>) {
-  const current = recovery;
-  if (!current || !recoveryReady.value || createBusy.value || submissionUncertain.value) throw new Error("请先核对本次草稿状态，再添加或移除附件。");
-  await current.submit(async () => {
-    if (current !== recovery || auth.user?.id !== recoveryOwner || !recoveryReady.value || createBusy.value || submissionUncertain.value) throw new Error("草稿或登录状态已变化，请回到原页面核对；本次未修改附件。");
-    if (!persistRecovery()) throw new Error("另一页面已更新这份填写，请回到原页面继续；本次未修改附件。");
-    await task();
-  });
-}
+const projectLockedByAttachments = computed(() => Boolean(savedRequestDraft.value) || createBusy.value || attachmentsUploading.value || quotationFiles.value.length > 0 || referencePhotoFiles.value.length > 0);
 
 const DEFAULT_SPOT_SORT: PersonalTableSort = {
   key: "createdAt",
@@ -577,7 +584,7 @@ const summary = computed(() => {
 const createHardDisabledReason = computed(() => {
   if (!recoveryReady.value) return "正在恢复本机填写，请稍候。";
   if (submissionUncertain.value) return "上次保存结果待确认，请关闭窗口，到采购台账核对本次草稿，确认前不要重复创建。";
-  if (fileBusy.quotation || fileBusy.photo) return "附件原文件仍在处理，请完成添加后保存。";
+  if (attachmentsUploading.value) return "附件正在上传，请等待上传完成后保存。";
   if (capabilityBusy.value) return "正在核对该项目的发起权限。";
   if (!createForm.projectId) return "请选择项目。";
   if (!capabilities.value?.enabled) {
@@ -931,28 +938,47 @@ async function persistDraft(automatic: boolean, redirectToSubmit = false) {
     if (!current) throw new Error("本机草稿尚未就绪，请保留填写并重新登录后再试。");
     await current.submit(async () => {
     if (auth.user?.id !== recoveryOwner || current !== recovery) throw new Error("登录或草稿状态已变化，本次未提交，请重新打开填写窗口。");
-    if (!quotationPicker.value || !photoPicker.value) throw new Error("附件尚未读取完成，请稍后再保存。");
-    await Promise.all([quotationPicker.value.synchronize(), photoPicker.value.synchronize()]);
+    if (attachmentsUploading.value) throw new Error("附件正在上传，请等待上传完成后保存。");
+    if (
+      quotationFiles.value.some((item) => item.uploadState === "failed") ||
+      referencePhotoFiles.value.some((item) => item.uploadState === "failed")
+    ) {
+      throw new Error("有附件上传失败，请先重试或移除失败项后再保存。");
+    }
     const submittedForm = JSON.parse(JSON.stringify(createForm)) as typeof createForm;
-    const submittedQuotes = selectedUploadFiles(quotationFiles.value);
-    const submittedPhotos = selectedUploadFiles(referencePhotoFiles.value);
+    const submittedQuotes = [...quotationFiles.value];
+    const submittedPhotos = [...referencePhotoFiles.value];
     const projectId = requiredText(submittedForm.projectId, "项目");
     const attachments: SpotProcurementAttachmentPayload[] = [];
-    for (const file of submittedQuotes) {
-      assertQuotationFile(file);
-      const uploaded = await uploadSpotProcurementCreateFileWithCapability(
-        projectId,
-        file
-      );
-      attachments.push({ fileId: uploaded.id, category: "merchant_quote" });
+    for (const item of submittedQuotes) {
+      let fileId = item.fileId;
+      if (!fileId && item.localFile instanceof File) {
+        assertQuotationFile(item.localFile);
+        const uploaded = await uploadSpotProcurementCreateFileWithCapability(
+          projectId,
+          item.localFile
+        );
+        fileId = uploaded.id;
+        item.fileId = fileId;
+      }
+      if (fileId) {
+        attachments.push({ fileId, category: "merchant_quote" });
+      }
     }
-    for (const file of submittedPhotos) {
-      assertReferencePhotoFile(file);
-      const uploaded = await uploadSpotProcurementCreateFileWithCapability(
-        projectId,
-        file
-      );
-      attachments.push({ fileId: uploaded.id, category: "reference_photo" });
+    for (const item of submittedPhotos) {
+      let fileId = item.fileId;
+      if (!fileId && item.localFile instanceof File) {
+        assertReferencePhotoFile(item.localFile);
+        const uploaded = await uploadSpotProcurementCreateFileWithCapability(
+          projectId,
+          item.localFile
+        );
+        fileId = uploaded.id;
+        item.fileId = fileId;
+      }
+      if (fileId) {
+        attachments.push({ fileId, category: "reference_photo" });
+      }
     }
     submissionUncertain.value = true;
     if (!persistRecovery()) {
@@ -1001,14 +1027,12 @@ async function persistDraft(automatic: boolean, redirectToSubmit = false) {
     createSaveStatus.value = automatic ? "已自动保存" : "草稿已保存";
     submissionUncertain.value = false;
     persistRecovery();
+    for (const item of [...submittedQuotes, ...submittedPhotos]) {
+      item.uploadedInSession = false;
+    }
     if (automatic) return;
     recoverySaver.cancel();
     try { recovery?.complete({ form: submittedForm, id: localDraftId.value, uncertain: false }); } catch { /* Business creation is already confirmed. */ }
-    const attachmentIds = (files: File[]) => files.flatMap((file) => {
-      const id = (file as File & { uploadRequestKey?: string }).uploadRequestKey;
-      return id ? [id] : [];
-    });
-    await Promise.allSettled([quotationPicker.value?.removeConfirmed(attachmentIds(submittedQuotes)), photoPicker.value?.removeConfirmed(attachmentIds(submittedPhotos))]);
     recoveryReady.value = false;
     localDraftId.value = crypto.randomUUID();
     submissionUncertain.value = false;
@@ -1067,6 +1091,7 @@ async function updateSpotProcurementDraftWithCapability(procurementId: string, b
 
 function finishRecovery() {
   try {
+    cleanupUncommittedCreateAttachments();
     recovery?.complete({ form: JSON.parse(JSON.stringify(createForm)), id: localDraftId.value, uncertain: true });
     recoveryReady.value = false;
     createVisible.value = false;
@@ -1078,7 +1103,8 @@ function finishRecovery() {
 
 async function uploadSpotProcurementCreateFileWithCapability(
   projectId: string,
-  file: File
+  file: File,
+  idempotencyKey?: string
 ) {
   const uploadCapability = await fetchSpotProcurementCapabilities(projectId);
   const matchesRequestedProject = uploadCapability.projectId === projectId;
@@ -1089,11 +1115,45 @@ async function uploadSpotProcurementCreateFileWithCapability(
   if (!currentUser) throw new Error("请重新登录后核对填写。");
   const ownerMatches = currentUser.id === recoveryOwner;
   if (!ownerMatches) throw new Error("登录状态已变化，本次未上传，请重新打开填写窗口。");
-  return uploadSpotProcurementCreateFile(projectId, file, file.name, (file as File & { uploadRequestKey?: string }).uploadRequestKey);
+  return uploadSpotProcurementCreateFile(projectId, file, file.name, idempotencyKey);
 }
 
-function selectedUploadFiles(files: UploadFile[]) {
-  return files.flatMap((file) => (file.raw instanceof File ? [file.raw] : []));
+async function uploadCreateReferencePhotoFile(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  assertReferencePhotoFile(file);
+  const projectId = requiredText(createForm.projectId, "项目");
+  const uploaded = await uploadSpotProcurementCreateFileWithCapability(
+    projectId,
+    file,
+    options.idempotencyKey
+  );
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
+}
+
+async function uploadCreateQuotationFile(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  assertQuotationFile(file);
+  const projectId = requiredText(createForm.projectId, "项目");
+  const uploaded = await uploadSpotProcurementCreateFileWithCapability(
+    projectId,
+    file,
+    options.idempotencyKey
+  );
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size
+  };
 }
 
 function assertQuotationFile(file: File) {
@@ -1704,16 +1764,21 @@ onMounted(() => {
               请先在上方选择项目，再上传现场参考照片。
             </p>
           </div>
-          <DurableFilePicker
+          <JgFileUploader
             ref="photoPicker"
             v-model="referencePhotoFiles"
-            :owner="auth.user?.id || ''"
-            :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:photo` : ''"
+            variant="compact"
+            multiple
             :accept="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.acceptAttribute"
-            :limit-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
-            :disabled="createBusy || submissionUncertain || !recoveryReady"
-            :run-mutation="changeAttachments"
-            @busy="fileBusy.photo = $event"
+            :max-bytes="SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY.limitBytes"
+            :validate-file="spotProcurementReferencePhotoFileError"
+            :upload="uploadCreateReferencePhotoFile"
+            :disabled="createBusy || submissionUncertain || !recoveryReady || !createForm.projectId"
+            :disabled-reason="!createForm.projectId ? '请先在上方选择项目后再上传' : ''"
+            select-button-text="选择或拖入现场照片"
+            preview-reason="核对零星采购现场参考照片"
+            download-reason="下载零星采购现场参考照片"
+            @error="(msg) => { createError = msg; }"
           />
         </section>
         <section class="attachment-section">
@@ -1727,16 +1792,21 @@ onMounted(() => {
               请先在上方选择项目，再上传报价单或清单附件。
             </p>
           </div>
-          <DurableFilePicker
+          <JgFileUploader
             ref="quotationPicker"
             v-model="quotationFiles"
-            :owner="auth.user?.id || ''"
-            :scope="recoveryReady && createForm.projectId ? `${localDraftId}:${createForm.projectId}:quotation` : ''"
+            variant="compact"
+            multiple
             :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-            :limit-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
-            :disabled="createBusy || submissionUncertain || !recoveryReady"
-            :run-mutation="changeAttachments"
-            @busy="fileBusy.quotation = $event"
+            :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+            :validate-file="spotProcurementQuotationFileError"
+            :upload="uploadCreateQuotationFile"
+            :disabled="createBusy || submissionUncertain || !recoveryReady || !createForm.projectId"
+            :disabled-reason="!createForm.projectId ? '请先在上方选择项目后再上传' : ''"
+            select-button-text="选择或拖入报价单/附件"
+            preview-reason="核对零星采购报价附件"
+            download-reason="下载零星采购报价附件"
+            @error="(msg) => { createError = msg; }"
           />
         </section>
         <details class="create-optional-section">

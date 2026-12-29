@@ -4,7 +4,6 @@ import {
   MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE
 } from "@jiangkong/shared-domain";
-import type { UploadFile } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { formatBeijingDate } from "../../lib/date-display";
 import { computed, onMounted, ref, watch } from "vue";
@@ -25,8 +24,7 @@ import {
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
-import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
@@ -34,11 +32,7 @@ import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentFiel
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
-import {
-  formatCompressionFeedback,
-  smartCompressFiles
-} from "../../lib/image-compression";
-import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { smartCompressFiles } from "../../lib/image-compression";
 import { centsTextToInputYuanText, formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import { resolveExpensePayeeDisplay } from "../../lib/expense-payee-display";
 import {
@@ -134,10 +128,8 @@ const costAllocationsByClaim = ref<BatchCostAllocationMap>({});
 const expandedManualAllocation = ref(false);
 const costAllocationsExpanded = ref(false);
 
-const voucherFiles = ref<UploadFile[]>([]);
-const voucherCompressionFeedback = ref("");
+const voucherFiles = ref<JgUploaderFileItem[]>([]);
 const preparedVoucherFile = ref<File | null>(null);
-const voucherPreviewItems = ref<InlineFileGalleryItem[]>([]);
 const batchIdempotencyKey = ref<string>(crypto.randomUUID());
 const frozenBatchDraft = ref<FrozenBatchPaymentDraft | null>(null);
 const initialDigest = ref("");
@@ -649,29 +641,15 @@ function liveSourceHint(claimId: string, source: FundAccount["sources"][number])
   return base;
 }
 
-async function prepareVoucherFile(files: UploadFile[]) {
-  voucherFiles.value = files;
-  const raw = files.map((f) => f.raw).find((f): f is File => f instanceof File);
+async function handleVoucherUploaderChange(items: JgUploaderFileItem[]) {
+  voucherFiles.value = items;
+  const raw = items.map((entry) => entry.localFile).find((file): file is File => file instanceof File);
   if (!raw) {
     preparedVoucherFile.value = null;
-    voucherPreviewItems.value = [];
-    voucherCompressionFeedback.value = "";
     return;
   }
   const [compressed] = await smartCompressFiles([raw]);
-  const finalFile = compressed?.file ?? raw;
-  preparedVoucherFile.value = finalFile;
-  voucherCompressionFeedback.value = compressed ? formatCompressionFeedback([compressed]) : "";
-  voucherPreviewItems.value = [
-    {
-      id: "batch-voucher-local",
-      fileName: finalFile.name,
-      mimeType: finalFile.type,
-      sizeBytes: finalFile.size,
-      localFile: finalFile,
-      canDownload: false
-    }
-  ];
+  preparedVoucherFile.value = compressed?.file ?? raw;
 }
 
 async function uploadExpenseClaimPaymentBatchVoucherWithCapability(
@@ -1376,24 +1354,19 @@ function goBack() {
             <div v-if="!frozenBatchDraft">
               <span class="jg-field-label">共同付款凭证 / 银行回单（必填）</span>
               <div class="batch-payment__upload-well">
-                <t-upload
+                <JgFileUploader
                   :model-value="voucherFiles"
-                  theme="file"
-                  :auto-upload="false"
+                  variant="compact"
                   :max="1"
+                  :defer-upload="true"
                   :disabled="submitting"
                   :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-                  :tips="`支持常见图片（PNG、JPG、JPEG）、PDF 或文档作为共同付款凭证，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}`"
-                  @change="prepareVoucherFile"
-                />
-                <JgImageCompressToggle
-                  :disabled="submitting"
-                  :feedback="voucherCompressionFeedback"
-                />
-                <JgInlineFileGallery
-                  v-if="voucherPreviewItems.length"
-                  :items="voucherPreviewItems"
-                  :busy="submitting"
+                  :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+                  select-button-text="选择或拖入共同付款凭证"
+                  :hint="`支持常见图片（PNG、JPG、JPEG）、PDF 或文档作为共同付款凭证，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}`"
+                  preview-reason="核对合并实付共同付款凭证"
+                  download-reason="下载合并实付共同付款凭证"
+                  @update:model-value="handleVoucherUploaderChange"
                 />
               </div>
             </div>

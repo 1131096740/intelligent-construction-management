@@ -34,7 +34,7 @@ describe("Batch 1 & #680 综合采购直连付款、新旧对齐、办结与报�
     expect(paymentDialog).toContain("dialogError");
     expect(paymentDialog).toContain("SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY");
     expect(paymentDialog).toContain("createExpenseClaimWithCapability");
-    expect(paymentDialog).toContain("uploadExpenseClaimDraftAttachmentWithCapability");
+    expect(paymentDialog).toContain("uploadExpenseClaimPreCreateAttachmentWithCapability");
     expect(paymentDialog).toContain("attachExpenseClaimAttachmentWithCapability");
     expect(paymentDialog).toContain("submitExpenseClaimWithCapability");
     expect(paymentDialog).toContain("银行转账");
