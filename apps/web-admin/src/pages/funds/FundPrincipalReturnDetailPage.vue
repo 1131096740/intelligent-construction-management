@@ -148,7 +148,11 @@ const headerNextStep = computed(() => {
 const headerShortClosedMessage = computed(() => {
   const app = matchedEntry.value?.application;
   if (!app || (!app.closedShortAt && !app.closedShortReason)) return "";
-  const parts = [app.status === "abandoned" ? "本归还申请已整单作废" : "已按实结清并作废剩余未付本金"];
+  const parts = [
+    app.status === "withdrawn" || app.status === "abandoned"
+      ? "本归还申请已整单作废"
+      : "已按实结清并作废剩余未付本金"
+  ];
   if (app.closedShortReason?.trim()) parts.push(`原因：${app.closedShortReason.trim()}`);
   if (app.closedShortAt) parts.push(`时间：${formatBeijingDateTime(app.closedShortAt, { seconds: true })}`);
   return parts.join(" · ");

@@ -121,6 +121,7 @@ describe("Cross-domain void-remaining frontend audit fixes", () => {
     const src = readSource("../expense-claims/ExpenseClaimDetailPage.vue");
     expect(src).toContain("const isFullVoidForClaim = computed(");
     expect(src).toContain('BigInt(detail.value.loanOffsetAmountCents || "0") === 0n');
+    expect(src).toContain('if (value === "voided" && Boolean(detail.value?.closedShortAt)) return "已整单作废";');
     expect(src).toContain("claimVoidedRemainingNotice");
     expect(src).toContain('label: "结清处理"');
     const validateFnStart = src.indexOf("function validatePayment(");
@@ -149,6 +150,10 @@ describe("Cross-domain void-remaining frontend audit fixes", () => {
     expect(src).toContain("formatTransferShortClosedSummary");
     expect(src).toContain("if (otherSum >= targetCents) {");
     expect(src).toContain("trimmed ? { [groups[0].groupKey]: trimmed } : {}");
+    // Ensure v-if="isV2Transfer(r)" and v-else remain adjacent siblings
+    expect(src).toMatch(
+      /<p v-if="isV2Transfer\(r\)">[\s\S]*?<\/p>\s*<p v-else>[\s\S]*?<\/p>\s*<t-alert\s+v-if="formatTransferShortClosedSummary\(r\)"/u
+    );
     const reasonIdx = src.indexOf('throw new Error("勾选作废剩余待转额度时，请填写作废原因（2-500字）")');
     const uploadIdx = src.indexOf("uploadCompanyTransferRegisteredVoucherWithCapability(");
     expect(reasonIdx).toBeGreaterThan(-1);
@@ -168,6 +173,11 @@ describe("Cross-domain void-remaining frontend audit fixes", () => {
     expect(panelSrc).toContain("formatTenThousandthsToDecimal(totalUnits - enteredUnits)");
     expect(panelSrc).toContain("() => props.loan.id");
     expect(panelSrc).not.toContain("Math.round(totalRem * 100)");
+  });
+
+  it("FundPrincipalReturnDetailPage classifies both withdrawn and abandoned 0-paid void as 整单作废", () => {
+    const src = readSource("../funds/FundPrincipalReturnDetailPage.vue");
+    expect(src).toContain('app.status === "withdrawn" || app.status === "abandoned"');
   });
 
   it("uses vi stubbing cleanly without side effects", () => {

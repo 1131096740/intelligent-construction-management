@@ -2364,14 +2364,14 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <p v-if="isV2Transfer(r)">
         申请 {{ formatCentsDisplay(r.amountCents) }} · 已实付 {{ formatCentsDisplay(r.sentCents) }} · 剩余待转 {{ formatCentsDisplay(remainingTransferCents(r).toString()) }}
       </p>
+      <p v-else>
+        申请 {{ formatCentsDisplay(r.amountCents) }} · 已出款 {{ formatCentsDisplay(r.sentCents) }} · 已到账 {{ formatCentsDisplay(r.receivedCents) }} · 已退回 {{ formatCentsDisplay(r.returnedCents) }} · 在途 {{ formatCentsDisplay(r.inTransitCents) }}
+      </p>
       <t-alert
         v-if="formatTransferShortClosedSummary(r)"
         theme="info"
         :message="formatTransferShortClosedSummary(r)"
       />
-      <p v-else>
-        申请 {{ formatCentsDisplay(r.amountCents) }} · 已出款 {{ formatCentsDisplay(r.sentCents) }} · 已到账 {{ formatCentsDisplay(r.receivedCents) }} · 已退回 {{ formatCentsDisplay(r.returnedCents) }} · 在途 {{ formatCentsDisplay(r.inTransitCents) }}
-      </p>
       <p>{{ r.reason }}</p>
       <p v-if="r.originalReference">归还原往来：{{ r.originalReference }}</p>
       <JgBusinessRecordLink

@@ -875,6 +875,7 @@ function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["inci
 function amount(value: string) { return `¥${centsTextToYuanText(value)}`; }
 function statusLabel(value: string, hasRejection = false) {
   if (value === "draft" && hasRejection) return "已驳回（待修改）";
+  if (value === "voided" && Boolean(detail.value?.closedShortAt)) return "已整单作废";
   if (isPublicCashPaymentSubject.value) {
     if (value === "approved_pending_payment") return "待公共现金付款";
     if (value === "partially_paid") return "部分公共现金付款";
