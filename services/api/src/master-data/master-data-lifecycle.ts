@@ -28,7 +28,8 @@ export async function lockActiveProjectForUpdate(
     };
   },
   projectId: string,
-  inactiveMessage = "项目不存在或已停用，不能登记实际付款"
+  inactiveMessage = "项目不存在或已停用，不能登记实际付款",
+  InactiveException: new (message: string) => Error = BadRequestException
 ): Promise<void> {
   await lockMasterDataRow(tx, "Project", projectId);
   const project =
@@ -43,7 +44,7 @@ export async function lockActiveProjectForUpdate(
           )
         )?.[0] ?? null;
   if (!project?.isActive) {
-    throw new BadRequestException(inactiveMessage);
+    throw new InactiveException(inactiveMessage);
   }
 }
 

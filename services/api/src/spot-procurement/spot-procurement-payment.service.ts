@@ -533,15 +533,13 @@ export class SpotProcurementPaymentService {
         if (!fundingScope) {
           throw new NotFoundException("付款申请不存在");
         }
-        if (input.registeredFunding) {
-          await assertRegisteredPaymentActor(tx, actorUserId);
-          await tx.$queryRaw`SELECT id FROM public."RegisteredFundAccount" WHERE "scopeKey" = ${input.registeredFunding.scopeKey} FOR UPDATE`;
-        }
-        // 统一锁序：项目 -> 采购版本 -> 该采购全部付款 -> 实付明细。
+        // 统一锁序：项目 -> 资金账户 -> 采购版本 -> 该采购全部付款 -> 实付明细。
         await lockActiveProjectForUpdate(
           tx,
           fundingScope.projectId
         );
+        await assertRegisteredPaymentActor(tx, actorUserId);
+        await tx.$queryRaw`SELECT id FROM public."RegisteredFundAccount" WHERE "scopeKey" = ${registeredFundingInput.scopeKey} FOR UPDATE`;
         const version = await this.requireLockedVersionForPayment(
           tx,
           paymentId

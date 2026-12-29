@@ -2783,7 +2783,8 @@ export class TemporaryContractAdvanceService {
         await lockActiveProjectForUpdate(
           tx,
           current.projectId,
-          "所属项目已停用，不能登记待补合同暂付款实付"
+          "所属项目已停用，不能登记待补合同暂付款实付",
+          ConflictException
         );
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 
@@ -3411,7 +3412,8 @@ export class TemporaryContractAdvanceService {
         await lockActiveProjectForUpdate(
           tx,
           current.projectId,
-          "所属项目已停用，不能登记待补合同暂付款退款"
+          "所属项目已停用，不能登记待补合同暂付款退款",
+          ConflictException
         );
         await this.assertVoucherOwnedAndAvailable(tx, input.voucherFileId.trim(), actorUserId);
 

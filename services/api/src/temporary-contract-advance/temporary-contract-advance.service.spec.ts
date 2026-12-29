@@ -1927,6 +1927,10 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
       {} as never,
       {} as never,
       {
+        effectiveRoleScopes: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["finance_staff"],
+          projectRoleKeys: []
+        }),
         effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
           globalRoleKeys: ["finance_staff"],
           projectRoleKeys: []
@@ -1977,5 +1981,60 @@ describe("TemporaryContractAdvanceService void approved unpaid & abandon compati
         confirmationPassword: "Password123!"
       })
     ).rejects.toThrow("所属项目已停用");
+
+    // 5. In-transaction project deactivation throws ConflictException (409), not BadRequestException (400)
+    const inTxAdvance = {
+      id: "adv-exec-1",
+      code: "ZFK-20261220-002",
+      projectId: "proj-1",
+      payerCompanyEntityId: "comp-1",
+      status: "approved_pending_payment",
+      requestedAmountCents: 100000n,
+      approvedAmountCents: 100000n,
+      paidAmountCents: 0n,
+      convertedAmountCents: 0n,
+      refundedAmountCents: 0n,
+      expenseConvertedAmountCents: 0n,
+      expectedSignDate: new Date("2026-12-31T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T08:00:00.000Z")
+    };
+    execTx.temporaryContractAdvance.findUnique.mockResolvedValue(inTxAdvance);
+    execTx.temporaryContractAdvance.findUniqueOrThrow.mockResolvedValue(inTxAdvance);
+    execTx.project.findUnique
+      .mockResolvedValueOnce({ id: "proj-1", isActive: true })
+      .mockResolvedValueOnce({ id: "proj-1", isActive: false });
+    const execErr = await execService
+      .recordExecution("adv-exec-1", "actor-1", {
+        idempotencyKey: "17171717-1717-4717-8717-171717171717",
+        amountCents: "50000",
+        paidAt: "2026-12-20",
+        voucherFileId: "file-v1",
+        expectedUpdatedAt: "2026-12-20T08:00:00.000Z",
+        confirmationPassword: "Password123!"
+      })
+      .catch((err: unknown) => err);
+    expect(execErr).toBeInstanceOf(ConflictException);
+    expect((execErr as Error).message).toContain("所属项目已停用，不能登记待补合同暂付款实付");
+
+    const inTxRefundAdvance = { ...inTxAdvance, status: "paid_open", paidAmountCents: 50000n };
+    execTx.temporaryContractAdvance.findUnique.mockResolvedValue(inTxRefundAdvance);
+    execTx.temporaryContractAdvance.findUniqueOrThrow.mockResolvedValue(inTxRefundAdvance);
+    execTx.project.findUnique
+      .mockResolvedValueOnce({ id: "proj-1", isActive: true })
+      .mockResolvedValueOnce({ id: "proj-1", isActive: false });
+    const refundErr = await execService
+      .recordRefund("adv-exec-1", "actor-1", {
+        idempotencyKey: "18181818-1818-4818-8818-181818181818",
+        executionId: "exec-1",
+        amountCents: "10000",
+        receivedAt: "2026-12-20",
+        voucherFileId: "file-v2",
+        reason: "事务内项目停用尝试退款",
+        expectedUpdatedAt: "2026-12-20T08:00:00.000Z",
+        confirmationPassword: "Password123!"
+      })
+      .catch((err: unknown) => err);
+    expect(refundErr).toBeInstanceOf(ConflictException);
+    expect((refundErr as Error).message).toContain("所属项目已停用，不能登记待补合同暂付款退款");
   });
 });

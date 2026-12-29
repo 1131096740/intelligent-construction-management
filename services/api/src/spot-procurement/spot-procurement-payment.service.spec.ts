@@ -545,8 +545,8 @@ function executionHarness(
     options.payment ?? approvedExecutionPayment();
   const activeExecutions = options.activeExecutions ?? [];
   current.tx.$queryRaw
-    .mockResolvedValueOnce([{ id: "fund-company-1" }])
     .mockResolvedValueOnce([{ id: payment.projectId }])
+    .mockResolvedValueOnce([{ id: "fund-company-1" }])
     .mockResolvedValueOnce([{ ...version, requestProtocolVersion: options.requestProtocolVersion ?? 1 }])
     .mockResolvedValueOnce([payment])
     .mockResolvedValueOnce(activeExecutions);
@@ -3293,15 +3293,24 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       select: { id: true, isActive: true }
     });
     expect(
-      current.tx.$queryRaw.mock.invocationCallOrder[1]
+      current.tx.$queryRaw.mock.invocationCallOrder[0]
     ).toBeLessThan(
       current.tx.project.findUnique.mock.invocationCallOrder[0]
     );
     expect(
       current.tx.project.findUnique.mock.invocationCallOrder[0]
     ).toBeLessThan(
+      current.tx.$queryRaw.mock.invocationCallOrder[1]
+    );
+    expect(
+      current.tx.$queryRaw.mock.invocationCallOrder[1]
+    ).toBeLessThan(
       current.tx.$queryRaw.mock.invocationCallOrder[2]
     );
+    const rawSqlText = (arg: unknown) =>
+      Array.isArray(arg) ? arg.join("") : String((arg as { sql?: string } | undefined)?.sql ?? "");
+    expect(rawSqlText(current.tx.$queryRaw.mock.calls[0]?.[0])).toContain('"Project"');
+    expect(rawSqlText(current.tx.$queryRaw.mock.calls[1]?.[0])).toContain('"RegisteredFundAccount"');
     expect(appendRegisteredOperationalPayment).toHaveBeenCalledWith(
       current.tx,
       expect.objectContaining({
@@ -4652,8 +4661,8 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
     });
     publicCashDual.tx.$queryRaw.mockReset();
     publicCashDual.tx.$queryRaw
-      .mockResolvedValueOnce([{ id: "fund-public-cash" }])
       .mockResolvedValueOnce([{ id: "project-1" }])
+      .mockResolvedValueOnce([{ id: "fund-public-cash" }])
       .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
       .mockResolvedValueOnce([
         approvedExecutionPayment({
