@@ -1344,9 +1344,8 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import { apiFetch } from "../../api/api-fetch";
 import { saveBlob } from "../../api/core-flow-read.api";
-import { formatApiErrorMessage, formatUnknownApiError } from "../../api/error-message";
+import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchProjectOperatingProfile,
   resolveProjectContractingMode,
@@ -1368,6 +1367,7 @@ import {
   fetchSimpleTakeover,
   fetchSimpleTakeoverProjectParties,
   fetchSimpleTakeoverSignedScanBlob,
+  fetchSimpleTakeoverTaxFactRevisions,
   importSimpleTakeoverBill,
   listSimpleTakeovers,
   rejectSimpleTakeoverCashier,
@@ -1383,6 +1383,8 @@ import {
   type SimpleTakeoverReturnTarget,
   type SimpleTakeoverSnapshot,
   type SimpleTakeoverStatus,
+  type SimpleTakeoverTaxFactRevisionRow,
+  type SimpleTakeoverTaxFactSummary,
   type SimpleTakeoverWithdrawStage
 } from "../../api/simple-contract-takeover.api";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -1721,31 +1723,10 @@ const cashierNote = ref("");
 const financeReviewNote = ref("");
 const savedAt = ref("");
 
-interface TakeoverTaxFactSummary {
-  invoiceType: string | null;
-  taxMode: string | null;
-  defaultTaxRatePercent: string | null;
-  status: string | null;
-  source: string | null;
-  revision: number | null;
-}
-
-interface TakeoverTaxFactRevisionRow {
-  id: string;
-  revisionNo: number;
-  kind: string;
-  status: string;
-  invoiceType: string | null;
-  defaultTaxRatePercent: string | null;
-  confirmationExplanation: string | null;
-  financeReviewComment: string | null;
-  contractReviewComment: string | null;
-}
-
 const taxFactsLoading = ref(false);
 const taxFactsError = ref("");
-const taxFactCurrent = ref<TakeoverTaxFactSummary | null>(null);
-const taxFactRevisions = ref<TakeoverTaxFactRevisionRow[]>([]);
+const taxFactCurrent = ref<SimpleTakeoverTaxFactSummary | null>(null);
+const taxFactRevisions = ref<SimpleTakeoverTaxFactRevisionRow[]>([]);
 let taxFactsLoadSequence = 0;
 
 function formatTaxInvoiceType(raw: string | null | undefined): string {
@@ -1829,34 +1810,15 @@ const takeoverTaxFrozenText = computed(() => {
 function reloadTakeoverTaxFacts() {
   const current = snapshot.value;
   if (!current) return;
-  void loadTakeoverTaxFacts(current.takeover.projectId, current.takeover.id);
+  void loadTakeoverTaxFacts(current.takeover.id);
 }
 
-async function loadTakeoverTaxFacts(targetProjectId: string, targetTakeoverId: string) {
+async function loadTakeoverTaxFacts(targetTakeoverId: string) {
   const sequence = ++taxFactsLoadSequence;
   taxFactsLoading.value = true;
   taxFactsError.value = "";
   try {
-    const response = await apiFetch(
-      `/projects/${encodeURIComponent(targetProjectId)}/contract-takeovers/${encodeURIComponent(targetTakeoverId)}/tax-fact-revisions`
-    );
-    if (sequence !== taxFactsLoadSequence) return;
-    if (!response.ok) {
-      const fallback = "暂未能读取税务修订记录，当前展示归档时保存的税务口径。";
-      let serverMessage = "";
-      try {
-        const body = (await response.clone().json()) as { message?: string | string[] };
-        serverMessage = Array.isArray(body.message) ? (body.message[0] ?? "") : (body.message ?? "");
-      } catch {
-        // Keep safe Chinese fallback text.
-      }
-      taxFactsError.value = formatApiErrorMessage(serverMessage, response.status, fallback);
-      return;
-    }
-    const payload = (await response.json()) as {
-      current?: TakeoverTaxFactSummary | null;
-      revisions?: TakeoverTaxFactRevisionRow[];
-    };
+    const payload = await fetchSimpleTakeoverTaxFactRevisions(targetTakeoverId);
     if (sequence !== taxFactsLoadSequence) return;
     taxFactCurrent.value = payload.current ?? null;
     taxFactRevisions.value = Array.isArray(payload.revisions) ? payload.revisions : [];
@@ -2459,7 +2421,7 @@ async function openRecord(id: string) {
     taxFactRevisions.value = [];
     taxFactsError.value = "";
     if (data.takeover.takeoverStatus === "confirmed") {
-      void loadTakeoverTaxFacts(data.takeover.projectId, data.takeover.id);
+      void loadTakeoverTaxFacts(data.takeover.id);
     }
   } catch (failure) {
     if (sequence !== openRecordSequence) return;
@@ -2476,7 +2438,7 @@ async function refreshConfirmedSnapshot() {
     if (data.takeover.id === takeoverId.value) {
       applySnapshot(data);
       if (data.takeover.takeoverStatus === "confirmed") {
-        void loadTakeoverTaxFacts(data.takeover.projectId, data.takeover.id);
+        void loadTakeoverTaxFacts(data.takeover.id);
       }
     }
   } catch (failure) {

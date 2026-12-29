@@ -77,16 +77,13 @@ const GROUPS = [
     id: "takeover_task1",
     database: "jiangkong_contract_takeover_task1_20260729",
     files: [
-      "src/database/contract-takeover-confirmation-concurrency.spec.ts",
       "src/database/contract-takeover-balance-concurrency.spec.ts"
     ],
     flags: {
-      RUN_CONTRACT_TAKEOVER_CONFIRMATION_CONCURRENCY: "1",
-      CONTRACT_TAKEOVER_CONFIRMATION_DATABASE_URL: "databaseUrl",
       RUN_CONTRACT_TAKEOVER_BALANCE_CONCURRENCY: "1",
       CONTRACT_TAKEOVER_BALANCE_DATABASE_URL: "databaseUrl"
     },
-    pendingTests: 3
+    pendingTests: 1
   },
   {
     id: "affiliate_company_contract",
@@ -116,16 +113,6 @@ const GROUPS = [
     flags: {
       RUN_DIRECT_PAYMENT_CAPACITY_CONCURRENCY: "1",
       DIRECT_PAYMENT_CAPACITY_DATABASE_URL: "databaseUrl"
-    },
-    pendingTests: 1
-  },
-  {
-    id: "takeover_correction",
-    database: "jiangkong_contract_takeover_task8_final_20260729",
-    files: ["src/database/contract-takeover-correction-concurrency.spec.ts"],
-    flags: {
-      RUN_CONTRACT_TAKEOVER_CORRECTION_CONCURRENCY: "1",
-      CONTRACT_TAKEOVER_CORRECTION_DATABASE_URL: "databaseUrl"
     },
     pendingTests: 1
   },
@@ -164,7 +151,6 @@ const GROUPS = [
       "src/database/contract-change-limit-transaction.spec.ts",
       "src/database/project-affiliate-business-fact-db.spec.ts",
       "src/database/approval-review-concurrency.spec.ts",
-      "src/database/contract-change-baseline-concurrency.spec.ts",
       "src/database/project-upstream-fund-fact-db.spec.ts",
       "src/database/business-entry-definition-postgres.spec.ts",
       "src/database/operating-ledger-concurrency.spec.ts",
@@ -184,7 +170,6 @@ const GROUPS = [
       RUN_CONTRACT_CHANGE_LIMIT_DATABASE: "1",
       RUN_PROJECT_AFFILIATE_BUSINESS_DB_TESTS: "1",
       RUN_APPROVAL_REVIEW_CONCURRENCY: "1",
-      RUN_CONTRACT_CHANGE_BASELINE_CONCURRENCY: "1",
       RUN_PROJECT_UPSTREAM_FUND_DB_TESTS: "1",
       RUN_OPERATING_LEDGER_DATABASE: "1",
       RUN_CLEARING_DATABASE: "1",
@@ -197,7 +182,7 @@ const GROUPS = [
       RUN_POL215_DATABASE: "1",
       RUN_REGISTERED_FUND_ACCOUNT_DATABASE: "1"
     },
-    pendingTests: 42,
+    pendingTests: 41,
     requiresOperatingLedgerWriteSecret: true
   },
   {

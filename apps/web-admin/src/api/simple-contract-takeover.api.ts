@@ -606,3 +606,67 @@ export async function withdrawSimpleTakeover(takeoverId: string, reason?: string
     "撤回历史合同接管失败"
   );
 }
+
+export interface SimpleTakeoverTaxFactSummary {
+  invoiceType: string | null;
+  taxMode: string | null;
+  defaultTaxRatePercent: string | null;
+  status: string | null;
+  source: string | null;
+  revision: number | null;
+}
+
+export interface SimpleTakeoverTaxFactRevisionRow {
+  id: string;
+  revisionNo: number;
+  kind: string;
+  status: string;
+  invoiceType: string | null;
+  defaultTaxRatePercent: string | null;
+  confirmationExplanation: string | null;
+  financeReviewComment: string | null;
+  contractReviewComment: string | null;
+}
+
+export interface SimpleTakeoverTaxFactRevisionsResult {
+  contractId?: string;
+  current?: SimpleTakeoverTaxFactSummary | null;
+  revisions?: SimpleTakeoverTaxFactRevisionRow[];
+}
+
+export async function fetchSimpleTakeoverTaxFactRevisions(takeoverId: string) {
+  return json<SimpleTakeoverTaxFactRevisionsResult>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/tax-fact-revisions`),
+    "暂未能读取税务修订记录，当前展示归档时保存的税务口径。"
+  );
+}
+
+export interface UpdateSimpleTakeoverHistoricalInvoicedPayload {
+  historicalInvoicedCents?: string;
+  historicalInvoicedYuan?: string | number | null;
+  reason: string;
+}
+
+export interface UpdateSimpleTakeoverHistoricalInvoicedResult {
+  takeoverId: string;
+  contractId: string;
+  projectId: string;
+  beforeHistoricalInvoicedCents: string;
+  historicalInvoicedCents: string;
+  historicalInvoicedYuan: number;
+  updatedAt: string;
+}
+
+export async function updateSimpleTakeoverHistoricalInvoiced(
+  takeoverId: string,
+  body: UpdateSimpleTakeoverHistoricalInvoicedPayload
+) {
+  return json<UpdateSimpleTakeoverHistoricalInvoicedResult>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/historical-invoiced`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }),
+    "保存期初已收票金额失败"
+  );
+}

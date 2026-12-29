@@ -261,13 +261,10 @@ jobs:
           - issue400_funded_correction
           - issue404_reimbursement
           - issue411_third_company_repayment
-          - issue416_his_gap
-          - issue416_takeover_handover
           - issue417_history_expense
           - issue418_operating_dedup
           - issue421_signed_settlement_ledger
           - issue421b_four_ledger
-          - historical_takeover_a28
         include:
           - group: remaining_dynamic_postgresql16
             shard: core

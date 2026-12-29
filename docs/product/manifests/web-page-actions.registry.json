@@ -17064,7 +17064,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
           "name": "updateSimpleTakeoverHistoricalInvoiced"
         }
       ]

@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 103,
-    "fullyPendingSuites": 85,
-    "partiallyPendingSuites": 18,
-    "pendingTests": 575,
-    "coveredFiles": 103,
-    "coveredTests": 575,
+    "pendingFiles": 97,
+    "fullyPendingSuites": 83,
+    "partiallyPendingSuites": 14,
+    "pendingTests": 559,
+    "coveredFiles": 97,
+    "coveredTests": 559,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -236,7 +236,7 @@
     },
     {
       "id": "pol113_pol115_business_entries",
-      "pendingTests": 180,
+      "pendingTests": 175,
       "testFiles": [
         {
           "path": "services/api/src/database/base-entry-http-postgres.spec.ts",
@@ -280,7 +280,7 @@
         },
         {
           "path": "services/api/src/database/approval-v6-independent-http-postgres.spec.ts",
-          "pendingTests": 8,
+          "pendingTests": 3,
           "suiteStatus": "fully_pending"
         },
         {
@@ -297,7 +297,7 @@
     },
     {
       "id": "remaining_dynamic_postgresql16",
-      "pendingTests": 145,
+      "pendingTests": 141,
       "testFiles": [
         {
           "path": "services/api/src/database/operating-takeover-constraints.spec.ts",
@@ -345,11 +345,6 @@
           "suiteStatus": "fully_pending"
         },
         {
-          "path": "services/api/src/database/contract-takeover-confirmation-concurrency.spec.ts",
-          "pendingTests": 2,
-          "suiteStatus": "partial_pending"
-        },
-        {
           "path": "services/api/src/database/project-affiliate-company-contract-db.spec.ts",
           "pendingTests": 11,
           "suiteStatus": "partial_pending"
@@ -363,11 +358,6 @@
           "path": "services/api/src/database/settlement-contract-cap-concurrency.spec.ts",
           "pendingTests": 1,
           "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/contract-takeover-correction-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "partial_pending"
         },
         {
           "path": "services/api/src/database/file-binding-manifest.spec.ts",
@@ -396,11 +386,6 @@
         },
         {
           "path": "services/api/src/database/spot-material-classification-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/contract-change-baseline-concurrency.spec.ts",
           "pendingTests": 1,
           "suiteStatus": "fully_pending"
         },
@@ -856,40 +841,6 @@
       "state": "executable_local_runner"
     },
     {
-      "id": "issue416_his_gap",
-      "pendingTests": 3,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/issue416-his-gap.pg.spec.ts",
-          "pendingTests": 3,
-          "suiteStatus": "partial_pending"
-        }
-      ],
-      "runner": {
-        "kind": "workspaceScript",
-        "script": "verify:issue416-his-gap:local",
-        "path": "services/api/prisma/run-issue416-his-gap-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "issue416_takeover_handover",
-      "pendingTests": 1,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/issue416-takeover-handover.pg.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "partial_pending"
-        }
-      ],
-      "runner": {
-        "kind": "workspaceScript",
-        "script": "verify:issue416-handover:local",
-        "path": "services/api/prisma/run-issue416-takeover-handover-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
       "id": "issue417_history_expense",
       "pendingTests": 1,
       "testFiles": [
@@ -982,26 +933,6 @@
       "state": "executable_local_runner"
     },
     {
-      "id": "historical_takeover_a28",
-      "pendingTests": 3,
-      "testFiles": [
-        {
-          "path": "services/api/src/contract-takeover/contract-takeover-a28.http.pg.spec.ts",
-          "pendingTests": 3,
-          "suiteStatus": "fully_pending",
-          "runFlag": "RUN_CONTRACT_TAKEOVER_A28_PG16",
-          "databaseEnv": [
-            "DATABASE_URL"
-          ]
-        }
-      ],
-      "runner": {
-        "kind": "exactLedgerShell",
-        "path": ".github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh"
-      },
-      "state": "executable_local_runner"
-    },
-    {
       "id": "issue400_funded_correction",
       "pendingTests": 1,
       "testFiles": [
@@ -1071,9 +1002,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 39,
-      "files": 101,
-      "tests": 573
+      "groups": 36,
+      "files": 95,
+      "tests": 557
     },
     "manualOnly": {
       "groups": 2,

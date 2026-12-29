@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
 import { OperatingTakeoverService } from "../operating-takeover/operating-takeover.service";
 import { AuditService } from "../audit/audit.service";
-import { ContractTakeoverService } from "../contract-takeover/contract-takeover.service";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
@@ -103,7 +102,12 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
     `);
     return result?.deleted ?? false;
   };
-  const takeovers = new ContractTakeoverService(db as never, new AuditService(), {} as never);
+  const deleteTakeoverDraft = async (takeoverId: string, actorId: string, expectedUpdatedAt: Date) => {
+    const [result] = await db.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+      SELECT public.jg_delete_unsubmitted_takeover(${takeoverId}, ${actorId}, (${expectedUpdatedAt}::timestamptz AT TIME ZONE 'UTC')) AS deleted
+    `);
+    return result?.deleted ?? false;
+  };
   run("删除带文件和明细的结算草稿，释放流程占位并保留审计", async () => {
     const { draft, process } = await settlement(); const f = await file(); const lineFile = await file();
     const line = await db.settlementDraftLine.create({ data: { settlementDraftId: draft.id, lineKey: "manual:1", sourceType: "manual_adjustment", name: "测试明细", calculationMode: "manual_adjustment", sortOrder: 1 } });
@@ -142,11 +146,11 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
     const retained = await takeover();
     const shared = await db.archiveRecord.create({ data: { businessType: "contract_takeover", businessId: retained.row.id, fileId: f.id, departmentScope: "historical_contract" } });
     const creationAudit = await db.auditLog.create({ data: { actorUserId: actor, action: "contract_takeover.create", businessType: "contract_takeover", businessId: row.id, metadata: { code: c.code } } });
-    await expect(takeovers.abandonDraft(project, row.id, { expectedUpdatedAt: row.updatedAt.toISOString(), action: "delete_pristine_draft" }, other)).rejects.toThrow();
-    await expect(takeovers.abandonDraft(project, row.id, { expectedUpdatedAt: new Date(row.updatedAt.getTime() - 1).toISOString(), action: "delete_pristine_draft" }, actor)).rejects.toThrow();
+    expect(await deleteTakeoverDraft(row.id, other, row.updatedAt)).toBe(false);
+    expect(await deleteTakeoverDraft(row.id, actor, new Date(row.updatedAt.getTime() - 1))).toBe(false);
     expect(await db.auditLog.count({ where: { businessId: row.id, action: "contract_takeover.draft.delete" } })).toBe(0);
     await db.archiveRecord.create({ data: { businessType: "contract_takeover", businessId: row.id, fileId: f.id, departmentScope: "historical_contract" } });
-    expect(await takeovers.abandonDraft(project, row.id, { expectedUpdatedAt: row.updatedAt.toISOString(), action: "delete_pristine_draft" }, actor)).toMatchObject({ status: "deleted" });
+    expect(await deleteTakeoverDraft(row.id, actor, row.updatedAt)).toBe(true);
     expect(await db.contractTakeover.findUnique({ where: { id: row.id } })).toBeNull();
     expect(await db.contract.findUnique({ where: { id: c.id } })).toBeNull();
     expect(await db.contractVersion.findUnique({ where: { id: v.id } })).toBeNull();
@@ -167,7 +171,7 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
   run("历史接管已确认或已激活，即使状态异常回到草稿也禁止删除", async () => {
     const { row } = await takeover();
     const changed = await db.contractTakeover.update({ where: { id: row.id }, data: { activatedAt: new Date(), activatedByUserId: actor, activationIdempotencyKey: randomUUID() } });
-    await expect(takeovers.abandonDraft(project, row.id, { expectedUpdatedAt: changed.updatedAt.toISOString(), action: "delete_pristine_draft" }, actor)).rejects.toThrow();
+    expect(await deleteTakeoverDraft(row.id, actor, changed.updatedAt)).toBe(false);
     expect(await db.contractTakeover.count({ where: { id: row.id } })).toBe(1);
   });
   run("父接管仍是草稿但子付款已激活时整笔拒绝删除", async () => {
@@ -177,7 +181,7 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
       await tx.contractTakeoverHistoricalPaymentAllocation.create({ data: { historicalPaymentId: payment.id, allocationType: "settlement", amountCents: 100n, allocationOrder: 1 } });
       return payment;
     });
-    await expect(takeovers.abandonDraft(project, row.id, { expectedUpdatedAt: row.updatedAt.toISOString(), action: "delete_pristine_draft" }, actor)).rejects.toThrow();
+    expect(await deleteTakeoverDraft(row.id, actor, row.updatedAt)).toBe(false);
     expect(await db.contractTakeoverHistoricalPayment.count({ where: { id: payment.id } })).toBe(1);
     expect(await db.contract.count({ where: { id: c.id } })).toBe(1);
     expect(await db.auditLog.count({ where: { businessId: row.id, action: "contract_takeover.draft.delete" } })).toBe(0);

@@ -1026,7 +1026,6 @@ test("locks the repository baseline to 871 routes and no route-usage blockers", 
   assert.equal(manifest.status, "ready");
   assert.deepEqual(externalByController, {
     BusinessEntryDefinitionController: 7,
-    ContractTakeoverController: 41,
     OperatingTakeoverController: 3,
     ProjectController: 19
   });

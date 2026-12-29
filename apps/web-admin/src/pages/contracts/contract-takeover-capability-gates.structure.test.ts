@@ -1,12 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const page = readFileSync(
   new URL("./ContractTakeoverPage.vue", import.meta.url),
-  "utf8"
-);
-const api = readFileSync(
-  new URL("../../api/contract-takeover.api.ts", import.meta.url),
   "utf8"
 );
 const coreApi = readFileSync(
@@ -28,12 +24,14 @@ describe("historical takeover capability gates", () => {
     expect(simpleApi).toContain("/contract-takeovers/simple");
   });
 
-  it("retains only updateSimpleTakeoverHistoricalInvoiced in contract-takeover.api (re-exported by core-flow-read.api) without exposing retired takeover wrappers", () => {
-    expect(api).toContain("updateSimpleTakeoverHistoricalInvoiced");
-    expect(api).not.toContain("fetchContractTakeoverProjectCapability");
-    expect(coreApi).toContain('export * from "./contract-takeover.api"');
-    expect(api).not.toContain("export function confirmContractTakeover(");
-    expect(api).not.toContain("/contract-takeovers/${takeoverId}/confirmation");
+  it("hosts updateSimpleTakeoverHistoricalInvoiced in simple-contract-takeover.api (re-exported by core-flow-read.api) after retiring legacy contract-takeover.api", () => {
+    expect(existsSync(new URL("../../api/contract-takeover.api.ts", import.meta.url))).toBe(false);
+    expect(simpleApi).toContain("updateSimpleTakeoverHistoricalInvoiced");
+    expect(simpleApi).not.toContain("fetchContractTakeoverProjectCapability");
+    expect(coreApi).toContain("updateSimpleTakeoverHistoricalInvoiced");
+    expect(coreApi).toContain('from "./simple-contract-takeover.api"');
+    expect(simpleApi).not.toContain("export function confirmContractTakeover(");
+    expect(simpleApi).not.toContain("/contract-takeovers/${takeoverId}/confirmation");
     expect(coreApi).not.toContain("export function confirmContractTakeover(");
     expect(page).not.toContain("confirmContractTakeoverWithCapability");
     expect(page).not.toContain('"confirm_takeover"');

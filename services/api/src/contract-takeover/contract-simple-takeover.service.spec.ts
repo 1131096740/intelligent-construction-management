@@ -2389,4 +2389,55 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       );
     });
   });
+
+  describe("listTaxFactRevisions", () => {
+    it("enforces read permission and delegates to ContractTaxFactsService.list", async () => {
+      const takeover = {
+        id: "tk-tax-1",
+        projectId: "proj-1",
+        takeoverStatus: "confirmed",
+        createdByUserId: "staff-1",
+        submittedByUserId: "staff-1",
+        cashierFilledByUserId: "cashier-1",
+        historicalBalanceConfirmedByUserId: "finance-1",
+        confirmedByUserId: "director-1"
+      };
+      const expectedPayload = {
+        contractId: "c-1",
+        current: { invoiceType: "vat_special", taxMode: "single_rate", defaultTaxRatePercent: "13", status: "confirmed", source: null, revision: 1 },
+        rows: [],
+        revisions: []
+      };
+      const taxFacts = { list: jest.fn().mockResolvedValue(expectedPayload) };
+      const prisma = {
+        contractTakeover: { findUnique: jest.fn().mockResolvedValue(takeover) },
+        userPosition: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      const visibility = {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"])
+      };
+      const service = new ContractSimpleTakeoverService(
+        prisma as never,
+        visibility as never,
+        {} as never,
+        { record: jest.fn() } as never,
+        { assertCanWrite: jest.fn() } as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        taxFacts as never
+      );
+
+      await expect(service.listTaxFactRevisions("tk-tax-1", "viewer-1")).resolves.toEqual(expectedPayload);
+      expect(taxFacts.list).toHaveBeenCalledWith("proj-1", "tk-tax-1", "viewer-1");
+
+      visibility.effectiveRoleKeys.mockResolvedValueOnce([]);
+      await expect(service.listTaxFactRevisions("tk-tax-1", "outsider-1")).rejects.toThrow(ForbiddenException);
+
+      prisma.contractTakeover.findUnique.mockResolvedValueOnce(null);
+      await expect(service.listTaxFactRevisions("tk-missing", "viewer-1")).rejects.toThrow(NotFoundException);
+    });
+  });
 });

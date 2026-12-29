@@ -648,7 +648,7 @@ import {
   type ContractInvoiceReceiptLedgerView,
   type ContractInvoiceReceiptWarning
 } from "../../../api/contract-invoice-receipt.api";
-import { updateSimpleTakeoverHistoricalInvoiced } from "../../../api/contract-takeover.api";
+import { updateSimpleTakeoverHistoricalInvoiced } from "../../../api/simple-contract-takeover.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   centsTextToInputYuanText,

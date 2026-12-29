@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 73,
-    "exportedFunctionCount": 886,
-    "transportWrapperCount": 866,
+    "apiModuleCount": 72,
+    "exportedFunctionCount": 887,
+    "transportWrapperCount": 867,
     "pureExportCount": 20,
-    "mainRequestBindingCount": 944,
+    "mainRequestBindingCount": 945,
     "ticketFollowupCount": 3,
-    "requestEdgeCount": 885,
-    "productionConsumerCount": 860,
+    "requestEdgeCount": 886,
+    "productionConsumerCount": 861,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 590,
-    "reachableProductionModuleCount": 583
+    "productionModuleCount": 588,
+    "reachableProductionModuleCount": 581
   },
   "wrappers": [
     {
@@ -5546,34 +5546,6 @@
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/search/GlobalSearchPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateSimpleTakeoverHistoricalInvoiced",
-      "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 42,
-          "method": "PATCH",
-          "path": "/contract-takeovers/simple/:param/historical-invoiced",
-          "normalizedPath": "/contract-takeovers/simple/:param/historical-invoiced",
-          "normalizedKey": "PATCH /contract-takeovers/simple/:param/historical-invoiced",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateSimpleTakeoverHistoricalInvoiced",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -23188,6 +23160,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchSimpleTakeoverTaxFactRevisions",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 639,
+          "method": "GET",
+          "path": "/contract-takeovers/simple/:param/tax-fact-revisions",
+          "normalizedPath": "/contract-takeovers/simple/:param/tax-fact-revisions",
+          "normalizedKey": "GET /contract-takeovers/simple/:param/tax-fact-revisions",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSimpleTakeoverTaxFactRevisions"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "importSimpleTakeoverBill",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -23480,6 +23479,33 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "updateSimpleTakeoverHistoricalInvoiced",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 665,
+          "method": "PATCH",
+          "path": "/contract-takeovers/simple/:param/historical-invoiced",
+          "normalizedPath": "/contract-takeovers/simple/:param/historical-invoiced",
+          "normalizedKey": "PATCH /contract-takeovers/simple/:param/historical-invoiced",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "updateSimpleTakeoverHistoricalInvoiced"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
