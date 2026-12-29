@@ -176,7 +176,9 @@ const exactGates = new Map([
   [423, { commandFor: gate353.commandFor423, unadmittedGroups: gate353.unadmittedGroups423,
     matchesBaseline: gate353.matchesBaseline423, issue418Tests: gate353.issue418Tests353 }],
   [424, { commandFor: gate353.commandFor424, unadmittedGroups: gate353.unadmittedGroups424,
-    matchesBaseline: gate353.matchesBaseline424, issue418Tests: gate353.issue418Tests353 }]
+    matchesBaseline: gate353.matchesBaseline424, issue418Tests: gate353.issue418Tests353 }],
+  [425, { commandFor: gate353.commandFor425, unadmittedGroups: gate353.unadmittedGroups425,
+    matchesBaseline: gate353.matchesBaseline425, issue418Tests: gate353.issue418Tests353 }]
 ]);
 
 const root = path.resolve(__dirname, "../../..");

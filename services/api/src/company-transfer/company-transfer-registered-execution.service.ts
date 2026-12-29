@@ -65,6 +65,107 @@ function decimalToCents(value: Prisma.Decimal): bigint {
   return BigInt(value.mul(100).toFixed(0));
 }
 
+function sourceScopeGroupKey(projectStatus: string, projectId: string | null): string {
+  if (projectStatus === "project") return `project:${projectId ?? ""}`;
+  return projectStatus;
+}
+
+function sourceScopeGroupLabel(
+  projectStatus: string,
+  projectName: string | null
+): string {
+  if (projectStatus === "project") return projectName?.trim() || "项目专款";
+  if (projectStatus === "company_daily") return "公司日常";
+  return "公司统筹 / 待归属";
+}
+
+interface CompanyTransferAvailableSourceItem {
+  id: string;
+  lineNo: number;
+  sourceStatus: string;
+  sourceName: string | null;
+  projectStatus: string;
+  projectId: string | null;
+  projectName: string | null;
+  amountYuan: string;
+  amountCents: string;
+  availableCents: string;
+}
+
+function buildAvailableSourceGroups(
+  sources: readonly CompanyTransferAvailableSourceItem[],
+  preferredProjectId?: string | null
+) {
+  const byKey = new Map<
+    string,
+    {
+      groupKey: string;
+      projectStatus: "project" | "pending" | "company_daily";
+      projectId: string | null;
+      projectName: string | null;
+      label: string;
+      availableCentsBig: bigint;
+      minLineNo: number;
+      batches: CompanyTransferAvailableSourceItem[];
+    }
+  >();
+
+  for (const batch of sources) {
+    const status = (
+      batch.projectStatus === "project" || batch.projectStatus === "company_daily"
+        ? batch.projectStatus
+        : "pending"
+    ) as "project" | "pending" | "company_daily";
+    const normalizedProjectId = status === "project" ? (batch.projectId ?? null) : null;
+    const key = sourceScopeGroupKey(status, normalizedProjectId);
+    const cents = BigInt(batch.availableCents);
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.availableCentsBig += cents;
+      existing.minLineNo = Math.min(existing.minLineNo, batch.lineNo);
+      existing.batches.push(batch);
+    } else {
+      byKey.set(key, {
+        groupKey: key,
+        projectStatus: status,
+        projectId: normalizedProjectId,
+        projectName: status === "project" ? batch.projectName : null,
+        label: sourceScopeGroupLabel(status, batch.projectName),
+        availableCentsBig: cents,
+        minLineNo: batch.lineNo,
+        batches: [batch]
+      });
+    }
+  }
+
+  const orderRank = (g: { projectStatus: string; projectId: string | null }) => {
+    if (preferredProjectId && g.projectStatus === "project" && g.projectId === preferredProjectId) {
+      return 0;
+    }
+    if (g.projectStatus === "project") return 1;
+    if (g.projectStatus === "pending") return 2;
+    return 3;
+  };
+
+  return [...byKey.values()]
+    .sort((a, b) => {
+      const rankDiff = orderRank(a) - orderRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return a.minLineNo - b.minLineNo || a.groupKey.localeCompare(b.groupKey);
+    })
+    .map((group) => ({
+      groupKey: group.groupKey,
+      projectStatus: group.projectStatus,
+      projectId: group.projectId,
+      projectName: group.projectName,
+      label: group.label,
+      availableYuan: centsToDecimal(group.availableCentsBig).toFixed(4),
+      availableCents: group.availableCentsBig.toString(),
+      batchCount: group.batches.length,
+      batches: group.batches
+    }));
+}
+
 @Injectable()
 export class CompanyTransferRegisteredExecutionService {
   constructor(
@@ -99,15 +200,16 @@ export class CompanyTransferRegisteredExecutionService {
       }
 
       const { confirmed } = registeredExecutionTotals(transfer.registeredExecutions);
-      const remainingCents = transfer.amountCents > confirmed ? transfer.amountCents - confirmed : 0n;
+      const effectiveApprovedCents = transfer.amountCents - (transfer.voidedRemainingAmountCents ?? 0n);
+      const remainingCents = effectiveApprovedCents > confirmed ? effectiveApprovedCents - confirmed : 0n;
 
       const parties = (transfer.frozenParties ?? {}) as {
         source?: { name?: string };
         destination?: { name?: string };
       };
       const [source, destination] = await Promise.all([
-        this.readAccountSnapshot(tx, transfer.sourceCompanyId, parties.source?.name),
-        this.readAccountSnapshot(tx, transfer.destinationCompanyId, parties.destination?.name)
+        this.readAccountSnapshot(tx, transfer.sourceCompanyId, parties.source?.name, transfer.sourceProjectId),
+        this.readAccountSnapshot(tx, transfer.destinationCompanyId, parties.destination?.name, transfer.destinationProjectId)
       ]);
 
       const minPaidOn =
@@ -187,30 +289,80 @@ export class CompanyTransferRegisteredExecutionService {
       throw new BadRequestException("本次实付金额必须大于零");
     }
 
-    if (!Array.isArray(input.sourceAllocations) || input.sourceAllocations.length === 0) {
-      throw new BadRequestException("请至少选择一条转出资金来源批次");
+    const hasManualSourceAllocations = Array.isArray(input.sourceAllocations) && input.sourceAllocations.length > 0;
+    const hasProjectAllocations = Array.isArray(input.projectAllocations) && input.projectAllocations.length > 0;
+    if (hasManualSourceAllocations && hasProjectAllocations) {
+      throw new BadRequestException("不能同时提交按项目分摊和按明细批次分摊，请只选择一种方式");
     }
-    const allocations = input.sourceAllocations.map((line) => {
-      const batchId = typeof line?.sourceBatchId === "string" ? line.sourceBatchId.trim() : "";
-      if (!batchId) throw new BadRequestException("资金来源批次标识无效");
-      const cents = parseMoneyCentsInput(line.amountCents, "来源分摊金额", "来源分摊金额必须大于 0，请填写有效金额（元）");
-      if (cents <= 0n) throw new BadRequestException("每条资金来源分摊金额必须大于零");
-      return { sourceBatchId: batchId, amountCents: cents };
-    });
-    if (new Set(allocations.map((item) => item.sourceBatchId)).size !== allocations.length) {
-      throw new BadRequestException("同一资金来源批次不能重复选择");
-    }
-    const allocSum = allocations.reduce((sum, item) => sum + item.amountCents, 0n);
-    if (allocSum !== amountCents) {
-      throw new BadRequestException("各资金来源分摊金额合计必须等于本次实付金额");
+    if (!hasManualSourceAllocations && !hasProjectAllocations) {
+      throw new BadRequestException("请至少选择一个转出资金来源项目或批次");
     }
 
-    const sortedAllocations = [...allocations].sort((a, b) =>
-      a.sourceBatchId.localeCompare(b.sourceBatchId)
-    );
+    let sortedManualAllocations: Array<{ sourceBatchId: string; amountCents: bigint }> = [];
+    let sortedProjectAllocations: Array<{
+      groupKey: string;
+      projectStatus: "project" | "pending" | "company_daily";
+      projectId: string | null;
+      amountCents: bigint;
+    }> = [];
+
+    if (hasManualSourceAllocations) {
+      const allocations = input.sourceAllocations!.map((line) => {
+        const batchId = typeof line?.sourceBatchId === "string" ? line.sourceBatchId.trim() : "";
+        if (!batchId) throw new BadRequestException("资金来源批次标识无效");
+        const cents = parseMoneyCentsInput(line.amountCents, "来源分摊金额", "来源分摊金额必须大于 0，请填写有效金额（元）");
+        if (cents <= 0n) throw new BadRequestException("每条资金来源分摊金额必须大于零");
+        return { sourceBatchId: batchId, amountCents: cents };
+      });
+      if (new Set(allocations.map((item) => item.sourceBatchId)).size !== allocations.length) {
+        throw new BadRequestException("同一资金来源批次不能重复选择");
+      }
+      const allocSum = allocations.reduce((sum, item) => sum + item.amountCents, 0n);
+      if (allocSum !== amountCents) {
+        throw new BadRequestException("各资金来源分摊金额合计必须等于本次实付金额");
+      }
+      sortedManualAllocations = [...allocations].sort((a, b) =>
+        a.sourceBatchId.localeCompare(b.sourceBatchId)
+      );
+    } else {
+      const projAllocs = input.projectAllocations!.map((line) => {
+        const status = line?.projectStatus;
+        if (status !== "project" && status !== "pending" && status !== "company_daily") {
+          throw new BadRequestException("资金归属类别无效");
+        }
+        const projectId = status === "project" ? (line.projectId?.trim() || null) : null;
+        if (status === "project" && !projectId) {
+          throw new BadRequestException("按项目分摊时必须指定归属项目");
+        }
+        const cents = parseMoneyCentsInput(line.amountCents, "项目来源分摊金额", "项目来源分摊金额必须大于 0，请填写有效金额（元）");
+        if (cents <= 0n) throw new BadRequestException("每项资金来源分摊金额必须大于零");
+        return {
+          groupKey: sourceScopeGroupKey(status, projectId),
+          projectStatus: status,
+          projectId,
+          amountCents: cents
+        };
+      });
+      if (new Set(projAllocs.map((item) => item.groupKey)).size !== projAllocs.length) {
+        throw new BadRequestException("同一资金归属项目不能重复选择");
+      }
+      const allocSum = projAllocs.reduce((sum, item) => sum + item.amountCents, 0n);
+      if (allocSum !== amountCents) {
+        throw new BadRequestException("各项目资金来源分摊金额合计必须等于本次实付金额");
+      }
+      sortedProjectAllocations = [...projAllocs].sort((a, b) =>
+        a.groupKey.localeCompare(b.groupKey)
+      );
+    }
+
     const idempotencyKey = input.idempotencyKey.trim();
     const voucherFileId = input.voucherFileId.trim();
     const rawProxyReason = typeof input.directorProxyReason === "string" ? input.directorProxyReason.trim() : undefined;
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = typeof input.voidRemainingReason === "string" ? input.voidRemainingReason.trim() : "";
+    if (voidRemainingAfterPayment && !voidRemainingReason) {
+      throw new BadRequestException("勾选作废剩余待转额度时，请填写作废原因");
+    }
     const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
     if (bankFeeCents === 0n && input.feeSourceAllocations?.length) {
       throw new BadRequestException("未填写随单银行手续费时无需指定手续费资金来源分摊");
@@ -224,12 +376,22 @@ export class CompanyTransferRegisteredExecutionService {
       amountCents: amountCents.toString(),
       expectedSourceRegistrationId: input.expectedSourceRegistrationId,
       expectedDestinationRegistrationId: input.expectedDestinationRegistrationId,
-      sourceAllocations: sortedAllocations.map((item) => ({
-        sourceBatchId: item.sourceBatchId,
-        amountCents: item.amountCents.toString()
-      })),
+      ...(hasManualSourceAllocations
+        ? {
+            sourceAllocations: sortedManualAllocations.map((item) => ({
+              sourceBatchId: item.sourceBatchId,
+              amountCents: item.amountCents.toString()
+            }))
+          }
+        : {
+            projectAllocations: sortedProjectAllocations.map((item) => ({
+              groupKey: item.groupKey,
+              amountCents: item.amountCents.toString()
+            }))
+          }),
       voucherFileId,
       directorProxyReason: rawProxyReason || null,
+      ...(voidRemainingAfterPayment ? { voidRemainingAfterPayment: true, voidRemainingReason } : {}),
       ...(bankFeeCents > 0n
         ? {
             bankFeeCents: bankFeeCents.toString(),
@@ -397,7 +559,8 @@ export class CompanyTransferRegisteredExecutionService {
           select: { amountCents: true }
         });
         const confirmedAlready = existingExecutions.reduce((sum, item) => sum + item.amountCents, 0n);
-        if (confirmedAlready + amountCents > transfer.amountCents) {
+        const effectiveApprovedCents = transfer.amountCents - (transfer.voidedRemainingAmountCents ?? 0n);
+        if (confirmedAlready + amountCents > effectiveApprovedCents) {
           throw new ConflictException("本次实付金额超过该公司互转单剩余批准额度");
         }
 
@@ -412,20 +575,56 @@ export class CompanyTransferRegisteredExecutionService {
           throw new ConflictException("转出公司资金账户当前可用余额不足或存在未明确归属的在途转款");
         }
 
+        const blockedSourceIds = new Set(
+          availableSource.pendingAllocations.flatMap((p) => p.candidateSourceIds)
+        );
         const allocationByBatchId = new Map<string, bigint>();
-        for (const line of sortedAllocations) {
-          const availBatch = availableSource.sources.find((b) => b.id === line.sourceBatchId);
-          const lineYuan = centsToDecimal(line.amountCents);
-          if (
-            !availBatch ||
-            availBatch.amountYuan.lt(lineYuan) ||
-            availableSource.pendingAllocations.some((p) =>
-              p.candidateSourceIds.includes(line.sourceBatchId)
-            )
-          ) {
-            throw new ConflictException("所选转出资金来源批次可用余额不足或存在待核对占用");
+        let sortedAllocations: Array<{ sourceBatchId: string; amountCents: bigint }>;
+
+        if (hasManualSourceAllocations) {
+          for (const line of sortedManualAllocations) {
+            const availBatch = availableSource.sources.find((b) => b.id === line.sourceBatchId);
+            const lineYuan = centsToDecimal(line.amountCents);
+            if (
+              !availBatch ||
+              availBatch.amountYuan.lt(lineYuan) ||
+              blockedSourceIds.has(line.sourceBatchId)
+            ) {
+              throw new ConflictException("所选转出资金来源批次可用余额不足或存在待核对占用");
+            }
+            allocationByBatchId.set(line.sourceBatchId, line.amountCents);
           }
-          allocationByBatchId.set(line.sourceBatchId, line.amountCents);
+          sortedAllocations = sortedManualAllocations;
+        } else {
+          // Deterministic FIFO split across underlying batches in each selected project/scope group
+          const expanded: Array<{ sourceBatchId: string; amountCents: bigint }> = [];
+          for (const projLine of sortedProjectAllocations) {
+            const matchingBatches = availableSource.sources
+              .filter(
+                (b) =>
+                  !blockedSourceIds.has(b.id) &&
+                  b.amountYuan.gt(0) &&
+                  b.projectStatus === projLine.projectStatus &&
+                  (b.projectStatus === "project" ? b.projectId === projLine.projectId : true)
+              )
+              .sort((a, b) => a.lineNo - b.lineNo || a.id.localeCompare(b.id));
+            let remaining = projLine.amountCents;
+            for (const batch of matchingBatches) {
+              if (remaining <= 0n) break;
+              const usableCents = decimalToCents(batch.amountYuan);
+              if (usableCents <= 0n) continue;
+              const take = remaining < usableCents ? remaining : usableCents;
+              expanded.push({ sourceBatchId: batch.id, amountCents: take });
+              allocationByBatchId.set(batch.id, (allocationByBatchId.get(batch.id) ?? 0n) + take);
+              remaining -= take;
+            }
+            if (remaining > 0n) {
+              throw new ConflictException("所选项目资金来源合并可用余额不足或存在待核对占用");
+            }
+          }
+          sortedAllocations = expanded.sort((a, b) =>
+            a.sourceBatchId.localeCompare(b.sourceBatchId)
+          );
         }
 
         // Verify bank receipt file binding
@@ -565,30 +764,65 @@ export class CompanyTransferRegisteredExecutionService {
         }> = [];
         const newReceivedBatches: Prisma.FundAccountSourceBatchCreateManyInput[] = [];
 
-        sortedAllocations.forEach((line, idx) => {
+        // Merge same-project/same-scope allocations into a single destination source batch per execution
+        const mergeGroups = new Map<
+          string,
+          Array<{ line: { sourceBatchId: string; amountCents: bigint }; srcBatch: (typeof sourceCurrent.sources)[number] }>
+        >();
+        for (const line of sortedAllocations) {
           const srcBatch = sourceBatchById.get(line.sourceBatchId)!;
+          const mergeKey =
+            transfer.kind === "storage"
+              ? sourceScopeGroupKey(srcBatch.projectStatus, srcBatch.projectId)
+              : "target";
+          const bucket = mergeGroups.get(mergeKey);
+          if (bucket) bucket.push({ line, srcBatch });
+          else mergeGroups.set(mergeKey, [{ line, srcBatch }]);
+        }
+
+        let receivedIndex = 0;
+        for (const groupItems of mergeGroups.values()) {
+          receivedIndex += 1;
           const receivedBatchId = randomUUID();
-          const lineYuan = centsToDecimal(line.amountCents);
+          const groupTotalCents = groupItems.reduce((sum, item) => sum + item.line.amountCents, 0n);
+          const groupYuan = centsToDecimal(groupTotalCents);
           if (transfer.kind === "storage") {
-            newReceivedBatches.push({
-              id: receivedBatchId,
-              registrationId: destReg.id,
-              lineNo: maxDestLineNo + idx + 1,
-              amountYuan: lineYuan,
-              sourceStatus: srcBatch.sourceStatus,
-              sourceName: srcBatch.sourceName,
-              projectStatus: srcBatch.projectStatus,
-              projectId: srcBatch.projectId,
-              previousSourceBatchId: null
-            });
+            const firstSrc = groupItems[0].srcBatch;
+            if (groupItems.length === 1) {
+              newReceivedBatches.push({
+                id: receivedBatchId,
+                registrationId: destReg.id,
+                lineNo: maxDestLineNo + receivedIndex,
+                amountYuan: groupYuan,
+                sourceStatus: firstSrc.sourceStatus,
+                sourceName: firstSrc.sourceName,
+                projectStatus: firstSrc.projectStatus,
+                projectId: firstSrc.projectId,
+                previousSourceBatchId: null
+              });
+            } else {
+              const allKnown = groupItems.every((item) => item.srcBatch.sourceStatus === "known");
+              const mergedName = `公司互转转入（来自：${sourceCompanyName} · ${transfer.code} · 合并${groupItems.length}笔）`;
+              newReceivedBatches.push({
+                id: receivedBatchId,
+                registrationId: destReg.id,
+                lineNo: maxDestLineNo + receivedIndex,
+                amountYuan: groupYuan,
+                sourceStatus: allKnown ? "known" : "pending",
+                sourceName: mergedName.length <= 120 ? mergedName : mergedName.slice(0, 120),
+                projectStatus: firstSrc.projectStatus,
+                projectId: firstSrc.projectId,
+                previousSourceBatchId: null
+              });
+            }
           } else {
             const labelPrefix = transfer.kind === "loan" ? "公司互转借款" : "公司互转归还";
             const sourceName = `${labelPrefix}（来源：${sourceCompanyName}）`;
             newReceivedBatches.push({
               id: receivedBatchId,
               registrationId: destReg.id,
-              lineNo: maxDestLineNo + idx + 1,
-              amountYuan: lineYuan,
+              lineNo: maxDestLineNo + receivedIndex,
+              amountYuan: groupYuan,
               sourceStatus: "known",
               sourceName: sourceName.length <= 120 ? sourceName : sourceName.slice(0, 120),
               projectStatus: transfer.destinationProjectId ? "project" : "pending",
@@ -596,13 +830,15 @@ export class CompanyTransferRegisteredExecutionService {
               previousSourceBatchId: null
             });
           }
-          allocationRows.push({
-            executionId,
-            sourceBatchId: line.sourceBatchId,
-            receivedSourceBatchId: receivedBatchId,
-            amountCents: line.amountCents
-          });
-        });
+          for (const item of groupItems) {
+            allocationRows.push({
+              executionId,
+              sourceBatchId: item.line.sourceBatchId,
+              receivedSourceBatchId: receivedBatchId,
+              amountCents: item.line.amountCents
+            });
+          }
+        }
 
         await tx.fundAccountSourceBatch.createMany({ data: newReceivedBatches });
 
@@ -918,30 +1154,14 @@ export class CompanyTransferRegisteredExecutionService {
 
         const destDebitByBatchId = new Map<string, Prisma.Decimal>();
         const srcCreditByBatchId = new Map<string, Prisma.Decimal>();
+        const receivedTotalByBatchId = new Map<string, bigint>();
 
         for (const alloc of exec.allocations) {
-          const allocYuan = centsToDecimal(alloc.amountCents);
-          const evalResult = evaluatePostOpeningReceiptReversal({
-            currentConfirmed: destCurrent,
-            available: availDest,
-            pendingReview: false,
-            lineageBatches: dstLineage,
-            originRegistrationVersion: exec.destinationRegistration.version,
-            maxConfirmedCorrectionVersion: null,
-            sourceBatchId: alloc.receivedSourceBatchId,
-            expectedDebitYuan: allocYuan,
-            receiptLabel: "公司互转转入"
-          });
-          if (!evalResult.reversible) {
-            throw new ConflictException(evalResult.blockedReason);
-          }
-          destDebitByBatchId.set(
-            evalResult.targetBatchId,
-            (destDebitByBatchId.get(evalResult.targetBatchId) ?? new RegisteredBalanceDecimal(0)).plus(
-              allocYuan
-            )
+          receivedTotalByBatchId.set(
+            alloc.receivedSourceBatchId,
+            (receivedTotalByBatchId.get(alloc.receivedSourceBatchId) ?? 0n) + alloc.amountCents
           );
-
+          const allocYuan = centsToDecimal(alloc.amountCents);
           const srcDescendants = findDescendantSourceBatchIds(
             alloc.sourceBatchId,
             sourceCurrent.sources.map((s) => s.id),
@@ -954,6 +1174,30 @@ export class CompanyTransferRegisteredExecutionService {
             srcDescendants[0],
             (srcCreditByBatchId.get(srcDescendants[0]) ?? new RegisteredBalanceDecimal(0)).plus(
               allocYuan
+            )
+          );
+        }
+
+        for (const [receivedBatchId, totalCents] of receivedTotalByBatchId.entries()) {
+          const groupYuan = centsToDecimal(totalCents);
+          const evalResult = evaluatePostOpeningReceiptReversal({
+            currentConfirmed: destCurrent,
+            available: availDest,
+            pendingReview: false,
+            lineageBatches: dstLineage,
+            originRegistrationVersion: exec.destinationRegistration.version,
+            maxConfirmedCorrectionVersion: null,
+            sourceBatchId: receivedBatchId,
+            expectedDebitYuan: groupYuan,
+            receiptLabel: "公司互转转入"
+          });
+          if (!evalResult.reversible) {
+            throw new ConflictException(evalResult.blockedReason);
+          }
+          destDebitByBatchId.set(
+            evalResult.targetBatchId,
+            (destDebitByBatchId.get(evalResult.targetBatchId) ?? new RegisteredBalanceDecimal(0)).plus(
+              groupYuan
             )
           );
         }
@@ -1129,7 +1373,12 @@ export class CompanyTransferRegisteredExecutionService {
     );
   }
 
-  private async readAccountSnapshot(tx: Tx, companyId: string, fallbackCompanyName?: string) {
+  private async readAccountSnapshot(
+    tx: Tx,
+    companyId: string,
+    fallbackCompanyName?: string,
+    preferredProjectId?: string | null
+  ) {
     const account = await tx.registeredFundAccount.findFirst({
       where: { kind: "company", companyEntityId: companyId },
       include: {
@@ -1150,7 +1399,8 @@ export class CompanyTransferRegisteredExecutionService {
         asOfDate: null,
         balanceYuan: null,
         hasPendingReview: false,
-        availableSources: []
+        availableSources: [],
+        availableSourceGroups: []
       };
     }
 
@@ -1176,7 +1426,8 @@ export class CompanyTransferRegisteredExecutionService {
         asOfDate: null,
         balanceYuan: null,
         hasPendingReview: Boolean(pendingReview),
-        availableSources: []
+        availableSources: [],
+        availableSourceGroups: []
       };
     }
 
@@ -1226,7 +1477,8 @@ export class CompanyTransferRegisteredExecutionService {
       asOfDate: latestConfirmed.asOfDate,
       balanceYuan: available.balanceYuan?.toFixed(4) ?? null,
       hasPendingReview: Boolean(pendingReview),
-      availableSources
+      availableSources,
+      availableSourceGroups: buildAvailableSourceGroups(availableSources, preferredProjectId)
     };
   }
 

@@ -57,6 +57,7 @@ import {
   saveCompanyTransferDraft,
   uploadCompanyTransferRegisteredVoucher,
   type CompanyTransferAvailableSourceBatch,
+  type CompanyTransferAvailableSourceGroup,
   type CompanyTransferRegisteredExecutionContext,
   type RegisteredCompanyTransferExecution,
   type TransferApprovalDuty,
@@ -432,6 +433,8 @@ const registeredExecForm = reactive({
   directorProxyReason: "",
   bankFeeYuan: ""
 });
+const registeredAllocationMode = ref<"project" | "batch">("project");
+const registeredProjectAllocations = ref<Record<string, string>>({});
 const registeredAllocations = ref<Record<string, string>>({});
 
 // V2 finance director reversal state
@@ -558,6 +561,151 @@ const eligibleRegisteredSources = computed<CompanyTransferAvailableSourceBatch[]
     }
   })
 );
+
+const eligibleRegisteredSourceGroups = computed<CompanyTransferAvailableSourceGroup[]>(() => {
+  const fromApi = registeredContext.value?.source.availableSourceGroups;
+  if (Array.isArray(fromApi) && fromApi.length > 0) {
+    return fromApi.filter((group) => {
+      try {
+        return BigInt(group.availableCents) > 0n;
+      } catch {
+        return false;
+      }
+    });
+  }
+  const byKey = new Map<string, {
+    groupKey: string;
+    projectStatus: "project" | "pending" | "company_daily";
+    projectId: string | null;
+    projectName: string | null;
+    label: string;
+    cents: bigint;
+    batches: CompanyTransferAvailableSourceBatch[];
+  }>();
+  for (const batch of eligibleRegisteredSources.value) {
+    const status = batch.projectStatus === "project" || batch.projectStatus === "company_daily"
+      ? batch.projectStatus
+      : "pending";
+    const pid = status === "project" ? (batch.projectId ?? null) : null;
+    const key = status === "project" ? `project:${pid ?? ""}` : status;
+    const cents = BigInt(batch.amountCents ?? yuanTextToCentsText(batch.amountYuan ?? "0"));
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.cents += cents;
+      existing.batches.push(batch);
+    } else {
+      const label = status === "project"
+        ? (batch.projectName?.trim() || "项目专款")
+        : status === "company_daily"
+          ? "公司日常"
+          : "公司统筹 / 待归属";
+      byKey.set(key, { groupKey: key, projectStatus: status, projectId: pid, projectName: status === "project" ? (batch.projectName ?? null) : null, label, cents, batches: [batch] });
+    }
+  }
+  return [...byKey.values()].map((g) => ({
+    groupKey: g.groupKey,
+    projectStatus: g.projectStatus,
+    projectId: g.projectId,
+    projectName: g.projectName,
+    label: g.label,
+    availableYuan: centsTextToYuanText(g.cents.toString()).replaceAll(",", ""),
+    availableCents: g.cents.toString(),
+    batchCount: g.batches.length,
+    batches: g.batches
+  }));
+});
+
+function sourceGroupLabel(group: CompanyTransferAvailableSourceGroup): string {
+  const countHint = group.batchCount > 1 ? `已合并 ${group.batchCount} 笔 · ` : "";
+  return `${group.label}（${countHint}可用 ${formatCentsDisplay(group.availableCents)}）`;
+}
+
+const registeredAllocatedTotalCents = computed<bigint>(() => {
+  let sum = 0n;
+  const entries = registeredAllocationMode.value === "project"
+    ? eligibleRegisteredSourceGroups.value.map((g) => registeredProjectAllocations.value[g.groupKey] ?? "")
+    : eligibleRegisteredSources.value.map((b) => registeredAllocations.value[b.id] ?? "");
+  for (const raw of entries) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      const cents = BigInt(yuanTextToCentsText(trimmed));
+      if (cents > 0n) sum += cents;
+    } catch {
+      // ignore partial input while typing
+    }
+  }
+  return sum;
+});
+
+function tryPrefillSingleGroupOrBatch(amountYuan: string) {
+  const trimmed = amountYuan.trim();
+  if (!trimmed) return;
+  let targetCents = 0n;
+  try {
+    targetCents = BigInt(yuanTextToCentsText(trimmed));
+  } catch {
+    return;
+  }
+  if (targetCents <= 0n) return;
+  const groups = eligibleRegisteredSourceGroups.value;
+  if (groups.length === 1) {
+    registeredProjectAllocations.value = { [groups[0].groupKey]: trimmed };
+  } else if (selected.value?.sourceProjectId) {
+    const matched = groups.find(
+      (g) => g.projectStatus === "project" && g.projectId === selected.value?.sourceProjectId
+    );
+    if (matched && BigInt(matched.availableCents) >= targetCents) {
+      registeredProjectAllocations.value = { [matched.groupKey]: trimmed };
+    }
+  }
+  const sources = eligibleRegisteredSources.value;
+  if (sources.length === 1 && sources[0]?.id) {
+    registeredAllocations.value = { [sources[0].id]: trimmed };
+  }
+}
+
+function fillGroupAllocation(group: CompanyTransferAvailableSourceGroup) {
+  const targetRaw = registeredExecForm.amountYuan.trim();
+  if (!targetRaw) return;
+  let targetCents = 0n;
+  try {
+    targetCents = BigInt(yuanTextToCentsText(targetRaw));
+  } catch {
+    return;
+  }
+  if (targetCents <= 0n) return;
+  let otherSum = 0n;
+  for (const item of eligibleRegisteredSourceGroups.value) {
+    if (item.groupKey === group.groupKey) continue;
+    const raw = (registeredProjectAllocations.value[item.groupKey] ?? "").trim();
+    if (!raw) continue;
+    try {
+      const c = BigInt(yuanTextToCentsText(raw));
+      if (c > 0n) otherSum += c;
+    } catch {
+      // ignore invalid
+    }
+  }
+  const needed = targetCents > otherSum ? targetCents - otherSum : targetCents;
+  const avail = BigInt(group.availableCents);
+  const fill = needed <= avail ? needed : avail;
+  if (otherSum >= targetCents && targetCents <= avail) {
+    registeredProjectAllocations.value = {
+      [group.groupKey]: centsTextToYuanText(targetCents.toString()).replaceAll(",", "")
+    };
+    return;
+  }
+  registeredProjectAllocations.value = {
+    ...registeredProjectAllocations.value,
+    [group.groupKey]: centsTextToYuanText(fill.toString()).replaceAll(",", "")
+  };
+}
+
+function toggleRegisteredAllocationMode() {
+  registeredAllocationMode.value =
+    registeredAllocationMode.value === "project" ? "batch" : "project";
+}
 
 const minRegisteredPaidOn = computed(() => {
   const sourceDate = registeredContext.value?.source.asOfDate ?? "";
@@ -1150,6 +1298,8 @@ async function startRegisteredExecution(row: TransferRow) {
   registeredExecForm.amountYuan = remainingYuan;
   registeredExecForm.directorProxyReason = "";
   registeredExecForm.bankFeeYuan = "";
+  registeredAllocationMode.value = "project";
+  registeredProjectAllocations.value = {};
   registeredAllocations.value = {};
   registeredContextLoading.value = true;
   try {
@@ -1159,10 +1309,7 @@ async function startRegisteredExecution(row: TransferRow) {
     if (ctx.remainingCents) {
       registeredExecForm.amountYuan = centsTextToYuanText(ctx.remainingCents).replaceAll(",", "");
     }
-    const sources = eligibleRegisteredSources.value;
-    if (sources.length === 1 && sources[0]?.id && registeredExecForm.amountYuan) {
-      registeredAllocations.value = { [sources[0].id]: registeredExecForm.amountYuan };
-    }
+    tryPrefillSingleGroupOrBatch(registeredExecForm.amountYuan);
   } catch (e) {
     error.value = formatUnknownApiError(e, "互转实付账户上下文读取失败");
   } finally {
@@ -1194,6 +1341,10 @@ watch(
   () => registeredExecForm.amountYuan,
   (amountYuan) => {
     if (mode.value !== "registered_execute") return;
+    const groups = eligibleRegisteredSourceGroups.value;
+    if (groups.length === 1 && amountYuan.trim()) {
+      registeredProjectAllocations.value = { [groups[0].groupKey]: amountYuan.trim() };
+    }
     const sources = eligibleRegisteredSources.value;
     if (sources.length === 1 && sources[0]?.id && amountYuan.trim()) {
       registeredAllocations.value = { [sources[0].id]: amountYuan.trim() };
@@ -1296,16 +1447,38 @@ async function save() {
       if (BigInt(amountCents) > maxRemaining) {
         throw new Error(`本次转账金额超过剩余待转额度（${formatCentsDisplay(maxRemaining.toString())}）`);
       }
-      const sourceAllocations = eligibleRegisteredSources.value.flatMap(source => {
-        const raw = (registeredAllocations.value[source.id] ?? "").trim();
-        if (!raw) return [];
-        const cents = yuanTextToCentsText(raw);
-        if (BigInt(cents) <= 0n) return [];
-        return [{ sourceBatchId: source.id, amountCents: cents }];
-      });
-      const allocatedSum = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
-      if (!sourceAllocations.length || allocatedSum !== BigInt(amountCents)) {
-        throw new Error("请填写转出资金来源批次分摊，且合计必须等于本次实际转账金额");
+      const usingProjectMode = registeredAllocationMode.value === "project";
+      const projectAllocations = usingProjectMode
+        ? eligibleRegisteredSourceGroups.value.flatMap((group) => {
+            const raw = (registeredProjectAllocations.value[group.groupKey] ?? "").trim();
+            if (!raw) return [];
+            const cents = yuanTextToCentsText(raw);
+            if (BigInt(cents) <= 0n) return [];
+            return [{
+              projectStatus: group.projectStatus,
+              ...(group.projectStatus === "project" ? { projectId: group.projectId } : {}),
+              amountCents: cents
+            }];
+          })
+        : [];
+      const sourceAllocations = !usingProjectMode
+        ? eligibleRegisteredSources.value.flatMap(source => {
+            const raw = (registeredAllocations.value[source.id] ?? "").trim();
+            if (!raw) return [];
+            const cents = yuanTextToCentsText(raw);
+            if (BigInt(cents) <= 0n) return [];
+            return [{ sourceBatchId: source.id, amountCents: cents }];
+          })
+        : [];
+      const allocatedSum = usingProjectMode
+        ? projectAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n)
+        : sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+      if ((usingProjectMode ? !projectAllocations.length : !sourceAllocations.length) || allocatedSum !== BigInt(amountCents)) {
+        throw new Error(
+          usingProjectMode
+            ? "请按项目填写转出资金来源金额，且合计必须等于本次实际转账金额"
+            : "请填写转出资金来源批次分摊，且合计必须等于本次实际转账金额"
+        );
       }
       if (!registeredVoucherFile.value && !registeredVoucherFileId.value) {
         throw new Error("请上传本次转账的银行回单");
@@ -1338,7 +1511,7 @@ async function save() {
         amountCents,
         expectedSourceRegistrationId: ctx.source.currentRegistrationId,
         expectedDestinationRegistrationId: ctx.destination.currentRegistrationId,
-        sourceAllocations,
+        ...(usingProjectMode ? { projectAllocations } : { sourceAllocations }),
         voucherFileId: registeredVoucherFileId.value,
         ...(bankFeeCents ? { bankFeeCents } : {}),
         ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
@@ -2502,19 +2675,72 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   />
                 </t-form-item>
                 <div class="transfer-allocations">
-                  <h4>选择转出公司资金来源批次（合计须等于本次转账金额）</h4>
-                  <t-form-item
-                    v-for="batch in eligibleRegisteredSources"
-                    :key="batch.id"
-                    :label="sourceBatchLabel(batch)"
-                  >
-                    <JgMoneyInput
-                      :model-value="registeredAllocations[batch.id] ?? ''"
-                      unit="yuan"
-                      placeholder="本次从该批次转出金额（元）"
-                      @update:model-value="(val) => (registeredAllocations[batch.id] = val)"
-                    />
-                  </t-form-item>
+                  <div class="transfer-allocations__head">
+                    <div>
+                      <h4>
+                        {{
+                          registeredAllocationMode === "project"
+                            ? "按项目选择转出公司资金来源（同项目已自动合并，合计须等于本次转账金额）"
+                            : "按明细批次手工指定转出资金来源（合计须等于本次转账金额）"
+                        }}
+                      </h4>
+                      <p class="transfer-hint">
+                        已分摊 {{ formatCentsDisplay(registeredAllocatedTotalCents.toString()) }}
+                        <template v-if="registeredExecForm.amountYuan.trim()">
+                          / 本次实转 ¥{{ registeredExecForm.amountYuan.trim() }}
+                        </template>
+                        <template v-if="registeredAllocationMode === 'project'">
+                          · 提交时自动按先入先出扣减同项目下各来源批次，转入账户同项目自动合并为 1 笔
+                        </template>
+                      </p>
+                    </div>
+                    <t-button
+                      v-if="eligibleRegisteredSources.length > eligibleRegisteredSourceGroups.length"
+                      variant="text"
+                      size="small"
+                      theme="primary"
+                      @click="toggleRegisteredAllocationMode"
+                    >
+                      {{ registeredAllocationMode === "project" ? "展开明细批次手工微调" : "返回按项目合并选择" }}
+                    </t-button>
+                  </div>
+                  <template v-if="registeredAllocationMode === 'project'">
+                    <t-form-item
+                      v-for="group in eligibleRegisteredSourceGroups"
+                      :key="group.groupKey"
+                      :label="sourceGroupLabel(group)"
+                    >
+                      <div class="transfer-allocation-row">
+                        <JgMoneyInput
+                          :model-value="registeredProjectAllocations[group.groupKey] ?? ''"
+                          unit="yuan"
+                          placeholder="本次从该项目/资金池转出金额（元）"
+                          @update:model-value="(val) => (registeredProjectAllocations[group.groupKey] = val)"
+                        />
+                        <t-button
+                          variant="outline"
+                          size="small"
+                          @click="fillGroupAllocation(group)"
+                        >
+                          一键填入
+                        </t-button>
+                      </div>
+                    </t-form-item>
+                  </template>
+                  <template v-else>
+                    <t-form-item
+                      v-for="batch in eligibleRegisteredSources"
+                      :key="batch.id"
+                      :label="sourceBatchLabel(batch)"
+                    >
+                      <JgMoneyInput
+                        :model-value="registeredAllocations[batch.id] ?? ''"
+                        unit="yuan"
+                        placeholder="本次从该批次转出金额（元）"
+                        @update:model-value="(val) => (registeredAllocations[batch.id] = val)"
+                      />
+                    </t-form-item>
+                  </template>
                 </div>
                 <t-form-item label="银行回单凭证（必传）" required-mark>
                   <DurableFilePicker
@@ -2704,6 +2930,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-account-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); }
 .transfer-account-card, .transfer-allocations { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
 .transfer-allocations { gap: var(--jg-space-sm); }
+.transfer-allocations__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
+.transfer-allocation-row { display: flex; align-items: center; gap: var(--jg-space-sm); width: 100%; }
+.transfer-allocation-row > :first-child { flex: 1 1 auto; min-width: 0; }
 .transfer-account-card p, .transfer-dialog-body p { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .transfer-dialog-body p { font-size: inherit; }
 .transfer-row {

@@ -586,7 +586,215 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
       asOfDate: null,
       balanceYuan: null,
       hasPendingReview: false,
-      availableSources: []
+      availableSources: [],
+      availableSourceGroups: []
     });
+  });
+
+  it("groups same-project & pending batches in getContext, splits projectAllocations FIFO, merges destination batch into 1 row, and reverses merged batch accurately", async () => {
+    const createdDestBatches: Array<{ id?: string; registrationId: string; amountYuan: Prisma.Decimal; sourceStatus: string; sourceName: string | null; projectStatus: string; projectId: string | null; previousSourceBatchId: string | null }> = [];
+    const createdAllocRows: Array<{ executionId: string; sourceBatchId: string; receivedSourceBatchId: string; amountCents: bigint }> = [];
+
+    const sourceCurrentBatches = [
+      { id: "b-proj-1", lineNo: 1, amountYuan: new Prisma.Decimal("3000.0000"), sourceStatus: "known", sourceName: "期初结存", projectStatus: "project", projectId: "proj-1", previousSourceBatchId: null },
+      { id: "b-proj-2", lineNo: 2, amountYuan: new Prisma.Decimal("4000.0000"), sourceStatus: "known", sourceName: "工程回款", projectStatus: "project", projectId: "proj-1", previousSourceBatchId: null },
+      { id: "b-pend-1", lineNo: 3, amountYuan: new Prisma.Decimal("6000.0000"), sourceStatus: "known", sourceName: "统筹1", projectStatus: "pending", projectId: null, previousSourceBatchId: null },
+      { id: "b-pend-2", lineNo: 4, amountYuan: new Prisma.Decimal("4000.0000"), sourceStatus: "known", sourceName: "统筹2", projectStatus: "pending", projectId: null, previousSourceBatchId: null }
+    ];
+
+    const tx = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ position: { key: "finance_staff" } }]) },
+      companyTransfer: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "tr-merge-1",
+          code: "HZ-20261229-MERGE",
+          kind: "storage",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: "proj-1",
+          destinationProjectId: null,
+          amountCents: 1_500_000n,
+          voidedRemainingAmountCents: 0n,
+          reason: "资金转存合并测试",
+          frozenParties: { source: { name: "甲建工" }, destination: { name: "乙建工" } },
+          registeredExecutions: []
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "tr-merge-1",
+          code: "HZ-20261229-MERGE",
+          kind: "storage",
+          protocolVersion: 2,
+          status: "approved",
+          sourceCompanyId: "comp-a",
+          destinationCompanyId: "comp-b",
+          sourceProjectId: "proj-1",
+          destinationProjectId: null,
+          amountCents: 1_500_000n,
+          voidedRemainingAmountCents: 0n,
+          reason: "资金转存合并测试",
+          frozenParties: { source: { name: "甲建工" }, destination: { name: "乙建工" } },
+          originalFundMovementRelationshipId: null
+        })
+      },
+      registeredFundAccount: {
+        findFirst: jest.fn().mockImplementation(async (args: { where: { companyEntityId: string } }) => {
+          if (args.where.companyEntityId === "comp-a") {
+            return { id: "acc-a", scopeKey: "company:comp-a", kind: "company", companyEntityId: "comp-a", company: { id: "comp-a", name: "甲建工", isActive: true } };
+          }
+          return { id: "acc-b", scopeKey: "company:comp-b", kind: "company", companyEntityId: "comp-b", company: { id: "comp-b", name: "乙建工", isActive: true } };
+        }),
+        update: jest.fn().mockResolvedValue({})
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockImplementation(async (args: { where: { accountId: string; status?: string }; include?: unknown }) => {
+          if (args.where.status === "pending_review") return null;
+          if (args.where.accountId === "acc-a") {
+            return {
+              id: "reg-a-1",
+              accountId: "acc-a",
+              version: 1,
+              asOfDate: "2026-12-01",
+              balanceYuan: new Prisma.Decimal("17000.0000"),
+              coveredExecutionIds: [],
+              ...(args.include ? { sources: sourceCurrentBatches } : {})
+            };
+          }
+          return {
+            id: "reg-b-1",
+            accountId: "acc-b",
+            version: 1,
+            asOfDate: "2026-12-01",
+            balanceYuan: new Prisma.Decimal("2000.0000"),
+            coveredExecutionIds: [],
+            ...(args.include ? { sources: [] } : {})
+          };
+        }),
+        findMany: jest.fn().mockResolvedValue([{ id: "reg-a-1" }]),
+        create: jest.fn().mockImplementation(async (args: { data: { kind: string; balanceYuan: Prisma.Decimal } }) => ({
+          id: args.data.kind === "company_transfer_out" ? "reg-a-2" : "reg-b-2",
+          ...args.data
+        }))
+      },
+      registeredFundPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
+      fundAccountSourceBatch: {
+        findMany: jest.fn().mockResolvedValue(sourceCurrentBatches.map((b) => ({ id: b.id, previousSourceBatchId: null }))),
+        createMany: jest.fn().mockImplementation(async (args: { data: typeof createdDestBatches }) => {
+          for (const row of args.data) {
+            if (row.registrationId === "reg-b-2") createdDestBatches.push(row);
+          }
+          return { count: args.data.length };
+        })
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "草海排水改造" }]) },
+      registeredCompanyTransferExecution: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation(async (args: { data: Record<string, unknown> }) => ({
+          ...args.data,
+          reversedAt: null,
+          reversedByUserId: null,
+          reversalReason: null,
+          sourceReversalRegistrationId: null,
+          destinationReversalRegistrationId: null,
+          createdAt: new Date("2026-12-29T00:00:00.000Z")
+        }))
+      },
+      registeredCompanyTransferExecutionAllocation: {
+        createMany: jest.fn().mockImplementation(async (args: { data: typeof createdAllocRows }) => {
+          createdAllocRows.push(...args.data);
+          return { count: args.data.length };
+        })
+      },
+      fileObject: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "file-voucher-merge",
+          uploadedByUserId: "u-cashier",
+          storageStatus: "active",
+          contentSha256: "sha-merge",
+          purgeReceiptId: null,
+          supersedesFileObjectId: null
+        })
+      },
+      $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[] } | string) => {
+        const sql = typeof query === "string" ? query : (query?.strings ?? []).join(" ");
+        if (sql.includes("RegisteredFundAccount")) {
+          return [{ id: "acc-a" }, { id: "acc-b" }];
+        }
+        return [{ key: "finance_staff" }];
+      }),
+      $executeRaw: jest.fn().mockResolvedValue(1)
+    };
+    const prisma = {
+      ...tx,
+      $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)
+    };
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const funding = {
+      lockFundingContext: jest.fn().mockResolvedValue(undefined),
+      assertPersistedProjectFundingLedgerCoverage: jest.fn().mockResolvedValue(undefined)
+    };
+    const replay = { appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined) };
+    const service = new CompanyTransferRegisteredExecutionService(
+      prisma as never,
+      auth as never,
+      audit as never,
+      funding as never,
+      replay as never
+    );
+
+    const ctx = await service.getContext("u-cashier", "tr-merge-1");
+    expect(ctx.source.availableSourceGroups).toEqual([
+      expect.objectContaining({
+        groupKey: "project:proj-1",
+        projectStatus: "project",
+        projectId: "proj-1",
+        label: "草海排水改造",
+        availableCents: "700000",
+        batchCount: 2
+      }),
+      expect.objectContaining({
+        groupKey: "pending",
+        projectStatus: "pending",
+        projectId: null,
+        label: "公司统筹 / 待归属",
+        availableCents: "1000000",
+        batchCount: 2
+      })
+    ]);
+
+    await service.execute("u-cashier", "tr-merge-1", {
+      paidOn: "2026-12-29",
+      amountCents: "500000",
+      expectedSourceRegistrationId: "reg-a-1",
+      expectedDestinationRegistrationId: "reg-b-1",
+      projectAllocations: [
+        { projectStatus: "project", projectId: "proj-1", amountCents: "500000" }
+      ],
+      voucherFileId: "file-voucher-merge",
+      confirmationPassword: "pw",
+      idempotencyKey: "idem-merge-1"
+    });
+
+    // FIFO split across b-proj-1 (3000) + b-proj-2 (2000)
+    expect(createdAllocRows).toHaveLength(2);
+    expect(createdAllocRows.map((r) => [r.sourceBatchId, r.amountCents])).toEqual([
+      ["b-proj-1", 300_000n],
+      ["b-proj-2", 200_000n]
+    ]);
+    // Both allocations share ONE single merged destination batch
+    expect(new Set(createdAllocRows.map((r) => r.receivedSourceBatchId)).size).toBe(1);
+    expect(createdDestBatches).toHaveLength(1);
+    expect(createdDestBatches[0]).toMatchObject({
+      projectStatus: "project",
+      projectId: "proj-1",
+      sourceStatus: "known"
+    });
+    expect(createdDestBatches[0].amountYuan.toFixed(4)).toBe("5000.0000");
+    expect(createdDestBatches[0].sourceName).toContain("合并2笔");
   });
 });

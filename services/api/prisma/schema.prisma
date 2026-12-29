@@ -96,6 +96,7 @@ model User {
   expenseClaimPaymentBatches         ExpenseClaimPaymentBatch[]              @relation("ExpenseClaimPaymentBatchRecorder")
   companyTransferExecutionsExecuted  RegisteredCompanyTransferExecution[]    @relation("CompanyTransferExecutionActor")
   companyTransferExecutionsReversed  RegisteredCompanyTransferExecution[]    @relation("CompanyTransferExecutionReverser")
+  paymentQueuePrioritiesUpdated      PaymentQueuePriority[]                  @relation("PaymentQueuePriorityUpdater")
   userFormDrafts                     UserFormDraft[]                         @relation("UserFormDraftOwner")
   id                                 String                                  @id @default(uuid())
   phone                              String?                                 @unique
@@ -446,7 +447,7 @@ model FundAccountSourceBatch {
   companyPoolReceipt                    CompanyPoolReceipt?
   principalRepaymentBackfillAllocations PrincipalRepaymentBackfillSourceAllocation[]
   companyTransferSourceAllocations      RegisteredCompanyTransferExecutionAllocation[] @relation("CompanyTransferAllocSourceBatch")
-  companyTransferReceivedAllocation     RegisteredCompanyTransferExecutionAllocation?  @relation("CompanyTransferAllocReceivedBatch")
+  companyTransferReceivedAllocations    RegisteredCompanyTransferExecutionAllocation[] @relation("CompanyTransferAllocReceivedBatch")
   bankFeeAllocations                    BankFeeSourceAllocation[]
   outboundLoanDisbAllocations           OutboundLoanDisbursementSourceAllocation[]
   outboundLoanBackfillAllocations       OutboundLoanBackfillSourceAllocation[]
@@ -952,6 +953,10 @@ model OutboundLoan {
   projectNameSnapshot     String?
   amountYuan              Decimal   @db.Decimal(24, 4)
   disbursedYuan           Decimal   @default(0) @db.Decimal(24, 4)
+  voidedRemainingYuan     Decimal   @default(0) @db.Decimal(24, 4)
+  closedShortAt           DateTime?
+  closedShortByUserId     String?
+  closedShortReason       String?
   expectedRepayOn         String?
   preferredFundingChannel String?
   reason                  String
@@ -4857,6 +4862,9 @@ model PaymentRequest {
   approvedAmountCents                   BigInt?
   paidAmountCents                       BigInt             @default(0)
   remainingWithdrawnCents               BigInt?
+  remainingVoidedAt                     DateTime?
+  remainingVoidedByUserId               String?
+  remainingVoidReason                   String?
   paymentMatter                         String?
   amountCalculationExplanation          String?
   paymentSubjectType                    String             @default("our_company")
@@ -5813,6 +5821,9 @@ model SpotProcurementPayment {
   invalidatedAt                        DateTime?
   invalidatedByUserId                  String?
   invalidatedReason                    String?
+  closedShortAt                        DateTime?
+  closedShortByUserId                  String?
+  closedShortReason                    String?
   draftOrigin                          String?
   actualLines                          Json?
   sourcePaymentId                      String?
@@ -6631,6 +6642,10 @@ model ExpenseClaim {
   loanOffsetAmountCents              BigInt                      @default(0)
   companyPayableAmountCents          BigInt                      @default(0)
   fundedAmountCents                  BigInt                      @default(0)
+  voidedRemainingAmountCents         BigInt                      @default(0)
+  closedShortAt                      DateTime?
+  closedShortByUserId                String?
+  closedShortReason                  String?
   paymentSubject                     String?
   paymentSubjectCompanyEntityId      String?
   paymentSubjectNameSnapshot         String?
@@ -9365,6 +9380,10 @@ model CompanyTransfer {
   applicantUserId                    String
   approvedByUserId                   String?
   approvedAt                         DateTime?
+  voidedRemainingAmountCents         BigInt                               @default(0)
+  closedShortAt                      DateTime?
+  closedShortByUserId                String?
+  closedShortReason                  String?
   idempotencyKey                     String                               @unique
   requestFingerprint                 String
   createdAt                          DateTime                             @default(now())
@@ -9428,12 +9447,13 @@ model RegisteredCompanyTransferExecutionAllocation {
   execution             RegisteredCompanyTransferExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
   sourceBatchId         String
   sourceBatch           FundAccountSourceBatch             @relation("CompanyTransferAllocSourceBatch", fields: [sourceBatchId], references: [id], onDelete: Restrict)
-  receivedSourceBatchId String                             @unique
+  receivedSourceBatchId String
   receivedSourceBatch   FundAccountSourceBatch             @relation("CompanyTransferAllocReceivedBatch", fields: [receivedSourceBatchId], references: [id], onDelete: Restrict)
   amountCents           BigInt
 
   @@id([executionId, sourceBatchId])
   @@index([sourceBatchId], map: "RegCompanyTransferExecAlloc_sourceBatchId_idx")
+  @@index([receivedSourceBatchId], map: "RegCompanyTransferExecAlloc_receivedBatchId_idx")
 }
 
 model CompanyTransferEvent {
@@ -9845,6 +9865,10 @@ model TemporaryContractAdvance {
   requestedAmountCents           BigInt
   approvedAmountCents            BigInt?
   paidAmountCents                BigInt    @default(0)
+  voidedRemainingAmountCents     BigInt    @default(0)
+  closedShortAt                  DateTime?
+  closedShortByUserId            String?
+  closedShortReason              String?
   convertedAmountCents           BigInt    @default(0)
   refundedAmountCents            BigInt    @default(0)
   expenseConvertedAmountCents    BigInt    @default(0)
@@ -10077,4 +10101,20 @@ model ContractInvoiceReceipt {
   @@index([companyEntityId, status], map: "ContractInvoiceReceipt_companyEntityId_status_idx")
   @@index([reversesReceiptId], map: "ContractInvoiceReceipt_reversesReceiptId_idx")
   @@index([attachmentFileId], map: "ContractInvoiceReceipt_attachmentFileId_idx")
+}
+
+/// 财务与管理层共享的已批待付单据优先级标记（urgent 优先付 / normal 正常 / deferred 可暂缓）。
+model PaymentQueuePriority {
+  id              String   @id @default(uuid())
+  businessType    String
+  businessId      String
+  priority        String   @default("normal")
+  note            String?
+  updatedByUserId String
+  updatedBy       User     @relation("PaymentQueuePriorityUpdater", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([businessType, businessId], map: "PaymentQueuePriority_business_key")
+  @@index([priority, updatedAt(sort: Desc)], map: "PaymentQueuePriority_priority_updatedAt_idx")
 }
