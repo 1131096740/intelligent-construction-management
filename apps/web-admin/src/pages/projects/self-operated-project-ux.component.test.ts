@@ -501,6 +501,16 @@ describe("self-operated general contractor project UX components", () => {
             })
           };
         }
+        if (name === "../../../components/JgFileUploader.vue") {
+          return {
+            default: defineComponent({
+              render: () => h("JgFileUploader")
+            })
+          };
+        }
+        if (name === "../../../lib/unlinked-file-cleanup") {
+          return { discardUnlinkedPrivateFileWithCapability: async () => null };
+        }
         if (name === "../../../lib/deep-link-focus") {
           return { scrollDeepLinkTargetIntoView: () => false };
         }

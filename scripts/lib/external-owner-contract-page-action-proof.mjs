@@ -173,6 +173,16 @@ const ACTIONS = {
     wrappers: [{ apiFile: FILE_API, name: "downloadPrivateFileByTicket" }],
     serverPins: [[EXT_CONTROLLER, '@Get(":applicationId")']]
   },
+  "owner-contract.file.upload": {
+    page: OWNER_PANEL,
+    route: "/项目经营",
+    handler: "uploadOwnerContractScanFileWithCapability",
+    capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
+    guardPin: "data.value?.availableActions.includes(\"record_owner_contract\")",
+    read: OWNER_LIST_READ,
+    wrappers: [{ apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" }],
+    serverPins: [[PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/file-uploads")']]
+  },
   "owner-contract.record": {
     page: OWNER_PANEL,
     route: "/项目经营",
@@ -182,11 +192,9 @@ const ACTIONS = {
     guardPin: "data.value?.availableActions.includes(\"record_owner_contract\")",
     read: OWNER_LIST_READ,
     wrappers: [
-      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
       { apiFile: OWNER_API, name: "recordProjectOwnerContract" }
     ],
     serverPins: [
-      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/file-uploads")'],
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts")']
     ]
   },
@@ -199,7 +207,6 @@ const ACTIONS = {
     guardPin: "if (recordBusy.value || !editingContract.value) return;",
     read: OWNER_LIST_READ,
     wrappers: [
-      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
       { apiFile: OWNER_API, name: "updateProjectOwnerContractDraft" }
     ],
     serverPins: [
@@ -215,7 +222,6 @@ const ACTIONS = {
     guardPin: "if (recordBusy.value || !editingContract.value) return;",
     read: OWNER_LIST_READ,
     wrappers: [
-      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
       { apiFile: OWNER_API, name: "resubmitProjectOwnerContract" }
     ],
     serverPins: [
@@ -231,11 +237,9 @@ const ACTIONS = {
     guardPin: "data.value?.availableActions.includes(\"record_owner_contract\")",
     read: OWNER_LIST_READ,
     wrappers: [
-      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
       { apiFile: OWNER_API, name: "recordProjectOwnerContractSupplement" }
     ],
     serverPins: [
-      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/file-uploads")'],
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements")']
     ]
   },
@@ -248,7 +252,6 @@ const ACTIONS = {
     guardPin: "if (supplementBusy.value || !supplementTarget.value || !editingSupplement.value) return;",
     read: OWNER_LIST_READ,
     wrappers: [
-      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
       { apiFile: OWNER_API, name: "updateProjectOwnerContractSupplementDraft" }
     ],
     serverPins: [
@@ -264,7 +267,6 @@ const ACTIONS = {
     guardPin: "if (supplementBusy.value || !supplementTarget.value || !editingSupplement.value) return;",
     read: OWNER_LIST_READ,
     wrappers: [
-      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
       { apiFile: OWNER_API, name: "resubmitProjectOwnerContractSupplement" }
     ],
     serverPins: [

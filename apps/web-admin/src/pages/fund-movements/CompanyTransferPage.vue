@@ -8,11 +8,13 @@ import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input"
 import { chinaDateOnly, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
-import type { UploadFile } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgAmount from "../../components/JgAmount.vue";
@@ -42,6 +44,7 @@ import {
 } from "../../lib/ledger-plain-text";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
 import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import {
   abandonCompanyTransfer,
   createCompanyTransfer,
@@ -114,17 +117,11 @@ const detail = ref<TransferRow | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
 
-const transferEvidencePicker = ref<InstanceType<typeof DurableFilePicker>>();
-const transferEvidenceFiles = ref<UploadFile[]>([]);
-const transferEvidenceScope = `company-transfer:${crypto.randomUUID()}`;
-
-const registeredVoucherPicker = ref<InstanceType<typeof DurableFilePicker>>();
-const registeredVoucherFiles = ref<UploadFile[]>([]);
-const registeredVoucherFile = ref<File | null>(null);
+const transferEvidenceFiles = ref<JgUploaderFileItem[]>([]);
+const sessionUploadedEvidenceFileId = ref("");
+const registeredVoucherFiles = ref<JgUploaderFileItem[]>([]);
 const registeredVoucherFileId = ref("");
-const registeredVoucherScope = `company-transfer-voucher:${crypto.randomUUID()}`;
 
-const runTransferAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
 const filteredVisibleRows = computed(() =>
   isTransferDetail.value
@@ -413,7 +410,6 @@ const comment = ref("");
 const bank = ref("");
 const outgoing = ref("");
 const banks = ref<Array<{ value: string; label: string }>>([]);
-const file = ref<File | null>(null);
 const fileId = ref("");
 let openedOriginal = false;
 let generation = 0;
@@ -562,7 +558,7 @@ const transferLeaveGuard = useUnsavedChangesGuard({
         form.accountRemark.trim() ||
         form.amountYuan.trim() ||
         form.reason.trim() ||
-        file.value
+        transferEvidenceFiles.value.length > 0
       )
   ),
   message: "当前公司互转申请表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
@@ -1309,16 +1305,12 @@ async function buildDraftOrResubmitPayload() {
     throw new Error("请选择当前可归还的原往来");
   }
   const [type, id] = draft.original.split(":");
-  const originalSource = draft.kind === "repayment" && type !== "loan" ? draft.original : "";
   const amountCents = yuanTextToCentsText(draft.amountYuan);
   if (BigInt(amountCents) <= 0n) {
     throw new Error("申请金额必须大于零");
   }
   if (!draft.reason.trim()) {
     throw new Error("请填写互转用途和依据");
-  }
-  if (file.value && !fileId.value) {
-    fileId.value = (await uploadCompanyTransferEvidenceFileWithCapability(file.value, file.value.name, originalSource)).id;
   }
   return {
     kind: draft.kind,
@@ -1348,6 +1340,8 @@ async function saveDraftOnly() {
     const payload = await buildDraftOrResubmitPayload();
     await saveCompanyTransferDraftWithCapability(selected.value.id, payload);
     transferLeaveGuard.markSubmitted();
+    sessionUploadedEvidenceFileId.value = "";
+    transferEvidenceFiles.value = [];
     mode.value = "";
     selected.value = null;
     await load();
@@ -1358,7 +1352,23 @@ async function saveDraftOnly() {
   }
 }
 
+function discardUnsubmittedTransferFiles() {
+  const staleEvidenceId = sessionUploadedEvidenceFileId.value;
+  sessionUploadedEvidenceFileId.value = "";
+  transferEvidenceFiles.value = [];
+  if (staleEvidenceId) {
+    void discardUnlinkedPrivateFileWithCapability(staleEvidenceId);
+  }
+  const staleVoucherId = registeredVoucherFileId.value;
+  registeredVoucherFileId.value = "";
+  registeredVoucherFiles.value = [];
+  if (staleVoucherId) {
+    void discardUnlinkedPrivateFileWithCapability(staleVoucherId);
+  }
+}
+
 async function start(action: string, row: TransferRow | null = null, fromOriginal = false) {
+  discardUnsubmittedTransferFiles();
   if (action === "create") transferLeaveGuard.resetSubmitted();
   fixedOriginal.value = fromOriginal;
   approvalDuty.value = null;
@@ -1370,11 +1380,9 @@ async function start(action: string, row: TransferRow | null = null, fromOrigina
   reversalReason.value = "";
   bank.value = "";
   outgoing.value = "";
-  file.value = null;
   fileId.value = "";
   transferEvidenceFiles.value = [];
   registeredVoucherFiles.value = [];
-  registeredVoucherFile.value = null;
   registeredVoucherFileId.value = "";
   resetRegisteredExecVoidState();
   form.accountRemark = "";
@@ -1423,17 +1431,65 @@ function startRegisteredReversal(row: TransferRow, execution: RegisteredCompanyT
   reversalReason.value = "";
 }
 
-function onTransferEvidenceFilesChange(files: UploadFile[]) {
-  transferEvidenceFiles.value = files;
-  const latest = files[files.length - 1]?.raw;
-  file.value = latest instanceof File ? latest : null;
-  fileId.value = "";
+async function handleTransferEvidenceDirectUpload(rawFile: File): Promise<JgFileUploadResult> {
+  const [type] = form.original.split(":");
+  const originalSource = form.kind === "repayment" && type !== "loan" ? form.original : "";
+  error.value = "";
+  const uploaded = await uploadCompanyTransferEvidenceFileWithCapability(
+    rawFile,
+    rawFile.name,
+    originalSource
+  );
+  if (mode.value !== "create" && mode.value !== "edit_draft") {
+    void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+    throw new Error("当前申请窗口已关闭，请重新上传");
+  }
+  fileId.value = uploaded.id;
+  sessionUploadedEvidenceFileId.value = uploaded.id;
+  return {
+    fileId: uploaded.id,
+    fileName: rawFile.name,
+    mimeType: rawFile.type || undefined,
+    sizeBytes: rawFile.size
+  };
 }
 
-function onRegisteredVoucherFilesChange(files: UploadFile[]) {
-  registeredVoucherFiles.value = files;
-  const latest = files[files.length - 1]?.raw;
-  registeredVoucherFile.value = latest instanceof File ? latest : null;
+function handleTransferEvidenceRemoved() {
+  if (sessionUploadedEvidenceFileId.value && fileId.value === sessionUploadedEvidenceFileId.value) {
+    fileId.value = mode.value === "edit_draft" ? (selected.value?.evidenceFileId ?? "") : "";
+  }
+  sessionUploadedEvidenceFileId.value = "";
+}
+
+async function handleRegisteredVoucherDirectUpload(
+  rawFile: File,
+  options: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
+  const row = selected.value;
+  if (!row || mode.value !== "registered_execute") {
+    throw new Error("当前互转实付窗口尚未就绪，请重新打开");
+  }
+  error.value = "";
+  const uploaded = await uploadCompanyTransferRegisteredVoucherWithCapability(
+    row.id,
+    rawFile,
+    rawFile.name,
+    options.idempotencyKey
+  );
+  if (mode.value !== "registered_execute" || selected.value?.id !== row.id) {
+    void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+    throw new Error("当前实付窗口已切换，请重新上传回单");
+  }
+  registeredVoucherFileId.value = uploaded.id;
+  return {
+    fileId: uploaded.id,
+    fileName: rawFile.name,
+    mimeType: rawFile.type || undefined,
+    sizeBytes: rawFile.size
+  };
+}
+
+function handleRegisteredVoucherRemoved() {
   registeredVoucherFileId.value = "";
 }
 
@@ -1480,9 +1536,6 @@ async function save() {
       }
       const confirmationPassword = password.value;
       const idempotencyKey = key;
-      if (file.value && !fileId.value) {
-        fileId.value = (await uploadCompanyTransferEvidenceFileWithCapability(file.value, file.value.name, originalSource)).id;
-      }
       await createCompanyTransferWithCapability(
         {
           kind: draft.kind,
@@ -1508,10 +1561,14 @@ async function save() {
         originalSource
       );
       transferLeaveGuard.markSubmitted();
+      sessionUploadedEvidenceFileId.value = "";
+      transferEvidenceFiles.value = [];
     } else if (mode.value === "edit_draft") {
       const payload = await buildDraftOrResubmitPayload();
       await resubmitCompanyTransferWithCapability(selected.value!.id, payload);
       transferLeaveGuard.markSubmitted();
+      sessionUploadedEvidenceFileId.value = "";
+      transferEvidenceFiles.value = [];
     } else if (["approve", "reject", "return_to_previous", "withdraw"].includes(mode.value)) {
       if (mode.value === "return_to_previous" && !comment.value.trim()) {
         throw new Error("退回上一审批节点时请填写原因");
@@ -1581,8 +1638,8 @@ async function save() {
             : "请填写转出资金来源批次分摊，且合计必须等于本次实际转账金额"
         );
       }
-      if (!registeredVoucherFile.value && !registeredVoucherFileId.value) {
-        throw new Error("请上传本次转账的银行回单");
+      if (!registeredVoucherFileId.value) {
+        throw new Error("请先上传本次转账的银行回单");
       }
       const proxyError = validateDirectorProxyReason(
         registeredExecForm.directorProxyReason,
@@ -1604,15 +1661,6 @@ async function save() {
         true
       );
       if (!password.value.trim()) throw new Error("请输入当前登录密码确认实付");
-      if (!registeredVoucherFileId.value && registeredVoucherFile.value) {
-        const uploaded = await uploadCompanyTransferRegisteredVoucherWithCapability(
-          row.id,
-          registeredVoucherFile.value,
-          registeredVoucherFile.value.name,
-          key
-        );
-        registeredVoucherFileId.value = uploaded.id;
-      }
       const normalizedProxyReason = normalizeDirectorProxyReason(
         registeredExecForm.directorProxyReason,
         isDirectorProxyExecution.value
@@ -1632,6 +1680,8 @@ async function save() {
         confirmationPassword: password.value,
         idempotencyKey: key
       });
+      registeredVoucherFileId.value = "";
+      registeredVoucherFiles.value = [];
       registeredExecForm.voidRemainingAfterPayment = false;
       registeredExecForm.voidRemainingReason = "";
     } else if (mode.value === "registered_reverse") {
@@ -1830,8 +1880,14 @@ watch(
     }
   }
 );
+watch(mode, (next, prev) => {
+  if (!next && prev) {
+    discardUnsubmittedTransferFiles();
+  }
+});
 onBeforeUnmount(() => {
   generation++;
+  discardUnsubmittedTransferFiles();
   abortReturnToPreviousLookups();
   abortAllFilePreviews();
   password.value = "";
@@ -2709,16 +2765,21 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               <t-textarea v-model="form.reason" placeholder="请说明本次公司间互转的业务用途" />
             </t-form-item>
             <t-form-item label="申请依据附件（选填）">
-              <DurableFilePicker
-                ref="transferEvidencePicker"
-                :model-value="transferEvidenceFiles"
-                :owner="auth.user?.id || 'company-transfer'"
-                :scope="transferEvidenceScope"
+              <JgFileUploader
+                v-model="transferEvidenceFiles"
+                variant="dropzone"
+                :max="1"
                 accept=".pdf,.png,.jpg,.jpeg,.webp"
-                :limit-bytes="20 * 1024 * 1024"
+                :max-bytes="20 * 1024 * 1024"
                 :disabled="busy"
-                :run-mutation="runTransferAttachmentMutation"
-                @update:model-value="onTransferEvidenceFilesChange"
+                :upload="handleTransferEvidenceDirectUpload"
+                label="上传申请依据附件"
+                select-button-text="选择申请依据"
+                hint="支持 PDF、JPG、PNG、WEBP，支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+                preview-reason="公司互转申请依据在线预览"
+                download-reason="公司互转申请依据下载"
+                pdf-preview-mode="dialog"
+                @remove="handleTransferEvidenceRemoved"
               />
             </t-form-item>
           </template>
@@ -2888,16 +2949,21 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   </template>
                 </div>
                 <t-form-item label="银行回单凭证（必传）" required-mark>
-                  <DurableFilePicker
-                    ref="registeredVoucherPicker"
-                    :model-value="registeredVoucherFiles"
-                    :owner="auth.user?.id || 'company-transfer-voucher'"
-                    :scope="registeredVoucherScope"
+                  <JgFileUploader
+                    v-model="registeredVoucherFiles"
+                    variant="dropzone"
+                    :max="1"
                     accept=".pdf,.png,.jpg,.jpeg,.webp"
-                    :limit-bytes="20 * 1024 * 1024"
+                    :max-bytes="20 * 1024 * 1024"
                     :disabled="busy"
-                    :run-mutation="runTransferAttachmentMutation"
-                    @update:model-value="onRegisteredVoucherFilesChange"
+                    :upload="handleRegisteredVoucherDirectUpload"
+                    label="上传银行回单凭证"
+                    select-button-text="选择银行回单"
+                    hint="支持 PDF、JPG、PNG、WEBP，支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+                    preview-reason="公司互转银行回单在线预览"
+                    download-reason="公司互转银行回单下载"
+                    pdf-preview-mode="dialog"
+                    @remove="handleRegisteredVoucherRemoved"
                   />
                 </t-form-item>
                 <DirectorProxyPaymentField

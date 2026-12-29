@@ -104,12 +104,12 @@
 
 ### 4.3 V3 标准底座清单、按钮层级与交互确认分级（L0–L3）
 
-- **15 个 V3 唯一标准底座**：`JgPageHeader`（V2）、`JgDetailHeader`、`JgWorkbenchShell`（V2）、`JgLedgerCard`、`JgFilterBar`（V2，必填 `filterMode: "server" | "client-all"`，关键词框 `clamp(220px, 24vw, 320px)`）、`JgBusinessRecordLink`（V2，默认 `newTab: false`，穿透详情/联查/PDF 预览显式 `:new-tab="true"`）、`JgMoneyInput`（必填 `unit: "yuan" | "cents"`）、`JgActionButton`（带 `disabledReason` Tooltip 与键盘聚焦）、`JgBrandMark`、`SensitiveActionDialog`（V2，`confirmTheme` 默认 `"danger"`）、`BusinessEntryFieldControl`（V2）、`JgResultState`、`feedback-toast.ts`（成功 `2500ms`/警告 `4500ms`/错误 `7000ms`）、`useUnsavedChangesGuard`（协同 `useServerFormDraft`）、401 原位解锁 `JgIdleLockDialog`（接口 `401` 时调用 `auth.markSessionExpired()` 保留当前表单与 DOM，原位校验密码及 2FA 后恢复，不踢回登录页丢数据）。
-- **已彻底退役并永久阻断回流的 11 个旧轨组件**：`ActualPurchaseBatchPanel`、`BusinessTableToolbar`、`BusinessPageHeader`、`BusinessDetailHeader`、`BusinessStatusText`、`BusinessHelp`、`JgActionBar`、`JgApprovalTimeline`、`MoneyInput`、`YuanMoneyInput`、`EmptyBusinessState`。
+- **16 个 V3 唯一标准底座**：`JgPageHeader`（V2）、`JgDetailHeader`、`JgWorkbenchShell`（V2）、`JgLedgerCard`、`JgFilterBar`（V2，必填 `filterMode: "server" | "client-all"`，关键词框 `clamp(220px, 24vw, 320px)`）、`JgBusinessRecordLink`（V2，默认 `newTab: false`，穿透详情/联查/PDF 预览显式 `:new-tab="true"`）、`JgMoneyInput`（必填 `unit: "yuan" | "cents"`）、`JgActionButton`（带 `disabledReason` Tooltip 与键盘聚焦）、`JgBrandMark`、`SensitiveActionDialog`（V2，`confirmTheme` 默认 `"danger"`）、`BusinessEntryFieldControl`（V2）、`JgResultState`、`JgFileUploader`（全站唯一上传底座，支持点击/拖拽/智能 Ctrl+V 粘贴/移动端拍照、0ms 本地即时预览、自动图片压缩与未绑定临时文件静默清理，与 `JgInlineFileGallery` 协同并严守 `z-index <= 2550 < 2600` 水印防遮挡红线）、`feedback-toast.ts`（成功 `2500ms`/警告 `4500ms`/错误 `7000ms`）、`useUnsavedChangesGuard`（协同 `useServerFormDraft`）、401 原位解锁 `JgIdleLockDialog`（接口 `401` 时调用 `auth.markSessionExpired()` 保留当前表单与 DOM，原位校验密码及 2FA 后恢复，不踢回登录页丢数据）。
+- **已彻底退役并永久阻断回流的 12 个旧轨组件**：`ActualPurchaseBatchPanel`、`BusinessTableToolbar`、`BusinessPageHeader`、`BusinessDetailHeader`、`BusinessStatusText`、`BusinessHelp`、`DurableFilePicker`、`JgActionBar`、`JgApprovalTimeline`、`MoneyInput`、`YuanMoneyInput`、`EmptyBusinessState`。
 - **按钮尺寸与统一文案**：桌面筛选与页头控件统一 `size="medium"`（`32px`，高度差 `<= 2px`），每页页头最多 1 个实心 `primary` 主动作，行末操作用蓝色文字链接；禁用核心操作必带中文 `disabledReason`；全站严禁静态「刷新」按钮（仅报错重试或极少数声明 `ui-rules-ignore: async-status-poll` 例外）。
 - **交互防误触分级 L0–L3**（注意：**L0–L3 仅定义前端交互确认形式，代码测试验证分档遵循 `AGENTS.md` T1/T2/T3**，凡涉及 L3 动作的前后端改动工程分档一律归属 **T1**）：
-  - **L0（直执无弹窗）**：查询、重置、切页签、保存草稿、复制单号、下载文件、增删空行。
-  - **L1（`<t-popconfirm>` 轻确认）**：撤回草稿、删除草稿/明细行/附件/条款、结束临时填写、退出登录。
+  - **L0（直执无弹窗）**：查询、重置、切页签、保存草稿、复制单号、下载文件、增删空行、移除未提交/草稿附件（点 `×` 直接移除并后台静默清理未绑定临时文件，不弹二次确认气泡）。
+  - **L1（`<t-popconfirm>` 轻确认）**：撤回草稿、删除草稿/明细行/条款、结束临时填写、退出登录。
   - **L2（`SensitiveActionDialog` 免密码 + 必填原因）**：驳回/退回、撤销委托、停用主体/人员、强制下线设备、发布模板版式、作废单据、放弃表外草稿。
   - **L3（`SensitiveActionDialog` 必填登录密码 + 结构化 `facts` 核对卡）**：登记实付/合并实付、终审入账、冲红/期初更正、暂付转挂/转费用、现金交接/接收、项目收口分润确认、敏感财务全量导出。
 

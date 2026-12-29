@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../../auth/auth.store";
-import DurableFilePicker from "../../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../../components/JgFileUploader.vue";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
@@ -27,6 +29,7 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { todayBeijingDate } from "../../../lib/date-display";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 import UpwardRemittanceFundLinkagePanel from "./UpwardRemittanceFundLinkagePanel.vue";
 import { useUpwardRemittanceFundLinkage } from "./useUpwardRemittanceFundLinkage";
 
@@ -51,10 +54,9 @@ const settlements = ref<ProjectAffiliateSettlementFactReadModel[]>([]);
 const reference = ref<ProjectUpstreamFundReferenceOptionsReadModel | null>(null);
 const paymentRequestOptions = ref<ProjectAffiliatePaymentRequestOptionReadModel[]>([]);
 const auth = useAuthStore();
-const evidenceFile = ref<File | null>(null);
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const paymentScopePrefix = `construction-payment:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
+const evidenceUploading = ref(false);
+const stagedEvidenceFiles = ref<JgUploaderFileItem[]>([]);
+const uploadedEvidenceFileId = ref("");
 const idempotencyKey = ref(crypto.randomUUID());
 const paymentCapability = ref<string[]>([]);
 const remittanceCapability = ref<string[]>([]);
@@ -208,13 +210,13 @@ const confirmButtonConfig = computed(() => {
     return {
       content: "核实到账并一步确认",
       loading: submitting.value,
-      disabled: loading.value || submitting.value || !remittanceLinkage.canSubmit.value
+      disabled: loading.value || submitting.value || evidenceUploading.value || !remittanceLinkage.canSubmit.value
     };
   }
   return {
     content: "登记并汇总",
     loading: submitting.value,
-    disabled: loading.value || submitting.value
+    disabled: loading.value || submitting.value || evidenceUploading.value
   };
 });
 
@@ -272,18 +274,34 @@ function syncDefaultBranch() {
   }
 }
 
+function discardUploadedEvidenceFile() {
+  const staleId = uploadedEvidenceFileId.value;
+  uploadedEvidenceFileId.value = "";
+  stagedEvidenceFiles.value = [];
+  if (staleId) {
+    void discardUnlinkedPrivateFileWithCapability(staleId);
+  }
+}
+
+watch(
+  () => branch.value,
+  () => {
+    discardUploadedEvidenceFile();
+  }
+);
+
 watch(
   () => props.modelValue,
   async (open) => {
     if (!open) {
+      discardUploadedEvidenceFile();
       remittanceForm.confirmationPassword = "";
       return;
     }
     error.value = "";
     message.value = "";
     openingRequiredError.value = false;
-    evidenceFile.value = null;
-    stagedEvidenceFiles.value = [];
+    discardUploadedEvidenceFile();
     remittanceForm.confirmationPassword = "";
     showOptionalRemittanceFields.value = false;
     idempotencyKey.value = crypto.randomUUID();
@@ -344,11 +362,57 @@ watch(
   }
 );
 
-function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1]?.raw;
-  evidenceFile.value = latest instanceof File ? latest : null;
+function handleEvidenceRemoved() {
+  uploadedEvidenceFileId.value = "";
 }
+
+async function handleDownstreamEvidenceDirectUpload(file: File): Promise<JgFileUploadResult> {
+  const projectId = props.projectId;
+  evidenceUploading.value = true;
+  error.value = "";
+  try {
+    const fileId = await uploadDownstreamEvidenceWithCapability(projectId, file);
+    if (!props.modelValue || branch.value !== "downstream" || props.projectId !== projectId) {
+      void discardUnlinkedPrivateFileWithCapability(fileId);
+      throw new Error("当前登记窗口已切换，请重新上传");
+    }
+    uploadedEvidenceFileId.value = fileId;
+    return {
+      fileId,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
+  } finally {
+    evidenceUploading.value = false;
+  }
+}
+
+async function handleRemittanceEvidenceDirectUpload(file: File): Promise<JgFileUploadResult> {
+  const projectId = props.projectId;
+  evidenceUploading.value = true;
+  error.value = "";
+  try {
+    const fileId = await uploadRemittanceEvidenceWithCapability(projectId, file);
+    if (!props.modelValue || branch.value !== "remittance" || props.projectId !== projectId) {
+      void discardUnlinkedPrivateFileWithCapability(fileId);
+      throw new Error("当前登记窗口已切换，请重新上传");
+    }
+    uploadedEvidenceFileId.value = fileId;
+    return {
+      fileId,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
+  } finally {
+    evidenceUploading.value = false;
+  }
+}
+
+onBeforeUnmount(() => {
+  discardUploadedEvidenceFile();
+});
 
 async function uploadDownstreamEvidenceWithCapability(
   projectId: string,
@@ -433,15 +497,10 @@ async function submit() {
       if (!downstreamForm.externalPaymentReference.trim()) {
         throw new Error("请填写外部付款唯一流水号，防止同一笔重复登记");
       }
-      if (downstreamForm.basisType === "written" && !evidenceFile.value) {
+      if (downstreamForm.basisType === "written" && !uploadedEvidenceFileId.value) {
         throw new Error("书面依据必须上传付款依据文件");
       }
-      const evidenceFileId = evidenceFile.value
-        ? await uploadDownstreamEvidenceWithCapability(
-            props.projectId,
-            evidenceFile.value
-          )
-        : undefined;
+      const evidenceFileId = uploadedEvidenceFileId.value || undefined;
       await recordDownstreamWithCapability(props.projectId, {
         contractLedgerId: downstreamForm.contractLedgerId,
         settlementLedgerId: downstreamForm.settlementLedgerId || undefined,
@@ -456,6 +515,9 @@ async function submit() {
         description: downstreamForm.description || undefined,
         idempotencyKey: idempotencyKey.value
       });
+      uploadedEvidenceFileId.value = "";
+      stagedEvidenceFiles.value = [];
+      idempotencyKey.value = crypto.randomUUID();
       message.value = "施工企业付下游已登记待独立确认；同一笔外部流水不能重复登记。";
     } else {
       if (!canRecordRemittance.value) {
@@ -479,12 +541,7 @@ async function submit() {
       if (!password.trim()) {
         throw new Error("请输入当前登录密码以一步确认到账");
       }
-      const evidenceFileId = evidenceFile.value
-        ? await uploadRemittanceEvidenceWithCapability(
-            props.projectId,
-            evidenceFile.value
-          )
-        : undefined;
+      const evidenceFileId = uploadedEvidenceFileId.value || undefined;
       const treatment = remittanceForm.fundOpeningTreatment;
       const result = (await recordRemittanceWithCapability(props.projectId, {
         confirmedReceipt: true,
@@ -512,7 +569,7 @@ async function submit() {
       remittanceForm.evidenceReference = "";
       remittanceForm.invoiceRecordId = "";
       remittanceForm.description = "";
-      evidenceFile.value = null;
+      uploadedEvidenceFileId.value = "";
       stagedEvidenceFiles.value = [];
       idempotencyKey.value = crypto.randomUUID();
       await remittanceLinkage.refreshContext();
@@ -678,15 +735,20 @@ async function submit() {
         </label>
         <div class="construction-payment-dialog__upload">
           <span>付款依据文件</span>
-          <DurableFilePicker
-            :model-value="stagedEvidenceFiles"
-            :owner="auth.user?.id || 'construction-payment'"
-            :scope="`${paymentScopePrefix}:downstream:${projectId}`"
+          <JgFileUploader
+            v-model="stagedEvidenceFiles"
+            variant="compact"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            :limit-bytes="20 * 1024 * 1024"
+            :max-bytes="20 * 1024 * 1024"
             :disabled="submitting"
-            :run-mutation="runAttachmentMutation"
-            @update:model-value="onEvidenceFilesChange"
+            :upload="handleDownstreamEvidenceDirectUpload"
+            select-button-text="选择付款依据"
+            hint="支持 PDF、图片、Excel、Word，支持拖拽或粘贴，选完即上传并可预览"
+            preview-reason="施工企业付下游依据在线预览"
+            download-reason="施工企业付下游依据下载"
+            pdf-preview-mode="dialog"
+            @remove="handleEvidenceRemoved"
           />
         </div>
         <label>
@@ -790,15 +852,20 @@ async function submit() {
           <template #after-evidence>
             <div class="construction-payment-dialog__upload">
               <span>银行回单附件（PDF/图片，选填）</span>
-              <DurableFilePicker
-                :model-value="stagedEvidenceFiles"
-                :owner="auth.user?.id || 'construction-payment'"
-                :scope="`${paymentScopePrefix}:remittance:${projectId}`"
+              <JgFileUploader
+                v-model="stagedEvidenceFiles"
+                variant="compact"
+                :max="1"
                 accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-                :limit-bytes="20 * 1024 * 1024"
+                :max-bytes="20 * 1024 * 1024"
                 :disabled="submitting"
-                :run-mutation="runAttachmentMutation"
-                @update:model-value="onEvidenceFilesChange"
+                :upload="handleRemittanceEvidenceDirectUpload"
+                select-button-text="选择银行回单"
+                hint="支持 PDF、图片、Excel、Word，支持拖拽或粘贴，选完即上传并可预览"
+                preview-reason="施工企业回款回单在线预览"
+                download-reason="施工企业回款回单下载"
+                pdf-preview-mode="dialog"
+                @remove="handleEvidenceRemoved"
               />
             </div>
           </template>

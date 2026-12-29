@@ -155,9 +155,10 @@ describe("Cross-domain void-remaining frontend audit fixes", () => {
       /<p v-if="isV2Transfer\(r\)">[\s\S]*?<\/p>\s*<p v-else>[\s\S]*?<\/p>\s*<t-alert\s+v-if="formatTransferShortClosedSummary\(r\)"/u
     );
     const reasonIdx = src.indexOf('throw new Error("勾选作废剩余待转额度时，请填写作废原因（2-500字）")');
-    const uploadIdx = src.indexOf("uploadCompanyTransferRegisteredVoucherWithCapability(");
+    const executeIdx = src.indexOf("executeCompanyTransferRegisteredWithCapability(", reasonIdx);
     expect(reasonIdx).toBeGreaterThan(-1);
-    expect(uploadIdx).toBeGreaterThan(reasonIdx);
+    expect(executeIdx).toBeGreaterThan(reasonIdx);
+    expect(src).toContain("discardUnlinkedPrivateFileWithCapability");
   });
 
   it("OutboundLoanDetailPage & OutboundLoanDisbursementPanel pass raw 4dp yuan strings and use exact 10,000ths BigInt math", () => {

@@ -73,14 +73,12 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     }
   });
 
-  it("财务域非巨页 7 个表单/弹窗全部移除原生 <input type=\"file\"> 并统一迁入 JgFileUploader / DurableFilePicker", () => {
+  it("财务域非巨页 7 个表单/弹窗全部移除原生 <input type=\"file\"> 并统一迁入 JgFileUploader（0 残留 DurableFilePicker）", () => {
     const unifiedUploaderFiles = [
       "pages/funds/FundAdvanceFormPage.vue",
       "pages/funds/FundCashReturnFormPage.vue",
       "pages/funds/NonOperatingIncomeFormPage.vue",
-      "pages/funds/OfflinePaidBackfillCreatePage.vue"
-    ];
-    const pendingMigrationFiles = [
+      "pages/funds/OfflinePaidBackfillCreatePage.vue",
       "pages/fund-movements/CompanyTransferPage.vue",
       "pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue",
       "pages/projects/components/ConstructionEnterprisePaymentDialog.vue"
@@ -90,15 +88,7 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
       const source = readSrc(file);
       expect(source, `${file} must not contain native file input`).not.toMatch(/type="file"/i);
       expect(source, `${file} must use JgFileUploader`).toContain("<JgFileUploader");
-      expect(source, `${file} must remove legacy DurableFilePicker`).not.toContain("<DurableFilePicker");
-    }
-
-    for (const file of pendingMigrationFiles) {
-      const source = readSrc(file);
-      expect(source, `${file} must not contain native file input`).not.toMatch(/type="file"/i);
-      expect(source, `${file} must use DurableFilePicker or JgFileUploader`).toMatch(
-        /<(?:DurableFilePicker|JgFileUploader)\b/
-      );
+      expect(source, `${file} must remove legacy DurableFilePicker`).not.toContain("DurableFilePicker");
     }
   });
 

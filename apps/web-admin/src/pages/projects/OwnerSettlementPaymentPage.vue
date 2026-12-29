@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
   PROJECT_OVERVIEW_READ_ROLE_KEYS,
   normalizeBusinessAmount
@@ -38,7 +38,10 @@ import {
   type RecordProjectOwnerSettlementPayload
 } from "../../api/project-operating.api";
 import { useAuthStore } from "../../auth/auth.store";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
@@ -58,6 +61,7 @@ import {
 import { scrollDeepLinkTargetIntoView } from "../../lib/deep-link-focus";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatYuanDisplay } from "../../lib/money";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import {
   openBlobInNewTab,
   readSingleRouteQuery
@@ -102,10 +106,6 @@ const generalContractorCompany = computed(
 
 const activeTab = ref<"settlements" | "payments">("settlements");
 let overviewRequestSeq = 0;
-
-const runPickerMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const projectSelectOptions = computed(() =>
   projects.value.map((project) => ({
@@ -282,16 +282,6 @@ function isPermissionApiError(error: unknown): boolean {
   return false;
 }
 
-function extractUploadRequestKeys(files: readonly UploadFile[]): string[] {
-  return files
-    .map(
-      (file) =>
-        (file.raw as (File & { uploadRequestKey?: string }) | undefined)
-          ?.uploadRequestKey
-    )
-    .filter((id): id is string => typeof id === "string" && id.length > 0);
-}
-
 // ---------------------------------------------------------------------------
 // 1-Step Dialog: Record Owner Settlement
 // ---------------------------------------------------------------------------
@@ -299,33 +289,32 @@ const settlementDialogVisible = ref(false);
 const settlementSubmitting = ref(false);
 const settlementFileBusy = ref(false);
 const settlementError = ref("");
-const settlementVoucherFiles = ref<UploadFile[]>([]);
-const settlementPickerRef = ref<{
-  removeConfirmed?: (ids: readonly string[]) => Promise<void>;
-  synchronize?: () => Promise<void>;
-} | null>(null);
+const settlementVoucherItems = ref<JgUploaderFileItem[]>([]);
 const settlementForm = reactive({
   ownerName: "",
   periodLabel: "",
   settledAt: "",
   amountYuan: "",
   remark: "",
-  confirmationPassword: "",
-  file: null as File | null
+  confirmationPassword: ""
 });
 const settlementUploadedVoucher = ref<{
   projectId: string;
-  fileSignature: string;
   voucherFileId: string;
   idempotencyKey: string;
 } | null>(null);
 
-function fileSignatureOf(file: File | null): string {
-  if (!file) return "";
-  return `${file.name}:${file.size}:${file.lastModified}`;
+function discardSettlementUploadedVoucher() {
+  const staleId = settlementUploadedVoucher.value?.voucherFileId;
+  settlementUploadedVoucher.value = null;
+  settlementVoucherItems.value = [];
+  if (staleId) {
+    void discardUnlinkedPrivateFileWithCapability(staleId);
+  }
 }
 
 function openSettlementDialog() {
+  discardSettlementUploadedVoucher();
   settlementError.value = "";
   settlementForm.ownerName = overview.value?.defaultOwnerName ?? "";
   settlementForm.periodLabel = "";
@@ -333,25 +322,50 @@ function openSettlementDialog() {
   settlementForm.amountYuan = "";
   settlementForm.remark = "";
   settlementForm.confirmationPassword = "";
-  settlementForm.file = null;
-  settlementVoucherFiles.value = [];
-  settlementUploadedVoucher.value = null;
   settlementDialogVisible.value = true;
 }
 
 function closeSettlementDialog() {
+  discardSettlementUploadedVoucher();
   settlementDialogVisible.value = false;
   settlementError.value = "";
   settlementForm.confirmationPassword = "";
 }
 
-function handleSettlementFilesChange(files: UploadFile[]) {
-  settlementVoucherFiles.value = files;
-  const nextFile = files[0]?.raw instanceof File ? files[0].raw : null;
-  if (fileSignatureOf(nextFile) !== fileSignatureOf(settlementForm.file)) {
-    settlementUploadedVoucher.value = null;
+async function handleSettlementVoucherDirectUpload(
+  file: File,
+  options: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
+  const projectId = selectedProjectId.value;
+  if (!projectId) {
+    throw new Error("请先选择项目");
   }
-  settlementForm.file = nextFile;
+  settlementFileBusy.value = true;
+  settlementError.value = "";
+  try {
+    const uploaded = await uploadOwnerSettlementFileWithCapability(
+      projectId,
+      file,
+      options.idempotencyKey
+    );
+    settlementUploadedVoucher.value = {
+      projectId,
+      voucherFileId: uploaded.id,
+      idempotencyKey: options.idempotencyKey
+    };
+    return {
+      fileId: uploaded.id,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
+  } finally {
+    settlementFileBusy.value = false;
+  }
+}
+
+function handleSettlementVoucherRemoved() {
+  settlementUploadedVoucher.value = null;
 }
 
 async function uploadOwnerSettlementFileWithCapability(
@@ -394,7 +408,6 @@ async function submitSettlement() {
   const settledAt = settlementForm.settledAt.trim();
   const remark = settlementForm.remark.trim();
   const password = settlementForm.confirmationPassword;
-  const file = settlementForm.file;
 
   if (!ownerName) {
     settlementError.value = "请填写业主名称。";
@@ -430,7 +443,12 @@ async function submitSettlement() {
     settlementError.value = "当前账号没有负数冲减结算权限。";
     return;
   }
-  if (!file) {
+  const uploadedVoucher =
+    settlementUploadedVoucher.value &&
+    settlementUploadedVoucher.value.projectId === projectId
+      ? settlementUploadedVoucher.value
+      : null;
+  if (!uploadedVoucher) {
     settlementError.value = "请上传业主结算凭证（PDF 或图片）。";
     return;
   }
@@ -441,51 +459,20 @@ async function submitSettlement() {
 
   settlementSubmitting.value = true;
   try {
-    await settlementPickerRef.value?.synchronize?.();
-    const signature = fileSignatureOf(file);
-    let voucherFileId = "";
-    let idempotencyKey = "";
-
-    if (
-      settlementUploadedVoucher.value &&
-      settlementUploadedVoucher.value.projectId === projectId &&
-      settlementUploadedVoucher.value.fileSignature === signature
-    ) {
-      voucherFileId = settlementUploadedVoucher.value.voucherFileId;
-      idempotencyKey = settlementUploadedVoucher.value.idempotencyKey;
-    } else {
-      idempotencyKey = crypto.randomUUID();
-      const uploaded = await uploadOwnerSettlementFileWithCapability(
-        projectId,
-        file,
-        idempotencyKey
-      );
-      voucherFileId = uploaded.id;
-      settlementUploadedVoucher.value = {
-        projectId,
-        fileSignature: signature,
-        voucherFileId,
-        idempotencyKey
-      };
-    }
-
     await recordOwnerSettlementWithCapability(projectId, {
       ownerName,
       settledAt,
       amountYuan: normalizedAmount,
       ...(periodLabel ? { periodLabel } : {}),
       ...(remark ? { remark } : {}),
-      voucherFileId,
+      voucherFileId: uploadedVoucher.voucherFileId,
       confirmationPassword: password,
-      idempotencyKey
+      idempotencyKey: uploadedVoucher.idempotencyKey
     });
 
-    const confirmedIds = extractUploadRequestKeys(settlementVoucherFiles.value);
-    settlementVoucherFiles.value = [];
+    settlementVoucherItems.value = [];
     settlementUploadedVoucher.value = null;
     settlementForm.confirmationPassword = "";
-    settlementForm.file = null;
-    void settlementPickerRef.value?.removeConfirmed?.(confirmedIds);
     settlementDialogVisible.value = false;
     activeTab.value = "settlements";
     successMessage.value = "已登记并计入项目经营账";
@@ -505,11 +492,7 @@ const paymentDialogVisible = ref(false);
 const paymentSubmitting = ref(false);
 const paymentFileBusy = ref(false);
 const paymentError = ref("");
-const paymentVoucherFiles = ref<UploadFile[]>([]);
-const paymentPickerRef = ref<{
-  removeConfirmed?: (ids: readonly string[]) => Promise<void>;
-  synchronize?: () => Promise<void>;
-} | null>(null);
+const paymentVoucherItems = ref<JgUploaderFileItem[]>([]);
 const paymentForm = reactive({
   ownerName: "",
   periodLabel: "",
@@ -518,8 +501,7 @@ const paymentForm = reactive({
   remark: "",
   evidenceReference: "",
   fundOpeningTreatment: "post_opening_add" as FundReceiptOpeningTreatment,
-  confirmationPassword: "",
-  file: null as File | null
+  confirmationPassword: ""
 });
 const ownerDirectCompanyIdRef = computed(
   () => generalContractorCompany.value?.companyEntityId ?? ""
@@ -548,12 +530,21 @@ const ownerDirectFundLinkage = useUpwardRemittanceFundLinkage({
 });
 const paymentUploadedVoucher = ref<{
   projectId: string;
-  fileSignature: string;
   voucherFileId: string;
   idempotencyKey: string;
 } | null>(null);
 
+function discardPaymentUploadedVoucher() {
+  const staleId = paymentUploadedVoucher.value?.voucherFileId;
+  paymentUploadedVoucher.value = null;
+  paymentVoucherItems.value = [];
+  if (staleId) {
+    void discardUnlinkedPrivateFileWithCapability(staleId);
+  }
+}
+
 function openPaymentDialog() {
+  discardPaymentUploadedVoucher();
   paymentError.value = "";
   paymentForm.ownerName = overview.value?.defaultOwnerName ?? "";
   paymentForm.periodLabel = "";
@@ -563,26 +554,56 @@ function openPaymentDialog() {
   paymentForm.evidenceReference = "";
   paymentForm.fundOpeningTreatment = "post_opening_add";
   paymentForm.confirmationPassword = "";
-  paymentForm.file = null;
-  paymentVoucherFiles.value = [];
-  paymentUploadedVoucher.value = null;
   paymentDialogVisible.value = true;
 }
 
 function closePaymentDialog() {
+  discardPaymentUploadedVoucher();
   paymentDialogVisible.value = false;
   paymentError.value = "";
   paymentForm.confirmationPassword = "";
 }
 
-function handlePaymentFilesChange(files: UploadFile[]) {
-  paymentVoucherFiles.value = files;
-  const nextFile = files[0]?.raw instanceof File ? files[0].raw : null;
-  if (fileSignatureOf(nextFile) !== fileSignatureOf(paymentForm.file)) {
-    paymentUploadedVoucher.value = null;
+async function handlePaymentVoucherDirectUpload(
+  file: File,
+  options: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
+  const projectId = selectedProjectId.value;
+  if (!projectId) {
+    throw new Error("请先选择项目");
   }
-  paymentForm.file = nextFile;
+  paymentFileBusy.value = true;
+  paymentError.value = "";
+  try {
+    const uploaded = await uploadOwnerPaymentVoucherWithCapability(
+      projectId,
+      file,
+      options.idempotencyKey
+    );
+    paymentUploadedVoucher.value = {
+      projectId,
+      voucherFileId: uploaded.id,
+      idempotencyKey: options.idempotencyKey
+    };
+    return {
+      fileId: uploaded.id,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
+  } finally {
+    paymentFileBusy.value = false;
+  }
 }
+
+function handlePaymentVoucherRemoved() {
+  paymentUploadedVoucher.value = null;
+}
+
+onBeforeUnmount(() => {
+  discardSettlementUploadedVoucher();
+  discardPaymentUploadedVoucher();
+});
 
 function normalizePositivePaymentYuan(raw: string): string | null {
   const cleaned = raw.replace(/,/gu, "").trim();
@@ -633,7 +654,6 @@ async function submitPayment() {
   const paidAt = paymentForm.paidAt.trim();
   const remark = paymentForm.remark.trim();
   const password = paymentForm.confirmationPassword;
-  const file = paymentForm.file;
 
   if (!ownerName) {
     paymentError.value = "请填写付款业主名称。";
@@ -653,7 +673,12 @@ async function submitPayment() {
     paymentError.value = "请填写大于 0 的实付金额（最多保留两位小数）。";
     return;
   }
-  if (!file) {
+  const uploadedVoucher =
+    paymentUploadedVoucher.value &&
+    paymentUploadedVoucher.value.projectId === projectId
+      ? paymentUploadedVoucher.value
+      : null;
+  if (!uploadedVoucher) {
     paymentError.value = "请上传到账凭证（PDF 或图片）。";
     return;
   }
@@ -677,41 +702,13 @@ async function submitPayment() {
 
   paymentSubmitting.value = true;
   try {
-    await paymentPickerRef.value?.synchronize?.();
-    const signature = fileSignatureOf(file);
-    let voucherFileId = "";
-    let idempotencyKey = "";
-
-    if (
-      paymentUploadedVoucher.value &&
-      paymentUploadedVoucher.value.projectId === projectId &&
-      paymentUploadedVoucher.value.fileSignature === signature
-    ) {
-      voucherFileId = paymentUploadedVoucher.value.voucherFileId;
-      idempotencyKey = paymentUploadedVoucher.value.idempotencyKey;
-    } else {
-      idempotencyKey = crypto.randomUUID();
-      const uploaded = await uploadOwnerPaymentVoucherWithCapability(
-        projectId,
-        file,
-        idempotencyKey
-      );
-      voucherFileId = uploaded.id;
-      paymentUploadedVoucher.value = {
-        projectId,
-        fileSignature: signature,
-        voucherFileId,
-        idempotencyKey
-      };
-    }
-
     await recordOwnerPaymentWithCapability(projectId, {
       ownerName,
       paidAt,
       amountYuan: normalizedAmount,
       ...(periodLabel ? { periodLabel } : {}),
       ...(remark ? { remark } : {}),
-      voucherFileId,
+      voucherFileId: uploadedVoucher.voucherFileId,
       ...(isSelfOperated.value
         ? {
             evidenceReference,
@@ -719,16 +716,13 @@ async function submitPayment() {
           }
         : {}),
       confirmationPassword: password,
-      idempotencyKey
+      idempotencyKey: uploadedVoucher.idempotencyKey
     });
 
-    const confirmedIds = extractUploadRequestKeys(paymentVoucherFiles.value);
-    paymentVoucherFiles.value = [];
+    paymentVoucherItems.value = [];
     paymentUploadedVoucher.value = null;
     paymentForm.evidenceReference = "";
     paymentForm.confirmationPassword = "";
-    paymentForm.file = null;
-    void paymentPickerRef.value?.removeConfirmed?.(confirmedIds);
     paymentDialogVisible.value = false;
     activeTab.value = "payments";
     if (isSelfOperated.value) {
@@ -957,11 +951,11 @@ defineExpose({
   handleProjectChange,
   openSettlementDialog,
   closeSettlementDialog,
-  handleSettlementFilesChange,
+  handleSettlementVoucherDirectUpload,
   submitSettlement,
   openPaymentDialog,
   closePaymentDialog,
-  handlePaymentFilesChange,
+  handlePaymentVoucherDirectUpload,
   submitPayment,
   openVoucherFile
 });
@@ -1686,17 +1680,22 @@ defineExpose({
           <span class="jg-field-label">
             业主结算凭证<span class="jg-required-mark">*</span>
           </span>
-          <DurableFilePicker
-            ref="settlementPickerRef"
-            :model-value="settlementVoucherFiles"
-            :owner="auth?.user?.id ?? 'guest'"
-            :scope="selectedProjectId ? `owner-ledger:${selectedProjectId}:settlement` : ''"
+          <JgFileUploader
+            v-model="settlementVoucherItems"
+            variant="dropzone"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
-            :disabled="settlementSubmitting"
-            :run-mutation="runPickerMutation"
-            @update:model-value="handleSettlementFilesChange"
-            @busy="settlementFileBusy = $event"
+            :max-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
+            :disabled="settlementSubmitting || !selectedProjectId"
+            :disabled-reason="!selectedProjectId ? '请先选择项目' : ''"
+            :upload="handleSettlementVoucherDirectUpload"
+            label="上传业主结算凭证"
+            select-button-text="选择业主结算凭证"
+            hint="支持 PDF、JPG、PNG、WEBP，支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+            preview-reason="业主结算凭证在线预览"
+            download-reason="业主结算凭证下载"
+            pdf-preview-mode="dialog"
+            @remove="handleSettlementVoucherRemoved"
           />
         </div>
 
@@ -1844,17 +1843,22 @@ defineExpose({
           <span class="jg-field-label">
             到账凭证<span class="jg-required-mark">*</span>
           </span>
-          <DurableFilePicker
-            ref="paymentPickerRef"
-            :model-value="paymentVoucherFiles"
-            :owner="auth?.user?.id ?? 'guest'"
-            :scope="selectedProjectId ? `owner-ledger:${selectedProjectId}:payment` : ''"
+          <JgFileUploader
+            v-model="paymentVoucherItems"
+            variant="dropzone"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
-            :disabled="paymentSubmitting"
-            :run-mutation="runPickerMutation"
-            @update:model-value="handlePaymentFilesChange"
-            @busy="paymentFileBusy = $event"
+            :max-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
+            :disabled="paymentSubmitting || !selectedProjectId"
+            :disabled-reason="!selectedProjectId ? '请先选择项目' : ''"
+            :upload="handlePaymentVoucherDirectUpload"
+            label="上传业主到账凭证"
+            select-button-text="选择到账凭证"
+            hint="支持 PDF、JPG、PNG、WEBP，支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+            preview-reason="业主到账凭证在线预览"
+            download-reason="业主到账凭证下载"
+            pdf-preview-mode="dialog"
+            @remove="handlePaymentVoucherRemoved"
           />
         </div>
 
