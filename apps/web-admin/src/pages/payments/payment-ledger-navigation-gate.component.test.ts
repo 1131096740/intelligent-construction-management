@@ -115,7 +115,33 @@ function setupWorkbenchBindings(roleKeys: RoleKey[], globalRoleKeys: RoleKey[] =
 interface DetailGateBindings {
   canOpenPaymentLedger: { value: boolean };
   canOpenPaymentWorkbench: { value: boolean };
+  canOpenAuditLogs: { value: boolean };
+  paymentDetail: { value: Record<string, unknown> | null };
   paymentDetailBackTarget: { value: null | { label: string; path: "/付款管理" | "/付款工作台" } };
+  paymentAuditLogRoute: { value: unknown };
+  paymentDetailChainLinksView: { value: Array<{ to: string; label: string }> };
+  paymentExecutionCoverageTableColumns: { value: Array<{ colKey?: string }> };
+  paymentExecutionCoverageRowsView: { value: Array<{ id: string; executionCode: string }> };
+  handleRegisteredRecordedItemsChange: (snapshot: {
+    items: Array<{
+      executionId: string;
+      paymentId: string;
+      code: string;
+      projectId: string;
+      amountCents: string;
+      paidAt: string;
+      registeredByName: string;
+      voucherPending: boolean;
+      canSupplementVoucher: boolean;
+      resultKey: string;
+    }>;
+    offsetsByExecutionId: Record<string, null>;
+    zeroCashByExecutionId: Record<string, boolean>;
+    intercompanyByExecutionId: Record<string, never[]>;
+    downloadBusyId: string;
+    voucherBusy: boolean;
+    offsetEvidenceDownloadingId: string;
+  }) => void;
   goBackToPaymentLedger: () => void;
 }
 
@@ -165,6 +191,7 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
     const { bindings, scope } = setupWorkbenchBindings(["contract_staff"]);
     expect(bindings.canCreatePayment.value).toBe(true);
     expect(bindings.canOpenPaymentLedger.value).toBe(false);
+    expect(runtime.routerReplace).not.toHaveBeenCalled();
     bindings.requestBackToLedger();
     expect(runtime.routerPush).toHaveBeenCalledWith("/首页");
     scope.stop();
@@ -179,35 +206,56 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
       expect(html).toContain("返回付款台账");
 
       runtime.routerPush.mockReset();
+      runtime.routerReplace.mockReset();
       const { bindings, scope } = setupWorkbenchBindings(roleKeys, globalRoleKeys);
       expect(bindings.canCreatePayment.value).toBe(true);
       expect(bindings.canOpenPaymentLedger.value).toBe(true);
+      expect(runtime.routerReplace).not.toHaveBeenCalled();
       bindings.requestBackToLedger();
       expect(runtime.routerPush).toHaveBeenCalledWith("/付款管理");
       scope.stop();
     }
   });
 
-  it("keeps 前往付款台账 on the !canCreatePayment fallback for finance_staff who has ledger_payment", async () => {
+  it("auto-redirects PaymentWorkbenchPage to /付款管理 for non-creator roles with ledger_payment access", async () => {
+    for (const [roleKeys, globalRoleKeys] of [
+      [["finance_staff"], ["finance_staff"]],
+      [["finance_director"], ["finance_director"]],
+      [["chairman"], ["chairman"]]
+    ] as Array<[RoleKey[], RoleKey[]]>) {
+      runtime.routerReplace.mockReset();
+      const { bindings, scope } = setupWorkbenchBindings(roleKeys, globalRoleKeys);
+      expect(bindings.canCreatePayment.value).toBe(false);
+      expect(bindings.canOpenPaymentLedger.value).toBe(true);
+      expect(runtime.routerReplace).toHaveBeenCalledWith("/付款管理");
+      scope.stop();
+    }
+
+    runtime.routerReplace.mockReset();
     const html = await renderWorkbenchHtml(["finance_staff"], ["finance_staff"]);
+    expect(runtime.routerReplace).toHaveBeenCalledWith("/付款管理");
     expect(html).toContain("当前岗位无需新建付款申请");
     expect(html).toContain("返回付款台账");
     expect(html).toContain("前往付款台账");
   });
 
-  it("never exposes ledger_payment return buttons for material_staff, material_director, or engineering_director", async () => {
+  it("never exposes ledger_payment return buttons or redirects for material_staff, material_director, or engineering_director", async () => {
     for (const [roleKeys, globalRoleKeys] of [
       [["material_staff"], []],
       [["material_director"], ["material_director"]],
       [["engineering_director"], []]
     ] as Array<[RoleKey[], RoleKey[]]>) {
+      runtime.routerReplace.mockReset();
       const html = await renderWorkbenchHtml(roleKeys, globalRoleKeys);
       expect(html).not.toContain("返回付款台账");
       expect(html).not.toContain("前往付款台账");
+      expect(runtime.routerReplace).not.toHaveBeenCalled();
 
       runtime.routerPush.mockReset();
+      runtime.routerReplace.mockReset();
       const { bindings, scope } = setupWorkbenchBindings(roleKeys, globalRoleKeys);
       expect(bindings.canOpenPaymentLedger.value).toBe(false);
+      expect(runtime.routerReplace).not.toHaveBeenCalled();
       bindings.requestBackToLedger();
       expect(runtime.routerPush).toHaveBeenCalledWith("/首页");
       scope.stop();
@@ -276,5 +324,123 @@ describe("payment workbench and detail ledger_payment navigation gates", () => {
       }
       nonLedgerRole.scope.stop();
     }
+  });
+
+  it("guards audit_logs visibility, builds filtered /审计日志 route, and merges recorded payment actions on PaymentDetailPage", () => {
+    const nonAudit = setupDetailBindings(["finance_staff"], ["finance_staff"]);
+    expect(nonAudit.bindings.canOpenAuditLogs.value).toBe(false);
+    nonAudit.bindings.paymentDetail.value = {
+      id: "pay-1",
+      paymentId: "pay-1",
+      projectId: "proj-42",
+      title: "付款详情",
+      meta: [],
+      baseInfo: [{ label: "付款编号", value: "FK-2026-042" }],
+      executionSteps: [],
+      executionAllocations: [],
+      executionCoverages: [
+        {
+          id: "exec-1",
+          executionCode: "FK-2026-042 · 第1笔",
+          paidAt: "2026-12-20",
+          paidAmount: "¥1,000.00",
+          voucherName: "未上传付款凭证",
+          financeRecordedAmount: "¥0.00",
+          unrecordedAmount: "¥1,000.00",
+          coverageStatus: "待入账"
+        }
+      ],
+      evidenceFiles: [],
+      approvalTimeline: [],
+      availableActions: [],
+      availableActionKeys: [],
+      primaryAction: null,
+      disabledReasons: [],
+      traceRules: [],
+      executionBlockMessage: "",
+      chainLinks: [
+        { label: "关联合同", to: "/合同管理/c-1" },
+        { label: "审计记录", to: "/audit" }
+      ],
+      registeredExecutionCapability: {
+        supportedDomain: true,
+        allowedActor: true,
+        workflowReady: true,
+        canSupplementVoucher: true,
+        blockedReason: null
+      }
+    };
+
+    expect(nonAudit.bindings.paymentDetailChainLinksView.value).toEqual([
+      { label: "关联合同", to: "/合同管理/c-1" }
+    ]);
+
+    expect(
+      nonAudit.bindings.paymentExecutionCoverageTableColumns.value.some((col) => col.colKey === "actions")
+    ).toBe(false);
+
+    nonAudit.bindings.handleRegisteredRecordedItemsChange({
+      items: [
+        {
+          executionId: "exec-1",
+          paymentId: "pay-1",
+          code: "FK-2026-042",
+          projectId: "proj-42",
+          amountCents: "100000",
+          paidAt: "2026-12-20",
+          registeredByName: "李出纳",
+          voucherPending: true,
+          canSupplementVoucher: true,
+          resultKey: "rk-1"
+        }
+      ],
+      offsetsByExecutionId: { "exec-1": null },
+      zeroCashByExecutionId: { "exec-1": false },
+      intercompanyByExecutionId: { "exec-1": [] },
+      downloadBusyId: "",
+      voucherBusy: false,
+      offsetEvidenceDownloadingId: ""
+    });
+
+    expect(
+      nonAudit.bindings.paymentExecutionCoverageTableColumns.value.some((col) => col.colKey === "actions")
+    ).toBe(true);
+    expect(nonAudit.bindings.paymentExecutionCoverageRowsView.value).toHaveLength(1);
+    nonAudit.scope.stop();
+
+    const auditDirector = setupDetailBindings(["finance_director"], ["finance_director"]);
+    expect(auditDirector.bindings.canOpenAuditLogs.value).toBe(true);
+    auditDirector.bindings.paymentDetail.value = {
+      id: "pay-1",
+      paymentId: "pay-1",
+      projectId: "proj-42",
+      title: "付款详情",
+      meta: [],
+      baseInfo: [{ label: "付款编号", value: "FK-2026-042" }],
+      executionSteps: [],
+      executionAllocations: [],
+      executionCoverages: [],
+      evidenceFiles: [],
+      approvalTimeline: [],
+      availableActions: [],
+      availableActionKeys: [],
+      primaryAction: null,
+      disabledReasons: [],
+      traceRules: [],
+      executionBlockMessage: "",
+      chainLinks: [
+        { label: "关联合同", to: "/合同管理/c-1" },
+        { label: "审计记录", to: "/audit" }
+      ]
+    };
+    expect(auditDirector.bindings.paymentAuditLogRoute.value).toEqual({
+      path: "/审计日志",
+      query: { keyword: "FK-2026-042", projectId: "proj-42" }
+    });
+    expect(auditDirector.bindings.paymentDetailChainLinksView.value).toEqual([
+      { label: "关联合同", to: "/合同管理/c-1" },
+      { label: "审计记录", to: "/审计日志?keyword=FK-2026-042&projectId=proj-42" }
+    ]);
+    auditDirector.scope.stop();
   });
 });

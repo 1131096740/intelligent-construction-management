@@ -6,72 +6,75 @@
         #actions
       >
         <div
-          v-if="canManageContracts"
+          v-if="canManageContracts || canAccessLegacyDebtOffsets"
           class="contract-header-actions"
         >
-          <t-dropdown
-            :options="newContractDropdownOptions"
-            trigger="click"
-            placement="bottom-left"
-            :min-column-width="260"
-            :max-column-width="380"
-            @click="handleNewContractOption"
-          >
-            <t-button
-              theme="primary"
-              size="medium"
+          <template v-if="canManageContracts">
+            <t-dropdown
+              :options="newContractDropdownOptions"
+              trigger="click"
+              placement="bottom-left"
+              :min-column-width="260"
+              :max-column-width="380"
+              @click="handleNewContractOption"
             >
-              新建合同（送审）
-              <template #suffix>
-                <svg
-                  class="contract-dropdown-chevron"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M6.5 9.5L12 15L17.5 9.5"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="square"
-                  />
-                </svg>
-              </template>
-            </t-button>
-          </t-dropdown>
-          <t-dropdown
-            :options="signedRecordDropdownOptions"
-            trigger="click"
-            placement="bottom-left"
-            :min-column-width="260"
-            :max-column-width="400"
-            @click="handleSignedRecordOption"
-          >
-            <t-button
-              variant="outline"
-              size="medium"
+              <t-button
+                theme="primary"
+                size="medium"
+              >
+                新建合同（送审）
+                <template #suffix>
+                  <svg
+                    class="contract-dropdown-chevron"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6.5 9.5L12 15L17.5 9.5"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="square"
+                    />
+                  </svg>
+                </template>
+              </t-button>
+            </t-dropdown>
+            <t-dropdown
+              :options="signedRecordDropdownOptions"
+              trigger="click"
+              placement="bottom-left"
+              :min-column-width="260"
+              :max-column-width="400"
+              @click="handleSignedRecordOption"
             >
-              已签合同补录
-            </t-button>
-          </t-dropdown>
-          <t-dropdown
-            :options="takeoverDropdownOptions"
-            trigger="click"
-            placement="bottom-left"
-            :min-column-width="260"
-            :max-column-width="400"
-            @click="handleTakeoverOption"
-          >
-            <t-button
-              variant="outline"
-              size="medium"
+              <t-button
+                variant="outline"
+                size="medium"
+              >
+                已签合同补录
+              </t-button>
+            </t-dropdown>
+            <t-dropdown
+              :options="takeoverDropdownOptions"
+              trigger="click"
+              placement="bottom-left"
+              :min-column-width="260"
+              :max-column-width="400"
+              @click="handleTakeoverOption"
             >
-              历史合同接管
-            </t-button>
-          </t-dropdown>
+              <t-button
+                variant="outline"
+                size="medium"
+              >
+                历史合同接管
+              </t-button>
+            </t-dropdown>
+          </template>
           <t-button
+            v-if="canAccessLegacyDebtOffsets"
             variant="outline"
             size="medium"
             data-testid="contract-list-legacy-deduct-btn"
@@ -84,7 +87,7 @@
     </JgPageHeader>
 
     <t-alert
-      v-if="pendingLegacyDebtCount > 0"
+      v-if="canAccessLegacyDebtOffsets && pendingLegacyDebtCount > 0"
       theme="warning"
       class="legacy-deduct-reminder"
       :message="`当前有 ${pendingLegacyDebtCount} 笔老项目旧欠抵扣核销待财务主管复核。`"
@@ -649,6 +652,7 @@ import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  hasNavigationEntryAccess,
   type DraftLedgerView
 } from "@jiangkong/shared-domain";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -734,7 +738,11 @@ const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
 const roleKeys = computed(() => auth.user?.roleKeys ?? []);
+const globalRoleKeys = computed(() => auth.user?.globalRoleKeys ?? []);
 const canManageContracts = computed(() => canManageContractRecords(roleKeys.value));
+const canAccessLegacyDebtOffsets = computed(() =>
+  hasNavigationEntryAccess("contract_legacy_debt_offset", roleKeys.value, globalRoleKeys.value)
+);
 const canManageEndedRetention = computed(() => roleKeys.value.includes("contract_director"));
 const canReadTakeovers = computed(() =>
   canReadHistoricalContractTakeovers(roleKeys.value)
@@ -1689,13 +1697,15 @@ let relationshipLedgerObserver: IntersectionObserver | null = null;
 const pendingLegacyDebtCount = ref(0);
 
 onMounted(() => {
-  void fetchContractLegacyDebtOffsets({ status: "pending_review", includeReversed: false })
-    .then((res) => {
-      pendingLegacyDebtCount.value = res?.summary?.pendingCount ?? res?.items?.length ?? 0;
-    })
-    .catch(() => {
-      pendingLegacyDebtCount.value = 0;
-    });
+  if (canAccessLegacyDebtOffsets.value) {
+    void fetchContractLegacyDebtOffsets({ status: "pending_review", includeReversed: false })
+      .then((res) => {
+        pendingLegacyDebtCount.value = res?.summary?.pendingCount ?? res?.items?.length ?? 0;
+      })
+      .catch(() => {
+        pendingLegacyDebtCount.value = 0;
+      });
+  }
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
     contractUrlSync.flush();
   }

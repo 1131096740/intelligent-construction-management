@@ -123,6 +123,7 @@ const gpUrlSync = useUrlQuerySync({
       defaultValue: "all",
       debounceMs: 0
     },
+    projectId: { type: "string", state: projectFilter, debounceMs: 0 },
     q: { type: "string", state: keyword },
     dateFrom: { type: "string", state: dateFrom, debounceMs: 0 },
     dateTo: { type: "string", state: dateTo, debounceMs: 0 },
@@ -130,6 +131,7 @@ const gpUrlSync = useUrlQuerySync({
   },
   onExternalSync: () => {
     syncingExternalQuery = true;
+    if (projectFilter.value) void ensureFilterProjects();
     if (dateFrom.value || dateTo.value) advancedFiltersOpen.value = true;
     void load(currentPage.value);
     queueMicrotask(() => {

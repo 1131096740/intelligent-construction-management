@@ -328,6 +328,35 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     expect(readonlyRender.html).toContain("查看结算台账");
   });
 
+  it("gates 查看结算台账 strictly by ledger_settlement navigation access (SENSITIVE_LEDGER_READ_ROLE_KEYS) to prevent 403", async () => {
+    for (const deniedRoles of [
+      ["contract_staff"],
+      ["budget_staff"],
+      ["material_staff"],
+      ["engineering_director"],
+      ["employee"]
+    ]) {
+      const rendered = await renderWithCapture(SettlementListPage, {}, deniedRoles);
+      expect(rendered.html).not.toContain("查看结算台账");
+      expect(rendered.html).not.toContain('href="/结算台账"');
+    }
+
+    const contractStaffRender = await renderWithCapture(SettlementListPage, {}, ["contract_staff"]);
+    expect(contractStaffRender.html).toContain("已签结算登记");
+    expect(contractStaffRender.html).not.toContain("查看结算台账");
+
+    for (const allowedRoles of [
+      ["contract_director"],
+      ["finance_staff"],
+      ["project_manager"],
+      ["chairman"]
+    ]) {
+      const rendered = await renderWithCapture(SettlementListPage, {}, allowedRoles);
+      expect(rendered.html).toContain("查看结算台账");
+      expect(rendered.html).toContain('href="/结算台账"');
+    }
+  });
+
   it("FullSettlementLedgerPanel binds @change on sort dropdown and triggers server reload with selected sort", async () => {
     const { captured } = await renderWithCapture(FullSettlementLedgerPanel, {
       canExportLedger: true

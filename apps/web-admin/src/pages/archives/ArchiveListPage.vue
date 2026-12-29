@@ -11,6 +11,7 @@
           打包下载项目档案 (ZIP)
         </t-button>
         <t-dropdown
+          v-if="businessArchiveShortcutOptions.length"
           :options="businessArchiveShortcutOptions"
           trigger="click"
           @click="onBusinessArchiveShortcut"
@@ -519,7 +520,12 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
-import { navigationEntryRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  hasNavigationEntryAccess,
+  navigationEntryRoleKeys,
+  type NavigationEntryKey,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import type { DropdownOption, PrimaryTableCol } from "tdesign-vue-next";
 import { downloadContractArchiveBundle, downloadProjectArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -627,11 +633,21 @@ const seenProjectNames = ref<string[]>([]);
 const seenDocumentTypes = ref<string[]>([]);
 const seenArchiveStatuses = ref<string[]>([]);
 
-const businessArchiveShortcutOptions: DropdownOption[] = [
-  { content: "去合同归档", value: "/合同工作台" },
-  { content: "去结算归档", value: "/结算工作台" },
-  { content: "去付款凭证", value: "/付款管理" }
+const BUSINESS_ARCHIVE_SHORTCUT_ENTRIES: ReadonlyArray<{
+  content: string;
+  value: string;
+  access: NavigationEntryKey;
+}> = [
+  { content: "去合同归档", value: "/合同工作台", access: "contract_workbench" },
+  { content: "去结算归档", value: "/结算工作台", access: "settlement_workbench" },
+  { content: "去付款凭证", value: "/付款管理", access: "ledger_payment" }
 ];
+
+const businessArchiveShortcutOptions = computed<DropdownOption[]>(() =>
+  BUSINESS_ARCHIVE_SHORTCUT_ENTRIES.filter((entry) =>
+    hasNavigationEntryAccess(entry.access, auth.user?.roleKeys, auth.user?.globalRoleKeys ?? [])
+  ).map(({ content, value }) => ({ content, value }))
+);
 
 const advancedFilterCount = computed(() =>
   [

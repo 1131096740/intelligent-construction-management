@@ -344,7 +344,7 @@ test("captures the settlement P1.1 ledger and detail states", async ({ page }) =
 
   await page.goto("/settlements/JS-UI-LOAD");
   await expect(page.locator(".detail-loading-skeleton")).toBeVisible();
-  await expect(page.getByRole("button", { name: "审计记录" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "审计记录" })).toHaveCount(0);
   await capture(page, "settlement-detail-loading-1440x900.png");
   await (pendingLoadingRoute as Route | null)?.fulfill({
     contentType: "application/json",

@@ -217,4 +217,19 @@ describe("payment workbench structure", () => {
     expect(detail).toContain('v-if="paymentDetailBackTarget"');
     expect(detail).toContain("← 返回付款工作台");
   });
+
+  it("auto-redirects non-creator ledger roles on /付款工作台, merges duplicate recorded payment list on detail, and passes audit query params", () => {
+    expect(workbench).toContain("const shouldRedirectToPaymentLedger = computed");
+    expect(workbench).toContain('router.replace("/付款管理")');
+
+    expect(detail).toContain(':hide-recorded-list="true"');
+    expect(detail).toContain("查看登记结果");
+    expect(detail).toContain("补充电子凭证");
+    expect(detail).toContain("下载电子凭证");
+    expect(detail).toContain("paymentAuditLogRoute");
+    expect(detail).toContain('hasNavigationEntryAccess(\n    "audit_logs"');
+    expect(detail).toContain('v-if="canOpenAuditLogs"');
+    expect(detail).toContain('path: "/审计日志"');
+    expect(detail).not.toContain("openChainLink('/audit')");
+  });
 });

@@ -184,6 +184,11 @@ describe("SpotProcurementPaymentTabPanel 商户与异名收款对象展示及 Jg
     ];
 
     const desktopHtml = await renderTabPanel(rows, false);
+    expect(desktopHtml).not.toContain("当前待办任务");
+    expect(desktopHtml).not.toContain("payment-task-item");
+    expect(desktopHtml).toContain("待我办理");
+    expect(desktopHtml).toContain("全部申请");
+    expect(desktopHtml).toContain("已完成");
     expect(desktopHtml).toMatch(
       /data-row-code="LXFK-DIFF"[^>]*>.*?张经办.*?商户：昆明建材商行/
     );
@@ -191,6 +196,8 @@ describe("SpotProcurementPaymentTabPanel 商户与异名收款对象展示及 Jg
     expect(desktopHtml).not.toContain("商户：红河五金店");
 
     const mobileHtml = await renderTabPanel(rows, true);
+    expect(mobileHtml).not.toContain("当前待办任务");
+    expect(mobileHtml).not.toContain("payment-task-item");
     expect(mobileHtml).toContain("张经办");
     expect(mobileHtml).toContain("关联商户");
     expect(mobileHtml).toContain("昆明建材商行");

@@ -2,9 +2,13 @@ import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import type { WorkItemsReadModel } from "../../api/core-flow-read.api";
-import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeHandlingFocusStrip from "./HomeHandlingFocusStrip.vue";
-import { toHomeActionGroups } from "./home.config";
+import {
+  buildHomeActionGroupChips,
+  toHomeActionGroups,
+  toHomeWorkItemRows,
+  toWorkItemQueues
+} from "./home.config";
 
 function registerStubs(app: ReturnType<typeof createSSRApp>) {
   app.component(
@@ -35,7 +39,7 @@ function registerStubs(app: ReturnType<typeof createSSRApp>) {
   );
 }
 
-describe("HomeActionGroups and HomeHandlingFocusStrip SSR rendering", () => {
+describe("HomeHandlingFocusStrip SSR rendering & supplement action-group projections", () => {
   const contractUploadItem = {
     id: "contract-v2-archive:v-004",
     type: "archive" as const,
@@ -68,7 +72,7 @@ describe("HomeActionGroups and HomeHandlingFocusStrip SSR rendering", () => {
     tone: "warning" as const
   };
 
-  it("renders home-filter button instead of /历史合同接管 link for mixed supplement group", async () => {
+  it("projects mixed supplement group as home-filter mode (never /历史合同接管) and builds quick filter chips", () => {
     const workItems: WorkItemsReadModel = {
       generatedAt: "2026-12-29T08:00:00.000Z",
       visibleProjectCount: 2,
@@ -87,17 +91,24 @@ describe("HomeActionGroups and HomeHandlingFocusStrip SSR rendering", () => {
     };
 
     const groups = toHomeActionGroups(workItems);
-    const app = createSSRApp(HomeActionGroups, { groups });
-    registerStubs(app);
-    const html = await renderToString(app);
+    expect(groups[0]).toMatchObject({
+      key: "supplement",
+      actionMode: "filter",
+      targetPath: "",
+      signedUploadCount: 1
+    });
+    expect(groups[0]?.items[0]?.businessTypeLabel).toBe("合同待传双签件");
 
-    expect(html).toContain("含 1 份待传双签件");
-    expect(html).toContain("合同待传双签件");
-    expect(html).toContain('data-testid="home-action-group-filter-go"');
-    expect(html).not.toContain('href="/历史合同接管"');
+    const pendingRows = toHomeWorkItemRows(toWorkItemQueues(workItems)).filter(
+      (row) => row.queueId === "pending"
+    );
+    expect(buildHomeActionGroupChips(workItems, pendingRows)).toEqual([
+      { key: "", label: "全部", count: 2 },
+      { key: "supplement", label: "待补资料", count: 2 }
+    ]);
   });
 
-  it("renders direct contract detail link for single contract upload supplement group", async () => {
+  it("resolves single contract upload supplement group directly to contract detail path", () => {
     const workItems: WorkItemsReadModel = {
       generatedAt: "2026-12-29T08:00:00.000Z",
       visibleProjectCount: 1,
@@ -115,14 +126,12 @@ describe("HomeActionGroups and HomeHandlingFocusStrip SSR rendering", () => {
       ]
     };
 
-    const groups = toHomeActionGroups(workItems);
-    const app = createSSRApp(HomeActionGroups, { groups });
-    registerStubs(app);
-    const html = await renderToString(app);
-
-    expect(html).toContain('href="/合同管理/CHYB-2026-其-004"');
-    expect(html).not.toContain('data-testid="home-action-group-filter-go"');
-    expect(html).not.toContain('href="/历史合同接管"');
+    expect(toHomeActionGroups(workItems)[0]).toMatchObject({
+      key: "supplement",
+      actionMode: "route",
+      targetPath: "/合同管理/CHYB-2026-其-004",
+      signedUploadCount: 1
+    });
   });
 
   it("renders HomeHandlingFocusStrip with direct upload CTA and signed-upload filter chip", async () => {

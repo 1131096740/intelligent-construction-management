@@ -426,7 +426,8 @@ test("renders A4 application and A5 payment without legacy balance fields", asyn
   const paymentLedgerRow = page.getByRole("row").filter({ hasText: "LXFK-E2E-001" });
   await expect(paymentLedgerRow.locator(".business-status-text--neutral")).toHaveCount(0);
   await expect(paymentLedgerRow.locator(".business-status-text--required")).toHaveCount(1);
-  await expect(page.locator(".payment-task-queue").getByRole("button", { name: "填写", exact: true })).toBeVisible();
+  await expect(page.locator(".payment-task-queue__strip")).toHaveCount(0);
+  await expect(paymentLedgerRow.getByRole("link", { name: "填写", exact: true })).toBeVisible();
   await page.screenshot({
     path: path.join(testInfo.outputDir, "spot-procurement-payment-workbench-mine-1366x768.png"),
     fullPage: true
@@ -456,10 +457,7 @@ test("renders A4 application and A5 payment without legacy balance fields", asyn
     fullPage: true
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  const taskGridColumns = await page.locator(".payment-task-queue__cards").evaluate(
-    (element) => getComputedStyle(element).gridTemplateColumns
-  );
-  expect(taskGridColumns.trim().split(/\s+/)).toHaveLength(1);
+  await expect(page.locator(".payment-task-queue__cards")).toHaveCount(0);
   await expectNoDocumentHorizontalOverflow(page);
   await expectNoNestedHorizontalScrollers(page);
   await expect(page.locator(".jg-table-region .t-table__content")).toBeHidden();
@@ -479,7 +477,7 @@ test("renders A4 application and A5 payment without legacy balance fields", asyn
   });
   await page.setViewportSize({ width: 1366, height: 768 });
 
-  await page.locator(".payment-task-queue").getByRole("button", { name: "填写", exact: true }).click();
+  await paymentLedgerRow.getByRole("link", { name: "填写", exact: true }).click();
   await expect(page.getByRole("heading", { name: "项目零星付款申请单" })).toBeVisible();
   await page.getByRole("button", { name: "返回工作台" }).click();
   await expect(page.getByRole("heading", { name: "零星材料付款工作台" })).toBeVisible();

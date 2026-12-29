@@ -1,3 +1,21 @@
+<script lang="ts">
+import type {
+  PaymentExecutionOutboundLoanOffsetReadModel,
+  RecordedPaymentItem,
+  RegisteredPaymentIntercompanyEntry
+} from "../../api/registered-payment-execution.api";
+
+export interface RegisteredRecordedItemsSnapshot {
+  items: RecordedPaymentItem[];
+  offsetsByExecutionId: Record<string, PaymentExecutionOutboundLoanOffsetReadModel | null>;
+  zeroCashByExecutionId: Record<string, boolean>;
+  intercompanyByExecutionId: Record<string, RegisteredPaymentIntercompanyEntry[]>;
+  downloadBusyId: string;
+  voucherBusy: boolean;
+  offsetEvidenceDownloadingId: string;
+}
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -22,13 +40,10 @@ import {
   downloadRegisteredPaymentVoucher,
   RegisteredPaymentApiError,
   type PaymentExecutionOutboundLoanOffsetInput,
-  type PaymentExecutionOutboundLoanOffsetReadModel,
   type PaymentOutboundLoanOffsetCandidate,
   type PaymentOutboundLoanOffsetOptionsReadModel,
-  type RegisteredPaymentIntercompanyEntry,
   type RegisteredPaymentWorkItem,
   type RegisteredPaymentOptions,
-  type RecordedPaymentItem,
   type RegisteredPaymentCommand,
   type RegisteredPaymentResult
 } from "../../api/registered-payment-execution.api";
@@ -79,8 +94,12 @@ import {
 import {withSharedPaymentStorage,type PaymentLockPort} from "./registered-payment-shared-storage";
 import { transportCommand, makePendingPaymentAttempt, readPendingPaymentAttempt, writePendingPaymentAttempt, updatePreparedPaymentAttempt, discardPreparedPaymentAttempt, inspectPendingPaymentStorage, clearPendingPaymentAttemptIfSameKey, type PendingOutboundLoanOffsetDraft, type PendingPaymentDraft, type PendingPaymentAttempt } from "./registered-payment-pending-attempt";
 interface OutdatedSourceDraft { sourceBatchId:string;accountName:string;sourceName:string;projectName:string;amountYuan:string }
-const props = defineProps<{ paymentReference?: string }>();
-const emit = defineEmits<{recorded:[paymentId:string,paymentReference:string]}>();
+const props = defineProps<{ paymentReference?: string; hideRecordedList?: boolean }>();
+const emit = defineEmits<{
+  recorded: [paymentId: string, paymentReference: string];
+  voucherSupplemented: [executionId: string];
+  recordedItemsChange: [snapshot: RegisteredRecordedItemsSnapshot];
+}>();
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
@@ -1175,6 +1194,7 @@ async function saveVoucher() {
  await request.then(async () => {
   resultMessage.value = "这笔实付的电子凭证已补充。";
   await load();
+  emit("voucherSupplemented", selectedVoucher.executionId);
   voucherFiles.value = []; voucherFileId.value = null; voucher.value = null; voucherPermission.value = null; voucherProgressExecutionId.value = "";
  }).catch(failure => {
   if (failure instanceof RegisteredPaymentApiError && failure.status === 403) voucherPermission.value = null;
@@ -1189,6 +1209,48 @@ async function downloadVoucher(item: RecordedPaymentItem) {
  catch (failure) { voucherPermission.value = null; voucherReadSequence += 1; voucher.value = item; voucherError.value = formatUnknownApiError(failure,"付款凭证下载失败，请重新点击下载"); }
  finally { downloadBusyId.value = ""; }
 }
+function closeVoucherDialog() {
+ if (voucherBusy.value) return;
+ voucher.value = null;
+ voucherError.value = "";
+}
+watch(
+ () => [
+  shownRecorded.value,
+  ...shownRecorded.value.map(item => recordedOffsetCache[item.executionId]),
+  downloadBusyId.value,
+  voucherBusy.value,
+  offsetEvidenceDownloadingId.value
+ ],
+ () => {
+  const offsetsByExecutionId: Record<string, PaymentExecutionOutboundLoanOffsetReadModel | null> = {};
+  const zeroCashByExecutionId: Record<string, boolean> = {};
+  const intercompanyByExecutionId: Record<string, RegisteredPaymentIntercompanyEntry[]> = {};
+  for (const item of shownRecorded.value) {
+   const offset = recordedOffsetFor(item);
+   offsetsByExecutionId[item.executionId] = offset;
+   zeroCashByExecutionId[item.executionId] = isZeroCashOffsetRecord(offset);
+   intercompanyByExecutionId[item.executionId] = recordedIntercompanyFor(item);
+  }
+  emit("recordedItemsChange", {
+   items: shownRecorded.value,
+   offsetsByExecutionId,
+   zeroCashByExecutionId,
+   intercompanyByExecutionId,
+   downloadBusyId: downloadBusyId.value,
+   voucherBusy: voucherBusy.value,
+   offsetEvidenceDownloadingId: offsetEvidenceDownloadingId.value
+  });
+ },
+ { immediate: true }
+);
+defineExpose({
+ viewResult,
+ openVoucher,
+ downloadVoucher,
+ handleDownloadCrossPartyEvidence,
+ openLoanLedger
+});
 function paymentStorageChanged(event:StorageEvent) {
  const userId=auth.user?.id;
  if(!userId) return;
@@ -1763,7 +1825,10 @@ onMounted(async () => {
         </span>
       </div>
     </section>
-    <section aria-label="已登记实付">
+    <section
+      v-if="!props.hideRecordedList"
+      aria-label="已登记实付"
+    >
       <h3>已登记实付</h3>
       <p v-if="!shownRecorded.length">
         暂无已登记实付。
@@ -1891,6 +1956,64 @@ onMounted(async () => {
         />
       </article>
     </section>
+    <t-alert
+      v-if="props.hideRecordedList && voucherError && !voucher?.voucherPending"
+      theme="error"
+      :message="voucherError"
+    />
+    <t-dialog
+      v-if="props.hideRecordedList"
+      attach="body"
+      :z-index="2500"
+      :visible="Boolean(voucher && voucher.voucherPending)"
+      :header="voucher ? `${voucher.code} · 补充电子付款凭证` : '补充电子付款凭证'"
+      :footer="false"
+      :close-on-overlay-click="!voucherBusy"
+      :close-on-esc-keydown="!voucherBusy"
+      @update:visible="(v: boolean) => { if (!v) closeVoucherDialog(); }"
+      @close="closeVoucherDialog"
+    >
+      <section
+        v-if="voucher && voucher.voucherPending"
+        class="registered-payment__voucher"
+        aria-label="后补电子付款凭证"
+      >
+        <p>补充这笔已登记实付的电子凭证，不新增付款。</p>
+        <t-upload
+          v-model="voucherFiles"
+          theme="file-input"
+          :auto-upload="false"
+          :max="1"
+          :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+          :size-limit="uploadSizeLimit"
+          :disabled="voucherBusy"
+          placeholder="选择电子付款凭证"
+          @change="voucherFileChanged"
+        />
+        <JgImageCompressToggle
+          :disabled="voucherBusy"
+          :feedback="voucherCompressionFeedback"
+        />
+        <JgInlineFileGallery
+          v-if="voucherLocalPreviewItems.length"
+          :items="voucherLocalPreviewItems"
+          :busy="voucherBusy"
+        />
+        <t-button
+          v-if="voucherPermission && voucherPermission.canSupplementVoucher && voucherOperationAllowed"
+          theme="primary"
+          :loading="voucherBusy"
+          @click="saveVoucher"
+        >
+          上传并关联凭证
+        </t-button>
+        <t-alert
+          v-if="voucherError"
+          theme="error"
+          :message="voucherError"
+        />
+      </section>
+    </t-dialog>
     <t-dialog
       attach="body"
       v-model:visible="resultDetailVisible"

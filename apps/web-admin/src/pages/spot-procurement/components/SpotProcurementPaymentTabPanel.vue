@@ -246,16 +246,6 @@ function normalizeTaskForActor(row: SpotProcurementPaymentListItemReadModel) {
   return row.currentTask;
 }
 
-const queueRows = computed<SpotProcurementPaymentListItemReadModel[]>(() =>
-  isAccountantReadonly.value
-    ? rows.value.map((row) =>
-        paymentTaskRoute(row.currentTask.key) === "payer"
-          ? { ...row, currentTask: normalizeTaskForActor(row) }
-          : row
-      )
-    : rows.value
-);
-
 function taskPresentation(row: SpotProcurementPaymentListItemReadModel) {
   return spotPaymentTaskPresentation(normalizeTaskForActor(row));
 }
@@ -453,12 +443,10 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
     </h2>
 
     <PaymentTaskQueue
-      :rows="queueRows"
       :counts="viewCounts"
       :active-view="activeView"
       :loading="loading"
       @view-change="changeView"
-      @open-detail="openDetail"
     >
       <template #summary>
         <div

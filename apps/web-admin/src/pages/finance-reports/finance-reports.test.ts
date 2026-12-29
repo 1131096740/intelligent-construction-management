@@ -490,9 +490,10 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(companiesSource).not.toContain("sumReportYuanStrings(companies.map((item) => item.registeredBalanceYuan))");
     expect(companiesSource).toContain("fr-kpi-card__meta");
 
-    // CompanyOverheadTab does not bind or forward unsupported projectId
+    // CompanyOverheadTab does not bind or forward unsupported projectId, and scopes general procurement drilldown to company_daily
     expect(overheadSource).not.toContain("projectIdFilter");
     expect(overheadSource).not.toContain("projectId:");
+    expect(overheadSource).toContain('scope: "company_daily"');
 
     // CounterpartyGlobalLedgerTab keeps mobile record card actions same-tab
     expect(counterpartiesSource).not.toContain(':primary-action-new-tab="true"');
@@ -503,8 +504,9 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(projectsSource).toContain('tab: "non-operating-income"');
     expect(projectsSource).toContain('fallbackTo: { path: "/项目经营", query: projectQuery }');
 
-    // Target drilldown pages consume dateFrom/dateTo and q from URL
+    // Target drilldown pages consume dateFrom/dateTo, projectId, and q from URL
     const generalProcurementPage = readLocal("../general-procurement/GeneralProcurementWorkbenchPage.vue");
+    expect(generalProcurementPage).toContain('projectId: { type: "string", state: projectFilter, debounceMs: 0 }');
     expect(generalProcurementPage).toContain('dateFrom: { type: "string", state: dateFrom, debounceMs: 0 }');
     expect(generalProcurementPage).toContain('dateTo: { type: "string", state: dateTo, debounceMs: 0 }');
 

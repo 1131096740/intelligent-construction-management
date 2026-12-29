@@ -6,9 +6,6 @@
       :class="{ 'home-desktop-overview': !roleHomeProfile.isOpsOnly }"
       :profile="roleHomeProfile"
       :user-name="auth.user?.name ?? ''"
-      :queue-pills="roleQueuePills"
-      :active-queue="activeQueue"
-      @select-queue="selectQueueFromOverview"
     />
 
     <section
@@ -134,78 +131,7 @@
             </template>
           </div>
         </div>
-
-        <ul
-          v-if="mobileHeroPreviewRows.length"
-          class="home-mobile-preview-list"
-          aria-label="待办速览前三条"
-          data-testid="home-mobile-top3-list"
-        >
-          <li
-            v-for="row in mobileHeroPreviewRows"
-            :key="row.id"
-            class="home-mobile-preview-item"
-          >
-            <JgBusinessRecordLink
-              :new-tab="false"
-              :to="row.targetPath"
-              appearance="block"
-              class="home-mobile-preview-link"
-            >
-              <span class="home-mobile-preview-row">
-                <span class="home-mobile-preview-main">
-                  <strong class="home-mobile-preview-title">{{ row.title }}</strong>
-                  <span class="home-mobile-preview-meta">
-                    {{ row.businessTypeLabel }} · {{ row.projectName || row.currentNode || "待办理" }}
-                  </span>
-                </span>
-                <span class="home-mobile-preview-side">
-                  <span
-                    v-if="row.amountText && row.amountText !== '—'"
-                    class="home-mobile-preview-amount jg-money"
-                  >{{ row.amountText }}</span>
-                  <JgNavIcon
-                    name="chevron-right"
-                    :size="14"
-                    class="home-mobile-preview-arrow"
-                  />
-                </span>
-              </span>
-            </JgBusinessRecordLink>
-          </li>
-        </ul>
-        <p
-          v-else
-          class="home-mobile-preview-empty"
-        >
-          当前暂无待你处理的事项
-        </p>
       </article>
-
-      <div
-        class="home-mobile-stats-3"
-        role="group"
-        aria-label="其他队列速览"
-        data-testid="home-mobile-stats-3"
-      >
-        <t-button
-          v-for="stat in mobileSecondaryStats"
-          :key="stat.id"
-          variant="outline"
-          class="home-mobile-stat"
-          :class="{
-            'is-active': activeQueue === stat.id,
-            'is-danger': stat.id === 'blocked' && stat.count > 0,
-            'is-warning': stat.id === 'drafts' && stat.count > 0
-          }"
-          @click="selectQueueFromOverview(stat.id)"
-        >
-          <span class="home-mobile-stat__inner">
-            <strong class="home-mobile-stat__value">{{ stat.count }}</strong>
-            <span class="home-mobile-stat__label">{{ stat.label }}</span>
-          </span>
-        </t-button>
-      </div>
 
       <nav
         v-if="mobileShortcuts.length"
@@ -267,6 +193,26 @@
         @update:active-tab="(value) => { activeQueue = value as typeof activeQueue; }"
       >
         <template #toolbar>
+          <div
+            v-if="showActionGroupChips"
+            class="home-action-group-chips"
+            role="group"
+            aria-label="按办理动作筛选待办"
+            data-testid="home-action-group-chips"
+          >
+            <t-button
+              v-for="chip in actionGroupChips"
+              :key="chip.key || 'all'"
+              size="small"
+              :variant="(filters.group || '') === chip.key ? 'base' : 'outline'"
+              :theme="(filters.group || '') === chip.key ? 'primary' : 'default'"
+              :aria-pressed="(filters.group || '') === chip.key"
+              :data-action-group="chip.key || 'all'"
+              @click="selectActionGroupChip(chip.key)"
+            >
+              {{ chip.label }} ({{ chip.count }})
+            </t-button>
+          </div>
           <JgFilterBar
             v-model:keyword="filters.keyword"
             v-model:expanded="showAllFilters"
@@ -313,15 +259,6 @@
             </template>
             <template #advanced>
               <label class="home-advanced-field">
-                <span class="jg-field-label">分组</span>
-                <t-select
-                  v-model="filters.group"
-                  size="medium"
-                  aria-label="按分组筛选"
-                  :options="filterOptions.group"
-                />
-              </label>
-              <label class="home-advanced-field">
                 <span class="jg-field-label">状态</span>
                 <t-select
                   v-model="filters.status"
@@ -355,7 +292,7 @@
             :is-mobile="isMobile"
             :active-status-filter="filters.status"
             :active-group-filter="filters.group"
-            :chips="nonApprovalHandlingChips"
+            :chips="[]"
             @toggle-signed-upload="toggleSignedUploadFilter"
             @toggle-group="toggleHandlingGroupFilter"
           />
@@ -654,14 +591,6 @@
         </template>
       </JgLedgerCard>
 
-      <HomeActionGroups
-        v-if="actionGroups.length"
-        class="home-action-groups"
-        :groups="actionGroups"
-        @open="go"
-        @view-all="viewGroup"
-      />
-
       <HomeProjectSection
         :projects="projects"
         :loading="projectsLoading"
@@ -670,8 +599,11 @@
         @open="openProject"
       />
 
-      <div id="new-business">
-        <HomeBusinessLauncher :exclude-paths="topQuickActionPaths" />
+      <div
+        v-if="isDrawerNav"
+        id="new-business"
+      >
+        <HomeBusinessLauncher :exclude-paths="launcherExcludePaths" />
       </div>
     </template>
 
@@ -727,7 +659,11 @@ import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import { installWorkItemsSync } from "../../app/work-item-sync";
-import { useCompactContainer, useMobileViewport } from "../../composables/useCompactViewport";
+import {
+  useCompactContainer,
+  useDrawerNavigationViewport,
+  useMobileViewport
+} from "../../composables/useCompactViewport";
 import { isEligibleForContinuousApproval } from "../../lib/approval-queue";
 import { visibleAdminNavigationItems } from "../../routes/navigation-menu";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -764,7 +700,6 @@ import {
   createReturnFocusRefreshController,
   openRouteInNewTab
 } from "../../lib/new-tab-navigation";
-import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeBusinessLauncher from "./HomeBusinessLauncher.vue";
 import HomeHandlingFocusStrip from "./HomeHandlingFocusStrip.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
@@ -774,6 +709,8 @@ import {
   HOME_DEFAULT_VISIBLE_LIMIT,
   HOME_WORK_ITEM_COLUMNS,
   HOME_WORK_ITEM_SORT_OPTIONS,
+  actionGroupLabel,
+  buildHomeActionGroupChips,
   buildMobileHomeHeroSummary,
   defaultHomeWorkItemSortForQueue,
   emptyHomeWorkItemFilters,
@@ -791,9 +728,9 @@ import {
   resolveEffectiveHomeWorkItemSort,
   sliceHomeVisibleRows,
   tableSortToHomeWorkItemSort,
-  toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkItemQueues,
+  type HomeActionGroupChip,
   type HomeWorkItemRow
 } from "./home.config";
 
@@ -804,6 +741,7 @@ const workItemsStore = useWorkItemsStore();
 const pageRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(pageRef, 1080, { inclusive: false, fallbackViewportPx: 1079 });
 const isMobile = useMobileViewport();
+const isDrawerNav = useDrawerNavigationViewport();
 const initialState = readHomeWorkItemQuery(route.query as Record<string, unknown>);
 const loading = ref(false);
 const errorMessage = ref("");
@@ -907,25 +845,6 @@ const emptyStateCopy = computed(() => {
 const canOpenProjectOverview = computed(() =>
   hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
 );
-const roleQueuePills = computed(() => {
-  if (!workItems.value) return [];
-  const labelMap: Record<typeof activeQueue.value, string> = {
-    pending: "待我处理",
-    blocked: "阻塞事项",
-    started: "我发起的",
-    drafts: "我的草稿"
-  };
-  return queues.value.map((queue) => ({
-    id: queue.id,
-    label: labelMap[queue.id],
-    count: queue.total,
-    tone: queue.id === "blocked" ? ("danger" as const) : queue.id === "drafts" ? ("warning" as const) : ("default" as const)
-  }));
-});
-function selectQueueFromOverview(queueId: typeof activeQueue.value) {
-  activeQueue.value = queueId;
-  document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
 const MOBILE_FINANCE_SHORTCUTS: ReadonlyArray<{ path: string; label: string; icon: JgNavIconName }> = [
   { path: "/财务报表中心", label: "财务报表", icon: "flow" },
   { path: "/资金账户/内部银行总表", label: "内部银行", icon: "fund" },
@@ -954,35 +873,8 @@ const mobileHeroSummary = computed(() =>
   buildMobileHomeHeroSummary(workItems.value, pendingRows.value)
 );
 const mobileOverdueCount = computed(() => mobileHeroSummary.value.overdueCount);
-const nonApprovalHandlingChips = computed(() =>
-  actionGroups.value.filter(
-    (group) => group.key !== "approval" && group.key !== "review" && group.count > 0
-  )
-);
 const showPendingHandlingStrip = computed(
-  () => activeQueue.value === "pending" && mobileHeroSummary.value.handlingCount > 0
-);
-const mobileSecondaryStats = computed(() =>
-  (["blocked", "started", "drafts"] as const).map((id) => ({
-    id,
-    label: MOBILE_QUEUE_SHORT_LABELS[id],
-    count: queues.value.find((queue) => queue.id === id)?.total ?? 0
-  }))
-);
-const mobileHeroPreviewRows = computed(() =>
-  filterAndSortHomeWorkItemRows(
-    mobileHeroSummary.value.mode === "handling_only" && pendingNonApprovalRows.value.length
-      ? pendingNonApprovalRows.value
-      : allRows.value.filter((row) => row.queueId === "pending"),
-    emptyHomeWorkItemFilters(),
-    "pending"
-  )
-    .sort((left, right) => {
-      if (mobileHeroSummary.value.mode !== "handling_only") return 0;
-      if (left.paymentPriority === "urgent" || right.paymentPriority === "urgent") return 0;
-      return (left.isSignedUpload ? 0 : 1) - (right.isSignedUpload ? 0 : 1);
-    })
-    .slice(0, 3)
+  () => activeQueue.value === "pending" && pendingSignedUploadRows.value.length > 0
 );
 const mobileShortcuts = computed(() => {
   const visiblePaths = new Set(
@@ -1003,6 +895,9 @@ const mobileShortcuts = computed(() => {
   }
   return picked.slice(0, 4);
 });
+const launcherExcludePaths = computed(() =>
+  isMobile.value ? mobileShortcuts.value.map((item) => item.path) : topQuickActionPaths.value
+);
 async function enterContinuousApprovalFromHome() {
   const eligible = mobilePendingApprovalItems.value.filter(isEligibleForContinuousApproval);
   const userId = auth.user?.id;
@@ -1070,7 +965,6 @@ const workItemTabs = computed<JgLedgerCardTab[]>(() =>
 );
 const activeAdvancedFilterCount = computed(() => {
   let count = 0;
-  if (filters.group) count += 1;
   if (filters.status) count += 1;
   if (isCustomSort.value) count += 1;
   return count;
@@ -1118,6 +1012,7 @@ const hasActiveFilters = computed(() =>
     filters.keyword.trim() ||
     filters.project ||
     filters.businessType ||
+    (activeQueue.value === "pending" && filters.group) ||
     (activeQueue.value === "pending" && filters.paymentPriority) ||
     activeAdvancedFilterCount.value > 0
   )
@@ -1136,11 +1031,9 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
       sanitizeLedgerDisplayText(filters.businessType, "已选类型");
     chips.push({ key: "businessType", label: "业务类型", valueLabel: label });
   }
-  if (filters.group) {
-    const label =
-      filterOptions.value.group.find((o) => o.value === filters.group)?.label ??
-      sanitizeLedgerDisplayText(filters.group, "已选分组");
-    chips.push({ key: "group", label: "分组", valueLabel: label });
+  if (activeQueue.value === "pending" && filters.group) {
+    const label = sanitizeLedgerDisplayText(actionGroupLabel(filters.group), "已选分组");
+    chips.push({ key: "group", label: "办理动作", valueLabel: label });
   }
   if (filters.status) {
     const label =
@@ -1175,7 +1068,12 @@ const activeQueueModel = computed(() =>
 const queueTruncationNotice = computed(() => homeQueueTruncationNotice(activeQueueModel.value));
 const allRows = computed(() => toHomeWorkItemRows(queues.value));
 const filterOptions = computed(() => homeWorkItemFilterOptions(allRows.value));
-const actionGroups = computed(() => toHomeActionGroups(workItems.value));
+const actionGroupChips = computed(() =>
+  buildHomeActionGroupChips(workItems.value, pendingRows.value, filters.group)
+);
+const showActionGroupChips = computed(
+  () => activeQueue.value === "pending" && actionGroupChips.value.length > 0
+);
 const hasPermissionData = computed(() => hasWorkItemPermissionData(workItems.value));
 const hasOpenItems = computed(() => hasOpenWorkItems(queues.value));
 const filteredRows = computed(() =>
@@ -1284,12 +1182,9 @@ function resetFilters() {
   Object.assign(filters, emptyHomeWorkItemFilters());
 }
 
-function viewGroup(groupKey: string) {
-  activeQueue.value = "pending";
-  Object.assign(filters, emptyHomeWorkItemFilters());
-  filters.group = groupKey;
+function selectActionGroupChip(groupKey: HomeActionGroupChip["key"]) {
+  filters.group = groupKey === "" || filters.group === groupKey ? "" : groupKey;
   showAllRows.value = false;
-  document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function openProject(projectId: string) {
@@ -1299,14 +1194,6 @@ function openProject(projectId: string) {
     return;
   }
   openRouteInNewTab(router, { path: "/项目经营", query: { projectId } });
-}
-
-function go(path: string) {
-  if (isMobile.value) {
-    void router.push(path);
-    return;
-  }
-  openRouteInNewTab(router, path);
 }
 
 function deletableDraftIdOf(row: HomeWorkItemRow): string | null {
@@ -1418,7 +1305,7 @@ onMounted(() => {
 }
 .home-advanced-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); min-width: 164px; }
 .work-items-toolbar-meta { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-variant-numeric: tabular-nums; }
-.home-action-groups { grid-column: 1 / -1; }
+.home-action-group-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); padding: var(--jg-space-sm) var(--jg-space-lg) 0; }
 .work-items-panel__banner { margin: var(--jg-space-md) var(--jg-space-lg) 0; }
 .work-items-panel__empty { padding: var(--jg-space-xl) var(--jg-space-lg); }
 .work-items-panel__empty-reset { display: flex; justify-content: center; margin-top: var(--jg-space-sm); }
@@ -1457,6 +1344,7 @@ onMounted(() => {
   .home-page { gap: var(--jg-space-md); }
   .home-filter-select,
   .home-advanced-field { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .home-action-group-chips { padding: var(--jg-space-sm) var(--jg-space-sm-plus) 0; }
   .home-item-cards { padding: var(--jg-space-sm-plus); }
 }
 @media (max-width: 767px) {
@@ -1504,32 +1392,6 @@ onMounted(() => {
   }
   .home-mobile-approval-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); flex: 0 0 auto; }
   .home-mobile-approval-card__cta { flex: 0 0 auto; white-space: nowrap; }
-  .home-mobile-preview-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    margin: 0;
-    padding: var(--jg-space-xs) 0 0;
-    list-style: none;
-    border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-  }
-  .home-mobile-preview-item + .home-mobile-preview-item { border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
-  .home-mobile-preview-link { padding: var(--jg-space-sm) 0; }
-  .home-mobile-preview-row { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); min-width: 0; }
-  .home-mobile-preview-main { display: grid; gap: var(--jg-space-xs); flex: 1 1 auto; min-width: 0; }
-  .home-mobile-preview-title { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .home-mobile-preview-meta { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .home-mobile-preview-side { display: inline-flex; align-items: center; gap: var(--jg-space-xs); flex: 0 0 auto; }
-  .home-mobile-preview-amount { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-compact); font-weight: var(--jg-font-weight-semibold); }
-  .home-mobile-preview-arrow { color: var(--jg-color-text-tertiary); }
-  .home-mobile-preview-empty { margin: 0; padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-  .home-mobile-stats-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-sm); }
-  .home-mobile-stat { width: 100%; height: auto; padding: var(--jg-space-sm) var(--jg-space-xs); border-color: var(--jg-color-border); background: var(--jg-color-bg-surface); border-radius: var(--jg-radius-panel); }
-  .home-mobile-stat.is-active { border-color: var(--jg-color-info); background: var(--jg-color-bg-brand-soft); }
-  .home-mobile-stat.is-danger .home-mobile-stat__value { color: var(--jg-color-danger); }
-  .home-mobile-stat.is-warning .home-mobile-stat__value { color: var(--jg-color-warning); }
-  .home-mobile-stat__inner { display: grid; justify-items: center; gap: var(--jg-space-xs); }
-  .home-mobile-stat__value { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-summary-value); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-none); font-variant-numeric: tabular-nums lining-nums; }
-  .home-mobile-stat__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-tight); }
   .home-mobile-finance-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--jg-space-xs); padding: var(--jg-space-sm); }
   .home-mobile-shortcut { display: grid; justify-items: center; gap: var(--jg-space-xs); padding: var(--jg-space-xs); border-radius: var(--jg-radius-control); text-decoration: none; color: var(--jg-color-text-primary); min-width: 0; }
   .home-mobile-shortcut__icon { display: grid; place-items: center; inline-size: 36px; block-size: 36px; border-radius: var(--jg-radius-control); background: var(--jg-color-bg-brand-soft); color: var(--jg-color-info); }
@@ -1542,6 +1404,7 @@ onMounted(() => {
   .work-items-panel :deep(.t-tabs__nav-item-text-wrapper) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .home-filter-select,
   .home-advanced-field { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .home-action-group-chips { padding: var(--jg-space-sm) var(--jg-space-sm-plus) 0; }
   .home-item-cards { padding: var(--jg-space-sm-plus); }
 }
 @container jg-content (width >= 680px) {

@@ -950,9 +950,10 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain("rows.value = []");
     expect(payment).toContain("<PaymentTaskQueue");
     expect(payment).toContain("<JgStatusTag");
+    expect(payment).toContain("spotPaymentTaskPresentation");
     expect(payment).not.toContain("sumCents");
-    expect(queue).toContain("selectSpotPaymentTaskCards");
-    expect(queue).toContain("spotPaymentTaskPresentation");
+    expect(queue).not.toContain("当前待办任务");
+    expect(queue).not.toContain("payment-task-queue__strip");
     expect(queue).toContain(':aria-pressed="activeView === view.value"');
     expect(queue).not.toContain("fetchSpotProcurementPayments");
     expect(status).toContain("<t-tag");

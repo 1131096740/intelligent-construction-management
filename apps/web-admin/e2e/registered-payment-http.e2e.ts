@@ -420,7 +420,7 @@ test("a finance member uses only unified registration without a bank selector or
  await page.getByRole("button",{name:"已核实并确认登记",exact:true}).click();
  expect((await submitted).status()).toBe(201);
  await expect(panel.getByText("已付 ¥40.00 · 剩余待付 ¥60.00",{exact:true}).first()).toBeVisible();
- await expect(page.getByRole("region",{name:"已登记实付"}).getByText("电子凭证待补充",{exact:true})).toBeVisible();
+ await expect(page.getByRole("region",{name:"实付与入账记录"}).getByText("电子凭证待补充",{exact:true})).toBeVisible();
  expect(posts).toEqual(["/api/payment-executions/payment-a/registrations"]);
  expect(bankRequests).toEqual([]);
  writeFileSync(testInfo.outputPath("unified-only-finance-entry.json"),JSON.stringify({legacyReadHadExecutionEnabled:true,posts,bankRequests},null,2));

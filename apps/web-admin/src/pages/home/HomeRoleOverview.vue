@@ -2,22 +2,9 @@
 import JgNavIcon from "../../components/JgNavIcon.vue";
 import type { RoleHomeProfile } from "./home-role-profile";
 
-interface QueuePill {
-  id: "pending" | "blocked" | "started" | "drafts";
-  label: string;
-  count: number;
-  tone?: "default" | "warning" | "danger";
-}
-
 defineProps<{
   profile: RoleHomeProfile;
   userName: string;
-  queuePills: readonly QueuePill[];
-  activeQueue?: QueuePill["id"];
-}>();
-
-const emit = defineEmits<{
-  selectQueue: [id: QueuePill["id"]];
 }>();
 </script>
 
@@ -51,31 +38,6 @@ const emit = defineEmits<{
         <p class="home-role-overview__subtitle">
           {{ profile.subtitle }}
         </p>
-      </div>
-
-      <div
-        v-if="!profile.isOpsOnly && queuePills.length"
-        class="home-role-overview__stats"
-        role="group"
-        aria-label="我的事项速览"
-      >
-        <t-button
-          v-for="pill in queuePills"
-          :key="pill.id"
-          variant="outline"
-          class="home-role-stat"
-          :class="{
-            'is-active': activeQueue === pill.id,
-            'is-danger': pill.tone === 'danger' && pill.count > 0,
-            'is-warning': pill.tone === 'warning' && pill.count > 0
-          }"
-          @click="emit('selectQueue', pill.id)"
-        >
-          <span class="home-role-stat__inner">
-            <span class="home-role-stat__value">{{ pill.count }}</span>
-            <span class="home-role-stat__label">{{ pill.label }}</span>
-          </span>
-        </t-button>
       </div>
     </div>
 
@@ -150,48 +112,6 @@ const emit = defineEmits<{
   color: var(--jg-color-text-secondary);
   line-height: var(--jg-line-height-body);
 }
-.home-role-overview__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-  align-items: stretch;
-}
-.home-role-stat {
-  min-width: 92px;
-  height: auto;
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border-color: var(--jg-color-border-subtle);
-  background: var(--jg-color-bg-muted);
-  border-radius: var(--jg-radius-control);
-}
-.home-role-stat.is-active {
-  border-color: var(--jg-color-brand);
-  background: var(--jg-color-bg-brand-soft);
-}
-.home-role-stat.is-danger .home-role-stat__value {
-  color: var(--jg-color-danger);
-}
-.home-role-stat.is-warning .home-role-stat__value {
-  color: var(--jg-color-warning);
-}
-.home-role-stat__inner {
-  display: grid;
-  justify-items: center;
-  gap: var(--jg-space-xs);
-  line-height: var(--jg-line-height-tight);
-}
-.home-role-stat__value {
-  font-size: var(--jg-font-size-summary-value);
-  font-weight: var(--jg-font-weight-semibold);
-  line-height: var(--jg-line-height-tight);
-  color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-.home-role-stat__label {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-  white-space: nowrap;
-}
 .home-role-overview__actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
@@ -255,19 +175,7 @@ const emit = defineEmits<{
 .home-role-action:hover .home-role-action__arrow {
   color: var(--jg-color-brand);
 }
-@media (max-width: 767px) {
-  .home-role-overview__stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-  .home-role-stat {
-    width: 100%;
-    min-width: 0;
-  }
-}
 @media (max-width: 1023px), (pointer: coarse) {
-  .home-role-stat,
   .home-role-action {
     min-height: 44px;
   }

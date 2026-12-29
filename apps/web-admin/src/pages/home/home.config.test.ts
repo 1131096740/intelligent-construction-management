@@ -4,6 +4,8 @@ import {
   HOME_DEFAULT_VISIBLE_LIMIT,
   HOME_WORK_ITEM_COLUMNS,
   HOME_WORK_ITEM_SORT_OPTIONS,
+  actionGroupLabel,
+  buildHomeActionGroupChips,
   buildMobileHomeHeroSummary,
   classifySignedUploadWorkItem,
   defaultHomeWorkItemSortForQueue,
@@ -444,6 +446,82 @@ describe("home action groups and list state", () => {
     expect(
       filterAndSortHomeWorkItemRows(rows, { ...filters, group: "payment" }, "pending").map((row) => row.id)
     ).toEqual(["payment-execution:1"]);
+  });
+
+  it("builds action-group quick filter chips in canonical order, falls back to pending rows when groups omitted, and preserves selected zero-count group", () => {
+    const rows = toHomeWorkItemRows(toWorkItemQueues(workItems));
+    expect(buildHomeActionGroupChips(workItems, rows)).toEqual([
+      { key: "", label: "全部", count: 3 },
+      { key: "approval", label: "待审批", count: 4 },
+      { key: "payment", label: "待付款", count: 1 }
+    ]);
+
+    expect(buildHomeActionGroupChips({ ...workItems, groups: undefined }, rows)).toEqual([
+      { key: "", label: "全部", count: 3 },
+      { key: "approval", label: "待审批", count: 2 },
+      { key: "payment", label: "待付款", count: 1 }
+    ]);
+
+    expect(buildHomeActionGroupChips(workItems, rows, "supplement")).toEqual([
+      { key: "", label: "全部", count: 3 },
+      { key: "approval", label: "待审批", count: 4 },
+      { key: "payment", label: "待付款", count: 1 },
+      { key: "supplement", label: "待补资料", count: 0 }
+    ]);
+
+    expect(
+      buildHomeActionGroupChips(
+        {
+          ...workItems,
+          queues: { pending: [], blocked: [], started: [], drafts: [] },
+          queueMeta: {
+            pending: { total: 0, returned: 0, truncated: false },
+            blocked: { total: 0, returned: 0, truncated: false },
+            started: { total: 0, returned: 0, truncated: false },
+            drafts: { total: 0, returned: 0, truncated: false }
+          },
+          groups: []
+        },
+        []
+      )
+    ).toEqual([]);
+
+    expect(actionGroupLabel("supplement")).toBe("待补资料");
+    expect(actionGroupLabel("")).toBe("全部");
+  });
+
+  it("ignores pending action-group filter when viewing non-pending queues so drafts/started are not falsely emptied", () => {
+    const draftModel: WorkItemsReadModel = {
+      ...workItems,
+      queues: {
+        ...workItems.queues,
+        drafts: [
+          {
+            id: "draft:1",
+            type: "draft",
+            title: "报销草稿",
+            projectName: "一号项目",
+            businessCode: "BX-DRAFT-1",
+            amountText: "¥100.00",
+            currentNode: "草稿",
+            stayedText: "10 分钟",
+            nextAction: "继续填写",
+            targetPath: "/费用与报销/draft-1/修改草稿",
+            tone: "default"
+          }
+        ]
+      }
+    };
+    const draftRows = toHomeWorkItemRows(toWorkItemQueues(draftModel)).filter(
+      (row) => row.queueId === "drafts"
+    );
+    expect(
+      filterAndSortHomeWorkItemRows(
+        draftRows,
+        { ...emptyHomeWorkItemFilters(), group: "supplement" },
+        "drafts"
+      ).map((row) => row.id)
+    ).toEqual(["draft:1"]);
   });
 
   it("round-trips queue, filters and group through the route query so back navigation keeps them", () => {

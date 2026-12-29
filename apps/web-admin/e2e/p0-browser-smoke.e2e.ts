@@ -2682,11 +2682,11 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
   await page.goto("/首页");
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await expect(page.locator(".home-item-cards .jg-mobile-record-card").first()).toBeVisible();
-  const homeOverviewStatFontSize = await page
-    .locator(".home-role-stat__value")
+  const homeMobilePendingFontSize = await page
+    .locator(".home-mobile-approval-card__count")
     .first()
     .evaluate((el) => parseFloat(window.getComputedStyle(el).fontSize));
-  expect(homeOverviewStatFontSize, "首页角色概览统计数字计算字号不得低于 18px").toBeGreaterThanOrEqual(18);
+  expect(homeMobilePendingFontSize, "首页移动端待办主数字计算字号不得低于 18px").toBeGreaterThanOrEqual(18);
   await assertTypographyGeometrySentinels(page, "/首页 @ 390x844", {
     expectMobileCards: true,
     expectSingleLineTruncated: true

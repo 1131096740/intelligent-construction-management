@@ -36,10 +36,11 @@
     >
       <template #actions>
         <JgActionButton
+          v-if="canViewAuditLogs"
           variant="text"
           :disabled="detailLoading || !settlementDetail"
           :disabled-reason="detailLoading ? '正在读取结算详情，请稍候' : !settlementDetail ? '结算详情尚未加载' : ''"
-          @click="openChainLink('/audit')"
+          @click="openChainLink(settlementAuditLogRoute)"
         >
           审计记录
         </JgActionButton>
@@ -668,6 +669,7 @@
 import {
   canCreatePaymentFromSettlementStatus,
   canPerform,
+  hasNavigationEntryAccess,
   isSettlementPendingArchiveStatus,
   normalizeSettlementStatus,
   type CoreFlowTone,
@@ -735,6 +737,7 @@ import {
 } from "./settlement-detail.config";
 
 type SettlementDetailWithEnhancedFields = SettlementDetailReadModel & {
+  projectId?: string | null;
   projectName?: string | null;
   contractId?: string | null;
   contractCode?: string | null;
@@ -1062,7 +1065,36 @@ const settlementDualStatusSummary = computed(() => {
     { label: "归档生效状态", value: effectiveStep.status, tone: effectiveStep.tone }
   ];
 });
-const settlementDetailChainLinksView = computed(() => settlementDetail.value?.chainLinks ?? []);
+const canViewAuditLogs = computed(() =>
+  hasNavigationEntryAccess("audit_logs", auth.user?.roleKeys, auth.user?.globalRoleKeys ?? [])
+);
+const settlementAuditLogRoute = computed<string>(() => {
+  const keyword =
+    settlementDetail.value?.id?.trim() ||
+    settlementDetail.value?.settlementId?.trim() ||
+    routeSettlementId();
+  const projectId =
+    settlementDetail.value?.projectId?.trim() ||
+    settlementProjectNameView.value.trim();
+  const params = new URLSearchParams();
+  if (keyword) params.set("keyword", keyword);
+  if (projectId) params.set("projectId", projectId);
+  const query = params.toString();
+  return query ? `/审计日志?${query}` : "/审计日志";
+});
+function isAuditChainLinkTarget(to: string): boolean {
+  const path = to.split(/[?#]/u, 1)[0];
+  return path === "/audit" || path === "/审计日志";
+}
+const settlementDetailChainLinksView = computed(() =>
+  (settlementDetail.value?.chainLinks ?? [])
+    .filter((link) => canViewAuditLogs.value || !isAuditChainLinkTarget(link.to))
+    .map((link) =>
+      isAuditChainLinkTarget(link.to)
+        ? { ...link, to: settlementAuditLogRoute.value }
+        : link
+    )
+);
 const settlementContractLinkRoute = computed(() => {
   const fromChain = settlementDetailChainLinksView.value.find(
     (link) => link.to.startsWith("/contracts/") || link.to.startsWith("/合同管理/")

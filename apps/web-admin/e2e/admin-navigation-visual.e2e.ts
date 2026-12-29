@@ -149,8 +149,10 @@ test("keeps the active navigation inside the sidebar and strengthens group headi
   await expect(page.getByText("合同管理", { exact: true })).toHaveCount(0);
   await expect(page.getByText("结算管理", { exact: true })).toHaveCount(0);
   await expect(page.getByText("委托台账", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "按办理动作看待办" })).toBeVisible();
-  await expect(page.locator(".home-action-group").first()).toContainText("待审批");
+  await expect(page.getByTestId("home-action-group-chips")).toBeVisible();
+  await expect(
+    page.locator("[data-testid='home-action-group-chips'] [data-action-group='approval']")
+  ).toContainText("待审批");
   await expect(page.getByRole("heading", { name: "我的项目" })).toBeVisible();
   await expect(page.locator(".aside .t-badge")).toHaveCount(2);
   await expect(page.locator(".aside .t-badge").first()).toContainText("99+");
