@@ -475,4 +475,25 @@ describe("ContractSignedChangeService", () => {
       else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
     }
   });
+
+  it("includes appendixFileName and appendixMimeType in list() for seamless inline preview of PDF and image-wrapped appendices", async () => {
+    const { service, tx, row } = fixture();
+    Object.assign(tx, {
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "wrapped-pdf-file", originalName: "扫描照片.pdf", mimeType: "application/pdf" }
+        ])
+      }
+    });
+    tx.$queryRaw.mockResolvedValue([{ ...row, appendixFileId: "wrapped-pdf-file" }]);
+
+    const listed = await service.list("version", "staff");
+    expect(listed.changes).toEqual([
+      expect.objectContaining({
+        appendixFileId: "wrapped-pdf-file",
+        appendixFileName: "扫描照片.pdf",
+        appendixMimeType: "application/pdf"
+      })
+    ]);
+  });
 });

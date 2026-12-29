@@ -394,17 +394,13 @@ const changeGalleryItemsById = computed<Record<string, InlineFileGalleryItem[]>>
   const map: Record<string, InlineFileGalleryItem[]> = {};
   for (const row of detail.value?.changes ?? []) {
     if (!row.appendixFileId) continue;
-    const extended = row as SignedContractChange & {
-      appendixFileName?: string | null;
-      appendixMimeType?: string | null;
-    };
-    const fileName = extended.appendixFileName?.trim() || `第${row.sequenceNo}次补充协议签署原件`;
+    const fileName = row.appendixFileName?.trim() || `第${row.sequenceNo}次补充协议签署原件.pdf`;
     map[row.id] = [
       {
         id: row.id,
         fileId: row.appendixFileId,
         fileName,
-        mimeType: inferContractFileMimeType(fileName, extended.appendixMimeType),
+        mimeType: inferContractFileMimeType(fileName, row.appendixMimeType) ?? "application/pdf",
         canDownload,
         metaItems: [`第 ${row.sequenceNo} 次`, statusLabels[row.status]]
       }

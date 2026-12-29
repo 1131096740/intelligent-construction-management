@@ -2262,7 +2262,7 @@ const hasContractProcessActions = computed(
 const showContractPostApprovalProgress = computed(() => {
   const detail = contractDetail.value;
   if (!detail?.contractVersionId) return false;
-  if (detail.v2Lifecycle) return true;
+  if (detail.v2Lifecycle?.status === "ready") return true;
   const status = contractDetailVersionStatus.value ?? "";
   return Boolean(
     detail.richBodyLifecycle &&
@@ -2271,13 +2271,13 @@ const showContractPostApprovalProgress = computed(() => {
 });
 const showContractSealProgress = computed(() => {
   const detail = contractDetail.value;
-  if (!detail?.contractVersionId || detail.v2Lifecycle) return false;
+  if (!detail?.contractVersionId || detail.v2Lifecycle || showContractPostApprovalProgress.value) return false;
   const status = contractDetailVersionStatus.value ?? "";
   return ["approved_pending_seal", "in_seal"].includes(status);
 });
 const showContractArchiveProgress = computed(() => {
   const detail = contractDetail.value;
-  if (!detail?.contractVersionId || detail.v2Lifecycle) return false;
+  if (!detail?.contractVersionId || detail.v2Lifecycle || showContractPostApprovalProgress.value) return false;
   const status = contractDetailVersionStatus.value ?? "";
   return ["seal_approved_pending_archive", "pending_archive_confirm"].includes(status);
 });

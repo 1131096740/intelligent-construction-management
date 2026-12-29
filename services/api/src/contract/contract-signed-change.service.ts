@@ -62,6 +62,19 @@ export class ContractSignedChangeService {
         getStatus: (row) => row.status,
         getOwnerUserIds: (row) => [row.submittedByUserId]
       });
+      const appendixFileIds = [...new Set(
+        visibleChanges
+          .map((row) => row.appendixFileId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )];
+      const appendixFiles =
+        appendixFileIds.length > 0 && typeof tx.fileObject?.findMany === "function"
+          ? await tx.fileObject.findMany({
+              where: { id: { in: appendixFileIds } },
+              select: { id: true, originalName: true, mimeType: true }
+            })
+          : [];
+      const appendixFileById = new Map(appendixFiles.map((file) => [file.id, file]));
       return {
         baseVersionId: version.id,
         originalAmountYuan,
@@ -74,15 +87,20 @@ export class ContractSignedChangeService {
         canSubmit: access.canUpload,
         canReview: access.canConfirm,
         canDownloadOriginals: access.canUpload || access.canConfirm,
-        changes: visibleChanges.map(row => ({
-          ...this.readRow(row),
-          appendixFileId: row.appendixFileId,
-          requiresSelfReview: row.submittedByUserId === actorUserId,
-          canWithdraw: row.status === "pending_review" && row.submittedByUserId === actorUserId && access.canUpload,
-          canEditDraft: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
-          canResubmit: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
-          canAbandon: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload
-        }))
+        changes: visibleChanges.map(row => {
+          const appendixFile = appendixFileById.get(row.appendixFileId);
+          return {
+            ...this.readRow(row),
+            appendixFileId: row.appendixFileId,
+            appendixFileName: appendixFile?.originalName ?? null,
+            appendixMimeType: appendixFile?.mimeType ?? "application/pdf",
+            requiresSelfReview: row.submittedByUserId === actorUserId,
+            canWithdraw: row.status === "pending_review" && row.submittedByUserId === actorUserId && access.canUpload,
+            canEditDraft: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
+            canResubmit: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
+            canAbandon: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload
+          };
+        })
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }

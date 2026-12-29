@@ -203,6 +203,8 @@ describe("contract post-approval UI layout, modals, bottom 3-step progress, and 
     const page = readRelative("./ContractDetailPage.vue");
     expect(page).toContain("<JgDetailHeader\n      collapsible");
     expect(page).toContain('business-type="contract_post_approval"');
+    expect(page).toContain('if (detail.v2Lifecycle?.status === "ready") return true;');
+    expect(page).toContain("showContractPostApprovalProgress.value");
     expect(page).toContain("v2HeaderPrimaryAction");
     expect(page).toContain("directV2SectionRef.value?.openSealDialog()");
     expect(page).toContain("directV2SectionRef.value?.openArchiveModal()");
