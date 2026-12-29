@@ -5,6 +5,7 @@
       v-model:visible="open"
       trigger="click"
       placement="bottom-left"
+      :z-index="2550"
       :destroy-on-close="false"
     >
       <t-tooltip

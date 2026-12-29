@@ -11,6 +11,7 @@
         <t-popup
           trigger="click"
           placement="bottom-right"
+          :z-index="2550"
         >
           <t-button
             variant="outline"
@@ -88,6 +89,7 @@
             v-if="embedded"
             trigger="click"
             placement="bottom-right"
+            :z-index="2550"
           >
             <t-button
               variant="outline"

@@ -2566,25 +2566,31 @@ export class MeService {
           updatedAt: version.updatedAt
         }];
       }),
-      ...settlementDrafts.map((draft) => ({
-        id: `settlement-draft:${draft.id}`,
-        type: "draft" as const,
-        title: `${draft.periodLabel} 结算草稿`,
-        summary: `${draft.periodLabel} 结算草稿`,
-        submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
-        projectName: projectNameById.get(draft.projectId) ?? draft.projectId,
-        projectId: draft.projectId,
-        businessCode: draft.code,
-        businessType: "settlement",
-        businessId: draft.id,
-        amountText: "—",
-        currentNode: "结算草稿",
-        stayedText: this.stayedText(draft.updatedAt),
-        nextAction: "继续填写结算",
-        targetPath: `/结算工作台?project=${encodeURIComponent(draft.projectId)}&draftId=${encodeURIComponent(draft.id)}`,
-        tone: "default" as const,
-        updatedAt: draft.updatedAt
-      })),
+      ...settlementDrafts.map((draft) => {
+        const draftKeyword = (draft.code || draft.periodLabel || "").trim();
+        const targetPath = draftKeyword
+          ? `/结算工作台?view=all&projectId=${encodeURIComponent(draft.projectId)}&keyword=${encodeURIComponent(draftKeyword)}`
+          : `/结算工作台?view=all&projectId=${encodeURIComponent(draft.projectId)}`;
+        return {
+          id: `settlement-draft:${draft.id}`,
+          type: "draft" as const,
+          title: `${draft.periodLabel} 结算草稿`,
+          summary: `${draft.periodLabel} 结算草稿`,
+          submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
+          projectName: projectNameById.get(draft.projectId) ?? draft.projectId,
+          projectId: draft.projectId,
+          businessCode: draft.code,
+          businessType: "settlement",
+          businessId: draft.id,
+          amountText: "—",
+          currentNode: "结算草稿",
+          stayedText: this.stayedText(draft.updatedAt),
+          nextAction: "继续填写结算",
+          targetPath,
+          tone: "default" as const,
+          updatedAt: draft.updatedAt
+        };
+      }),
       ...takeovers.map((takeover) => {
         const contract = takeoverContractById.get(takeover.contractId);
         const takeoverVersion = takeoverVersionById.get(takeover.contractVersionId);

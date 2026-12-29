@@ -322,4 +322,29 @@ describe("WorkItemNotifications 真通知铃铛组件", () => {
     expect(emptyNoApproval).toContain("前往首页");
     expect(emptyNoApproval).not.toContain("前往审批中心");
   });
+
+  it("AdminLayout 监听跨标签页 storage 事件同步通知已读态，且存量 t-popup 均收口至水印层级以下 (:z-index=2550)", async () => {
+    const fs = await import("node:fs");
+    const layoutSource = fs.readFileSync(new URL("./AdminLayout.vue", import.meta.url), "utf8");
+    expect(layoutSource).toContain("myNotificationsSeenStorageKey");
+    expect(layoutSource).toContain('window.addEventListener("storage", handleNotificationsSeenStorage)');
+    expect(layoutSource).toContain('window.removeEventListener("storage", handleNotificationsSeenStorage)');
+    expect(layoutSource).toContain("seenNotificationIds.value = readSeenNotificationIds(localStore, userId)");
+
+    const popupTargets: Array<[string, number]> = [
+      ["../components/JgBusinessHelp.vue", 1],
+      ["../components/JgPaymentPriorityControl.vue", 1],
+      ["../components/LedgerColumnSettings.vue", 1],
+      ["../pages/organization/OrganizationManagementPage.vue", 2],
+      ["../pages/contracts/workbench/NotionBillTable.vue", 3]
+    ];
+    for (const [relPath, expectedCount] of popupTargets) {
+      const content = fs.readFileSync(new URL(relPath, import.meta.url), "utf8");
+      const popupTags = content.match(/<t-popup\b[^>]*>/g) ?? [];
+      expect(popupTags, `${relPath} 的 <t-popup> 数量`).toHaveLength(expectedCount);
+      for (const tag of popupTags) {
+        expect(tag, `${relPath} 的 <t-popup> 必须配置 :z-index="2550"`).toContain(':z-index="2550"');
+      }
+    }
+  });
 });

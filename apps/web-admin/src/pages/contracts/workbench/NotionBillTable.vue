@@ -157,6 +157,7 @@
             v-else
             :visible="columnEditor?.id === column.id"
             trigger="click"
+            :z-index="2550"
             @visible-change="(visible: boolean) => editColumn(visible, column)"
           >
             <t-button
@@ -178,6 +179,7 @@
           <t-popup
             :visible="columnEditor?.id === ''"
             trigger="click"
+            :z-index="2550"
             @visible-change="(visible: boolean) => editColumn(visible)"
           >
             <t-button
@@ -206,6 +208,7 @@
             <t-popup
               v-if="isTagColumn(column)"
               trigger="click"
+              :z-index="2550"
               :visible="editing?.row === rowIndex && editing?.column === columnIndex"
               @visible-change="(visible: boolean) => toggleTagEditor(visible, rowIndex, columnIndex)"
             >

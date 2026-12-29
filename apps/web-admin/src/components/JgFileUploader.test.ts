@@ -689,4 +689,93 @@ describe("JgFileUploader", () => {
 
     app.unmount();
   });
+
+  it("skips silent orphan cleanup when removing pre-existing or draft-restored files, while cleaning up session-uploaded files", async () => {
+    const Uploader = compileUploader({
+      discardUnlinkedPrivateFileWithCapability,
+      smartCompressFiles,
+      isCompactViewport,
+      pasteRegistrations
+    });
+
+    const uploadMock = vi.fn(async (file: File) => ({
+      fileId: `session-${file.name}`,
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size
+    }));
+    const removeSpy = vi.fn();
+    const items = ref<JgUploaderFileItem[]>([
+      {
+        id: "draft-1",
+        fileId: "existing-draft-fid-1",
+        fileName: "草稿恢复附件.pdf",
+        mimeType: "application/pdf",
+        uploadState: "uploaded",
+        canRemove: true
+      },
+      {
+        id: "existing-2",
+        fileId: "existing-saved-fid-2",
+        fileName: "既有依据照片.jpg",
+        mimeType: "image/jpeg",
+        uploadState: "uploaded",
+        uploadedInSession: false,
+        canRemove: true
+      }
+    ]);
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Uploader, {
+            modelValue: items.value,
+            "onUpdate:modelValue": (next: JgUploaderFileItem[]) => {
+              items.value = next;
+            },
+            upload: uploadMock,
+            multiple: true,
+            onRemove: removeSpy
+          })
+      })
+    );
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // Upload one fresh file in this session
+    const uploadStub = walk(root).find((n) => n.props.class === "t-upload-stub")!;
+    const freshFile = new File([new Uint8Array(32)], "本次新传.png", { type: "image/png" });
+    (uploadStub.props.onTriggerChange as (files: Array<{ raw: File }>) => void)([{ raw: freshFile }]);
+    await flush();
+
+    expect(items.value).toHaveLength(3);
+    expect(items.value[2].uploadedInSession).toBe(true);
+
+    // Removing the two pre-existing/draft-restored items MUST NOT invoke silent cleanup
+    const initialRemoveBtns = walk(root).filter((n) => n.props.class === "remove-btn");
+    (initialRemoveBtns[0].props.onClick as () => void)();
+    await flush();
+    const remainingRemoveBtns = walk(root).filter((n) => n.props.class === "remove-btn");
+    (remainingRemoveBtns[0].props.onClick as () => void)();
+    await flush();
+
+    expect(items.value).toHaveLength(1);
+    expect(items.value[0].fileId).toBe("session-本次新传.png");
+    expect(removeSpy).toHaveBeenCalledTimes(2);
+    expect(discardUnlinkedPrivateFileWithCapability).not.toHaveBeenCalled();
+
+    // Removing the session-uploaded item MUST invoke silent cleanup
+    const lastRemoveBtn = walk(root).find((n) => n.props.class === "remove-btn")!;
+    (lastRemoveBtn.props.onClick as () => void)();
+    await flush();
+
+    expect(items.value).toHaveLength(0);
+    expect(removeSpy).toHaveBeenCalledTimes(3);
+    expect(discardUnlinkedPrivateFileWithCapability).toHaveBeenCalledTimes(1);
+    expect(discardUnlinkedPrivateFileWithCapability).toHaveBeenCalledWith("session-本次新传.png");
+
+    app.unmount();
+  });
 });

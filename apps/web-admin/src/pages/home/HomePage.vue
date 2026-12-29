@@ -1183,6 +1183,9 @@ function resetFilters() {
 }
 
 function selectActionGroupChip(groupKey: HomeActionGroupChip["key"]) {
+  if (filters.status === "待上传双签件") {
+    filters.status = "";
+  }
   filters.group = groupKey === "" || filters.group === groupKey ? "" : groupKey;
   showAllRows.value = false;
 }

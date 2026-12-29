@@ -652,6 +652,7 @@ import WorkItemNotifications from "./WorkItemNotifications.vue";
 import {
   markAllNotificationsRead,
   markNotificationRead,
+  myNotificationsSeenStorageKey,
   readSeenNotificationIds,
   resolveAdminWorkItemSnapshot
 } from "./work-item-notifications";
@@ -892,6 +893,7 @@ onMounted(() => {
   autoCollapseSidebarQuery.addEventListener("change", updateAutoCollapseSidebar);
   document.addEventListener("visibilitychange", handleVisibilityChange);
   document.addEventListener("click", handleGlobalDocumentClick, true);
+  window.addEventListener("storage", handleNotificationsSeenStorage);
   notificationRefreshTimer = window.setInterval(() => refreshVisibleWorkItems(false), 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
   sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
@@ -933,6 +935,7 @@ onBeforeUnmount(() => {
   autoCollapseSidebarQuery.removeEventListener("change", updateAutoCollapseSidebar);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   document.removeEventListener("click", handleGlobalDocumentClick, true);
+  window.removeEventListener("storage", handleNotificationsSeenStorage);
   continuousApproval.bindRouter(null);
   window.clearInterval(notificationRefreshTimer);
   if (recentRecordTimer) clearTimeout(recentRecordTimer);
@@ -1326,6 +1329,16 @@ function handleMarkAllNotificationsRead() {
     seenNotificationIds.value,
     notificationItems.value
   );
+}
+
+function handleNotificationsSeenStorage(event: StorageEvent) {
+  const userId = auth.user?.id;
+  if (!userId) return;
+  const localStore = safeLocalStorage();
+  if (event.storageArea && localStore && event.storageArea !== localStore) return;
+  const expectedKey = myNotificationsSeenStorageKey(userId);
+  if (event.key !== null && event.key !== expectedKey) return;
+  seenNotificationIds.value = readSeenNotificationIds(localStore, userId);
 }
 
 function handleNotificationEmptyNavigate(path: string) {

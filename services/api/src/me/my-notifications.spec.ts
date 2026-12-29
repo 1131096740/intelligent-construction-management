@@ -35,6 +35,7 @@ describe("GET /me/notifications real notification aggregation (PR 7)", () => {
       contract: { findMany: jest.fn().mockResolvedValue([]) },
       expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
       paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentPlan: { findMany: jest.fn().mockResolvedValue([]) },
       companyTransfer: { findMany: jest.fn().mockResolvedValue([]) },
       ...overrides
     };
@@ -429,6 +430,89 @@ describe("GET /me/notifications real notification aggregation (PR 7)", () => {
       targetPath: "/公司互转台账?transferId=ct-mine",
       businessCode: "HZ-009",
       actorName: "张出纳"
+    });
+  });
+
+  it("resolves approved project_fund_plan results via prisma.paymentPlan and scans 300 result AuditLogs", async () => {
+    const prisma = makeEmptyPrisma({
+      approvalInstance: {
+        findMany: jest.fn().mockImplementation(async (args: { where: { status?: string } }) => {
+          if (args.where.status === "approved") {
+            return [
+              {
+                id: "inst-fund-plan-1",
+                businessType: "project_fund_plan",
+                businessId: "plan-1",
+                updatedAt: new Date("2026-12-30T04:15:00.000Z")
+              }
+            ];
+          }
+          return [];
+        })
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            approvalInstanceId: "inst-fund-plan-1",
+            actorUserId: "boss-1",
+            createdAt: new Date("2026-12-30T04:16:00.000Z")
+          }
+        ])
+      },
+      paymentPlan: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "plan-1",
+            code: "ZJJH-202612-01",
+            title: "2026年12月东区项目资金计划",
+            projectId: "proj-1",
+            createdByUserId: "user-1",
+            submittedByUserId: "user-1"
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "boss-1", name: "王董事长" }])
+      }
+    });
+
+    const response = await buildMyNotifications({
+      prisma: prisma as never,
+      userId: "user-1",
+      evaluatedAt: now,
+      visibleProjectIds: ["proj-1"],
+      projectNameById: new Map([["proj-1", "东区项目"]]),
+      pending: [],
+      noticeItems: []
+    });
+
+    expect(prisma.paymentPlan.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["plan-1"] } }
+      })
+    );
+    expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 300
+      })
+    );
+    expect(response.counts).toEqual({
+      total: 1,
+      reminder: 0,
+      returned_or_voided: 0,
+      overdue: 0,
+      result: 1
+    });
+    expect(response.items[0]).toMatchObject({
+      id: "approved:inst-fund-plan-1",
+      category: "result",
+      categoryLabel: "审批结果",
+      businessType: "project_fund_plan",
+      businessCode: "ZJJH-202612-01",
+      title: "项目资金计划：2026年12月东区项目资金计划",
+      projectName: "东区项目",
+      actorName: "王董事长",
+      targetPath: "/项目资金计划/plan-1"
     });
   });
 
