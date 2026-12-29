@@ -118,21 +118,21 @@ vi.mock("../../components/JgDetailHeader.vue", () => ({
   })
 }));
 
-vi.mock("../../components/approval/ApprovalDocumentDownload.vue", () => ({
+vi.mock("../../components/ApprovalProgressPanel.vue", () => ({
   default: defineComponent({
-    name: "ApprovalDocumentDownload",
+    name: "ApprovalProgressPanel",
     props: {
-      businessType: { type: String, required: true },
-      businessId: { type: String, required: true },
-      refreshKey: { type: String, default: "" }
+      businessType: { type: String, default: "" },
+      businessId: { type: String, default: "" },
+      hideDocumentDownload: { type: Boolean, default: false }
     },
     setup(props) {
       return () =>
-        h("approval-document-download-stub", {
-          "data-testid": "header-approval-doc-download",
+        h("approval-progress-panel-stub", {
+          "data-testid": "bottom-approval-progress-panel",
           businessType: props.businessType,
           businessId: props.businessId,
-          refreshKey: props.refreshKey
+          hideDocumentDownload: props.hideDocumentDownload
         });
     }
   })
@@ -1067,7 +1067,7 @@ describe("TemporaryContractAdvanceDetailPage void approved unpaid advance", () =
     }
   });
 
-  it("hides header ApprovalDocumentDownload when detail status is abandoned and shows it when approved_pending_payment (P1-7)", async () => {
+  it("hides bottom ApprovalProgressPanel document download when detail status is abandoned and enables it when approved_pending_payment (P1-7)", async () => {
     const approved = makeApprovedUnpaidDetail("adv-active", {
       canVoidApproved: true
     });
@@ -1081,12 +1081,14 @@ describe("TemporaryContractAdvanceDetailPage void approved unpaid advance", () =
     const activeView = mountDetailPageView();
     try {
       await flushRender();
-      const activeDownloadNodes = allNodes(activeView.root).filter(
-        (n) => n.props["data-testid"] === "header-approval-doc-download"
+      const activePanels = allNodes(activeView.root).filter(
+        (n) =>
+          n.props["data-testid"] === "bottom-approval-progress-panel" &&
+          n.props.businessType === "temporary_contract_advance"
       );
-      expect(activeDownloadNodes).toHaveLength(1);
-      expect(activeDownloadNodes[0]?.props.businessType).toBe("temporary_contract_advance");
-      expect(activeDownloadNodes[0]?.props.businessId).toBe("adv-active");
+      expect(activePanels).toHaveLength(1);
+      expect(activePanels[0]?.props.businessId).toBe("adv-active");
+      expect(activePanels[0]?.props.hideDocumentDownload).toBe(false);
     } finally {
       activeView.unmount();
     }
@@ -1096,10 +1098,14 @@ describe("TemporaryContractAdvanceDetailPage void approved unpaid advance", () =
     const voidedView = mountDetailPageView();
     try {
       await flushRender();
-      const voidedDownloadNodes = allNodes(voidedView.root).filter(
-        (n) => n.props["data-testid"] === "header-approval-doc-download"
+      const voidedPanels = allNodes(voidedView.root).filter(
+        (n) =>
+          n.props["data-testid"] === "bottom-approval-progress-panel" &&
+          n.props.businessType === "temporary_contract_advance"
       );
-      expect(voidedDownloadNodes).toHaveLength(0);
+      expect(voidedPanels).toHaveLength(1);
+      expect(voidedPanels[0]?.props.businessId).toBe("adv-voided");
+      expect(voidedPanels[0]?.props.hideDocumentDownload).toBe(true);
     } finally {
       voidedView.unmount();
     }

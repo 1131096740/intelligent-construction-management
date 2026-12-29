@@ -59,8 +59,12 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(projectOverview).toContain("<SensitiveActionDialog");
 
     const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
-    expect(paymentDetail).toContain("confirmationPassword: values.password");
+    expect(paymentDetail).toContain("confirmationPassword: payload.confirmationPassword || paymentActionForm.selfReviewPassword");
     expect(paymentDetail).toContain("<SensitiveActionDialog");
+
+    const paymentExecution = readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue");
+    expect(paymentExecution).toContain("confirmationPassword:");
+    expect(paymentExecution).toContain("<SensitiveActionDialog");
 
     const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
     expect(settlementDetail).toContain("archiveConfirm");

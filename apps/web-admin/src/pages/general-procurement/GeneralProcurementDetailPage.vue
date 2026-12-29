@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -1289,7 +1288,6 @@ onBeforeUnmount(() => {
     >
       <template v-if="detail">
         <JgDetailHeader
-          collapsible
           :business-code="detail.code"
           title="综合采购申请"
           :status="detail.statusLabel"
@@ -1307,11 +1305,6 @@ onBeforeUnmount(() => {
           back-label="返回综合采购申请"
         >
           <template #actions>
-            <ApprovalDocumentDownload
-              business-type="general_procurement"
-              :business-id="detail.id"
-              :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
-            />
             <t-space size="small" break-line>
               <t-popconfirm
                 v-if="detail.canDeleteDraft"

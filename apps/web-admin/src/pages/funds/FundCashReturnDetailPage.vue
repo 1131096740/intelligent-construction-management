@@ -604,7 +604,6 @@ onMounted(load);
         class="fund-receipt-detail"
       >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`项目现金回流 · ${detail.project ? detail.project.name : '多项目混池（公司统筹）'}`"
         :status="statusDisplayLabel"

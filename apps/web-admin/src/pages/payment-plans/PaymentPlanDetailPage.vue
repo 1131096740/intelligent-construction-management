@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
@@ -16,9 +16,7 @@ import {
   submitPaymentPlan,
   withdrawPaymentPlan
 } from "../../api/payment-plan.api";
-import { downloadApprovalForm } from "../../api/private-file.api";
 import { useAuthStore } from "../../auth/auth.store";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner, {
@@ -41,8 +39,6 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
-import { openBlobInNewTab } from "../../lib/new-tab-navigation";
-import { printPdfBlob } from "../../lib/pdf-print";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import PaymentPlanBalanceOverview from "./components/PaymentPlanBalanceOverview.vue";
 import PaymentPlanMobileItemCards from "./components/PaymentPlanMobileItemCards.vue";
@@ -54,10 +50,6 @@ import {
   paymentPlanStatusTone,
   safeBigInt
 } from "./payment-plan.helpers";
-
-const LayoutPdfPreview = defineAsyncComponent(
-  () => import("../../components/files/LayoutPdfPreview.vue")
-);
 
 const route = useRoute();
 const router = useRouter();
@@ -71,8 +63,7 @@ const planId = computed(() =>
 const loading = ref(false);
 const loadError = ref("");
 const detail = ref<PaymentPlanDetailResponse | null>(null);
-const actionBusy = ref<"" | "submit" | "withdraw" | "delete" | "approve" | "reject" | "pdf">("");
-const headerApprovalDocAvailable = ref(false);
+const actionBusy = ref<"" | "submit" | "withdraw" | "delete" | "approve" | "reject">("");
 const approvalError = ref("");
 const approvalErrorCode = ref<string | null>(null);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
@@ -165,14 +156,6 @@ const deleteDialogError = ref("");
 const withdrawDialogVisible = ref(false);
 const withdrawReason = ref("");
 const withdrawDialogError = ref("");
-
-// PDF inline preview dialog
-const pdfPreviewVisible = ref(false);
-const pdfPreviewLoading = ref(false);
-const pdfPreviewError = ref("");
-const pdfPreviewUrl = ref("");
-const pdfPreviewBlob = ref<Blob | null>(null);
-let pdfAbortController: AbortController | null = null;
 
 const plan = computed(() => detail.value?.plan ?? null);
 const actions = computed(() => detail.value?.availableActions ?? null);
@@ -410,27 +393,6 @@ async function rejectPaymentPlanWithCapability(
   return rejectPaymentPlan(id, payload);
 }
 
-async function previewPaymentPlanPdfWithCapability(
-  id: string,
-  body: Parameters<typeof downloadApprovalForm>[2],
-  options: Parameters<typeof downloadApprovalForm>[3]
-) {
-  const capability = await fetchPaymentPlanDetail(id);
-  const operationAllowed = capability.availableActions.canPreviewPdf;
-  if (!operationAllowed) throw new Error("当前状态或岗位无权预览审批单");
-  return downloadApprovalForm(PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE, id, body, options);
-}
-
-async function downloadPaymentPlanPdfWithCapability(
-  id: string,
-  body: Parameters<typeof downloadApprovalForm>[2]
-) {
-  const capability = await fetchPaymentPlanDetail(id);
-  const operationAllowed = capability.availableActions.canDownloadPdf;
-  if (!operationAllowed) throw new Error("当前状态或岗位无权下载汇总审批单 PDF");
-  return downloadApprovalForm(PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE, id, body);
-}
-
 async function handleSubmit() {
   if (!plan.value || !actions.value?.canSubmit || actionBusy.value) return;
   actionBusy.value = "submit";
@@ -585,88 +547,6 @@ async function handleReject(payload: JgInlineApprovalActionPayload) {
   }
 }
 
-function revokePdfPreview() {
-  pdfAbortController?.abort();
-  pdfAbortController = null;
-  if (pdfPreviewUrl.value) {
-    URL.revokeObjectURL(pdfPreviewUrl.value);
-    pdfPreviewUrl.value = "";
-  }
-  pdfPreviewBlob.value = null;
-}
-
-async function loadPdfPreview() {
-  if (!plan.value) return;
-  revokePdfPreview();
-  const controller = new AbortController();
-  pdfAbortController = controller;
-  pdfPreviewLoading.value = true;
-  pdfPreviewError.value = "";
-  try {
-    const { blob } = await previewPaymentPlanPdfWithCapability(
-      plan.value.id,
-      {
-        disposition: "inline",
-        ...(plan.value.currentApprovalInstanceId
-          ? { expectedApprovalInstanceId: plan.value.currentApprovalInstanceId }
-          : {})
-      },
-      { save: false, signal: controller.signal }
-    );
-    if (controller.signal.aborted) return;
-    pdfPreviewBlob.value = blob;
-    pdfPreviewUrl.value = URL.createObjectURL(blob);
-  } catch (error) {
-    if (!controller.signal.aborted) {
-      pdfPreviewError.value = formatUnknownApiError(error, "审批单预览读取失败，请重试");
-    }
-  } finally {
-    if (pdfAbortController === controller) {
-      pdfPreviewLoading.value = false;
-    }
-  }
-}
-
-function openPdfPreview() {
-  if (!actions.value?.canPreviewPdf) return;
-  pdfPreviewVisible.value = true;
-  void loadPdfPreview();
-}
-
-function closePdfPreview() {
-  pdfPreviewVisible.value = false;
-  revokePdfPreview();
-}
-
-async function handleDownloadPdf() {
-  if (!plan.value || !actions.value?.canDownloadPdf || actionBusy.value) return;
-  actionBusy.value = "pdf";
-  try {
-    await downloadPaymentPlanPdfWithCapability(plan.value.id, {
-      disposition: "attachment",
-      ...(plan.value.currentApprovalInstanceId
-        ? { expectedApprovalInstanceId: plan.value.currentApprovalInstanceId }
-        : {})
-    });
-  } catch (error) {
-    toastError(formatUnknownApiError(error, "下载汇总审批单 PDF 失败"));
-  } finally {
-    actionBusy.value = "";
-  }
-}
-
-function printPdfPreview() {
-  if (pdfPreviewBlob.value) {
-    printPdfBlob(pdfPreviewBlob.value);
-  }
-}
-
-function openPdfPreviewInNewTab() {
-  if (pdfPreviewBlob.value) {
-    openBlobInNewTab(pdfPreviewBlob.value);
-  }
-}
-
 watch(planId, () => {
   loadRequestSeq += 1;
   lastProgressSyncKey = "";
@@ -678,7 +558,6 @@ watch(planId, () => {
   withdrawDialogVisible.value = false;
   withdrawReason.value = "";
   withdrawDialogError.value = "";
-  closePdfPreview();
   detail.value = null;
   void loadDetail();
 });
@@ -689,7 +568,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   loadRequestSeq += 1;
-  revokePdfPreview();
 });
 </script>
 
@@ -760,34 +638,6 @@ onBeforeUnmount(() => {
             @click="openWithdrawDialog"
           >
             撤回审批
-          </t-button>
-
-          <ApprovalDocumentDownload
-            :business-type="PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE"
-            :business-id="plan.id"
-            :approval-instance-id="plan.currentApprovalInstanceId ?? undefined"
-            :refresh-key="`${plan.status}:${refreshCounter}`"
-            @availability-change="headerApprovalDocAvailable = $event.available"
-          />
-
-          <t-button
-            v-if="!headerApprovalDocAvailable && actions?.canPreviewPdf"
-            variant="outline"
-            data-testid="plan-detail-preview-pdf-btn"
-            @click="openPdfPreview"
-          >
-            {{ plan.status === "in_approval" ? "预览审批单（审批中水印）" : "预览汇总审批单" }}
-          </t-button>
-
-          <t-button
-            v-if="!headerApprovalDocAvailable && actions?.canDownloadPdf"
-            theme="primary"
-            variant="outline"
-            :loading="actionBusy === 'pdf'"
-            data-testid="plan-detail-download-pdf-btn"
-            @click="handleDownloadPdf"
-          >
-            下载汇总审批单 PDF
           </t-button>
 
           <t-button
@@ -1307,115 +1157,6 @@ onBeforeUnmount(() => {
       @clear-error="deleteDialogError = ''"
       @confirm="handleConfirmDeleteOrVoid"
     />
-
-    <!-- 汇总审批单 PDF 在线预览弹窗（绝不印余额） -->
-    <t-dialog
-      :visible="pdfPreviewVisible"
-      attach="body"
-      mode="full-screen"
-      class="plan-pdf-preview-dialog"
-      dialog-class-name="plan-pdf-preview-viewer"
-      :header="false"
-      :footer="false"
-      :close-btn="false"
-      :close-on-overlay-click="false"
-      :close-on-esc-keydown="true"
-      @close="closePdfPreview"
-    >
-      <div
-        class="plan-pdf-preview"
-        role="dialog"
-        aria-modal="true"
-        aria-label="项目资金计划审批单在线预览"
-      >
-        <header class="plan-pdf-preview__bar">
-          <div class="plan-pdf-preview__title">
-            <h2>
-              {{
-                plan?.status === "in_approval"
-                  ? "项目资金计划审批单预览（审批中水印 · 不含账户余额）"
-                  : "项目资金计划汇总审批单预览（不含账户余额）"
-              }}
-            </h2>
-          </div>
-          <div class="plan-pdf-preview__bar-actions">
-            <t-button
-              variant="outline"
-              @click="closePdfPreview"
-            >
-              关闭预览
-            </t-button>
-          </div>
-        </header>
-        <div
-          class="plan-pdf-preview__content"
-          :aria-busy="pdfPreviewLoading"
-        >
-          <p
-            v-if="pdfPreviewLoading"
-            role="status"
-            class="plan-pdf-preview__status"
-          >
-            正在生成审批单预览…
-          </p>
-          <div
-            v-else-if="pdfPreviewError"
-            class="plan-pdf-preview__status"
-          >
-            <t-alert
-              theme="error"
-              :message="pdfPreviewError"
-            />
-            <t-button
-              variant="outline"
-              @click="loadPdfPreview"
-            >
-              重试
-            </t-button>
-          </div>
-          <LayoutPdfPreview
-            v-else-if="pdfPreviewUrl"
-            :url="pdfPreviewUrl"
-            :blob="pdfPreviewBlob"
-            context-label="项目资金计划审批单"
-            allow-zoom
-            full-height
-          />
-        </div>
-        <footer class="plan-pdf-preview__footer">
-          <div class="plan-pdf-preview__actions">
-            <t-button
-              variant="outline"
-              @click="closePdfPreview"
-            >
-              关闭预览
-            </t-button>
-            <t-button
-              variant="outline"
-              :disabled="!pdfPreviewBlob || pdfPreviewLoading"
-              @click="openPdfPreviewInNewTab"
-            >
-              新标签页阅读
-            </t-button>
-            <t-button
-              variant="outline"
-              :disabled="!pdfPreviewBlob || pdfPreviewLoading"
-              @click="printPdfPreview"
-            >
-              打印
-            </t-button>
-            <t-button
-              v-if="actions?.canDownloadPdf"
-              theme="primary"
-              :loading="actionBusy === 'pdf'"
-              @click="handleDownloadPdf"
-            >
-              下载 PDF
-            </t-button>
-          </div>
-        </footer>
-      </div>
-    </t-dialog>
   </JgApprovalDetailShell>
 </template>
 
@@ -1530,105 +1271,6 @@ onBeforeUnmount(() => {
 
 .plan-detail__approval-anchor { outline: none; scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 
-:global(.t-dialog__ctx.plan-pdf-preview-dialog .t-dialog__wrap),
-:global(.t-dialog__ctx.plan-pdf-preview-dialog .t-dialog__position) {
-  padding: 0;
-}
-
-:global(.t-dialog__ctx .t-dialog.plan-pdf-preview-viewer) {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  height: var(--jg-visible-height, 100dvh);
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-}
-
-:global(.t-dialog__ctx .plan-pdf-preview-viewer > .t-dialog__body) {
-  height: var(--jg-visible-height, 100dvh);
-  max-height: none;
-  padding: 0;
-  overflow: hidden;
-}
-
-.plan-pdf-preview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  box-sizing: border-box;
-  width: 100%;
-  height: var(--jg-visible-height, 100dvh);
-  background: var(--jg-color-bg-document-tray);
-  color: var(--jg-color-text-primary);
-  overflow: hidden;
-}
-
-.plan-pdf-preview__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-  padding: calc(var(--jg-space-md) + env(safe-area-inset-top, 0px)) var(--jg-space-xl) var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-surface);
-}
-
-.plan-pdf-preview__title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.plan-pdf-preview__bar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  flex-shrink: 0;
-}
-
-.plan-pdf-preview__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-md) var(--jg-space-xl) calc(var(--jg-space-md) + env(safe-area-inset-bottom, 0px));
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-surface);
-}
-
-.plan-pdf-preview__title h2 {
-  margin: 0;
-  font-size: var(--jg-font-size-section-title);
-  overflow-wrap: anywhere;
-}
-
-.plan-pdf-preview__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.plan-pdf-preview__content {
-  min-width: 0;
-  min-height: 0;
-  padding: var(--jg-space-md);
-  overflow: hidden;
-}
-
-.plan-pdf-preview__status {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-sm);
-  justify-items: start;
-  margin: 0;
-}
-
 @media (max-width: 767px) {
   .plan-detail-page {
     gap: var(--jg-space-md);
@@ -1641,31 +1283,6 @@ onBeforeUnmount(() => {
   .plan-detail__section > .jg-panel-header {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .plan-pdf-preview__bar {
-    padding: calc(var(--jg-space-sm) + env(safe-area-inset-top, 0px)) var(--jg-space-md) var(--jg-space-sm);
-  }
-
-  .plan-pdf-preview__bar-actions :deep(.t-button),
-  .plan-pdf-preview__actions :deep(.t-button) {
-    min-height: 44px;
-  }
-
-  .plan-pdf-preview__footer {
-    padding: var(--jg-space-sm) var(--jg-space-md) calc(var(--jg-space-sm) + env(safe-area-inset-bottom, 0px));
-  }
-
-  .plan-pdf-preview__actions {
-    width: 100%;
-  }
-
-  .plan-pdf-preview__actions :deep(.t-button) {
-    flex: 1 1 auto;
-  }
-
-  .plan-pdf-preview__content {
-    padding: var(--jg-space-sm);
   }
 }
 </style>

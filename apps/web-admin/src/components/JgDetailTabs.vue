@@ -39,20 +39,11 @@ const selected = computed({
 
 <style scoped>
 .jg-detail-tabs {
-  position: sticky;
-  top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset));
-  z-index: var(--jg-z-summary-bar);
   min-width: 0;
   padding: 0 var(--jg-space-md);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-}
-
-@media (max-width: 767px) {
-  .jg-detail-tabs {
-    top: 0;
-  }
 }
 
 .jg-detail-tabs :deep(.t-tabs__nav-container::after),

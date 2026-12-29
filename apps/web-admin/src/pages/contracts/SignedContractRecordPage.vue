@@ -3,7 +3,7 @@
     class="signed-record-page jg-responsive-workspace"
     aria-label="已签合同补录"
   >
-    <header class="signed-record-header signed-record-header--sticky">
+    <header class="signed-record-header">
       <div class="signed-record-title">
         <t-button
           variant="text"
@@ -535,7 +535,6 @@ onMounted(() => {
 <style scoped>
 .signed-record-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
 .signed-record-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg); background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.signed-record-header--sticky { position: sticky; top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar); box-shadow: var(--jg-shadow-card); }
 .signed-record-progress { display: grid; gap: var(--jg-space-sm); padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
 .signed-record-progress__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .signed-record-title, .signed-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
@@ -552,7 +551,6 @@ onMounted(() => {
 .signed-record-empty, .signed-record-content { min-width: 0; }
 @media (max-width: 767px) {
   .signed-record-header { padding: var(--jg-space-md); gap: var(--jg-space-sm); }
-  .signed-record-header--sticky { position: static; }
   .signed-record-title { flex-basis: 100%; }
   .signed-record-title h1 { font-size: var(--jg-font-size-section-title); }
   .signed-record-actions { width: 100%; }
