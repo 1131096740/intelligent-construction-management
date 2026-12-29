@@ -26,23 +26,19 @@
 }
 
 .settlement-workbench-list-page .settlement-filter-select {
-  min-width: 148px;
+  min-width: 128px;
 }
 
 .settlement-workbench-list-page .settlement-filter-select--relationship {
-  flex: 0 1 168px;
+  flex: 0 1 152px;
 }
 
 .settlement-workbench-list-page .settlement-filter-select--project {
-  flex: 0 1 196px;
+  flex: 0 1 176px;
 }
 
 .settlement-workbench-list-page .settlement-filter-select--direction {
-  flex: 0 1 148px;
-}
-
-.settlement-workbench-list-page .settlement-filter-select--stage {
-  flex: 0 1 180px;
+  flex: 0 1 132px;
 }
 
 .settlement-workbench-list-page .settlement-advanced-field {
@@ -158,7 +154,6 @@
   .settlement-workbench-list-page .settlement-filter-select--relationship,
   .settlement-workbench-list-page .settlement-filter-select--project,
   .settlement-workbench-list-page .settlement-filter-select--direction,
-  .settlement-workbench-list-page .settlement-filter-select--stage,
   .settlement-workbench-list-page .settlement-advanced-field {
     flex: 1 1 100%;
     min-width: 0;

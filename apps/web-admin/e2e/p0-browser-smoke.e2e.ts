@@ -2419,7 +2419,15 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
   await page.addInitScript(() => {
     const win = window as unknown as {
       __jgClsScore?: number;
-      __jgClsEntries?: Array<{ value: number; startTime: number }>;
+      __jgClsEntries?: Array<{
+        value: number;
+        startTime: number;
+        sources?: Array<{
+          el: string | null;
+          prev: { x: number; y: number; w: number; h: number } | null;
+          curr: { x: number; y: number; w: number; h: number } | null;
+        }>;
+      }>;
     };
     win.__jgClsScore = 0;
     win.__jgClsEntries = [];
@@ -2427,12 +2435,41 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
     try {
       const observer = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          const shift = entry as PerformanceEntry & { value?: number; hadRecentInput?: boolean };
+          const shift = entry as PerformanceEntry & {
+            value?: number;
+            hadRecentInput?: boolean;
+            sources?: Array<{
+              node?: Element | null;
+              previousRect?: DOMRectReadOnly;
+              currentRect?: DOMRectReadOnly;
+            }>;
+          };
           if (!shift.hadRecentInput && typeof shift.value === "number") {
             win.__jgClsScore = (win.__jgClsScore ?? 0) + shift.value;
             win.__jgClsEntries?.push({
               value: Math.round(shift.value * 10000) / 10000,
-              startTime: Math.round(shift.startTime)
+              startTime: Math.round(shift.startTime),
+              sources: (shift.sources ?? []).slice(0, 4).map((source) => ({
+                el: source.node
+                  ? `${source.node.tagName}.${String(source.node.className ?? "").slice(0, 48)}`
+                  : null,
+                prev: source.previousRect
+                  ? {
+                      x: Math.round(source.previousRect.x),
+                      y: Math.round(source.previousRect.y),
+                      w: Math.round(source.previousRect.width),
+                      h: Math.round(source.previousRect.height)
+                    }
+                  : null,
+                curr: source.currentRect
+                  ? {
+                      x: Math.round(source.currentRect.x),
+                      y: Math.round(source.currentRect.y),
+                      w: Math.round(source.currentRect.width),
+                      h: Math.round(source.currentRect.height)
+                    }
+                  : null
+              }))
             });
           }
         }

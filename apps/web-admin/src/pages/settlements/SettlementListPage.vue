@@ -179,10 +179,14 @@
                   @change="applyServerFilters"
                 />
               </div>
+            </template>
+
+            <template #advanced>
               <div
                 v-if="activeTab === 'in_progress'"
-                class="settlement-filter-select settlement-filter-select--stage"
+                class="settlement-advanced-field"
               >
+                <span class="settlement-advanced-field__label">当前阶段</span>
                 <t-select
                   v-model="serverFilters.stage"
                   :options="stageSelectOptions"
@@ -193,9 +197,6 @@
                   @change="applyServerFilters"
                 />
               </div>
-            </template>
-
-            <template #advanced>
               <div class="settlement-advanced-field">
                 <span class="settlement-advanced-field__label">创建开始日期</span>
                 <t-date-picker
@@ -1366,7 +1367,12 @@ const workbenchUrlSync = useUrlTableQuery({
 });
 
 const activeAdvancedFilterCount = computed(() =>
-  [serverFilters.dateFrom, serverFilters.dateTo, serverFilters.sort].filter((v) => Boolean(v.trim())).length
+  [
+    activeTab.value === "in_progress" ? serverFilters.stage : "",
+    serverFilters.dateFrom,
+    serverFilters.dateTo,
+    serverFilters.sort
+  ].filter((v) => Boolean(v.trim())).length
 );
 const mobileActiveFilterCount = computed(() =>
   [
