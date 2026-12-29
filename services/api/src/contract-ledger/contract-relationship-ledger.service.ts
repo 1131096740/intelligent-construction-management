@@ -11,7 +11,9 @@ import { BadRequestException, ForbiddenException, Injectable, ServiceUnavailable
 import { Prisma } from "@prisma/client";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
-  CONTRACT_RELATIONSHIP_LABELS, SENSITIVE_LEDGER_READ_ROLE_KEYS, downstreamContractRelationship, isContractRelationship, normalizeBusinessAmount, operatingContractRelationship,
+  CONTRACT_RELATIONSHIP_LABELS, OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS, PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  SENSITIVE_LEDGER_READ_ROLE_KEYS, SETTLEMENT_LEDGER_READ_ROLE_KEYS,
+  downstreamContractRelationship, isContractRelationship, normalizeBusinessAmount, operatingContractRelationship,
   type ContractRelationship, type ContractRelationshipLedger, type ContractRelationshipLedgerRow,
   type ContractRelationshipLedgerSourceMode,
   type ContractLedgerSection, type PaymentLedgerVoucherStatus, type RoleKey
@@ -31,6 +33,9 @@ function readHistoricalUpwardAffiliateName(draftData: unknown): string | null {
 
 const FULL_ROLES = new Set<RoleKey>([...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS]);
 const SENSITIVE_PAYMENT_ROLES = new Set<RoleKey>(SENSITIVE_LEDGER_READ_ROLE_KEYS);
+const SETTLEMENT_LEDGER_ROLES = new Set<RoleKey>(SETTLEMENT_LEDGER_READ_ROLE_KEYS);
+const PROJECT_OVERVIEW_ROLES = new Set<RoleKey>(PROJECT_OVERVIEW_READ_ROLE_KEYS.filter((role) => role !== "super_admin"));
+const OWNER_SETTLEMENT_READ_ROLES = new Set<RoleKey>(OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS);
 const FORMAL_SETTLEMENT = ["effective", "partially_paid", "paid"];
 const MAX_ROWS = 10000;
 interface SignedSettlementLedgerRow {
@@ -106,12 +111,16 @@ export class ContractRelationshipLedgerService {
       const roles = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actorUserId, selected);
       const projectIds = section === "payments"
         ? selected.filter((id) => roles.get(id)?.some((role) => SENSITIVE_PAYMENT_ROLES.has(role)))
-        : selected.filter((id) => roles.get(id)?.some((role) => FULL_ROLES.has(role)));
-      if ((query.projectId || (section === "payments" && selected.length > 0)) && !projectIds.length) {
+        : section === "settlements"
+          ? selected.filter((id) => roles.get(id)?.some((role) => SETTLEMENT_LEDGER_ROLES.has(role)))
+          : selected.filter((id) => roles.get(id)?.some((role) => FULL_ROLES.has(role)));
+      if ((query.projectId || ((section === "payments" || section === "settlements") && selected.length > 0)) && !projectIds.length) {
         throw new ForbiddenException(
           section === "payments"
             ? "当前岗位无权读取合同付款台账"
-            : "当前岗位仅可查看合同摘要，不能读取金额台账"
+            : section === "settlements"
+              ? "当前岗位无权读取结算台账"
+              : "当前岗位仅可查看合同摘要，不能读取金额台账"
         );
       }
       // A management receipt is not granted by contract handling authority.
@@ -315,7 +324,7 @@ export class ContractRelationshipLedgerService {
           ? await tx.projectOwnerContractSupplement.findMany({
               where: {
                 ownerContractId: { in: ownerIds },
-                status: "effective",
+                status: { in: ["effective", "confirmed"] },
                 signedAt: { lte: cutoff },
                 OR: [{ voidedAt: null }, { voidedAt: { gt: cutoff } }]
               }
@@ -347,10 +356,19 @@ export class ContractRelationshipLedgerService {
             accountingEffect: c.amountCents === null ? "业主合同依据（无固定总价）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" }, c.recordedByUserId);
         }
       } else if (section === "settlements") {
-        const [settlements, externalSettlements, ownerSettlements, signedSettlements, confirmedTakeovers] = await Promise.all([
+        const canOpenProjectOverview = (projectId: string) =>
+          (roles.get(projectId) ?? []).some((role) => PROJECT_OVERVIEW_ROLES.has(role));
+        const canOpenOwnerSettlementPage = (projectId: string) =>
+          (roles.get(projectId) ?? []).some((role) => OWNER_SETTLEMENT_READ_ROLES.has(role));
+        const canOpenSignedSettlementPage = (projectId: string) =>
+          (roles.get(projectId) ?? []).some((role) => role === "contract_staff" || role === "contract_director");
+        const [settlements, externalSettlements, ownerSettlements, ownerSettlementEntries, signedSettlements, confirmedTakeovers] = await Promise.all([
           tx.settlement.findMany({ where: { ...scope, status: { in: FORMAL_SETTLEMENT } }, take: MAX_ROWS + 1 }),
           tx.projectAffiliateSettlementFact.findMany({ where: { ...scope, status: "confirmed" }, take: MAX_ROWS + 1 }),
           tx.projectUpstreamSettlement.findMany({ where: { ...scope, status: "confirmed", OR:[{voidedAt:null},{voidedAt:{gt:cutoff}}] }, take: MAX_ROWS + 1 }),
+          typeof (tx as unknown as { projectOwnerSettlementEntry?: { findMany?: unknown } }).projectOwnerSettlementEntry?.findMany === "function"
+            ? tx.projectOwnerSettlementEntry.findMany({ where: { ...scope, settledAt: { lte: cutoff } }, take: MAX_ROWS + 1 })
+            : Promise.resolve([]),
           readSignedSettlements(tx, actorUserId, projectIds, cutoff),
           typeof tx.contractTakeover?.findMany === "function"
             ? tx.contractTakeover.findMany({
@@ -369,7 +387,7 @@ export class ContractRelationshipLedgerService {
                 take: MAX_ROWS + 1
               })
             : Promise.resolve([])
-        ]); assertBounded(settlements, externalSettlements, ownerSettlements, signedSettlements, confirmedTakeovers);
+        ]); assertBounded(settlements, externalSettlements, ownerSettlements, ownerSettlementEntries, signedSettlements, confirmedTakeovers);
         const takeoverById = new Map(confirmedTakeovers.map((takeover) => [takeover.id, takeover]));
         const takeoverByInitialSettlementId = new Map(
           confirmedTakeovers
@@ -476,7 +494,9 @@ export class ContractRelationshipLedgerService {
             createdAt: toIsoTimestamp(s.createdAt) ?? s.settledAt.toISOString(),
             accountingEffect:
               relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : relationship === "outside" ? "确认表外下游成本" : "主体关系待核对",
-            detailPath: `/合同工作台/已签补录?type=${relationship === "upward" ? "upward" : "outside"}&projectId=${encodeURIComponent(s.projectId)}` }, s.recordedByUserId);
+            detailPath: canOpenProjectOverview(s.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(s.projectId)}&tab=affiliate-business&subTab=settlement`
+              : "" }, s.recordedByUserId);
         }
         for (const s of ownerSettlements) pushRow({ ...base(s.projectId, s.id, "owner"), reference: s.periodLabel, name: s.periodLabel,
           signingParty: s.approvingPartyName, counterparty: s.affiliateNameSnapshot ?? "施工企业",
@@ -484,7 +504,52 @@ export class ContractRelationshipLedgerService {
           amountCents: s.approvedAmountCents.toString(), occurredAt: s.settledAt.toISOString(),
           createdAt: toIsoTimestamp(s.createdAt) ?? s.settledAt.toISOString(),
           accountingEffect: "业主确认结算形成项目收入",
-          detailPath: `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(s.projectId)}` }, s.recordedByUserId);
+          detailPath: canOpenOwnerSettlementPage(s.projectId)
+            ? `/业主结算与收款?projectId=${encodeURIComponent(s.projectId)}`
+            : "" }, s.recordedByUserId);
+        const affiliateAssignmentIds = [
+          ...new Set(
+            ownerSettlementEntries
+              .map((entry) => entry.affiliateAssignmentId)
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+          )
+        ];
+        const affiliateAssignments =
+          affiliateAssignmentIds.length > 0 &&
+          typeof (tx as unknown as { projectAffiliateAssignment?: { findMany?: unknown } }).projectAffiliateAssignment?.findMany === "function"
+            ? await tx.projectAffiliateAssignment.findMany({
+                where: { id: { in: affiliateAssignmentIds } },
+                select: { id: true, affiliateNameSnapshot: true }
+              })
+            : [];
+        const affiliateNameByAssignmentId = new Map(
+          affiliateAssignments.map((item) => [item.id, item.affiliateNameSnapshot])
+        );
+        for (const entry of ownerSettlementEntries) {
+          const normalizedYuan = normalizeBusinessAmount(entry.amountYuan.toString(), { allowNegative: true });
+          const exactUnits = normalizedYuan !== null ? BigInt(normalizedYuan.replace(".", "")) : null;
+          const periodText = entry.periodLabel?.trim() || "";
+          const remarkText = entry.remark?.trim() || "";
+          const counterpartyName =
+            affiliateNameByAssignmentId.get(entry.affiliateAssignmentId)?.trim() || "施工企业";
+          pushRow({
+            ...base(entry.projectId, entry.id, "owner"),
+            reference: periodText || "业主结算",
+            name: periodText || remarkText || "业主结算登记",
+            signingParty: entry.ownerName,
+            counterparty: counterpartyName,
+            sourceMode: "post_sign_record",
+            statusLabel: "已确认",
+            ...(normalizedYuan !== null ? { amountYuan: normalizedYuan } : {}),
+            amountCents: exactUnits !== null && exactUnits % 100n === 0n ? (exactUnits / 100n).toString() : null,
+            occurredAt: entry.settledAt.toISOString(),
+            createdAt: toIsoTimestamp(entry.recordedAt) ?? entry.settledAt.toISOString(),
+            accountingEffect: "业主确认结算形成项目收入",
+            detailPath: canOpenOwnerSettlementPage(entry.projectId)
+              ? `/业主结算与收款?projectId=${encodeURIComponent(entry.projectId)}`
+              : ""
+          }, entry.recordedByUserId);
+        }
         const signedMetaById = new Map<string, { ownerUserId: string | null; createdAt: Date | null }>();
         if (signedSettlements.length > 0 && typeof tx.signedContractSettlement?.findMany === "function") {
           try {
@@ -518,7 +583,9 @@ export class ContractRelationshipLedgerService {
             createdAt: toIsoTimestamp(signedMeta?.createdAt) ?? s.reviewedAt,
             accountingEffect: effective.relationship === "upward" ? "确认对上往来，项目整体不计收入或成本"
               : effective.relationship === "unclassified" ? "结算已确认，签约关系待核对" : "确认下游结算，付款不再次确认结算",
-            detailPath: `/结算工作台/已签登记?projectId=${encodeURIComponent(s.projectId)}&settlementId=${encodeURIComponent(s.id)}` }, signedMeta?.ownerUserId);
+            detailPath: canOpenSignedSettlementPage(s.projectId)
+              ? `/结算工作台/已签登记?projectId=${encodeURIComponent(s.projectId)}&settlementId=${encodeURIComponent(s.id)}`
+              : "" }, signedMeta?.ownerUserId);
         }
       } else if (section === "payments") {
         const [proxyPayments, frozenPayments] = await Promise.all([

@@ -6,10 +6,12 @@ import { AuthModule } from "../auth/auth.module";
 import { FileModule } from "../file/file.module";
 import { MeModule } from "../me/me.module";
 import { ContractTakeoverModule } from "../contract-takeover/contract-takeover.module";
+import { ContractRelationshipLedgerModule } from "../contract-ledger/contract-relationship-ledger.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
 import { SettlementController } from "./settlement.controller";
 import { SettlementAttachmentTemplateService } from "./settlement-attachment-template.service";
 import { SettlementReadService } from "./settlement-read.service";
+import { SettlementWorkbenchUnifiedService } from "./settlement-workbench-unified.service";
 import { SignedSettlementLedgerService } from "./signed-settlement-ledger.service";
 import { SettlementService } from "./settlement.service";
 import { SettlementSignedDocumentService } from "./settlement-signed-document.service";
@@ -22,6 +24,7 @@ import { SignedContractSettlementService } from "./signed-contract-settlement.se
     AuditModule,
     AuthModule,
     ContractTakeoverModule,
+    ContractRelationshipLedgerModule,
     FileModule,
     MeModule,
     OperatingLedgerModule
@@ -34,6 +37,7 @@ import { SignedContractSettlementService } from "./signed-contract-settlement.se
     SettlementService,
     SignedContractSettlementService,
     SettlementReadService,
+    SettlementWorkbenchUnifiedService,
     SignedSettlementLedgerService,
     SettlementAttachmentTemplateService,
     SettlementSignedDocumentService,
@@ -42,6 +46,7 @@ import { SignedContractSettlementService } from "./signed-contract-settlement.se
   exports: [
     SettlementService,
     SettlementReadService,
+    SettlementWorkbenchUnifiedService,
     SettlementSignedDocumentService
   ]
 })

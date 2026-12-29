@@ -33,7 +33,7 @@ describe("SettlementReadService", () => {
       undefined,
       downloadAnomalyMonitor as never
     );
-    jest.spyOn(service, "listRecent").mockResolvedValue({
+    jest.spyOn(service, "workbenchLedger").mockResolvedValue({
       rows: [
         {
           id: "JS-2026-031",
@@ -58,12 +58,14 @@ describe("SettlementReadService", () => {
           updatedAt: "2026/7/8 08:00:00"
         }
       ],
+      meta: { page: 1, pageSize: 1, total: 1, totalPages: 1 },
       summary: {
-        total: 1,
-        inApproval: 0,
-        pendingArchive: 1,
+        pending_action: 0,
+        my_drafts: 0,
+        in_approval: 0,
+        pending_archive: 1,
         effective: 0,
-        payable: 0
+        all: 1
       }
     });
 
@@ -71,9 +73,15 @@ describe("SettlementReadService", () => {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(result.buffer as unknown as ExcelJS.Buffer);
 
-    expect(service.listRecent).toHaveBeenCalledWith(undefined, ["project-1"], {
-      unbounded: true, actorUserId: "finance-user"
-    });
+    expect(service.workbenchLedger).toHaveBeenCalledWith(
+      "all",
+      1,
+      10_000,
+      ["project-1"],
+      "finance-user",
+      undefined,
+      { unpaged: true }
+    );
     expect(result.fileName).toMatch(/^结算台账-\d{8}\.xlsx$/);
     expect(workbook.getWorksheet("结算台账")?.getRow(2).getCell(1).value).toBe(
       "JS-2026-031"
@@ -98,14 +106,16 @@ describe("SettlementReadService", () => {
   it("fails closed when the settlement ledger export audit service is unavailable", async () => {
     jest.useRealTimers();
     const service = new SettlementReadService({} as never);
-    jest.spyOn(service, "listRecent").mockResolvedValue({
+    jest.spyOn(service, "workbenchLedger").mockResolvedValue({
       rows: [],
+      meta: { page: 1, pageSize: 0, total: 0, totalPages: 0 },
       summary: {
-        total: 0,
-        inApproval: 0,
-        pendingArchive: 0,
+        pending_action: 0,
+        my_drafts: 0,
+        in_approval: 0,
+        pending_archive: 0,
         effective: 0,
-        payable: 0
+        all: 0
       }
     });
 
@@ -1499,16 +1509,29 @@ describe("SettlementReadService", () => {
     };
     const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
     const service = new SettlementReadService({} as never, visibility as never, audit as never);
-    const listRecentSpy = jest.spyOn(service, "listRecent").mockResolvedValue({
+    const workbenchSpy = jest.spyOn(service, "workbenchLedger").mockResolvedValue({
       rows: [],
-      summary: { total: 0, inApproval: 0, pendingArchive: 0, effective: 0, payable: 0 }
+      meta: { page: 1, pageSize: 0, total: 0, totalPages: 0 },
+      summary: {
+        pending_action: 0,
+        my_drafts: 0,
+        in_approval: 0,
+        pending_archive: 0,
+        effective: 0,
+        all: 0
+      }
     });
 
     await service.exportLedger(["project-a", "project-b"], "staff-1");
-    expect(listRecentSpy).toHaveBeenCalledWith(undefined, ["project-a"], {
-      unbounded: true,
-      actorUserId: "staff-1"
-    });
+    expect(workbenchSpy).toHaveBeenCalledWith(
+      "all",
+      1,
+      10_000,
+      ["project-a"],
+      "staff-1",
+      undefined,
+      { unpaged: true }
+    );
   });
 
   it("attaches pending handlers and counts summary.inApproval for legacy in_approval settlements", async () => {
@@ -1746,7 +1769,7 @@ describe("SettlementReadService", () => {
     // 100% retention withheld: amountCents(100_000) - payableAmountCents(0) = 100_000 => retention message shown
     expect(detail.paymentBlockMessage).toContain("质保金");
 
-    // Check paymentActivity netting (requested = 50k - 20k withdrawn = 30k; paid = 30k - 5k refund - 2k correction = 23k)
+    // B1: short-closed payment (remainingWithdrawnCents = 20k) occupies only actual net paid (30k - 5k refund - 2k correction = 23k)
     const activity = await (
       service as unknown as {
         paymentActivityForSettlement: (id: string) => Promise<{
@@ -1755,13 +1778,13 @@ describe("SettlementReadService", () => {
         }>;
       }
     ).paymentActivityForSettlement("set-ret-100");
-    expect(activity.requestedAmountCents).toBe(30_000n);
+    expect(activity.requestedAmountCents).toBe(23_000n);
     expect(activity.paidAmountCents).toBe(23_000n);
 
     // Export ledger produces numeric Excel cells for 结算金额
     const audit = { record: jest.fn().mockResolvedValue({ id: "a-1" }) };
     const exportService = new SettlementReadService({} as never, undefined, audit as never);
-    jest.spyOn(exportService, "listRecent").mockResolvedValue({
+    jest.spyOn(exportService, "workbenchLedger").mockResolvedValue({
       rows: [
         {
           id: "JS-1",
@@ -1786,7 +1809,15 @@ describe("SettlementReadService", () => {
           updatedAt: "2026/7/8 08:00:00"
         }
       ],
-      summary: { total: 1, inApproval: 0, pendingArchive: 0, effective: 1, payable: 1 }
+      meta: { page: 1, pageSize: 1, total: 1, totalPages: 1 },
+      summary: {
+        pending_action: 0,
+        my_drafts: 0,
+        in_approval: 0,
+        pending_archive: 0,
+        effective: 1,
+        all: 1
+      }
     });
     const exported = await exportService.exportLedger(["proj-1"], "u-1");
     const workbook = new ExcelJS.Workbook();
@@ -2224,5 +2255,174 @@ describe("SettlementReadService", () => {
       signingParty: "云南建投施工企业",
       counterparty: "宏达劳务队"
     });
+    expect(workbench.filteredSummary).toEqual({
+      pending_action: 0,
+      my_drafts: 0,
+      in_approval: 0,
+      pending_archive: 0,
+      effective: 1,
+      all: 1
+    });
+  });
+
+  it("B1: recomputes settlement occupied/payable balance using approvedAmountCents (approval cut) and net paid after full refund on short-closed payment", async () => {
+    const cutPrisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-cut",
+            settlementId: "set-cut",
+            status: "paid",
+            paymentTermsStageId: null,
+            requestedAmountCents: 100_000_000n,
+            approvedAmountCents: 60_000_000n,
+            paidAmountCents: 60_000_000n,
+            remainingWithdrawnCents: null
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exec-cut", paymentRequestId: "pr-cut", amountCents: 60_000_000n }
+        ])
+      },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const cutService = new SettlementReadService(cutPrisma as never) as unknown as {
+      paymentActivityForSettlement(settlementId: string): Promise<{
+        requestedAmountCents: bigint;
+        paidAmountCents: bigint;
+      }>;
+      requestedAmountBySettlementIds(ids: readonly string[]): Promise<Map<string, bigint>>;
+      payableBalanceState(
+        settlement: { status: string; payableAmountCents?: bigint | null },
+        occupiedCents?: bigint
+      ): string;
+    };
+    const cutActivity = await cutService.paymentActivityForSettlement("set-cut");
+    expect(cutActivity.requestedAmountCents).toBe(60_000_000n);
+    expect(cutActivity.paidAmountCents).toBe(60_000_000n);
+    const cutMap = await cutService.requestedAmountBySettlementIds(["set-cut"]);
+    expect(cutMap.get("set-cut")).toBe(60_000_000n);
+    expect(
+      cutService.payableBalanceState(
+        { status: "effective", payableAmountCents: 100_000_000n },
+        cutMap.get("set-cut")
+      )
+    ).toBe("available");
+
+    const refundPrisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-short-refund",
+            settlementId: "set-refund",
+            status: "partially_paid",
+            paymentTermsStageId: null,
+            requestedAmountCents: 100_000_000n,
+            approvedAmountCents: 100_000_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: 60_000_000n
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exec-refund", paymentRequestId: "pr-short-refund", amountCents: 40_000_000n }
+        ])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-refund", amountCents: 40_000_000n }
+        ])
+      },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const refundService = new SettlementReadService(refundPrisma as never) as unknown as {
+      paymentActivityForSettlement(settlementId: string): Promise<{
+        requestedAmountCents: bigint;
+        paidAmountCents: bigint;
+      }>;
+      requestedAmountBySettlementIds(ids: readonly string[]): Promise<Map<string, bigint>>;
+      payableBalanceState(
+        settlement: { status: string; payableAmountCents?: bigint | null },
+        occupiedCents?: bigint
+      ): string;
+    };
+    const refundActivity = await refundService.paymentActivityForSettlement("set-refund");
+    expect(refundActivity.requestedAmountCents).toBe(0n);
+    expect(refundActivity.paidAmountCents).toBe(0n);
+    const refundMap = await refundService.requestedAmountBySettlementIds(["set-refund"]);
+    expect(refundMap.get("set-refund")).toBe(0n);
+    expect(
+      refundService.payableBalanceState(
+        { status: "effective", payableAmountCents: 100_000_000n },
+        refundMap.get("set-refund")
+      )
+    ).toBe("available");
+  });
+
+  it("B15 + unpaged export: marks approval_rejected as terminal without pending owner and exports >100 filtered settlements without truncation", async () => {
+    jest.useRealTimers();
+    const now = new Date("2026-12-20T00:00:00.000Z");
+    const settlements = Array.from({ length: 120 }, (_, i) => ({
+      id: `s-${i + 1}`,
+      projectId: "p-1",
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      paymentTermsVersionId: "ptv-1",
+      code: `JS-${String(i + 1).padStart(3, "0")}`,
+      periodLabel: "2026-12",
+      status: i === 0 ? "approval_rejected" : "effective",
+      amountCents: 100_000n,
+      payableAmountCents: 100_000n,
+      paidAmountCents: 0n,
+      preparedByUserId: "u-1",
+      createdAt: now,
+      updatedAt: now
+    }));
+    const prisma = {
+      settlement: { findMany: jest.fn().mockResolvedValue(settlements) },
+      settlementDraft: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-1", code: "HT-1", temporaryCode: null, name: "测试合同", counterparty: "乙方" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-1", signingSubjectType: "our_company", companyEntityNameSnapshot: "我方" }
+        ])
+      },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([{ id: "ptv-1", versionNo: 1 }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "项目一" }]) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "经办甲" }]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
+    const service = new SettlementReadService(prisma as never, undefined, audit as never);
+
+    const page = await service.workbenchLedger("all", 1, 20, ["p-1"], "u-1", { projectId: "p-1" });
+    const rejectedRow = page.rows.find((row) => row.settlementId === "s-1");
+    expect(rejectedRow).toMatchObject({
+      currentNode: "查看历史驳回记录",
+      pendingOwner: "—",
+      currentHandlerNames: [],
+      currentHandlerSubtitle: "审批已驳回（已结束）"
+    });
+    expect(page.filteredSummary?.all).toBe(120);
+
+    const exported = await service.exportLedger(["p-1"], "u-1", { projectId: "p-1" });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("结算台账");
+    expect(sheet!.rowCount).toBeGreaterThanOrEqual(121);
+    expect(audit.record).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        metadata: expect.objectContaining({ exportedRows: 120 })
+      })
+    );
   });
 });

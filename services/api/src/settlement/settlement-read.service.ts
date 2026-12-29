@@ -57,6 +57,7 @@ import {
   moneyCentsToApi,
   sumDbMoneyToBigInt
 } from "../money/decimal-money";
+import { calculateSettlementPaymentCapacityBigInt } from "../payment/settlement-payment-capacity";
 import { SettlementService } from "./settlement.service";
 import { loadSettlementDraftLifecycles } from "./settlement-draft-lifecycle";
 
@@ -606,7 +607,9 @@ export class SettlementReadService {
       status: string;
       paymentTermsStageId?: string | null;
       requestedAmountCents: bigint;
+      approvedAmountCents?: bigint | null;
       paidAmountCents: bigint;
+      remainingWithdrawnCents?: bigint | null;
     }>;
   }> {
     const client = this.prisma as unknown as {
@@ -618,6 +621,7 @@ export class SettlementReadService {
             status: true;
             paymentTermsStageId: true;
             requestedAmountCents: true;
+            approvedAmountCents: true;
             paidAmountCents: true;
             remainingWithdrawnCents: true;
           };
@@ -627,6 +631,7 @@ export class SettlementReadService {
             status: string;
             paymentTermsStageId?: string | null;
             requestedAmountCents: bigint;
+            approvedAmountCents?: bigint | null;
             paidAmountCents: bigint;
             remainingWithdrawnCents?: bigint | null;
           }>
@@ -635,8 +640,8 @@ export class SettlementReadService {
       paymentExecution?: {
         findMany(args: {
           where: { paymentRequestId: { in: string[] } };
-          select: { id: true; amountCents: true };
-        }): Promise<Array<{ id?: string; amountCents: bigint }>>;
+          select: { id: true; paymentRequestId: true; amountCents: true };
+        }): Promise<Array<{ id?: string; paymentRequestId?: string | null; amountCents: bigint }>>;
       };
       paymentExecutionRefund?: {
         findMany(args: {
@@ -663,6 +668,7 @@ export class SettlementReadService {
         status: true,
         paymentTermsStageId: true,
         requestedAmountCents: true,
+        approvedAmountCents: true,
         paidAmountCents: true,
         remainingWithdrawnCents: true
       }
@@ -670,35 +676,90 @@ export class SettlementReadService {
     const activeRequests = requests.filter(
       (request) => !INACTIVE_PAYMENT_REQUEST_STATUSES.has(request.status)
     );
-    const requestedAmountCents = sumDbMoneyToBigInt(
-      activeRequests.map((request) => {
-        const raw = dbMoneyToBigInt(request.requestedAmountCents, "付款申请金额");
-        const withdrawn = request.remainingWithdrawnCents != null
-          ? dbMoneyToBigInt(request.remainingWithdrawnCents, "撤回余款金额")
-          : 0n;
-        return raw > withdrawn ? raw - withdrawn : 0n;
-      }),
-      "付款申请金额"
-    );
     if (!activeRequests.length) {
-      return { requestedAmountCents, paidAmountCents: 0n, activeRequestCount: 0, activeRequests: [] };
+      return { requestedAmountCents: 0n, paidAmountCents: 0n, activeRequestCount: 0, activeRequests: [] };
     }
 
-    if (!client.paymentExecution?.findMany) {
-      return {
-        requestedAmountCents,
-        paidAmountCents: sumDbMoneyToBigInt(
-          activeRequests.map((request) => request.paidAmountCents),
-          "付款实付金额"
-        ),
-        activeRequestCount: activeRequests.length,
-        activeRequests
+    const { actualPaidAmountCents, netPaidByRequestId } = await this.resolveNetPaidForRequests(
+      client,
+      activeRequests
+    );
+    const capacityRequests = activeRequests.map((request) => ({
+      status: request.status,
+      requestedAmountCents: dbMoneyToBigInt(request.requestedAmountCents, "付款申请金额"),
+      approvedAmountCents:
+        request.approvedAmountCents != null
+          ? dbMoneyToBigInt(request.approvedAmountCents, "批准金额")
+          : null,
+      paidAmountCents:
+        netPaidByRequestId.get(request.id) ??
+        dbMoneyToBigInt(request.paidAmountCents ?? 0n, "付款实付金额"),
+      remainingWithdrawnCents:
+        request.remainingWithdrawnCents != null
+          ? dbMoneyToBigInt(request.remainingWithdrawnCents, "撤回余款金额")
+          : null
+    }));
+    const capacity = calculateSettlementPaymentCapacityBigInt({
+      payableAmountCents: 0n,
+      actualPaidAmountCents,
+      proxyPaidAmountCents: 0n,
+      paymentRequests: capacityRequests
+    });
+    return {
+      requestedAmountCents: capacity.occupiedCents,
+      paidAmountCents: actualPaidAmountCents,
+      activeRequestCount: activeRequests.length,
+      activeRequests
+    };
+  }
+
+  private async resolveNetPaidForRequests(
+    client: {
+      paymentExecution?: {
+        findMany(args: {
+          where: { paymentRequestId: { in: string[] } };
+          select: { id: true; paymentRequestId: true; amountCents: true };
+        }): Promise<Array<{ id?: string; paymentRequestId?: string | null; amountCents: bigint }>>;
       };
+      paymentExecutionRefund?: {
+        findMany(args: {
+          where: { paymentExecutionId: { in: string[] }; executionType: string };
+          select: { paymentExecutionId: true; amountCents: true };
+        }): Promise<Array<{ paymentExecutionId: string | null; amountCents: bigint }>>;
+      };
+      paymentExecutionCorrection?: {
+        findMany(args: {
+          where: { paymentExecutionId: { in: string[] }; status: string };
+          select: { paymentExecutionId: true; amountDeltaCents: true };
+        }): Promise<Array<{ paymentExecutionId: string; amountDeltaCents: bigint }>>;
+      };
+    },
+    activeRequests: ReadonlyArray<{ id?: string; paidAmountCents?: bigint | null }>
+  ): Promise<{
+    actualPaidAmountCents: bigint;
+    netPaidByRequestId: Map<string, bigint>;
+  }> {
+    const netPaidByRequestId = new Map<string, bigint>();
+    const requestIds = activeRequests
+      .map((request) => request.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+    if (!client.paymentExecution?.findMany || !requestIds.length) {
+      let totalPaid = 0n;
+      for (const request of activeRequests) {
+        const paid = dbMoneyToBigInt(request.paidAmountCents ?? 0n, "付款实付金额");
+        const clamped = paid > 0n ? paid : 0n;
+        totalPaid += clamped;
+        if (request.id) {
+          netPaidByRequestId.set(request.id, clamped);
+        }
+      }
+      return { actualPaidAmountCents: totalPaid, netPaidByRequestId };
     }
 
     const executions = await client.paymentExecution.findMany({
-      where: { paymentRequestId: { in: activeRequests.map((request) => request.id) } },
-      select: { id: true, amountCents: true }
+      where: { paymentRequestId: { in: requestIds } },
+      select: { id: true, paymentRequestId: true, amountCents: true }
     });
     const executionIds = executions
       .map((execution) => execution.id)
@@ -734,19 +795,60 @@ export class SettlementReadService {
           dbMoneyToBigInt(correction.amountDeltaCents, "付款更正差额")
       );
     }
-    const netExecutionAmounts = executions.map((execution) => {
+
+    const hasExplicitRequestAttribution =
+      executions.length > 0 && executions.every((execution) => typeof execution.paymentRequestId === "string" && execution.paymentRequestId.length > 0);
+
+    if (executions.length > 0 && !hasExplicitRequestAttribution) {
+      // 兼容单结算精简单测桩（未返回 execution.paymentRequestId）：直接按实付净额归集。
+      const netExecutionAmounts = executions.map((execution) => {
+        const raw = dbMoneyToBigInt(execution.amountCents, "付款实付金额");
+        const delta = execution.id ? (correctionDeltaByExecutionId.get(execution.id) ?? 0n) : 0n;
+        const refund = execution.id ? (refundByExecutionId.get(execution.id) ?? 0n) : 0n;
+        const net = raw + delta - refund;
+        return net > 0n ? net : 0n;
+      });
+      const totalExecutionPaid = sumDbMoneyToBigInt(netExecutionAmounts, "付款实付金额");
+      if (activeRequests.length === 1 && activeRequests[0]?.id) {
+        netPaidByRequestId.set(activeRequests[0].id, totalExecutionPaid);
+      } else {
+        for (const request of activeRequests) {
+          if (request.id) {
+            const paid = dbMoneyToBigInt(request.paidAmountCents ?? 0n, "付款实付金额");
+            netPaidByRequestId.set(request.id, paid > 0n ? paid : 0n);
+          }
+        }
+      }
+      return { actualPaidAmountCents: totalExecutionPaid, netPaidByRequestId };
+    }
+
+    const requestIdsWithExecutions = new Set<string>();
+    for (const execution of executions) {
+      const requestId = execution.paymentRequestId;
+      if (!requestId) continue;
+      requestIdsWithExecutions.add(requestId);
       const raw = dbMoneyToBigInt(execution.amountCents, "付款实付金额");
       const delta = execution.id ? (correctionDeltaByExecutionId.get(execution.id) ?? 0n) : 0n;
       const refund = execution.id ? (refundByExecutionId.get(execution.id) ?? 0n) : 0n;
       const net = raw + delta - refund;
-      return net > 0n ? net : 0n;
-    });
-    return {
-      requestedAmountCents,
-      paidAmountCents: sumDbMoneyToBigInt(netExecutionAmounts, "付款实付金额"),
-      activeRequestCount: activeRequests.length,
-      activeRequests
-    };
+      const clamped = net > 0n ? net : 0n;
+      netPaidByRequestId.set(requestId, (netPaidByRequestId.get(requestId) ?? 0n) + clamped);
+    }
+
+    let totalPaid = 0n;
+    for (const request of activeRequests) {
+      if (request.id && requestIdsWithExecutions.has(request.id)) {
+        totalPaid += netPaidByRequestId.get(request.id) ?? 0n;
+      } else {
+        const fallbackPaid = dbMoneyToBigInt(request.paidAmountCents ?? 0n, "付款实付金额");
+        const clamped = fallbackPaid > 0n ? fallbackPaid : 0n;
+        totalPaid += clamped;
+        if (request.id) {
+          netPaidByRequestId.set(request.id, clamped);
+        }
+      }
+    }
+    return { actualPaidAmountCents: totalPaid, netPaidByRequestId };
   }
 
   private async requestedAmountBySettlementIds(
@@ -759,42 +861,101 @@ export class SettlementReadService {
         findMany(args: {
           where: { settlementId: { in: string[] } };
           select: {
+            id: true;
             settlementId: true;
             status: true;
             requestedAmountCents: true;
+            approvedAmountCents: true;
+            paidAmountCents: true;
             remainingWithdrawnCents: true;
           };
         }): Promise<
           Array<{
+            id?: string;
             settlementId?: string | null;
             status: string;
             requestedAmountCents: bigint;
+            approvedAmountCents?: bigint | null;
+            paidAmountCents?: bigint | null;
             remainingWithdrawnCents?: bigint | null;
           }>
         >;
+      };
+      paymentExecution?: {
+        findMany(args: {
+          where: { paymentRequestId: { in: string[] } };
+          select: { id: true; paymentRequestId: true; amountCents: true };
+        }): Promise<Array<{ id?: string; paymentRequestId?: string | null; amountCents: bigint }>>;
+      };
+      paymentExecutionRefund?: {
+        findMany(args: {
+          where: { paymentExecutionId: { in: string[] }; executionType: string };
+          select: { paymentExecutionId: true; amountCents: true };
+        }): Promise<Array<{ paymentExecutionId: string | null; amountCents: bigint }>>;
+      };
+      paymentExecutionCorrection?: {
+        findMany(args: {
+          where: { paymentExecutionId: { in: string[] }; status: string };
+          select: { paymentExecutionId: true; amountDeltaCents: true };
+        }): Promise<Array<{ paymentExecutionId: string; amountDeltaCents: bigint }>>;
       };
     };
     if (typeof client.paymentRequest?.findMany !== "function") return result;
     const rows = await client.paymentRequest.findMany({
       where: { settlementId: { in: [...settlementIds] } },
       select: {
+        id: true,
         settlementId: true,
         status: true,
         requestedAmountCents: true,
+        approvedAmountCents: true,
+        paidAmountCents: true,
         remainingWithdrawnCents: true
       }
     });
-    for (const row of rows) {
-      if (!row?.settlementId || INACTIVE_PAYMENT_REQUEST_STATUSES.has(row.status)) {
-        continue;
-      }
-      const raw = dbMoneyToBigInt(row.requestedAmountCents, "付款申请金额");
-      const withdrawn = row.remainingWithdrawnCents != null
-        ? dbMoneyToBigInt(row.remainingWithdrawnCents, "撤回余款金额")
-        : 0n;
-      const effectiveRequested = raw > withdrawn ? raw - withdrawn : 0n;
-      const prev = result.get(row.settlementId) ?? 0n;
-      result.set(row.settlementId, prev + effectiveRequested);
+    const activeRows = rows.filter(
+      (row) => Boolean(row?.settlementId) && !INACTIVE_PAYMENT_REQUEST_STATUSES.has(row.status)
+    );
+    if (!activeRows.length) return result;
+
+    const { netPaidByRequestId } = await this.resolveNetPaidForRequests(client, activeRows);
+    const bySettlement = new Map<string, typeof activeRows>();
+    for (const row of activeRows) {
+      const sid = row.settlementId!;
+      const list = bySettlement.get(sid);
+      if (list) list.push(row);
+      else bySettlement.set(sid, [row]);
+    }
+    for (const [sid, group] of bySettlement) {
+      let actualPaidAmountCents = 0n;
+      const capacityRequests = group.map((row) => {
+        const netPaid =
+          row.id && netPaidByRequestId.has(row.id)
+            ? netPaidByRequestId.get(row.id)!
+            : dbMoneyToBigInt(row.paidAmountCents ?? 0n, "付款实付金额");
+        const clampedPaid = netPaid > 0n ? netPaid : 0n;
+        actualPaidAmountCents += clampedPaid;
+        return {
+          status: row.status,
+          requestedAmountCents: dbMoneyToBigInt(row.requestedAmountCents, "付款申请金额"),
+          approvedAmountCents:
+            row.approvedAmountCents != null
+              ? dbMoneyToBigInt(row.approvedAmountCents, "批准金额")
+              : null,
+          paidAmountCents: clampedPaid,
+          remainingWithdrawnCents:
+            row.remainingWithdrawnCents != null
+              ? dbMoneyToBigInt(row.remainingWithdrawnCents, "撤回余款金额")
+              : null
+        };
+      });
+      const capacity = calculateSettlementPaymentCapacityBigInt({
+        payableAmountCents: 0n,
+        actualPaidAmountCents,
+        proxyPaidAmountCents: 0n,
+        paymentRequests: capacityRequests
+      });
+      result.set(sid, capacity.occupiedCents);
     }
     return result;
   }
@@ -936,7 +1097,8 @@ export class SettlementReadService {
     rawPageSize: string | number | undefined,
     visibleProjectIds: string[],
     actorUserId: string,
-    rawFilters?: SettlementWorkbenchQueryInput
+    rawFilters?: SettlementWorkbenchQueryInput,
+    internalOptions?: { unpaged?: boolean }
   ): Promise<SettlementWorkbenchLedgerPage<Record<string, unknown>>> {
     const filters = normalizeSettlementWorkbenchQuery(rawFilters);
     const page = this.page(rawPage);
@@ -1018,9 +1180,9 @@ export class SettlementReadService {
       { createdAtMs: number; updatedAtMs: number; amountCents: bigint | null; code: string }
     >();
     const requestedBySettlementId = await this.requestedAmountBySettlementIds(
-      selectedSettlements.map((s) => s.id)
+      settlements.map((s) => s.id)
     );
-    const formalRows = selectedSettlements.map((settlement) => {
+    const buildFormalRow = (settlement: (typeof settlements)[number]) => {
       const payableState = this.payableBalanceState(
         settlement,
         requestedBySettlementId.get(settlement.id)
@@ -1049,8 +1211,8 @@ export class SettlementReadService {
         code: settlement.code
       });
       return row;
-    });
-    const draftRows = selectedDrafts.map((draft) => {
+    };
+    const buildDraftRow = (draft: (typeof visibleDrafts)[number]) => {
       const contract = contractById.get(draft.contractId);
       const row: Record<string, unknown> = {
         id: draft.id,
@@ -1091,7 +1253,25 @@ export class SettlementReadService {
         code: draft.code
       });
       return row;
+    };
+    const formalRowById = new Map<string, Record<string, unknown>>();
+    const allFormalRows = settlements.map((settlement) => {
+      const row = buildFormalRow(settlement);
+      formalRowById.set(settlement.id, row);
+      return row;
     });
+    const draftRowById = new Map<string, Record<string, unknown>>();
+    const allDraftRows = visibleDrafts.map((draft) => {
+      const row = buildDraftRow(draft);
+      draftRowById.set(draft.id, row);
+      return row;
+    });
+    const formalRows = selectedSettlements
+      .map((settlement) => formalRowById.get(settlement.id))
+      .filter((row): row is Record<string, unknown> => Boolean(row));
+    const draftRows = selectedDrafts
+      .map((draft) => draftRowById.get(draft.id))
+      .filter((row): row is Record<string, unknown> => Boolean(row));
     const sortField = filters.sortField ?? "createdAt";
     const sortDirection = filters.sortField ? (filters.sortDirection ?? "desc") : "desc";
     const factor = sortDirection === "asc" ? 1 : -1;
@@ -1125,19 +1305,50 @@ export class SettlementReadService {
       ).length + visibleDrafts.filter((draft) =>
         (targetView === "my_drafts" && draft.status === "draft") || targetView === "all"
       ).length;
-    const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+    const filteredFormalIdSet = new Set(
+      this.filterWorkbenchRows(allFormalRows, filters)
+        .map((row) => (typeof row.settlementId === "string" ? row.settlementId : null))
+        .filter((id): id is string => Boolean(id))
+    );
+    const filteredDraftIdSet = new Set(
+      this.filterWorkbenchRows(allDraftRows, filters)
+        .map((row) => (typeof row.id === "string" ? row.id : null))
+        .filter((id): id is string => Boolean(id))
+    );
+    const filteredCount = (targetView: SettlementWorkbenchView) =>
+      settlements.filter((settlement) =>
+        filteredFormalIdSet.has(settlement.id) &&
+        this.matchesWorkbenchView(targetView, settlement, pendingSettlementIds)
+      ).length + visibleDrafts.filter((draft) =>
+        filteredDraftIdSet.has(draft.id) &&
+        ((targetView === "my_drafts" && draft.status === "draft") || targetView === "all")
+      ).length;
+    const isUnpaged = internalOptions?.unpaged === true;
+    const pageRows = isUnpaged ? rows : rows.slice((page - 1) * pageSize, page * pageSize);
     await this.attachPendingHandlersToRows(pageRows, actorUserId);
+    const summary = {
+      pending_action: count("pending_action"),
+      my_drafts: count("my_drafts"),
+      in_approval: count("in_approval"),
+      pending_archive: count("pending_archive"),
+      effective: count("effective"),
+      all: count("all")
+    };
+    const filteredSummary = {
+      pending_action: filteredCount("pending_action"),
+      my_drafts: filteredCount("my_drafts"),
+      in_approval: filteredCount("in_approval"),
+      pending_archive: filteredCount("pending_archive"),
+      effective: filteredCount("effective"),
+      all: filteredCount("all")
+    };
     return {
       rows: pageRows,
-      meta: { page, pageSize, total: rows.length, totalPages: Math.ceil(rows.length / pageSize) },
-      summary: {
-        pending_action: count("pending_action"),
-        my_drafts: count("my_drafts"),
-        in_approval: count("in_approval"),
-        pending_archive: count("pending_archive"),
-        effective: count("effective"),
-        all: count("all")
-      }
+      meta: isUnpaged
+        ? { page: 1, pageSize: rows.length, total: rows.length, totalPages: rows.length ? 1 : 0 }
+        : { page, pageSize, total: rows.length, totalPages: Math.ceil(rows.length / pageSize) },
+      summary,
+      filteredSummary
     };
   }
 
@@ -1218,10 +1429,18 @@ export class SettlementReadService {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
         row.currentHandlerSubtitle = "草稿待提交";
-      } else if (status === "returned" || status === "rejected" || status === "approval_rejected") {
+      } else if (status === "returned" || status === "withdrawn") {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
-        row.currentHandlerSubtitle = "已退回待修改";
+        row.currentHandlerSubtitle = status === "withdrawn" ? "已撤回待修改" : "已退回待修改";
+      } else if (status === "rejected" || status === "approval_rejected") {
+        row.currentHandlerNames = [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle = "审批已驳回（已结束）";
+      } else if (status === "voided" || status === "abandoned") {
+        row.currentHandlerNames = [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle = status === "voided" ? "已作废" : "已放弃";
       } else if (
         settlementId &&
         (status === "pending_archive_confirm" || status === "archive_pending")
@@ -1332,28 +1551,17 @@ export class SettlementReadService {
       visibleProjectIds,
       actorUserId
     );
-    const hasFilters = Boolean(
-      rawFilters &&
-      Object.values(rawFilters).some((value) => typeof value === "string" && value.trim().length > 0)
+    const targetView = rawFilters?.view ?? "all";
+    const page = await this.workbenchLedger(
+      targetView,
+      1,
+      10_000,
+      exportableProjectIds,
+      actorUserId,
+      rawFilters,
+      { unpaged: true }
     );
-    let sourceRows: ReadonlyArray<Record<string, unknown>>;
-    if (hasFilters && rawFilters) {
-      const targetView = rawFilters.view ?? "all";
-      const page = await this.workbenchLedger(
-        targetView,
-        1,
-        10_000,
-        exportableProjectIds,
-        actorUserId,
-        rawFilters
-      );
-      sourceRows = page.rows;
-    } else {
-      const ledger = await this.listRecent(undefined, exportableProjectIds, {
-        unbounded: true, actorUserId
-      });
-      sourceRows = ledger.rows as unknown as ReadonlyArray<Record<string, unknown>>;
-    }
+    const sourceRows: ReadonlyArray<Record<string, unknown>> = page.rows;
     const rows = sourceRows.map((row) => ({
       settlementNo: row.settlementNo,
       contractNo: row.contractNo,
@@ -2228,7 +2436,7 @@ export class SettlementReadService {
       draft: { label: "草稿", tone: "default" },
       in_approval: { label: "审批中", tone: "primary" },
       approval_pending: { label: "审批中", tone: "primary" },
-      approval_rejected: { label: "审批退回", tone: "danger" },
+      approval_rejected: { label: "审批已驳回", tone: "danger" },
       withdrawn: { label: "已撤回", tone: "danger" },
       approved_pending_archive: { label: "待归档上传", tone: "primary" },
       pending_generation: { label: "系统生成最终结算文件中", tone: "primary" },
@@ -2237,8 +2445,9 @@ export class SettlementReadService {
       effective: { label: "已生效", tone: "success" },
       partially_paid: { label: "部分已付款", tone: "warning" },
       paid: { label: "已付款", tone: "success" },
-      rejected: { label: "已退回", tone: "danger" },
-      voided: { label: "已作废", tone: "danger" }
+      rejected: { label: "审批已驳回", tone: "danger" },
+      voided: { label: "已作废", tone: "danger" },
+      abandoned: { label: "已放弃", tone: "danger" }
     };
 
     return views[status] ?? { label: "结算状态未读取", tone: "default" };
@@ -2298,7 +2507,7 @@ export class SettlementReadService {
     const labels: Record<string, string> = {
       in_approval: "查看历史审批",
       approval_pending: "查看历史审批",
-      approval_rejected: "查看历史退回记录",
+      approval_rejected: "查看历史驳回记录",
       withdrawn: "申请人已撤回",
       approved_pending_archive: "上传签章归档件",
       pending_generation: "系统正在生成最终结算文件",
@@ -2307,8 +2516,9 @@ export class SettlementReadService {
       effective: "可创建付款申请",
       partially_paid: "可继续创建付款申请",
       paid: "已付清",
-      rejected: "退回申请人",
-      voided: "无"
+      rejected: "查看历史驳回记录",
+      voided: "无",
+      abandoned: "无"
     };
 
     return labels[status] ?? "待处理";
@@ -2325,15 +2535,16 @@ export class SettlementReadService {
       archive_pending: "合同部主管",
       pending_archive_confirm: "合同部主管",
       effective: "系统归档",
-      rejected: "项目经理",
-      voided: "系统归档"
+      rejected: "—",
+      voided: "系统归档",
+      abandoned: "—"
     };
 
     return labels[status] ?? "合同部";
   }
 
   private returnReason(status: string): string {
-    return ["approval_rejected", "rejected"].includes(status) ? "审批退回，查看审批历史" : "-";
+    return ["approval_rejected", "rejected"].includes(status) ? "审批已驳回，查看审批历史" : "-";
   }
 
   private stalledFor(value: Date): string {

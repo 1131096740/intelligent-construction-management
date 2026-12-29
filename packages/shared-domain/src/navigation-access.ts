@@ -52,7 +52,7 @@ export const OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS = [
 ] as const satisfies readonly RoleKey[];
 
 /**
- * 敏感业务台账（结算/付款/付款档案下载）的 10 岗只读集合。
+ * 敏感业务台账（付款/付款档案下载）的 10 岗只读集合。
  * 与后端 `services/api/src/auth/sensitive-business-read.ts` 完全对齐：
  * 三高管、财务三岗、综合部主管与成员、项目经理（项目范围）、合同部主管。
  */
@@ -67,6 +67,22 @@ export const SENSITIVE_LEDGER_READ_ROLE_KEYS = [
   "comprehensive_staff",
   "project_manager",
   "contract_director"
+] as const satisfies readonly RoleKey[];
+
+/**
+ * 结算台账（`/结算台账`、`GET /contract-relationship-ledger?section=settlements`、
+ * `GET /settlements/ledger-cross-counts`）独立 14 岗只读集合（老板 2026-12-30 权限纠偏拍板）：
+ * 在 `SENSITIVE_LEDGER_READ_ROLE_KEYS`（10 敏感岗）基础上，新增开放：
+ * - `contract_staff`（合同员）与 `budget_staff`（预算员）：按现行 `ProjectVisibilityService` 任职范围查阅；
+ * - `material_director`（物资部主管）与 `budget_director`（预算部主管）：查阅全部激活项目结算台账。
+ * 严禁包含 `super_admin`；「合同付款台账」（`ledger_payment`）绝对保持原 10 敏感岗不变。
+ */
+export const SETTLEMENT_LEDGER_READ_ROLE_KEYS = [
+  ...SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  "contract_staff",
+  "budget_staff",
+  "material_director",
+  "budget_director"
 ] as const satisfies readonly RoleKey[];
 
 /**
@@ -387,7 +403,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   fund_flow: { kind: "actions", actions: ["fund_flow.read"] },
 
   ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
-  ledger_settlement: { kind: "positions", roles: SENSITIVE_LEDGER_READ_ROLE_KEYS },
+  ledger_settlement: { kind: "positions", roles: SETTLEMENT_LEDGER_READ_ROLE_KEYS },
   ledger_payment: { kind: "positions", roles: SENSITIVE_LEDGER_READ_ROLE_KEYS },
   /** @deprecated 侧栏「独立台账」已收口为合同/结算/付款三项，保留 key 仅作兼容。 */
   ledger_spot_procurement: { kind: "authenticated" },
