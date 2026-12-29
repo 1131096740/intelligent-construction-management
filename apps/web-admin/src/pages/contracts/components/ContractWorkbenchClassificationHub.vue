@@ -1068,6 +1068,16 @@ function formatCentsOrUncapped(amountCents: string | null): string {
   return `¥${centsTextToYuanText(amountCents)}`;
 }
 
+function formatRawAmountText(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "—";
+  const stripped = trimmed.replace(/^¥\s*/u, "");
+  if (/^-?\d+(?:\.\d+)?$/u.test(stripped)) {
+    return formatYuanDisplay(stripped);
+  }
+  return trimmed;
+}
+
 function mergeClassifiedRows(
   kind: "outside" | "upward",
   apps: ExternalContractApplicationListItem[],
@@ -1098,7 +1108,7 @@ function mergeClassifiedRows(
       initiatorName: linkedApp?.applicantName || row.initiatorName || "",
       createdAt: linkedApp?.createdAt || row.createdAt || row.occurredAt || "",
       amountCents: row.amountCents,
-      amountText: row.amountYuan ? `¥${row.amountYuan}` : formatCentsOrUncapped(row.amountCents),
+      amountText: row.amountYuan ? formatYuanDisplay(row.amountYuan) : formatCentsOrUncapped(row.amountCents),
       sourceKey,
       sourceLabel: sourceLabelOf(sourceKey),
       statusLabel: row.statusLabel || "已生效",
@@ -1258,7 +1268,7 @@ const insideLedgerRows = computed<ClassifiedContractRow[]>(() => {
       initiatorName: row.initiatorName || "",
       createdAt: row.createdAt || row.updatedAt || "",
       amountCents: null,
-      amountText: row.amount || "—",
+      amountText: formatRawAmountText(row.amount),
       sourceKey,
       sourceLabel: sourceLabelOf(sourceKey),
       statusLabel,
@@ -1707,7 +1717,7 @@ const insideKnownAmountText = computed(() => {
   const insideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "inside");
   if (!insideTotal) return "";
   return insideTotal.knownAmountYuan
-    ? `¥${insideTotal.knownAmountYuan}`
+    ? formatYuanDisplay(insideTotal.knownAmountYuan)
     : `¥${centsTextToYuanText(insideTotal.knownAmountCents)}`;
 });
 const outsideKnownAmountText = computed(() => {
@@ -1715,7 +1725,7 @@ const outsideKnownAmountText = computed(() => {
   if (ledgerMatchesProjectScope.value) {
     const outsideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "outside");
     if (outsideTotal) {
-      return `已生效 ${outsideTotal.knownAmountYuan ? `¥${outsideTotal.knownAmountYuan}` : `¥${centsTextToYuanText(outsideTotal.knownAmountCents)}`}`;
+      return `已生效 ${outsideTotal.knownAmountYuan ? formatYuanDisplay(outsideTotal.knownAmountYuan) : `¥${centsTextToYuanText(outsideTotal.knownAmountCents)}`}`;
     }
   }
   return `已生效 ${sumKnownCents(outsideRows.value)}`;
@@ -1726,7 +1736,7 @@ const upwardKnownAmountText = computed(() => {
     const upwardTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "upward");
     if (upwardTotal) {
       return upwardTotal.knownAmountYuan
-        ? `¥${upwardTotal.knownAmountYuan}`
+        ? formatYuanDisplay(upwardTotal.knownAmountYuan)
         : `¥${centsTextToYuanText(upwardTotal.knownAmountCents)}`;
     }
   }

@@ -10,6 +10,7 @@ import type { UpwardRemittanceCompanyContext } from "../../api/fund-account.api"
 import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
 import type { ProjectOwnerContractsListResponse } from "../../api/project-owner-contract.api";
 import { useFundAccountOpeningTreatment } from "../../lib/use-fund-account-opening-treatment";
+import * as fileUploadPolicyConfig from "../../components/file-upload-policy.config";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -495,6 +496,9 @@ describe("self-operated general contractor project UX components", () => {
         }
         if (name === "../../../stores/reactive-store") {
           return { getActiveStoreRegistry: () => null };
+        }
+        if (name === "../../../components/file-upload-policy.config") {
+          return fileUploadPolicyConfig;
         }
         if (name === "../../../auth/auth.store") {
           return { useAuthStore: () => ({ user: null }) };

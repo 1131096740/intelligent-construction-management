@@ -83,6 +83,7 @@ export async function resolveGovernedFinalArchiveAccess(
       : Promise.resolve(null)
   ]);
   const isCurrentGlobalDirector = Boolean(globalDirectorAssignment);
+  const isStrictProjectContractStaff = Boolean(contractStaffMembership);
   const isCurrentContractStaff = Boolean(contractStaffMembership || userPositionContractStaff);
   const isHandler = input.handlerUserId === input.actorUserId;
   const actingRoleKey = isCurrentGlobalDirector
@@ -93,7 +94,7 @@ export async function resolveGovernedFinalArchiveAccess(
 
   return {
     actingRoleKey,
-    canUpload: Boolean(isHandler && actingRoleKey),
+    canUpload: Boolean(isHandler && (isCurrentGlobalDirector || isStrictProjectContractStaff)),
     canCollaborateUpload: Boolean(actingRoleKey),
     canConfirm: isCurrentGlobalDirector,
     canSelfConfirm: Boolean(

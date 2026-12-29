@@ -4451,7 +4451,7 @@ export class ContractReadService {
       approved_pending_seal: "综合部主管",
       approved: "合同部成员",
       in_seal: "冻结经办人",
-      seal_approved_pending_archive: "冻结经办人",
+      seal_approved_pending_archive: "项目/公司合同员",
       pending_archive_confirm: "合同部主管",
       sealed_pending_archive: "合同部主管",
       effective: "系统归档",

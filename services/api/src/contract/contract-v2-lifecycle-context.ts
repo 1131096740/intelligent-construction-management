@@ -143,7 +143,8 @@ function resolveV2ArchiveControls(
   },
   actorUserId: string,
   isOwnerOrHandler: boolean,
-  archiveBlockedReason: string | null
+  archiveBlockedReason: string | null,
+  allowCollaborativeUpload = true
 ) {
   if (baseState !== "pending_archive") {
     return {
@@ -187,7 +188,9 @@ function resolveV2ArchiveControls(
     };
   }
   const canDirectSelfConfirm = isOwnerOrHandler && access.canUpload && access.canSelfConfirm;
-  const canSubmitForReview = access.canCollaborateUpload && !canDirectSelfConfirm;
+  const canSubmitForReview =
+    (allowCollaborativeUpload ? access.canCollaborateUpload : access.canUpload) &&
+    !canDirectSelfConfirm;
   const archiveMode = canDirectSelfConfirm
     ? "direct_self_confirm" as const
     : canSubmitForReview
@@ -259,7 +262,7 @@ async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Con
   const reviewCtx = state === "pending_archive"
     ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
     : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false } };
-  const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === task.handlerUserId, null);
+  const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === task.handlerUserId, null, false);
   return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval",
     scope: relationship === "outside" ? "outside_original" : "upward_original", webWriteReleased: controls.state !== "archived", actorUserId,
     approvalInstanceId: round.id, sealTaskId: task.id, documentContentRevision: version.documentContentRevision, documentContentFingerprint: fingerprint,

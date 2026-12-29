@@ -738,8 +738,13 @@ function deriveSummaryFromTitle(title: string | null | undefined): string | null
   const withoutRejected = clean.replace(/^【已驳回】\s*/u, "");
   const colonIdx = withoutRejected.indexOf("：");
   if (colonIdx > 0 && colonIdx < withoutRejected.length - 1) {
-    const rest = withoutRejected.slice(colonIdx + 1).trim();
-    if (rest) return rest;
+    const prefix = withoutRejected.slice(0, colonIdx);
+    const openBrackets = (prefix.match(/[（(【[]/gu) ?? []).length;
+    const closeBrackets = (prefix.match(/[）)】\]]/gu) ?? []).length;
+    if (openBrackets <= closeBrackets) {
+      const rest = withoutRejected.slice(colonIdx + 1).trim();
+      if (rest) return rest;
+    }
   }
   return withoutRejected;
 }
@@ -4032,6 +4037,9 @@ export class MeService {
       if (!seal && !directorConfirm && !pendingArchiveUpload) continue;
       const code = contract.code ?? contract.temporaryCode;
       if (!code) continue;
+      const identity = snapshot.signingIdentity;
+      const relationship = identity && typeof identity === "object" && "relationship" in identity ? identity.relationship : null;
+      const external = isNonInsideContractSubject(version.signingSubjectType) || relationship === "outside" || relationship === "upward";
       let canSelfConfirmHandlerArchive = false;
       const hasCurrentRole = async (tx: Prisma.TransactionClient) => {
         if (seal) return hasActiveContractGlobalRole(tx, userId, "comprehensive_director");
@@ -4045,11 +4053,8 @@ export class MeService {
           return access.canConfirm && (pendingV2Review?.submittedByUserId !== userId || access.canSelfConfirm);
         }
         canSelfConfirmHandlerArchive = access.canSelfConfirm;
-        return access.canCollaborateUpload;
+        return external ? access.canUpload : access.canCollaborateUpload;
       };
-      const identity = snapshot.signingIdentity;
-      const relationship = identity && typeof identity === "object" && "relationship" in identity ? identity.relationship : null;
-      const external = isNonInsideContractSubject(version.signingSubjectType) || relationship === "outside" || relationship === "upward";
       const blocked = external ? await this.prisma.$transaction(async tx => {
         if (!await hasCurrentRole(tx)) return null;
         const readCurrentContract = async () => {

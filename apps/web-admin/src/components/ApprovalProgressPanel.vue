@@ -136,6 +136,9 @@ const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][numb
   if (node.rejection) return node.rejection.actor?.name || "—";
   if (flow.parallelCompletion && node.signatures?.length) return names(node.signatures);
   const list = node.pending.length ? node.pending : node.participants;
+  if (!list.length && node.status === "已通过" && node.name.includes("免我方用章")) {
+    return "免我方用章";
+  }
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
 };
 const time = (value: string) => splitBeijingDateTime(value)?.full ?? "—";

@@ -242,9 +242,12 @@
       v-model:visible="archiveDialog"
       header="上传并归档双方签章原件"
       width="min(640px, 94vw)"
-      :footer="false"
+      :confirm-btn="{ content: '确认归档并生效', theme: 'primary', disabled: !matching || !canArchive }"
+      cancel-btn="取消"
       attach="body"
+      :confirm-loading="busy"
       :close-on-overlay-click="false"
+      @confirm="submitArchive"
     >
       <div class="signed-modal-body">
         <t-alert
@@ -321,23 +324,6 @@
         <t-checkbox v-model="matching">
           我已人工核对双方签章原件清晰完整，且与本轮审批合同内容一致
         </t-checkbox>
-        <div class="signed-modal-footer">
-          <t-button
-            variant="outline"
-            :disabled="busy"
-            @click="archiveDialog = false"
-          >
-            取消
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="busy"
-            :disabled="!matching || !canArchive"
-            @click="submitArchive"
-          >
-            确认归档并生效
-          </t-button>
-        </div>
       </div>
     </t-dialog>
 
@@ -542,13 +528,5 @@ defineExpose({
 .signed-modal-body {
   display: grid;
   gap: var(--jg-space-md);
-}
-.signed-modal-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-sm);
-  padding-top: var(--jg-space-sm);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 </style>

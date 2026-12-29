@@ -42,7 +42,7 @@ export class ContractSignedChangeService {
   list(versionId: string, actorUserId: string) {
     return this.prisma.$transaction(async tx => {
       const { contract, access } = await this.loadScope(tx, versionId, actorUserId);
-      if (!access.canUpload && !access.canConfirm) throw new ForbiddenException("当前账号不能办理该合同的补充协议");
+      if (!access.canCollaborateUpload && !access.canConfirm) throw new ForbiddenException("当前账号不能办理该合同的补充协议");
       const version = await tx.contractVersion.findFirst({
         where: { contractId: contract.id, status: "effective" },
         orderBy: { versionNo: "desc" }
@@ -84,9 +84,9 @@ export class ContractSignedChangeService {
         cumulativePaidYuan: formatContractBalanceYuan(balance.cumulativePaidCents),
         belowSettled: balanceAssessment.belowSettled,
         belowPaid: balanceAssessment.belowPaid,
-        canSubmit: access.canUpload,
+        canSubmit: access.canCollaborateUpload,
         canReview: access.canConfirm,
-        canDownloadOriginals: access.canUpload || access.canConfirm,
+        canDownloadOriginals: access.canCollaborateUpload || access.canConfirm,
         changes: visibleChanges.map(row => {
           const appendixFile = appendixFileById.get(row.appendixFileId);
           return {
@@ -95,10 +95,10 @@ export class ContractSignedChangeService {
             appendixFileName: appendixFile?.originalName ?? null,
             appendixMimeType: appendixFile?.mimeType ?? "application/pdf",
             requiresSelfReview: row.submittedByUserId === actorUserId,
-            canWithdraw: row.status === "pending_review" && row.submittedByUserId === actorUserId && access.canUpload,
-            canEditDraft: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
-            canResubmit: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload,
-            canAbandon: row.status === "draft" && row.submittedByUserId === actorUserId && access.canUpload
+            canWithdraw: row.status === "pending_review" && row.submittedByUserId === actorUserId && access.canCollaborateUpload,
+            canEditDraft: row.status === "draft" && row.submittedByUserId === actorUserId && access.canCollaborateUpload,
+            canResubmit: row.status === "draft" && row.submittedByUserId === actorUserId && access.canCollaborateUpload,
+            canAbandon: row.status === "draft" && row.submittedByUserId === actorUserId && access.canCollaborateUpload
           };
         })
       };
@@ -115,7 +115,7 @@ export class ContractSignedChangeService {
     try {
       const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
         const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
-        if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以提交补充协议");
+        if (!access.canCollaborateUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以提交补充协议");
         const signingKey = this.signingKey();
         const prepared =
           typeof this.formalFiles.prepareOwnedSignedChangeAppendix === "function"
@@ -280,7 +280,7 @@ export class ContractSignedChangeService {
     const reason = input?.reason?.trim() || null;
     return withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
-      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以撤回补充协议");
+      if (!access.canCollaborateUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以撤回补充协议");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
       const row = await tx.contractSignedChange.findUnique({ where: { id: changeId } });
@@ -313,7 +313,7 @@ export class ContractSignedChangeService {
   async updateDraft(versionId: string, changeId: string, actorUserId: string, input: UpdateSignedContractChangeDraftDto) {
     return withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
-      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以编辑补充协议草稿");
+      if (!access.canCollaborateUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以编辑补充协议草稿");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
       const row = await tx.contractSignedChange.findUnique({ where: { id: changeId } });
@@ -366,7 +366,7 @@ export class ContractSignedChangeService {
   async resubmitDraft(versionId: string, changeId: string, actorUserId: string, input?: UpdateSignedContractChangeDraftDto) {
     const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
-      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以重新提交补充协议");
+      if (!access.canCollaborateUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以重新提交补充协议");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${version.id} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
@@ -472,7 +472,7 @@ export class ContractSignedChangeService {
     const reason = input?.reason?.trim() || null;
     return withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
-      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以放弃补充协议草稿");
+      if (!access.canCollaborateUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以放弃补充协议草稿");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${contract.id} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSignedChange" WHERE "id" = ${changeId} FOR UPDATE`);
       const row = await tx.contractSignedChange.findUnique({ where: { id: changeId } });

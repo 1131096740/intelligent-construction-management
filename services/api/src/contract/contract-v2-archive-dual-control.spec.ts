@@ -34,6 +34,7 @@ async function buildFixture(options: {
   const partyBScanId = randomUUID();
   const signedPdfId = randomUUID();
   const signedPngId = randomUUID();
+  const handlerPngId = randomUUID();
   const signedWebpId = randomUUID();
   const colleaguePdfId = randomUUID();
   const directorUploadPdfId = randomUUID();
@@ -46,6 +47,7 @@ async function buildFixture(options: {
     [partyBScanId, { id: partyBScanId, mimeType: "application/pdf", originalName: "乙方盖章.pdf", objectKey: `${contractCounterpartyScanObjectPrefix(versionId)}b.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "handler", buffer: pdf }],
     [signedPdfId, { id: signedPdfId, mimeType: "application/pdf", originalName: "双方签章.pdf", objectKey: `uploads/${signedPdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "handler", buffer: pdf }],
     [signedPngId, { id: signedPngId, mimeType: "image/png", originalName: "签章页1.png", objectKey: `uploads/${signedPngId}.png`, storageStatus: "active", sizeBytes: PNG_1X1.length, contentSha256: sha(PNG_1X1), uploadedByUserId: "company-staff", buffer: PNG_1X1 }],
+    [handlerPngId, { id: handlerPngId, mimeType: "image/png", originalName: "经办人签章页1.png", objectKey: `uploads/${handlerPngId}.png`, storageStatus: "active", sizeBytes: PNG_1X1.length, contentSha256: sha(PNG_1X1), uploadedByUserId: "handler", buffer: PNG_1X1 }],
     [signedWebpId, { id: signedWebpId, mimeType: "image/webp", originalName: "签章页2.webp", objectKey: `uploads/${signedWebpId}.webp`, storageStatus: "active", sizeBytes: WEBP_HEADER.length, contentSha256: sha(WEBP_HEADER), uploadedByUserId: "company-staff", buffer: WEBP_HEADER }],
     [colleaguePdfId, { id: colleaguePdfId, mimeType: "application/pdf", originalName: "同事代传双签.pdf", objectKey: `uploads/${colleaguePdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "other-staff", buffer: pdf }],
     [directorUploadPdfId, { id: directorUploadPdfId, mimeType: "application/pdf", originalName: "主管代传双签.pdf", objectKey: `uploads/${directorUploadPdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "director-1", buffer: pdf }]
@@ -268,7 +270,7 @@ async function buildFixture(options: {
 
   return {
     tx, contract, version, roundId, sealTaskId, fingerprint, signedPdfId,
-    signedPngId, signedWebpId, colleaguePdfId, directorUploadPdfId,
+    signedPngId, handlerPngId, signedWebpId, colleaguePdfId, directorUploadPdfId,
     reviewRows, auditRows, archiveEvidence, independentNotifications, service,
     getArchiveRecord: () => archiveRecord,
     coordinates: {
@@ -540,13 +542,20 @@ describe("ContractV2ArchiveService dual-control matrix (#515-B2)", () => {
     expect(confirmed).toMatchObject({ status: "effective", fileIds: [f.directorUploadPdfId] });
   });
 
-  it("rejects image files at submitForDirectorConfirm for legacy generated external/upward ContractVersion (PDF-only parity with prepareGeneratedArchive)", async () => {
+  it("rejects image files and non-handler uploads at submitForDirectorConfirm for legacy generated external/upward ContractVersion (Task 12 strict parity)", async () => {
     const f = await buildFixture({ handlerIsDirector: false });
     (f.version as Record<string, unknown>).signingSubjectType = "upward";
     await expect(
       f.service.submitForDirectorConfirm(f.version.id as string, "company-staff", {
         ...f.coordinates,
         fileIds: [f.signedPngId],
+        confirmedMatchingSignedDocument: true
+      })
+    ).rejects.toThrow("只有当前冻结经办人可以提交本合同双方签章原件");
+    await expect(
+      f.service.submitForDirectorConfirm(f.version.id as string, "handler", {
+        ...f.coordinates,
+        fileIds: [f.handlerPngId],
         confirmedMatchingSignedDocument: true
       })
     ).rejects.toThrow("当前生成式表外/对上合同归档仅支持 PDF 格式的双方签章原件");

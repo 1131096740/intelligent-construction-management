@@ -181,6 +181,9 @@ export class ContractV2ArchiveService {
         signingIdentity.relationship === "upward" ||
         version.signingSubjectType === "affiliate" ||
         version.signingSubjectType === "upward";
+      if (requiresPdfOnly && !actorAccess.canUpload) {
+        throw new ForbiddenException("只有当前冻结经办人可以提交本合同双方签章原件");
+      }
       await this.lockArchiveFiles(tx, input.fileIds, sourceFileIds);
       for (const fileId of input.fileIds) {
         await this.files.assertCanAttachUnlinkedFile(tx, fileId, actor, versionId);
@@ -1127,10 +1130,16 @@ export class ContractV2ArchiveService {
       projectId: locatedContract.projectId,
       handlerUserId: locatedContract.ownerUserId
     });
+    const isStrictArchiveVersion =
+      Boolean(object(locatedVersion?.draftData).directSigningInput) ||
+      locatedVersion?.signingSubjectType === "affiliate" ||
+      locatedVersion?.signingSubjectType === "upward";
     const isDirectHandlerReader = locatedContract.ownerUserId === actor && access.canUpload;
     const isDirectorReader = access.canConfirm;
-    const isGeneratedArchiveReader = access.canCollaborateUpload || access.canConfirm;
-    if (!isGeneratedArchiveReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
+    const isAllowedReader = isStrictArchiveVersion
+      ? (isDirectHandlerReader || isDirectorReader)
+      : (access.canCollaborateUpload || isDirectorReader);
+    if (!isAllowedReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     const durable = await this.prisma.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
     if (!durable) return { status: "unknown" as const };
     if (durable.contractVersionId !== versionId || durable.archiveProtocolVersion !== 2) throw new ForbiddenException("当前账号或合同与原归档结果不一致");
