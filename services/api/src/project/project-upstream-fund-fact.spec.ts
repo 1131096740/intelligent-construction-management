@@ -625,6 +625,7 @@ describe("ProjectService upstream fund facts", () => {
  contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
  upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},
       $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: "project-1" }])
         .mockResolvedValueOnce([{ id: "fund-fact-1" }])
         .mockResolvedValueOnce([{ id: "finance-1", isActive: true, name: "签批人甲" }])
         .mockResolvedValueOnce([{
@@ -698,6 +699,7 @@ describe("ProjectService upstream fund facts", () => {
         findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true })
       },
       $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: "project-1" }])
         .mockResolvedValueOnce([{ id: "fund-fact-1" }])
         .mockResolvedValueOnce([{ id: "settlement-fact-1" }])
         .mockResolvedValueOnce([{ id: "project-1" }])
@@ -784,6 +786,7 @@ describe("ProjectService upstream fund facts", () => {
  contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
  upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},
       $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: "project-1" }])
         .mockResolvedValueOnce([{ id: "fund-fact-1" }])
         .mockResolvedValueOnce([{ id: "settlement-fact-1" }])
         .mockResolvedValueOnce([{ id: "finance-1", isActive: true, name: "签批人甲" }])
@@ -891,7 +894,9 @@ describe("ProjectService upstream fund facts", () => {
       })
     ).rejects.toThrow("口头通知必须由财务主管执行独立确认");
     expect(tx.projectUpstreamFundFact.updateMany).not.toHaveBeenCalled();
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(String((tx.$queryRaw.mock.calls[0]?.[0] as { sql?: string })?.sql ?? "")).toContain('FROM "Project"');
+    expect(String((tx.$queryRaw.mock.calls[1]?.[0] as { sql?: string })?.sql ?? "")).toContain('FROM "ProjectUpstreamFundFact"');
   });
 
   it("lets a finance director perform the separate confirmation action for an oral fact they recorded", async () => {
@@ -913,6 +918,7 @@ describe("ProjectService upstream fund facts", () => {
  contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
  upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},
       $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: "project-1" }])
         .mockResolvedValueOnce([{ id: "fund-fact-1" }])
         .mockResolvedValueOnce([{ id: "finance-director-1", isActive: true, name: "签批人甲" }])
         .mockResolvedValueOnce([{
@@ -2396,6 +2402,13 @@ describe("ProjectService upstream fund facts", () => {
       settlementCoverage: null
     });
     expect(txConfirm.projectAffiliateSettlementFact.findFirst).not.toHaveBeenCalled();
+    const confirmSqls = txConfirm.$queryRaw.mock.calls.map(([q]) =>
+      String((q as { sql?: string })?.sql ?? "")
+    );
+    const projectLockIdx = confirmSqls.findIndex((s) => s.includes('FROM "Project"'));
+    const factLockIdx = confirmSqls.findIndex((s) => s.includes('FROM "ProjectUpstreamFundFact"'));
+    expect(projectLockIdx).toBeGreaterThanOrEqual(0);
+    expect(factLockIdx).toBeGreaterThan(projectLockIdx);
   });
 
 });

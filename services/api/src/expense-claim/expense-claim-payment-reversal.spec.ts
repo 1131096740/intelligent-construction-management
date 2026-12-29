@@ -1031,6 +1031,65 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
     expect(raceFixture.tx.pdfDocument.create).not.toHaveBeenCalled();
     expect(raceFixture.tx.archiveRecord.create).not.toHaveBeenCalled();
   });
+
+  it("locks Project FOR UPDATE before ExpenseClaim FOR UPDATE during reversal and rejects project drift", async () => {
+    const f = buildExpenseReversalFixture({ projectId: "proj-1", executionStatus: "confirmed" });
+    const sqlLog: string[] = [];
+    f.tx.$queryRaw.mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      sqlLog.push(sql);
+      if (sql.includes('FROM "Project"')) return [{ id: "proj-1" }];
+      if (sql.includes('FROM "ExpenseClaim"')) {
+        return [{
+          id: "claim-1",
+          code: "BX-2026-001",
+          claimType: "reimbursement",
+          status: "paid",
+          projectId: "proj-1",
+          companyEntityId: "co-a",
+          companyPayableAmountCents: 15000n,
+          fundedAmountCents: 15000n,
+          voidedRemainingAmountCents: 0n,
+          closedShortAt: null
+        }];
+      }
+      return [{ id: "acc-1" }];
+    });
+
+    await f.service.reversePaymentExecution("claim-1", "exec-1", "u-fd", {
+      reason: "核对锁顺序冲销",
+      confirmationPassword: "pwd",
+      idempotencyKey: "11111111-1111-4111-8111-111111111111"
+    });
+    expect(sqlLog[0]).toContain('FROM "Project"');
+    expect(sqlLog[1]).toContain('FROM "ExpenseClaim"');
+    expect(sqlLog[2]).toContain('FROM public."RegisteredFundAccount"');
+
+    // Drift between pre-read and FOR UPDATE fails closed with 409
+    f.tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      if (sql.includes('FROM "Project"')) return [{ id: "proj-1" }];
+      return [{
+        id: "claim-1",
+        code: "BX-2026-001",
+        claimType: "reimbursement",
+        status: "paid",
+        projectId: "proj-2",
+        companyEntityId: "co-a",
+        companyPayableAmountCents: 15000n,
+        fundedAmountCents: 15000n,
+        voidedRemainingAmountCents: 0n,
+        closedShortAt: null
+      }];
+    });
+    await expect(
+      f.service.reversePaymentExecution("claim-1", "exec-1", "u-fd", {
+        reason: "项目范围漂移测试",
+        confirmationPassword: "pwd",
+        idempotencyKey: "22222222-2222-4222-8222-222222222222"
+      })
+    ).rejects.toThrow("报销单所属项目范围已变化，请刷新后重试");
+  });
 });
 
 describe("Migration #410 SQL invariants", () => {

@@ -800,6 +800,37 @@ describe("PaymentRequestService", () => {
     }
   });
 
+  it("retries PostgreSQL 55P03 lock_not_available and maps exhausted contention to HTTP 409 ConflictException", async () => {
+    const lockNotAvailable = new Prisma.PrismaClientKnownRequestError("Raw query failed", {
+      code: "P2010",
+      clientVersion: "5.22.0",
+      meta: { code: "55P03", message: 'could not obtain lock on row in relation "Project"' }
+    });
+    const lockPrisma = concurrentPaymentExecutionPrisma("55P03", {});
+    lockPrisma.$transaction.mockReset().mockRejectedValue(lockNotAvailable);
+    const lockService = paymentExecutionService(
+      new PaymentAmountService(),
+      lockPrisma as never,
+      audit as never,
+      fileAccess as never,
+      auth as never
+    );
+
+    const err = await lockService
+      .recordRegisteredExecution("FK-2026-012", "cashier-1", {
+        ...paymentExecutionCoordinates,
+        amountCents: "30000",
+        paidAt: "2026-06-22T00:00:00.000Z",
+        confirmationPassword: "current-password"
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).getStatus()).toBe(409);
+    expect((err as ConflictException).message).toBe("当前项目存在并发资金操作，请稍后重试");
+    expect(lockPrisma.$transaction).toHaveBeenCalledTimes(3);
+  });
+
   it("rejects payment request before settlement is effective", () => {
     expect(() =>
       service.assertRequestAllowed(

@@ -16,6 +16,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { acquireFileBusinessBindingTransactionLock } from "../file/file-business-binding";
 import { FileService } from "../file/file.service";
 import {
@@ -440,7 +441,8 @@ export class CompanyTransferRegisteredExecutionService {
 
     const preparedPassword = await this.preparePassword(actorId, input.confirmationPassword);
 
-    const execResult = await this.prisma.$transaction(
+    const execResult = await withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.assertPasswordInTx(tx, actorId, preparedPassword);
 
@@ -1026,7 +1028,7 @@ export class CompanyTransferRegisteredExecutionService {
           didVoidRemaining
         };
       },
-      { timeout: 30000 }
+      { timeout: 30_000, conflictMessage: "公司互转实付遇到并发变化，请刷新后重试" }
     );
     if (execResult.didVoidRemaining) {
       afterVoidRemainingCommitted();
@@ -1050,7 +1052,8 @@ export class CompanyTransferRegisteredExecutionService {
 
     const preparedPassword = await this.preparePassword(actorId, confirmationPassword);
 
-    const result = await this.prisma.$transaction(
+    const result = await withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.assertPasswordInTx(tx, actorId, preparedPassword);
 
@@ -1138,7 +1141,7 @@ export class CompanyTransferRegisteredExecutionService {
           closedShortReason: reason
         };
       },
-      { timeout: 30000 }
+      { timeout: 30_000, conflictMessage: "公司互转作废剩余遇到并发变化，请刷新后重试" }
     );
 
     afterVoidRemainingCommitted();
@@ -1190,7 +1193,8 @@ export class CompanyTransferRegisteredExecutionService {
 
     const preparedPassword = await this.preparePassword(actorId, input.confirmationPassword);
 
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.assertPasswordInTx(tx, actorId, preparedPassword);
 
@@ -1537,7 +1541,7 @@ export class CompanyTransferRegisteredExecutionService {
 
         return this.formatExecutionResponse(updated);
       },
-      { timeout: 30000 }
+      { timeout: 30_000, conflictMessage: "公司互转冲销遇到并发变化，请刷新后重试" }
     );
   }
 

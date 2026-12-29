@@ -695,7 +695,10 @@ function outstandingAmount(row: UnifiedExpenseWorkbenchRow) {
     return "¥0.00";
   }
   if (row.claimType === "loan") {
-    const remaining = BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents);
+    const remaining =
+      BigInt(row.requestedAmountCents) -
+      BigInt(row.fundedAmountCents) -
+      BigInt(row.voidedRemainingAmountCents ?? "0");
     return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
   }
   const funded = BigInt(row.fundedAmountCents);

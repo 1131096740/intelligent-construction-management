@@ -497,6 +497,89 @@ describe("ExpenseClaimService.voidRemaining", () => {
     });
     expect(partialRes).toMatchObject({ status: "disbursed", voidedRemainingAmountCents: "20000" });
   });
+
+  it("locks Project FOR UPDATE before ExpenseClaim FOR UPDATE during voidRemaining and rejects project drift", async () => {
+    const projectClaim = {
+      id: "claim-void-lock-1",
+      code: "FY-20261229-LOCK",
+      claimType: "incidental_expense",
+      status: "partially_paid",
+      projectId: "proj-lock-1",
+      companyEntityId: "co-1",
+      costBearingCompanySpecified: false,
+      costBearingCompanyEntityId: null,
+      actualPurchaseBatchId: null,
+      incidentalExpenseCategory: "temporary_service",
+      applicantUserId: "u-app",
+      applicantNameSnapshot: "张三",
+      applicantPhoneSnapshot: null,
+      handledByUserId: "u-app",
+      payeeNameSnapshot: "供应商A",
+      paymentSubject: "company",
+      paymentSubjectCompanyEntityId: "co-1",
+      loanFundingChannel: null,
+      requestedAmountCents: 10000n,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 10000n,
+      fundedAmountCents: 6000n,
+      voidedRemainingAmountCents: 0n,
+      closedShortAt: null
+    };
+    const sqlLog: string[] = [];
+    const tx = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-fd" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ positionId: "pos-0", position: { key: "finance_staff" } }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-0", key: "finance_staff" }])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string }) => {
+        const sql = String(query?.sql ?? "");
+        sqlLog.push(sql);
+        if (sql.includes('FROM "Project"')) return [{ id: "proj-lock-1" }];
+        return [projectClaim];
+      }),
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue(projectClaim),
+        update: jest.fn().mockResolvedValue({})
+      },
+      operatingFact: { findUnique: jest.fn().mockResolvedValue(null) },
+      paymentQueuePriority: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      dutyNotificationOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) }
+    };
+    const prisma = { ...tx, $transaction: async (fn: (c: typeof tx) => Promise<unknown>) => fn(tx) };
+    const service = new ExpenseClaimService(
+      prisma as never,
+      {} as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    await service.voidRemaining("claim-void-lock-1", "u-cashier", {
+      reason: "验证作废余款先锁项目再锁费用单",
+      confirmationPassword: "pwd"
+    });
+    expect(sqlLog[0]).toContain('FROM "Project"');
+    expect(sqlLog[1]).toContain('FROM "ExpenseClaim"');
+
+    // Drift between pre-read and FOR UPDATE fails closed with 409
+    tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      if (sql.includes('FROM "Project"')) return [{ id: "proj-lock-1" }];
+      return [{ ...projectClaim, projectId: "proj-lock-2" }];
+    });
+    await expect(
+      service.voidRemaining("claim-void-lock-1", "u-cashier", {
+        reason: "验证项目漂移拦截",
+        confirmationPassword: "pwd"
+      })
+    ).rejects.toThrow("费用单所属项目范围已变化，请刷新后重试");
+  });
 });
 
 describe("CompanyTransferRegisteredExecutionService.voidRemaining", () => {

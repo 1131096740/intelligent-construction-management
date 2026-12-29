@@ -692,13 +692,19 @@ export class ExpenseClaimPaymentBatchService {
           )
         ].sort((a, b) => a.localeCompare(b));
         if (preReadProjectIds.length > 0) {
-          await tx.$queryRaw(Prisma.sql`
-            SELECT "id"
+          const lockedProjects = await tx.$queryRaw<Array<{ id: string; isActive: boolean }>>(Prisma.sql`
+            SELECT "id", "isActive"
             FROM public."Project"
             WHERE "id"::text = ANY(${preReadProjectIds}::text[])
             ORDER BY "id" ASC
             FOR UPDATE
           `);
+          if (
+            lockedProjects.length !== preReadProjectIds.length ||
+            lockedProjects.some((project) => !project.isActive)
+          ) {
+            throw new BadRequestException("项目不存在或已停用，不能登记实际付款");
+          }
         }
 
         // 1b. Canonical deadlock-free lock order: ExpenseClaim ORDER BY id ASC FOR UPDATE
