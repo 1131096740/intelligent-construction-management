@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   voidReceipt: vi.fn(),
   uploadFile: vi.fn(),
   updateHistorical: vi.fn(),
+  discardUnlinked: vi.fn(),
   msgSuccess: vi.fn(),
   msgError: vi.fn(),
   authUser: { roleKeys: ["finance_accountant"] as string[] }
@@ -47,6 +48,10 @@ vi.mock("../../../api/contract-invoice-receipt.api", async (original) => ({
 vi.mock("../../../api/simple-contract-takeover.api", async (original) => ({
   ...(await original<typeof import("../../../api/simple-contract-takeover.api")>()),
   updateSimpleTakeoverHistoricalInvoiced: mocks.updateHistorical
+}));
+
+vi.mock("../../../lib/unlinked-file-cleanup", () => ({
+  discardUnlinkedPrivateFileWithCapability: mocks.discardUnlinked
 }));
 
 function sampleItem(
@@ -431,9 +436,10 @@ describe("ContractInvoiceReceiptSection", () => {
     expect(res1.status).toBe("success");
     expect(exposed.createForm.attachmentFileId).toBe("inv-file-1");
 
-    // Closing dialog resets file list, attachmentFileId, and bumps upload key
+    // Closing dialog resets file list, attachmentFileId, bumps upload key, and silently cleans up uncommitted file
     exposed.createDialogVisible.value = false;
     await flushMicrotasks();
+    expect(mocks.discardUnlinked).toHaveBeenCalledWith("inv-file-1");
     expect(exposed.attachmentFiles.value).toEqual([]);
     expect(exposed.createForm.attachmentFileId).toBe("");
     expect(exposed.attachmentUploadKey.value).toBeGreaterThan(firstKey);

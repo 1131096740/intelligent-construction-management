@@ -155,18 +155,23 @@
         @submit.prevent="saveDraftChanges(true)"
       >
         <p>编辑第 {{ editingDraftTarget.sequenceNo }} 次补充协议草稿（可保留原签署附件或重新上传替换）</p>
-        <label>
-          替换双方已签补充协议（PDF 或图片，选填）
-          <t-upload
-            v-model="files"
-            theme="file-input"
-            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
-            :auto-upload="false"
+        <div class="signed-change-form">
+          <span>替换双方已签补充协议（PDF 或图片，选填）</span>
+          <JgFileUploader
+            v-model="uploaderItems"
+            variant="compact"
             :max="1"
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
+            :validate-file="validateContractSignedScanFile"
+            :upload="uploadSignedChangeFileWithCapability"
             :disabled="busy"
-            placeholder="留空则沿用原已上传扫描件（支持 PDF / JPG / PNG / WEBP）"
+            select-button-text="选择替换原件"
+            hint="留空则沿用原已上传扫描件（支持 PDF / JPG / PNG / WEBP，支持拖拽或粘贴自动上传）"
+            preview-reason="合同补充/变更签署原件在线预览"
+            download-reason="合同补充/变更签署原件下载"
+            @error="handleUploaderError"
           />
-        </label>
+        </div>
         <label>变更说明<t-textarea
           v-model="summary"
           :maxlength="1000"
@@ -202,18 +207,23 @@
         class="signed-change-form"
         @submit.prevent="submit"
       >
-        <label>
-          双方已签补充协议（PDF 或图片）
-          <t-upload
-            v-model="files"
-            theme="file-input"
-            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
-            :auto-upload="false"
+        <div class="signed-change-form">
+          <span>双方已签补充协议（PDF 或图片）</span>
+          <JgFileUploader
+            v-model="uploaderItems"
+            variant="compact"
             :max="1"
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
+            :validate-file="validateContractSignedScanFile"
+            :upload="uploadSignedChangeFileWithCapability"
             :disabled="busy"
-            placeholder="选择双方已签署的 PDF 或图片（JPG / PNG / WEBP）"
+            select-button-text="选择已签补充协议"
+            hint="支持 PDF / JPG / PNG / WEBP，支持拖拽或粘贴截图自动上传预览"
+            preview-reason="合同补充/变更签署原件在线预览"
+            download-reason="合同补充/变更签署原件下载"
+            @error="handleUploaderError"
           />
-        </label>
+        </div>
         <label>变更说明<t-textarea
           v-model="summary"
           :maxlength="1000"
@@ -316,8 +326,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
@@ -330,11 +339,13 @@ import {
   inferContractFileMimeType,
   validateContractSignedScanFile
 } from "../../components/file-upload-policy.config";
+import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatYuanDisplay } from "../../lib/money";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   abandonSignedContractChangeDraft,
@@ -364,8 +375,7 @@ const detail = ref<SignedContractChanges>();
 const summary = ref("");
 const agreement = ref("");
 const delta = ref("0");
-const files = ref<UploadFile[]>([]);
-const uploadedFile = ref<{ source: File; id: string }>();
+const uploaderItems = ref<JgUploaderFileItem[]>([]);
 const reviewTarget = ref<SignedContractChange>();
 const editingDraftTarget = ref<SignedContractChange>();
 const withdrawTarget = ref<SignedContractChange | null>(null);
@@ -415,7 +425,7 @@ const hasUnsavedChanges = computed(
     (Boolean(summary.value.trim()) ||
       Boolean(agreement.value.trim()) ||
       (delta.value.trim() !== "" && delta.value.trim() !== "0") ||
-      files.value.length > 0 ||
+      uploaderItems.value.length > 0 ||
       Boolean(reviewReason.value.trim()) ||
       Boolean(reviewReasonSelf.value.trim()))
 );
@@ -492,12 +502,54 @@ function open() {
   void reload(++generation, props.versionId);
 }
 
+function cleanupUncommittedUploads() {
+  for (const item of uploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
+function handleUploaderError(errMessage: string) {
+  if (errMessage) {
+    error.value = errMessage;
+  }
+}
+
+async function uploadSignedChangeFileWithCapability(
+  file: File,
+  options: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
+  if (!detail.value?.canSubmit) {
+    throw new Error("当前岗位无权上传已签补充协议");
+  }
+  const formatError = validateContractSignedScanFile(file);
+  if (formatError) {
+    throw new Error(formatError);
+  }
+  const token = generation;
+  const uploaded = await uploadPrivateFile(file, file.name, options.idempotencyKey);
+  if (token !== generation) {
+    void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+    throw new Error("弹窗已关闭，本次上传已取消");
+  }
+  error.value = "";
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type || inferContractFileMimeType(file.name) || undefined,
+    sizeBytes: file.size
+  };
+}
+
 watch(() => props.versionId, () => {
+  cleanupUncommittedUploads();
   visible.value = false;
   detail.value = undefined;
 }, { flush: "sync" });
 watch(visible, value => {
   if (!value) {
+    cleanupUncommittedUploads();
     generation++;
     password.value = "";
     loading.value = false;
@@ -507,13 +559,15 @@ watch(visible, value => {
     withdrawTarget.value = null;
     withdrawDialogVisible.value = false;
     withdrawError.value = null;
-    files.value = [];
-    uploadedFile.value = undefined;
+    uploaderItems.value = [];
     summary.value = "";
     agreement.value = "";
     delta.value = "0";
   }
 }, { flush: "sync" });
+onBeforeUnmount(() => {
+  cleanupUncommittedUploads();
+});
 watch(() => [props.versionId, props.openRequested, props.disabled], () => {
   if (props.openRequested && !visible.value) open();
 }, { immediate: true });
@@ -600,23 +654,25 @@ async function confirmWithdraw(reason: string) {
 }
 
 function chooseEditDraft(row: SignedContractChange) {
+  cleanupUncommittedUploads();
   reviewTarget.value = undefined;
   editingDraftTarget.value = row;
   summary.value = row.summary;
   delta.value = row.amountDeltaYuan;
   agreement.value = row.paymentAgreementText ?? "";
-  files.value = [];
-  uploadedFile.value = undefined;
+  uploaderItems.value = [];
   error.value = "";
 }
 
-function cancelEditDraft() {
+function cancelEditDraft(options?: { keepUploaded?: boolean }) {
+  if (!options?.keepUploaded) {
+    cleanupUncommittedUploads();
+  }
   editingDraftTarget.value = undefined;
   summary.value = "";
   delta.value = "0";
   agreement.value = "";
-  files.value = [];
-  uploadedFile.value = undefined;
+  uploaderItems.value = [];
   error.value = "";
 }
 
@@ -640,27 +696,21 @@ async function saveDraftChanges(resubmitAfterSave: boolean) {
     error.value = "请输入增减金额";
     return;
   }
-  const source = files.value[0]?.raw;
-  if (source) {
-    const formatError = validateContractSignedScanFile(source);
-    if (formatError) {
-      error.value = formatError;
-      return;
-    }
+  const uploadedItem = uploaderItems.value[0];
+  if (uploadedItem?.uploadState === "uploading") {
+    error.value = "补充协议附件正在上传，请等待上传完成后保存";
+    return;
   }
+  if (uploadedItem?.uploadState === "failed") {
+    error.value = "补充协议附件上传失败，请重试或重新选择文件";
+    return;
+  }
+  const nextFileId = uploadedItem?.fileId || undefined;
   busy.value = true;
   error.value = "";
   const token = generation;
   const versionId = props.versionId;
   try {
-    let nextFileId: string | undefined;
-    if (source) {
-      nextFileId = uploadedFile.value?.source === source
-        ? uploadedFile.value.id
-        : (await uploadPrivateFile(source, source.name)).id;
-      if (token !== generation) return;
-      uploadedFile.value = { source, id: nextFileId };
-    }
     const payload = {
       ...(nextFileId ? { fileId: nextFileId } : {}),
       summary: changeSummary,
@@ -676,7 +726,7 @@ async function saveDraftChanges(resubmitAfterSave: boolean) {
       toastSuccess("补充协议草稿已保存");
     }
     if (token !== generation) return;
-    cancelEditDraft();
+    cancelEditDraft({ keepUploaded: true });
     await reload(token, versionId);
   } catch (cause) {
     if (token === generation) {
@@ -727,17 +777,21 @@ async function abandonDraft(row: SignedContractChange) {
 
 async function submit() {
   if (busy.value) return;
-  const source = files.value[0]?.raw;
+  const uploadedItem = uploaderItems.value[0];
   const details = detail.value;
   const changeSummary = summary.value.trim();
   const paymentAgreementText = agreement.value.trim();
-  if (!details?.canSubmit || !source || !changeSummary) {
-    error.value = "请上传双方已签补充协议（PDF 或图片）并填写变更说明";
+  if (uploadedItem?.uploadState === "uploading") {
+    error.value = "双方已签补充协议正在上传，请等待上传完成后提交";
     return;
   }
-  const formatError = validateContractSignedScanFile(source);
-  if (formatError) {
-    error.value = formatError;
+  if (uploadedItem?.uploadState === "failed") {
+    error.value = "双方已签补充协议上传失败，请重试或重新选择文件";
+    return;
+  }
+  const id = uploadedItem?.fileId;
+  if (!details?.canSubmit || !id || !changeSummary) {
+    error.value = "请上传双方已签补充协议（PDF 或图片）并填写变更说明";
     return;
   }
   let amountDeltaYuan: string | null;
@@ -756,11 +810,6 @@ async function submit() {
   const token = generation;
   const versionId = props.versionId;
   try {
-    const id = uploadedFile.value?.source === source
-      ? uploadedFile.value.id
-      : (await uploadPrivateFile(source, source.name)).id;
-    if (token !== generation) return;
-    uploadedFile.value = { source, id };
     await submitSignedContractChange(details.baseVersionId, {
       fileId: id,
       summary: changeSummary,
@@ -771,8 +820,7 @@ async function submit() {
     summary.value = "";
     agreement.value = "";
     delta.value = "0";
-    files.value = [];
-    uploadedFile.value = undefined;
+    uploaderItems.value = [];
     toastSuccess("补充/变更协议已提交合同部主管复核");
     await reload(token, versionId);
   } catch (cause) {

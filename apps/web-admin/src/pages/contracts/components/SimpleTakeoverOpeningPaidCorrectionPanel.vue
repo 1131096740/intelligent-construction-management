@@ -271,24 +271,20 @@
         </t-form-item>
 
         <t-form-item label="更正依据附件（必填，支持 PDF、JPG、PNG、WebP）">
-          <t-upload
+          <JgFileUploader
             v-model="uploadFileList"
-            theme="file"
-            accept=".pdf,.jpg,.jpeg,.png,.webp"
+            variant="compact"
             :max="1"
-            :disabled="submitting || uploadingFile"
-            :request-method="handleAttachmentUpload"
+            accept=".pdf,.jpg,.jpeg,.png,.webp"
+            :upload="uploadOpeningPaidAttachment"
+            :disabled="submitting"
+            :enable-paste="submitDialogVisible"
+            select-button-text="上传银行流水 / 对账单依据"
+            hint="支持 PDF / JPG / PNG / WebP，支持拖拽或粘贴截图自动上传预览"
+            preview-reason="历史已付更正依据附件在线预览"
+            download-reason="历史已付更正依据附件下载"
             @remove="handleAttachmentRemove"
-          >
-            <t-button
-              variant="outline"
-              size="small"
-              :loading="uploadingFile"
-              :disabled="submitting"
-            >
-              上传银行流水 / 对账单依据
-            </t-button>
-          </t-upload>
+          />
         </t-form-item>
       </t-form>
     </t-dialog>
@@ -322,6 +318,7 @@
 
     <t-dialog
       attach="body"
+      :z-index="2550"
       :visible="Boolean(previewItem)"
       :header="previewItem?.attachmentFileName || '更正依据附件'"
       :footer="false"
@@ -381,7 +378,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import type { RequestMethodResponse, UploadFile } from "tdesign-vue-next";
 import { saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -394,12 +390,14 @@ import {
   type SimpleOpeningPaidCorrectionView
 } from "../../../api/simple-contract-takeover.api";
 import ContinuousPdfPreview from "../../../components/files/ContinuousPdfPreview.vue";
+import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { toastSuccess } from "../../../lib/feedback-toast";
 import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 
 const props = defineProps<{
   takeoverId: string;
@@ -422,7 +420,7 @@ const draftAmountYuan = ref("0");
 const draftReason = ref("");
 const uploadedFileId = ref("");
 const uploadingFile = ref(false);
-const uploadFileList = ref<UploadFile[]>([]);
+const uploadFileList = ref<JgUploaderFileItem[]>([]);
 const draftIdempotencyKey = ref("");
 
 const reviewTarget = ref<SimpleOpeningPaidCorrectionView | null>(null);
@@ -520,13 +518,30 @@ async function loadData() {
   }
 }
 
+function cleanupUncommittedUpload() {
+  const uncommittedId = uploadedFileId.value.trim();
+  if (uncommittedId) {
+    void discardUnlinkedPrivateFileWithCapability(uncommittedId);
+  }
+  uploadedFileId.value = "";
+  uploadFileList.value = [];
+}
+
 watch(
   () => props.takeoverId,
   () => {
+    cleanupUncommittedUpload();
+    submitDialogVisible.value = false;
     void loadData();
   },
   { immediate: true }
 );
+
+watch(submitDialogVisible, (visible) => {
+  if (!visible) {
+    cleanupUncommittedUpload();
+  }
+});
 
 function openSubmitDialog() {
   if (!state.value) return;
@@ -535,8 +550,7 @@ function openSubmitDialog() {
     state.value.currentHistoricalPaidTotalCents || "0"
   );
   draftReason.value = "";
-  uploadedFileId.value = "";
-  uploadFileList.value = [];
+  cleanupUncommittedUpload();
   draftIdempotencyKey.value = `simple-opening-paid-${crypto.randomUUID()}`;
   submitDialogVisible.value = true;
 }
@@ -575,30 +589,45 @@ async function reviewCorrectionWithCapability(
   return reviewSimpleTakeoverOpeningPaidCorrection(takeoverId, correctionId, payload);
 }
 
+async function uploadOpeningPaidAttachment(file: File): Promise<JgFileUploadResult> {
+  uploadingFile.value = true;
+  submitError.value = "";
+  try {
+    const uploaded = await uploadEvidenceWithCapability(props.takeoverId, file);
+    uploadedFileId.value = uploaded.fileId;
+    return {
+      fileId: uploaded.fileId,
+      fileName: uploaded.originalName || file.name,
+      mimeType: uploaded.mimeType || file.type || undefined,
+      sizeBytes: uploaded.sizeBytes ?? file.size
+    };
+  } catch (cause) {
+    const message = formatUnknownApiError(cause, "上传更正依据附件失败");
+    submitError.value = message;
+    uploadedFileId.value = "";
+    throw cause;
+  } finally {
+    uploadingFile.value = false;
+  }
+}
+
 async function handleAttachmentUpload(
-  file: UploadFile | UploadFile[]
-): Promise<RequestMethodResponse> {
+  file: { raw?: File } | Array<{ raw?: File }>
+): Promise<{ status: "success" | "fail"; error?: string; response: Record<string, unknown> }> {
   const target = Array.isArray(file) ? file[0] : file;
   const raw = target?.raw;
   if (!raw) {
     return { status: "fail", error: "请选择有效的附件文件", response: {} };
   }
-  uploadingFile.value = true;
-  submitError.value = "";
   try {
-    const uploaded = await uploadEvidenceWithCapability(props.takeoverId, raw);
-    uploadedFileId.value = uploaded.fileId;
+    const uploaded = await uploadOpeningPaidAttachment(raw);
     return {
       status: "success",
       response: { url: uploaded.fileId, fileId: uploaded.fileId }
     };
   } catch (cause) {
     const message = formatUnknownApiError(cause, "上传更正依据附件失败");
-    submitError.value = message;
-    uploadedFileId.value = "";
     return { status: "fail", error: message, response: {} };
-  } finally {
-    uploadingFile.value = false;
   }
 }
 
@@ -618,6 +647,8 @@ async function handleSubmit() {
       applicationIdempotencyKey:
         draftIdempotencyKey.value || `simple-opening-paid-${crypto.randomUUID()}`
     });
+    uploadedFileId.value = "";
+    uploadFileList.value = [];
     submitDialogVisible.value = false;
     toastSuccess("历史期初已付更正已提交，已推送财务主管复核");
     await loadData();
@@ -735,7 +766,12 @@ function closeAttachmentPreview() {
 }
 
 onBeforeUnmount(() => {
+  cleanupUncommittedUpload();
   closeAttachmentPreview();
+});
+
+defineExpose({
+  handleAttachmentUpload
 });
 </script>
 

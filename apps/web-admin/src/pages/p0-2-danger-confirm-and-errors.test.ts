@@ -918,7 +918,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
       )
     ).toBe(true);
 
-    // Open signed archive modal, check confirmImmediately -> clicking "上传并立即归档生效" opens L3 password dialog
+    // Open signed archive modal, check confirmImmediately -> clicking "确认归档并生效" opens L3 password dialog
     const openSignedArchiveBtn = allNodes(root).find(
       (n) => n.tag === "t-button-stub" && nodeText(n).includes("上传双方签章原件")
     )!;
@@ -929,7 +929,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     (checkbox.props["onUpdate:modelValue"] as (v: boolean) => void)(true);
     await nextTick();
     const directArchiveBtn = allNodes(root).find(
-      (n) => n.tag === "t-button-stub" && nodeText(n).includes("上传并立即归档生效")
+      (n) => n.tag === "t-button-stub" && nodeText(n).includes("确认归档并生效")
     )!;
     (directArchiveBtn.props.onClick as () => void)();
     await flush();

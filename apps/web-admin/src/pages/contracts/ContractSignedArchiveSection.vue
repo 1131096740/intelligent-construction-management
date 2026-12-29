@@ -92,94 +92,31 @@
       <p class="contract-v2-signing__hint">
         支持上传 1 至 20 份 {{ signedScanPolicy.formatHint }}，按顺序保存；合同部主管自办合同人工核对后可直接归档生效。
       </p>
-      <div
-        v-if="canSelectFiles"
-        class="signed-file-picker jg-file-trigger"
-      >
-        <!-- ui-rules-ignore: native-file-input; private signed scan selection (PDF/images), upload follows explicit archival confirmation. -->
-        <input
-          ref="signedPdfInput"
-          aria-label="选择双方签章原件"
-          type="file"
-          hidden
-          :accept="signedScanPolicy.accept"
-          multiple
-          :disabled="busy"
-          @change="onFilesSelected"
-        >
-        <t-button
-          variant="outline"
-          theme="primary"
-          size="small"
-          :disabled="busy"
-          @click="signedPdfInput?.click()"
-        >
-          选择双方签章原件（{{ signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF' }}）
-        </t-button>
-      </div>
-      <ol
-        v-if="files.length"
-        class="signed-file-list"
-      >
-        <li
-          v-for="(file, index) in files"
-          :key="file.localId"
-        >
-          <div class="signed-file-description">
-            <div class="signed-file-title">
-              <JgStatusTag
-                size="small"
-                :tone="isContractSignedScanImageFile({ name: file.name, type: file.file?.type }) ? 'success' : 'primary'"
-                :label="isContractSignedScanImageFile({ name: file.name, type: file.file?.type }) ? '图片' : 'PDF'"
-              />
-              <strong>{{ file.name }}</strong>
-            </div>
-            <span>{{ file.fileId ? '已上传，待核对归档' : '待上传' }}</span>
-            <span v-if="file.error">{{ file.error }}</span>
-          </div>
-          <div class="signed-file-actions">
-            <t-button
-              size="small"
-              variant="text"
-              :disabled="!canSelectFiles || index === 0"
-              :aria-label="`上移：${file.name}`"
-              @click="moveFile(index, -1)"
-            >
-              上移
-            </t-button>
-            <t-button
-              size="small"
-              variant="text"
-              :disabled="!canSelectFiles || index === files.length - 1"
-              :aria-label="`下移：${file.name}`"
-              @click="moveFile(index, 1)"
-            >
-              下移
-            </t-button>
-            <t-popconfirm
-              content="确认移除该附件？"
-              :confirm-btn="{ content: '确认移除', theme: 'danger' }"
-              cancel-btn="取消"
-              @confirm="removeFile(index)"
-            >
-              <t-button
-                size="small"
-                theme="danger"
-                variant="text"
-                :disabled="!canSelectFiles"
-                :aria-label="`移除：${file.name}`"
-              >
-                移除
-              </t-button>
-            </t-popconfirm>
-          </div>
-        </li>
-      </ol>
+      <JgFileUploader
+        :model-value="uploaderItems"
+        variant="dropzone"
+        multiple
+        :max="20"
+        sortable
+        :accept="signedScanPolicy.accept"
+        :validate-file="validateSignedFile"
+        :upload="uploadScanFile"
+        :disabled="!canSelectFiles"
+        :cleanup-unlinked-on-remove="canSelectFiles"
+        :enable-paste="canSelectFiles && !archiveDialog"
+        :select-button-text="`选择双方签章原件（${signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF'}）`"
+        :hint="`支持 1 至 20 份 ${signedScanPolicy.formatHint}，支持拖拽或粘贴截图自动上传，可上下调整页序`"
+        preview-reason="合同双方签章原件在线预览"
+        download-reason="合同双方签章原件下载"
+        @update:model-value="handleUploaderItemsUpdate"
+        @error="handleUploaderError"
+      />
       <div class="signed-main-actions">
         <t-button
           v-if="canArchive"
           theme="primary"
           :loading="busy"
+          :disabled="hasPendingUploads"
           @click="openArchiveDialog"
         >
           归档双方签章原件
@@ -250,7 +187,7 @@
       v-model:visible="archiveDialog"
       header="上传并归档双方签章原件"
       width="min(640px, 94vw)"
-      :confirm-btn="{ content: '确认归档并生效', theme: 'primary', disabled: !matching || !canArchive }"
+      :confirm-btn="{ content: '确认归档并生效', theme: 'primary', disabled: !matching || !canArchive || hasPendingUploads }"
       cancel-btn="取消"
       attach="body"
       :confirm-loading="busy"
@@ -267,68 +204,25 @@
         <p class="contract-v2-signing__hint">
           支持上传 1 至 20 份 {{ signedScanPolicy.formatHint }}，可调整页序；归档后原件不能替换，合同将正式生效。
         </p>
-        <div
-          v-if="canSelectFiles"
-          class="signed-file-picker jg-file-trigger"
-        >
-          <t-button
-            variant="outline"
-            theme="primary"
-            :disabled="busy"
-            @click="signedPdfInput?.click()"
-          >
-            选择双方签章原件（{{ signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF' }}）
-          </t-button>
-        </div>
-        <ol
-          v-if="files.length"
-          class="signed-file-list"
-        >
-          <li
-            v-for="(file, index) in files"
-            :key="file.localId"
-          >
-            <div class="signed-file-description">
-              <div class="signed-file-title">
-                <JgStatusTag
-                  size="small"
-                  :tone="isContractSignedScanImageFile({ name: file.name, type: file.file?.type }) ? 'success' : 'primary'"
-                  :label="isContractSignedScanImageFile({ name: file.name, type: file.file?.type }) ? '图片' : 'PDF'"
-                />
-                <strong>{{ file.name }}</strong>
-              </div>
-              <span>{{ file.fileId ? '已上传，待核对归档' : '待上传' }}</span>
-              <span v-if="file.error">{{ file.error }}</span>
-            </div>
-            <div class="signed-file-actions">
-              <t-button
-                size="small"
-                variant="text"
-                :disabled="!canSelectFiles || index === 0"
-                @click="moveFile(index, -1)"
-              >
-                上移
-              </t-button>
-              <t-button
-                size="small"
-                variant="text"
-                :disabled="!canSelectFiles || index === files.length - 1"
-                @click="moveFile(index, 1)"
-              >
-                下移
-              </t-button>
-              <t-button
-                size="small"
-                theme="danger"
-                variant="text"
-                :disabled="!canSelectFiles"
-                @click="removeFile(index)"
-              >
-                移除
-              </t-button>
-            </div>
-          </li>
-        </ol>
+        <JgFileUploader
+          :model-value="uploaderItems"
+          variant="dropzone"
+          multiple
+          :max="20"
+          sortable
+          :accept="signedScanPolicy.accept"
+          :validate-file="validateSignedFile"
+          :upload="uploadScanFile"
+          :disabled="!canSelectFiles"
+          :cleanup-unlinked-on-remove="canSelectFiles"
+          :enable-paste="canSelectFiles && archiveDialog"
+          :select-button-text="`选择双方签章原件（${signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF'}）`"
+          :hint="`支持 1 至 20 份 ${signedScanPolicy.formatHint}，支持拖拽或粘贴截图自动上传，可上下调整页序`"
+          preview-reason="合同双方签章原件在线预览"
+          download-reason="合同双方签章原件下载"
+          @update:model-value="handleUploaderItemsUpdate"
+          @error="handleUploaderError"
+        />
         <t-checkbox v-model="matching">
           我已人工核对双方签章原件清晰完整，且与本轮审批合同内容一致
         </t-checkbox>
@@ -352,11 +246,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { ContractDetailReadModel } from "@jiangkong/shared-domain";
-import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import {
-  isContractSignedScanImageFile
+  inferContractFileMimeType,
+  validateContractSignedScanFile
 } from "../../components/file-upload-policy.config";
 import { toastWarning } from "../../lib/feedback-toast";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { useContractSignedArchive, type ContractSigningCompletion } from "./use-contract-signed-archive";
 
 const props = defineProps<{ detail: ContractDetailReadModel; actorUserId?: string; routeContractId: string; externalBusy: boolean }>();
@@ -370,7 +266,7 @@ const sealContinueDialog = ref(false);
 const archiveDialog = ref(false);
 const continueDialog = ref(false);
 const matching = ref(false);
-const signedPdfInput = ref<HTMLInputElement>();
+const uploaderItems = ref<JgUploaderFileItem[]>([]);
 
 const {
   context,
@@ -391,9 +287,8 @@ const {
   confirmSeal,
   querySeal,
   continueSeal,
-  selectFiles,
-  removeFile,
-  moveFile,
+  uploadScanFile,
+  syncUploadedFiles,
   confirmArchive,
   queryArchive,
   continueArchive,
@@ -405,6 +300,48 @@ const {
   externalBusy: computed(() => props.externalBusy),
   refresh: (completion) => emit("completed", completion)
 });
+
+const hasPendingUploads = computed(() =>
+  uploaderItems.value.some(
+    (item) => item.uploadState === "uploading" || item.uploadState === "failed" || !item.fileId
+  )
+);
+
+function cleanupUncommittedUploads() {
+  const lockedFileIds = new Set(archiveIntent.value?.files.map((item) => item.fileId) ?? []);
+  for (const item of uploaderItems.value) {
+    if (item.uploadedInSession && item.fileId && !lockedFileIds.has(item.fileId)) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
+function validateSignedFile(file: File): string | null {
+  return validateContractSignedScanFile(file, {
+    allowsImages: signedScanPolicy.value.allowsImages
+  });
+}
+
+function handleUploaderItemsUpdate(nextItems: JgUploaderFileItem[]) {
+  uploaderItems.value = nextItems;
+  const readyEntries = nextItems
+    .filter((item): item is JgUploaderFileItem & { fileId: string } =>
+      Boolean(item.fileId) && item.uploadState !== "uploading" && item.uploadState !== "failed"
+    )
+    .map((item) => ({
+      localId: item.id,
+      name: item.fileName,
+      file: item.localFile instanceof File ? item.localFile : undefined,
+      fileId: item.fileId
+    }));
+  syncUploadedFiles(readyEntries);
+}
+
+function handleUploaderError(errMessage: string) {
+  if (errMessage) {
+    message.value = errMessage;
+  }
+}
 
 const stageSubtitle = computed(() => {
   if (context.value?.state === "pending_seal") {
@@ -419,6 +356,8 @@ const stageSubtitle = computed(() => {
 watch(
   () => props.detail.contractVersionId,
   () => {
+    cleanupUncommittedUploads();
+    uploaderItems.value = [];
     sealDialog.value = false;
     sealContinueDialog.value = false;
     archiveDialog.value = false;
@@ -426,8 +365,40 @@ watch(
     matching.value = false;
   }
 );
+watch(
+  () => [archiveIntent.value, files.value.length] as const,
+  ([intent, fileCount]) => {
+    if (intent) {
+      const existingById = new Map(
+        uploaderItems.value.filter((item) => item.fileId).map((item) => [item.fileId!, item])
+      );
+      uploaderItems.value = intent.files.map((entry) => {
+        const existing = existingById.get(entry.fileId);
+        return {
+          id: existing?.id ?? entry.fileId,
+          fileId: entry.fileId,
+          fileName: entry.name,
+          mimeType: existing?.mimeType ?? inferContractFileMimeType(entry.name) ?? "application/pdf",
+          sizeBytes: existing?.sizeBytes,
+          localFile: existing?.localFile,
+          uploadState: "uploaded",
+          uploadedInSession: false,
+          canRemove: false
+        };
+      });
+      return;
+    }
+    if (fileCount === 0 && !hasPendingUploads.value && uploaderItems.value.length > 0) {
+      uploaderItems.value = [];
+    }
+  },
+  { immediate: true }
+);
 watch(locked, (value) => emit("lock", value), { immediate: true });
-onBeforeUnmount(() => emit("lock", false));
+onBeforeUnmount(() => {
+  cleanupUncommittedUploads();
+  emit("lock", false);
+});
 
 function openSealDialog() {
   if (!canSeal.value) return;
@@ -475,9 +446,10 @@ async function submitSealContinue() {
 }
 
 async function submitArchive() {
-  if (!matching.value || !canArchive.value) return;
+  if (!matching.value || !canArchive.value || hasPendingUploads.value) return;
   const completed = await confirmArchive();
   if (completed) {
+    uploaderItems.value = [];
     archiveDialog.value = false;
     return;
   }
@@ -502,13 +474,6 @@ async function submitContinue() {
   if (message.value) {
     toastWarning(message.value);
   }
-}
-
-async function onFilesSelected(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const selected = Array.from(input.files ?? []);
-  input.value = "";
-  await selectFiles(selected);
 }
 
 defineExpose({
@@ -545,43 +510,6 @@ defineExpose({
 .contract-v2-signing__alert {
   margin: 0;
 }
-.signed-file-picker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-.signed-file-list {
-  margin: 0;
-  padding-left: var(--jg-space-lg);
-}
-.signed-file-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  padding-block: var(--jg-space-sm);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-}
-.signed-file-description {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-  flex: 1 1 220px;
-  overflow-wrap: anywhere;
-}
-.signed-file-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-}
-.signed-file-description span {
-  color: var(--jg-color-text-muted);
-  font-size: var(--jg-font-size-meta);
-}
-.signed-file-actions,
 .signed-main-actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import {
   abandonExternalContractApplication,
@@ -50,6 +49,7 @@ import JgInlineApprovalPanel, {
   type InlineApprovalDecisionOutcome,
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
+import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
@@ -58,9 +58,10 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
 import {
   CONTRACT_SIGNED_SCAN_ACCEPT,
-  isContractSignedScanImageFile,
+  inferContractFileMimeType,
   validateContractSignedScanFile
 } from "../../components/file-upload-policy.config";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
@@ -197,11 +198,10 @@ function resetExternalContractTransientState() {
   archiveSelfConfirmReason.value = "";
   confirmImmediately.value = false;
   signedArchiveModalVisible.value = false;
-  signedUploadedFiles.value = [];
-  pendingSignedUploads.value = [];
+  cleanupUncommittedSignedUploads();
+  signedUploaderItems.value = [];
   archivePaperNumber.value = "";
   signedAt.value = chinaDateOnly();
-  uploadingSigned.value = false;
 }
 
 // Seal confirmation dialog
@@ -212,11 +212,34 @@ const sealComment = ref("");
 // Archive upload state
 const signedAt = ref(chinaDateOnly());
 const archivePaperNumber = ref("");
-const signedUploadedFiles = ref<Array<{ id: string; originalName: string; sizeBytes: number }>>([]);
-const pendingSignedUploads = ref<UploadFile[]>([]);
-const uploadingSigned = ref(false);
+const signedUploaderItems = ref<JgUploaderFileItem[]>([]);
+const signedUploadedFiles = computed(() =>
+  signedUploaderItems.value
+    .filter((item): item is JgUploaderFileItem & { fileId: string } =>
+      Boolean(item.fileId) && item.uploadState !== "uploading" && item.uploadState !== "failed"
+    )
+    .map((item) => ({
+      id: item.fileId,
+      originalName: item.fileName,
+      sizeBytes: item.sizeBytes ?? 0
+    }))
+);
+const uploadingSigned = computed(() =>
+  signedUploaderItems.value.some((item) => item.uploadState === "uploading")
+);
+const hasFailedSignedUploads = computed(() =>
+  signedUploaderItems.value.some((item) => item.uploadState === "failed")
+);
 const confirmImmediately = ref(false);
 const archiveSelfConfirmReason = ref("");
+
+function cleanupUncommittedSignedUploads() {
+  for (const item of signedUploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
 
 // Sensitive action dialogs
 const abandonDialogVisible = ref(false);
@@ -540,12 +563,16 @@ function handleHeaderPrimaryAction() {
 
 function moveSignedUploadedFile(index: number, delta: number) {
   const target = index + delta;
-  if (target < 0 || target >= signedUploadedFiles.value.length) return;
-  const next = [...signedUploadedFiles.value];
+  if (target < 0 || target >= signedUploaderItems.value.length) return;
+  const next = [...signedUploaderItems.value];
   const [item] = next.splice(index, 1);
   next.splice(target, 0, item);
-  signedUploadedFiles.value = next;
+  signedUploaderItems.value = next;
 }
+
+defineExpose({
+  moveSignedUploadedFile
+});
 
 async function loadDetail() {
   const targetId = applicationId.value.trim();
@@ -573,10 +600,14 @@ async function loadDetail() {
     signedAt.value = normalized.signedAt
       ? formatBeijingDate(normalized.signedAt, chinaDateOnly())
       : chinaDateOnly();
-    signedUploadedFiles.value = normalized.signedFiles.map((f) => ({
+    signedUploaderItems.value = normalized.signedFiles.map((f) => ({
       id: f.fileId,
-      originalName: f.originalName,
-      sizeBytes: f.sizeBytes
+      fileId: f.fileId,
+      fileName: f.originalName,
+      mimeType: f.mimeType || inferContractFileMimeType(f.originalName) || undefined,
+      sizeBytes: f.sizeBytes,
+      uploadState: "uploaded",
+      uploadedInSession: false
     }));
   } catch (err) {
     if (requestSeq !== loadRequestSeq || targetId !== applicationId.value.trim()) return;
@@ -894,85 +925,51 @@ async function handleConfirmSeal() {
   }
 }
 
-async function handleSignedFileChange(files: UploadFile[]) {
-  const rawFiles = files
-    .map((item) => item.raw)
-    .filter((raw): raw is File => raw instanceof File);
-  pendingSignedUploads.value = [];
-  if (!rawFiles.length) return;
-  for (const file of rawFiles) {
-    const formatError = validateContractSignedScanFile(file);
-    if (formatError) {
-      toastWarning(formatError);
-      return;
-    }
+async function handleSignedFileChange(file: File): Promise<JgFileUploadResult> {
+  const formatError = validateContractSignedScanFile(file);
+  if (formatError) {
+    toastWarning(formatError);
+    throw new Error(formatError);
   }
-  const existingKeys = new Set(
-    signedUploadedFiles.value.map((item) => `${item.originalName}::${item.sizeBytes}`)
+  const duplicated = signedUploadedFiles.value.some(
+    (item) => item.originalName === file.name && item.sizeBytes === file.size
   );
-  const uniqueFiles: File[] = [];
-  let skippedDuplicateCount = 0;
-  for (const file of rawFiles) {
-    const key = `${file.name}::${file.size}`;
-    if (existingKeys.has(key)) {
-      skippedDuplicateCount += 1;
-      continue;
-    }
-    existingKeys.add(key);
-    uniqueFiles.push(file);
-  }
-  if (!uniqueFiles.length) {
-    if (skippedDuplicateCount > 0) {
-      toastWarning("所选文件已在已上传列表中，请勿重复上传");
-    }
-    return;
-  }
-  if (signedUploadedFiles.value.length + uniqueFiles.length > MAX_SIGNED_ARCHIVE_FILES) {
-    toastWarning(`双方签章原件最多上传 ${MAX_SIGNED_ARCHIVE_FILES} 份`);
-    return;
+  if (duplicated) {
+    const msg = "所选文件已在已上传列表中，请勿重复上传";
+    toastWarning(msg);
+    throw new Error(msg);
   }
   const startApplicationId = applicationId.value.trim();
   const startRequestSeq = loadRequestSeq;
-  uploadingSigned.value = true;
-  let uploadedCount = 0;
-  try {
-    for (const file of uniqueFiles) {
-      if (applicationId.value.trim() !== startApplicationId || loadRequestSeq !== startRequestSeq) {
-        return;
-      }
-      const uploaded = await uploadExternalContractApplicationFile(file);
-      if (applicationId.value.trim() !== startApplicationId || loadRequestSeq !== startRequestSeq) {
-        return;
-      }
-      if (!signedUploadedFiles.value.some((item) => item.id === uploaded.id)) {
-        signedUploadedFiles.value.push({
-          id: uploaded.id,
-          originalName: uploaded.originalName,
-          sizeBytes: uploaded.sizeBytes
-        });
-        uploadedCount += 1;
-      }
-    }
-    if (uploadedCount > 0) {
-      toastSuccess(
-        skippedDuplicateCount > 0
-          ? `已上传 ${uploadedCount} 份双方签章原件（跳过 ${skippedDuplicateCount} 份重复文件）`
-          : `已上传 ${uploadedCount} 份双方签章原件`
-      );
-    }
-  } catch (err) {
-    if (applicationId.value.trim() === startApplicationId && loadRequestSeq === startRequestSeq) {
-      toastError(formatUnknownApiError(err, "上传双方签章原件失败"));
-    }
-  } finally {
-    if (applicationId.value.trim() === startApplicationId && loadRequestSeq === startRequestSeq) {
-      uploadingSigned.value = false;
-    }
+  const uploaded = await uploadExternalContractApplicationFile(file);
+  if (applicationId.value.trim() !== startApplicationId || loadRequestSeq !== startRequestSeq) {
+    void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+    throw new Error("当前合同已切换，上传已取消");
+  }
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: file.type || inferContractFileMimeType(uploaded.originalName) || undefined,
+    sizeBytes: uploaded.sizeBytes
+  };
+}
+
+function handleSignedUploaderError(errMessage: string) {
+  if (errMessage) {
+    toastWarning(errMessage);
   }
 }
 
 async function handleSubmitSignedArchive() {
   if (!detail.value || busy.value) return;
+  if (uploadingSigned.value) {
+    toastWarning("双方签章原件正在上传，请等待上传完成");
+    return;
+  }
+  if (hasFailedSignedUploads.value) {
+    toastWarning("存在上传失败的双方签章原件，请点击重试或移除后再提交");
+    return;
+  }
   if (!signedUploadedFiles.value.length) {
     toastWarning("请至少上传 1 份双方签章原件（PDF 或图片）");
     return;
@@ -990,6 +987,10 @@ async function handleSubmitSignedArchive() {
       signedFileIds: signedUploadedFiles.value.map((f) => f.id),
       confirmImmediately: false
     });
+    signedUploaderItems.value = signedUploaderItems.value.map((item) => ({
+      ...item,
+      uploadedInSession: false
+    }));
     signedArchiveModalVisible.value = false;
     toastSuccess("已上传双方签章原件，等待合同部主管确认归档");
     await loadDetail();
@@ -1014,6 +1015,10 @@ async function confirmDirectSignedArchive(values: { password: string }) {
       confirmationPassword: values.password,
       selfConfirmReason: archiveSelfConfirmReason.value.trim() || undefined
     });
+    signedUploaderItems.value = signedUploaderItems.value.map((item) => ({
+      ...item,
+      uploadedInSession: false
+    }));
     directArchiveDialogVisible.value = false;
     signedArchiveModalVisible.value = false;
     archiveSelfConfirmReason.value = "";
@@ -1477,61 +1482,23 @@ onBeforeUnmount(() => {
         </div>
 
         <t-form-item label="双方签章原件（支持多份 PDF / JPG / PNG / WEBP，须独立上传，不能直接复用草稿文件）" required-mark>
-          <t-upload
-            v-model="pendingSignedUploads"
-            theme="file-input"
-            :auto-upload="false"
+          <JgFileUploader
+            v-model="signedUploaderItems"
+            variant="dropzone"
             multiple
+            :max="MAX_SIGNED_ARCHIVE_FILES"
+            sortable
             :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
-            :disabled="uploadingSigned || busy"
-            :placeholder="uploadingSigned ? '正在上传...' : '选择并上传双方签章原件（PDF 或图片）'"
-            @change="handleSignedFileChange"
+            :validate-file="validateContractSignedScanFile"
+            :upload="handleSignedFileChange"
+            :disabled="busy"
+            :enable-paste="signedArchiveModalVisible"
+            select-button-text="选择双方签章原件"
+            hint="支持 1 至 20 份 PDF / JPG / PNG / WEBP，支持拖拽或粘贴截图自动上传预览，可上下调整页序"
+            preview-reason="在线预览表外/对上合同双方签章归档原件"
+            download-reason="查阅表外/对上合同双方签章归档原件"
+            @error="handleSignedUploaderError"
           />
-          <div v-if="signedUploadedFiles.length" class="ext-file-list ext-mt">
-            <div v-for="(file, index) in signedUploadedFiles" :key="file.id" class="ext-file-row">
-              <div class="ext-file-name">
-                <JgStatusTag
-                  size="small"
-                  :tone="isContractSignedScanImageFile({ name: file.originalName }) ? 'success' : 'primary'"
-                  :label="isContractSignedScanImageFile({ name: file.originalName }) ? '图片' : 'PDF'"
-                />
-                <span>{{ file.originalName }}</span>
-              </div>
-              <div class="ext-file-actions">
-                <t-button
-                  size="small"
-                  variant="text"
-                  :disabled="busy || index === 0"
-                  @click="moveSignedUploadedFile(index, -1)"
-                >
-                  上移
-                </t-button>
-                <t-button
-                  size="small"
-                  variant="text"
-                  :disabled="busy || index === signedUploadedFiles.length - 1"
-                  @click="moveSignedUploadedFile(index, 1)"
-                >
-                  下移
-                </t-button>
-                <t-popconfirm
-                  content="确定移除该签章原件扫描件吗？"
-                  confirm-btn="确认移除"
-                  cancel-btn="取消"
-                  theme="danger"
-                  @confirm="signedUploadedFiles = signedUploadedFiles.filter((f) => f.id !== file.id)"
-                >
-                  <t-button
-                    size="small"
-                    variant="text"
-                    theme="danger"
-                  >
-                    移除
-                  </t-button>
-                </t-popconfirm>
-              </div>
-            </div>
-          </div>
         </t-form-item>
 
         <div
@@ -1556,7 +1523,7 @@ onBeforeUnmount(() => {
             取消
           </t-button>
           <t-button theme="primary" :loading="busy" :disabled="uploadingSigned" @click="handleSubmitSignedArchive">
-            {{ confirmImmediately ? "上传并立即归档生效" : "提交双签原件等待主管确认" }}
+            {{ confirmImmediately ? "确认归档并生效" : "提交双签原件等待主管确认" }}
           </t-button>
         </div>
       </t-form>
@@ -1622,10 +1589,6 @@ onBeforeUnmount(() => {
 .ext-section { margin-top: var(--jg-space-lg); }
 .ext-inline-approval-wrap { min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) + var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 .ext-block-title { margin: 0 0 var(--jg-space-sm); font-size: var(--jg-font-size-section-title); }
-.ext-file-list { display: flex; flex-direction: column; gap: var(--jg-space-xs); }
-.ext-file-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--jg-space-sm); padding: var(--jg-space-xs) var(--jg-space-sm); background: var(--jg-color-bg-panel); border-radius: var(--jg-radius-control); }
-.ext-file-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.ext-file-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs); }
 .ext-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
 .ext-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--jg-space-md); }
 .ext-hint { margin: 0 0 var(--jg-space-sm); color: var(--jg-color-text-secondary); }

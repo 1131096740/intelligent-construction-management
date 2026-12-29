@@ -5,11 +5,17 @@
   >
     <div
       v-if="!readonly"
+      ref="uploadZoneRef"
       class="upload-zone"
       :class="{ 'drag-over': dragging }"
+      :tabindex="disabled ? -1 : 0"
       @dragover.prevent="dragging = !disabled"
       @dragleave="dragging = false"
       @drop.prevent="dropFiles"
+      @mouseenter="handlePointerEnter"
+      @mouseleave="handlePointerLeave"
+      @focusin="handleFocusIn"
+      @focusout="handleFocusOut"
     >
       <t-button
         size="small"
@@ -20,7 +26,7 @@
       >
         {{ label }}
       </t-button>
-      <span>{{ allowExcel ? "或拖入多份 PDF、Excel（.xls / .xlsx）、JPG、PNG 附件（WPS 的 .et 请先另存为 .xlsx 或 .xls）" : "或拖入多份 PDF、JPG、PNG 附件" }}</span>
+      <span>{{ allowExcel ? "或拖入 / 粘贴多份 PDF、Excel（.xls / .xlsx）、JPG、PNG 附件（WPS 的 .et 请先另存为 .xlsx 或 .xls）" : "或拖入 / 粘贴多份 PDF、JPG、PNG 附件" }}</span>
       <!-- ui-rules-ignore: native-file-input -->
       <input
         ref="picker"
@@ -70,24 +76,17 @@
         >
           下载
         </t-button>
-        <t-popconfirm
+        <t-button
           v-if="!readonly"
-          content="确定删除该附件吗？"
-          confirm-btn="确认删除"
-          cancel-btn="取消"
+          size="small"
+          variant="text"
           theme="danger"
-          @confirm="$emit('remove', file.id)"
+          :disabled="disabled"
+          :aria-label="`删除 ${file.originalName}`"
+          @click="$emit('remove', file.id)"
         >
-          <t-button
-            size="small"
-            variant="text"
-            theme="danger"
-            :disabled="disabled"
-            :aria-label="`删除 ${file.originalName}`"
-          >
-            删除
-          </t-button>
-        </t-popconfirm>
+          删除
+        </t-button>
       </li>
     </ul>
     <p
@@ -98,6 +97,7 @@
     </p>
     <t-dialog
       attach="body"
+      :z-index="2550"
       :visible="Boolean(current)"
       :header="current?.originalName"
       :footer="false"
@@ -172,13 +172,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { saveBlob } from "../../../api/core-flow-read.api";
 import { fetchSimpleContractFileBlob, type SimpleContractFile } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import ContinuousPdfPreview from "../../../components/files/ContinuousPdfPreview.vue";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
+import { registerPasteUploader, type PasteUploaderHandle } from "../../../lib/file-paste-router";
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
+
+let attachmentZoneSeq = 0;
 
 type PendingFile = { id: string; file: File };
 type Item = Pick<SimpleContractFile, "id" | "originalName" | "mimeType" | "sizeBytes"> & { local?: File };
@@ -196,6 +199,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ upload: [files: File[]]; remove: [id: string] }>();
 const picker = ref<HTMLInputElement>();
+const uploadZoneRef = ref<HTMLElement | null>(null);
+const pasteInstanceId = `simple-contract-attachments-${++attachmentZoneSeq}`;
+let pasteHandle: PasteUploaderHandle | null = null;
 const dragging = ref(false);
 const current = ref<Item>();
 const previewError = ref("");
@@ -241,6 +247,43 @@ function dropFiles(event: DragEvent) {
   dragging.value = false;
   if (!props.disabled && event.dataTransfer?.files.length) emit("upload", Array.from(event.dataTransfer.files));
 }
+
+function handlePointerEnter() {
+  pasteHandle?.setHovered(true);
+}
+
+function handlePointerLeave() {
+  pasteHandle?.setHovered(false);
+}
+
+function handleFocusIn() {
+  pasteHandle?.setFocused(true);
+}
+
+function handleFocusOut(event: FocusEvent) {
+  const related = event.relatedTarget as Node | null;
+  if (related && uploadZoneRef.value?.contains(related)) return;
+  pasteHandle?.setFocused(false);
+}
+
+function syncPasteRegistration() {
+  pasteHandle?.unregister();
+  pasteHandle = null;
+  if (props.readonly || props.disabled) return;
+  pasteHandle = registerPasteUploader({
+    id: pasteInstanceId,
+    element: () => uploadZoneRef.value,
+    isActive: () => !props.readonly && !props.disabled,
+    onFiles: (pastedFiles) => {
+      if (!props.readonly && !props.disabled && pastedFiles.length) {
+        emit("upload", pastedFiles);
+      }
+    }
+  });
+}
+
+onMounted(syncPasteRegistration);
+watch(() => [props.readonly, props.disabled], syncPasteRegistration);
 
 function isExcelFile(file: Pick<Item, "originalName" | "mimeType">) {
   return /\.xlsx?$/iu.test(file.originalName) ||
@@ -344,7 +387,11 @@ function closePreview() {
   previewError.value = "";
 }
 
-onBeforeUnmount(closePreview);
+onBeforeUnmount(() => {
+  pasteHandle?.unregister();
+  pasteHandle = null;
+  closePreview();
+});
 </script>
 
 <style scoped>
