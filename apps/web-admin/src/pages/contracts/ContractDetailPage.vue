@@ -21,6 +21,7 @@
         </t-button>
       </div>
       <JgDetailHeader
+      collapsible
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
       :status="contractDetailHeaderView.status"
@@ -227,24 +228,6 @@
         :contract-id="contractDetail.contractId || contractDetail.id"
         :target-version-id="contractDetail.contractVersionId"
         :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
-      />
-      <ContractSignedArchiveSection
-        v-if="showDirectV2SignedArchiveSection"
-        :detail="contractDetail"
-        :actor-user-id="auth.user?.id"
-        :route-contract-id="routeContractId()"
-        :external-busy="Boolean(archiveActionBusy)"
-        @completed="onV2SigningCompleted"
-        @lock="v2LifecycleLocked = $event"
-      />
-      <ContractSignedArchiveDualReviewSection
-        v-if="showDualV2SignedArchiveSection"
-        :detail="contractDetail"
-        :actor-user-id="auth.user?.id"
-        :contract-id="routeContractId()"
-        :external-busy="Boolean(archiveActionBusy)"
-        @completed="onV2DualArchiveCompleted"
-        @download-pending-file="onDownloadV2PendingArchiveFile"
       />
       <t-alert
         v-if="contractDetail.historyReadOnly"
@@ -558,11 +541,78 @@
         @show-notice="showContractNotice"
       />
 
+      <template v-else-if="activeTab === 'funds'">
+        <ContractDetailFundsTab
+          :summary="contractSettlementPaymentView.summary"
+          :calculation-note="contractSettlementPaymentView.calculationNote"
+          :fund-timeline="contractFundTimelineView"
+          :settlement-rows="contractSettlementPaymentView.settlementRows"
+          :payment-rows="contractSettlementPaymentView.paymentRows"
+          @open-chain-link="openChainLink"
+        />
+        <ContractInvoiceReceiptSection
+          v-if="showContractInvoiceReceiptSection"
+          :contract-id="contractDetail.contractId || contractDetail.id"
+          :paid-total-cents="contractSettlementPaymentView.paidTotalCents ?? null"
+          :settled-total-cents="contractSettlementPaymentView.settledTotalCents ?? null"
+          :counterparty-name="contractCounterpartyName"
+          :user-role-keys="auth.user?.roleKeys"
+          @changed="reloadContractDetail"
+        />
+      </template>
+
       <section
-        v-else-if="activeTab === 'evidence'"
+        v-else-if="activeTab === 'audit'"
+        class="tab-content"
+        aria-label="合同关联与审计"
+      >
+        <section
+          v-if="contractDetailChainLinksView.length"
+          class="content-panel"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>关联记录</h2>
+              <p>从当前合同进入结算、付款、归档和审计台账。</p>
+            </div>
+          </header>
+          <div class="chain-links">
+            <JgBusinessRecordLink
+              v-for="link in contractDetailChainLinksView"
+              :key="link.to"
+              :to="link.to"
+              :label="link.label"
+              :new-tab="true"
+            />
+          </div>
+        </section>
+      </section>
+
+      <section
+        v-show="activeTab === 'evidence'"
         class="tab-content"
         aria-label="合同凭证资料"
       >
+        <ContractSignedArchiveSection
+          v-if="showDirectV2SignedArchiveSection"
+          ref="directV2SectionRef"
+          :detail="contractDetail"
+          :actor-user-id="auth.user?.id"
+          :route-contract-id="routeContractId()"
+          :external-busy="Boolean(archiveActionBusy)"
+          @completed="onV2SigningCompleted"
+          @lock="v2LifecycleLocked = $event"
+        />
+        <ContractSignedArchiveDualReviewSection
+          v-if="showDualV2SignedArchiveSection"
+          ref="dualV2SectionRef"
+          :detail="contractDetail"
+          :actor-user-id="auth.user?.id"
+          :contract-id="routeContractId()"
+          :external-busy="Boolean(archiveActionBusy)"
+          @completed="onV2DualArchiveCompleted"
+          @download-pending-file="onDownloadV2PendingArchiveFile"
+        />
         <section
           v-if="showContractEvidenceActions"
           class="content-panel"
@@ -765,7 +815,10 @@
           </div>
         </section>
 
-        <section class="content-panel">
+        <section
+          v-if="contractEvidenceFilesView.length || !hasActiveV2PostApprovalPanel"
+          class="content-panel"
+        >
           <header class="section-heading">
             <div>
               <h2>归档资料</h2>
@@ -778,57 +831,9 @@
           <JgResultState
             v-else
             empty-title="暂无归档资料"
-            empty-description="盖章合同上传并关联后，将在此显示文件状态和下载能力。"
+            empty-description="盖章合同上传并归档生效后，将在此显示归档原件状态和下载能力。"
           />
         </section>
-      </section>
-
-      <template v-else-if="activeTab === 'funds'">
-        <ContractDetailFundsTab
-          :summary="contractSettlementPaymentView.summary"
-          :calculation-note="contractSettlementPaymentView.calculationNote"
-          :fund-timeline="contractFundTimelineView"
-          :settlement-rows="contractSettlementPaymentView.settlementRows"
-          :payment-rows="contractSettlementPaymentView.paymentRows"
-          @open-chain-link="openChainLink"
-        />
-        <ContractInvoiceReceiptSection
-          v-if="showContractInvoiceReceiptSection"
-          :contract-id="contractDetail.contractId || contractDetail.id"
-          :paid-total-cents="contractSettlementPaymentView.paidTotalCents ?? null"
-          :settled-total-cents="contractSettlementPaymentView.settledTotalCents ?? null"
-          :counterparty-name="contractCounterpartyName"
-          :user-role-keys="auth.user?.roleKeys"
-          @changed="reloadContractDetail"
-        />
-      </template>
-
-      <section
-        v-else
-        class="tab-content"
-        aria-label="合同关联与审计"
-      >
-        <section
-          v-if="contractDetailChainLinksView.length"
-          class="content-panel"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>关联记录</h2>
-              <p>从当前合同进入结算、付款、归档和审计台账。</p>
-            </div>
-          </header>
-          <div class="chain-links">
-            <JgBusinessRecordLink
-              v-for="link in contractDetailChainLinksView"
-              :key="link.to"
-              :to="link.to"
-              :label="link.label"
-              :new-tab="true"
-            />
-          </div>
-        </section>
-
       </section>
       <ApprovalProgressPanel
         business-type="contract_version"
@@ -837,10 +842,16 @@
         @loaded="handleContractApprovalFlowLoaded"
       />
       <ApprovalProgressPanel
+        v-if="showContractPostApprovalProgress"
+        business-type="contract_post_approval"
+        :business-id="contractDetail.contractVersionId"
+        :refresh-key="`post-approval:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? contractDetail.v2Lifecycle.state : ''}:${contractDetail.v2Lifecycle?.status === 'ready' ? (contractDetail.v2Lifecycle.pendingArchiveReview?.submittedAt ?? '') : ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
+      />
+      <ApprovalProgressPanel
         v-if="showContractSealProgress"
         business-type="contract_seal"
         :business-id="contractDetail.contractVersionId"
-        :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.v2Lifecycle?.state ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
+        :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
       <ApprovalProgressPanel
         v-if="showContractArchiveProgress"
@@ -1535,6 +1546,14 @@ async function openContractDocument(file: ContractDocument, download: boolean) {
   }
 }
 
+const directV2SectionRef = ref<{
+  openSealDialog: () => void;
+  openArchiveModal: () => void;
+} | null>(null);
+const dualV2SectionRef = ref<{
+  openUploadModal: () => void;
+  openDirectorReviewModal: () => void;
+} | null>(null);
 const v2LifecycleLocked = ref(false);
 const v2ConfirmedReceipt = ref<(ContractSigningCompletion & { routeContractId: string }) | null>(null);
 const v2ConfirmedRefreshWarning = computed(() => {
@@ -1569,6 +1588,12 @@ const showDualV2SignedArchiveSection = computed(() => {
 const showDirectV2SignedArchiveSection = computed(() =>
   Boolean(contractDetail.value?.v2Lifecycle) && !showDualV2SignedArchiveSection.value
 );
+const hasActiveV2PostApprovalPanel = computed(() => {
+  const lifecycle = contractDetail.value?.v2Lifecycle;
+  if (!lifecycle) return false;
+  if (lifecycle.status === "unavailable") return true;
+  return lifecycle.state !== "archived";
+});
 async function onV2DualArchiveCompleted() {
   const versionId = contractDetail.value?.contractVersionId || routeContractId();
   await reloadContractDetail();
@@ -1749,13 +1774,43 @@ const contractDetailHeaderView = computed(() => {
     contractBaseInfoView.value
   );
   const form = contractDetail.value.simpleForm;
-  const status = header.status === "合同状态未读取" && contractDetailVersionStatus.value
+  const v2 = contractDetail.value.v2Lifecycle;
+  let status = header.status === "合同状态未读取" && contractDetailVersionStatus.value
     ? contractVersionStatusLabel(contractDetailVersionStatus.value)
     : header.status;
-  const nextStep = resolveContractHeaderNextStep(
+  let statusTone = header.statusTone;
+  let currentNode = header.currentNode;
+  let nextStep = resolveContractHeaderNextStep(
     header.nextStep,
     contractSettlementBlockMessageView.value
   );
+  if (v2?.status === "ready") {
+    if (v2.state === "pending_seal") {
+      status = "待盖章";
+      statusTone = "warning";
+      currentNode = "综合部确认盖章";
+      nextStep = v2.sealAction?.enabled
+        ? "请点击右上角「确认已盖章」完成我方线下盖章确认"
+        : "待综合部主管确认我方线下盖章，盖章完成后即可由项目合同员上传双方签章原件";
+    } else if (v2.state === "pending_archive") {
+      const canUploadNow = v2.archiveMode === "direct_self_confirm"
+        ? Boolean(v2.archiveAction?.enabled)
+        : Boolean(v2.submitArchiveAction?.enabled);
+      status = "待上传双签件";
+      statusTone = "warning";
+      currentNode = "上传双方签章原件";
+      nextStep = canUploadNow
+        ? "请点击右上角「上传双方签章原件」（支持 PDF 或图片）"
+        : "待本项目合同员上传双方签章原件，请将双签扫描件交由项目合同员上传";
+    } else if (v2.state === "pending_archive_confirm") {
+      status = "待归档确认";
+      statusTone = "warning";
+      currentNode = "合同部主管归档确认";
+      nextStep = v2.confirmArchiveAction?.enabled
+        ? "请点击右上角「确认归档并生效」核对原件并归档"
+        : "双方签章原件已提交，等待合同部主管核对确认归档";
+    }
+  }
   const hasSupplementEffectiveAmount = contractBaseInfoView.value.some(
     (item) => item.label === "原版本合同金额"
   );
@@ -1782,7 +1837,9 @@ const contractDetailHeaderView = computed(() => {
     businessCode: form?.contractNo || sanitizeDisplayBusinessCode(header.businessCode, "—"),
     title: form?.contractName || header.title,
     status,
+    statusTone,
     owner: resolvedOwner,
+    currentNode,
     nextStep,
     amount: simpleFormAmount
   };
@@ -1960,17 +2017,28 @@ const contractDetailChainLinksView = computed(() =>
   )
 );
 const contractChangeVersions = computed(() => normalizedChangeVersions.value);
-const contractChangeVersionRows = computed(() =>
-  contractChangeVersions.value.map((version) => ({
-    versionNo: version.versionNo,
-    versionLabel: formatContractVersionLabel(version.versionNo),
-    reasonText: version.changeReason || changeTypeLabel(version.changeType),
-    status: version.status,
-    statusLabel: contractVersionStatusLabel(version.status),
-    approvalRouteText: version.approvalRouteLabel || approvalRouteLabel(version.approvalRoute),
-    archiveEffectText: archiveEffectText(version)
-  }))
-);
+const contractChangeVersionRows = computed(() => {
+  const v2 = contractDetail.value?.v2Lifecycle;
+  const isV2PendingArchiveConfirm =
+    v2?.status === "ready" && v2.state === "pending_archive_confirm";
+  return contractChangeVersions.value.map((version, index) => {
+    const effectiveStatus =
+      isV2PendingArchiveConfirm &&
+      index === 0 &&
+      version.status === "seal_approved_pending_archive"
+        ? "pending_archive_confirm"
+        : version.status;
+    return {
+      versionNo: version.versionNo,
+      versionLabel: formatContractVersionLabel(version.versionNo),
+      reasonText: version.changeReason || changeTypeLabel(version.changeType),
+      status: effectiveStatus,
+      statusLabel: contractVersionStatusLabel(effectiveStatus),
+      approvalRouteText: version.approvalRouteLabel || approvalRouteLabel(version.approvalRoute),
+      archiveEffectText: archiveEffectText(version)
+    };
+  });
+});
 const pendingArchiveEffect = computed(() => {
   const version = normalizedChangeVersions.value[0];
   const canConfirm = contractDetail.value?.availableActions.some(
@@ -2025,6 +2093,33 @@ const activeMutuallySignedFinal = computed(() =>
 const contractActionByKey = computed(() =>
   new Map((contractLifecycleAvailableActions.value ?? []).map((action) => [action.key, action]))
 );
+type V2HeaderPrimaryActionKey =
+  | "confirm_seal_v2"
+  | "archive_signed_v2"
+  | "submit_archive_v2"
+  | "confirm_archive_v2";
+const v2HeaderPrimaryAction = computed<{ key: V2HeaderPrimaryActionKey; label: string } | null>(() => {
+  const detail = contractDetail.value;
+  const v2 = detail?.v2Lifecycle;
+  if (!detail || detail.historyReadOnly || v2LifecycleLocked.value || !v2 || v2.status !== "ready" || !v2.webWriteReleased) {
+    return null;
+  }
+  if (v2.state === "pending_seal" && v2.sealAction?.enabled) {
+    return { key: "confirm_seal_v2", label: "确认已盖章" };
+  }
+  if (v2.state === "pending_archive") {
+    if (v2.archiveMode === "direct_self_confirm" && v2.archiveAction?.enabled) {
+      return { key: "archive_signed_v2", label: "上传双方签章原件" };
+    }
+    if (v2.archiveMode !== "direct_self_confirm" && v2.submitArchiveAction?.enabled) {
+      return { key: "submit_archive_v2", label: "上传双方签章原件" };
+    }
+  }
+  if (v2.state === "pending_archive_confirm" && v2.confirmArchiveAction?.enabled) {
+    return { key: "confirm_archive_v2", label: "确认归档并生效" };
+  }
+  return null;
+});
 const contractHeaderPrimaryAction = computed(() => {
   const primaryAction = contractDetail.value?.primaryAction;
   if (!primaryAction || retiredContractSealActions.has(primaryAction) ||
@@ -2035,9 +2130,11 @@ const contractHeaderPrimaryAction = computed(() => {
 const contractHeaderPrimaryActionLabel = computed(() =>
   contractDetail.value?.canEditInSimpleWorkbench && !contractDetail.value.historyReadOnly
     ? "前往工作台修改并重提"
-    : contractHeaderPrimaryAction.value?.key === "submit_approval"
-      ? "前往合同工作台提交"
-      : contractHeaderPrimaryAction.value?.label
+    : v2HeaderPrimaryAction.value
+      ? v2HeaderPrimaryAction.value.label
+      : contractHeaderPrimaryAction.value?.key === "submit_approval"
+        ? "前往合同工作台提交"
+        : contractHeaderPrimaryAction.value?.label
 );
 const requiresContractSelfReviewConfirmation = computed(
   () => {
@@ -2162,20 +2259,27 @@ const hasContractProcessActions = computed(
     showContractSealActions.value
   )
 );
-const showContractSealProgress = computed(() => {
+const showContractPostApprovalProgress = computed(() => {
   const detail = contractDetail.value;
   if (!detail?.contractVersionId) return false;
+  if (detail.v2Lifecycle) return true;
   const status = contractDetailVersionStatus.value ?? "";
-  return (
-    ["approved_pending_seal", "in_seal"].includes(status) ||
-    detail.v2Lifecycle?.state === "pending_seal"
+  return Boolean(
+    detail.richBodyLifecycle &&
+    ["approved_pending_seal", "in_seal", "seal_approved_pending_archive", "pending_archive_confirm"].includes(status)
   );
+});
+const showContractSealProgress = computed(() => {
+  const detail = contractDetail.value;
+  if (!detail?.contractVersionId || detail.v2Lifecycle) return false;
+  const status = contractDetailVersionStatus.value ?? "";
+  return ["approved_pending_seal", "in_seal"].includes(status);
 });
 const showContractArchiveProgress = computed(() => {
   const detail = contractDetail.value;
-  if (!detail?.contractVersionId || showDualV2SignedArchiveSection.value) return false;
+  if (!detail?.contractVersionId || detail.v2Lifecycle) return false;
   const status = contractDetailVersionStatus.value ?? "";
-  return !detail.v2Lifecycle && ["seal_approved_pending_archive", "pending_archive_confirm"].includes(status);
+  return ["seal_approved_pending_archive", "pending_archive_confirm"].includes(status);
 });
 const visibleContractDetailTabs = computed(() =>
   contractDetailTabs.filter((tab) => {
@@ -2471,6 +2575,25 @@ function openPrimaryAction() {
   if (contractDetail.value?.canEditInSimpleWorkbench && !contractDetail.value.historyReadOnly) {
     void router.push(`/合同工作台/${encodeURIComponent(contractDetail.value.contractVersionId)}`);
     return;
+  }
+  const v2Action = v2HeaderPrimaryAction.value;
+  if (v2Action) {
+    if (v2Action.key === "confirm_seal_v2") {
+      directV2SectionRef.value?.openSealDialog();
+      return;
+    }
+    if (v2Action.key === "archive_signed_v2") {
+      directV2SectionRef.value?.openArchiveModal();
+      return;
+    }
+    if (v2Action.key === "submit_archive_v2") {
+      dualV2SectionRef.value?.openUploadModal();
+      return;
+    }
+    if (v2Action.key === "confirm_archive_v2") {
+      dualV2SectionRef.value?.openDirectorReviewModal();
+      return;
+    }
   }
   const action = contractHeaderPrimaryAction.value;
   if (!action) return;
