@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { isReturnToPreviousAction } from "@jiangkong/shared-domain";
+import {
+  isReturnToPreviousAction,
+  PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE
+} from "@jiangkong/shared-domain";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useAuthStore } from "../auth/auth.store";
 import {
@@ -39,6 +42,7 @@ const props = withDefaults(
     instanceId?: string;
     businessType?: string;
     businessId?: string;
+    documentBusinessId?: string;
     postApprovalBusinessType?: PostApprovalBusinessType;
     postApprovalPreset?: PostApprovalPreset;
     hideDocumentDownload?: boolean;
@@ -58,9 +62,9 @@ const emit = defineEmits<{
   loaded: [flow: ApprovalProgress | null];
 }>();
 const auth = useAuthStore();
-const instanceScopedDocumentTypes = new Set([
+const instanceScopedDocumentTypes = new Set<string>([
   "expense_claim",
-  "project_payment_plan",
+  PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
   "external_contract_application",
   "outbound_loan",
   "outbound_loan_write_off"
@@ -86,6 +90,7 @@ const progressView = () => props.viewer ? "viewable" as const : "participant" as
 const panelRootRef = ref<HTMLElement | null>(null);
 const flows = ref<ReminderAwareFlow[]>([]);
 const postFlows = ref<ReminderAwareFlow[]>([]);
+const documentRefreshNonce = ref(0);
 const postFlow = computed<ReminderAwareFlow | null>(() => postFlows.value[0] ?? null);
 const hasPrimaryFlow = computed(() => flows.value.length > 0);
 const visibleFlows = computed(() =>
@@ -535,6 +540,7 @@ async function load() {
       }
       flows.value = result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       postFlows.value = postResult.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      documentRefreshNonce.value += 1;
       const firstFlow = flows.value[0] ?? null;
       const reminderTarget = firstFlow ? activeReminderFlowFor(firstFlow) : postFlows.value[0] ?? null;
       if (
@@ -885,11 +891,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
         <div class="approval-progress__flow-actions">
           <template v-if="!hideDocumentDownload">
             <ApprovalDocumentDownload
-              v-if="flow.businessType && flow.businessId"
+              v-if="flow.businessType && (props.documentBusinessId || flow.businessId)"
               :business-type="flow.businessType"
-              :business-id="flow.businessId"
+              :business-id="props.documentBusinessId || flow.businessId"
               :approval-instance-id="approvalDocumentInstanceId(flow)"
-              :refresh-key="`${flow.id}:${flow.status}`"
+              :refresh-key="`${flow.id}:${flow.status}:${flow.currentNodeIndex}:${flow.history.length}:${props.refreshKey ?? ''}:${documentRefreshNonce}`"
             />
           </template>
           <t-popconfirm

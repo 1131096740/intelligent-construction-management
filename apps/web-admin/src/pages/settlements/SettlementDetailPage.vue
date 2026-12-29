@@ -745,7 +745,6 @@ type SettlementDetailWithEnhancedFields = SettlementDetailReadModel & {
 };
 
 type SensitiveActionKind =
-  | "approvalFormDownload"
   | "archiveConfirm"
   | "fileDownload";
 

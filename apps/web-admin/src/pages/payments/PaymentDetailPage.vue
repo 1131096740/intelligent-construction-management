@@ -899,7 +899,6 @@ import {
 } from "./payment-detail.config";
 
 type SensitiveActionKind =
-  | "approvalFormDownload"
   | "pdfArchive"
   | "pdfGenerate"
   | "abandon"

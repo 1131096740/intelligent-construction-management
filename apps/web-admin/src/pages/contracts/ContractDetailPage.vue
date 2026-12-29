@@ -860,7 +860,8 @@
         v-if="showContractSealProgress"
         business-type="contract_seal"
         :business-id="contractDetail.contractVersionId"
-        :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
+        :document-business-id="contractDetail.sealTask?.id"
+        :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetail.sealTask?.id ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
       <ApprovalProgressPanel
         v-if="showContractArchiveProgress"
@@ -1302,7 +1303,6 @@ async function downloadContractPrivateFileByTicket<TDelivery extends "preview-bl
 }
 
 type SensitiveActionKind =
-  | "approvalFormDownload"
   | "archiveConfirm"
   | "withdrawal"
   | "transfer"

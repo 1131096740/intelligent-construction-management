@@ -107,7 +107,13 @@ function compileApprovalProgressPanel(api: {
           name: "ApprovalDocumentDownload",
           props: ["businessType", "businessId", "approvalInstanceId", "refreshKey"],
           setup(props) {
-            return () => h("approval-doc-download", { businessType: props.businessType, businessId: props.businessId });
+            return () =>
+              h("approval-doc-download", {
+                businessType: props.businessType,
+                businessId: props.businessId,
+                approvalInstanceId: props.approvalInstanceId,
+                refreshKey: props.refreshKey
+              });
           }
         })
       };
@@ -505,5 +511,74 @@ describe("ApprovalProgressPanel unified 2-in-1 contract signing flowchart", () =
     expect(postNodes).toHaveLength(3);
     expect(postNodes.every((n) => n.props["data-status"] === "未执行")).toBe(true);
     app.unmount();
+  });
+
+  it("passes documentBusinessId override for V1 contract_seal, scopes project_fund_plan instanceId, and bumps refreshKey on reload", async () => {
+    const sealFlow = makeBaseFlow({
+      id: "independent:contract_seal:ver-v1",
+      businessType: "contract_seal",
+      businessId: "ver-v1",
+      status: "pending",
+      currentNodeIndex: 0
+    });
+    const planFlow = makeBaseFlow({
+      id: "inst-plan-99",
+      businessType: sharedDomain.PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
+      businessId: "plan-99",
+      status: "pending",
+      currentNodeIndex: 0
+    });
+    let activeFlow = sealFlow;
+    const fetchRelatedApprovals = vi.fn().mockImplementation(async () => ({
+      items: [activeFlow],
+      nextCursor: null
+    }));
+    const Panel = compileApprovalProgressPanel({
+      fetchRelatedApprovals,
+      fetchApprovalProgress: vi.fn(),
+      remindApprovalBySms: vi.fn()
+    });
+
+    // 1. V1 contract_seal: documentBusinessId overrides flow.businessId (sealTask.id instead of contractVersionId)
+    const first = mountPanel(Panel, {
+      businessType: "contract_seal",
+      businessId: "ver-v1",
+      documentBusinessId: "seal-task-42",
+      refreshKey: "seal:ver-v1:seal-task-42"
+    });
+    await flush();
+    const docNode1 = findNodes(first.root, (n) => n.tag === "approval-doc-download")[0];
+    expect(docNode1).toBeDefined();
+    expect(docNode1.props.businessType).toBe("contract_seal");
+    expect(docNode1.props.businessId).toBe("seal-task-42");
+    expect(docNode1.props.approvalInstanceId).toBeUndefined();
+    const initialRefreshKey = String(docNode1.props.refreshKey);
+    expect(initialRefreshKey).toContain("seal:ver-v1:seal-task-42");
+
+    // Clicking "刷新进度" reloads and increments documentRefreshNonce inside refreshKey even when status is unchanged
+    const refreshBtn = findNodes(
+      first.root,
+      (n) => n.tag === "TButton" && collectText(n).includes("刷新进度")
+    )[0];
+    expect(refreshBtn).toBeDefined();
+    (refreshBtn.props.onClick as () => void)();
+    await flush();
+    const docNodeAfterRefresh = findNodes(first.root, (n) => n.tag === "approval-doc-download")[0];
+    expect(String(docNodeAfterRefresh.props.refreshKey)).not.toBe(initialRefreshKey);
+    first.app.unmount();
+
+    // 2. project_fund_plan (PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE) passes approvalInstanceId = flow.id
+    activeFlow = planFlow;
+    const second = mountPanel(Panel, {
+      businessType: sharedDomain.PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
+      businessId: "plan-99"
+    });
+    await flush();
+    const docNode2 = findNodes(second.root, (n) => n.tag === "approval-doc-download")[0];
+    expect(docNode2).toBeDefined();
+    expect(docNode2.props.businessType).toBe("project_fund_plan");
+    expect(docNode2.props.businessId).toBe("plan-99");
+    expect(docNode2.props.approvalInstanceId).toBe("inst-plan-99");
+    second.app.unmount();
   });
 });

@@ -149,17 +149,22 @@ describe("全站审批单 PDF 单源底部进度条标准（去重顶栏重复�
     appOff.unmount();
   });
 
-  it("ApprovalProgressPanel 统一在卡片右上角渲染 ApprovalDocumentDownload，支持 hideDocumentDownload 与实例锁定", () => {
+  it("ApprovalProgressPanel 统一在卡片右上角渲染 ApprovalDocumentDownload，支持 hideDocumentDownload、documentBusinessId 与实例锁定", () => {
     const panel = readSrc("components/ApprovalProgressPanel.vue");
     const match = panel.match(/<div class="approval-progress__flow-actions">([\s\S]*?)<\/div>/);
     expect(match).not.toBeNull();
     expect(match![1]).toContain('<template v-if="!hideDocumentDownload">');
     expect(match![1]).toContain("<ApprovalDocumentDownload");
-    expect(match![1]).toContain('v-if="flow.businessType && flow.businessId"');
+    expect(match![1]).toContain('v-if="flow.businessType && (props.documentBusinessId || flow.businessId)"');
+    expect(match![1]).toContain(':business-id="props.documentBusinessId || flow.businessId"');
     expect(match![1]).toContain(':approval-instance-id="approvalDocumentInstanceId(flow)"');
     expect(match![1]).not.toMatch(/flow\.status\s*===\s*["']approved["']/);
     expect(panel).toContain("hideDocumentDownload?: boolean;");
+    expect(panel).toContain("documentBusinessId?: string;");
+    expect(panel).toContain("PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE");
     expect(panel).toContain("const approvalDocumentInstanceId =");
+    const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
+    expect(contractDetail).toContain(':document-business-id="contractDetail.sealTask?.id"');
   });
 
   it.each([
