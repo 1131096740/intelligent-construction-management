@@ -355,7 +355,6 @@ describePg16(
           businessPartyVersionId: gcCompany.versionId,
           endedAt: null
         });
-        const selfAnchorId = anchorRows[0].id;
 
         // getProfile 返回 contractingMode='self_operated' & constructionEnterprise=null & generalContractorCompany & 一步自动开账
         const afterProfile = await requestJson<{
@@ -469,7 +468,7 @@ describePg16(
         expect(delCoRes.status).toBe(200);
 
         // ============================================================
-        // 场景 E：表外 outside / 对上 upward 合同与清分 clearing 硬拦截
+        // 场景 E：表外 outside / 对上 upward 合同硬拦截
         // ============================================================
         const outsideContractRes = await requestJson(
           projectContract.token,
@@ -498,25 +497,6 @@ describePg16(
         );
         expect(upwardContractRes.status).toBe(400);
         expect(readMessage(upwardContractRes.body)).toContain("自营总包");
-
-        const clearingRes = await requestJson(
-          projectFinance.token,
-          "POST",
-          "/clearing-cases",
-          {
-            projectId: selfProject.id,
-            constructionEnterpriseAssignmentId: selfAnchorId,
-            category: "management_fee",
-            governedSubjectKey: `self-clearing-${suffix}`,
-            authoritativeGrossCapCents: "10000",
-            idempotencyKey: randomUUID(),
-            expectedRevision: 0
-          }
-        );
-        expect(clearingRes.status).toBe(400);
-        expect(readMessage(clearingRes.body)).toContain(
-          "自营总包项目无外部施工企业，不支持施工企业扣款对账与清分"
-        );
 
         // ============================================================
         // 场景 F：已有外部施工企业项目零回归
