@@ -5,12 +5,17 @@ const page = readFileSync(
   new URL("./ContractTakeoverPage.vue", import.meta.url),
   "utf8"
 );
+const simpleApi = readFileSync(
+  new URL("../../api/simple-contract-takeover.api.ts", import.meta.url),
+  "utf8"
+);
 
 describe("ContractTakeoverPage tax facts loop closure", () => {
   it("surfaces frozen tax facts and read-only revision history on confirmed takeovers without 409 dead-ends", () => {
     expect(page).toContain('title="历史合同税务资料与修订留痕"');
     expect(page).toContain("loadTakeoverTaxFacts(");
-    expect(page).toContain("/tax-fact-revisions");
+    expect(page).toContain("fetchSimpleTakeoverTaxFactRevisions(");
+    expect(simpleApi).toContain("/contract-takeovers/simple/${enc(takeoverId)}/tax-fact-revisions");
     expect(page).toContain("当前发票类型");
     expect(page).toContain("计税方式 / 税率");
     expect(page).toContain("重新读取");

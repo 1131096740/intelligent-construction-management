@@ -38,13 +38,13 @@ const API_FILES = [
   "apps/web-admin/src/api/archive-bundle.api.ts",
   "apps/web-admin/src/api/contract-core.api.ts",
   "apps/web-admin/src/api/contract-detail.api.ts",
-  "apps/web-admin/src/api/contract-takeover.api.ts",
   "apps/web-admin/src/api/contract-workbench.api.ts",
   "apps/web-admin/src/api/core-flow-read.api.ts",
   "apps/web-admin/src/api/payment-core.api.ts",
   "apps/web-admin/src/api/private-file.api.ts",
   "apps/web-admin/src/api/project-operating.api.ts",
   "apps/web-admin/src/api/settlement-core.api.ts",
+  "apps/web-admin/src/api/simple-contract-takeover.api.ts",
   "apps/web-admin/src/api/simple-contract-workbench.api.ts",
   "apps/web-admin/src/api/workbench-audit.api.ts"
 ];

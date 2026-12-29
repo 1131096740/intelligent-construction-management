@@ -44,8 +44,8 @@ vi.mock("../../../api/contract-invoice-receipt.api", async (original) => ({
   uploadContractInvoiceReceiptFile: mocks.uploadFile
 }));
 
-vi.mock("../../../api/contract-takeover.api", async (original) => ({
-  ...(await original<typeof import("../../../api/contract-takeover.api")>()),
+vi.mock("../../../api/simple-contract-takeover.api", async (original) => ({
+  ...(await original<typeof import("../../../api/simple-contract-takeover.api")>()),
   updateSimpleTakeoverHistoricalInvoiced: mocks.updateHistorical
 }));
 

@@ -37,7 +37,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   ContractSimpleWorkbenchController: "contract",
   ContractRichTemplateController: "contract",
   ContractEndedApplicationRetentionController: "contract",
-  ContractTakeoverController: "contract",
   ContractSimpleTakeoverController: "contract",
   ContractTemplateController: "contract",
   ContractWorkbenchController: "contract",

@@ -319,7 +319,7 @@ export function inspectPol21CrossDomainAcceptance({
     const groups = dynamicGateManifest.coveredGroups ?? [];
     const manualIds = new Set(["enterprise_task01_entry", "task426_sealed_project_chain"]);
     const invalid353Classification = migrationCount >= 353 && (
-      groups.filter(group => !manualIds.has(group.id)).length !== (migrationCount >= 424 ? 39 : migrationCount >= 356 ? 47 : 46) ||
+      groups.filter(group => !manualIds.has(group.id)).length !== (migrationCount >= 424 ? 36 : migrationCount >= 356 ? 47 : 46) ||
       new Set(groups.map(group => group.id)).size !== groups.length ||
       groups.some(group => manualIds.has(group.id)
         ? group.ciExecution !== "manual-only" || group.executionStatus !== "NOT_EXECUTED"
@@ -328,7 +328,8 @@ export function inspectPol21CrossDomainAcceptance({
     );
     if (!matchesBaseline(dynamicGateManifest.migrationBaseline) || invalid353Classification ||
         unadmittedGroups(dynamicGateManifest.coveredGroups ?? []).length ||
-        !knownGroups.has(gate334.historicalTakeoverGroup) || !knownGroups.has("line_a_real_db")) {
+        (migrationCount < 424 ? !knownGroups.has(gate334.historicalTakeoverGroup) : !knownGroups.has("contract_simple_takeover")) ||
+        !knownGroups.has("line_a_real_db")) {
       blockers.push("POL21_DYNAMIC_FORWARD_ADMISSION_INCOMPLETE");
     }
   } else if (migrationCount > 334) {

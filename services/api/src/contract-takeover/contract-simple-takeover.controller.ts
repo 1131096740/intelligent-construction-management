@@ -128,6 +128,16 @@ export class ContractSimpleTakeoverController {
     return this.simpleTakeovers.get(takeoverId, user.id);
   }
 
+  @Get(":takeoverId/tax-fact-revisions")
+  @Header("Cache-Control", "no-store")
+  @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  listTaxFactRevisions(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.simpleTakeovers.listTaxFactRevisions(takeoverId, user.id);
+  }
+
   @Put(":takeoverId")
   @RequireProjectRole("contract.create")
   save(

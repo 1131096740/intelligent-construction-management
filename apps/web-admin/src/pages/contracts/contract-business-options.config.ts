@@ -3,7 +3,36 @@ import type {
   CreatePaymentRequestPayload
 } from "../../api/core-flow-read.api";
 import type { PaymentCreateSourceType } from "../payments/payment-list.config";
-import { centsToYuanText, yuanToCents } from "./contract-takeover.config";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+
+function centsToYuanText(value: string | bigint): string {
+  const formatted = formatCentsDisplay(value, { emptyText: "" });
+  if (!formatted) {
+    throw new Error("金额数据格式不正确，请刷新后重试");
+  }
+  return formatted;
+}
+
+function yuanToCents(
+  value: string,
+  label: string,
+  options: { allowZero?: boolean } = {}
+): string {
+  const trimmed = value.trim();
+  if (!trimmed && options.allowZero) {
+    return "0";
+  }
+  let amountCents: string;
+  try {
+    amountCents = yuanTextToCentsText(trimmed);
+  } catch {
+    throw new Error(`${label}必须是非负数字，最多保留两位小数`);
+  }
+  if (!options.allowZero && amountCents === "0") {
+    throw new Error(`${label}必须大于 0`);
+  }
+  return amountCents;
+}
 
 export interface BusinessSelectOption<T> {
   label: string;

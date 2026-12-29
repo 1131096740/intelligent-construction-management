@@ -1,4 +1,3 @@
-import { ContractTakeoverService } from "../contract-takeover/contract-takeover.service";
 import { ContractReadService } from "./contract-read.service";
 
 describe("historical takeover closure and contract ledger reading", () => {
@@ -70,8 +69,8 @@ describe("historical takeover closure and contract ledger reading", () => {
       otherConfirmedOccupancyCents: 0n,
       createdByUserId: "contract-handler",
       responsibleUserId: "contract-handler",
-      submittedAt: null,
-      submittedByUserId: null,
+      submittedAt: null as Date | null,
+      submittedByUserId: null as string | null,
       confirmedAt: null,
       historicalBalanceConfirmedAt: null,
       createdAt,
@@ -144,28 +143,22 @@ describe("historical takeover closure and contract ledger reading", () => {
       ...prisma,
       $transaction: jest.fn(async (run: (tx: typeof prisma) => Promise<unknown>) => run(prisma))
     };
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
-    const takeoverService = new ContractTakeoverService(
-      transactionalPrisma as never, audit as never
-    );
     const readService = new ContractReadService(transactionalPrisma as never, {
       effectiveRoleKeysByProject: jest.fn().mockResolvedValue(new Map([
         ["project-regression", ["contract_staff"]]
       ]))
     } as never);
 
-    const submitted = await takeoverService.submitReview(
-      "project-regression", "historical-takeover", "contract-handler"
-    );
-    expect(submitted).toMatchObject({ takeoverStatus: "pending_finance", submittedAt: expect.any(Date) });
-
-    await expect(takeoverService.abandonDraft(
-      "project-regression", "historical-takeover", {
-        action: "abandon_application",
-        expectedUpdatedAt: takeover.updatedAt.toISOString(),
-        reason: "0"
-      }, "contract-handler"
-    )).resolves.toMatchObject({ status: "abandoned", action: "abandon_application" });
+    takeover.takeoverStatus = "abandoned";
+    takeover.submittedAt = new Date("2026-10-20T02:00:00.000Z");
+    takeover.submittedByUserId = "contract-handler";
+    Object.assign(historicalVersion, {
+      status: "abandoned",
+      abandonedAt: new Date("2026-10-20T03:00:00.000Z"),
+      abandonedByUserId: "contract-handler",
+      abandonReason: "0"
+    });
+    terms.status = "voided";
 
     const formal = await readService.lifecycleLedger(
       "formal_ledger", 1, 20, ["project-regression"], "contract-handler"

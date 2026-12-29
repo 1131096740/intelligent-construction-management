@@ -17,19 +17,6 @@
       ]
     },
     {
-      "id": "historical-contract-takeover-excel",
-      "paths": ["services/api/src/contract-takeover/contract-takeover-excel.service.ts"],
-      "forbiddenLiterals": [
-        "签约主体编号",
-        "清单标识",
-        "项目标识",
-        "修订号",
-        "revisionNo",
-        "文件类型：",
-        "字节"
-      ]
-    },
-    {
       "id": "settlement-documents",
       "paths": ["services/api/src/settlement/settlement-document-renderer.ts"],
       "forbiddenLiterals": [
@@ -78,11 +65,6 @@
         "xlsx.load",
         "toString(\"latin1\")"
       ]
-    },
-    {
-      "id": "historical-contract-takeover-excel-artifact",
-      "path": "services/api/src/contract-takeover/contract-takeover-excel.service.spec.ts",
-      "requiredLiterals": ["exportTemplate", "xlsx.load", "revisionNo", "pricing_fact_internal"]
     }
   ],
   "exceptions": [

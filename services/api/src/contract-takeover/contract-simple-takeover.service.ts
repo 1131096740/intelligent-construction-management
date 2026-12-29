@@ -45,6 +45,7 @@ import { AuthService } from "../auth/auth.service";
 import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/business-party-auto-ingest";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import { summarizeContractInvoiceReceiptsByContractIds } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
@@ -582,7 +583,8 @@ export class ContractSimpleTakeoverService {
     private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService(),
     @Optional() private readonly independentNotices?: IndependentRejectionNotificationService,
     @Optional() private readonly auth?: AuthService,
-    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService,
+    @Optional() private readonly taxFacts?: ContractTaxFactsService
   ) {}
 
   async list(actor: string, filters: { projectId?: string; status?: string } = {}) {
@@ -1081,6 +1083,18 @@ export class ContractSimpleTakeoverService {
       await this.assertCanRead(scope.takeover.projectId, actor, scope.takeover);
       return this.snapshot(tx, scope, actor);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async listTaxFactRevisions(takeoverId: string, actor: string) {
+    const takeover = await this.prisma.contractTakeover.findUnique({ where: { id: takeoverId } });
+    if (!takeover) {
+      throw new NotFoundException("未找到该历史合同接管记录");
+    }
+    await this.assertCanRead(takeover.projectId, actor, takeover);
+    if (!this.taxFacts) {
+      throw new ServiceUnavailableException("历史合同税务事实复核服务尚未就绪，请稍后重试");
+    }
+    return this.taxFacts.list(takeover.projectId, takeoverId, actor);
   }
 
   async save(takeoverId: string, actor: string, input: unknown) {

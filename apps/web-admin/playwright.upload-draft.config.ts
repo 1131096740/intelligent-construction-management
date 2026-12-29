@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: ["upload-draft-feedback.e2e.ts", "contract-takeover-responsive.e2e.ts"],
+  testMatch: ["upload-draft-feedback.e2e.ts"],
   timeout: 45_000,
   expect: { timeout: 8_000 },
   workers: 1,

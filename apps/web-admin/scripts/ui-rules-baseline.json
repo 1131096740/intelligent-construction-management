@@ -105,7 +105,6 @@
       "src/pages/contracts/ExternalContractDetailPage.vue": 1,
       "src/pages/contracts/components/ContractWorkbenchClassificationHub.vue": 12,
       "src/pages/contracts/components/FullContractLedgerPanel.vue": 4,
-      "src/pages/contracts/contract-takeover.config.ts": 1,
       "src/pages/expense-claims/ExpenseClaimDetailPage.vue": 2,
       "src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue": 5,
       "src/pages/expense-claims/components/ExpenseClaimDraftEditView.vue": 1,

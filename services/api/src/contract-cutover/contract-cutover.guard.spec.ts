@@ -7,7 +7,6 @@ import { ContractBillExcelController } from "../contract-bill/contract-bill-exce
 import { ContractBillTransitionController } from "../contract-bill/contract-bill-transition.controller";
 import { ContractDraftBillExcelController } from "../contract-bill/contract-draft-bill-excel.controller";
 import { ContractDocumentController } from "../contract-document/contract-document.controller";
-import { ContractTakeoverController } from "../contract-takeover/contract-takeover.controller";
 import { ContractController } from "../contract/contract.controller";
 import { ContractDraftController } from "../contract-workbench/contract-draft.controller";
 import { ContractWorkbenchController } from "../contract-workbench/contract-workbench.controller";
@@ -170,11 +169,10 @@ describe("ContractCutoverGuard", () => {
     expect(guard.canActivate(contextFor())).toBe(true);
   });
 
-  it("marks the aggregate, legacy workbench and takeover controllers as cutover surfaces", () => {
+  it("marks the aggregate and legacy workbench controllers as cutover surfaces", () => {
     for (const controller of [
       ContractDraftController,
       ContractWorkbenchController,
-      ContractTakeoverController,
       ContractBillController,
       ContractBillExcelController,
       ContractDraftBillExcelController,
@@ -185,7 +183,6 @@ describe("ContractCutoverGuard", () => {
       );
     }
     expect(ContractWorkbenchController.prototype).not.toHaveProperty("save");
-    expect(ContractTakeoverController.prototype).not.toHaveProperty("confirm");
   });
 
   it("marks retained draft mutations outside the aggregate controllers as cutover surfaces", () => {

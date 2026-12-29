@@ -11,7 +11,12 @@ import type {
 import type {
   OperatingSourceSnapshot
 } from "../operating-ledger/operating-source-adapter";
-import type { ContractTakeoverCorrectionScope } from "./dto/submit-contract-takeover-correction.dto";
+
+export type ContractTakeoverCorrectionScope =
+  | "historical_settlement"
+  | "historical_payment"
+  | "historical_advance"
+  | "abnormal_overpay";
 
 const CORRECTION_SOURCE_AUTHORITY =
   "contract_takeover_append_only_correction";

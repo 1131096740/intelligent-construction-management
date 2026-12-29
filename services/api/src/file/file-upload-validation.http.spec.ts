@@ -19,10 +19,7 @@ describe("private upload validation through HTTP", () => {
 
   beforeAll(async () => {
     process.env.FILE_UPLOAD_MAX_BYTES = "1024";
-    const [{ FileController }, { ContractTakeoverController }] = await Promise.all([
-      import("./file.controller"),
-      import("../contract-takeover/contract-takeover.controller")
-    ]);
+    const { FileController } = await import("./file.controller");
     const document = await PDFDocument.create();
     document.addPage();
     pdf = new Uint8Array(await document.save());
@@ -31,14 +28,10 @@ describe("private upload validation through HTTP", () => {
       { record } as unknown as AuditService,
       storage as unknown as PrivateFileStorage
     );
-    const dependencies: Array<new (...args: never[]) => unknown> = Reflect.getMetadata("design:paramtypes", ContractTakeoverController);
     const module = await Test.createTestingModule({
-      controllers: [FileController, ContractTakeoverController],
+      controllers: [FileController],
       providers: [
-        { provide: FileService, useValue: fileService },
-        ...dependencies
-          .filter(provide => provide !== FileService)
-          .map(provide => ({ provide, useValue: {} }))
+        { provide: FileService, useValue: fileService }
       ]
     }).compile();
     app = module.createNestApplication({ logger: false });
@@ -65,19 +58,6 @@ describe("private upload validation through HTTP", () => {
     const response = await fetch(`${await app.getUrl()}${path}`, { method: "POST", body });
     return { status: response.status, body: await response.json() as unknown };
   }
-
-  it("blocks retired legacy takeover upload route with 410 Gone without storage or audit writes", async () => {
-    expect(
-      await upload(pdf, "验收.pdf", "/projects/test-project/contract-takeovers/files")
-    ).toMatchObject({
-      status: 410,
-      body: { message: expect.stringContaining("/contract-takeovers/simple") }
-    });
-    expect(storage.write).not.toHaveBeenCalled();
-    expect(storage.delete).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
-    expect(record).not.toHaveBeenCalled();
-  });
 
   it.each([
     { name: "empty file", bytes: "", filename: "验收.pdf", message: "上传文件为空，请重新选择资料文件" },

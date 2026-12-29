@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1061,
-    "classificationOverrideCount": 195,
-    "derivedProductionPageCount": 866,
-    "classificationOverrideSha256": "473114c1b1934fa6f90d835c0f8e515594c61ceb15065b06a1701fd9e5d8893e",
+    "routeCount": 1018,
+    "classificationOverrideCount": 151,
+    "derivedProductionPageCount": 867,
+    "classificationOverrideSha256": "7db39131f27edbdcdd7fcafbd5e7ca9bcad1613c9b5f06fc9fa428a65da84f64",
     "consumerSurfaceOverrideSha256": "0a784c0deb5a453b9b626b820d5feb4735f9f6f751c8d4b46eb441756c341afc",
     "usageCounts": {
-      "page": 885,
-      "external_takeover": 70,
+      "page": 886,
+      "external_takeover": 26,
       "exit_candidate": 13,
       "internal_task": 93,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 896,
+      "web_api_wrapper": 897,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 91,
-      "none": 62
+      "none": 18
     }
   },
   "overrides": [
@@ -141,60 +141,6 @@
     },
     {
       "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/detail-export",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/capability",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/company-entity-candidates",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/import-batches",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/import-template",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/ledger-export",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "GET",
       "path": "/projects/affiliate-mapping-report",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
@@ -234,24 +180,6 @@
       "path": "/organization/users/:userId",
       "usage": "page",
       "reason": "owner_requested_organization_management_20261015"
-    },
-    {
-      "method": "PATCH",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/projects/:projectId/contract-takeovers/import-batches/:batchId/review-result",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
     },
     {
       "method": "POST",
@@ -393,168 +321,6 @@
     },
     {
       "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/abandonment",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/change-baseline-confirmation",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections/:correctionId/review",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation-withdrawal",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/corrections",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/corrections/:correctionId/review",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/evidence-files",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-side/confirmation",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-side/confirmation-withdrawal",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/payment-evidence-files",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/review-submission",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/supplement-return",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/abandonment",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/contract-confirmation",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/finance-review",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/finance-review-submission",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/files",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/import-batches/:batchId/draft-abandonment-apply",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/import-batches/:batchId/draft-abandonment-preview",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/import-drafts",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/import-precheck",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/imports/apply",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/imports/preview",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
       "path": "/projects/:projectId/owner-contracts",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
@@ -588,18 +354,6 @@
       "path": "/projects/:projectId/upstream-settlements/:upstreamSettlementId/confirmation",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
-    },
-    {
-      "method": "PUT",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/contract-side",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "PUT",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-side",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
     },
     {
       "method": "GET",
@@ -990,24 +744,6 @@
       "path": "/integrations/jxc/sso-ticket",
       "usage": "internal_task",
       "reason": "issue_453_jxc_signed_sso_ticket_handoff"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/handover",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "PUT",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/handover",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return",
-      "usage": "external_takeover",
-      "reason": "historical_contract_takeover_external_workbench"
     },
     {
       "method": "POST",

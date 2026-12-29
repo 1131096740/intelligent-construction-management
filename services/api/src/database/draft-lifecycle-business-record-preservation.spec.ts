@@ -4,7 +4,7 @@ import ts = require("typescript");
 
 const SERVICE_FILES = [
   "../contract/contract.service.ts",
-  "../contract-takeover/contract-takeover.service.ts",
+  "../contract-takeover/contract-simple-takeover.service.ts",
   "../contract-tax-facts/contract-tax-facts.service.ts",
   "../settlement/settlement.service.ts",
   "../payment/payment-request.service.ts",
