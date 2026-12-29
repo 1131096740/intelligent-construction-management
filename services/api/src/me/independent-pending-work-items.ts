@@ -1,4 +1,5 @@
 import {
+  PROJECT_OVERVIEW_READ_ROLE_KEYS,
   canPerform,
   type RoleKey
 } from "@jiangkong/shared-domain";
@@ -128,6 +129,12 @@ export async function independentPendingWorkItems(
   const financeDirectorProjectSet = new Set(financeDirectorProjects);
   const contractDirectorProjectSet = new Set(contractDirectorProjects);
   const budgetStaffProjects = projectIdsWithAnyRole(scopes, ["contract_director"]);
+  const projectOverviewProjectSet = new Set(
+    projectIdsWithAnyRole(
+      scopes,
+      PROJECT_OVERVIEW_READ_ROLE_KEYS.filter((role) => role !== "super_admin")
+    )
+  );
 
   const drafts: PendingDraftItem[] = [];
   const pushItem = (
@@ -735,6 +742,7 @@ export async function independentPendingWorkItems(
         select: {
           id: true,
           projectId: true,
+          affiliateCompanyContractId: true,
           periodLabel: true,
           affiliateNameSnapshot: true,
           counterpartyName: true,
@@ -764,7 +772,9 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对结算信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=settlement&recordId=${encodeURIComponent(row.id)}`,
+            targetPath: projectOverviewProjectSet.has(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=settlement&recordId=${encodeURIComponent(row.id)}`
+              : `/结算工作台?projectId=${encodeURIComponent(row.projectId)}&relationship=${row.affiliateCompanyContractId ? "upward" : "outside"}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId

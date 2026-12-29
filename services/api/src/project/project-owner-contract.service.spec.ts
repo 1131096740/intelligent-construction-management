@@ -814,5 +814,31 @@ describe("ProjectOwnerContractService", () => {
         fileMimeType: "image/jpeg"
       });
     });
+
+    it("B11: treats legacy status='confirmed' owner contracts and supplements as effective for totals and actions", async () => {
+      const { service, tx } = buildHarness();
+      tx.projectOwnerContract.findMany.mockResolvedValue([
+        makeOwnerContractRow({
+          id: "oc-confirmed",
+          status: "confirmed",
+          amountCents: 100_000_000n
+        })
+      ]);
+      tx.projectOwnerContractSupplement.findMany.mockResolvedValue([
+        makeSupplementRow({
+          id: "supp-confirmed",
+          ownerContractId: "oc-confirmed",
+          status: "confirmed",
+          changeDirection: "increase",
+          amountDeltaCents: 5_000_000n
+        })
+      ]);
+
+      const res = await service.listByProject("proj-1", "director-1");
+      expect(res.summary.effectiveCount).toBe(1);
+      expect(res.summary.effectiveFixedTotalCents).toBe("105000000");
+      expect(res.contracts[0]?.availableActions).toEqual(["record_supplement", "void"]);
+      expect(res.contracts[0]?.supplements[0]?.availableActions).toEqual(["void"]);
+    });
   });
 });

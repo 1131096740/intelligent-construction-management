@@ -15037,6 +15037,30 @@
           "name": "deleteUserFormDraft"
         }
       ]
+    },
+    {
+      "id": "settlement-workbench.delete-signed-draft",
+      "usage": "background",
+      "routePaths": [
+        "/结算工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteSignedSettlementDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/signed-contract-settlement.api.ts",
+          "name": "deleteSignedSettlement"
+        }
+      ]
     }
   ]
 }

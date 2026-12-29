@@ -6,6 +6,7 @@ import {
   NAVIGATION_ENTRY_ACCESS,
   PAYMENT_WORKBENCH_READ_ROLE_KEYS,
   SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  SETTLEMENT_LEDGER_READ_ROLE_KEYS,
   navigationEntryRoleKeys,
   visibleNavigationEntryKeys,
   type NavigationEntryKey
@@ -175,8 +176,50 @@ describe("navigation entry access matrix", () => {
     );
     for (const denied of deniedSensitiveRoles) {
       const entries = visible(denied);
-      expect(entries.has("ledger_settlement"), `${denied} 不应可见 ledger_settlement`).toBe(false);
       expect(entries.has("ledger_payment"), `${denied} 不应可见 ledger_payment`).toBe(false);
+    }
+
+    expect(SETTLEMENT_LEDGER_READ_ROLE_KEYS).toHaveLength(14);
+    expect([...SETTLEMENT_LEDGER_READ_ROLE_KEYS].sort()).toEqual([
+      "budget_director",
+      "budget_staff",
+      "chairman",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "contract_director",
+      "contract_staff",
+      "deputy_general_manager",
+      "finance_accountant",
+      "finance_director",
+      "finance_staff",
+      "general_manager",
+      "material_director",
+      "project_manager"
+    ]);
+    for (const allowed of SETTLEMENT_LEDGER_READ_ROLE_KEYS) {
+      expect(
+        visible(allowed).has("ledger_settlement"),
+        `${allowed} 应可见结算台账 ledger_settlement`
+      ).toBe(true);
+    }
+    const settlementOnlyAddedRoles: readonly RoleKey[] = [
+      "contract_staff",
+      "budget_staff",
+      "material_director",
+      "budget_director"
+    ];
+    for (const role of settlementOnlyAddedRoles) {
+      expect(visible(role).has("ledger_settlement"), `${role} 应可见 ledger_settlement`).toBe(true);
+      expect(visible(role).has("ledger_payment"), `${role} 严禁获得 ledger_payment`).toBe(false);
+    }
+    const deniedSettlementRoles = ROLE_KEYS.filter(
+      (role) => !(SETTLEMENT_LEDGER_READ_ROLE_KEYS as readonly RoleKey[]).includes(role)
+    );
+    for (const denied of deniedSettlementRoles) {
+      expect(
+        visible(denied).has("ledger_settlement"),
+        `${denied} 不应可见 ledger_settlement`
+      ).toBe(false);
     }
   });
 
@@ -439,9 +482,11 @@ describe("navigation entry access matrix", () => {
         visible(nonLedgerCreator).has("ledger_payment"),
         `${nonLedgerCreator} 不应获得敏感付款台账 ledger_payment`
       ).toBe(false);
+    }
+    for (const deniedSettlementCreator of ["material_staff", "engineering_director"] as const) {
       expect(
-        visible(nonLedgerCreator).has("ledger_settlement"),
-        `${nonLedgerCreator} 不应获得敏感结算台账 ledger_settlement`
+        visible(deniedSettlementCreator).has("ledger_settlement"),
+        `${deniedSettlementCreator} 不应获得结算台账 ledger_settlement`
       ).toBe(false);
     }
     for (const denied of [

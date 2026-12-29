@@ -1,0 +1,162 @@
+.settlement-workbench-list-page .settlement-workbench-body {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.settlement-workbench-list-page .settlement-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.settlement-workbench-list-page .settlement-stage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.settlement-workbench-list-page .settlement-quick-chips {
+  flex-wrap: wrap;
+}
+
+.settlement-workbench-list-page .settlement-filter-select {
+  min-width: 128px;
+}
+
+.settlement-workbench-list-page .settlement-filter-select--relationship {
+  flex: 0 1 152px;
+}
+
+.settlement-workbench-list-page .settlement-filter-select--project {
+  flex: 0 1 176px;
+}
+
+.settlement-workbench-list-page .settlement-filter-select--direction {
+  flex: 0 1 132px;
+}
+
+.settlement-workbench-list-page .settlement-advanced-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  min-width: 170px;
+}
+
+.settlement-workbench-list-page .settlement-advanced-field__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.settlement-workbench-list-page .settlement-workbench-card {
+  min-width: 0;
+}
+
+.settlement-workbench-list-page .jg-desktop-record-list {
+  min-height: 480px;
+}
+
+.settlement-workbench-list-page .settlement-amount-cell {
+  display: grid;
+  justify-items: end;
+  gap: var(--jg-space-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-workbench-list-page .settlement-amount-cell__main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.settlement-workbench-list-page .settlement-amount {
+  color: var(--jg-color-text-primary);
+}
+
+.settlement-workbench-list-page .settlement-amount--negative {
+  color: var(--jg-color-danger);
+}
+
+.settlement-workbench-list-page .settlement-amount-cell__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-mini);
+  line-height: var(--jg-line-height-compact);
+}
+
+.settlement-workbench-list-page .settlement-status-cell,
+.settlement-workbench-list-page .settlement-dual-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.settlement-workbench-list-page .settlement-dual-cell__primary {
+  color: var(--jg-color-text-primary);
+}
+
+.settlement-workbench-list-page .settlement-dual-cell__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-mini);
+}
+
+.settlement-workbench-list-page .settlement-tabular {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.settlement-workbench-list-page .settlement-footer-range {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-workbench-list-page .data-feedback {
+  margin: var(--jg-space-md);
+}
+
+.settlement-workbench-list-page .record-list {
+  display: grid;
+  gap: var(--jg-space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settlement-workbench-list-page .settlement-record {
+  min-width: 0;
+}
+
+.settlement-workbench-list-page .settlement-mobile-handler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.settlement-workbench-list-page .settlement-mobile-handler__label {
+  color: var(--jg-color-text-tertiary);
+}
+
+.settlement-workbench-list-page .record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+@media (max-width: 767px) {
+  .settlement-workbench-list-page .settlement-filter-select--relationship,
+  .settlement-workbench-list-page .settlement-filter-select--project,
+  .settlement-workbench-list-page .settlement-filter-select--direction,
+  .settlement-workbench-list-page .settlement-advanced-field {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+}

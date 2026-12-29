@@ -227,9 +227,64 @@ test("五类业务台账在手机、平板和电脑中只由数据区横向滚�
 
 test("合同与结算正式台账在各视口独立查询", async ({ page }) => {
   await mockSession(page);
-  const contractQueries: URLSearchParams[] = [];
+  await page.route("**/api/auth/login", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({
+      user: {
+        id: "finance-director-responsive",
+        name: "财务主管",
+        phone: "13900000000",
+        mustChangePassword: false,
+        roleKeys: ["finance_director"],
+        globalRoleKeys: ["finance_director"]
+      },
+      tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
+    })
+  }));
+  const ledgerQueries: URLSearchParams[] = [];
   await page.route((url) => url.pathname === "/api/contract-relationship-ledger", (route) => {
-    contractQueries.push(new URL(route.request().url()).searchParams);
+    const searchParams = new URL(route.request().url()).searchParams;
+    ledgerQueries.push(searchParams);
+    if (searchParams.get("section") === "settlements") {
+      return route.fulfill({
+        json: {
+          readAt: "2026-12-30T00:00:00.000Z",
+          companies: [],
+          rows: [{
+            id: "settlement-responsive",
+            projectId: "project-responsive",
+            projectName: "科技园项目",
+            section: "settlements",
+            relationship: "inside",
+            relationshipLabel: "表内下游",
+            sourceMode: "signed_settlement",
+            reference: "JS-2026-018",
+            name: "科技园材料结算",
+            signingParty: "建筑施工企业",
+            counterparty: "陈明材料供应商",
+            companyEntityId: null,
+            actualPayer: null,
+            initiatorName: "合同员",
+            amountCents: null,
+            amountYuan: "1200.0050",
+            amountLabel: "确认结算",
+            occurredAt: "2026-12-18",
+            createdAt: "2026-12-18T08:00:00.000Z",
+            statusLabel: "已复核",
+            accountingEffect: "确认表内下游结算",
+            detailPath: ""
+          }],
+          totals: [{
+            relationship: "inside",
+            label: "表内下游",
+            knownAmountCents: "120001",
+            knownAmountYuan: "1200.0050",
+            unknownAmountCount: 0,
+            count: 1
+          }]
+        }
+      });
+    }
     return route.fulfill({
       json: {
         readAt: "2026-12-30T00:00:00.000Z",
@@ -250,28 +305,20 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
       }
     })
   );
-  await page.route((url) => url.pathname === "/api/settlements/signed-ledger", (route) => route.fulfill({
-    json: {
-      rows: [{
-        id: "settlement-responsive",
-        settlementNo: "JS-2026-018",
-        project: "科技园项目",
-        signingParty: "建筑施工企业",
-        counterparty: "陈明材料供应商",
-        amount: "¥1200.0050",
-        statusLabel: "已复核"
-      }],
-      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-      columns: [
-        { key: "settlementNo", header: "结算编号", required: true },
-        { key: "project", header: "项目", required: true },
-        { key: "signingParty", header: "签约方（甲方）", required: true },
-        { key: "counterparty", header: "相对方（乙方）", required: true },
-        { key: "amountYuan", header: "结算金额（元）", required: true },
-        { key: "statusLabel", header: "复核状态", required: false }
-      ]
-    }
-  }));
+  await page.route((url) => url.pathname === "/api/settlements/ledger-cross-counts", (route) =>
+    route.fulfill({
+      json: {
+        effectiveTotal: 1,
+        effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 0,
+        inProgressByStage: { pending_review: 0, pending_confirm: 0, legacy_in_progress: 0 }
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/company-entities", (route) =>
+    route.fulfill({ json: [] })
+  );
   const legacySettlements: string[] = [];
   await page.route((url) => url.pathname === "/api/settlements/lifecycle-ledger", (route) => {
     legacySettlements.push(route.request().method());
@@ -289,10 +336,14 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
     await expectNoDocumentHorizontalOverflow(page);
 
     await page.goto("/结算台账");
-    await expect(page.getByRole("heading", { name: "结算台账" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "结算台账", exact: true })).toBeVisible();
     const formalRow = page.getByRole("row").filter({ hasText: "JS-2026-018" });
     await expect(formalRow.getByText("JS-2026-018", { exact: true })).toBeVisible();
-    await expect(formalRow.getByText("¥1200.0050", { exact: true })).toBeVisible();
+    if (viewport.width <= 720) {
+      await expect(formalRow).toContainText("1,200.0050");
+    } else {
+      await expect(formalRow.getByText("¥1200.0050", { exact: true })).toBeVisible();
+    }
     await expect(page.getByRole("button", { name: "已签结算登记" })).toHaveCount(0);
     await expect(formalRow.getByRole("link", { name: "查看原单" })).toHaveCount(0);
     await expectNoDocumentHorizontalOverflow(page);
@@ -301,8 +352,10 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
       await expectHorizontalScrollOwnerIfNeeded(page.locator(".jg-table-region .t-table__content"));
     }
   }
+  const contractQueries = ledgerQueries.filter((query) => query.get("section") === "contracts");
+  const settlementQueries = ledgerQueries.filter((query) => query.get("section") === "settlements");
   expect(contractQueries.length).toBeGreaterThanOrEqual(responsiveViewports.length);
-  expect(contractQueries.every(query => query.get("section") === "contracts")).toBe(true);
+  expect(settlementQueries.length).toBeGreaterThanOrEqual(responsiveViewports.length);
   expect(legacySettlements).toEqual([]);
 
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -314,6 +367,6 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
   });
   await page.getByRole("button", { name: "查询" }).click();
   expect((await matchingList).status()).toBe(200);
-  expect(contractQueries.at(-1)?.get("section")).toBe("contracts");
-  expect(contractQueries.at(-1)?.get("keyword")).toBe("幕墙");
+  expect(ledgerQueries.at(-1)?.get("section")).toBe("contracts");
+  expect(ledgerQueries.at(-1)?.get("keyword")).toBe("幕墙");
 });

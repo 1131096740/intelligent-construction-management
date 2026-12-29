@@ -42,6 +42,16 @@ import type {
   WithdrawProjectOwnerContractDto
 } from "./dto/project-owner-contract-actions.dto";
 
+const EFFECTIVE_OWNER_CONTRACT_STATUSES = ["effective", "confirmed"] as const;
+const ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES = [
+  "pending_confirm",
+  ...EFFECTIVE_OWNER_CONTRACT_STATUSES
+] as const;
+
+function isEffectiveOwnerContractStatus(status: string): boolean {
+  return status === "effective" || status === "confirmed";
+}
+
 const OWNER_CONTRACT_FULL_READ_ROLES = new Set<RoleKey>([
   ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin"),
   ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
@@ -182,14 +192,14 @@ export class ProjectOwnerContractService {
           ? await resolveGeneralContractorCompanyInfo(tx, project, selfOperatedAnchor)
           : null;
       const visibleContracts = isSummaryOnly
-        ? contracts.filter((contract) => contract.status === "effective" && !contract.voidedAt)
+        ? contracts.filter((contract) => isEffectiveOwnerContractStatus(contract.status) && !contract.voidedAt)
         : filterVisibleDraftRecords(contracts, {
             actorUserId,
             getStatus: (contract) => contract.status,
             getOwnerUserIds: (contract) => [contract.recordedByUserId]
           });
       const visibleSupplements = isSummaryOnly
-        ? supplements.filter((supp) => supp.status === "effective" && !supp.voidedAt)
+        ? supplements.filter((supp) => isEffectiveOwnerContractStatus(supp.status) && !supp.voidedAt)
         : filterVisibleDraftRecords(supplements, {
             actorUserId,
             getStatus: (supp) => supp.status,
@@ -233,7 +243,7 @@ export class ProjectOwnerContractService {
       let pendingConfirmCount = 0;
       let hasUncappedEffective = false;
       for (const item of items) {
-        if (item.status === "effective") {
+        if (isEffectiveOwnerContractStatus(item.status)) {
           effectiveCount += 1;
           if (!isSummaryOnly) {
             if (item.effectiveAmountCents !== null) {
@@ -353,7 +363,7 @@ export class ProjectOwnerContractService {
         filteredContracts.push({ contract, summaryOnly: false, roles });
         continue;
       }
-      if (hasOwnerContractSummaryReadRole(roles) && contract.status === "effective" && !contract.voidedAt) {
+      if (hasOwnerContractSummaryReadRole(roles) && isEffectiveOwnerContractStatus(contract.status) && !contract.voidedAt) {
         hasAnySummaryOnlyContract = true;
         filteredContracts.push({ contract, summaryOnly: true, roles });
       }
@@ -388,7 +398,7 @@ export class ProjectOwnerContractService {
       const canConfirm = !summaryOnly && roles.includes("contract_director");
       const rawSupps = supplementsByContractId.get(contract.id) ?? [];
       const visibleSupps = summaryOnly
-        ? rawSupps.filter((s) => s.status === "effective" && !s.voidedAt)
+        ? rawSupps.filter((s) => isEffectiveOwnerContractStatus(s.status) && !s.voidedAt)
         : filterVisibleDraftRecords(rawSupps, {
             actorUserId,
             getStatus: (s) => s.status,
@@ -411,7 +421,7 @@ export class ProjectOwnerContractService {
     let effectiveCount = 0;
     let pendingConfirmCount = 0;
     for (const item of items) {
-      if (item.status === "effective") {
+      if (isEffectiveOwnerContractStatus(item.status)) {
         effectiveCount += 1;
         if (item.effectiveAmountCents !== null) {
           effectiveFixedTotalCents += BigInt(item.effectiveAmountCents);
@@ -514,11 +524,11 @@ export class ProjectOwnerContractService {
         contractingMode === "self_operated"
           ? await resolveGeneralContractorCompanyInfo(tx, project, selfOperatedAnchor)
           : null;
-      if (isSummaryOnly && (contract.status !== "effective" || contract.voidedAt !== null)) {
+      if (isSummaryOnly && (!isEffectiveOwnerContractStatus(contract.status) || contract.voidedAt !== null)) {
         throw new ForbiddenException("当前岗位仅可查看已生效的业主主合同摘要");
       }
       const visibleSupplements = isSummaryOnly
-        ? supplements.filter((s) => s.status === "effective" && !s.voidedAt)
+        ? supplements.filter((s) => isEffectiveOwnerContractStatus(s.status) && !s.voidedAt)
         : filterVisibleDraftRecords(supplements, {
             actorUserId,
             getStatus: (s) => s.status,
@@ -704,7 +714,7 @@ export class ProjectOwnerContractService {
               id: { not: existing.id },
               fileId: resolved.fileId,
               voidedAt: null,
-              status: { in: ["pending_confirm", "effective"] }
+              status: { in: [...ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES] }
             },
             select: { id: true }
           });
@@ -819,7 +829,7 @@ export class ProjectOwnerContractService {
             projectId,
             contractCode: resolved.contractCode,
             voidedAt: null,
-            status: { in: ["pending_confirm", "effective"] }
+            status: { in: [...ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES] }
           },
           select: { id: true }
         });
@@ -831,7 +841,7 @@ export class ProjectOwnerContractService {
             id: { not: existing.id },
             fileId: resolved.fileId,
             voidedAt: null,
-            status: { in: ["pending_confirm", "effective"] }
+            status: { in: [...ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES] }
           },
           select: { id: true }
         });
@@ -984,7 +994,7 @@ export class ProjectOwnerContractService {
     }
     if (typeof (this.prisma as unknown as { projectOwnerContract?: { findFirst?: unknown } })?.projectOwnerContract?.findFirst === "function") {
       const target = await this.prisma.projectOwnerContract.findFirst({
-        where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
+        where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
         select: { id: true }
       });
       if (!target) {
@@ -1000,7 +1010,7 @@ export class ProjectOwnerContractService {
       await lockMasterDataRow(tx, "Project", projectId);
       const now = new Date();
       const target = await tx.projectOwnerContract.findFirst?.({
-        where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
+        where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
         select: { id: true }
       });
       if (target === null) {
@@ -1008,7 +1018,7 @@ export class ProjectOwnerContractService {
       }
       await assertPasswordInTx(tx);
       const updated = await tx.projectOwnerContract.updateMany({
-        where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
+        where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
         data: {
           status: "voided",
           voidedAt: now,
@@ -1072,7 +1082,7 @@ export class ProjectOwnerContractService {
       }
       if (typeof (this.prisma as unknown as { projectOwnerContract?: { findFirst?: unknown } })?.projectOwnerContract?.findFirst === "function") {
         const ownerContract = await this.prisma.projectOwnerContract.findFirst({
-          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+          where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null }
         });
         if (!ownerContract) {
           throw new BadRequestException("只有已生效的业主主合同才能登记补充协议");
@@ -1102,7 +1112,7 @@ export class ProjectOwnerContractService {
           : "contract_staff";
 
         const ownerContract = await tx.projectOwnerContract.findFirst({
-          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+          where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null }
         });
         if (!ownerContract) {
           throw new BadRequestException("只有已生效的业主主合同才能登记补充协议");
@@ -1220,7 +1230,7 @@ export class ProjectOwnerContractService {
     ) {
       const [ownerContract, supplement] = await Promise.all([
         this.prisma.projectOwnerContract.findFirst({
-          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+          where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null }
         }),
         this.prisma.projectOwnerContractSupplement.findFirst({
           where: { id: supplementId, ownerContractId, projectId, status: "pending_confirm", voidedAt: null }
@@ -1247,7 +1257,7 @@ export class ProjectOwnerContractService {
       await lockOwnerContractSupplementRow(tx, projectId, ownerContractId, supplementId);
       const [ownerContract, supplement] = await Promise.all([
         tx.projectOwnerContract.findFirst({
-          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+          where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null }
         }),
         tx.projectOwnerContractSupplement.findFirst({
           where: { id: supplementId, ownerContractId, projectId, status: "pending_confirm", voidedAt: null }
@@ -1429,7 +1439,7 @@ export class ProjectOwnerContractService {
         const resolved = resolveSupplementMutationFields(existing, input);
         if (resolved.changeDirection === "decrease") {
           const ownerContract = await tx.projectOwnerContract.findFirst({
-            where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+            where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null }
           });
           if (ownerContract) {
             await assertDecreaseNotBelowZero(tx, ownerContract, resolved.amountDeltaCents);
@@ -1443,7 +1453,7 @@ export class ProjectOwnerContractService {
               id: { not: existing.id },
               fileId: resolved.fileId,
               voidedAt: null,
-              status: { in: ["pending_confirm", "effective"] }
+              status: { in: [...ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES] }
             },
             select: { id: true }
           });
@@ -1528,7 +1538,7 @@ export class ProjectOwnerContractService {
           throw new ForbiddenException("只有原登记人可以重新提交补充协议");
         }
         const ownerContract = await tx.projectOwnerContract.findFirst({
-          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+          where: { id: ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null }
         });
         if (!ownerContract) {
           throw new ConflictException("对应业主主合同未生效或已作废，不能重新提交补充协议");
@@ -1554,7 +1564,7 @@ export class ProjectOwnerContractService {
             ownerContractId,
             supplementCode: resolved.supplementCode,
             voidedAt: null,
-            status: { in: ["pending_confirm", "effective"] }
+            status: { in: [...ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES] }
           },
           select: { id: true }
         });
@@ -1566,7 +1576,7 @@ export class ProjectOwnerContractService {
             id: { not: existing.id },
             fileId: resolved.fileId,
             voidedAt: null,
-            status: { in: ["pending_confirm", "effective"] }
+            status: { in: [...ACTIVE_OR_PENDING_OWNER_CONTRACT_STATUSES] }
           },
           select: { id: true }
         });
@@ -1716,7 +1726,7 @@ export class ProjectOwnerContractService {
     }
     if (typeof (this.prisma as unknown as { projectOwnerContractSupplement?: { findFirst?: unknown } })?.projectOwnerContractSupplement?.findFirst === "function") {
       const target = await this.prisma.projectOwnerContractSupplement.findFirst({
-        where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },
+        where: { id: supplementId, ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
         select: { id: true }
       });
       if (!target) {
@@ -1731,7 +1741,7 @@ export class ProjectOwnerContractService {
     return this.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
       const target = await tx.projectOwnerContractSupplement.findFirst?.({
-        where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },
+        where: { id: supplementId, ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
         select: { id: true }
       });
       if (target === null) {
@@ -1740,7 +1750,7 @@ export class ProjectOwnerContractService {
       await assertPasswordInTx(tx);
       const now = new Date();
       const updated = await tx.projectOwnerContractSupplement.updateMany({
-        where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },
+        where: { id: supplementId, ownerContractId, projectId, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
         data: {
           status: "voided",
           voidedAt: now,
@@ -1775,7 +1785,7 @@ async function assertDecreaseNotBelowZero(
       : ownerContract.estimatedAmountCents;
   if (base === null) return;
   const existing = await tx.projectOwnerContractSupplement.findMany({
-    where: { ownerContractId: ownerContract.id, status: "effective", voidedAt: null },
+    where: { ownerContractId: ownerContract.id, status: { in: [...EFFECTIVE_OWNER_CONTRACT_STATUSES] }, voidedAt: null },
     select: { changeDirection: true, amountDeltaCents: true }
   });
   let current = base;
@@ -1960,7 +1970,7 @@ function formatOwnerContractItem(
 ) {
   let supplementDeltaCents = 0n;
   for (const s of supplements) {
-    if (s.status !== "effective" || s.voidedAt) continue;
+    if (!isEffectiveOwnerContractStatus(s.status) || s.voidedAt) continue;
     if (s.changeDirection === "increase") supplementDeltaCents += s.amountDeltaCents;
     else if (s.changeDirection === "decrease") supplementDeltaCents -= s.amountDeltaCents;
   }
@@ -1985,7 +1995,7 @@ function formatOwnerContractItem(
       if (canRecord && contract.recordedByUserId === actorUserId) {
         availableActions.push("resubmit", "abandon");
       }
-    } else if (contract.status === "effective" && !contract.voidedAt) {
+    } else if (isEffectiveOwnerContractStatus(contract.status) && !contract.voidedAt) {
       if (canRecord) availableActions.push("record_supplement");
       if (canConfirm) availableActions.push("void");
     }
@@ -2062,7 +2072,7 @@ function formatOwnerContractItem(
           if (canRecord && s.recordedByUserId === actorUserId) {
             sActions.push("resubmit", "abandon");
           }
-        } else if (s.status === "effective" && !s.voidedAt && canConfirm) {
+        } else if (isEffectiveOwnerContractStatus(s.status) && !s.voidedAt && canConfirm) {
           sActions.push("void");
         }
       }

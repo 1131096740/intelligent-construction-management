@@ -48,6 +48,21 @@ for (const [label, viewport] of [
     await signedSettlementFixture(page, "confirmed");
     const pageErrors: string[] = [];
     page.on("pageerror", error => pageErrors.push(error.message));
+    await page.route(url => url.pathname === "/api/me/notifications", route => route.fulfill({
+      json: { unreadCount: 0, items: [] }
+    }));
+    await page.route(url => url.pathname === "/api/settlements/ledger-cross-counts", route => route.fulfill({
+      json: {
+        effectiveTotal: rows.length,
+        effectiveByCategory: { inside: rows.length, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 0,
+        inProgressByStage: { pending_review: 0, pending_confirm: 0, legacy_in_progress: 0 }
+      }
+    }));
+    await page.route(url => url.pathname === "/api/company-entities", route => route.fulfill({
+      json: [{ id: "co-1", name: "四川建工智管建筑工程有限公司" }]
+    }));
     await page.route(url => url.pathname === "/api/contract-relationship-ledger", route => {
       const query = new URL(route.request().url()).searchParams;
       const filtered = query.get("section") === "settlements" && query.get("keyword") === keyword && query.get("sort") === sort;
@@ -79,20 +94,21 @@ for (const [label, viewport] of [
     await expect(page.getByRole("heading", { name: "结算台账", exact: true })).toBeVisible();
     const search = page.getByPlaceholder("搜索结算编号、合同、项目或甲乙方");
     await search.fill(keyword);
-    await page.getByRole("button", { name: "更多筛选", exact: true }).click();
+    await page.getByRole("button", { name: /更多筛选/u }).click();
     await page.locator("label").filter({ hasText: "排序" }).locator(".t-select").click();
-    await page.getByText("确认日期从早到晚", { exact: true }).click();
     const listRequest = page.waitForRequest(request => {
       const url = new URL(request.url());
       return url.pathname === "/api/contract-relationship-ledger" && url.searchParams.has("keyword");
     });
-    await page.getByRole("button", { name: "查询", exact: true }).click();
+    await page.getByText("确认日期从早到晚", { exact: true }).click();
     const listQuery = new URL((await listRequest).url()).searchParams;
     expect(Object.fromEntries(listQuery)).toEqual({ section: "settlements", keyword, sort });
 
     const offsetRow = page.getByRole("row").filter({ hasText: "JS-421-PRECISION-OFFSET" });
     await expect(offsetRow.getByText("已复核入账", { exact: true })).toBeVisible();
-    const amount = offsetRow.getByText("¥-25.5001", { exact: true });
+    const amount = label === "手机"
+      ? offsetRow.getByText(/−¥25\.50.*−¥25\.5001/u)
+      : offsetRow.getByText("¥-25.5001", { exact: true });
     await expect(amount).toBeVisible();
     if (label === "手机") {
       await offsetRow.scrollIntoViewIfNeeded();
@@ -102,7 +118,7 @@ for (const [label, viewport] of [
       const precisionAmount = page
         .getByRole("row")
         .filter({ hasText: /JS-421-PRECISION(?!-OFFSET)/u })
-        .getByText("¥1234567890123456.7890", { exact: true });
+        .getByText(/¥1,234,567,890,123,456\.79.*1,234,567,890,123,456\.7890/u);
       await precisionAmount.scrollIntoViewIfNeeded();
       await expect(precisionAmount).toBeInViewport({ ratio: 1 });
     }

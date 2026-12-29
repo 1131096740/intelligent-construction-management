@@ -14,10 +14,10 @@
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
     "pagesMissingResponsiveSkeleton": 1,
-    "pageScopedStyleLines": 10103,
-    "rawTagInPages": 276,
+    "pageScopedStyleLines": 9977,
+    "rawTagInPages": 272,
     "warningButtonInPages": 42,
-    "brandColorInPages": 85,
+    "brandColorInPages": 84,
     "pseudoIconOrAbbrev": 0
   },
   "ratchets": {
@@ -252,7 +252,6 @@
       "src/pages/settings/HandwrittenSignaturePage.vue": 39,
       "src/pages/settings/SettingsPage.vue": 386,
       "src/pages/settlements/SettlementDetailPage.vue": 308,
-      "src/pages/settlements/SettlementListPage.vue": 126,
       "src/pages/settlements/SignedContractSettlementPage.vue": 178,
       "src/pages/settlements/SignedSettlementLedgerPage.vue": 10,
       "src/pages/spot-procurement/SpotProcurementDetailPage.vue": 220,
@@ -332,7 +331,6 @@
       "src/pages/settings/components/JgActiveSessionsPanel.vue": 2,
       "src/pages/settlements/SettlementDetailPage.vue": 5,
       "src/pages/settlements/SignedContractSettlementPage.vue": 1,
-      "src/pages/settlements/components/FullSettlementLedgerPanel.vue": 4,
       "src/pages/spot-procurement/SpotProcurementDetailPage.vue": 6
     },
     "warningButtonInPages": {
@@ -395,7 +393,6 @@
       "src/pages/settings/ApprovalFlowReadonlyPanel.vue": 1,
       "src/pages/settings/SettingsPage.vue": 2,
       "src/pages/settlements/SettlementDetailPage.vue": 2,
-      "src/pages/settlements/SettlementListPage.vue": 1,
       "src/pages/settlements/SignedContractSettlementPage.vue": 1,
       "src/pages/settlements/components/FullSettlementLedgerPanel.vue": 1,
       "src/pages/spot-procurement/SpotProcurementDetailPage.vue": 2,

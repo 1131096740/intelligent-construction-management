@@ -893,5 +893,24 @@ describe("project-owner-settlement-payment", () => {
       expect(readPositions).toEqual(OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS);
       expect(readPositions).not.toContain("super_admin");
     });
+
+    it("B11: resolveDefaultOwnerName recognizes both effective and confirmed owner contracts", () => {
+      expect(
+        resolveDefaultOwnerName({
+          ownerContracts: [
+            { ownerName: "待确认业主", status: "pending_confirm" },
+            { ownerName: "已生效城投业主", status: "effective" }
+          ]
+        })
+      ).toBe("已生效城投业主");
+      expect(
+        resolveDefaultOwnerName({
+          ownerContracts: [
+            { ownerName: "待确认业主", status: "pending_confirm" },
+            { ownerName: "历史确认业主", status: "confirmed" }
+          ]
+        })
+      ).toBe("历史确认业主");
+    });
   });
 });

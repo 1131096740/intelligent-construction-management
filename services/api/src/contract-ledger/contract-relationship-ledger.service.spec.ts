@@ -15,9 +15,17 @@ function harness() {
     projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
     projectOwnerContract: { findMany: jest.fn().mockResolvedValue([]) },
     settlement: { findMany: jest.fn().mockResolvedValue([]) },
-    $queryRaw: jest.fn((sql: TemplateStringsArray): Promise<unknown[]> => Promise.resolve(sql.join("").includes("pg_current_xact_id")
-      ? [{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]
-      : [{ rows: [] }])),
+    $queryRaw: jest.fn((sql: TemplateStringsArray | { strings?: readonly string[]; sql?: string }): Promise<unknown[]> => {
+      const raw = sql as { strings?: readonly string[]; sql?: string };
+      const text = Array.isArray(sql) ? sql.join("") : (raw?.strings?.join("") ?? raw?.sql ?? "");
+      if (text.includes("pg_current_xact_id")) {
+        return Promise.resolve([{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]);
+      }
+      if (text.includes("ApprovalInstance")) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([{ rows: [] }]);
+    }),
     projectUpstreamSettlement: { findMany: jest.fn().mockResolvedValue([]) },
     paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
     paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
@@ -585,7 +593,7 @@ describe("跨页面统一签约关系台账", () => {
 
   it("全口径结算台账纳入历史接管期初（可读编号、非HT-OPEN）、已签结算、表外/对上/业主补录与旧系统结算，并按来源筛选且不跨关系混加", async () => {
     const { service, tx, visibility } = harness();
-    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["super_admin"]]]));
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["contract_director"]]]));
     tx.contract.findMany.mockResolvedValue([
       { id: "c", projectId: "p", code: "HT1", name: "材料合同", counterparty: "供应商", source: "historical_takeover" },
       { id: "c-none", projectId: "p", code: "HT-NONE", name: "无等级历史合同", counterparty: "班组乙", source: "historical_takeover" },
@@ -722,7 +730,7 @@ describe("跨页面统一签约关系台账", () => {
     expect(ownerRow).toMatchObject({
       sourceMode: "post_sign_record",
       relationship: "owner",
-      detailPath: "/合同工作台/已签补录?type=owner&projectId=p"
+      detailPath: "/业主结算与收款?projectId=p"
     });
 
     // 4 类关系独立小计，不跨关系混加；tk-1 不重复计数
@@ -1096,6 +1104,230 @@ describe("跨页面统一签约关系台账", () => {
     expect(result.totals).toEqual([
       expect.objectContaining({ relationship: "inside", count: 1, knownAmountCents: "100000" })
     ]);
+  });
+
+  it("B4: includes new ProjectOwnerSettlementEntry rows in settlements ledger alongside legacy ProjectUpstreamSettlement with exact 4-decimal precision", async () => {
+    const { service, tx, visibility } = harness();
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([["p", ["budget_director"]]])
+    );
+    (tx as Record<string, unknown>).projectOwnerSettlementEntry = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "ose-1",
+          projectId: "p",
+          ownerName: "城投业主集团",
+          ownerSubjectId: "owner:城投业主集团",
+          settledAt: new Date("2026-10-18T00:00:00.000Z"),
+          amountYuan: { toString: () => "350000.1234" },
+          affiliateAssignmentId: "aff-1",
+          affiliateBusinessPartyVersionId: "bpv-1",
+          voucherFileId: "f-1",
+          voucherSha256: "a".repeat(64),
+          recordedByUserId: "u-rec",
+          recordedAt: new Date("2026-10-19T02:00:00.000Z"),
+          periodLabel: "2026年10月业主产值结算",
+          remark: "新表业主结算"
+        }
+      ])
+    };
+    (tx as Record<string, unknown>).projectAffiliateAssignment = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "aff-1", affiliateNameSnapshot: "华建施工集团" }
+      ])
+    };
+    tx.projectUpstreamSettlement.findMany.mockResolvedValue([
+      {
+        id: "us-legacy-1",
+        projectId: "p",
+        periodLabel: "历史第1期业主结算",
+        approvingPartyName: "城投业主集团",
+        affiliateNameSnapshot: "华建施工集团",
+        approvedAmountCents: 15_000_000n,
+        settledAt: new Date("2026-10-10T00:00:00.000Z"),
+        createdAt: new Date("2026-10-10T00:00:00.000Z"),
+        recordedByUserId: "u-rec"
+      }
+    ]);
+
+    const result = await service.list("actor", { section: "settlements", asOf: "2026-10-19" });
+    const newEntryRow = result.rows.find((r) => r.id === "ose-1");
+    expect(newEntryRow).toMatchObject({
+      relationship: "owner",
+      sourceMode: "post_sign_record",
+      reference: "2026年10月业主产值结算",
+      signingParty: "城投业主集团",
+      counterparty: "华建施工集团",
+      amountYuan: "350000.1234",
+      amountCents: null,
+      detailPath: "/业主结算与收款?projectId=p"
+    });
+    const ownerTotal = result.totals.find((t) => t.relationship === "owner");
+    expect(ownerTotal).toMatchObject({
+      count: 2,
+      knownAmountYuan: "500000.1234"
+    });
+  });
+
+  it("B11 + B19 + 14-role settlement ledger alignment: enforces 14-role access (blocks super_admin/material_staff, allows 4 new roles) and role-safe detailPaths", async () => {
+    const { service, tx, visibility } = harness();
+
+    // super_admin & material_staff denied on settlements
+    for (const deniedRole of ["super_admin", "material_staff", "engineering_director", "employee"]) {
+      visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+        new Map([["p", [deniedRole]]])
+      );
+      await expect(service.list("actor", { section: "settlements" })).rejects.toThrow(
+        "当前岗位无权读取结算台账"
+      );
+    }
+
+    // 4 newly added roles allowed on settlements, STILL denied on payments
+    for (const addedRole of ["contract_staff", "budget_staff", "material_director", "budget_director"]) {
+      visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+        new Map([["p", [addedRole]]])
+      );
+      await expect(service.list("actor", { section: "settlements" })).resolves.toBeDefined();
+      await expect(service.list("actor", { section: "payments" })).rejects.toThrow(
+        "当前岗位无权读取合同付款台账"
+      );
+    }
+
+    // B19 detailPath safety for outside/upward & signed_settlement:
+    tx.projectAffiliateSettlementFact.findMany.mockImplementation(async (q) =>
+      q.select
+        ? []
+        : [
+            {
+              id: "ext-s-1",
+              projectId: "p",
+              contractLedgerId: "e",
+              affiliateCompanyContractId: null,
+              periodLabel: "12月表外结算",
+              affiliateNameSnapshot: "施工企业",
+              counterpartyName: "班组甲",
+              amountCents: 100_000n,
+              effectDirection: "increase",
+              settledAt: date,
+              createdAt: date
+            }
+          ]
+    );
+
+    // budget_staff lacks /项目经营, /结算工作台/已签登记, and unrelated legacy /结算管理/:id => empty detailPath for in-page summary modal
+    tx.settlement.findMany.mockResolvedValue([
+      {
+        id: "leg-eff-other",
+        code: "JS-LEG-OTHER",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v",
+        amountCents: 50_000n,
+        status: "effective",
+        preparedByUserId: "u-someone-else",
+        periodEnd: date,
+        createdAt: date
+      },
+      {
+        id: "leg-eff-mine",
+        code: "JS-LEG-MINE",
+        projectId: "p",
+        contractId: "c",
+        contractVersionId: "v",
+        amountCents: 60_000n,
+        status: "effective",
+        preparedByUserId: "actor",
+        periodEnd: date,
+        createdAt: date
+      }
+    ]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([["p", ["budget_staff"]]])
+    );
+    tx.$queryRaw.mockResolvedValueOnce([{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]);
+    tx.$queryRaw.mockResolvedValueOnce([
+      {
+        rows: [
+          {
+            id: "signed-ro-1",
+            projectId: "p",
+            contractKind: "downstream",
+            number: "JS-RO-1",
+            reviewedAt: date.toISOString(),
+            amountYuan: "1000.0000",
+            confirmedContractSource: {
+              relationship: "inside",
+              sourceRecordId: "v2",
+              sourceVersion: 2,
+              contractTypeKey: null,
+              name: "材料合同",
+              signingParty: "我方甲",
+              counterparty: "供应商",
+              companyEntityId: "company",
+              payerKind: "participating_company",
+              payerVersionId: "cv",
+              counterpartyKind: "downstream_counterparty",
+              counterpartyVersionId: null,
+              affiliateAssignmentId: null,
+              affiliateBusinessPartyVersionId: null
+            }
+          }
+        ]
+      }
+    ]);
+    const budgetView = await service.list("actor", { section: "settlements" });
+    expect(budgetView.rows.find((r) => r.id === "ext-s-1")?.detailPath).toBe("");
+    expect(budgetView.rows.find((r) => r.id === "signed-ro-1")?.detailPath).toBe("");
+    expect(budgetView.rows.find((r) => r.id === "leg-eff-other")?.detailPath).toBe("");
+    expect(budgetView.rows.find((r) => r.id === "leg-eff-mine")?.detailPath).toBe("/结算管理/leg-eff-mine");
+
+    // material_director HAS /项目经营 => gets affiliate-business settlement path (never /合同工作台/已签补录!)
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([["p", ["material_director"]]])
+    );
+    const matDirView = await service.list("actor", { section: "settlements" });
+    expect(matDirView.rows.find((r) => r.id === "ext-s-1")?.detailPath).toBe(
+      "/项目经营?projectId=p&tab=affiliate-business&subTab=settlement"
+    );
+
+    // B11: contracts section reads owner contract supplements with status IN ["effective", "confirmed"]
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([["p", ["contract_director"]]])
+    );
+    tx.projectOwnerContract.findMany.mockResolvedValue([
+      {
+        id: "oc-b11",
+        projectId: "p",
+        contractCode: "YZ-B11",
+        contractName: "业主主合同",
+        ownerName: "城投业主",
+        affiliateNameSnapshot: "施工企业",
+        amountCents: 10_000_000n,
+        estimatedAmountCents: null,
+        signedAt: date,
+        createdAt: date
+      }
+    ]);
+    (tx as Record<string, unknown>).projectOwnerContractSupplement = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          ownerContractId: "oc-b11",
+          status: "confirmed",
+          changeDirection: "increase",
+          amountDeltaCents: 2_000_000n
+        }
+      ])
+    };
+    const contractsRes = await service.list("actor", { section: "contracts" });
+    expect(
+      ((tx as Record<string, unknown>).projectOwnerContractSupplement as { findMany: jest.Mock })
+        .findMany
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: ["effective", "confirmed"] } })
+      })
+    );
+    expect(contractsRes.rows.find((r) => r.id === "oc-b11")?.amountCents).toBe("12000000");
   });
 
 });

@@ -12,6 +12,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  InternalServerErrorException,
   Optional,
   Param,
   Post,
@@ -23,7 +24,9 @@ import {
   UseInterceptors
 } from "@nestjs/common";
 import {
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
+  SETTLEMENT_LEDGER_READ_ROLE_KEYS,
   SETTLEMENT_WORKBENCH_VIEWS,
   type SettlementWorkbenchView
 } from "@jiangkong/shared-domain";
@@ -41,6 +44,12 @@ import { GenerateSettlementPdfArchiveDto } from "./dto/generate-settlement-pdf-a
 import { UploadSettlementArchiveFileDto } from "./dto/upload-settlement-archive-file.dto";
 import { SettlementReadService } from "./settlement-read.service";
 import { SignedSettlementLedgerService } from "./signed-settlement-ledger.service";
+import { SettlementWorkbenchUnifiedService } from "./settlement-workbench-unified.service";
+import {
+  SettlementLedgerCrossCountsQueryDto,
+  SettlementWorkbenchUnifiedExportQueryDto,
+  SettlementWorkbenchUnifiedQueryDto
+} from "./dto/settlement-workbench-unified.dto";
 import {
   SETTLEMENT_ATTACHMENT_TEMPLATE_MIME,
   SettlementAttachmentTemplateService
@@ -62,7 +71,8 @@ export class SettlementController {
     private readonly projectVisibility: ProjectVisibilityService,
     @Optional() private readonly files?: FileService,
     @Optional() private readonly dutyNotifications?: SettlementArchiveNotificationService,
-    @Optional() private readonly signedSettlementLedger?: SignedSettlementLedgerService
+    @Optional() private readonly signedSettlementLedger?: SignedSettlementLedgerService,
+    @Optional() private readonly unifiedWorkbench?: SettlementWorkbenchUnifiedService
   ) {}
 
   @Get()
@@ -179,6 +189,54 @@ export class SettlementController {
       "Content-Length": String(result.buffer.length)
     });
     return new StreamableFile(result.buffer);
+  }
+
+  @Get("workbench-unified")
+  @RequireScopedPositions(...CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按结算台账14岗权限边界、可见项目、草稿隐私与参与范围严格过滤统一结算工作台")
+  async workbenchUnified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query?: SettlementWorkbenchUnifiedQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一结算工作台服务尚未就绪");
+    }
+    return this.unifiedWorkbench.listUnified(user.id, query ?? {});
+  }
+
+  @Get("workbench-unified/export")
+  @RequireScopedPositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @ServiceScopedAuth("服务层通过exportableProjectIds按分项目导出岗位与当前筛选条件全量导出统一结算工作台")
+  async exportWorkbenchUnified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true })
+    response: { set: (headers: Record<string, string>) => void },
+    @Query() query?: SettlementWorkbenchUnifiedExportQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一结算工作台服务尚未就绪");
+    }
+    const exportableIds = await this.exportableProjectIds(user.id);
+    const result = await this.unifiedWorkbench.exportUnified(user.id, exportableIds, query ?? {});
+    response.set({
+      "Content-Type": XLSX_MIME,
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
+      "Content-Length": String(result.buffer.length)
+    });
+    return new StreamableFile(result.buffer);
+  }
+
+  @Get("ledger-cross-counts")
+  @RequireScopedPositions(...SETTLEMENT_LEDGER_READ_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按结算台账14岗可见项目返回结算工作台办理中与结算台账同源对账计数")
+  async ledgerCrossCounts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query?: SettlementLedgerCrossCountsQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一结算工作台服务尚未就绪");
+    }
+    return this.unifiedWorkbench.getLedgerCrossCounts(user.id, query?.projectId);
   }
 
   private async exportableProjectIds(userId: string): Promise<string[]> {

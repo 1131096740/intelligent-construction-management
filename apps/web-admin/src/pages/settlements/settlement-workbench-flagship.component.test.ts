@@ -7,17 +7,21 @@ import { useAuthStore } from "../../auth/auth.store";
 import { webAdminRoutes } from "../../routes/route-records";
 
 const mocks = vi.hoisted(() => ({
-  fetchSettlementWorkbenchLedger: vi.fn(),
-  downloadSettlementLedgerExport: vi.fn(),
+  fetchSettlementWorkbenchUnified: vi.fn(),
+  fetchSettlementLedgerCrossCounts: vi.fn(),
+  exportSettlementWorkbenchUnified: vi.fn(),
   fetchProjects: vi.fn(),
+  fetchActiveCompanyEntities: vi.fn(),
+  fetchProjectOperatingProfile: vi.fn(),
   fetchContractRelationshipLedger: vi.fn(),
   exportContractRelationshipLedger: vi.fn(),
   saveBlob: vi.fn()
 }));
 
 vi.mock("../../api/core-flow-read.api", () => ({
-  fetchSettlementWorkbenchLedger: mocks.fetchSettlementWorkbenchLedger,
-  downloadSettlementLedgerExport: mocks.downloadSettlementLedgerExport,
+  fetchSettlementWorkbenchUnified: mocks.fetchSettlementWorkbenchUnified,
+  fetchSettlementLedgerCrossCounts: mocks.fetchSettlementLedgerCrossCounts,
+  exportSettlementWorkbenchUnified: mocks.exportSettlementWorkbenchUnified,
   fetchProjects: mocks.fetchProjects,
   saveBlob: mocks.saveBlob
 }));
@@ -26,6 +30,18 @@ vi.mock("../../api/contract-relationship-ledger.api", () => ({
   fetchContractRelationshipLedger: mocks.fetchContractRelationshipLedger,
   exportContractRelationshipLedger: mocks.exportContractRelationshipLedger
 }));
+
+vi.mock("../../api/company-entity.api", () => ({
+  fetchActiveCompanyEntities: mocks.fetchActiveCompanyEntities
+}));
+
+vi.mock("../../api/project-operating-profile.api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/project-operating-profile.api")>();
+  return {
+    ...actual,
+    fetchProjectOperatingProfile: mocks.fetchProjectOperatingProfile
+  };
+});
 
 vi.mock("tdesign-vue-next", () => ({
   MessagePlugin: {
@@ -54,7 +70,8 @@ async function flushPromises() {
 async function renderWithCapture(
   component: Component,
   props: Record<string, unknown> = {},
-  roleKeys: string[] = ["contract_staff", "contract_director"]
+  roleKeys: string[] = ["contract_staff", "contract_director"],
+  initialRoute = "/结算工作台"
 ) {
   const captured: CapturedCall[] = [];
   const storeRegistry = createStoreRegistry();
@@ -65,6 +82,7 @@ async function renderWithCapture(
     username: "contract-staff",
     name: "合同经办",
     roleKeys,
+    globalRoleKeys: roleKeys,
     permissions: [],
     departmentId: null,
     departmentName: null,
@@ -75,7 +93,7 @@ async function renderWithCapture(
     history: createMemoryHistory(),
     routes: webAdminRoutes
   });
-  await router.push("/结算工作台");
+  await router.push(initialRoute);
   await router.isReady();
 
   const createStub = (name: string, tag = "div") =>
@@ -111,7 +129,7 @@ async function renderWithCapture(
           rows.map((row, rowIndex) =>
             h(
               "div",
-              { key: String(row.id ?? rowIndex) },
+              { key: String(row.rowKey ?? row.id ?? rowIndex) },
               columns.map((col) => slots[col.colKey]?.({ row, rowIndex }) ?? String(row[col.colKey] ?? ""))
             )
           )
@@ -148,6 +166,8 @@ async function renderWithCapture(
     "TRadioButton",
     "TLoading",
     "TDialog",
+    "TDescriptions",
+    "TDescriptionsItem",
     "TForm",
     "TFormItem",
     "TRadio",
@@ -161,49 +181,97 @@ async function renderWithCapture(
   return { html, captured, router };
 }
 
-describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavior", () => {
+describe("Plan B flagship SettlementListPage & FullSettlementLedgerPanel behavior", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.fetchProjects.mockResolvedValue([
       { id: "proj-1", code: "P01", name: "西山区新运粮河项目" },
       { id: "proj-2", code: "P02", name: "盘龙区市政道路项目" }
     ]);
-    mocks.fetchSettlementWorkbenchLedger.mockResolvedValue({
-      rows: [
+    mocks.fetchActiveCompanyEntities.mockResolvedValue([
+      { id: "co-1", name: "建工主体公司" }
+    ]);
+    mocks.fetchProjectOperatingProfile.mockResolvedValue({
+      projectId: "proj-1",
+      contractingMode: "external_construction_enterprise"
+    });
+    mocks.fetchSettlementLedgerCrossCounts.mockResolvedValue({
+      effectiveTotal: 5,
+      effectiveByCategory: { inside: 3, outside: 1, upward: 0, owner: 1 },
+      unclassifiedCount: 0,
+      inProgressTotal: 2,
+      inProgressByStage: { pending_review: 1, pending_confirm: 1, legacy_in_progress: 0 }
+    });
+    mocks.fetchSettlementWorkbenchUnified.mockResolvedValue({
+      items: [
         {
-          id: "set-1",
+          rowKey: "signed_contract_settlement:set-1",
+          recordKind: "signed_contract_settlement",
+          entityId: "set-1",
           settlementId: "set-1",
+          sourceMode: "signed_settlement",
+          sourceModeLabel: "已签结算登记",
+          relationship: "inside",
+          relationshipLabel: "表内下游",
+          direction: "positive",
+          code: "JS-2026-001",
+          title: "主材采购合同 12月已签结算",
+          period: "2026-12",
           projectId: "proj-1",
-          lifecycleKind: "formal_record",
-          status: "effective",
-          settlementNo: "JS-2026-001",
+          projectName: "西山区新运粮河项目",
+          projectContractingMode: "external_construction_enterprise",
+          contractKind: "downstream",
+          contractId: "con-1",
           contractNo: "HT-2026-001",
           contractName: "主材采购合同",
+          signingParty: "建工公司",
           counterparty: "云南建材有限公司",
-          initiatorName: "张三",
-          project: "西山区新运粮河项目",
-          period: "2026-12",
-          amount: "¥57,600.00",
-          paymentTermsVersion: "v1",
-          currentNode: "已生效",
-          nodeTone: "success",
-          ownerDepartment: "合同部",
-          pendingOwner: "—",
-          stalledFor: "—",
-          returnReason: "—",
-          nextAction: "可发起付款",
+          settlementCategory: "progress",
+          settlementCategoryLabel: "进度结算",
+          amountCents: "5760000",
+          amountYuan: "57600.0000",
+          amountDisplay: "¥57,600.00",
+          payableAmountYuan: "57600.0000",
+          retentionWithheldYuan: "0.0000",
+          deductionAmountYuan: "0.0000",
+          status: "pending_review",
+          statusLabel: "待合同主管复核",
+          bucket: "in_progress",
+          stage: "pending_review",
+          stageLabel: "待合同主管复核",
+          currentHandlerLabel: "合同主管",
+          currentHandlerNames: ["合同主管"],
+          currentHandlerMode: "single",
+          isMyTurn: true,
+          returnReason: null,
+          ownerUserId: "user-contract-staff",
+          ownerName: "张三",
           createdAt: "2026-12-09T08:15:00.000Z",
-          updatedAt: "2026-12-10T10:30:00.000Z"
+          updatedAt: "2026-12-10T10:30:00.000Z",
+          targetPath: "/结算工作台/已签登记?projectId=proj-1&settlementId=set-1",
+          primaryActionLabel: "去复核",
+          canDeleteDraft: false,
+          draftRevision: 1
         }
       ],
       meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-      summary: {
-        pending_action: 1,
+      viewCounts: {
+        in_progress: 1,
         my_drafts: 0,
-        in_approval: 0,
-        pending_archive: 0,
-        effective: 1,
-        all: 2
+        returned_for_revision: 0,
+        ended: 0
+      },
+      stageCounts: {
+        pending_review: 1,
+        pending_confirm: 0,
+        legacy_in_progress: 0,
+        returned_for_revision: 0
+      },
+      effectiveCrossCount: {
+        canReadLedger: true,
+        effectiveTotal: 5,
+        effectiveByCategory: { inside: 3, outside: 1, upward: 0, owner: 1 },
+        unclassifiedCount: 0
       }
     });
     mocks.fetchContractRelationshipLedger.mockResolvedValue({
@@ -224,33 +292,31 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
           amountCents: "10000",
           statusLabel: "已确认",
           occurredAt: "2026-12-01",
-          createdAt: "2026-12-01T02:30:00.000Z"
+          createdAt: "2026-12-01T02:30:00.000Z",
+          detailPath: "/结算工作台/已签登记?projectId=proj-1&settlementId=rel-1"
         }
       ],
       totals: []
     });
   });
 
-  it("SettlementListPage renders V3 flagship shell/card/filter-bar, permanent 已签结算登记 entry, and forwards server filters to GET /settlements/workbench", async () => {
+  it("SettlementListPage renders Plan B V3 shell/card/filter-bar, 4 stage tabs, permanent 已签结算登记 entry, and forwards filters to GET /settlements/workbench-unified", async () => {
     const { html, captured } = await renderWithCapture(SettlementListPage);
 
-    // Flagship V3 structure: single JgLedgerCard + server-mode JgFilterBar + 6 views + permanent entry
     expect(html).toContain("jg-workbench-shell");
     expect(html).toContain("jg-ledger-card");
     expect(html).toContain('data-filter-mode="server"');
     expect(html).toContain("结算工作台");
     expect(html).toContain("已签结算登记");
     expect(html).toContain("查看结算台账");
-    expect(html).toContain("待我办理");
+    expect(html).toContain("办理中");
+    expect(html).toContain("我的草稿");
+    expect(html).toContain("退回待修改");
+    expect(html).toContain("已结束/已作废");
     expect(html).not.toContain("历史草稿");
-    expect(html).toContain("审批中");
-    expect(html).toContain("待归档");
-    expect(html).toContain("已生效");
-    expect(html).toContain("全部结算");
-    expect(html).not.toContain("已签结算台账（仅主管复核通过）");
-    expect(html).not.toContain("导出已签结算台账");
+    expect(html).not.toContain("待归档");
+    expect(html).not.toContain("全部结算");
 
-    // Header links stay same-tab (no target="_blank" on 已签结算登记 / 查看结算台账)
     expect(html).toContain('href="/结算工作台/已签登记"');
     expect(html).not.toMatch(/href="[^"]*已签登记"[^>]*target="_blank"/);
 
@@ -261,10 +327,14 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     (keywordInput!.attrs.onEnter as () => void)();
     await flushPromises();
 
-    expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
-      keyword: "HT-2026",
-      sort: "createdAt:desc"
-    });
+    expect(mocks.fetchSettlementWorkbenchUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        view: "in_progress",
+        keyword: "HT-2026",
+        page: 1,
+        pageSize: 20
+      })
+    );
 
     const projectSelect = captured.find(
       (item) => item.name === "TSelect" && item.attrs["aria-label"] === "按所属项目筛选"
@@ -274,76 +344,44 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     (projectSelect!.attrs.onChange as () => void)();
     await flushPromises();
 
-    const statusSelect = captured.find(
-      (item) => item.name === "TSelect" && item.attrs["aria-label"] === "按结算状态筛选"
+    const directionSelect = captured.find(
+      (item) => item.name === "TSelect" && item.attrs["aria-label"] === "按结算方向筛选"
     );
-    expect(statusSelect).toBeDefined();
-    (statusSelect!.attrs["onUpdate:modelValue"] as (value: string) => void)("effective");
-    (statusSelect!.attrs.onChange as () => void)();
+    expect(directionSelect).toBeDefined();
+    (directionSelect!.attrs["onUpdate:modelValue"] as (value: string) => void)("negative");
+    (directionSelect!.attrs.onChange as () => void)();
     await flushPromises();
 
-    expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
-      keyword: "HT-2026",
-      projectId: "proj-1",
-      status: "effective",
-      sort: "createdAt:desc"
-    });
-
-    // Click "更多筛选" toggle -> verify archiveStatus select forwards archiveStatus to API
-    const moreFilterBtn = captured.find(
-      (item) => item.name === "TButton" && item.attrs["aria-expanded"] === false
-    );
-    expect(moreFilterBtn).toBeDefined();
-    (moreFilterBtn!.attrs.onClick as () => void)();
-    await flushPromises();
-
-    // Re-render with expanded filter state by triggering search with keyword clear
-    (keywordInput!.attrs.onClear as () => void)();
-    await flushPromises();
-    expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
-      projectId: "proj-1",
-      status: "effective",
-      sort: "createdAt:desc"
-    });
-
-    // Header sort change forwards mapped backend sort key (amount -> settlementAmount, settlementNo -> code)
-    const tableCall = captured.find((item) => item.name === "TTable");
-    if (tableCall && typeof tableCall.attrs.onSortChange === "function") {
-      (tableCall.attrs.onSortChange as (sort: { sortBy: string; descending: boolean }) => void)({
-        sortBy: "amount",
-        descending: false
-      });
-      await flushPromises();
-      expect(mocks.fetchSettlementWorkbenchLedger).toHaveBeenLastCalledWith("all", 1, 20, {
+    expect(mocks.fetchSettlementWorkbenchUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        view: "in_progress",
+        keyword: "HT-2026",
         projectId: "proj-1",
-        status: "effective",
-        sort: "settlementAmount:asc"
-      });
-    }
+        direction: "negative",
+        page: 1,
+        pageSize: 20
+      })
+    );
 
-    // Read-only finance role does not see 历史草稿 tab or 已签结算登记 primary CTA
+    // Read-only finance role does not see 我的草稿 tab or 已签结算登记 primary CTA, but still sees 查看结算台账
     const readonlyRender = await renderWithCapture(SettlementListPage, {}, ["finance_director"]);
-    expect(readonlyRender.html).not.toContain("历史草稿");
-    expect(readonlyRender.html).not.toContain("已签结算登记");
+    expect(readonlyRender.html).not.toContain("我的草稿");
+    expect(readonlyRender.html).not.toContain("settlement-workbench-register-btn");
+    expect(readonlyRender.html).not.toContain('href="/结算工作台/已签登记"');
     expect(readonlyRender.html).toContain("查看结算台账");
   });
 
-  it("gates 查看结算台账 strictly by ledger_settlement navigation access (SENSITIVE_LEDGER_READ_ROLE_KEYS) to prevent 403", async () => {
+  it("gates 查看结算台账 strictly by ledger_settlement navigation access to prevent 403", async () => {
     for (const deniedRoles of [
-      ["contract_staff"],
-      ["budget_staff"],
       ["material_staff"],
       ["engineering_director"],
+      ["engineering_foreman"],
       ["employee"]
     ]) {
       const rendered = await renderWithCapture(SettlementListPage, {}, deniedRoles);
       expect(rendered.html).not.toContain("查看结算台账");
       expect(rendered.html).not.toContain('href="/结算台账"');
     }
-
-    const contractStaffRender = await renderWithCapture(SettlementListPage, {}, ["contract_staff"]);
-    expect(contractStaffRender.html).toContain("已签结算登记");
-    expect(contractStaffRender.html).not.toContain("查看结算台账");
 
     for (const allowedRoles of [
       ["contract_director"],
@@ -358,9 +396,12 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
   });
 
   it("FullSettlementLedgerPanel binds @change on sort dropdown and triggers server reload with selected sort", async () => {
-    const { captured } = await renderWithCapture(FullSettlementLedgerPanel, {
-      canExportLedger: true
-    });
+    const { captured } = await renderWithCapture(
+      FullSettlementLedgerPanel,
+      { canExportLedger: true },
+      ["contract_staff", "contract_director"],
+      "/结算台账?sort=createdAt:asc"
+    );
 
     const sortSelect = captured.find((item) => {
       if (item.name !== "TSelect") return false;
@@ -382,7 +423,6 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
       sort: "amount:desc"
     });
 
-    // Switching sort again triggers a fresh reload with the new sort key
     (sortSelect!.attrs["onUpdate:modelValue"] as (value: string) => void)("occurredAt:asc");
     (sortSelect!.attrs.onChange as () => void)();
     await flushPromises();
@@ -394,31 +434,29 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     });
   });
 
-  it("exports from settlement workbench ledger even on the effective tab without silently switching to SignedContractSettlement", async () => {
-    mocks.fetchSettlementWorkbenchLedger.mockResolvedValue({
-      rows: [],
-      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
-      summary: { pending_action: 0, my_drafts: 0, in_approval: 0, pending_archive: 0, effective: 1, all: 1 }
-    });
-    mocks.fetchProjects.mockResolvedValue([]);
-    mocks.downloadSettlementLedgerExport.mockResolvedValue(undefined);
+  it("exports from settlement workbench unified endpoint matching the active view", async () => {
+    mocks.exportSettlementWorkbenchUnified.mockResolvedValue(undefined);
 
     const { captured } = await renderWithCapture(SettlementListPage);
     const tabs = captured.find((item) => item.name === "TTabs");
     expect(tabs).toBeDefined();
-    (tabs!.attrs.onChange as (tab: string) => void)("effective");
+    (tabs!.attrs.onChange as (tab: string) => void)("returned_for_revision");
     await flushPromises();
 
     const exportBtn = captured.find(
       (item) =>
         item.name === "TButton" &&
         item.attrs.variant === "outline" &&
-        typeof item.attrs.onClick === "function" &&
-        item.attrs.size === "medium"
+        item.attrs["data-testid"] === "settlement-workbench-export-btn"
     );
     expect(exportBtn).toBeDefined();
     await (exportBtn!.attrs.onClick as () => Promise<void>)();
 
-    expect(mocks.downloadSettlementLedgerExport).toHaveBeenCalledTimes(1);
+    expect(mocks.exportSettlementWorkbenchUnified).toHaveBeenCalledTimes(1);
+    expect(mocks.exportSettlementWorkbenchUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        view: "returned_for_revision"
+      })
+    );
   });
 });

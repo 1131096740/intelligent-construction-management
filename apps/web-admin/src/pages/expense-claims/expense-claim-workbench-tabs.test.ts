@@ -1,8 +1,14 @@
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive, type Component, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExpenseClaimLedgerPage, ExpenseClaimWorkbenchView } from "../../api/expense-claim.api";
+import type {
+  ExpenseClaimLedgerPage,
+  ExpenseClaimLedgerRow,
+  ExpenseClaimWorkbenchView
+} from "../../api/expense-claim.api";
 import type { OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
+
+type ExpenseClaimWorkbenchTab = ExpenseClaimWorkbenchView | "offline_backfill";
 
 const runtime = vi.hoisted(() => ({
   path: "/费用与报销工作台",
@@ -82,6 +88,33 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
 
 import ExpenseClaimWorkbenchPage from "./ExpenseClaimWorkbenchPage.vue";
 
+function makeOnlineRow(index: number, overrides: Partial<ExpenseClaimLedgerRow> = {}): ExpenseClaimLedgerRow {
+  return {
+    id: `claim-${index}`,
+    code: `BX-${String(index).padStart(3, "0")}`,
+    claimType: "reimbursement",
+    claimTypeLabel: "员工报销",
+    categoryLabel: "差旅费",
+    status: "approval_pending",
+    statusLabel: "审批中",
+    projectId: "proj-1",
+    projectName: "测试项目",
+    companyName: "建工主体",
+    applicantName: "李四",
+    handledByName: "李四",
+    reason: `线上费用 #${index}`,
+    payeeName: "李四",
+    requestedAmountCents: "10000",
+    requestedAmountYuan: "100.00",
+    loanOffsetAmountCents: "0",
+    companyPayableAmountCents: "10000",
+    fundedAmountCents: "0",
+    createdAt: `2026-12-10T${String(index % 24).padStart(2, "0")}:00:00.000Z`,
+    updatedAt: `2026-12-10T${String(index % 24).padStart(2, "0")}:00:00.000Z`,
+    ...overrides
+  };
+}
+
 function makeOfflineItem(overrides: Partial<OfflineBackfillListItem>): OfflineBackfillListItem {
   return {
     id: "ob-default",
@@ -149,11 +182,17 @@ async function flushAll() {
   }
 }
 
-describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () => {
+describe("ExpenseClaimWorkbenchPage dedicated offline_backfill tab & server pagination isolation", () => {
   beforeEach(() => {
     setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     reactiveRoute.query = {};
+    runtime.user = {
+      id: "finance-1",
+      name: "财务主管甲",
+      globalRoleKeys: ["finance_director"],
+      roleKeys: ["finance_director"]
+    };
     Object.defineProperty(globalThis, "window", {
       value: {
         history: { state: {} },
@@ -246,27 +285,33 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
-      view: Ref<ExpenseClaimWorkbenchView>;
+      view: Ref<ExpenseClaimWorkbenchTab>;
       status: Ref<string>;
-      viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }>;
+      currentPage: Ref<number>;
+      displayTotal: Ref<number>;
+      totalPages: Ref<number>;
+      displayRows: Ref<Array<{ code: string; status: string; isOfflineBackfill?: boolean; applicantName: string; handledByName: string; payeeName: string }>>;
+      viewOptions: Ref<ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchTab }>>;
       statusOptions: ReadonlyArray<{ label: string; value: string }>;
       filteredOfflineRows: Ref<Array<{ code: string; status: string; applicantName: string; handledByName: string; payeeName: string }>>;
-      viewCountByKey: Ref<Record<ExpenseClaimWorkbenchView, number>>;
+      viewCountByKey: Ref<Record<ExpenseClaimWorkbenchTab, number>>;
       statusTone: (value: string, hasRejection?: boolean) => string;
+      handlePageChange: (page: number) => void;
       loadWorkbench: (page?: number) => Promise<void>;
     };
     return { scope, vm };
   }
 
-  it("exposes 6 tabs, updated statusOptions, and success tone for paid", () => {
+  it("exposes 6 server tabs plus dedicated 线下已付补录 tab for offline-readable roles, and hides it for regular employees", () => {
     const { scope, vm } = setupPage();
-    expect(vm.viewOptions).toEqual([
+    expect(vm.viewOptions.value).toEqual([
       { label: "当前", value: "all" },
       { label: "我的草稿", value: "drafts" },
       { label: "审批中", value: "in_progress" },
       { label: "待付款 / 待冲销", value: "pending_funds" },
       { label: "已完成", value: "completed" },
-      { label: "已放弃", value: "ended" }
+      { label: "已放弃", value: "ended" },
+      { label: "线下已付补录", value: "offline_backfill" }
     ]);
     expect(vm.statusOptions.map((item) => item.value)).toEqual(
       expect.arrayContaining(["公司补付完成", "审批通过，无需付款"])
@@ -275,63 +320,134 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
     expect(vm.statusTone("offset_completed")).toBe("success");
     expect(vm.statusTone("disbursed")).toBe("success");
     scope.stop();
+
+    runtime.user = {
+      id: "emp-1",
+      name: "普通员工",
+      globalRoleKeys: [],
+      roleKeys: ["employee"]
+    };
+    const empSetup = setupPage();
+    expect(empSetup.vm.viewOptions.value.map((opt) => opt.value)).toEqual([
+      "all",
+      "drafts",
+      "in_progress",
+      "pending_funds",
+      "completed",
+      "ended"
+    ]);
+    empSetup.scope.stop();
   });
 
-  it("routes offline backfills across all 6 views and excludes completed/reversed items from 当前记录", async () => {
+  it("keeps server views strictly server-paginated (never splicing offline rows into page 1) and isolates offline records into 线下已付补录 with client pagination", async () => {
+    const page1OnlineRows = Array.from({ length: 20 }, (_, i) => makeOnlineRow(i + 1));
+    const page2OnlineRows = Array.from({ length: 5 }, (_, i) => makeOnlineRow(i + 21));
+    runtime.fetchLedger.mockImplementation(async (q: { page?: number }) => {
+      const page = q.page ?? 1;
+      return makeLedgerPage({
+        rows: page === 2 ? page2OnlineRows : page1OnlineRows,
+        pagination: { page, pageSize: 20, total: 25, totalPages: 2 },
+        summary: {
+          total: 25,
+          drafts: 1,
+          inProgress: 1,
+          pendingFunds: 2,
+          completed: 3,
+          ended: 1,
+          knownAmountRows: 25
+        }
+      });
+    });
+
     const { scope, vm } = setupPage();
     await vm.loadWorkbench(1);
     await flushAll();
 
-    // 当前 (all): only own returned + pending_review + open loan; others' returned/draft & completed & reversed must NOT leak in
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
-      "XXBL-RET",
-      "XXBL-REV",
-      "XXBL-LOAN-OPEN"
-    ]);
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-RET-OTHER");
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-DRAFT-OTHER");
+    // Server tab "all": exact 20 rows on page 1, exact server total=25, zero offline rows spliced in!
+    expect(vm.displayRows.value).toHaveLength(20);
+    expect(vm.displayRows.value.every((row) => !row.isOfflineBackfill)).toBe(true);
+    expect(vm.displayTotal.value).toBe(25);
+    expect(vm.totalPages.value).toBe(2);
 
-    // Tab counts merged into view tabs: online(4 active, 1 draft, 1 inProgress, 2 pendingFunds, 3 completed, 1 ended)
-    // + offline(3 active [excluding other user's returned/draft], 1 own returned, 1 pending_review, 1 open loan, 2 completed, 1 reversed)
+    // Server tab counts strictly equal server summary; offline_backfill count equals visible offline rows (6, excluding other user's draft/returned)
     expect(vm.viewCountByKey.value).toEqual({
-      all: 7,
-      drafts: 2,
-      in_progress: 2,
-      pending_funds: 3,
-      completed: 5,
-      ended: 2
+      all: 25,
+      drafts: 1,
+      in_progress: 1,
+      pending_funds: 2,
+      completed: 3,
+      ended: 1,
+      offline_backfill: 6
     });
 
-    vm.view.value = "drafts";
+    // Server page 2 shows remaining 5 online rows cleanly
+    vm.handlePageChange(2);
     await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-RET"]);
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-RET-OTHER");
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-DRAFT-OTHER");
+    expect(vm.currentPage.value).toBe(2);
+    expect(vm.displayRows.value).toHaveLength(5);
+    expect(vm.displayTotal.value).toBe(25);
 
-    vm.view.value = "in_progress";
+    // Switching to offline_backfill tab shows visible offline items only, excluding other users' private drafts/returned
+    vm.view.value = "offline_backfill";
     await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV"]);
-
-    vm.view.value = "pending_funds";
-    await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OPEN"]);
-
-    vm.view.value = "completed";
-    await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
-      "XXBL-LOAN-DONE",
-      "XXBL-REIMB-DONE"
-    ]);
-    expect(runtime.fetchLedger).toHaveBeenLastCalledWith(
-      expect.objectContaining({ view: "completed" })
+    expect(vm.currentPage.value).toBe(1);
+    expect(vm.displayTotal.value).toBe(6);
+    expect(vm.totalPages.value).toBe(1);
+    const offlineCodes = vm.displayRows.value.map((row) => row.code);
+    expect(offlineCodes).toEqual(
+      expect.arrayContaining([
+        "XXBL-RET",
+        "XXBL-REV",
+        "XXBL-LOAN-OPEN",
+        "XXBL-LOAN-DONE",
+        "XXBL-REIMB-DONE",
+        "XXBL-VOID"
+      ])
     );
+    expect(offlineCodes).not.toContain("XXBL-RET-OTHER");
+    expect(offlineCodes).not.toContain("XXBL-DRAFT-OTHER");
 
-    vm.view.value = "ended";
-    await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-VOID"]);
-    expect(runtime.fetchLedger).toHaveBeenLastCalledWith(
-      expect.objectContaining({ view: "ended" })
+    scope.stop();
+  });
+
+  it("paginates 25 offline backfill items cleanly at 20 per page inside 线下已付补录 without calling server for page 2", async () => {
+    const twentyFiveOffline = Array.from({ length: 25 }, (_, i) =>
+      makeOfflineItem({
+        id: `ob-p-${i + 1}`,
+        code: `XXBL-${String(i + 1).padStart(3, "0")}`,
+        updatedAt: `2026-12-${String(Math.floor(i / 2) + 1).padStart(2, "0")}T${String((i % 2) * 10 + 1).padStart(2, "0")}:00:00.000Z`
+      })
     );
+    runtime.fetchOfflineBackfills.mockResolvedValue({
+      canCreate: true,
+      items: twentyFiveOffline
+    });
+
+    const { scope, vm } = setupPage();
+    await vm.loadWorkbench(1);
+    await flushAll();
+
+    vm.view.value = "offline_backfill";
+    await flushAll();
+    const fetchCallsBeforePaginate = runtime.fetchLedger.mock.calls.length;
+
+    expect(vm.displayTotal.value).toBe(25);
+    expect(vm.totalPages.value).toBe(2);
+    expect(vm.currentPage.value).toBe(1);
+    expect(vm.displayRows.value).toHaveLength(20);
+
+    vm.handlePageChange(2);
+    await flushAll();
+    expect(vm.currentPage.value).toBe(2);
+    expect(vm.displayRows.value).toHaveLength(5);
+    expect(runtime.fetchLedger.mock.calls.length).toBe(fetchCallsBeforePaginate);
+
+    // Zero overlap and zero missing items across pages 1 + 2
+    const page2Codes = vm.displayRows.value.map((r) => r.code);
+    vm.handlePageChange(1);
+    await flushAll();
+    const page1Codes = vm.displayRows.value.map((r) => r.code);
+    expect(new Set([...page1Codes, ...page2Codes]).size).toBe(25);
 
     scope.stop();
   });
@@ -397,51 +513,7 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
     scope.stop();
   });
 
-  it("shows cancelled offline backfills in 已放弃 tab and counts them in 已放弃 summary without leaking into other tabs", async () => {
-    runtime.fetchOfflineBackfills.mockResolvedValue({
-      canCreate: true,
-      items: [
-        makeOfflineItem({
-          id: "ob-cancelled",
-          code: "XXBL-CANCELLED",
-          status: "cancelled",
-          statusLabel: "已放弃"
-        }),
-        makeOfflineItem({
-          id: "ob-reversed-2",
-          code: "XXBL-REV-2",
-          status: "reversed",
-          statusLabel: "已冲销作废"
-        })
-      ]
-    });
-
-    const { scope, vm } = setupPage();
-    await vm.loadWorkbench(1);
-    await flushAll();
-
-    // Must not leak into 当前 / 草稿 / 审批中 / 待付款 / 已完成
-    for (const nonEndedView of ["all", "drafts", "in_progress", "pending_funds", "completed"] as const) {
-      vm.view.value = nonEndedView;
-      await flushAll();
-      expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-CANCELLED");
-    }
-
-    // Visible in 已放弃 tab alongside reversed
-    vm.view.value = "ended";
-    await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
-      "XXBL-CANCELLED",
-      "XXBL-REV-2"
-    ]);
-    expect(vm.filteredOfflineRows.value[0]?.status).toBe("voided");
-
-    // View tab count for 已放弃 includes online ended (1) + offline cancelled & reversed (2) = 3
-    expect(vm.viewCountByKey.value.ended).toBe(3);
-    scope.stop();
-  });
-
-  it("matches offline backfill records accurately when filtering by workbench statusOptions", async () => {
+  it("matches offline backfill records accurately when filtering by workbench statusOptions inside 线下已付补录 tab", async () => {
     runtime.fetchOfflineBackfills.mockResolvedValue({
       canCreate: true,
       items: [
@@ -502,59 +574,43 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
 
     const { scope, vm } = setupPage();
     await vm.loadWorkbench(1);
+    vm.view.value = "offline_backfill";
     await flushAll();
 
-    // 审批中 -> matches pending_review ("待财务主管复核")
-    vm.view.value = "in_progress";
     vm.status.value = "审批中";
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV-S"]);
 
-    // 已驳回 -> matches returned ("已退回待修改")
-    vm.view.value = "drafts";
     vm.status.value = "已驳回";
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-RET-S"]);
 
-    // 已放弃 -> matches both cancelled ("已放弃") and reversed ("已冲销作废")
-    vm.view.value = "ended";
     vm.status.value = "已放弃";
     await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
-      "XXBL-CAN-S",
-      "XXBL-RVS-S"
-    ]);
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(
+      expect.arrayContaining(["XXBL-CAN-S", "XXBL-RVS-S"])
+    );
+    expect(vm.filteredOfflineRows.value).toHaveLength(2);
 
-    // 公司补付完成 -> matches confirmed non-loan reimbursements, excludes loans
-    vm.view.value = "completed";
     vm.status.value = "公司补付完成";
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REIMB-OK"]);
 
-    // 已放款 -> matches confirmed employee loans (open in pending_funds, closed in completed)
-    vm.view.value = "pending_funds";
     vm.status.value = "已放款";
     await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OPEN-S"]);
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(
+      expect.arrayContaining(["XXBL-LOAN-OPEN-S", "XXBL-LOAN-OFFSET-S"])
+    );
+    expect(vm.filteredOfflineRows.value).toHaveLength(2);
 
-    vm.view.value = "completed";
-    vm.status.value = "已放款";
-    await flushAll();
-    expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OFFSET-S"]);
-
-    // 借款冲销完成 -> matches fully offset employee loan only
     vm.status.value = "借款冲销完成";
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-LOAN-OFFSET-S"]);
 
-    // 待公司付款 -> excludes offline backfills (already paid offline)
-    vm.view.value = "all";
     vm.status.value = "待公司付款";
     await flushAll();
     expect(vm.filteredOfflineRows.value).toEqual([]);
 
-    // Exact offline statusLabel still matches directly
-    vm.view.value = "in_progress";
     vm.status.value = "待财务主管复核";
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-REV-S"]);

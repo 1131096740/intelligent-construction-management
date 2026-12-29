@@ -302,7 +302,7 @@ export function resolveDefaultOwnerName(candidates: {
   latestPaymentOwnerName?: string | null;
 }): string | null {
   const confirmedContract = candidates.ownerContracts.find(
-    (item) => item.status === "confirmed" && item.ownerName.trim()
+    (item) => (item.status === "effective" || item.status === "confirmed") && item.ownerName.trim()
   );
   if (confirmedContract) return confirmedContract.ownerName.trim();
   const activeContract = candidates.ownerContracts.find((item) => item.ownerName.trim());
@@ -1187,7 +1187,8 @@ export async function getOwnerSettlementPaymentOverview(
       tx.projectOwnerContract.findMany({
         where: {
           projectId,
-          status: { in: ["confirmed", "pending_confirm"] }
+          status: { in: ["effective", "confirmed", "pending_confirm"] },
+          voidedAt: null
         },
         orderBy: [{ signedAt: "desc" }, { createdAt: "desc" }],
         select: { ownerName: true, status: true },

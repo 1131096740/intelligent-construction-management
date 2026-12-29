@@ -14,67 +14,164 @@ const screenshotDir = process.env.UI_P1_SETTLEMENT_SCREENSHOT_DIR
   : resolve("test-results/ui-p1-settlement-screenshots");
 
 const ledgerBody = {
-  rows: [
+  items: [
     {
-      id: "JS-UI-001",
+      rowKey: "legacy_settlement:JS-UI-001",
+      recordKind: "legacy_settlement",
+      entityId: "JS-UI-001",
       settlementId: "JS-UI-001",
-      lifecycleKind: "formal_record",
-      settlementNo: "JS-UI-001",
-      contractNo: "HT-UI-001 · 科技园钢材采购",
-      project: "科技园项目",
+      sourceMode: "legacy_system_settlement",
+      sourceModeLabel: "旧系统在办结算",
+      relationship: "inside",
+      relationshipLabel: "表内下游",
+      direction: "positive",
+      code: "JS-UI-001",
+      title: "JS-UI-001 · 科技园钢材采购",
       period: "2026年6月",
-      amount: "¥320,000.00",
-      paymentTermsVersion: "v1",
-      currentNode: "预算负责人审批",
-      nodeTone: "primary",
-      ownerDepartment: "预算部",
-      pendingOwner: "预算主管",
-      stalledFor: "5 小时",
-      returnReason: "-",
-      nextAction: "处理结算审批",
-      updatedAt: "07-14 09:20"
+      projectId: "project-1",
+      projectName: "科技园项目",
+      projectContractingMode: "external_construction_enterprise",
+      contractKind: "downstream",
+      contractId: "contract-1",
+      contractNo: "HT-UI-001",
+      contractName: "科技园钢材采购",
+      signingParty: "建工总包公司",
+      counterparty: "城建物资公司",
+      settlementCategory: "progress",
+      settlementCategoryLabel: "进度结算",
+      amountCents: "32000000",
+      amountYuan: "320000.00",
+      amountDisplay: "¥320,000.00",
+      payableAmountYuan: "320000.00",
+      retentionWithheldYuan: null,
+      deductionAmountYuan: null,
+      status: "in_approval",
+      statusLabel: "审批中",
+      bucket: "in_progress",
+      stage: "legacy_in_progress",
+      stageLabel: "旧流程在办",
+      currentHandlerLabel: "预算主管",
+      currentHandlerNames: ["预算主管"],
+      currentHandlerMode: "single",
+      isMyTurn: false,
+      returnReason: null,
+      ownerUserId: "ui-p1-settlement-user",
+      ownerName: "合同经办",
+      createdAt: "2026-07-14T01:00:00.000Z",
+      updatedAt: "2026-07-14T01:20:00.000Z",
+      targetPath: "/结算管理/JS-UI-001",
+      primaryActionLabel: "查看详情",
+      canDeleteDraft: false,
+      draftRevision: null
     },
     {
-      id: "JS-UI-ARCHIVE",
+      rowKey: "legacy_settlement:JS-UI-ARCHIVE",
+      recordKind: "legacy_settlement",
+      entityId: "JS-UI-ARCHIVE",
       settlementId: "JS-UI-ARCHIVE",
-      lifecycleKind: "formal_record",
-      settlementNo: "JS-UI-ARCHIVE",
-      contractNo: "HT-UI-003 · 产业园劳务合同",
-      project: "产业园二期",
+      sourceMode: "legacy_system_settlement",
+      sourceModeLabel: "旧系统在办结算",
+      relationship: "inside",
+      relationshipLabel: "表内下游",
+      direction: "positive",
+      code: "JS-UI-ARCHIVE",
+      title: "JS-UI-ARCHIVE · 产业园劳务合同",
       period: "2026年5月",
-      amount: "¥180,000.00",
-      paymentTermsVersion: "v2",
-      currentNode: "待归档确认",
-      nodeTone: "warning",
-      ownerDepartment: "合同部",
-      pendingOwner: "合同员",
-      stalledFor: "1 天",
-      returnReason: "-",
-      nextAction: "上传结算归档件",
-      updatedAt: "07-13 16:45"
+      projectId: "project-1",
+      projectName: "产业园二期",
+      projectContractingMode: "external_construction_enterprise",
+      contractKind: "downstream",
+      contractId: "contract-3",
+      contractNo: "HT-UI-003",
+      contractName: "产业园劳务合同",
+      signingParty: "建工总包公司",
+      counterparty: "产业园劳务班组",
+      settlementCategory: "progress",
+      settlementCategoryLabel: "进度结算",
+      amountCents: "18000000",
+      amountYuan: "180000.00",
+      amountDisplay: "¥180,000.00",
+      payableAmountYuan: "180000.00",
+      retentionWithheldYuan: null,
+      deductionAmountYuan: null,
+      status: "approved_pending_archive",
+      statusLabel: "待上传归档件",
+      bucket: "in_progress",
+      stage: "legacy_in_progress",
+      stageLabel: "旧流程在办",
+      currentHandlerLabel: "合同员",
+      currentHandlerNames: ["合同员"],
+      currentHandlerMode: "single",
+      isMyTurn: true,
+      returnReason: null,
+      ownerUserId: "ui-p1-settlement-user",
+      ownerName: "合同经办",
+      createdAt: "2026-07-13T08:00:00.000Z",
+      updatedAt: "2026-07-13T08:45:00.000Z",
+      targetPath: "/结算管理/JS-UI-ARCHIVE",
+      primaryActionLabel: "查看详情",
+      canDeleteDraft: false,
+      draftRevision: null
     },
     {
-      id: "JS-UI-003",
+      rowKey: "signed_contract_settlement:JS-UI-003",
+      recordKind: "signed_contract_settlement",
+      entityId: "JS-UI-003",
       settlementId: "JS-UI-003",
-      lifecycleKind: "formal_record",
-      settlementNo: "JS-UI-003",
-      contractNo: "HT-UI-004 · 临建设施采购",
-      project: "科技园项目",
+      sourceMode: "signed_settlement",
+      sourceModeLabel: "已签结算登记",
+      relationship: "inside",
+      relationshipLabel: "表内下游",
+      direction: "positive",
+      code: "JS-UI-003",
+      title: "JS-UI-003 · 临建设施采购",
       period: "2026年4月",
-      amount: "¥86,000.00",
-      paymentTermsVersion: "v1",
-      currentNode: "已生效",
-      nodeTone: "success",
-      ownerDepartment: "合同部",
-      pendingOwner: "-",
-      stalledFor: "-",
-      returnReason: "-",
-      nextAction: "可申请付款",
-      updatedAt: "07-12 11:30"
+      projectId: "project-1",
+      projectName: "科技园项目",
+      projectContractingMode: "external_construction_enterprise",
+      contractKind: "downstream",
+      contractId: "contract-4",
+      contractNo: "HT-UI-004",
+      contractName: "临建设施采购",
+      signingParty: "建工总包公司",
+      counterparty: "临建供应商",
+      settlementCategory: "progress",
+      settlementCategoryLabel: "进度结算",
+      amountCents: null,
+      amountYuan: "86000.0000",
+      amountDisplay: "¥86,000.00",
+      payableAmountYuan: "86000.0000",
+      retentionWithheldYuan: null,
+      deductionAmountYuan: null,
+      status: "pending_review",
+      statusLabel: "待合同主管复核",
+      bucket: "in_progress",
+      stage: "pending_review",
+      stageLabel: "待合同主管复核",
+      currentHandlerLabel: "合同主管",
+      currentHandlerNames: ["合同主管"],
+      currentHandlerMode: "single",
+      isMyTurn: false,
+      returnReason: null,
+      ownerUserId: "ui-p1-settlement-user",
+      ownerName: "合同经办",
+      createdAt: "2026-07-12T03:00:00.000Z",
+      updatedAt: "2026-07-12T03:30:00.000Z",
+      targetPath: "/结算工作台/已签登记?projectId=project-1&settlementId=JS-UI-003",
+      primaryActionLabel: "查看详情",
+      canDeleteDraft: false,
+      draftRevision: 1
     }
   ],
   meta: { page: 1, pageSize: 20, total: 3, totalPages: 1 },
-  summary: { pending_action: 0, my_drafts: 1, in_approval: 1, pending_archive: 1, effective: 1, all: 3 }
+  viewCounts: { in_progress: 3, my_drafts: 1, returned_for_revision: 0, ended: 0 },
+  stageCounts: { pending_review: 1, pending_confirm: 0, legacy_in_progress: 2, returned_for_revision: 0 },
+  effectiveCrossCount: {
+    canReadLedger: true,
+    effectiveTotal: 1,
+    effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+    unclassifiedCount: 0
+  }
 };
 
 const approvalDetailBody = settlementDetail({
@@ -257,7 +354,7 @@ test("captures the settlement P1.1 ledger and detail states", async ({ page }) =
   await page.route("**/api/settlements/JS-UI-LOAD", (route) => {
     pendingLoadingRoute = route;
   });
-  await page.route("**/api/settlements/workbench?*", (route) => {
+  await page.route("**/api/settlements/workbench-unified*", (route) => {
     if (ledgerMode === "failure") {
       return route.fulfill({
         status: 500,
@@ -269,9 +366,16 @@ test("captures the settlement P1.1 ledger and detail states", async ({ page }) =
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
-          rows: [],
+          items: [],
           meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
-          summary: { pending_action: 0, my_drafts: 1, in_approval: 0, pending_archive: 0, effective: 0, all: 0 }
+          viewCounts: { in_progress: 0, my_drafts: 1, returned_for_revision: 0, ended: 0 },
+          stageCounts: { pending_review: 0, pending_confirm: 0, legacy_in_progress: 0, returned_for_revision: 0 },
+          effectiveCrossCount: {
+            canReadLedger: true,
+            effectiveTotal: 1,
+            effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+            unclassifiedCount: 0
+          }
         })
       });
     }
@@ -282,32 +386,31 @@ test("captures the settlement P1.1 ledger and detail states", async ({ page }) =
 
   await page.goto("/结算工作台");
   await expect(page.getByRole("heading", { name: "结算工作台" })).toBeVisible();
-  await expect(page.getByText(/台账按服务端分页展示/)).toBeVisible();
-  await expect(page.locator(".ledger-section .t-link").filter({ hasText: "查看详情" })).toHaveCount(3);
+  await expect(page.getByText(/共 3 条/)).toBeVisible();
+  await expect(page.locator(".settlement-workbench-card .record-actions .t-link").filter({ hasText: "查看详情" })).toHaveCount(3);
   await captureRequiredViewports(page, "settlement-ledger", "settlement-ledger-normal");
 
   await page.setViewportSize({ width: 1440, height: 900 });
   ledgerMode = "failure";
   await page.goto("/结算工作台");
-  await expect(page.getByText("结算记录暂时无法读取")).toBeVisible();
-  await expect(page.locator(".business-status-summary")).toContainText("—");
-  await expect(page.getByText(/这不代表当前没有结算记录/)).toBeVisible();
-  await expect(page.getByText("数据成功加载后，将在此说明本次展示范围。")).toBeVisible();
+  await expect(page.getByText("结算工作台记录暂时无法读取")).toBeVisible();
+  await expect(page.getByText("结算台账服务暂时不可用")).toBeVisible();
+  await expect(page.getByRole("button", { name: "重新加载" })).toBeVisible();
   await capture(page, "settlement-ledger-failure-1440x900.png");
 
   ledgerMode = "empty";
   await page.goto("/结算工作台");
-  await expect(page.getByText("当前条件下暂无结算记录")).toBeVisible();
-  await expect(page.getByRole("button", { name: "已签结算登记", exact: true }).first()).toBeVisible();
+  await expect(page.getByText("办理中暂无记录")).toBeVisible();
+  await expect(page.getByRole("link", { name: "已签结算登记", exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "新建结算", exact: true })).toHaveCount(0);
   await capture(page, "settlement-ledger-empty-1440x900.png");
   ledgerMode = "normal";
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/结算工作台");
-  const workbenchRow = page.getByRole("row").filter({ hasText: "JS-UI-001" });
-  await expect(workbenchRow.getByText("¥320,000.00", { exact: true })).toBeVisible();
-  await workbenchRow.getByRole("button", { name: "查看详情" }).click();
+  const workbenchCard = page.locator("li.settlement-record").filter({ hasText: "JS-UI-001" });
+  await expect(workbenchCard).toContainText("¥320,000.00");
+  await workbenchCard.getByRole("link", { name: "查看详情" }).click();
   await expect(page.getByRole("heading", { name: "6月材料结算单" })).toBeVisible();
   await expect(page.locator(".business-detail-header")).toContainText("结算金额");
   await expect(page.locator(".business-detail-header")).toContainText("¥320,000.00");
