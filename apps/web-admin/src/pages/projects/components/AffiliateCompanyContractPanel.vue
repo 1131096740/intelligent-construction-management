@@ -42,6 +42,10 @@ import {
   type ProjectAffiliateCompanyContractsReadModel
 } from "../../../api/core-flow-read.api";
 import {
+  CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT,
+  validateContractDocumentFile
+} from "../../../components/file-upload-policy.config";
+import {
   fetchActiveCompanyEntities,
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
@@ -55,7 +59,19 @@ import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
-const props = defineProps<{ projectId: string; autoOpenCreate?: boolean }>();
+const props = defineProps<{
+  projectId: string;
+  autoOpenCreate?: boolean;
+  openCreateSignal?: number;
+}>();
+
+const emit = defineEmits<{
+  "select-progress": [payload: {
+    businessType: "affiliate_company_contract";
+    businessId: string;
+    title: string;
+  }];
+}>();
 
 type ConfirmContext = {
   projectId: string;
@@ -423,6 +439,28 @@ function openRecord() {
   recordAttempted.value = false;
   recordArmed.value = true;
   recordVisible.value = true;
+}
+
+watch(
+  () => props.openCreateSignal,
+  (next, prev) => {
+    if (next && next !== prev && recordActionEnabled("record_affiliate_company_contract")) {
+      openRecord();
+    }
+  }
+);
+
+function handleSignedFilesChange(nextFiles: UploadFile[]) {
+  const raw = nextFiles[0]?.raw;
+  if (raw instanceof File) {
+    const formatError = validateContractDocumentFile(raw);
+    if (formatError) {
+      recordError.value = formatError;
+      signedFiles.value = [];
+      return;
+    }
+    recordError.value = "";
+  }
 }
 
 function submitRecord() {
@@ -815,17 +853,21 @@ function errorMessage(error: unknown, fallback: string) {
           :amount="row.amountCents != null ? formatContractAmount(row) : undefined"
           :facts="mobileContractFacts(row)"
         >
-          <template
-            v-if="confirmActionEnabled(row.id, 'confirm')"
-            #actions
-          >
+          <template #actions>
             <t-button
+              v-if="confirmActionEnabled(row.id, 'confirm')"
               theme="primary"
-              variant="outline"
               size="small"
               @click="openConfirm(row)"
             >
-              确认
+              确认归档
+            </t-button>
+            <t-button
+              size="small"
+              variant="text"
+              @click="emit('select-progress', { businessType: 'affiliate_company_contract', businessId: row.id, title: row.contractName || row.contractReference })"
+            >
+              查看进度
             </t-button>
           </template>
         </JgMobileRecordCard>
@@ -861,13 +903,22 @@ function errorMessage(error: unknown, fallback: string) {
           </t-tag>
         </template>
         <template #operation="{ row }">
-          <t-link
-            v-if="confirmActionEnabled(row.id, 'confirm')"
-            theme="primary"
-            @click="openConfirm(row)"
-          >
-            确认
-          </t-link>
+          <t-space size="small" break-line>
+            <t-button
+              v-if="confirmActionEnabled(row.id, 'confirm')"
+              size="small"
+              theme="primary"
+              @click="openConfirm(row)"
+            >
+              确认归档
+            </t-button>
+            <t-link
+              theme="default"
+              @click="emit('select-progress', { businessType: 'affiliate_company_contract', businessId: row.id, title: row.contractName || row.contractReference })"
+            >
+              查看进度
+            </t-link>
+          </t-space>
         </template>
       </JgLedgerTable>
     </t-loading>
@@ -950,7 +1001,8 @@ function errorMessage(error: unknown, fallback: string) {
           :multiple="false"
           :max="1"
           :disabled="recordAttempted"
-          accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+          :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
+          @change="handleSignedFilesChange"
         />
         <t-alert
           v-if="recordError"

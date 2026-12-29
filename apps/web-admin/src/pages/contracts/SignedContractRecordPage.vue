@@ -3,7 +3,7 @@
     class="signed-record-page jg-responsive-workspace"
     aria-label="已签合同补录"
   >
-    <header class="signed-record-header">
+    <header class="signed-record-header signed-record-header--sticky">
       <div class="signed-record-title">
         <t-button
           variant="text"
@@ -30,9 +30,17 @@
         </p>
       </div>
       <div
-        v-if="canCreateContract || canAccessHistoricalTakeover"
+        v-if="canCreateSignedRecord || canCreateContract || canAccessHistoricalTakeover"
         class="signed-record-actions"
       >
+        <t-button
+          v-if="canCreateSignedRecord && selectedProjectId"
+          theme="primary"
+          size="small"
+          @click="triggerActiveRecordCreate"
+        >
+          {{ activePrimaryCreateLabel }}
+        </t-button>
         <JgBusinessRecordLink
           v-if="canCreateContract"
           to="/合同工作台/新建"
@@ -135,31 +143,56 @@
           :project-id="selectedProjectId"
           contracts-only
           :initial-quick-action="autoOpenTab === 'outside' ? 'contract' : undefined"
+          :open-create-signal="createSignal.outside"
+          @select-progress="handleSelectProgress"
         />
         <AffiliateCompanyContractPanel
           v-else-if="activeType === 'upward' && !isSelfOperatedProject"
           :key="`upward:${selectedProjectId}`"
           :project-id="selectedProjectId"
           :auto-open-create="autoOpenTab === 'upward'"
+          :open-create-signal="createSignal.upward"
+          @select-progress="handleSelectProgress"
         />
         <OwnerContractPanel
           v-else
           :key="`owner:${selectedProjectId}`"
           :project-id="selectedProjectId"
           :auto-open-create="autoOpenTab === 'owner'"
+          :open-create-signal="createSignal.owner"
+          @select-progress="handleSelectProgress"
         />
       </div>
-      <ApprovalProgressPanel
-        v-if="deepLinkRecordId"
-        :business-type="signedRecordProgressBusinessType"
-        :business-id="deepLinkRecordId"
-      />
+      <div
+        v-if="activeProgressTarget"
+        ref="progressPanelWrapRef"
+        class="signed-record-progress"
+      >
+        <div
+          v-if="activeProgressTarget.title"
+          class="signed-record-progress__bar"
+        >
+          <span>当前查看进度：<strong>{{ activeProgressTarget.title }}</strong></span>
+          <t-button
+            size="small"
+            variant="text"
+            @click="clearSelectedProgress"
+          >
+            收起进度
+          </t-button>
+        </div>
+        <ApprovalProgressPanel
+          :business-type="activeProgressTarget.businessType"
+          :business-id="activeProgressTarget.businessId"
+          :refresh-key="`${activeProgressTarget.businessType}:${activeProgressTarget.businessId}`"
+        />
+      </div>
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { canPerform, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
@@ -217,22 +250,103 @@ const canAccessHistoricalTakeover = computed(() =>
   hasNavigationEntryAccess("historical_contract_takeover", auth.user.roleKeys, auth.user.globalRoleKeys)
 );
 
+type SignedRecordProgressBusinessType =
+  | "affiliate_contract"
+  | "affiliate_company_contract"
+  | "owner_contract"
+  | "owner_contract_supplement";
+
+function resolveProgressBusinessType(
+  type: SignedRecordType,
+  rawBusinessType: string,
+  rawRecordKind: string
+): SignedRecordProgressBusinessType {
+  if (
+    rawBusinessType === "owner_contract_supplement" ||
+    rawBusinessType === "project_owner_contract_supplement" ||
+    (type === "owner" && rawRecordKind === "supplement")
+  ) {
+    return "owner_contract_supplement";
+  }
+  if (type === "upward" || rawBusinessType === "affiliate_company_contract") {
+    return "affiliate_company_contract";
+  }
+  if (type === "owner" || rawBusinessType === "owner_contract") {
+    return "owner_contract";
+  }
+  return "affiliate_contract";
+}
+
 const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
 const selectedProjectId = ref(queryText(route.query.projectId));
-const deepLinkRecord = ref<{ type: SignedRecordType; id: string } | null>(
+const progressPanelWrapRef = ref<HTMLElement | null>(null);
+const createSignal = reactive<Record<SignedRecordType, number>>({
+  outside: 0,
+  upward: 0,
+  owner: 0
+});
+const activePrimaryCreateLabel = computed(() => {
+  if (activeType.value === "upward" && !isSelfOperatedProject.value) return "补录已签对上合同";
+  if (activeType.value === "outside" && !isSelfOperatedProject.value) return "补录已签表外合同";
+  return "登记业主主合同";
+});
+function triggerActiveRecordCreate() {
+  const effectiveType: SignedRecordType = isSelfOperatedProject.value ? "owner" : activeType.value;
+  createSignal[effectiveType] += 1;
+}
+
+const deepLinkRecord = ref<{
+  type: SignedRecordType;
+  id: string;
+  businessType: SignedRecordProgressBusinessType;
+} | null>(
   (() => {
     const id = queryText(route.query.recordId) || queryText(route.query.businessId) || queryText(route.query.factId);
-    return id ? { type: normalizeType(route.query.type), id } : null;
+    if (!id) return null;
+    const type = normalizeType(route.query.type);
+    const businessType = resolveProgressBusinessType(
+      type,
+      queryText(route.query.businessType),
+      queryText(route.query.recordKind)
+    );
+    return { type, id, businessType };
   })()
 );
-const deepLinkRecordId = computed(() =>
-  deepLinkRecord.value && deepLinkRecord.value.type === activeType.value ? deepLinkRecord.value.id : ""
-);
-const signedRecordProgressBusinessType = computed(() => {
-  if (activeType.value === "upward") return "affiliate_company_contract";
-  if (activeType.value === "owner") return "owner_contract";
-  return "affiliate_contract";
+const selectedProgress = ref<{
+  businessType: SignedRecordProgressBusinessType;
+  businessId: string;
+  title?: string;
+} | null>(null);
+
+const activeProgressTarget = computed(() => {
+  if (selectedProgress.value) {
+    return selectedProgress.value;
+  }
+  if (deepLinkRecord.value && deepLinkRecord.value.type === activeType.value) {
+    return {
+      businessType: deepLinkRecord.value.businessType,
+      businessId: deepLinkRecord.value.id,
+      title: ""
+    };
+  }
+  return null;
 });
+
+function handleSelectProgress(payload: {
+  businessType: SignedRecordProgressBusinessType;
+  businessId: string;
+  title?: string;
+}) {
+  selectedProgress.value = payload;
+  void nextTick(() => {
+    progressPanelWrapRef.value?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+}
+
+function clearSelectedProgress() {
+  selectedProgress.value = null;
+  deepLinkRecord.value = null;
+}
 const autoOpenTab = ref<SignedRecordType | "">(
   route.query.autoOpen === "1" ? normalizeType(route.query.type) : ""
 );
@@ -312,6 +426,7 @@ function syncQuery() {
 
 function handleProjectChange() {
   deepLinkRecord.value = null;
+  selectedProgress.value = null;
   autoOpenTab.value = "";
   syncQuery();
 }
@@ -322,6 +437,7 @@ function handleTypeChange(value: string | number) {
   if (deepLinkRecord.value && deepLinkRecord.value.type !== effective) {
     deepLinkRecord.value = null;
   }
+  selectedProgress.value = null;
   activeType.value = effective;
   autoOpenTab.value = "";
   syncQuery();
@@ -336,15 +452,33 @@ watch(
 );
 
 watch(
-  () => [route.query.type, route.query.projectId, route.query.recordId, route.query.businessId, route.query.factId] as const,
-  ([nextType, nextProjectId, nextRecordId, nextBusinessId, nextFactId]) => {
+  () => [
+    route.query.type,
+    route.query.projectId,
+    route.query.recordId,
+    route.query.businessId,
+    route.query.factId,
+    route.query.businessType,
+    route.query.recordKind
+  ] as const,
+  ([nextType, nextProjectId, nextRecordId, nextBusinessId, nextFactId, nextBusinessType, nextRecordKind]) => {
     const normalized = normalizeType(nextType);
     const effective = isSelfOperatedProject.value ? "owner" : normalized;
     if (activeType.value !== effective) {
       activeType.value = effective;
     }
     const nextDeepLinkId = queryText(nextRecordId) || queryText(nextBusinessId) || queryText(nextFactId);
-    deepLinkRecord.value = nextDeepLinkId ? { type: effective, id: nextDeepLinkId } : null;
+    deepLinkRecord.value = nextDeepLinkId
+      ? {
+          type: effective,
+          id: nextDeepLinkId,
+          businessType: resolveProgressBusinessType(
+            effective,
+            queryText(nextBusinessType),
+            queryText(nextRecordKind)
+          )
+        }
+      : null;
     const projectStr = queryText(nextProjectId);
     if (projectStr && selectedProjectId.value !== projectStr) {
       selectedProjectId.value = projectStr;
@@ -358,132 +492,30 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.signed-record-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-md);
-  max-width: var(--jg-layout-detail-max-width);
-  margin-inline: auto;
-  min-width: 0;
-}
-
-.signed-record-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md-plus) var(--jg-space-lg);
-  background: var(--jg-color-bg-panel);
-  border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.signed-record-title,
-.signed-record-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.signed-record-title {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-
-.signed-record-title h1 {
-  margin: 0;
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-page-title);
-  font-weight: var(--jg-font-weight-semibold);
-  line-height: var(--jg-line-height-title);
-}
-
-.signed-record-subtitle {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  line-height: var(--jg-line-height-body);
-}
-
-.signed-record-project-card {
-  border-color: var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.project-selector-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--jg-space-md);
-}
-
-.project-selector-field {
-  flex: 1 1 320px;
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.project-selector-label {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-medium);
-}
-
-.required-mark {
-  margin-inline-start: var(--jg-space-xs);
-  color: var(--jg-color-danger);
-}
-
-.project-error-alert {
-  margin-top: var(--jg-space-sm);
-}
-
-.signed-record-tabs-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-panel);
-  border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.signed-record-empty,
-.signed-record-content {
-  min-width: 0;
-}
-
+.signed-record-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
+.signed-record-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg); background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.signed-record-header--sticky { position: sticky; top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar); box-shadow: var(--jg-shadow-card); }
+.signed-record-progress { display: grid; gap: var(--jg-space-sm); padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+.signed-record-progress__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
+.signed-record-title, .signed-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.signed-record-title { flex: 1 1 320px; min-width: 0; }
+.signed-record-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); }
+.signed-record-subtitle { flex-basis: 100%; margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); }
+.signed-record-project-card { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.project-selector-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--jg-space-md); }
+.project-selector-field { flex: 1 1 320px; display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.project-selector-label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.required-mark { margin-inline-start: var(--jg-space-xs); color: var(--jg-color-danger); }
+.project-error-alert { margin-top: var(--jg-space-sm); }
+.signed-record-tabs-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); padding: var(--jg-space-md); background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); min-width: 0; overflow: hidden; }
+.signed-record-empty, .signed-record-content { min-width: 0; }
 @media (max-width: 767px) {
-  .signed-record-header {
-    padding: var(--jg-space-md);
-    gap: var(--jg-space-sm);
-  }
-
-  .signed-record-title {
-    flex-basis: 100%;
-  }
-
-  .signed-record-title h1 {
-    font-size: var(--jg-font-size-section-title);
-  }
-
-  .signed-record-actions {
-    width: 100%;
-  }
-
-  .signed-record-tabs-panel {
-    padding: var(--jg-space-sm);
-  }
-
-  .signed-record-tabs-panel :deep(.t-tabs__nav-item) {
-    padding-inline: var(--jg-space-xs);
-    font-size: var(--jg-font-size-meta);
-  }
+  .signed-record-header { padding: var(--jg-space-md); gap: var(--jg-space-sm); }
+  .signed-record-header--sticky { position: static; }
+  .signed-record-title { flex-basis: 100%; }
+  .signed-record-title h1 { font-size: var(--jg-font-size-section-title); }
+  .signed-record-actions { width: 100%; }
+  .signed-record-tabs-panel { padding: var(--jg-space-sm); }
+  .signed-record-tabs-panel :deep(.t-tabs__nav-item) { padding-inline: var(--jg-space-xs); font-size: var(--jg-font-size-meta); }
 }
 </style>
