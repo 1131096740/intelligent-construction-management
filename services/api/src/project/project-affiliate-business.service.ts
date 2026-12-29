@@ -22,6 +22,10 @@ import {
 } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
+import {
+  IndependentRejectionNotificationService,
+  loadActiveRoleHolderUserIds
+} from "../approval/independent-rejection-notification.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
@@ -214,7 +218,9 @@ export class ProjectAffiliateBusinessService {
     private readonly auth?: AuthService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService()
+      missingOperatingSourceReplayService(),
+    @Optional()
+    private readonly independentNotifications?: IndependentRejectionNotificationService
   ) {}
 
   async listFacts(projectId: string, actorUserId: string) {
@@ -402,6 +408,7 @@ export class ProjectAffiliateBusinessService {
           : (await this.auth.confirmPassword(actorUserId, immediatePassword!), async () => undefined);
     }
 
+    let queuedDutyNotice = false;
     try {
       const recorded = await this.prisma.$transaction(async (tx) => {
         const existing = await tx.projectAffiliateContractFact.findUnique({
@@ -562,6 +569,23 @@ export class ProjectAffiliateBusinessService {
             recordedByRoleKey
           }
         });
+        if (!confirmImmediately && this.independentNotifications) {
+          const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId,
+            scope: "global_or_project"
+          });
+          if (directorIds.length) {
+            queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "affiliate_contract",
+              businessId: created.id,
+              recipientUserIds: directorIds,
+              actorUserId,
+              eventKey: `record:${created.id}`,
+              stage: "confirm"
+            });
+          }
+        }
         return toContractReadModel(created, roleKeys, actorUserId);
       });
       if (confirmImmediately && recorded.status === "pending_confirm") {
@@ -570,6 +594,9 @@ export class ProjectAffiliateBusinessService {
           confirmationActionId: input.confirmationActionId ?? randomUUID(),
           selfConfirmReason: immediateSelfConfirmReason!
         })) as ReturnType<typeof toContractReadModel>;
+      }
+      if (queuedDutyNotice && this.independentNotifications) {
+        void this.independentNotifications.afterCommit();
       }
       return recorded;
     } catch (error) {
@@ -1257,7 +1284,8 @@ export class ProjectAffiliateBusinessService {
         ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
         : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
 
-    return this.prisma.$transaction(async (tx) => {
+    let queuedRejectionNotice = false;
+    const voidedResult = await this.prisma.$transaction(async (tx) => {
       await this.requireActiveProject(tx, projectId, true);
       await lockEconomicProject(tx, projectId);
       await lockFactForConfirmation(tx, "contract", projectId, factId);
@@ -1314,8 +1342,22 @@ export class ProjectAffiliateBusinessService {
           voidedByRoleKeys: roleKeys
         }
       });
+      if (this.independentNotifications && voided.recordedByUserId !== actorUserId) {
+        queuedRejectionNotice = await this.independentNotifications.queueRejection(tx, {
+          domain: "contract",
+          reviewKind: "affiliate_contract",
+          businessId: factId,
+          recipientUserId: voided.recordedByUserId,
+          actorUserId,
+          eventKey: `void:${now.toISOString()}`
+        });
+      }
       return toContractReadModel(voided, roleKeys, actorUserId);
     });
+    if (queuedRejectionNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
+    return voidedResult;
   }
 
   async supplementEvidence(

@@ -748,7 +748,7 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
     }
   });
 
-  it("Wave D: 零采/零采付款顶部统一挂载 ApprovalDocumentDownload、直付弹窗下线 handler_reimbursement、清理重复材料表并展示占用汇总", () => {
+  it("Wave D: 零采/零采付款去重顶栏审批单按钮（统一由底部进度条提供，并保留出纳实付态入口）、直付弹窗下线 handler_reimbursement、清理重复材料表并展示占用汇总", () => {
     const spotDetailSource = readFileSync(
       new URL("./SpotProcurementDetailPage.vue", import.meta.url),
       "utf8"
@@ -762,9 +762,16 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
       "utf8"
     );
 
-    // 顶部头栏统一挂出审批单预览与下载
-    expect(spotDetailSource).toMatch(/<template #actions>[\s\S]*?<ApprovalDocumentDownload[\s\S]*?business-type="spot_procurement_version"/u);
-    expect(paymentDetailSource).toMatch(/<template #actions>[\s\S]*?<ApprovalDocumentDownload[\s\S]*?business-type="spot_procurement_payment"/u);
+    // 顶栏不再重复挂出审批单下载，统一由底部 ApprovalProgressPanel 提供（零采付款保留出纳 workbenchAction 入口）
+    expect(spotDetailSource).not.toContain("<ApprovalDocumentDownload");
+    expect(spotDetailSource).toContain("<ApprovalProgressPanel");
+    expect(spotDetailSource).toContain('business-type="spot_procurement_version"');
+    const paymentHeaderBlocks = paymentDetailSource.match(/<JgDetailHeader[\s\S]*?<\/JgDetailHeader>/gu) ?? [];
+    expect(paymentHeaderBlocks).toHaveLength(2);
+    expect(paymentHeaderBlocks[0]).toContain("<ApprovalDocumentDownload");
+    expect(paymentHeaderBlocks[1]).not.toContain("<ApprovalDocumentDownload");
+    expect(paymentDetailSource).toContain("<ApprovalProgressPanel");
+    expect(paymentDetailSource).toContain('business-type="spot_procurement_payment"');
 
     // 直付弹窗下线经办人垫付报回选项并提示真实 5 岗串行审批顺序
     expect(directDialogSource).not.toContain('<t-radio value="handler_reimbursement">');

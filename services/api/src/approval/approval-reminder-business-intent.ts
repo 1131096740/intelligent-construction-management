@@ -7,6 +7,37 @@ type Scope = { projectId:string|null; projectName?:string; applicantName?:string
 const yuan = (amount:bigint) => `${formatMoneyCentsAsPlainYuan(amount)} 元`;
 const known = (...names: Array<string|null|undefined>) => [...new Set(names.filter((value): value is string=>Boolean(value?.trim())))];
 
+export async function externalContractReminderIntent(tx: Prisma.TransactionClient, applicationId: string, scope: Scope): Promise<ApprovalDutySmsIntent | null> {
+  if (!scope.projectId || !scope.projectName || !scope.applicantName) return null;
+  const app = await tx.externalContractApplication.findUnique({
+    where: { id: applicationId },
+    select: {
+      id: true,
+      projectId: true,
+      applicationCode: true,
+      contractName: true,
+      affiliateNameSnapshot: true,
+      companyEntityNameSnapshot: true,
+      counterpartyName: true,
+      amountNature: true,
+      amountCents: true
+    }
+  });
+  if (!app || app.projectId !== scope.projectId || !app.applicationCode || !app.contractName) return null;
+  const amountText = app.amountNature === "uncapped" || app.amountCents == null ? "金额待确定" : yuan(app.amountCents);
+  return {
+    businessLabel: scope.businessLabel,
+    dutyName: scope.dutyName,
+    businessCode: app.applicationCode,
+    scopeName: scope.projectName,
+    initiatorName: scope.applicantName,
+    subject: app.contractName,
+    participants: known(app.affiliateNameSnapshot ?? app.companyEntityNameSnapshot, app.counterpartyName),
+    amountText,
+    targetPath: `/合同工作台/表外对上/${encodeURIComponent(app.id)}`
+  };
+}
+
 export async function contractReminderIntent(tx: Prisma.TransactionClient, versionId: string, scope: Scope): Promise<ApprovalDutySmsIntent|null> {
   if (!scope.projectId || !scope.projectName || !scope.applicantName) return null;
   const version = await tx.contractVersion.findUnique({where:{id:versionId},select:{

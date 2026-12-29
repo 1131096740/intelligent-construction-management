@@ -216,7 +216,7 @@ it.each(["approval","seal","archive"] as const)("只重试现阶段本人明确�
   jest.mocked(hasActiveContractGlobalRole).mockImplementation(async (_tx,id)=>authorized&&id===actor);
   const archiveAccess=await import("./contract-final-archive-access");
   const archive=jest.spyOn(archiveAccess,"resolveGovernedFinalArchiveAccess")
-    .mockImplementation(async()=>({canUpload:authorized} as never));
+    .mockImplementation(async()=>({canUpload:authorized,canCollaborateUpload:authorized} as never));
   type Log={id:string;action:string;businessId:string;metadata:Record<string,unknown>};
   const rows:Log[]=[];
   const tx={
@@ -457,6 +457,108 @@ it("合同待办短信最多重试 3 次，第 4 次明确拒止", async () => {
   expect(current).toMatchObject({ status: "failed", canRetry: false });
   await expect(service.retry(version.id, "handler", current.attemptId))
     .rejects.toThrow(DUTY_SMS_RETRY_LIMIT_EXCEEDED_MESSAGE);
+});
+
+it("表内 V2 盖章完成后向本项目所有有效项目级与公司级合同员入队上传提醒短信", async () => {
+  const fingerprint = "b".repeat(64);
+  const now = new Date();
+  const round = {
+    id: "round-collab",
+    status: "approved",
+    businessType: "contract_version",
+    businessId: "version-collab",
+    flowType: "contract.approve",
+    applicantUserId: "handler",
+    currentNodeIndex: 1,
+    frozenNodes: [{
+      name: "合同主管",
+      executionMode: "serial",
+      protocolVersion: 1,
+      mode: "any",
+      roleKeys: ["contract_director"],
+      approvedRoleKeys: ["contract_director"],
+      submissionSnapshot: {
+        submissionProtocolVersion: 2,
+        contractVersionId: "version-collab",
+        documentContentRevision: 1,
+        documentContentFingerprint: fingerprint
+      }
+    }]
+  } as unknown as ApprovalInstance;
+  const contract = {
+    id: "contract-collab",
+    projectId: "project-collab",
+    ownerUserId: "handler",
+    code: "HT-COLLAB-01",
+    name: "协同上传短信测试合同",
+    companyEntityName: "我方公司",
+    counterparty: "相对方",
+    voidedAt: null
+  } as unknown as Contract;
+  const version = {
+    id: "version-collab",
+    contractId: "contract-collab",
+    numericProtocolVersion: 2,
+    signingSubjectType: "our_company",
+    status: "seal_approved_pending_archive",
+    changeType: "original",
+    supersedesVersionId: null,
+    documentContentRevision: 1,
+    documentContentFingerprint: fingerprint,
+    amountYuan: null,
+    amountLimitType: "capped"
+  };
+  const task = {
+    id: "task-collab",
+    approvalInstanceId: round.id,
+    contractVersionId: version.id,
+    status: "completed",
+    handlerUserId: "handler",
+    approvedByUserId: "director-1",
+    approvedAt: now,
+    completedByUserId: "comp-1",
+    completedAt: now
+  };
+  const created: Array<{ metadata: Record<string, unknown> }> = [];
+  const tx = {
+    project: { findUnique: jest.fn().mockResolvedValue({ isActive: true, name: "协同项目" }) },
+    position: {
+      findMany: jest.fn(async ({ where }: { where: { key: { in: string[] } } }) =>
+        where.key.in.includes("contract_staff") ? [{ id: "pos-cs", key: "contract_staff" }] : []
+      ),
+      findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
+        where.key === "contract_staff" ? { id: "pos-cs", key: "contract_staff" } : null
+      )
+    },
+    userPosition: {
+      findMany: jest.fn(async () => [{ userId: "company-staff" }]),
+      findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
+        where.userId === "company-staff" ? { id: "up-company-staff" } : null
+      )
+    },
+    projectMember: {
+      findMany: jest.fn(async () => [{ userId: "handler" }, { userId: "project-staff" }]),
+      findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
+        ["handler", "project-staff"].includes(where.userId) ? { id: `pm-${where.userId}` } : null
+      )
+    },
+    user: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, isActive: true }))
+    },
+    auditLog: {
+      createMany: jest.fn(async ({ data }: { data: Array<{ metadata: Record<string, unknown> }> }) => {
+        created.push(...data);
+        return { count: data.length };
+      })
+    }
+  };
+  const service = new ContractDutyNotificationService(
+    {} as PrismaService,
+    { available: () => true } as ApprovalSmsService
+  );
+  await service.queue(tx as never, contract, version as never, round, "HT-COLLAB-01", task);
+  const recipients = created.map(entry => entry.metadata.recipientId).sort();
+  expect(recipients).toEqual(["company-staff", "handler", "project-staff"]);
 });
 
 // Legacy per-service direct dispatch protocol tests run with digest batching disabled.

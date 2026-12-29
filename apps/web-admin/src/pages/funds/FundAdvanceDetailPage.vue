@@ -609,7 +609,6 @@ onMounted(load);
         class="fund-receipt-detail"
       >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`垫资与借款 · ${detail.contributorNameSnapshot || '出资方待核对'}`"
         :status="statusDisplayLabel"

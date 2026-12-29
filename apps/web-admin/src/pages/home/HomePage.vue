@@ -27,32 +27,112 @@
 
       <article
         class="home-mobile-approval-card jg-surface-panel"
+        :class="{ 'home-mobile-approval-card--handling-focus': mobileHeroSummary.mode === 'handling_only' }"
         data-testid="home-mobile-approval-card"
       >
         <div class="home-mobile-approval-card__head">
-          <div class="home-mobile-approval-card__metric">
-            <span class="home-mobile-approval-card__label">待我审批</span>
-            <div class="home-mobile-approval-card__count-row">
-              <strong
-                class="home-mobile-approval-card__count"
-                data-testid="home-mobile-pending-count"
-              >{{ mobilePendingCount }}</strong>
-              <span
-                v-if="mobileOverdueCount > 0"
-                class="home-mobile-approval-card__overdue"
-                data-testid="home-mobile-overdue-badge"
-              >逾期 {{ mobileOverdueCount }} 项</span>
-            </div>
-          </div>
-          <t-button
-            theme="primary"
-            size="small"
-            class="home-mobile-approval-card__cta"
-            data-testid="home-mobile-continuous-btn"
-            @click="enterContinuousApprovalFromHome"
+          <div
+            class="home-mobile-approval-card__metrics"
+            data-testid="home-mobile-hero-metrics"
           >
-            进入连续审批 ›
-          </t-button>
+            <template v-if="mobileHeroSummary.mode === 'handling_only'">
+              <div class="home-mobile-approval-card__metric">
+                <span class="home-mobile-approval-card__label">待我办理</span>
+                <div class="home-mobile-approval-card__count-row">
+                  <strong
+                    class="home-mobile-approval-card__count"
+                    data-testid="home-mobile-handling-count"
+                  >{{ mobileHeroSummary.handlingCount }}</strong>
+                  <JgStatusTag
+                    v-if="mobileHeroSummary.signedUploadCount > 0"
+                    :label="`待上传双签件 ${mobileHeroSummary.signedUploadCount} 份`"
+                    tone="warning"
+                    size="small"
+                    :dot="false"
+                    data-testid="home-mobile-upload-badge"
+                  />
+                </div>
+              </div>
+              <div class="home-mobile-approval-card__metric home-mobile-approval-card__metric--secondary">
+                <span class="home-mobile-approval-card__label">待我审批</span>
+                <div class="home-mobile-approval-card__count-row">
+                  <strong
+                    class="home-mobile-approval-card__subcount"
+                    data-testid="home-mobile-pending-count"
+                  >{{ mobileHeroSummary.approvalCount }}</strong>
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <div class="home-mobile-approval-card__metric">
+                <span class="home-mobile-approval-card__label">待我审批</span>
+                <div class="home-mobile-approval-card__count-row">
+                  <strong
+                    class="home-mobile-approval-card__count"
+                    data-testid="home-mobile-pending-count"
+                  >{{ mobileHeroSummary.approvalCount }}</strong>
+                  <span
+                    v-if="mobileOverdueCount > 0"
+                    class="home-mobile-approval-card__overdue"
+                    data-testid="home-mobile-overdue-badge"
+                  >逾期 {{ mobileOverdueCount }} 项</span>
+                </div>
+              </div>
+              <div
+                class="home-mobile-approval-card__metric"
+                :class="{ 'home-mobile-approval-card__metric--secondary': mobileHeroSummary.handlingCount === 0 }"
+              >
+                <span class="home-mobile-approval-card__label">待我办理</span>
+                <div class="home-mobile-approval-card__count-row">
+                  <strong
+                    class="home-mobile-approval-card__subcount"
+                    data-testid="home-mobile-handling-count"
+                  >{{ mobileHeroSummary.handlingCount }}</strong>
+                  <JgStatusTag
+                    v-if="mobileHeroSummary.signedUploadCount > 0"
+                    :label="`含 ${mobileHeroSummary.signedUploadCount} 份待传双签件`"
+                    tone="warning"
+                    size="small"
+                    :dot="false"
+                    data-testid="home-mobile-upload-badge"
+                  />
+                </div>
+              </div>
+            </template>
+          </div>
+          <div class="home-mobile-approval-card__actions">
+            <t-button
+              v-if="mobileHeroSummary.mode === 'handling_only'"
+              theme="primary"
+              size="small"
+              class="home-mobile-approval-card__cta"
+              data-testid="home-mobile-handling-btn"
+              @click="handleMobileHandlingAction"
+            >
+              {{ mobileHeroSummary.handlingCtaLabel }}
+            </t-button>
+            <template v-else>
+              <t-button
+                theme="primary"
+                size="small"
+                class="home-mobile-approval-card__cta"
+                data-testid="home-mobile-continuous-btn"
+                @click="enterContinuousApprovalFromHome"
+              >
+                进入连续审批 ›
+              </t-button>
+              <t-button
+                v-if="mobileHeroSummary.handlingCount > 0"
+                variant="outline"
+                size="small"
+                class="home-mobile-approval-card__cta"
+                data-testid="home-mobile-handling-btn"
+                @click="handleMobileHandlingAction"
+              >
+                {{ mobileHeroSummary.handlingCtaLabel }}
+              </t-button>
+            </template>
+          </div>
         </div>
 
         <ul
@@ -264,9 +344,21 @@
         </template>
 
         <template
-          v-if="queueTruncationNotice || activeQueue === 'drafts'"
+          v-if="showPendingHandlingStrip || queueTruncationNotice || activeQueue === 'drafts'"
           #banners
         >
+          <HomeHandlingFocusStrip
+            v-if="showPendingHandlingStrip"
+            :handling-count="mobileHeroSummary.handlingCount"
+            :signed-upload-count="pendingSignedUploadRows.length"
+            :single-signed-upload-target-path="pendingSignedUploadRows[0]?.targetPath ?? ''"
+            :is-mobile="isMobile"
+            :active-status-filter="filters.status"
+            :active-group-filter="filters.group"
+            :chips="nonApprovalHandlingChips"
+            @toggle-signed-upload="toggleSignedUploadFilter"
+            @toggle-group="toggleHandlingGroupFilter"
+          />
           <t-alert
             v-if="queueTruncationNotice"
             class="work-items-panel__banner"
@@ -418,7 +510,7 @@
                   :to="row.targetPath"
                   appearance="mobile-primary"
                   :theme="row.canHandle === false ? 'default' : 'primary'"
-                  :label="row.nextAction"
+                  :label="row.actionLabel"
                 />
               </div>
             </template>
@@ -514,7 +606,7 @@
                 :new-tab="true"
                 :to="row.targetPath"
                 size="small"
-                :label="row.nextAction"
+                :label="row.actionLabel"
               />
               <t-button
                 v-if="deletableDraftIdOf(row)"
@@ -664,6 +756,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard from "../../components/JgMobileRecordCard.vue";
 import JgNavIcon, { type JgNavIconName } from "../../components/JgNavIcon.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
@@ -673,6 +766,7 @@ import {
 } from "../../lib/new-tab-navigation";
 import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeBusinessLauncher from "./HomeBusinessLauncher.vue";
+import HomeHandlingFocusStrip from "./HomeHandlingFocusStrip.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
 import HomeRoleOverview from "./HomeRoleOverview.vue";
 import { buildHomePendingEmptyState, buildRoleHomeProfile } from "./home-role-profile";
@@ -680,6 +774,7 @@ import {
   HOME_DEFAULT_VISIBLE_LIMIT,
   HOME_WORK_ITEM_COLUMNS,
   HOME_WORK_ITEM_SORT_OPTIONS,
+  buildMobileHomeHeroSummary,
   defaultHomeWorkItemSortForQueue,
   emptyHomeWorkItemFilters,
   filterAndSortHomeWorkItemRows,
@@ -690,6 +785,7 @@ import {
   homeWorkItemQuery,
   homeWorkItemSortToTableSort,
   inferUserFormDraftFormKeyFromWorkItem,
+  isNonApprovalHandlingWorkItem,
   readHomeWorkItemQuery,
   resolveDeletableUserFormDraftId,
   resolveEffectiveHomeWorkItemSort,
@@ -845,17 +941,27 @@ const MOBILE_QUEUE_SHORT_LABELS: Record<"pending" | "blocked" | "started" | "dra
 const mobilePendingApprovalItems = computed(
   () => workItems.value?.approvalCenter?.pendingApproval ?? []
 );
-const mobilePendingCount = computed(() => {
-  const approvalMetaCount = workItems.value?.approvalCenterMeta?.pendingApprovalTotal;
-  if (typeof approvalMetaCount === "number") return approvalMetaCount;
-  if (mobilePendingApprovalItems.value.length) return mobilePendingApprovalItems.value.length;
-  return queues.value.find((queue) => queue.id === "pending")?.total ?? 0;
-});
-const mobileOverdueCount = computed(() => {
-  const pendingOverdue = mobilePendingApprovalItems.value.filter((item) => item.overdue).length;
-  if (pendingOverdue > 0) return pendingOverdue;
-  return allRows.value.filter((row) => row.queueId === "pending" && row.overdue).length;
-});
+const pendingRows = computed(() =>
+  allRows.value.filter((row) => row.queueId === "pending")
+);
+const pendingNonApprovalRows = computed(() =>
+  pendingRows.value.filter((row) => isNonApprovalHandlingWorkItem(row))
+);
+const pendingSignedUploadRows = computed(() =>
+  pendingNonApprovalRows.value.filter((row) => row.isSignedUpload)
+);
+const mobileHeroSummary = computed(() =>
+  buildMobileHomeHeroSummary(workItems.value, pendingRows.value)
+);
+const mobileOverdueCount = computed(() => mobileHeroSummary.value.overdueCount);
+const nonApprovalHandlingChips = computed(() =>
+  actionGroups.value.filter(
+    (group) => group.key !== "approval" && group.key !== "review" && group.count > 0
+  )
+);
+const showPendingHandlingStrip = computed(
+  () => activeQueue.value === "pending" && mobileHeroSummary.value.handlingCount > 0
+);
 const mobileSecondaryStats = computed(() =>
   (["blocked", "started", "drafts"] as const).map((id) => ({
     id,
@@ -865,10 +971,18 @@ const mobileSecondaryStats = computed(() =>
 );
 const mobileHeroPreviewRows = computed(() =>
   filterAndSortHomeWorkItemRows(
-    allRows.value.filter((row) => row.queueId === "pending"),
+    mobileHeroSummary.value.mode === "handling_only" && pendingNonApprovalRows.value.length
+      ? pendingNonApprovalRows.value
+      : allRows.value.filter((row) => row.queueId === "pending"),
     emptyHomeWorkItemFilters(),
     "pending"
-  ).slice(0, 3)
+  )
+    .sort((left, right) => {
+      if (mobileHeroSummary.value.mode !== "handling_only") return 0;
+      if (left.paymentPriority === "urgent" || right.paymentPriority === "urgent") return 0;
+      return (left.isSignedUpload ? 0 : 1) - (right.isSignedUpload ? 0 : 1);
+    })
+    .slice(0, 3)
 );
 const mobileShortcuts = computed(() => {
   const visiblePaths = new Set(
@@ -902,6 +1016,42 @@ async function enterContinuousApprovalFromHome() {
     if (started) return;
   }
   await router.push("/审批中心");
+}
+async function handleMobileHandlingAction() {
+  const summary = mobileHeroSummary.value;
+  if (summary.handlingTargetPath) {
+    await router.push(summary.handlingTargetPath);
+    return;
+  }
+  activeQueue.value = "pending";
+  Object.assign(filters, emptyHomeWorkItemFilters());
+  if (summary.signedUploadCount > 0 && summary.signedUploadCount === pendingNonApprovalRows.value.length) {
+    filters.status = "待上传双签件";
+  } else if (summary.handlingFilterGroup) {
+    filters.group = summary.handlingFilterGroup;
+  }
+  showAllRows.value = false;
+  document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function toggleSignedUploadFilter() {
+  activeQueue.value = "pending";
+  if (filters.status === "待上传双签件") {
+    filters.status = "";
+    return;
+  }
+  Object.assign(filters, emptyHomeWorkItemFilters());
+  filters.status = "待上传双签件";
+  showAllRows.value = false;
+}
+function toggleHandlingGroupFilter(groupKey: string) {
+  activeQueue.value = "pending";
+  if (filters.group === groupKey) {
+    filters.group = "";
+    return;
+  }
+  Object.assign(filters, emptyHomeWorkItemFilters());
+  filters.group = groupKey;
+  showAllRows.value = false;
 }
 const desktopWorkItemTabs = computed<JgLedgerCardTab[]>(() =>
   queues.value.map((queue) => ({
@@ -1333,16 +1483,15 @@ onMounted(() => {
     white-space: nowrap;
   }
   .home-mobile-approval-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); padding: var(--jg-space-md); }
-  .home-mobile-approval-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
+  .home-mobile-approval-card__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
+  .home-mobile-approval-card__metrics { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--jg-space-md) var(--jg-space-lg); min-width: 0; flex: 1 1 auto; }
   .home-mobile-approval-card__metric { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+  .home-mobile-approval-card__metric--secondary { opacity: 0.78; }
   .home-mobile-approval-card__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-none); }
   .home-mobile-approval-card__count-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--jg-space-sm); }
-  .home-mobile-approval-card__count {
-    color: var(--jg-color-text-primary);
-    font-size: var(--jg-metric-hero-size);
-    font-weight: var(--jg-font-weight-bold);
-    line-height: var(--jg-line-height-none);
-    font-variant-numeric: tabular-nums lining-nums;
+  .home-mobile-approval-card__count { color: var(--jg-color-text-primary); font-size: var(--jg-metric-hero-size); font-weight: var(--jg-font-weight-bold); line-height: var(--jg-line-height-none); font-variant-numeric: tabular-nums lining-nums; }
+  .home-mobile-approval-card__subcount {
+    color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-none); font-variant-numeric: tabular-nums lining-nums;
   }
   .home-mobile-approval-card__overdue {
     padding: var(--jg-space-xs) var(--jg-space-sm);
@@ -1353,6 +1502,7 @@ onMounted(() => {
     font-weight: var(--jg-font-weight-medium);
     line-height: var(--jg-line-height-none);
   }
+  .home-mobile-approval-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); flex: 0 0 auto; }
   .home-mobile-approval-card__cta { flex: 0 0 auto; white-space: nowrap; }
   .home-mobile-preview-list {
     display: grid;

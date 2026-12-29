@@ -37,6 +37,92 @@ export interface QueueIndependentDutyInput {
   stage?: string;
 }
 
+export async function loadActiveRoleHolderUserIds(
+  tx: Prisma.TransactionClient,
+  roleKeys: readonly string[],
+  options: {
+    projectId?: string | null;
+    scope: "global" | "global_or_project";
+    excludeUserIds?: readonly string[];
+  }
+): Promise<string[]> {
+  if (!roleKeys.length) return [];
+  const db = tx as unknown as {
+    position?: { findMany?: Prisma.TransactionClient["position"]["findMany"] };
+    userPosition?: { findMany?: Prisma.TransactionClient["userPosition"]["findMany"] };
+    projectMember?: { findMany?: Prisma.TransactionClient["projectMember"]["findMany"] };
+    user?: { findMany?: Prisma.TransactionClient["user"]["findMany"] };
+  };
+  const candidateIds = new Set<string>();
+  if (
+    typeof db.position?.findMany === "function" &&
+    typeof db.userPosition?.findMany === "function"
+  ) {
+    const positions = await db.position.findMany({
+      where: { key: { in: [...roleKeys] } },
+      select: { id: true }
+    });
+    const positionIds = positions.map(p => p.id);
+    if (positionIds.length) {
+      const assignments = await db.userPosition.findMany({
+        where: {
+          positionId: { in: positionIds },
+          ...(options.scope === "global" || !options.projectId
+            ? { projectId: null }
+            : { OR: [{ projectId: null }, { projectId: options.projectId }] })
+        },
+        select: { userId: true }
+      });
+      for (const row of assignments) candidateIds.add(row.userId);
+    }
+  }
+  if (
+    options.scope === "global_or_project" &&
+    options.projectId &&
+    typeof db.projectMember?.findMany === "function"
+  ) {
+    const members = await db.projectMember.findMany({
+      where: { projectId: options.projectId, positionKey: { in: [...roleKeys] } },
+      select: { userId: true }
+    });
+    for (const row of members) candidateIds.add(row.userId);
+  }
+  if (!candidateIds.size) return [];
+  const excluded = new Set(options.excludeUserIds ?? []);
+  const ids = [...candidateIds].filter(id => id && !excluded.has(id));
+  if (!ids.length) return [];
+  if (
+    typeof db.position?.findMany === "function" &&
+    typeof db.userPosition?.findMany === "function"
+  ) {
+    const adminPositions = await db.position.findMany({
+      where: { key: { in: ["super_admin"] } },
+      select: { id: true }
+    });
+    if (adminPositions.length) {
+      const admins = await db.userPosition.findMany({
+        where: {
+          userId: { in: ids },
+          positionId: { in: adminPositions.map(p => p.id) },
+          projectId: null
+        },
+        select: { userId: true }
+      });
+      for (const row of admins) excluded.add(row.userId);
+    }
+  }
+  const nonAdminIds = ids.filter(id => !excluded.has(id));
+  if (!nonAdminIds.length) return [];
+  if (typeof db.user?.findMany === "function") {
+    const users = await db.user.findMany({
+      where: { id: { in: nonAdminIds }, isActive: true },
+      select: { id: true }
+    });
+    return users.map(u => u.id);
+  }
+  return nonAdminIds;
+}
+
 @Injectable()
 export class IndependentRejectionNotificationService extends AuditDutyNotificationServiceBase {
   protected readonly noticeKind = INDEPENDENT_REJECTION_NOTIFICATION_KIND;
@@ -68,6 +154,12 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
       case "contract_economic_review":
       case "contract_tax_facts":
       case "contract_takeover_correction":
+      case "contract_v2_archive":
+      case "external_contract_post_approval":
+      case "affiliate_contract":
+      case "affiliate_company_contract":
+      case "owner_contract":
+      case "owner_contract_supplement":
         targetModules.add("contract");
         break;
       case "contract_bank_verification":
@@ -241,6 +333,32 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
         nodeIndex: 1
       };
     }
+    if (reviewKind === "contract_v2_archive") {
+      return {
+        kind: "independent_review",
+        independentId: `independent:contract_post_approval:${intent.businessId}`,
+        nodeIndex: 2
+      };
+    }
+    if (reviewKind === "external_contract_post_approval") {
+      return {
+        kind: "independent_review",
+        independentId: `independent:external_contract_post_approval:${intent.businessId}`,
+        nodeIndex: data.stage === "seal" ? 0 : data.stage === "upload" ? 1 : 2
+      };
+    }
+    if (
+      reviewKind === "affiliate_contract" ||
+      reviewKind === "affiliate_company_contract" ||
+      reviewKind === "owner_contract" ||
+      reviewKind === "owner_contract_supplement"
+    ) {
+      return {
+        kind: "independent_review",
+        independentId: `independent:${reviewKind}:${intent.businessId}`,
+        nodeIndex: 0
+      };
+    }
     return undefined;
   }
 
@@ -293,6 +411,60 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
           select: { takeoverStatus: true }
         });
         if (!takeover || takeover.takeoverStatus !== "pending_review") return null;
+      } else if (reviewKind === "contract_v2_archive") {
+        if (typeof tx.contractV2ArchiveReview?.findFirst === "function") {
+          const pending = await tx.contractV2ArchiveReview.findFirst({
+            where: { contractVersionId: intent.businessId, status: "pending_confirm" },
+            select: { id: true }
+          });
+          if (!pending) return null;
+        }
+      } else if (reviewKind === "external_contract_post_approval") {
+        if (typeof tx.externalContractApplication?.findUnique === "function") {
+          const app = await tx.externalContractApplication.findUnique({
+            where: { id: intent.businessId },
+            select: { status: true }
+          });
+          const expectedStatus =
+            data.stage === "seal"
+              ? "approved_pending_seal"
+              : data.stage === "upload"
+                ? "seal_approved_pending_archive"
+                : "pending_archive_confirm";
+          if (!app || app.status !== expectedStatus) return null;
+        }
+      } else if (reviewKind === "affiliate_contract") {
+        if (typeof tx.projectAffiliateContractFact?.findUnique === "function") {
+          const fact = await tx.projectAffiliateContractFact.findUnique({
+            where: { id: intent.businessId },
+            select: { status: true }
+          });
+          if (!fact || fact.status !== "pending_confirm") return null;
+        }
+      } else if (reviewKind === "affiliate_company_contract") {
+        if (typeof tx.projectAffiliateCompanyContract?.findUnique === "function") {
+          const row = await tx.projectAffiliateCompanyContract.findUnique({
+            where: { id: intent.businessId },
+            select: { status: true }
+          });
+          if (!row || row.status !== "pending_confirm") return null;
+        }
+      } else if (reviewKind === "owner_contract") {
+        if (typeof tx.projectOwnerContract?.findUnique === "function") {
+          const row = await tx.projectOwnerContract.findUnique({
+            where: { id: intent.businessId },
+            select: { status: true, voidedAt: true }
+          });
+          if (!row || row.status !== "pending_confirm" || row.voidedAt) return null;
+        }
+      } else if (reviewKind === "owner_contract_supplement") {
+        if (typeof tx.projectOwnerContractSupplement?.findUnique === "function") {
+          const row = await tx.projectOwnerContractSupplement.findUnique({
+            where: { id: intent.businessId },
+            select: { status: true, voidedAt: true }
+          });
+          if (!row || row.status !== "pending_confirm" || row.voidedAt) return null;
+        }
       } else if (reviewKind === "employee_registration") {
         const expectedStatus = data.stage === "chairman_review" ? "chairman_review" : "pending";
         const reg = await tx.employeeRegistration.findUnique({

@@ -269,3 +269,107 @@ export async function inspectSignedPdf(source: Uint8Array): Promise<SignedPdfIns
     })
   };
 }
+
+export type SignedAppendixSourceFile = {
+  buffer: Uint8Array;
+  mimeType: string;
+  name: string;
+};
+
+/**
+ * 将 1~20 份有序的 PDF 与/或图片（JPEG/PNG/WEBP）封装合并为一份标准多页 PDF，
+ * 供已签补充协议或变更并入原合同写入 `ContractFormalFile` 使用。
+ */
+export async function buildSignedAppendixPdfFromFiles(
+  files: readonly SignedAppendixSourceFile[]
+): Promise<{ buffer: Buffer; pageCount: number; sha256: string }> {
+  if (!files.length) {
+    throw new Error("签署原件不能为空");
+  }
+  const mergedDoc = await PDFDocument.create();
+  const [pageWidth, pageHeight] = PageSizes.A4;
+  const margin = 36;
+  const maxContentWidth = pageWidth - margin * 2;
+  const maxContentHeight = pageHeight - margin * 2;
+  let totalInputBytes = 0;
+
+  for (const item of files) {
+    totalInputBytes += item.buffer.byteLength;
+    if (totalInputBytes > MAX_COUNTERPARTY_TOTAL_INPUT_BYTES) {
+      throw new Error("签署原件总大小超过系统限制，请压缩后重新上传");
+    }
+    if (item.mimeType === "application/pdf") {
+      const sourcePdf = await PDFDocument.load(item.buffer, {
+        ignoreEncryption: false,
+        updateMetadata: false
+      });
+      const indices = sourcePdf.getPageIndices();
+      if (!indices.length) {
+        throw new Error("签署原件 PDF 没有可用页面，请重新上传");
+      }
+      const copiedPages = await mergedDoc.copyPages(sourcePdf, indices);
+      for (const copied of copiedPages) {
+        mergedDoc.addPage(copied);
+      }
+      continue;
+    }
+    if (
+      item.mimeType !== "image/jpeg" &&
+      item.mimeType !== "image/png" &&
+      item.mimeType !== "image/webp"
+    ) {
+      throw new Error("签署原件仅支持 PDF、JPG、PNG 或 WEBP 格式");
+    }
+    const bytes = Uint8Array.from(item.buffer);
+    const pipeline = sharp(bytes, {
+      limitInputPixels: MAX_COUNTERPARTY_IMAGE_PIXELS,
+      pages: 1
+    })
+      .rotate()
+      .resize(COUNTERPARTY_IMAGE_MAX_EDGE, COUNTERPARTY_IMAGE_MAX_EDGE, {
+        fit: "inside",
+        withoutEnlargement: true
+      });
+    const usePng = item.mimeType === "image/png";
+    const output = await (usePng
+      ? pipeline.png()
+      : pipeline.jpeg({ quality: 88 })
+    ).toBuffer({ resolveWithObject: true });
+    if (
+      output.info.width <= 0 ||
+      output.info.height <= 0 ||
+      output.info.width > MAX_COUNTERPARTY_IMAGE_DIMENSION ||
+      output.info.height > MAX_COUNTERPARTY_IMAGE_DIMENSION ||
+      output.info.width > MAX_COUNTERPARTY_IMAGE_PIXELS / output.info.height
+    ) {
+      throw new Error("签署原件图片像素尺寸超过系统限制，请压缩后重新上传");
+    }
+    const embedded = usePng
+      ? await mergedDoc.embedPng(Uint8Array.from(output.data))
+      : await mergedDoc.embedJpg(Uint8Array.from(output.data));
+    const scale = Math.min(maxContentWidth / embedded.width, maxContentHeight / embedded.height);
+    const width = embedded.width * scale;
+    const height = embedded.height * scale;
+    const page = mergedDoc.addPage(PageSizes.A4);
+    page.drawImage(embedded, {
+      x: (pageWidth - width) / 2,
+      y: (pageHeight - height) / 2,
+      width,
+      height
+    });
+  }
+
+  const outputBytes = Buffer.from(await mergedDoc.save());
+  if (outputBytes.byteLength > MAX_COUNTERPARTY_TOTAL_OUTPUT_BYTES) {
+    throw new Error("合并后的签署原件 PDF 超过系统大小限制，请压缩图片后重新上传");
+  }
+  const pageCount = mergedDoc.getPageCount();
+  if (pageCount <= 0) {
+    throw new Error("合并后的签署原件 PDF 没有可用页面");
+  }
+  return {
+    buffer: outputBytes,
+    pageCount,
+    sha256: createHash("sha256").update(outputBytes).digest("hex")
+  };
+}

@@ -30,6 +30,15 @@ import {
 } from "../business-party/business-party-auto-ingest";
 import { AuditService } from "../audit/audit.service";
 import {
+  IndependentRejectionNotificationService,
+  loadActiveRoleHolderUserIds
+} from "../approval/independent-rejection-notification.service";
+import {
+  CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES,
+  isContractCounterpartyScan
+} from "../file/contract-rich-body-file";
+import { buildSignedAppendixPdfFromFiles } from "./contract-formal-pdf-inspector";
+import {
   ArchiveSignedContractV2Dto,
   ConfirmSignedContractArchiveV2Dto,
   ReturnSignedContractArchiveV2Dto,
@@ -58,6 +67,24 @@ import { writeGeneratedArchive } from "./contract-generated-archive-writer";
 const sha = (v: Buffer | string) => createHash("sha256").update(v).digest("hex");
 const json = (v: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(v, (_k, value) => typeof value === "bigint" ? value.toString() : value));
 function object(v: unknown): Record<string, unknown> { return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {}; }
+function isAllowedV2SignedArchiveMime(mimeType: string): boolean {
+  return CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES.includes(mimeType);
+}
+async function assertValidV2SignedArchiveBytes(mimeType: string, sizeBytes: number, contentSha256: string | null, buffer: Buffer) {
+  if (!isAllowedV2SignedArchiveMime(mimeType) || sizeBytes <= 0 || sizeBytes !== buffer.length || contentSha256 !== sha(buffer)) {
+    throw new BadRequestException("双方签章原件必须是可校验的PDF或JPG/PNG/WEBP图片文件");
+  }
+  if (mimeType === "application/pdf") {
+    const pdf = await PDFDocument.load(buffer).catch(() => {
+      throw new BadRequestException("归档PDF无法解析，请重新核对原件");
+    });
+    if (!pdf.getPageCount()) throw new BadRequestException("归档PDF不能为空");
+    return;
+  }
+  if (!isContractCounterpartyScan(mimeType, buffer)) {
+    throw new BadRequestException("双方签章图片格式校验失败，请重新上传完好的JPG/PNG/WEBP图片");
+  }
+}
 
 function conflict(text: string): never { throw new ConflictException(text); }
 class ArchiveBindingBusyBeforeWrite extends Error {}
@@ -70,32 +97,34 @@ export class ContractV2ArchiveService {
     @Optional() @Inject(GENERATED_ARCHIVE_PREPARATION_READER) private readonly preparationReader?: GeneratedArchivePreparationReader,
     @Optional() @Inject(DIRECT_ARCHIVE_EXECUTOR) private readonly directArchiveExecutor?: DirectArchiveExecutor,
     @Optional() @Inject(UPWARD_DIRECT_ARCHIVE_AUTHORITY) private readonly upwardDirectAuthority?: UpwardDirectArchiveAuthority,
-    @Optional() private readonly operatingSources?: OperatingSourceReplayService) {}
+    @Optional() private readonly operatingSources?: OperatingSourceReplayService,
+    @Optional() private readonly independentNotifications?: IndependentRejectionNotificationService) {}
 
   async archive(versionId: string, actor: string, input: ArchiveSignedContractV2Dto) {
     return this.executeGeneratedArchive(versionId, actor, input, null);
   }
 
   async submitForDirectorConfirm(versionId: string, actor: string, input: SubmitSignedContractArchiveV2Dto) {
-    return this.prisma.$transaction(async tx => {
+    let queuedDutyNotice = false;
+    const result = await this.prisma.$transaction(async tx => {
       const locate = await tx.contractVersion.findUnique({ where: { id: versionId } });
       if (!locate) conflict("合同不存在，请刷新后重试");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${locate.contractId} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE`);
       const version = await tx.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
       const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
-      if (version.contractId !== locate.contractId || contract.voidedAt || contract.ownerUserId !== actor) {
-        throw new ForbiddenException("只有当前合同员经办人可以提交本合同双方签章原件");
+      if (version.contractId !== locate.contractId || contract.voidedAt) {
+        throw new ForbiddenException("合同状态已变化，请刷新后核对");
       }
       assertNotDirectPendingVersion(version);
       const actorAccess = await resolveGovernedFinalArchiveAccess(tx, {
         actorUserId: actor,
         projectId: contract.projectId,
-        handlerUserId: actor,
+        handlerUserId: contract.ownerUserId,
         uploadedByUserId: actor
       });
-      if (!actorAccess.canUpload) {
-        throw new ForbiddenException("当前账号已无本项目合同经办上传权限");
+      if (!actorAccess.canCollaborateUpload) {
+        throw new ForbiddenException("只有本项目合同专员或合同部主管可以提交本合同双方签章原件");
       }
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${input.expectedApprovalInstanceId} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSealTask" WHERE "id" = ${input.expectedSealTaskId} FOR UPDATE`);
@@ -106,8 +135,8 @@ export class ContractV2ArchiveService {
         version.numericProtocolVersion !== 2 || version.changeType !== "original" || version.supersedesVersionId ||
         version.status !== "seal_approved_pending_archive" || !snapshot || !round || round.status !== "approved" ||
         round.businessId !== versionId || round.businessType !== "contract_version" || round.flowType !== "contract.approve" ||
-        round.applicantUserId !== actor || !task || task.contractVersionId !== versionId || task.approvalInstanceId !== round.id ||
-        task.handlerUserId !== actor || task.status !== "completed" || !task.completedAt || !task.completedByUserId
+        round.applicantUserId !== contract.ownerUserId || !task || task.contractVersionId !== versionId || task.approvalInstanceId !== round.id ||
+        task.handlerUserId !== contract.ownerUserId || task.status !== "completed" || !task.completedAt || !task.completedByUserId
       ) {
         conflict("合同审批或盖章资料已变化，请刷新后核对当前轮次");
       }
@@ -146,18 +175,24 @@ export class ContractV2ArchiveService {
       if (input.fileIds.some(fileId => sourceFileIds.includes(fileId))) {
         conflict("双方签章原件须与本轮合同正文和乙方回传件分开上传");
       }
+      const signingIdentity = object(snapshot.signingIdentity);
+      const requiresPdfOnly =
+        signingIdentity.relationship === "outside" ||
+        signingIdentity.relationship === "upward" ||
+        version.signingSubjectType === "affiliate" ||
+        version.signingSubjectType === "upward";
+      if (requiresPdfOnly && !actorAccess.canUpload) {
+        throw new ForbiddenException("只有当前冻结经办人可以提交本合同双方签章原件");
+      }
       await this.lockArchiveFiles(tx, input.fileIds, sourceFileIds);
       for (const fileId of input.fileIds) {
         await this.files.assertCanAttachUnlinkedFile(tx, fileId, actor, versionId);
         const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
-        const data = await this.files.getFileBuffer(fileId, tx);
-        if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== data.buffer.length || file.contentSha256 !== sha(data.buffer)) {
-          throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
+        if (requiresPdfOnly && file.mimeType !== "application/pdf") {
+          throw new BadRequestException("当前生成式表外/对上合同归档仅支持 PDF 格式的双方签章原件");
         }
-        const pdf = await PDFDocument.load(data.buffer).catch(() => {
-          throw new BadRequestException("归档PDF无法解析，请重新核对原件");
-        });
-        if (!pdf.getPageCount()) throw new BadRequestException("归档PDF不能为空");
+        const data = await this.files.getFileBuffer(fileId, tx);
+        await assertValidV2SignedArchiveBytes(file.mimeType, file.sizeBytes, file.contentSha256, data.buffer);
       }
 
       const review = await tx.contractV2ArchiveReview.create({
@@ -182,9 +217,28 @@ export class ContractV2ArchiveService {
           approvalInstanceId: round.id,
           sealTaskId: task.id,
           fileIds: input.fileIds,
-          actingRoleKey: actorAccess.actingRoleKey
+          actingRoleKey: actorAccess.actingRoleKey,
+          uploadedByUserId: actor,
+          authorityOwnerUserId: contract.ownerUserId
         })
       });
+      if (this.independentNotifications) {
+        const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+          scope: "global",
+          excludeUserIds: actorAccess.canSelfConfirm ? [] : [actor]
+        });
+        if (directorIds.length) {
+          queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+            domain: "seal_archive",
+            reviewKind: "contract_v2_archive",
+            businessId: versionId,
+            recipientUserIds: directorIds,
+            actorUserId: actor,
+            eventKey: `submit:${review.id}`,
+            stage: "archive_confirm"
+          });
+        }
+      }
       return {
         reviewId: review.id,
         contractVersionId: versionId,
@@ -192,12 +246,17 @@ export class ContractV2ArchiveService {
         fileIds: input.fileIds
       };
     });
+    if (queuedDutyNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
+    return result;
   }
 
   async returnSubmission(versionId: string, reviewId: string, actor: string, input: ReturnSignedContractArchiveV2Dto) {
     const reason = input.reason?.trim() ?? "";
     if (!reason) throw new BadRequestException("请填写退回补正原因");
-    return this.prisma.$transaction(async tx => {
+    let queuedRejectionNotice = false;
+    const result = await this.prisma.$transaction(async tx => {
       const locate = await tx.contractVersion.findUnique({ where: { id: versionId } });
       if (!locate) conflict("合同不存在，请刷新后重试");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${locate.contractId} FOR UPDATE`);
@@ -242,6 +301,20 @@ export class ContractV2ArchiveService {
           submittedByUserId: review.submittedByUserId
         })
       });
+      if (this.independentNotifications) {
+        const recipients = [...new Set([review.submittedByUserId, contract.ownerUserId].filter(Boolean))];
+        for (const recipientUserId of recipients) {
+          const queued = await this.independentNotifications.queueRejection(tx, {
+            domain: "contract",
+            reviewKind: "contract_v2_archive",
+            businessId: versionId,
+            recipientUserId,
+            actorUserId: actor,
+            eventKey: `return:${reviewId}:${now.toISOString()}`
+          });
+          if (queued) queuedRejectionNotice = true;
+        }
+      }
       return {
         reviewId,
         contractVersionId: versionId,
@@ -249,6 +322,10 @@ export class ContractV2ArchiveService {
         returnReason: reason
       };
     });
+    if (queuedRejectionNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
+    return result;
   }
 
   async withdrawSubmission(versionId: string, reviewId: string, actor: string, input?: WithdrawSignedContractArchiveV2Dto) {
@@ -268,8 +345,8 @@ export class ContractV2ArchiveService {
       if (!review || review.contractVersionId !== versionId) {
         throw new NotFoundException("未找到该合同的归档提交记录");
       }
-      if (review.submittedByUserId !== actor || contract.ownerUserId !== actor) {
-        throw new ForbiddenException("仅原提交经办人可以撤回待主管确认的归档提交");
+      if (review.submittedByUserId !== actor) {
+        throw new ForbiddenException("仅原提交人可以撤回待主管确认的归档提交");
       }
       const actorAccess = await resolveGovernedFinalArchiveAccess(tx, {
         actorUserId: actor,
@@ -277,7 +354,7 @@ export class ContractV2ArchiveService {
         handlerUserId: contract.ownerUserId,
         uploadedByUserId: review.submittedByUserId
       });
-      if (!actorAccess.canUpload) {
+      if (!actorAccess.canCollaborateUpload) {
         throw new ForbiddenException("当前账号已无本项目合同经办权限");
       }
       if (version.status !== "seal_approved_pending_archive" || review.status !== "pending_confirm") {
@@ -343,42 +420,56 @@ export class ContractV2ArchiveService {
 
   private async executeGeneratedArchive(
     versionId: string,
-    actor: string,
+    fileUploaderUserId: string,
     input: ArchiveSignedContractV2Dto,
     directorConfirmation: { reviewId: string; directorUserId: string } | null
   ) {
-    const requestSha256 = archiveRequestSha(versionId, actor, input);
     let preparedAppendix: SupplementConvergenceAppendixFile | null = null;
     let appendixCopyUsed = false;
     let transactionError: unknown;
     let archivedDownstreamParty: EnsureDownstreamBusinessPartyInput | null = null;
+    let requestSha256 = archiveRequestSha(versionId, fileUploaderUserId, input);
     try {
       // Pre-download and parse immutable archive & source files OUTSIDE the locking DB transaction
       // so COS HTTP calls and PDFDocument.load never run while holding FOR UPDATE row locks.
-      const preverifiedFiles = new Map<string, { sizeBytes: number; sha256: string; pdfPageCount: number | null; pdfInvalid: boolean }>();
-      const preverifyFile = async (targetFileId: string, parsePdf: boolean) => {
+      const preverifiedFiles = new Map<string, {
+        mimeType: string;
+        sizeBytes: number;
+        sha256: string;
+        pdfPageCount: number | null;
+        pdfInvalid: boolean;
+        imageValid: boolean | null;
+      }>();
+      const preverifyFile = async (targetFileId: string, inspectSignedCandidate: boolean) => {
         if (preverifiedFiles.has(targetFileId)) {
           const existing = preverifiedFiles.get(targetFileId)!;
-          if (!parsePdf || existing.pdfPageCount !== null || existing.pdfInvalid) return;
+          if (!inspectSignedCandidate || existing.pdfPageCount !== null || existing.pdfInvalid || existing.imageValid !== null) return;
         }
         try {
           const loaded = await this.files.getFileBuffer(targetFileId);
           const digest = sha(loaded.buffer);
           let pdfPageCount: number | null = null;
           let pdfInvalid = false;
-          if (parsePdf) {
-            try {
-              const parsed = await PDFDocument.load(loaded.buffer);
-              pdfPageCount = parsed.getPageCount();
-            } catch {
-              pdfInvalid = true;
+          let imageValid: boolean | null = null;
+          if (inspectSignedCandidate) {
+            if (loaded.file.mimeType === "application/pdf") {
+              try {
+                const parsed = await PDFDocument.load(loaded.buffer);
+                pdfPageCount = parsed.getPageCount();
+              } catch {
+                pdfInvalid = true;
+              }
+            } else if (isAllowedV2SignedArchiveMime(loaded.file.mimeType)) {
+              imageValid = isContractCounterpartyScan(loaded.file.mimeType, loaded.buffer);
             }
           }
           preverifiedFiles.set(targetFileId, {
+            mimeType: loaded.file.mimeType,
             sizeBytes: loaded.buffer.length,
             sha256: digest,
             pdfPageCount,
-            pdfInvalid
+            pdfInvalid,
+            imageValid
           });
         } catch {
           // Defer errors to inside the transaction so permission/conflict precedence stays identical.
@@ -389,57 +480,119 @@ export class ContractV2ArchiveService {
       const preflightContract = preflightVersion
         ? await this.prisma.contract.findUnique({ where: { id: preflightVersion.contractId } })
         : null;
+      const authorityOwnerUserId = preflightContract?.ownerUserId ?? fileUploaderUserId;
+      requestSha256 = archiveRequestSha(versionId, authorityOwnerUserId, input);
       const preflightAccess = preflightContract && !directorConfirmation
         ? await resolveGovernedFinalArchiveAccess(this.prisma, {
-            actorUserId: actor,
+            actorUserId: fileUploaderUserId,
             projectId: preflightContract.projectId,
             handlerUserId: preflightContract.ownerUserId,
-            uploadedByUserId: actor
+            uploadedByUserId: fileUploaderUserId
           })
         : null;
       if (
         preflightVersion &&
         preflightContract &&
-        preflightContract.ownerUserId === actor &&
         !preflightContract.voidedAt &&
-        (directorConfirmation || preflightAccess?.canSelfConfirm) &&
+        (directorConfirmation || (preflightContract.ownerUserId === fileUploaderUserId && preflightAccess?.canSelfConfirm)) &&
         isPendingChangeSupplementConvergence(preflightContract, preflightVersion) &&
         !readSimpleOriginalContractConvergence(preflightVersion.draftData) &&
         input.fileIds.length > 0
       ) {
-        const primaryFileId = input.fileIds[0];
-        const stored = await this.files.getFileBuffer(primaryFileId);
-        const primaryDigest = sha(stored.buffer);
-        const parsedPdf = await PDFDocument.load(stored.buffer).catch(() => null);
-        const pageCount = parsedPdf?.getPageCount() ?? 0;
-        preverifiedFiles.set(primaryFileId, {
-          sizeBytes: stored.buffer.length,
-          sha256: primaryDigest,
-          pdfPageCount: parsedPdf ? pageCount : null,
-          pdfInvalid: parsedPdf === null
-        });
-        if (stored.file.mimeType === "application/pdf" && stored.buffer.length > 0 && stored.file.sizeBytes === stored.buffer.length) {
-          if (pageCount > 0) {
+        const loadedSources: Array<{
+          file: { id: string; originalName: string; mimeType: string; sizeBytes: number; contentSha256: string | null };
+          buffer: Buffer;
+        }> = [];
+        let allLoadedValid = true;
+        for (const candidateId of input.fileIds) {
+          let stored: Awaited<ReturnType<FileService["getFileBuffer"]>>;
+          try {
+            stored = await this.files.getFileBuffer(candidateId);
+          } catch {
+            allLoadedValid = false;
+            break;
+          }
+          const digest = sha(stored.buffer);
+          let pdfPageCount: number | null = null;
+          let pdfInvalid = false;
+          let imageValid: boolean | null = null;
+          if (stored.file.mimeType === "application/pdf") {
+            const parsedPdf = await PDFDocument.load(stored.buffer).catch(() => null);
+            pdfPageCount = parsedPdf?.getPageCount() ?? null;
+            pdfInvalid = parsedPdf === null;
+            if (!parsedPdf || (pdfPageCount ?? 0) <= 0) allLoadedValid = false;
+          } else if (isAllowedV2SignedArchiveMime(stored.file.mimeType)) {
+            imageValid = isContractCounterpartyScan(stored.file.mimeType, stored.buffer);
+            if (!imageValid) allLoadedValid = false;
+          } else {
+            allLoadedValid = false;
+          }
+          if (stored.buffer.length <= 0 || stored.file.sizeBytes !== stored.buffer.length) {
+            allLoadedValid = false;
+          }
+          preverifiedFiles.set(candidateId, {
+            mimeType: stored.file.mimeType,
+            sizeBytes: stored.buffer.length,
+            sha256: digest,
+            pdfPageCount,
+            pdfInvalid,
+            imageValid
+          });
+          loadedSources.push({ file: stored.file, buffer: stored.buffer });
+        }
+        if (allLoadedValid && loadedSources.length > 0) {
+          if (loadedSources.length === 1 && loadedSources[0].file.mimeType === "application/pdf") {
+            const only = loadedSources[0];
+            const pageCount = preverifiedFiles.get(only.file.id)?.pdfPageCount ?? 0;
+            const onlyDigest = preverifiedFiles.get(only.file.id)?.sha256 ?? sha(only.buffer);
+            if (pageCount > 0) {
+              if (typeof this.files.uploadPrivateFile === "function") {
+                const copied = await this.files.uploadPrivateFile({
+                  originalName: only.file.originalName,
+                  mimeType: "application/pdf",
+                  sizeBytes: only.buffer.length,
+                  uploadedByUserId: fileUploaderUserId,
+                  buffer: only.buffer
+                });
+                preparedAppendix = {
+                  fileId: copied.id,
+                  contentSha256: copied.contentSha256 ?? onlyDigest,
+                  sizeBytes: copied.sizeBytes,
+                  pageCount
+                };
+              } else {
+                preparedAppendix = {
+                  fileId: only.file.id,
+                  contentSha256: only.file.contentSha256 ?? onlyDigest,
+                  sizeBytes: only.file.sizeBytes,
+                  pageCount
+                };
+              }
+            }
+          } else {
+            const bundled = await buildSignedAppendixPdfFromFiles(
+              loadedSources.map(item => ({
+                buffer: item.buffer,
+                mimeType: item.file.mimeType,
+                name: item.file.originalName
+              }))
+            ).catch((error: unknown) => {
+              throw new BadRequestException(error instanceof Error ? error.message : "补充协议签署原件合并PDF失败");
+            });
             if (typeof this.files.uploadPrivateFile === "function") {
+              const baseName = loadedSources[0].file.originalName.replace(/\.[^.]+$/u, "") || "补充协议签署原件";
               const copied = await this.files.uploadPrivateFile({
-                originalName: stored.file.originalName,
+                originalName: `${baseName}.pdf`,
                 mimeType: "application/pdf",
-                sizeBytes: stored.buffer.length,
-                uploadedByUserId: actor,
-                buffer: stored.buffer
+                sizeBytes: bundled.buffer.length,
+                uploadedByUserId: fileUploaderUserId,
+                buffer: bundled.buffer
               });
               preparedAppendix = {
                 fileId: copied.id,
-                contentSha256: copied.contentSha256 ?? primaryDigest,
+                contentSha256: copied.contentSha256 ?? bundled.sha256,
                 sizeBytes: copied.sizeBytes,
-                pageCount
-              };
-            } else {
-              preparedAppendix = {
-                fileId: stored.file.id,
-                contentSha256: stored.file.contentSha256 ?? primaryDigest,
-                sizeBytes: stored.file.sizeBytes,
-                pageCount
+                pageCount: bundled.pageCount
               };
             }
           }
@@ -449,8 +602,8 @@ export class ContractV2ArchiveService {
         preflightVersion &&
         preflightVersion.signingSubjectType === "our_company" &&
         preflightContract &&
-        preflightContract.ownerUserId === actor &&
         !preflightContract.voidedAt &&
+        (directorConfirmation || preflightContract.ownerUserId === fileUploaderUserId) &&
         typeof this.prisma.approvalInstance?.findUnique === "function"
       ) {
         const preflightRound = await this.prisma.approvalInstance
@@ -476,20 +629,31 @@ export class ContractV2ArchiveService {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE`);
         const version = await tx.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
         const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
-        if (version.contractId !== locate.contractId || contract.voidedAt || contract.ownerUserId !== actor) throw new ForbiddenException("只有当前合同员经办人可以归档本合同");
+        if (version.contractId !== locate.contractId || contract.voidedAt) {
+          throw new ForbiddenException("只有当前合同员经办人可以归档本合同");
+        }
+        if (!directorConfirmation && contract.ownerUserId !== fileUploaderUserId) {
+          throw new ForbiddenException("只有当前合同员经办人可以归档本合同");
+        }
+        if (contract.ownerUserId !== authorityOwnerUserId) {
+          conflict("合同经办人已变化，请刷新后重试");
+        }
         assertNotDirectPendingVersion(version);
         const previous = await tx.contractArchiveFile.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
         const actorAccess = await resolveGovernedFinalArchiveAccess(tx, {
-          actorUserId: actor,
+          actorUserId: fileUploaderUserId,
           projectId: contract.projectId,
-          handlerUserId: previous?.uploadedByUserId ?? actor,
-          uploadedByUserId: previous?.uploadedByUserId ?? actor
+          handlerUserId: previous?.uploadedByUserId ?? contract.ownerUserId,
+          uploadedByUserId: fileUploaderUserId
         });
         if (directorConfirmation) {
           await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractV2ArchiveReview" WHERE "id" = ${directorConfirmation.reviewId} FOR UPDATE`);
           const review = await tx.contractV2ArchiveReview.findUnique({ where: { id: directorConfirmation.reviewId } });
           if (!review || review.contractVersionId !== versionId) {
             conflict("未找到待合同部主管确认的双方签章提交记录，请刷新后核对");
+          }
+          if (review.submittedByUserId !== fileUploaderUserId) {
+            conflict("待确认的归档提交人已变化，请刷新后核对");
           }
           const directorAccess = await resolveGovernedFinalArchiveAccess(tx, {
             actorUserId: directorConfirmation.directorUserId,
@@ -504,7 +668,7 @@ export class ContractV2ArchiveService {
             throw new ForbiddenException("上传人与归档确认人不能是同一人");
           }
           if (previous) {
-            if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== actor || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
+            if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== authorityOwnerUserId || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
             return;
           }
           if (review.status !== "pending_confirm") {
@@ -516,7 +680,7 @@ export class ContractV2ArchiveService {
             throw new ForbiddenException("普通合同员上传双方签章原件后，须由合同部主管二次确认方可归档生效");
           }
           if (previous) {
-            if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== actor || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
+            if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== authorityOwnerUserId || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
             return;
           }
           const pendingReview = typeof tx.contractV2ArchiveReview?.findFirst === "function"
@@ -531,7 +695,7 @@ export class ContractV2ArchiveService {
         const round = await tx.approvalInstance.findUnique({ where: { id: input.expectedApprovalInstanceId } });
         const task = await tx.contractSealTask.findUnique({ where: { id: input.expectedSealTaskId } });
         const snapshot = contractRoundSubmissionSnapshot(round?.frozenNodes);
-        if (version.numericProtocolVersion !== 2 || version.changeType !== "original" || version.supersedesVersionId || version.status !== "seal_approved_pending_archive" || !snapshot || !round || round.status !== "approved" || round.businessId !== versionId || round.businessType !== "contract_version" || round.flowType !== "contract.approve" || round.applicantUserId !== actor || !task || task.contractVersionId !== versionId || task.approvalInstanceId !== round.id || task.handlerUserId !== actor || task.status !== "completed" || !task.completedAt || !task.completedByUserId) conflict("合同审批或盖章资料已变化，请刷新后核对当前轮次");
+        if (version.numericProtocolVersion !== 2 || version.changeType !== "original" || version.supersedesVersionId || version.status !== "seal_approved_pending_archive" || !snapshot || !round || round.status !== "approved" || round.businessId !== versionId || round.businessType !== "contract_version" || round.flowType !== "contract.approve" || round.applicantUserId !== authorityOwnerUserId || !task || task.contractVersionId !== versionId || task.approvalInstanceId !== round.id || task.handlerUserId !== authorityOwnerUserId || task.status !== "completed" || !task.completedAt || !task.completedByUserId) conflict("合同审批或盖章资料已变化，请刷新后核对当前轮次");
         if (input.documentContentRevision !== version.documentContentRevision || input.documentContentFingerprint !== version.documentContentFingerprint || snapshot.documentContentRevision !== input.documentContentRevision || snapshot.documentContentFingerprint !== input.documentContentFingerprint || snapshot.contractVersionId !== versionId) conflict("正文已变化，请核对本轮签章原件");
         if (await tx.contractArchiveFile.count({ where: { contractVersionId: versionId } })) conflict("合同已有归档记录，不能替换原件");
         const archivedAt = new Date();
@@ -547,7 +711,7 @@ export class ContractV2ArchiveService {
           await assertGeneratedArchiveSealSources(tx, preparationScope, snapshot);
           const installation = await qualifyGeneratedArchiveSealAuthority(tx, preparationScope);
           const { binding, verifiedVersions } = await prepareGeneratedArchive(tx, this.files, this.preparationReader, preparationScope, {
-            uploaderUserId: actor, idempotencyKey: input.idempotencyKey, requestSha256, fileIds: input.fileIds
+            uploaderUserId: authorityOwnerUserId, fileOwnerUserId: fileUploaderUserId, idempotencyKey: input.idempotencyKey, requestSha256, fileIds: input.fileIds
           });
           await assertGeneratedArchiveRequestBinding(tx, installation, binding, verifiedVersions);
           await assertGeneratedArchiveSealSources(tx, preparationScope, snapshot);
@@ -580,7 +744,8 @@ export class ContractV2ArchiveService {
               metadata: json({
                 reviewId: directorConfirmation.reviewId,
                 archiveId: written?.id ?? null,
-                uploadedByUserId: actor,
+                uploadedByUserId: fileUploaderUserId,
+                authorityOwnerUserId,
                 confirmedByUserId: directorConfirmation.directorUserId,
                 fileIds: input.fileIds,
                 actingRoleKey: "contract_director"
@@ -593,7 +758,7 @@ export class ContractV2ArchiveService {
             archivedDownstreamParty = extractArchivedDownstreamPartyInput(
               contract,
               snapshot,
-              directorConfirmation?.directorUserId ?? actor,
+              directorConfirmation?.directorUserId ?? authorityOwnerUserId,
               versionId
             );
           }
@@ -650,22 +815,33 @@ export class ContractV2ArchiveService {
           generatedDocumentId = generated.id;
           generatedDocumentFiles = { word: refs[0], pdf: refs[1] };
         }
-        const manifest = [];
+        const manifest: Array<{ fileId: string; displayOrder: number; mimeType: string; sizeBytes: number; contentSha256: string }> = [];
         for (const [displayOrder, fileId] of input.fileIds.entries()) {
-          await this.files.assertCanAttachUnlinkedFile(tx, fileId, actor, versionId);
+          await this.files.assertCanAttachUnlinkedFile(tx, fileId, fileUploaderUserId, versionId);
           const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
           const preverifiedCandidate = preverifiedFiles.get(fileId);
-          if (preverifiedCandidate && (preverifiedCandidate.pdfPageCount !== null || preverifiedCandidate.pdfInvalid)) {
-            if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== preverifiedCandidate.sizeBytes || file.contentSha256 !== preverifiedCandidate.sha256) throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
-            if (preverifiedCandidate.pdfInvalid) throw new BadRequestException("归档PDF无法解析，请重新核对原件");
-            if (!preverifiedCandidate.pdfPageCount) throw new BadRequestException("归档PDF不能为空");
+          let verifiedSha256: string;
+          if (
+            preverifiedCandidate &&
+            preverifiedCandidate.mimeType === file.mimeType &&
+            (preverifiedCandidate.pdfPageCount !== null || preverifiedCandidate.pdfInvalid || preverifiedCandidate.imageValid !== null)
+          ) {
+            if (!isAllowedV2SignedArchiveMime(file.mimeType) || file.sizeBytes <= 0 || file.sizeBytes !== preverifiedCandidate.sizeBytes || file.contentSha256 !== preverifiedCandidate.sha256) {
+              throw new BadRequestException("双方签章原件必须是可校验的PDF或JPG/PNG/WEBP图片文件");
+            }
+            if (file.mimeType === "application/pdf") {
+              if (preverifiedCandidate.pdfInvalid) throw new BadRequestException("归档PDF无法解析，请重新核对原件");
+              if (!preverifiedCandidate.pdfPageCount) throw new BadRequestException("归档PDF不能为空");
+            } else if (!preverifiedCandidate.imageValid) {
+              throw new BadRequestException("双方签章图片格式校验失败，请重新上传完好的JPG/PNG/WEBP图片");
+            }
+            verifiedSha256 = preverifiedCandidate.sha256;
           } else {
             const data = await this.files.getFileBuffer(fileId, tx);
-            if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== data.buffer.length || file.contentSha256 !== sha(data.buffer)) throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
-            const pdf = await PDFDocument.load(data.buffer).catch(() => { throw new BadRequestException("归档PDF无法解析，请重新核对原件"); });
-            if (!pdf.getPageCount()) throw new BadRequestException("归档PDF不能为空");
+            await assertValidV2SignedArchiveBytes(file.mimeType, file.sizeBytes, file.contentSha256, data.buffer);
+            verifiedSha256 = sha(data.buffer);
           }
-          manifest.push({ fileId, displayOrder, mimeType: file.mimeType, sizeBytes: file.sizeBytes, contentSha256: file.contentSha256 });
+          manifest.push({ fileId, displayOrder, mimeType: file.mimeType, sizeBytes: file.sizeBytes, contentSha256: verifiedSha256 });
         }
         const ref = `contract:${contract.id}`, revision = `${version.id}:${version.documentContentRevision}`;
         const applicable = (await tx.contractEconomicReview.findMany({ where: { projectId: contract.projectId, status: "confirmed", confirmedAt: { lte: archivedAt }, OR: [{ leftSourceRef: ref }, { rightSourceRef: ref }] } })).filter(review => reviewAppliesToVersion(review, ref, revision));
@@ -680,7 +856,7 @@ export class ContractV2ArchiveService {
         const reviewSources = latest.sort((a, b) => a.id.localeCompare(b.id)).map(review => ({ reviewId: review.id, revision: review.revision, confirmedAt: review.confirmedAt!.toISOString(), leftSourceRef: review.leftSourceRef, rightSourceRef: review.rightSourceRef, coverage: review.coverage, frozenDocument: (review.frozenSources as Prisma.JsonArray).find(d => object(d).ref === ref) }));
         const sourceBasis = { basisProtocolVersion: 1, sourceLocator: { projectId: contract.projectId, contractId: contract.id, contractVersionId: versionId, sourceType: "contract_version", sourceBusinessId: versionId, entryKind: "original", sourceVersion: version.versionNo, versionNo: version.versionNo, changeType: "original", formalCode: contract.code },
           versionEvidence: { draftRevision: snapshot.draftRevision, documentContentRevision: snapshot.documentContentRevision, documentContentFingerprint: snapshot.documentContentFingerprint, businessTemplateVersionId: snapshot.businessTemplateVersionId, layoutTemplateVersionId: snapshot.layoutTemplateVersionId, sourceSha256: snapshot.sourceSha256, generatedDocumentId, generatedDocumentFiles, ...richEvidence, approvalInstanceId: round.id, sealTaskId: task.id },
-          businessTime: { archivedAt: archivedAt.toISOString(), businessDay: chinaDateOnly(archivedAt), handlerUserId: actor }, fileManifest: manifest,
+          businessTime: { archivedAt: archivedAt.toISOString(), businessDay: chinaDateOnly(archivedAt), handlerUserId: authorityOwnerUserId }, fileManifest: manifest,
           money: { numericProtocolVersion: 2, amountCents: null, amountYuan: amount, amountState: amount === null ? "unknown" : "known", amountLimitType: version.amountLimitType, pricingNature: version.pricingNature, amountSource: version.amountSource, commitmentDeltaYuan: delta?.toFixed(4) ?? null, direction, economicExcludedYuan: excluded.toFixed(4), economicReviewSources: reviewSources, predecessor: null },
           subjects: { signingIdentity: snapshot.signingIdentity, parties: snapshot.parties, participation: { id: participant.id, companyEntityId: participant.companyEntityId, companyEntityVersionId: participant.companyEntityVersionId, effectiveFrom: participant.effectiveFrom.toISOString().slice(0, 10) } }, termsAndTax: { paymentTerms: snapshot.paymentTerms, taxFacts: snapshot.taxFacts } };
         const isConvergingSupplement = isPendingChangeSupplementConvergence(contract, version);
@@ -689,12 +865,12 @@ export class ContractV2ArchiveService {
         const response = { archiveId: id, contractVersionId: versionId, status: "effective", fileIds: input.fileIds };
         // PostgreSQL BEFORE INSERT derives B/M/A from its JSONB canonical bytes.
         // Consume returned opaque values; never substitute JS hashes for them.
-        const archive = await tx.contractArchiveFile.create({ data: { id, contractVersionId: versionId, fileId: null, archiveProtocolVersion: 2, archiveSource: "generated_approval", uploadedByUserId: actor, confirmedByUserId: actor, confirmedAt: archivedAt, status: "confirmed", approvalInstanceId: round.id, sealTaskId: task.id, idempotencyKey: input.idempotencyKey, requestSha256, sourceRevision: Number(snapshot.draftRevision), documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
-          authoritySnapshot: json({ authorityProtocolVersion: 1, projectId: contract.projectId, contractId: contract.id, contractVersionId: versionId, archiveSource: "generated_approval", handlerUserId: actor, archivedAt: archivedAt.toISOString(), requestSha256, sourceRevision: snapshot.draftRevision, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint, approvalInstanceId: round.id, sealTaskId: task.id, sourceBasis, fileManifest: manifest, operatingConsequence: { protocolVersion: 1, mode: expectedSource ? "projection_required" : "not_applicable", operatingLedgerEffectiveDateSnapshot: expectedSource ? project.operatingLedgerEffectiveDate?.toISOString().slice(0, 10) ?? null : null, expectedSource } }), responseSnapshot: json(response) } });
+        const archive = await tx.contractArchiveFile.create({ data: { id, contractVersionId: versionId, fileId: null, archiveProtocolVersion: 2, archiveSource: "generated_approval", uploadedByUserId: authorityOwnerUserId, confirmedByUserId: authorityOwnerUserId, confirmedAt: archivedAt, status: "confirmed", approvalInstanceId: round.id, sealTaskId: task.id, idempotencyKey: input.idempotencyKey, requestSha256, sourceRevision: Number(snapshot.draftRevision), documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
+          authoritySnapshot: json({ authorityProtocolVersion: 1, projectId: contract.projectId, contractId: contract.id, contractVersionId: versionId, archiveSource: "generated_approval", handlerUserId: authorityOwnerUserId, archivedAt: archivedAt.toISOString(), requestSha256, sourceRevision: snapshot.draftRevision, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint, approvalInstanceId: round.id, sealTaskId: task.id, sourceBasis, fileManifest: manifest, operatingConsequence: { protocolVersion: 1, mode: expectedSource ? "projection_required" : "not_applicable", operatingLedgerEffectiveDateSnapshot: expectedSource ? project.operatingLedgerEffectiveDate?.toISOString().slice(0, 10) ?? null : null, expectedSource } }), responseSnapshot: json(response) } });
         const authority = object(archive.authoritySnapshot);
         if (!archive.authoritySha256 || !archive.fileManifestSha256 || typeof authority.sourceBasisSha256 !== "string") conflict("归档权威摘要未完整返回，尚不能确认成功");
         for (const file of manifest) await tx.contractArchiveEvidenceFile.create({ data: { archiveFileId: id, contractVersionId: versionId, ...file } });
-        await this.activation.activateArchivedV2(tx, versionId, actor, archivedAt, archive.id);
+        await this.activation.activateArchivedV2(tx, versionId, authorityOwnerUserId, archivedAt, archive.id);
         if (isConvergingSupplement) {
           if (!preparedAppendix) {
             conflict("补充协议签署原件并入副本未就绪，请重新核对后归档");
@@ -702,8 +878,9 @@ export class ContractV2ArchiveService {
           await convergeChangeSupplementToOriginalContract(tx, {
             carrierContract: contract,
             carrierVersion: version,
-            actorUserId: actor,
-            submitterUserId: actor,
+            actorUserId: directorConfirmation?.directorUserId ?? authorityOwnerUserId,
+            submitterUserId: fileUploaderUserId,
+            reviewerUserId: directorConfirmation?.directorUserId ?? authorityOwnerUserId,
             approvalInstanceId: round.id,
             appendixFile: preparedAppendix,
             convergedAt: archivedAt,
@@ -732,7 +909,8 @@ export class ContractV2ArchiveService {
               archiveId: archive.id,
               approvalInstanceId: round.id,
               sealTaskId: task.id,
-              uploadedByUserId: actor,
+              uploadedByUserId: fileUploaderUserId,
+              authorityOwnerUserId,
               confirmedByUserId: directorConfirmation.directorUserId,
               fileIds: input.fileIds,
               authoritySha256: archive.authoritySha256,
@@ -740,11 +918,11 @@ export class ContractV2ArchiveService {
             })
           });
         }
-        await this.audit.record(tx, { actorUserId: directorConfirmation?.directorUserId ?? actor, action: "contract.archive.complete", businessType: "contract_version", businessId: versionId, metadata: json({ archiveId: archive.id, approvalInstanceId: round.id, sealTaskId: task.id, fileIds: input.fileIds, authoritySha256: archive.authoritySha256, actingRoleKey: directorConfirmation ? "contract_director" : actorAccess.actingRoleKey, uploadedByUserId: actor, confirmedByUserId: directorConfirmation?.directorUserId ?? actor }) });
+        await this.audit.record(tx, { actorUserId: directorConfirmation?.directorUserId ?? authorityOwnerUserId, action: "contract.archive.complete", businessType: "contract_version", businessId: versionId, metadata: json({ archiveId: archive.id, approvalInstanceId: round.id, sealTaskId: task.id, fileIds: input.fileIds, authoritySha256: archive.authoritySha256, actingRoleKey: directorConfirmation ? "contract_director" : actorAccess.actingRoleKey, uploadedByUserId: fileUploaderUserId, authorityOwnerUserId, confirmedByUserId: directorConfirmation?.directorUserId ?? authorityOwnerUserId }) });
         archivedDownstreamParty = extractArchivedDownstreamPartyInput(
           contract,
           snapshot,
-          directorConfirmation?.directorUserId ?? actor,
+          directorConfirmation?.directorUserId ?? authorityOwnerUserId,
           versionId
         );
       });
@@ -752,14 +930,14 @@ export class ContractV2ArchiveService {
     } catch (error) { transactionError = error; }
     if (preparedAppendix && !appendixCopyUsed && preparedAppendix.fileId !== input.fileIds[0]) {
       try {
-        await this.files.discardUnlinkedGeneratedFiles?.([preparedAppendix.fileId], actor);
+        await this.files.discardUnlinkedGeneratedFiles?.([preparedAppendix.fileId], fileUploaderUserId);
       } catch {
         // Best-effort cleanup for unused appendix copy when archive fails or replays.
       }
     }
     // A resolved transaction result alone is insufficient: deferred COMMIT can
     // fail. Read the durable original key; never resend from catch or finally.
-    const result = await this.getArchiveResult(versionId, directorConfirmation?.directorUserId ?? actor, input.idempotencyKey);
+    const result = await this.getArchiveResult(versionId, directorConfirmation?.directorUserId ?? fileUploaderUserId, input.idempotencyKey);
     if (result.status === "unknown") {
       // This exact branch wrote nothing. Claim only this attempt's outcome,
       // after leaving the failed TX and finishing the fresh original-key read.
@@ -958,21 +1136,32 @@ export class ContractV2ArchiveService {
       projectId: locatedContract.projectId,
       handlerUserId: locatedContract.ownerUserId
     });
-    const isHandlerReader = locatedContract.ownerUserId === actor && access.canUpload;
+    const isStrictArchiveVersion =
+      Boolean(object(locatedVersion?.draftData).directSigningInput) ||
+      locatedVersion?.signingSubjectType === "affiliate" ||
+      locatedVersion?.signingSubjectType === "upward";
+    const isDirectHandlerReader = locatedContract.ownerUserId === actor && access.canUpload;
     const isDirectorReader = access.canConfirm;
-    if (!isHandlerReader && !isDirectorReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
+    const isAllowedReader = isStrictArchiveVersion
+      ? (isDirectHandlerReader || isDirectorReader)
+      : (access.canCollaborateUpload || isDirectorReader);
+    if (!isAllowedReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     const durable = await this.prisma.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
     if (!durable) return { status: "unknown" as const };
     if (durable.contractVersionId !== versionId || durable.archiveProtocolVersion !== 2) throw new ForbiddenException("当前账号或合同与原归档结果不一致");
-    if (!isDirectorReader && durable.uploadedByUserId !== actor) throw new ForbiddenException("当前账号或合同与原归档结果不一致");
+    const isDirectSigned = durable.archiveSource === "direct_signed";
+    if (isDirectSigned && !isDirectorReader && (!isDirectHandlerReader || durable.uploadedByUserId !== actor)) {
+      throw new ForbiddenException("当前账号或合同与原归档结果不一致");
+    }
     // Version is the persisted link; avoid accepting a stale caller's contract.
     const version = await this.prisma.contractVersion.findUnique({ where: { id: versionId } });
     const owner = version ? await this.prisma.contract.findUnique({ where: { id: version.contractId } }) : null;
     if (!version || !owner || owner.voidedAt) throw new ForbiddenException("当前经办权限已变化，不能读取归档结果");
     const currentAccess = await resolveGovernedFinalArchiveAccess(this.prisma, { actorUserId: actor, projectId: owner.projectId, handlerUserId: durable.uploadedByUserId });
-    const currentHandlerReader = owner.ownerUserId === actor && currentAccess.canUpload;
+    const currentDirectHandlerReader = owner.ownerUserId === actor && currentAccess.canUpload;
     const currentDirectorReader = currentAccess.canConfirm;
-    if (!currentHandlerReader && !currentDirectorReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
+    const currentAllowed = isDirectSigned ? (currentDirectHandlerReader || currentDirectorReader) : (currentAccess.canCollaborateUpload || currentDirectorReader);
+    if (!currentAllowed) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     if (durable.archiveSource === "direct_signed" || requiresGeneratedArchiveOriginals(version, durable)) {
       return this.prisma.$transaction(async tx => {
         const currentVersion = await tx.contractVersion.findUnique({ where: { id: versionId } });
@@ -983,11 +1172,12 @@ export class ContractV2ArchiveService {
         const scopedAccess = await resolveGovernedFinalArchiveAccess(tx, {
           actorUserId: actor, projectId: currentOwner.projectId, handlerUserId: currentOwner.ownerUserId
         });
-        const scopedHandler = currentOwner.ownerUserId === actor && scopedAccess.canUpload;
+        const scopedDirectHandler = currentOwner.ownerUserId === actor && scopedAccess.canUpload;
         const scopedDirector = scopedAccess.canConfirm;
-        if (!scopedHandler && !scopedDirector) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
+        const scopedAllowed = isDirectSigned ? (scopedDirectHandler || scopedDirector) : (scopedAccess.canCollaborateUpload || scopedDirector);
+        if (!scopedAllowed) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
         const current = await tx.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
-        if (!current || current.id !== durable.id || (!scopedDirector && current.uploadedByUserId !== actor) || current.contractVersionId !== versionId
+        if (!current || current.id !== durable.id || (isDirectSigned && !scopedDirector && current.uploadedByUserId !== actor) || current.contractVersionId !== versionId
           || current.archiveSource !== durable.archiveSource) {
           throw new ServiceUnavailableException(durable.archiveSource === "direct_signed"
             ? "直签归档持久结果尚未完整核对，请保留原标识"

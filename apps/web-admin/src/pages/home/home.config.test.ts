@@ -4,6 +4,8 @@ import {
   HOME_DEFAULT_VISIBLE_LIMIT,
   HOME_WORK_ITEM_COLUMNS,
   HOME_WORK_ITEM_SORT_OPTIONS,
+  buildMobileHomeHeroSummary,
+  classifySignedUploadWorkItem,
   defaultHomeWorkItemSortForQueue,
   formatWorkItemHandlerDisplay,
   formatWorkItemSubmittedAt,
@@ -21,6 +23,7 @@ import {
   readHomeWorkItemQuery,
   resolveDeletableUserFormDraftId,
   resolveEffectiveHomeWorkItemSort,
+  resolveHomeWorkItemActionLabel,
   sliceHomeVisibleRows,
   tableSortToHomeWorkItemSort,
   toHomeActionGroups,
@@ -1165,5 +1168,318 @@ describe("home workbench ledger table columns, proxy handler display, sorting an
         filterAndSortHomeWorkItemRows(queueRows, emptyHomeWorkItemFilters(), queueId).map((row) => row.id)
       );
     }
+  });
+});
+
+describe("Scheme A signed-scan upload labeling, supplement group navigation, and mobile hero dual summary", () => {
+  it("labels contract and settlement signed-scan uploads explicitly and distinguishes them from approvals, seals, and confirmations", () => {
+    const model = workItemsFixture();
+    const base = model.queues.pending[0]!;
+    model.queues.pending = [
+      {
+        ...base,
+        id: "contract-v2-archive:v1",
+        type: "archive",
+        actionGroup: "supplement",
+        businessType: "contract_version",
+        title: "草海西片区配套合同",
+        businessCode: "CHYB-2026-其-004",
+        currentNode: "上传双方签章原件",
+        nextAction: "上传双方签章PDF后提交合同部主管确认",
+        targetPath: "/合同管理/CHYB-2026-其-004",
+        tone: "primary"
+      },
+      {
+        ...base,
+        id: "external-contract-archive-upload:app-1",
+        type: "archive",
+        actionGroup: "supplement",
+        businessType: "external_contract_application",
+        businessStatus: "seal_approved_pending_archive",
+        title: "表外合同上传签章归档件：钢材合同",
+        businessCode: "BW-2026-001",
+        currentNode: "上传双方签章归档原件",
+        nextAction: "上传双方签章原件并提交归档确认",
+        targetPath: "/合同工作台/表外对上/app-1",
+        tone: "primary"
+      },
+      {
+        ...base,
+        id: "settlement-archive:s-1",
+        type: "archive",
+        actionGroup: "supplement",
+        businessType: "settlement",
+        title: "主体工程进度结算",
+        businessCode: "JS-2026-001",
+        currentNode: "上传双方签章结算书",
+        nextAction: "上传签认扫描件",
+        targetPath: "/结算管理/s-1",
+        tone: "primary"
+      },
+      {
+        ...base,
+        id: "contract-v2-seal:v2",
+        type: "archive",
+        actionGroup: "approval",
+        businessType: "contract_version",
+        title: "待用印合同",
+        businessCode: "HT-SEAL-1",
+        currentNode: "确认已盖章",
+        nextAction: "核对线下盖章完成后确认",
+        targetPath: "/合同管理/HT-SEAL-1",
+        tone: "warning"
+      },
+      {
+        ...base,
+        id: "contract-v2-archive-confirm:v3",
+        type: "archive",
+        actionGroup: "review",
+        businessType: "contract_version",
+        title: "待主管归档确认合同",
+        businessCode: "HT-CFM-1",
+        currentNode: "待合同主管确认归档",
+        nextAction: "核对双方签章原件并确认合同归档生效",
+        targetPath: "/合同管理/HT-CFM-1",
+        tone: "warning"
+      },
+      {
+        ...base,
+        id: "approval:contract-normal",
+        type: "approval",
+        actionGroup: "approval",
+        businessType: "contract_version",
+        title: "常规审批合同",
+        businessCode: "HT-APR-1",
+        currentNode: "合同主管审批",
+        nextAction: "去审批",
+        targetPath: "/合同管理/HT-APR-1",
+        tone: "warning"
+      }
+    ];
+
+    const rows = toHomeWorkItemRows(toWorkItemQueues(model)).filter((row) => row.queueId === "pending");
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    expect(byId.get("contract-v2-archive:v1")).toMatchObject({
+      businessTypeLabel: "合同待传双签件",
+      statusLabel: "待上传双签件",
+      statusTone: "warning",
+      actionLabel: "去上传双签件",
+      isSignedUpload: true
+    });
+    expect(byId.get("external-contract-archive-upload:app-1")).toMatchObject({
+      businessTypeLabel: "合同待传双签件",
+      statusLabel: "待上传双签件",
+      statusTone: "warning",
+      actionLabel: "去上传双签件",
+      isSignedUpload: true
+    });
+    expect(byId.get("settlement-archive:s-1")).toMatchObject({
+      businessTypeLabel: "结算待传双签件",
+      statusLabel: "待上传双签件",
+      statusTone: "warning",
+      actionLabel: "去上传双签件",
+      isSignedUpload: true
+    });
+    expect(byId.get("contract-v2-seal:v2")).toMatchObject({
+      businessTypeLabel: "合同用印审批",
+      statusLabel: "待处理",
+      isSignedUpload: false
+    });
+    expect(byId.get("contract-v2-archive-confirm:v3")).toMatchObject({
+      businessTypeLabel: "合同归档确认",
+      statusLabel: "待处理",
+      isSignedUpload: false
+    });
+    expect(byId.get("approval:contract-normal")).toMatchObject({
+      businessTypeLabel: "合同审批",
+      statusLabel: "待处理",
+      actionLabel: "去审批",
+      isSignedUpload: false
+    });
+
+    expect(classifySignedUploadWorkItem(model.queues.pending[0]!)).toBe("contract");
+    expect(classifySignedUploadWorkItem(model.queues.pending[2]!)).toBe("settlement");
+    expect(resolveHomeWorkItemActionLabel("started", model.queues.pending[0]!)).not.toBe("去上传双签件");
+  });
+
+  it("prevents supplement action group from misdirecting contract uploads to /历史合同接管", () => {
+    const contractUpload = {
+      id: "contract-v2-archive:v-004",
+      type: "archive" as const,
+      actionGroup: "supplement" as const,
+      businessType: "contract_version",
+      title: "草海西片区配套工程合同",
+      projectName: "草海西片区项目",
+      businessCode: "CHYB-2026-其-004",
+      amountText: "¥500,000.00",
+      currentNode: "上传双方签章原件",
+      stayedText: "1 天",
+      nextAction: "上传双方签章PDF后提交合同部主管确认",
+      targetPath: "/合同管理/CHYB-2026-其-004",
+      tone: "primary" as const
+    };
+    const takeoverItem = {
+      id: "takeover:tk-1",
+      type: "contract_takeover" as const,
+      actionGroup: "supplement" as const,
+      businessType: "contract_takeover",
+      title: "老项目土方合同",
+      projectName: "老项目",
+      businessCode: "LS-001",
+      amountText: "¥100,000.00",
+      currentNode: "待补充资料",
+      stayedText: "2 天",
+      nextAction: "继续补录",
+      targetPath: "/历史合同接管?takeoverId=tk-1",
+      tone: "warning" as const
+    };
+    const takeoverItem2 = {
+      ...takeoverItem,
+      id: "takeover:tk-2",
+      businessCode: "LS-002",
+      targetPath: "/历史合同接管?takeoverId=tk-2"
+    };
+
+    // 1) Single contract upload -> direct link to exact contract detail (never /历史合同接管)
+    const singleContractModel: WorkItemsReadModel = {
+      ...workItemsFixture(),
+      queues: { pending: [contractUpload], blocked: [], started: [], drafts: [] },
+      groups: [
+        {
+          key: "supplement",
+          title: "待补资料",
+          description: "缺资料、缺上传或待补录的事项。",
+          count: 1,
+          targetPath: "/历史合同接管",
+          items: [contractUpload]
+        }
+      ]
+    };
+    expect(toHomeActionGroups(singleContractModel)[0]).toMatchObject({
+      key: "supplement",
+      actionMode: "route",
+      targetPath: "/合同管理/CHYB-2026-其-004",
+      signedUploadCount: 1
+    });
+
+    // 2) Mixed contract upload + historical takeover -> filter on home page instead of /历史合同接管
+    const mixedModel: WorkItemsReadModel = {
+      ...workItemsFixture(),
+      queues: { pending: [contractUpload, takeoverItem], blocked: [], started: [], drafts: [] },
+      groups: [
+        {
+          key: "supplement",
+          title: "待补资料",
+          description: "缺资料、缺上传或待补录的事项。",
+          count: 2,
+          targetPath: "/历史合同接管",
+          items: [contractUpload, takeoverItem]
+        }
+      ]
+    };
+    expect(toHomeActionGroups(mixedModel)[0]).toMatchObject({
+      key: "supplement",
+      actionMode: "filter",
+      targetPath: "",
+      signedUploadCount: 1
+    });
+
+    // 3) Pure historical takeover items -> preserves direct /历史合同接管 route
+    const pureTakeoverModel: WorkItemsReadModel = {
+      ...workItemsFixture(),
+      queues: { pending: [takeoverItem, takeoverItem2], blocked: [], started: [], drafts: [] },
+      groups: [
+        {
+          key: "supplement",
+          title: "待补资料",
+          description: "缺资料、缺上传或待补录的事项。",
+          count: 2,
+          targetPath: "/历史合同接管",
+          items: [takeoverItem, takeoverItem2]
+        }
+      ]
+    };
+    expect(toHomeActionGroups(pureTakeoverModel)[0]).toMatchObject({
+      key: "supplement",
+      actionMode: "route",
+      targetPath: "/历史合同接管",
+      signedUploadCount: 0
+    });
+  });
+
+  it("builds dual-metric mobile hero summary that avoids showing '待我审批 0' alone for upload/handling todos", () => {
+    const uploadItem = {
+      id: "contract-v2-archive:v-004",
+      type: "archive" as const,
+      actionGroup: "supplement" as const,
+      businessType: "contract_version",
+      title: "草海西片区配套工程合同",
+      projectName: "草海西片区项目",
+      businessCode: "CHYB-2026-其-004",
+      amountText: "¥500,000.00",
+      currentNode: "上传双方签章原件",
+      stayedText: "1 天",
+      nextAction: "上传双方签章PDF后提交合同部主管确认",
+      targetPath: "/合同管理/CHYB-2026-其-004",
+      tone: "primary" as const
+    };
+    const approvalItem = {
+      ...workItemsFixture().queues.pending[0]!,
+      id: "approval:10",
+      actionGroup: "approval" as const
+    };
+
+    // Case 1: Only 1 contract upload (0 approvals) -> handling_only with direct upload CTA
+    const uploadOnlyModel: WorkItemsReadModel = {
+      ...workItemsFixture(),
+      queues: { pending: [uploadItem], blocked: [], started: [], drafts: [] },
+      queueMeta: {
+        pending: { total: 1, returned: 1, truncated: false },
+        blocked: { total: 0, returned: 0, truncated: false },
+        started: { total: 0, returned: 0, truncated: false },
+        drafts: { total: 0, returned: 0, truncated: false }
+      },
+      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [] },
+      approvalCenterMeta: { pendingApprovalTotal: 0, startedByMeTotal: 0, handledByMeTotal: 0 },
+      navBadgeCounts: { "/首页": 1 }
+    };
+    const uploadOnlyRows = toHomeWorkItemRows(toWorkItemQueues(uploadOnlyModel)).filter(
+      (row) => row.queueId === "pending"
+    );
+    expect(buildMobileHomeHeroSummary(uploadOnlyModel, uploadOnlyRows)).toMatchObject({
+      approvalCount: 0,
+      handlingCount: 1,
+      signedUploadCount: 1,
+      mode: "handling_only",
+      handlingCtaLabel: "去上传双签件 ›",
+      handlingTargetPath: "/合同管理/CHYB-2026-其-004"
+    });
+
+    // Case 2: Both approval and upload -> approval_and_handling dual metrics
+    const dualModel: WorkItemsReadModel = {
+      ...uploadOnlyModel,
+      queues: { pending: [approvalItem, uploadItem], blocked: [], started: [], drafts: [] },
+      queueMeta: {
+        pending: { total: 2, returned: 2, truncated: false },
+        blocked: { total: 0, returned: 0, truncated: false },
+        started: { total: 0, returned: 0, truncated: false },
+        drafts: { total: 0, returned: 0, truncated: false }
+      },
+      approvalCenter: { pendingApproval: [approvalItem], startedByMe: [], handledByMe: [] },
+      approvalCenterMeta: { pendingApprovalTotal: 1, startedByMeTotal: 0, handledByMeTotal: 0 },
+      navBadgeCounts: { "/首页": 1, "/审批中心": 1 }
+    };
+    const dualRows = toHomeWorkItemRows(toWorkItemQueues(dualModel)).filter(
+      (row) => row.queueId === "pending"
+    );
+    expect(buildMobileHomeHeroSummary(dualModel, dualRows)).toMatchObject({
+      approvalCount: 1,
+      handlingCount: 1,
+      signedUploadCount: 1,
+      mode: "approval_and_handling",
+      handlingCtaLabel: "去上传双签件 ›",
+      handlingTargetPath: "/合同管理/CHYB-2026-其-004"
+    });
   });
 });

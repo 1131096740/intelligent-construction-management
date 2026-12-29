@@ -16,6 +16,7 @@ import {
   withdrawSignedContractChange
 } from "../../api/core-flow-read.api";
 import * as errorMessageModule from "../../api/error-message";
+import * as fileUploadPolicyModule from "../../components/file-upload-policy.config";
 import * as moneyModule from "../../lib/money";
 import * as balanceWarningModule from "./signed-change-balance";
 
@@ -42,6 +43,7 @@ function compileClientSignedChanges(): Vue.Component {
     vue: Vue,
     "@jiangkong/shared-domain": sharedDomain,
     "../../api/error-message": errorMessageModule,
+    "../../components/file-upload-policy.config": fileUploadPolicyModule,
     "../../components/ApprovalProgressPanel.vue": {
       default: defineComponent({
         props: {

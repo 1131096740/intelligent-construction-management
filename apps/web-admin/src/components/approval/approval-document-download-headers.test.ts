@@ -82,7 +82,7 @@ function compileDownloadComponent(capabilityMock: (...args: unknown[]) => Promis
   return exports.default;
 }
 
-describe("全站审批单 PDF「两处都有」按钮标准与 ApprovalDocumentDownload 回归", () => {
+describe("全站审批单 PDF 单源底部进度条标准（去重顶栏重复按钮）与 ApprovalDocumentDownload 回归", () => {
   it("ApprovalDocumentDownload 按审批中/审批完成切换统一文案并向父组件同步可用状态", async () => {
     const capability = vi.fn<(...args: unknown[]) => Promise<{ available: boolean; incomplete?: boolean }>>();
     const Comp = compileDownloadComponent(capability);
@@ -149,41 +149,59 @@ describe("全站审批单 PDF「两处都有」按钮标准与 ApprovalDocumentD
     appOff.unmount();
   });
 
-  it("ApprovalProgressPanel 对所有审批流（含审批中与已审批）均在卡片右上角渲染 ApprovalDocumentDownload", () => {
+  it("ApprovalProgressPanel 统一在卡片右上角渲染 ApprovalDocumentDownload，支持 hideDocumentDownload、documentBusinessId 与实例锁定", () => {
     const panel = readSrc("components/ApprovalProgressPanel.vue");
     const match = panel.match(/<div class="approval-progress__flow-actions">([\s\S]*?)<\/div>/);
     expect(match).not.toBeNull();
+    expect(match![1]).toContain('<template v-if="!hideDocumentDownload">');
     expect(match![1]).toContain("<ApprovalDocumentDownload");
-    expect(match![1]).toContain('v-if="flow.businessType && flow.businessId"');
+    expect(match![1]).toContain('v-if="flow.businessType && (props.documentBusinessId || flow.businessId)"');
+    expect(match![1]).toContain(':business-id="props.documentBusinessId || flow.businessId"');
+    expect(match![1]).toContain(':approval-instance-id="approvalDocumentInstanceId(flow)"');
     expect(match![1]).not.toMatch(/flow\.status\s*===\s*["']approved["']/);
+    expect(panel).toContain("hideDocumentDownload?: boolean;");
+    expect(panel).toContain("documentBusinessId?: string;");
+    expect(panel).toContain("PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE");
+    expect(panel).toContain("const approvalDocumentInstanceId =");
+    const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
+    expect(contractDetail).toContain(':document-business-id="contractDetail.sealTask?.id"');
   });
 
   it.each([
-    ["pages/settlements/SettlementDetailPage.vue", 'business-type="settlement"', "<ApprovalProgressPanel"],
-    ["pages/payments/PaymentDetailPage.vue", 'business-type="payment_request"', "<ApprovalProgressPanel"],
-    ["pages/contracts/ContractDetailPage.vue", 'business-type="contract_version"', "<ApprovalProgressPanel"],
-    ["pages/contracts/ExternalContractDetailPage.vue", 'business-type="external_contract_application"', "<ApprovalProgressPanel"],
-    ["pages/payment-plans/PaymentPlanDetailPage.vue", ':business-type="PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE"', "<ApprovalProgressPanel"],
-    ["pages/expense-claims/ExpenseClaimDetailPage.vue", 'business-type="expense_claim"', "<ApprovalProgressPanel"],
-    ["pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue", 'business-type="temporary_contract_advance"', "<ApprovalProgressPanel"],
-    ["pages/loan-ledger/OutboundLoanDetailPage.vue", 'business-type="outbound_loan"', "<OutboundLoanApprovalPanel"],
-    ["pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue", 'business-type="outbound_loan_write_off"', "<OutboundLoanApprovalPanel"]
-  ])("%s 顶部头栏与底部审批进度面板两处均挂载审批单 PDF 预览/下载", (pagePath, businessTypeAttr, bottomPanelTag) => {
+    ["pages/settlements/SettlementDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/payments/PaymentDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/contracts/ContractDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/contracts/ExternalContractDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/payment-plans/PaymentPlanDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/expense-claims/ExpenseClaimDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/loan-ledger/OutboundLoanDetailPage.vue", "<OutboundLoanApprovalPanel"],
+    ["pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue", "<OutboundLoanApprovalPanel"],
+    ["pages/spot-procurement/SpotProcurementDetailPage.vue", "<ApprovalProgressPanel"],
+    ["pages/general-procurement/GeneralProcurementDetailPage.vue", "<ApprovalProgressPanel"]
+  ])("%s 移除顶栏重复审批单按钮，统一由底部进度条提供预览与下载", (pagePath, bottomPanelTag) => {
     const source = readSrc(pagePath);
-    const downloadTagMatches = source.match(/<ApprovalDocumentDownload[\s\S]*?\/>/g) ?? [];
-    expect(downloadTagMatches.some((tag) => tag.includes(businessTypeAttr))).toBe(true);
+    expect(source).not.toContain("<ApprovalDocumentDownload");
     expect(source).toContain(bottomPanelTag);
   });
 
-  it("表外合同详情不再把审批单下载锁死在 approved 状态，付款详情审批态顶部也保留预览/下载入口", () => {
-    const external = readSrc("pages/contracts/ExternalContractDetailPage.vue");
-    expect(external).not.toContain("v-if=\"detail.approvalInstance?.status === 'approved'\"");
-    expect(external).toContain("@availability-change=\"headerApprovalDocAvailable = $event.available\"");
+  it("零采付款详情仅移除普通顶栏审批单按钮，保留出纳 workbenchAction 视图与底部进度条", () => {
+    const source = readSrc("pages/spot-procurement/SpotProcurementPaymentDetailPage.vue");
+    const headerBlocks = source.match(/<JgDetailHeader[\s\S]*?<\/JgDetailHeader>/g) ?? [];
+    expect(headerBlocks).toHaveLength(2);
+    expect(headerBlocks[0]).toContain("<ApprovalDocumentDownload");
+    expect(headerBlocks[1]).not.toContain("<ApprovalDocumentDownload");
+    expect(source).toContain("<ApprovalProgressPanel");
+    expect(source).toContain('business-type="spot_procurement_payment"');
+  });
 
-    const payment = readSrc("pages/payments/PaymentDetailPage.vue");
-    const headerBlock = payment.match(/<JgDetailHeader[\s\S]*?<\/JgDetailHeader>/);
-    expect(headerBlock).not.toBeNull();
-    expect(headerBlock![0]).toContain("<ApprovalDocumentDownload");
-    expect(headerBlock![0]).not.toContain("v-if=\"paymentDetail && !paymentReviewEnabled\"");
+  it("严格保留 4 处无审批进度条/非详情页的审批单预览与下载入口，以及暂付款作废隐藏控制", () => {
+    expect(readSrc("pages/fund-movements/CompanyTransferPage.vue")).toContain("<ApprovalDocumentDownload");
+    expect(readSrc("pages/organization/components/PersonnelDetailsDrawer.vue")).toContain("<ApprovalDocumentDownload");
+    expect(readSrc("pages/organization/components/EmployeeApplicationsCard.vue")).toContain("<ApprovalDocumentDownload");
+    expect(readSrc("components/ContractEconomicReviewPanel.vue")).toContain("<ApprovalDocumentDownload");
+
+    const advance = readSrc("pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue");
+    expect(advance).toContain(":hide-document-download=\"item.status === 'abandoned'\"");
   });
 });

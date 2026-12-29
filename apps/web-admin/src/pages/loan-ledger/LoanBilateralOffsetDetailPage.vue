@@ -559,7 +559,6 @@ onMounted(load);
       class="bilateral-detail"
     >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`同人双向显式互抵 · ${detail.counterpartyName}`"
         :status="detail.statusLabel"

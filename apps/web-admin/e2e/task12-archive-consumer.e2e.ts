@@ -19,7 +19,20 @@ async function openDetail(page: Page, options: { archive?: boolean; scope?: "out
   const uploadNames: string[] = [];
   const uploadKeys = new Map<string, string>();
   const uploadedFiles = new Map<string, { name: string; bytes: Buffer }>();
-  const outcome = { sealMode: "persist", archiveMode: "persist", lookupStatus: 200, lookupDrift: "", reads: 0, failUploadNameOnce: "", detailStatus: 200, detailFailureAfterReceipt: false, holdLookup: false, holdFirstUpload: false, approvalDocumentAvailable: false };
+  const outcome: {
+    sealMode: string;
+    archiveMode: string;
+    lookupStatus: number;
+    lookupDrift: string;
+    reads: number;
+    failUploadNameOnce: string;
+    detailStatus: number;
+    detailFailureAfterReceipt: boolean;
+    holdLookup: boolean;
+    holdFirstUpload: boolean;
+    approvalDocumentAvailable: boolean;
+    sealProgressItems: Awaited<ReturnType<typeof fetchRelatedApprovals>>["items"];
+  } = { sealMode: "persist", archiveMode: "persist", lookupStatus: 200, lookupDrift: "", reads: 0, failUploadNameOnce: "", detailStatus: 200, detailFailureAfterReceipt: false, holdLookup: false, holdFirstUpload: false, approvalDocumentAvailable: false, sealProgressItems: [] };
   let releaseLookup: (() => void) | undefined;
   let releaseUpload: (() => void) | undefined;
   let durable: Record<string, unknown> | null = null;
@@ -125,7 +138,11 @@ async function openDetail(page: Page, options: { archive?: boolean; scope?: "out
       return route.fulfill({ contentType: "application/pdf", headers: { "content-disposition": `attachment; filename="signed-${fileIndex}.pdf"` }, body: bytes });
     }
     if (req.method() === "GET" && path === "/approval-delegations/user-options") return json([]);
-    if (req.method() === "GET" && path === "/approval-progress") return json({ items: [], nextCursor: null } satisfies Awaited<ReturnType<typeof fetchRelatedApprovals>>);
+    if (req.method() === "GET" && path === "/approval-progress") {
+      const requestedBusinessType = new URL(req.url()).searchParams.get("businessType");
+      const items = requestedBusinessType === "contract_seal" ? outcome.sealProgressItems : [];
+      return json({ items, nextCursor: null } satisfies Awaited<ReturnType<typeof fetchRelatedApprovals>>);
+    }
     if (req.method() === "GET" && path === `/approval-forms/contract_seal/${T}/capability`) return json({ available: outcome.approvalDocumentAvailable } satisfies Awaited<ReturnType<typeof approvalDocumentCapability>>);
     if (req.method() === "GET" && [`/contracts/${V}/change-eligibility`, "/contracts/99999999-9999-4999-8999-999999999999/change-eligibility"].includes(path)) return json({ eligible: false, reason: "模拟未开放变更", currentEffective: null, activeChange: null });
     return route.fallback();
@@ -143,7 +160,7 @@ async function openDetail(page: Page, options: { archive?: boolean; scope?: "out
 
 async function expectHealthyProgress(page: Page) {
   const progress = page.getByRole("region", { name: "完整审批进度", exact: true });
-  await expect(progress.getByText("暂无已提交且与你相关的审批流程。", { exact: true })).toBeVisible();
+  await expect(progress.first().getByText("暂无已提交且与你相关的审批流程。", { exact: true })).toBeVisible();
   await expect(progress.locator(".t-alert")).toHaveCount(0);
 }
 
@@ -596,6 +613,36 @@ test("V1无新版上下文时保留原签署流程且不展示新版区", async 
     status: "confirmed", statusLabel: "已归档", uploadedByName: "原合同员", createdAt: "2026-11-08T02:00:00.000Z", confirmedByName: "主管", confirmedAt: "2026-11-08T03:00:00.000Z", canDownload: false, disabledReason: "模拟旧原件不开放下载" }];
   state.detail.availableActions = [{ key: "complete_seal", label: "旧版盖章完成", kind: "primary", enabled: true, disabledReason: null }];
   state.detail.availableActionKeys = ["complete_seal"]; state.detail.primaryAction = "complete_seal";
+  state.outcome.sealProgressItems = [{
+    id: `independent:contract_seal:${V}`,
+    businessType: "contract_seal",
+    businessId: V,
+    title: "合同用章办理",
+    businessCode: CODE,
+    projectName: "模拟项目",
+    applicant: { id: "staff-archive", name: "原合同员" },
+    status: "pending",
+    createdAt: "2026-11-08T01:00:00.000Z",
+    currentNodeIndex: 0,
+    currentNodeName: "综合部确认盖章",
+    nodes: [{
+      name: "综合部确认盖章",
+      mode: "any",
+      status: "pending",
+      participants: [{ id: "director-seal", name: "综合主管" }],
+      pending: [{ id: "director-seal", name: "综合主管" }],
+      legacyRoster: false
+    }],
+    pendingRecipients: [{ id: "director-seal", name: "综合主管" }],
+    reminderToken: "synthetic-seal-token",
+    canRemind: false,
+    reminderUnavailableReason: null,
+    nextRemindAt: null,
+    viewerOnly: false,
+    canHandle: true,
+    history: [],
+    reminders: []
+  }];
   state.outcome.approvalDocumentAvailable = true;
   await page.reload();
   await expect(page.getByRole("button", { name: "下载审批单 PDF", exact: true })).toBeVisible();

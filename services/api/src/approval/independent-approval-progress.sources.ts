@@ -18,6 +18,7 @@ export interface IndependentReviewNode {
   selectedUserIds?: string[];
   excludeUserIds?: string[];
   mode?: "any" | "all";
+  historyActions?: readonly string[];
   status: "已通过" | "处理中" | "未开始" | "已驳回" | "未执行";
 }
 export interface IndependentReviewSubject {
@@ -49,6 +50,7 @@ export interface IndependentReviewSubject {
     action: string;
     comment: string | null;
     createdAt: Date;
+    nodeIndex?: number;
   }>;
   lockTargets: Array<{
     table: string;
@@ -63,6 +65,10 @@ export interface IndependentReviewSource {
   listRecentIds?(db: Db, take?: number, before?: { updatedAt: Date; id?: string }): Promise<string[]>;
   /** Whether listRecentIds can safely push `updatedAt <= before.updatedAt` into SQL. */
   supportsUpdatedAtPushdown?: boolean;
+  /** Exclude from unfiltered merged Approval Center list when a legacy source already lists the same record. */
+  excludeFromMergedList?: boolean;
+  /** Restrict overdue SMS sweeps to specific currentNodeIndex values to avoid duplicating legacy overdue triggers. */
+  overdueNodeIndexes?: readonly number[];
   /** Narrow SQL filter returning ONLY potentially active/pending review IDs for overdue sweeps. */
   listActiveIds?(db: Db, cursor?: string, take?: number): Promise<string[]>;
   load(db: Db, id: string): Promise<IndependentReviewSubject | null>;
@@ -195,16 +201,32 @@ const MODEL_ORDER_FIELD: Partial<Record<string, "createdAt" | "requestedAt">> = 
   publicCashHandover: "createdAt",
   companyHistoryExpenseBatch: "createdAt"
 };
-function event(row: Row, actor: string, at: string, action: string, comment?: string) {
+function event(row: Row, actor: string, at: string, action: string, comment?: string, nodeIndex?: number) {
   const actorUserId = str(row, actor);
   const createdAt = date(row, at);
-  return actorUserId && createdAt ? [{ actorUserId, action, createdAt, comment: comment ? str(row, comment) || null : null }] : [];
+  return actorUserId && createdAt
+    ? [{
+        actorUserId,
+        action,
+        createdAt,
+        comment: comment ? str(row, comment) || null : null,
+        ...(nodeIndex !== undefined ? { nodeIndex } : {})
+      }]
+    : [];
 }
-async function auditHistory(db: Db, businessType: string, businessId: string, actions: Record<string, string>) {
+async function auditHistory(
+  db: Db,
+  businessType: string,
+  businessId: string,
+  actions: Record<string, string | { action: string; nodeIndex?: number }>
+) {
   const rows = await many(db, "auditLog", { businessType, businessId, action: { in: Object.keys(actions) } });
   return rows.filter(row => str(row, "businessType") === businessType && str(row, "businessId") === businessId && Object.hasOwn(actions, str(row, "action"))).flatMap(row => {
     const metadata = row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata as Row : {};
-    return event({ ...row, auditComment: str(metadata, "comment") || str(metadata, "reason") }, "actorUserId", "createdAt", actions[str(row, "action")], "auditComment");
+    const spec = actions[str(row, "action")];
+    const actionLabel = typeof spec === "string" ? spec : spec.action;
+    const nodeIndex = typeof spec === "string" ? undefined : spec.nodeIndex;
+    return event({ ...row, auditComment: str(metadata, "comment") || str(metadata, "reason") }, "actorUserId", "createdAt", actionLabel, "auditComment", nodeIndex);
   });
 }
 function mergeHistory(stored: IndependentReviewSubject["history"], audited: IndependentReviewSubject["history"]) {
@@ -326,7 +348,11 @@ function source(kind: string, title: string, modelName: string, where: Row, load
   kind: string;
   title: string;
   table: string;
-}) => Promise<IndependentReviewSubject | null>, activeWhere?: Row | null, options?: { supportsUpdatedAtPushdown?: boolean }): IndependentReviewSource {
+}) => Promise<IndependentReviewSubject | null>, activeWhere?: Row | null, options?: {
+  supportsUpdatedAtPushdown?: boolean;
+  excludeFromMergedList?: boolean;
+  overdueNodeIndexes?: readonly number[];
+}): IndependentReviewSource {
   const identity = { kind, title, table: modelName[0].toUpperCase() + modelName.slice(1) };
   const orderField: "updatedAt" | "createdAt" | "requestedAt" = MODEL_ORDER_FIELD[modelName] ?? "updatedAt";
   const supportsUpdatedAtPushdown = options?.supportsUpdatedAtPushdown ?? (orderField === "updatedAt");
@@ -356,6 +382,8 @@ function source(kind: string, title: string, modelName: string, where: Row, load
   };
   return {
     kind, title, supportsUpdatedAtPushdown,
+    ...(options?.excludeFromMergedList ? { excludeFromMergedList: true } : {}),
+    ...(options?.overdueNodeIndexes ? { overdueNodeIndexes: options.overdueNodeIndexes } : {}),
     listIds(db, cursor, take = 100) {
       return queryIds(db, where, cursor, take);
     },
@@ -414,7 +442,8 @@ const contractArchive = source("contract_archive", "合同归档确认", "contra
   const c = await contractContext(db, str(row, "id"));
   if (!c)
     return null;
-  const governed = row.contractGovernanceVersion === 1;
+  const isV2 = row.numericProtocolVersion === 2;
+  const governed = row.contractGovernanceVersion === 1 && !isV2;
   const records = await many(db, governed ? "contractFormalFile" : "contractArchiveFile", { contractVersionId: str(row, "id"), ...(governed ? { purpose: "mutually_signed_final" } : {}) });
   const v2Reviews = await many(db, "contractV2ArchiveReview", { contractVersionId: str(row, "id") });
   const pendingV2Review = v2Reviews.find(r => str(r, "status") === "pending_confirm");
@@ -447,7 +476,7 @@ const contractArchive = source("contract_archive", "合同归档确认", "contra
     payerName: contractPartyAName(c.contract, row),
     payeeName: str(c.contract, "counterparty") || null,
     targetPath: `/合同管理/${encodeURIComponent(str(c.contract, "id"))}`,
-    roles: ["contract_director"], scope: governed || v2Pending ? "global" : "global_or_project", exclude: excluded,
+    roles: ["contract_director"], scope: governed || v2Pending || isV2 ? "global" : "global_or_project", exclude: excluded,
     pending: (str(row, "status") === "pending_archive_confirm" && ready) || v2Pending,
     approved: !["pending_archive_confirm", "seal_approved_pending_archive"].includes(str(row, "status")),
     participants: [
@@ -462,6 +491,155 @@ const contractArchive = source("contract_archive", "合同归档确认", "contra
   }
   return result;
 }, { status: { in: ["pending_archive_confirm", "seal_approved_pending_archive"] } }, { supportsUpdatedAtPushdown: false });
+const contractPostApproval = source(
+  "contract_post_approval",
+  "合同盖章与归档",
+  "contractVersion",
+  { status: { in: contractPostApprovalStates } },
+  async (db, row, identity) => {
+    const versionStatus = str(row, "status");
+    if (!contractPostApprovalStates.includes(versionStatus)) return null;
+    const c = await contractContext(db, str(row, "id"));
+    if (!c) return null;
+    const isV2 = row.numericProtocolVersion === 2;
+    const isV1Governed = row.contractGovernanceVersion === 1 && !isV2;
+    const governed = isV1Governed || isV2;
+    const tasks = await many(db, "contractSealTask", { contractVersionId: str(row, "id") });
+    const task = tasks.filter(t => str(t, "status") !== "cancelled").at(-1);
+    if (governed && !task) return null;
+    const v2Reviews = await many(db, "contractV2ArchiveReview", { contractVersionId: str(row, "id") });
+    const records = await many(
+      db,
+      isV1Governed ? "contractFormalFile" : "contractArchiveFile",
+      { contractVersionId: str(row, "id"), ...(isV1Governed ? { purpose: "mutually_signed_final" } : {}) }
+    );
+    const pendingV2Review = v2Reviews.find(r => str(r, "status") === "pending_confirm");
+    const isEffectiveOrPast = ["effective", "superseded", "terminated", "closed"].includes(versionStatus);
+    const isPendingSeal =
+      versionStatus === "approved_pending_seal" &&
+      (!task || ["pending_approval", "in_seal"].includes(str(task, "status")));
+    const isPendingArchiveConfirm =
+      !isEffectiveOrPast &&
+      ((versionStatus === "seal_approved_pending_archive" && Boolean(pendingV2Review)) ||
+        versionStatus === "pending_archive_confirm");
+    const isPendingUpload =
+      !isEffectiveOrPast && !isPendingSeal && !isPendingArchiveConfirm && versionStatus === "seal_approved_pending_archive";
+    const handlerId = task ? str(task, "handlerUserId") : str(c.contract, "ownerUserId");
+    const directorExclude = pendingV2Review
+      ? (str(pendingV2Review, "submittedByUserId") !== handlerId ? people(str(pendingV2Review, "submittedByUserId")) : [])
+      : [];
+    const hasConfirmedV2Review = v2Reviews.some(r => str(r, "status") === "confirmed");
+    const directUploadEvents = !v2Reviews.length
+      ? records.flatMap(r =>
+          event(
+            r,
+            "uploadedByUserId",
+            date(r, "createdAt") ? "createdAt" : "confirmedAt",
+            "上传双方签章原件",
+            undefined,
+            1
+          )
+        )
+      : [];
+    const storedHistory = [
+      ...(task ? event(task, "completedByUserId", "completedAt", "确认已盖章", undefined, 0) : []),
+      ...(task && !date(task, "completedAt") ? event(task, "approvedByUserId", "approvedAt", "同意用章", undefined, 0) : []),
+      ...v2Reviews.flatMap(r => [
+        ...event(r, "submittedByUserId", "createdAt", "上传双方签章原件", undefined, 1),
+        ...(str(r, "status") === "returned"
+          ? event(r, "reviewedByUserId", "reviewedAt", "归档退回补正", "returnReason", 2)
+          : str(r, "status") === "confirmed"
+            ? event(r, "reviewedByUserId", "reviewedAt", "归档确认", undefined, 2)
+            : [])
+      ]),
+      ...directUploadEvents,
+      ...(!hasConfirmedV2Review
+        ? records.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认", undefined, 2))
+        : [])
+    ];
+    const auditedHistory = await auditHistory(db, "contract_version", str(row, "id"), {
+      "contract.seal.approve": { action: "同意用章", nodeIndex: 0 },
+      "contract.seal.complete": { action: "确认已盖章", nodeIndex: 0 },
+      "contract.seal.v2.confirm": { action: "确认已盖章", nodeIndex: 0 },
+      "contract.archive.v2.submit": { action: "上传双方签章原件", nodeIndex: 1 },
+      "contract.archive.v2.withdraw": { action: "撤回归档提交", nodeIndex: 1 },
+      "contract.archive.v2.return": { action: "归档退回补正", nodeIndex: 2 },
+      "contract.archive.v2.confirm": { action: "归档确认", nodeIndex: 2 },
+      "contract.archive.confirm": { action: "归档确认", nodeIndex: 2 },
+      "contract.archive.complete": { action: "归档生效", nodeIndex: 2 },
+      "contract.formal_file.return_correction": { action: "归档退回补正", nodeIndex: 2 }
+    });
+    const history = mergeHistory(storedHistory, auditedHistory);
+    const result = one(row, identity, {
+      projectId: str(c.contract, "projectId"),
+      applicant: c.applicant,
+      handlers: people(
+        str(c.contract, "ownerUserId"),
+        task ? str(task, "handlerUserId") : undefined,
+        pendingV2Review ? str(pendingV2Review, "submittedByUserId") : undefined
+      ),
+      code: str(c.contract, "code") || str(c.contract, "name") || "历史合同",
+      summary: str(c.contract, "name") || str(c.contract, "code") || "历史合同",
+      payerName: contractPartyAName(c.contract, row),
+      payeeName: str(c.contract, "counterparty") || null,
+      targetPath: `/合同管理/${encodeURIComponent(str(c.contract, "id"))}`,
+      roles: ["comprehensive_director"],
+      scope: governed ? "global" : "global_or_project",
+      pending: !isEffectiveOrPast,
+      approved: isEffectiveOrPast,
+      participants: people(
+        c.applicant,
+        str(c.contract, "ownerUserId"),
+        task ? str(task, "handlerUserId") : undefined,
+        task ? str(task, "approvedByUserId") : undefined,
+        task ? str(task, "completedByUserId") : undefined,
+        ...v2Reviews.flatMap(r => people(str(r, "submittedByUserId"), str(r, "reviewedByUserId"))),
+        ...records.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId")))
+      ),
+      history
+    });
+    result.status = isEffectiveOrPast ? "approved" : "in_progress";
+    result.currentNodeIndex = isEffectiveOrPast ? 3 : isPendingArchiveConfirm ? 2 : isPendingUpload ? 1 : 0;
+    result.nodes = [
+      {
+        name: "综合部确认盖章",
+        roleKeys: ["comprehensive_director"],
+        scope: governed ? "global" : "global_or_project",
+        historyActions: ["同意用章", "确认已盖章"],
+        status: isPendingSeal ? "处理中" : "已通过"
+      },
+      {
+        name: "上传双方签章原件",
+        roleKeys: ["contract_staff", "contract_director"],
+        scope: "global_or_project",
+        historyActions: ["上传双方签章原件"],
+        status: isPendingSeal ? "未开始" : isPendingUpload ? "处理中" : "已通过"
+      },
+      {
+        name: "合同部主管归档确认",
+        roleKeys: ["contract_director"],
+        scope: governed ? "global" : "global_or_project",
+        ...(directorExclude.length ? { excludeUserIds: directorExclude } : {}),
+        historyActions: ["归档确认", "归档生效"],
+        status: isEffectiveOrPast ? "已通过" : isPendingArchiveConfirm ? "处理中" : "未开始"
+      }
+    ];
+    if (task) {
+      result.lockTargets.push({ table: "ContractSealTask", id: str(task, "id") });
+      result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(task).getTime()));
+    }
+    if (pendingV2Review) {
+      result.lockTargets.push({ table: "ContractV2ArchiveReview", id: str(pendingV2Review, "id") });
+      result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(pendingV2Review).getTime()));
+    } else if (v2Reviews.length) {
+      const latestReview = v2Reviews.at(-1)!;
+      result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(latestReview).getTime()));
+    }
+    return result;
+  },
+  { status: { in: ["approved_pending_seal", "seal_approved_pending_archive", "pending_archive_confirm"] } },
+  { supportsUpdatedAtPushdown: false, excludeFromMergedList: true, overdueNodeIndexes: [1] }
+);
 const settlementArchive = source("settlement_archive", "结算归档确认", "settlement", { status: { in: ["pending_archive_confirm", "effective", "partially_paid", "paid"] } }, async (db, row, identity) => {
   if (!["pending_archive_confirm", "effective", "partially_paid", "paid"].includes(str(row, "status")))
     return null;
@@ -1027,6 +1205,86 @@ const externalContractArchive = source("external_contract_archive", "表外/对�
     history: event(row, "archiveConfirmedByUserId", "archiveConfirmedAt", "归档确认")
   });
 }, { status: "pending_archive_confirm" });
+const externalContractPostApproval = source(
+  "external_contract_post_approval",
+  "表外/对上合同盖章与归档",
+  "externalContractApplication",
+  { status: { in: ["approved_pending_seal", "seal_approved_pending_archive", "pending_archive_confirm", "archived", "effective"] } },
+  async (_db, row, identity) => {
+    const state = str(row, "status");
+    if (!["approved_pending_seal", "seal_approved_pending_archive", "pending_archive_confirm", "archived", "effective"].includes(state)) {
+      return null;
+    }
+    const isUpward = str(row, "applicationType") === "upward";
+    const isEffective = ["archived", "effective"].includes(state);
+    const isPendingSeal = isUpward && state === "approved_pending_seal";
+    const isPendingUpload = state === "seal_approved_pending_archive";
+    const isPendingArchiveConfirm = state === "pending_archive_confirm";
+    const history = [
+      ...event(row, "sealConfirmedByUserId", "sealConfirmedAt", "确认用章完成", "sealComment", 0),
+      ...event(row, "archiveUploadedByUserId", "archiveUploadedAt", "上传双方签章原件", undefined, 1),
+      ...event(row, "archiveConfirmedByUserId", "archiveConfirmedAt", "归档确认", undefined, 2)
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    const result = one(row, identity, {
+      projectId: str(row, "projectId") || null,
+      applicant: str(row, "applicantUserId"),
+      handlers: people(str(row, "applicantUserId"), str(row, "archiveUploadedByUserId")),
+      code: str(row, "applicationCode") || str(row, "contractName") || "表外/对上合同",
+      summary: str(row, "contractName") || str(row, "applicationCode") || "表外/对上合同",
+      payerName: str(row, "affiliateNameSnapshot") || str(row, "companyEntityNameSnapshot") || null,
+      payeeName: str(row, "counterpartyName") || null,
+      targetPath: `/合同工作台/表外对上/${encodeURIComponent(str(row, "id"))}`,
+      roles: isUpward ? ["comprehensive_director"] : ["contract_staff", "contract_director"],
+      scope: isUpward ? "global" : "global_or_project",
+      pending: !isEffective,
+      approved: isEffective,
+      participants: people(
+        str(row, "applicantUserId"),
+        str(row, "sealConfirmedByUserId"),
+        str(row, "archiveUploadedByUserId"),
+        str(row, "archiveConfirmedByUserId")
+      ),
+      history
+    });
+    result.title = isUpward ? "对上合同盖章与归档" : "表外合同盖章与归档";
+    result.status = isEffective ? "approved" : "in_progress";
+    result.currentNodeIndex = isEffective ? 3 : isPendingArchiveConfirm ? 2 : isPendingUpload ? 1 : 0;
+    result.nodes = [
+      isUpward
+        ? {
+            name: "综合部确认盖章",
+            roleKeys: ["comprehensive_director"],
+            scope: "global",
+            historyActions: ["确认用章完成"],
+            status: isPendingSeal ? "处理中" : "已通过"
+          }
+        : {
+            name: "施工企业盖章（免我方用章）",
+            roleKeys: [],
+            scope: "global",
+            historyActions: [],
+            status: "已通过"
+          },
+      {
+        name: "上传双方签章原件",
+        roleKeys: ["contract_staff", "contract_director"],
+        scope: "global_or_project",
+        historyActions: ["上传双方签章原件"],
+        status: isPendingSeal ? "未开始" : isPendingUpload ? "处理中" : "已通过"
+      },
+      {
+        name: "合同部主管归档确认",
+        roleKeys: ["contract_director"],
+        scope: "global_or_project",
+        historyActions: ["归档确认"],
+        status: isEffective ? "已通过" : isPendingArchiveConfirm ? "处理中" : "未开始"
+      }
+    ];
+    return result;
+  },
+  { status: { in: ["approved_pending_seal", "seal_approved_pending_archive", "pending_archive_confirm"] } },
+  { excludeFromMergedList: true, overdueNodeIndexes: [1] }
+);
 const contractSignedChange = source("contract_signed_change", "已签合同补充协议复核", "contractSignedChange", {
   status: { in: ["pending_review", "approved", "rejected"] }
 }, async (db, row, identity) => {
@@ -1370,12 +1628,12 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   fundHistoricalReceipt("contract_legacy_debt_offset", "老项目旧欠抵扣复核", "contractLegacyDebtOffset"),
   fundHistoricalReceipt("company_pool_receipt", "公司统筹入账复核", "companyPoolReceipt", "custodianUserId"),
   registeredFundTransfer, companyTransferOriginalDebtCorrection,
-  externalContractSeal, externalContractArchive,
+  externalContractSeal, externalContractArchive, externalContractPostApproval,
   contractSignedChange, signedContractSettlement,
   publicCashHandover, operatingCostAttribution, paymentExecutionCorrection, ownerContractSupplement,
   fundMovement,
   operatingTakeoverBatch, companyHistoryExpenseBatch,
-  seal, contractArchive, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
+  seal, contractArchive, contractPostApproval, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
   invoice("no_invoice", "noInvoiceConfirmation", "无票据确认"), invoice("invoice_exception", "invoiceExceptionConfirmation", "票据例外确认"),
   fact("upstream_fund", "projectUpstreamFundFact", "上游资金信息确认", ["finance_director"], "counterpartyName"),
   fact("affiliate_contract", "projectAffiliateContractFact", "施工企业合同信息确认", ["contract_director"], "externalContractReference"),

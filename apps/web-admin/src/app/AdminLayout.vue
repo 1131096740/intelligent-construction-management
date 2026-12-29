@@ -298,10 +298,21 @@
           variant="text"
           :class="{ 'is-active': activePath === '/首页' }"
           :aria-current="activePath === '/首页' ? 'page' : undefined"
+          :aria-label="homeTodoCount > 0 ? `首页，${homeTodoCount > 99 ? '99+' : homeTodoCount} 项待我办理` : '首页'"
           @click="go('/首页')"
         >
           <span class="mobile-bottom__item">
-            <JgNavIcon name="home" :size="22" />
+            <span class="mobile-bottom__icon-slot">
+              <t-badge
+                class="mobile-bottom__badge"
+                :count="homeTodoCount"
+                :max-count="99"
+                size="small"
+                data-testid="mobile-bottom-home-badge"
+              >
+                <JgNavIcon name="home" :size="22" />
+              </t-badge>
+            </span>
             <span>首页</span>
           </span>
         </t-button>
@@ -766,6 +777,7 @@ const routeRenderError = ref<string | null>(null);
 const routeRecoveryKey = ref(0);
 const routeViewKey = computed(() => buildRouteViewKey(route, routeRecoveryKey.value));
 const navigationBadgeCounts = ref<Record<string, number>>({});
+const homeTodoCount = computed(() => navigationBadgeCounts.value["/首页"] ?? 0);
 const approvalTodoCount = computed(() => navigationBadgeCounts.value["/审批中心"] ?? 0);
 let workItemBadgeRequestId = 0;
 let notificationRefreshTimer: number | undefined;

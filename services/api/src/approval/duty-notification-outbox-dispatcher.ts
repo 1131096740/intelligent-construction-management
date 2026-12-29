@@ -27,6 +27,7 @@ export type DutyManualRemindMatch =
   | {
       readonly kind: "independent_review";
       readonly independentId: string;
+      readonly alternateIndependentIds?: readonly string[];
       readonly nodeIndex?: number;
     };
 

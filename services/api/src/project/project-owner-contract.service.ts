@@ -18,6 +18,10 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import {
+  IndependentRejectionNotificationService,
+  loadActiveRoleHolderUserIds
+} from "../approval/independent-rejection-notification.service";
 import { canReadDraftRecord, filterVisibleDraftRecords } from "../common/draft-visibility";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -60,7 +64,8 @@ export class ProjectOwnerContractService {
     private readonly prisma: PrismaService,
     @Optional() private readonly audit: AuditService = new AuditService(),
     @Optional() private readonly auth?: AuthService,
-    @Optional() private readonly visibility?: ProjectVisibilityService
+    @Optional() private readonly visibility?: ProjectVisibilityService,
+    @Optional() private readonly independentNotifications?: IndependentRejectionNotificationService
   ) {}
 
   private resolveVisibilityService(): ProjectVisibilityService | undefined {
@@ -198,6 +203,9 @@ export class ProjectOwnerContractService {
           })
         : [];
       const userNameById = new Map(users.map((u) => [u.id, u.name]));
+      const fileMetaById = isSummaryOnly
+        ? new Map<string, { originalName: string; mimeType: string }>()
+        : await loadOwnerContractFileMetaMap(tx, visibleContracts, visibleSupplements);
       const supplementsByContractId = groupByOwnerContract(visibleSupplements);
 
       const canRecord =
@@ -215,7 +223,8 @@ export class ProjectOwnerContractService {
           canRecord,
           canConfirm,
           project.name,
-          isSummaryOnly
+          isSummaryOnly,
+          fileMetaById
         )
       );
 
@@ -363,6 +372,13 @@ export class ProjectOwnerContractService {
         })
       : [];
     const userNameById = new Map(users.map((u) => [u.id, u.name]));
+    const fullReadContracts = filteredContracts.filter((entry) => !entry.summaryOnly).map((entry) => entry.contract);
+    const fullReadContractIds = new Set(fullReadContracts.map((c) => c.id));
+    const fileMetaById = await loadOwnerContractFileMetaMap(
+      this.prisma,
+      fullReadContracts,
+      relevantSupplements.filter((s) => fullReadContractIds.has(s.ownerContractId))
+    );
     const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
     const supplementsByContractId = groupByOwnerContract(relevantSupplements);
 
@@ -386,7 +402,8 @@ export class ProjectOwnerContractService {
         canRecord,
         canConfirm,
         projectNameById.get(contract.projectId) ?? "",
-        summaryOnly
+        summaryOnly,
+        summaryOnly ? undefined : fileMetaById
       );
     });
 
@@ -515,6 +532,9 @@ export class ProjectOwnerContractService {
           })
         : [];
       const userNameById = new Map(users.map((u) => [u.id, u.name]));
+      const fileMetaById = isSummaryOnly
+        ? new Map<string, { originalName: string; mimeType: string }>()
+        : await loadOwnerContractFileMetaMap(tx, [contract], visibleSupplements);
       const canRecord =
         !isSummaryOnly &&
         project.isActive &&
@@ -546,7 +566,8 @@ export class ProjectOwnerContractService {
           canRecord,
           canConfirm,
           project.name,
-          isSummaryOnly
+          isSummaryOnly,
+          fileMetaById
         )
       };
     });
@@ -559,7 +580,8 @@ export class ProjectOwnerContractService {
     input: ReturnProjectOwnerContractDto
   ) {
     const reason = requiredTrimmed(input.reason, "请填写退回原因");
-    return this.prisma.$transaction(async (tx) => {
+    let queuedRejectionNotice = false;
+    const result = await this.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
       await lockOwnerContractRow(tx, projectId, ownerContractId);
       const now = new Date();
@@ -583,8 +605,22 @@ export class ProjectOwnerContractService {
         metadata: { projectId, ownerContractId, reason, returnedAt: now.toISOString() }
       });
       const row = await tx.projectOwnerContract.findUniqueOrThrow({ where: { id: ownerContractId } });
+      if (this.independentNotifications) {
+        queuedRejectionNotice = await this.independentNotifications.queueRejection(tx, {
+          domain: "contract",
+          reviewKind: "owner_contract",
+          businessId: ownerContractId,
+          recipientUserId: row.recordedByUserId,
+          actorUserId,
+          eventKey: `return:${now.toISOString()}`
+        });
+      }
       return toOwnerContractReadModel(row);
     });
+    if (queuedRejectionNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
+    return result;
   }
 
   async withdrawOwnerContract(
@@ -736,8 +772,9 @@ export class ProjectOwnerContractService {
     actorUserId: string,
     input: ResubmitProjectOwnerContractDto = {}
   ) {
+    let queuedDutyNotice = false;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         await lockMasterDataRow(tx, "Project", projectId);
         await lockOwnerContractRow(tx, projectId, ownerContractId);
         if (typeof tx.project?.findUnique === "function") {
@@ -851,8 +888,29 @@ export class ProjectOwnerContractService {
             fileContentSha256Snapshot
           }
         });
+        if (this.independentNotifications) {
+          const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId,
+            scope: "global_or_project"
+          });
+          if (directorIds.length) {
+            queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "owner_contract",
+              businessId: existing.id,
+              recipientUserIds: directorIds,
+              actorUserId,
+              eventKey: `resubmit:${updated.updatedAt instanceof Date ? updated.updatedAt.toISOString() : new Date().toISOString()}`,
+              stage: "confirm"
+            });
+          }
+        }
         return toOwnerContractReadModel(updated);
       });
+      if (queuedDutyNotice && this.independentNotifications) {
+        void this.independentNotifications.afterCommit();
+      }
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new ConflictException("当前项目已存在相同的业主主合同编号或文件");
@@ -1028,6 +1086,7 @@ export class ProjectOwnerContractService {
         : (await this.auth!.confirmPassword(actorUserId, immediatePassword!), async () => undefined)
       : null;
 
+    let queuedDutyNotice = false;
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         await lockMasterDataRow(tx, "Project", projectId);
@@ -1105,6 +1164,24 @@ export class ProjectOwnerContractService {
           }
         });
 
+        if (!confirmImmediately && this.independentNotifications) {
+          const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId,
+            scope: "global_or_project"
+          });
+          if (directorIds.length) {
+            queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "owner_contract_supplement",
+              businessId: supplement.id,
+              recipientUserIds: directorIds,
+              actorUserId,
+              eventKey: `record:${supplement.id}`,
+              stage: "confirm"
+            });
+          }
+        }
+
         return supplement;
       });
 
@@ -1113,6 +1190,9 @@ export class ProjectOwnerContractService {
           confirmationPassword: immediatePassword!,
           selfConfirmReason: immediateSelfConfirmReason!
         });
+      }
+      if (queuedDutyNotice && this.independentNotifications) {
+        void this.independentNotifications.afterCommit();
       }
       return toSupplementReadModel(created);
     } catch (error) {
@@ -1228,7 +1308,8 @@ export class ProjectOwnerContractService {
     input: ReturnProjectOwnerContractDto
   ) {
     const reason = requiredTrimmed(input.reason, "请填写退回原因");
-    return this.prisma.$transaction(async (tx) => {
+    let queuedRejectionNotice = false;
+    const result = await this.prisma.$transaction(async (tx) => {
       await lockMasterDataRow(tx, "Project", projectId);
       await lockOwnerContractSupplementRow(tx, projectId, ownerContractId, supplementId);
       const now = new Date();
@@ -1252,8 +1333,22 @@ export class ProjectOwnerContractService {
         metadata: { projectId, ownerContractId, supplementId, reason }
       });
       const row = await tx.projectOwnerContractSupplement.findUniqueOrThrow({ where: { id: supplementId } });
+      if (this.independentNotifications) {
+        queuedRejectionNotice = await this.independentNotifications.queueRejection(tx, {
+          domain: "contract",
+          reviewKind: "owner_contract_supplement",
+          businessId: supplementId,
+          recipientUserId: row.recordedByUserId,
+          actorUserId,
+          eventKey: `return:${now.toISOString()}`
+        });
+      }
       return toSupplementReadModel(row);
     });
+    if (queuedRejectionNotice && this.independentNotifications) {
+      void this.independentNotifications.afterCommit();
+    }
+    return result;
   }
 
   async withdrawSupplement(
@@ -1411,8 +1506,9 @@ export class ProjectOwnerContractService {
     actorUserId: string,
     input: ResubmitProjectOwnerContractSupplementDto = {}
   ) {
+    let queuedDutyNotice = false;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         await lockMasterDataRow(tx, "Project", projectId);
         await lockOwnerContractRow(tx, projectId, ownerContractId);
         await lockOwnerContractSupplementRow(tx, projectId, ownerContractId, supplementId);
@@ -1521,8 +1617,29 @@ export class ProjectOwnerContractService {
             fileContentSha256Snapshot
           }
         });
+        if (this.independentNotifications) {
+          const directorIds = await loadActiveRoleHolderUserIds(tx, ["contract_director"], {
+            projectId,
+            scope: "global_or_project"
+          });
+          if (directorIds.length) {
+            queuedDutyNotice = await this.independentNotifications.queueDuty(tx, {
+              domain: "seal_archive",
+              reviewKind: "owner_contract_supplement",
+              businessId: existing.id,
+              recipientUserIds: directorIds,
+              actorUserId,
+              eventKey: `resubmit:${updated.updatedAt instanceof Date ? updated.updatedAt.toISOString() : new Date().toISOString()}`,
+              stage: "confirm"
+            });
+          }
+        }
         return toSupplementReadModel(updated);
       });
+      if (queuedDutyNotice && this.independentNotifications) {
+        void this.independentNotifications.afterCommit();
+      }
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new ConflictException("该业主主合同补充协议编号或文件已登记");
@@ -1732,6 +1849,22 @@ function collectUserIds(
   return Array.from(ids);
 }
 
+async function loadOwnerContractFileMetaMap(
+  client: { fileObject?: Pick<Prisma.TransactionClient["fileObject"], "findMany"> },
+  contracts: Array<{ fileId: string }>,
+  supplements: Array<{ fileId: string }>
+): Promise<Map<string, { originalName: string; mimeType: string }>> {
+  const fileIds = [...new Set([...contracts, ...supplements].map((row) => row.fileId).filter(Boolean))];
+  if (!fileIds.length || typeof client.fileObject?.findMany !== "function") {
+    return new Map();
+  }
+  const files = await client.fileObject.findMany({
+    where: { id: { in: fileIds } },
+    select: { id: true, originalName: true, mimeType: true }
+  });
+  return new Map(files.map((file) => [file.id, { originalName: file.originalName, mimeType: file.mimeType }]));
+}
+
 function groupByOwnerContract<T extends { ownerContractId: string }>(rows: T[]) {
   const map = new Map<string, T[]>();
   for (const row of rows) {
@@ -1822,7 +1955,8 @@ function formatOwnerContractItem(
   canRecord: boolean,
   canConfirm: boolean,
   projectName: string,
-  summaryOnly = false
+  summaryOnly = false,
+  fileMetaById?: ReadonlyMap<string, { originalName: string; mimeType: string }>
 ) {
   let supplementDeltaCents = 0n;
   for (const s of supplements) {
@@ -1890,6 +2024,8 @@ function formatOwnerContractItem(
       ? (contract.generalContractorNameSnapshot ?? null)
       : (contract.affiliateNameSnapshot ?? null),
     fileId: summaryOnly ? null : contract.fileId,
+    fileName: summaryOnly ? null : (fileMetaById?.get(contract.fileId)?.originalName ?? null),
+    fileMimeType: summaryOnly ? null : (fileMetaById?.get(contract.fileId)?.mimeType ?? null),
     documentVersion: contract.documentVersion,
     fileContentSha256Snapshot: summaryOnly ? null : contract.fileContentSha256Snapshot,
     recordedByUserId: contract.recordedByUserId,
@@ -1931,7 +2067,7 @@ function formatOwnerContractItem(
         }
       }
       return {
-        ...toSupplementReadModel(s, summaryOnly),
+        ...toSupplementReadModel(s, summaryOnly, fileMetaById),
         recordedByName: userNameById.get(s.recordedByUserId) ?? "未记录",
         confirmedByName: s.confirmedByUserId ? (userNameById.get(s.confirmedByUserId) ?? "未记录") : null,
         requiresSelfConfirmReason: !summaryOnly && s.recordedByUserId === actorUserId,
@@ -1971,7 +2107,7 @@ function toSupplementReadModel(s: {
   voidedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-}, summaryOnly = false) {
+}, summaryOnly = false, fileMetaById?: ReadonlyMap<string, { originalName: string; mimeType: string }>) {
   return {
     id: s.id,
     projectId: s.projectId,
@@ -1983,6 +2119,8 @@ function toSupplementReadModel(s: {
     amountDeltaCents: summaryOnly ? null : s.amountDeltaCents.toString(),
     summary: s.summary,
     fileId: summaryOnly ? null : s.fileId,
+    fileName: summaryOnly ? null : (fileMetaById?.get(s.fileId)?.originalName ?? null),
+    fileMimeType: summaryOnly ? null : (fileMetaById?.get(s.fileId)?.mimeType ?? null),
     documentVersion: s.documentVersion,
     fileContentSha256Snapshot: summaryOnly ? null : s.fileContentSha256Snapshot,
     recordedByUserId: s.recordedByUserId,

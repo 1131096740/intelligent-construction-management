@@ -1,4 +1,4 @@
-import { contractReminderIntent, independentFinancialReminderIntent } from "./approval-reminder-business-intent";
+import { contractReminderIntent, externalContractReminderIntent, independentFinancialReminderIntent } from "./approval-reminder-business-intent";
 import { settlementArchiveDutySmsIntent } from "../settlement/settlement-archive-notification.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -146,7 +146,7 @@ export class IndependentApprovalProgressService {
       catch (error) { if (!(error instanceof NotFoundException)) throw error; }
       return { items, nextCursor: null };
     }
-    const sources = kind ? SOURCES.filter(source => source.kind === kind) : SOURCES;
+    const sources = kind ? SOURCES.filter(source => source.kind === kind) : SOURCES.filter(source => !source.excludeFromMergedList);
     const start = this.readCursor(cursor);
     let index = start ? sources.findIndex(source => source.kind === start.kind) : 0;
     if (index < 0) throw new BadRequestException('审核列表位置已失效，请重新加载');
@@ -211,7 +211,7 @@ export class IndependentApprovalProgressService {
     const need = pageSize + 1;
     const after = options.after;
     if (options.kind && !this.supports(options.kind)) throw new BadRequestException('审核类型不存在');
-    const sources = options.kind ? SOURCES.filter(source => source.kind === options.kind) : SOURCES;
+    const sources = options.kind ? SOURCES.filter(source => source.kind === options.kind) : SOURCES.filter(source => !source.excludeFromMergedList);
     const collected = new Map<string, Awaited<ReturnType<IndependentApprovalProgressService['detail']>>>();
     let anySourceTruncated = false;
     const truncatedWatermarks: Array<{ updatedAt: string; id: string }> = [];
@@ -459,6 +459,7 @@ export class IndependentApprovalProgressService {
           preloadHistoryExpenseEntryAt(subjects)
         ]);
         for (const subject of subjects) {
+          if (source.overdueNodeIndexes && !source.overdueNodeIndexes.includes(subject.currentNodeIndex)) continue;
           let enteredAt = resolveIndependentOverdueEnteredAt(subject);
           if (subject.kind === 'company_history_expense_batch') {
             const priorConfirmAt = subject.history
@@ -712,7 +713,10 @@ export class IndependentApprovalProgressService {
     const {subject,project,directory} = context;
     const scope = {projectId:subject.projectId,projectName:project?.name,
       applicantName:subject.applicantName || directory.byId.get(subject.applicantUserId)?.name,businessLabel:subject.title,dutyName};
-    if (["contract_seal","contract_archive"].includes(subject.kind)) return contractReminderIntent(tx,subject.id,scope);
+    if (["contract_seal","contract_archive","contract_post_approval"].includes(subject.kind)) return contractReminderIntent(tx,subject.id,scope);
+    if (["external_contract_seal","external_contract_archive","external_contract_post_approval"].includes(subject.kind)) {
+      return externalContractReminderIntent(tx, subject.id, scope);
+    }
     if (subject.kind === "settlement_archive") {
       const settlement = await tx.settlement.findUnique({where:{id:subject.id}});
       return settlement?.governanceVersion === 1 && settlement.status === "pending_archive_confirm" && project
@@ -841,11 +845,34 @@ export class IndependentApprovalProgressService {
         }
       }
     }
+    let hasDownstreamRemindEligibility = myUpcomingNodeIndex !== null;
+    if (
+      !hasDownstreamRemindEligibility &&
+      !projectBlocked &&
+      !pilotBlocked &&
+      subject.status === 'in_progress' &&
+      !isActorSuperAdmin &&
+      subject.kind !== 'employee_registration' &&
+      pendingIds.some(uid => uid !== actorId)
+    ) {
+      for (let idx = subject.currentNodeIndex + 1; idx < subject.nodes.length; idx += 1) {
+        const node = subject.nodes[idx];
+        if (!node || node.status !== '未开始') continue;
+        const eligible =
+          nodeIds[idx].includes(actorId) &&
+          !node.excludeUserIds?.includes(actorId) &&
+          (node.roleKeys.length ? roleMatches(node, actorId) : node.selectedUserIds !== undefined);
+        if (eligible) {
+          hasDownstreamRemindEligibility = true;
+          break;
+        }
+      }
+    }
     const canRemindActor = !isActorSuperAdmin && Boolean(
       (subject.applicantUserId && actorId === subject.applicantUserId) ||
       subject.handlerUserIds?.includes(actorId) ||
       isGlobalRemindLeader ||
-      myUpcomingNodeIndex !== null
+      hasDownstreamRemindEligibility
     );
     const logs = await db.auditLog.findMany({ where: { businessType: REMINDER_BUSINESS, businessId: id, action: { in: Object.values(ACTION) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const targetPath =
@@ -987,6 +1014,27 @@ export class IndependentApprovalProgressService {
     const approvalEvents = subject.history.filter(event => !/驳回|退回|撤回|冲销/.test(event.action));
     const signaturesForNode = (node: (typeof subject.nodes)[number], index: number) => {
       if (node.status !== '已通过') return [];
+      if (!node.roleKeys.length && !node.selectedUserIds?.length) return [];
+      const byNodeIndex = approvalEvents.filter(event => event.nodeIndex === index);
+      if (byNodeIndex.length) {
+        return byNodeIndex.map((event, sigIdx) => ({
+          id: `${id}:sig:${index}:${sigIdx}`,
+          name: person(event.actorUserId).name,
+          role: node.roleKeys[0] ?? '',
+          signedAt: event.createdAt.toISOString()
+        }));
+      }
+      if (node.historyActions !== undefined) {
+        const byAction = node.historyActions.length
+          ? approvalEvents.filter(event => node.historyActions!.includes(event.action))
+          : [];
+        return byAction.map((event, sigIdx) => ({
+          id: `${id}:sig:${index}:${sigIdx}`,
+          name: person(event.actorUserId).name,
+          role: node.roleKeys[0] ?? '',
+          signedAt: event.createdAt.toISOString()
+        }));
+      }
       const matching = approvalEvents.filter(event => nodeIds[index]?.includes(event.actorUserId));
       const chosen = matching.length ? matching : (approvalEvents[index] ? [approvalEvents[index]] : []);
       return chosen.map((event, sigIdx) => ({

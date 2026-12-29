@@ -9,7 +9,18 @@ import { contractCounterpartyScanObjectPrefix, contractRichBodyObjectPrefix } fr
 
 const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 
-async function buildFixture(options: { handlerIsDirector: boolean }) {
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2cAAAAAASUVORK5CYII=",
+  "base64"
+);
+const WEBP_HEADER = Buffer.concat([Buffer.from("RIFF"), Buffer.from([20, 0, 0, 0]), Buffer.from("WEBPVP8 "), Buffer.alloc(16)]);
+
+async function buildFixture(options: {
+  handlerIsDirector: boolean;
+  zeroCounterpartyScans?: boolean;
+  extraDirectors?: string[];
+  companyStaff?: string[];
+}) {
   const doc = await PDFDocument.create();
   doc.addPage();
   const pdf = Buffer.from(await doc.save());
@@ -22,6 +33,11 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
   const bodyPdfId = randomUUID();
   const partyBScanId = randomUUID();
   const signedPdfId = randomUUID();
+  const signedPngId = randomUUID();
+  const handlerPngId = randomUUID();
+  const signedWebpId = randomUUID();
+  const colleaguePdfId = randomUUID();
+  const directorUploadPdfId = randomUUID();
 
   const files = new Map<string, {
     id: string; mimeType: string; originalName: string; objectKey: string;
@@ -29,7 +45,12 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
   }>([
     [bodyPdfId, { id: bodyPdfId, mimeType: "application/pdf", originalName: "正文.pdf", objectKey: `${contractRichBodyObjectPrefix(versionId)}body.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "handler", buffer: pdf }],
     [partyBScanId, { id: partyBScanId, mimeType: "application/pdf", originalName: "乙方盖章.pdf", objectKey: `${contractCounterpartyScanObjectPrefix(versionId)}b.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "handler", buffer: pdf }],
-    [signedPdfId, { id: signedPdfId, mimeType: "application/pdf", originalName: "双方签章.pdf", objectKey: `uploads/${signedPdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "handler", buffer: pdf }]
+    [signedPdfId, { id: signedPdfId, mimeType: "application/pdf", originalName: "双方签章.pdf", objectKey: `uploads/${signedPdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "handler", buffer: pdf }],
+    [signedPngId, { id: signedPngId, mimeType: "image/png", originalName: "签章页1.png", objectKey: `uploads/${signedPngId}.png`, storageStatus: "active", sizeBytes: PNG_1X1.length, contentSha256: sha(PNG_1X1), uploadedByUserId: "company-staff", buffer: PNG_1X1 }],
+    [handlerPngId, { id: handlerPngId, mimeType: "image/png", originalName: "经办人签章页1.png", objectKey: `uploads/${handlerPngId}.png`, storageStatus: "active", sizeBytes: PNG_1X1.length, contentSha256: sha(PNG_1X1), uploadedByUserId: "handler", buffer: PNG_1X1 }],
+    [signedWebpId, { id: signedWebpId, mimeType: "image/webp", originalName: "签章页2.webp", objectKey: `uploads/${signedWebpId}.webp`, storageStatus: "active", sizeBytes: WEBP_HEADER.length, contentSha256: sha(WEBP_HEADER), uploadedByUserId: "company-staff", buffer: WEBP_HEADER }],
+    [colleaguePdfId, { id: colleaguePdfId, mimeType: "application/pdf", originalName: "同事代传双签.pdf", objectKey: `uploads/${colleaguePdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "other-staff", buffer: pdf }],
+    [directorUploadPdfId, { id: directorUploadPdfId, mimeType: "application/pdf", originalName: "主管代传双签.pdf", objectKey: `uploads/${directorUploadPdfId}.pdf`, storageStatus: "active", sizeBytes: pdf.length, contentSha256: sha(pdf), uploadedByUserId: "director-1", buffer: pdf }]
   ]);
 
   const fingerprint = sha(pdf);
@@ -54,6 +75,9 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
     }
   };
   const parties = [{ id: "party-b", contractVersionId: versionId, roleKey: "party_b", displayOrder: 0, businessPartyVersionId: null, snapshot: { name: "乙单位" } }];
+  const counterpartySignedFiles = options.zeroCounterpartyScans
+    ? []
+    : [{ fileId: partyBScanId, displayOrder: 0, mimeType: "application/pdf", sizeBytes: pdf.length, contentSha256: sha(pdf), originalName: "乙方盖章.pdf" }];
   const submissionSnapshot = {
     submissionProtocolVersion: 2,
     contractVersionId: versionId,
@@ -65,7 +89,7 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
     signingIdentity: { relationship: "inside", company },
     parties: [{ id: "party-b", roleKey: "party_b", displayOrder: 0, businessPartyVersionId: null, snapshot: { name: "乙单位" } }],
     files: [{ fileId: bodyPdfId, mimeType: "application/pdf", sizeBytes: pdf.length, contentSha256: sha(pdf) }],
-    counterpartySignedFiles: [{ fileId: partyBScanId, displayOrder: 0, mimeType: "application/pdf", sizeBytes: pdf.length, contentSha256: sha(pdf), originalName: "乙方盖章.pdf" }],
+    counterpartySignedFiles,
     paymentTerms: null,
     taxFacts: null,
     businessTemplateVersionId: null,
@@ -89,7 +113,11 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
   const reviewRows: Array<Record<string, unknown>> = [];
   const auditRows: Array<Record<string, unknown>> = [];
 
-  const globalDirectors = new Set<string>(options.handlerIsDirector ? ["handler", "director-1"] : ["director-1"]);
+  const globalDirectors = new Set<string>([
+    ...(options.handlerIsDirector ? ["handler", "director-1"] : ["director-1"]),
+    ...(options.extraDirectors ?? [])
+  ]);
+  const companyStaffSet = new Set<string>(options.companyStaff ?? ["company-staff"]);
   const projectStaff = new Set<string>(options.handlerIsDirector ? [] : ["handler", "other-staff"]);
 
   const tx = {
@@ -111,7 +139,11 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
     },
     projectParticipatingCompany: { findUnique: jest.fn(async () => participant) },
     contractPartySnapshot: { findMany: jest.fn(async () => parties) },
-    contractDraftAttachment: { findMany: jest.fn(async () => [{ fileId: partyBScanId, slotKey: "counterparty_signed", displayOrder: 0 }]) },
+    contractDraftAttachment: {
+      findMany: jest.fn(async () =>
+        options.zeroCounterpartyScans ? [] : [{ fileId: partyBScanId, slotKey: "counterparty_signed", displayOrder: 0 }]
+      )
+    },
     approvalInstance: { findUnique: jest.fn(async () => round) },
     contractSealTask: {
       findUnique: jest.fn(async () => task),
@@ -121,17 +153,41 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
     paymentTermsVersion: { updateMany: jest.fn(async () => ({ count: 1 })) },
     user: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: where.id, isActive: true })),
-      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(id => ({ id, name: id })))
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(id => ({ id, name: id, isActive: true })))
     },
     position: {
       findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
-        where.key === "contract_director" ? { id: "pos-cd", key: "contract_director" } : null
-      )
+        where.key === "contract_director"
+          ? { id: "pos-cd", key: "contract_director" }
+          : where.key === "contract_staff"
+            ? { id: "pos-cs", key: "contract_staff" }
+            : null
+      ),
+      findMany: jest.fn(async ({ where }: { where: { key: string | { in: string[] } } }) => {
+        const keys = typeof where.key === "string" ? [where.key] : where.key.in;
+        const rows = [];
+        if (keys.includes("contract_director")) rows.push({ id: "pos-cd", key: "contract_director" });
+        if (keys.includes("contract_staff")) rows.push({ id: "pos-cs", key: "contract_staff" });
+        return rows;
+      })
     },
     userPosition: {
-      findFirst: jest.fn(async ({ where }: { where: { userId: string; positionId: string; projectId: null } }) =>
-        where.positionId === "pos-cd" && globalDirectors.has(where.userId) ? { id: `up-${where.userId}` } : null
-      )
+      findFirst: jest.fn(async ({ where }: { where: { userId: string; positionId: string; projectId?: null } }) => {
+        if (where.positionId === "pos-cd" && globalDirectors.has(where.userId)) return { id: `up-${where.userId}` };
+        if (where.positionId === "pos-cs" && companyStaffSet.has(where.userId)) return { id: `up-cs-${where.userId}` };
+        return null;
+      }),
+      findMany: jest.fn(async ({ where }: { where: { positionId?: { in: string[] } } }) => {
+        const ids = where.positionId?.in ?? [];
+        const rows: Array<{ userId: string }> = [];
+        if (ids.includes("pos-cd")) {
+          for (const uid of globalDirectors) rows.push({ userId: uid });
+        }
+        if (ids.includes("pos-cs")) {
+          for (const uid of companyStaffSet) rows.push({ userId: uid });
+        }
+        return rows;
+      })
     },
     projectMember: {
       findFirst: jest.fn(async ({ where }: { where: { userId: string; positionKey: string } }) =>
@@ -186,15 +242,37 @@ async function buildFixture(options: { handlerIsDirector: boolean }) {
 
   const prisma = { ...tx, $transaction: async <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
   const fileService = {
-    assertCanAttachUnlinkedFile: jest.fn(async () => undefined),
+    assertCanAttachUnlinkedFile: jest.fn(async (_tx: unknown, id: string, actor: string) => {
+      const f = files.get(id);
+      if (f && f.uploadedByUserId !== actor) {
+        throw new ForbiddenException("所选附件必须由当前操作人本人上传");
+      }
+    }),
     getFileBuffer: jest.fn(async (id: string) => ({ file: files.get(id)!, buffer: files.get(id)!.buffer }))
   };
   const audit = { record: jest.fn(async (_tx: unknown, entry: Record<string, unknown>) => { auditRows.push(entry); }) };
-  const service = new ContractV2ArchiveService(prisma as never, fileService as never, audit as never, new ContractVersionActivationService());
+  const independentNotifications = {
+    queueDuty: jest.fn(async () => true),
+    queueRejection: jest.fn(async () => true),
+    afterCommit: jest.fn(async () => undefined)
+  };
+  const service = new ContractV2ArchiveService(
+    prisma as never,
+    fileService as never,
+    audit as never,
+    new ContractVersionActivationService(),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    independentNotifications as never
+  );
 
   return {
     tx, contract, version, roundId, sealTaskId, fingerprint, signedPdfId,
-    reviewRows, auditRows, service,
+    signedPngId, handlerPngId, signedWebpId, colleaguePdfId, directorUploadPdfId,
+    reviewRows, auditRows, archiveEvidence, independentNotifications, service,
+    getArchiveRecord: () => archiveRecord,
     coordinates: {
       expectedApprovalInstanceId: roundId,
       expectedSealTaskId: sealTaskId,
@@ -218,8 +296,8 @@ describe("ContractV2ArchiveService dual-control matrix (#515-B2)", () => {
       confirmedMatchingSignedDocument: true
     })).rejects.toThrow(ForbiddenException);
 
-    // 2. Non-handler (director-1, other-staff, super_admin) cannot upload/submit
-    for (const outsider of ["director-1", "other-staff", "super_admin"]) {
+    // 2. Non-contract outsiders (ordinary employee, super_admin) still cannot upload/submit
+    for (const outsider of ["ordinary-employee", "super_admin"]) {
       await expect(f.service.submitForDirectorConfirm(f.version.id as string, outsider, {
         ...f.coordinates,
         fileIds: [f.signedPdfId],
@@ -313,5 +391,173 @@ describe("ContractV2ArchiveService dual-control matrix (#515-B2)", () => {
     });
     expect(res).toMatchObject({ status: "effective", fileIds: [f.signedPdfId] });
     expect(f.version.status).toBe("effective");
+  });
+
+  it("allows same-project colleague contract_staff to submit/withdraw and director to confirm while preserving DB owner authority and true uploader audit", async () => {
+    const f = await buildFixture({ handlerIsDirector: false });
+
+    const first = await f.service.submitForDirectorConfirm(f.version.id as string, "other-staff", {
+      ...f.coordinates,
+      fileIds: [f.colleaguePdfId],
+      confirmedMatchingSignedDocument: true
+    });
+    expect(first.status).toBe("pending_confirm");
+    expect(f.independentNotifications.queueDuty).toHaveBeenCalledWith(
+      f.tx,
+      expect.objectContaining({
+        domain: "seal_archive",
+        reviewKind: "contract_v2_archive",
+        businessId: f.version.id,
+        recipientUserIds: ["director-1"]
+      })
+    );
+
+    // Original handler cannot withdraw another staff's submission, but submitter (other-staff) can
+    await expect(f.service.withdrawSubmission(f.version.id as string, first.reviewId, "handler"))
+      .rejects.toThrow(ForbiddenException);
+    await expect(f.service.withdrawSubmission(f.version.id as string, first.reviewId, "other-staff", { reason: "重传更清晰扫描件" }))
+      .resolves.toMatchObject({ status: "withdrawn" });
+
+    // Resubmit and confirm by director-1
+    const second = await f.service.submitForDirectorConfirm(f.version.id as string, "other-staff", {
+      ...f.coordinates,
+      fileIds: [f.colleaguePdfId],
+      confirmedMatchingSignedDocument: true
+    });
+    const confirmed = await f.service.confirmSubmission(f.version.id as string, second.reviewId, "director-1", {
+      idempotencyKey: randomUUID(),
+      confirmedMatchingSignedDocument: true
+    });
+    expect(confirmed).toMatchObject({ status: "effective", fileIds: [f.colleaguePdfId] });
+    // ContractArchiveFile keeps authorityOwnerUserId = contract.ownerUserId ("handler") to satisfy DB triggers
+    expect(f.getArchiveRecord()).toMatchObject({
+      uploadedByUserId: "handler",
+      confirmedByUserId: "handler"
+    });
+    // AuditLog records true uploader ("other-staff") and confirmer ("director-1")
+    expect(f.auditRows).toContainEqual(expect.objectContaining({
+      action: "contract.archive.confirm",
+      actorUserId: "director-1",
+      metadata: expect.objectContaining({
+        uploadedByUserId: "other-staff",
+        authorityOwnerUserId: "handler",
+        confirmedByUserId: "director-1"
+      })
+    }));
+  });
+
+  it("allows company-level contract_staff to archive PNG/WEBP images with 0 counterparty scans and queues return rejection SMS", async () => {
+    const f = await buildFixture({ handlerIsDirector: false, zeroCounterpartyScans: true });
+
+    const ctx = await readContractV2LifecycleContext(f.tx as never, f.contract as never, f.version as never, "company-staff", false);
+    expect(ctx).toMatchObject({
+      status: "ready",
+      state: "pending_archive",
+      archiveMode: "submit_for_director_confirm",
+      submitArchiveAction: { eligible: true, enabled: true },
+      signedFilePolicy: expect.objectContaining({
+        mimeType: "application/pdf",
+        mimeTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+      })
+    });
+
+    const submitted = await f.service.submitForDirectorConfirm(f.version.id as string, "company-staff", {
+      ...f.coordinates,
+      fileIds: [f.signedPngId, f.signedWebpId],
+      confirmedMatchingSignedDocument: true
+    });
+    expect(submitted.status).toBe("pending_confirm");
+
+    // Director returns -> queues immediate contract rejection SMS to both uploader and contract owner
+    await f.service.returnSubmission(f.version.id as string, submitted.reviewId, "director-1", { reason: "第二页印章模糊" });
+    expect(f.independentNotifications.queueRejection).toHaveBeenCalledWith(
+      f.tx,
+      expect.objectContaining({
+        domain: "contract",
+        reviewKind: "contract_v2_archive",
+        recipientUserId: "company-staff",
+        actorUserId: "director-1"
+      })
+    );
+    expect(f.independentNotifications.queueRejection).toHaveBeenCalledWith(
+      f.tx,
+      expect.objectContaining({
+        domain: "contract",
+        reviewKind: "contract_v2_archive",
+        recipientUserId: "handler",
+        actorUserId: "director-1"
+      })
+    );
+
+    const resubmitted = await f.service.submitForDirectorConfirm(f.version.id as string, "company-staff", {
+      ...f.coordinates,
+      fileIds: [f.signedPngId, f.signedWebpId],
+      confirmedMatchingSignedDocument: true
+    });
+    const confirmed = await f.service.confirmSubmission(f.version.id as string, resubmitted.reviewId, "director-1", {
+      idempotencyKey: randomUUID(),
+      confirmedMatchingSignedDocument: true
+    });
+    expect(confirmed).toMatchObject({ status: "effective", fileIds: [f.signedPngId, f.signedWebpId] });
+    expect(f.archiveEvidence.map(e => e.mimeType)).toEqual(["image/png", "image/webp"]);
+  });
+
+  it("allows non-handler contract_director to submit via dual-control (never 1-step self-confirm) and requires another director to confirm", async () => {
+    const f = await buildFixture({ handlerIsDirector: false, extraDirectors: ["director-2"] });
+
+    // Non-handler director sees submit_for_director_confirm, NOT direct_self_confirm
+    const ctx = await readContractV2LifecycleContext(f.tx as never, f.contract as never, f.version as never, "director-1", false);
+    expect(ctx).toMatchObject({
+      status: "ready",
+      state: "pending_archive",
+      archiveMode: "submit_for_director_confirm",
+      archiveAction: { eligible: false, enabled: false },
+      submitArchiveAction: { eligible: true, enabled: true }
+    });
+
+    const submitted = await f.service.submitForDirectorConfirm(f.version.id as string, "director-1", {
+      ...f.coordinates,
+      fileIds: [f.directorUploadPdfId],
+      confirmedMatchingSignedDocument: true
+    });
+    // Notification excludes uploader director-1, notifies director-2
+    expect(f.independentNotifications.queueDuty).toHaveBeenCalledWith(
+      f.tx,
+      expect.objectContaining({
+        recipientUserIds: ["director-2"]
+      })
+    );
+
+    // Self-confirming own non-handler upload is strictly forbidden
+    await expect(f.service.confirmSubmission(f.version.id as string, submitted.reviewId, "director-1", {
+      idempotencyKey: randomUUID(),
+      confirmedMatchingSignedDocument: true
+    })).rejects.toThrow("上传人与归档确认人不能是同一人");
+
+    // Another global director (director-2) confirms cleanly
+    const confirmed = await f.service.confirmSubmission(f.version.id as string, submitted.reviewId, "director-2", {
+      idempotencyKey: randomUUID(),
+      confirmedMatchingSignedDocument: true
+    });
+    expect(confirmed).toMatchObject({ status: "effective", fileIds: [f.directorUploadPdfId] });
+  });
+
+  it("rejects image files and non-handler uploads at submitForDirectorConfirm for legacy generated external/upward ContractVersion (Task 12 strict parity)", async () => {
+    const f = await buildFixture({ handlerIsDirector: false });
+    (f.version as Record<string, unknown>).signingSubjectType = "upward";
+    await expect(
+      f.service.submitForDirectorConfirm(f.version.id as string, "company-staff", {
+        ...f.coordinates,
+        fileIds: [f.signedPngId],
+        confirmedMatchingSignedDocument: true
+      })
+    ).rejects.toThrow("只有当前冻结经办人可以提交本合同双方签章原件");
+    await expect(
+      f.service.submitForDirectorConfirm(f.version.id as string, "handler", {
+        ...f.coordinates,
+        fileIds: [f.handlerPngId],
+        confirmedMatchingSignedDocument: true
+      })
+    ).rejects.toThrow("当前生成式表外/对上合同归档仅支持 PDF 格式的双方签章原件");
   });
 });

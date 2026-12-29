@@ -12,6 +12,10 @@ import {
   isUserFormDraftFormKey,
   type UserFormDraftFormKey
 } from "../../api/user-form-draft.api";
+import {
+  navigationWorkItemBadgeCounts,
+  resolveNavigationPathForWorkItem
+} from "../../app/navigation-work-item-badges";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -44,6 +48,9 @@ export interface HomeActionGroupItem {
   title: string;
   meta: string;
   targetPath: string;
+  businessTypeLabel: string;
+  actionLabel: string;
+  isSignedUpload: boolean;
 }
 
 export interface HomeActionGroupCard {
@@ -53,8 +60,24 @@ export interface HomeActionGroupCard {
   count: number;
   countText: string;
   targetPath: string;
+  actionMode: "route" | "filter";
+  signedUploadCount: number;
   items: HomeActionGroupItem[];
 }
+
+export interface MobileHomeHeroSummary {
+  approvalCount: number;
+  handlingCount: number;
+  totalPendingCount: number;
+  overdueCount: number;
+  signedUploadCount: number;
+  mode: "approval_and_handling" | "handling_only" | "approval_only" | "empty";
+  handlingCtaLabel: string;
+  handlingTargetPath: string | null;
+  handlingFilterGroup: WorkItemActionGroupKey | "";
+}
+
+export type SignedUploadWorkItemKind = "contract" | "settlement";
 
 export interface HomeWorkItemQueryState {
   queue: WorkItemQueueViewModel["id"];
@@ -98,6 +121,8 @@ export interface HomeWorkItemRow extends WorkItemViewModel {
   businessTypeLabel: string;
   statusLabel: string;
   statusTone: "default" | "primary" | "warning" | "danger" | "success";
+  actionLabel: string;
+  isSignedUpload: boolean;
   summaryText: string;
   mobileSummaryText: string;
   displayHandlerName: string;
@@ -428,24 +453,163 @@ export function emptyHomeWorkItemFilters(): HomeWorkItemFilters {
   };
 }
 
+function normalizeWorkItemTargetPath(rawPath: string | undefined): string {
+  const trimmed = (rawPath ?? "").trim();
+  if (!trimmed) return "";
+  return trimmed.length > 1 && trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
+}
+
+function resolveHomeActionGroupNavigation(
+  group: Pick<WorkItemActionGroupReadModel, "key" | "count" | "targetPath">,
+  sourceItems: readonly WorkItemReadModel[]
+): { actionMode: "route" | "filter"; targetPath: string } {
+  const rawTarget = normalizeWorkItemTargetPath(group.targetPath);
+
+  if (group.key === "supplement") {
+    if (group.count === 1) {
+      const singleTarget = normalizeWorkItemTargetPath(sourceItems[0]?.targetPath);
+      if (singleTarget && !singleTarget.startsWith("/首页")) {
+        return { actionMode: "route", targetPath: singleTarget };
+      }
+    }
+    if (sourceItems.length > 0 && sourceItems.length === group.count) {
+      const resolvedNavPaths = sourceItems
+        .map((item) => resolveNavigationPathForWorkItem(item))
+        .filter((navPath): navPath is string => Boolean(navPath && !navPath.startsWith("/首页")));
+      if (resolvedNavPaths.length === sourceItems.length) {
+        const uniqueNavPaths = new Set(resolvedNavPaths);
+        if (uniqueNavPaths.size === 1) {
+          return { actionMode: "route", targetPath: resolvedNavPaths[0]! };
+        }
+      }
+    }
+    // 混合待补资料（如合同待传双签件 + 结算上传 + 退回修改）或截断列表不再误跳历史合同接管，直接在首页定位该分组。
+    return { actionMode: "filter", targetPath: "" };
+  }
+
+  if (group.key === "procurement" && sourceItems.length > 0 && sourceItems.length === group.count) {
+    if (group.count === 1) {
+      const singleTarget = normalizeWorkItemTargetPath(sourceItems[0]?.targetPath);
+      if (singleTarget && !singleTarget.startsWith("/首页")) {
+        return { actionMode: "route", targetPath: singleTarget };
+      }
+    }
+    const resolvedNavPaths = sourceItems
+      .map((item) => resolveNavigationPathForWorkItem(item))
+      .filter((navPath): navPath is string => Boolean(navPath && !navPath.startsWith("/首页")));
+    if (resolvedNavPaths.length === sourceItems.length) {
+      const uniqueNavPaths = new Set(resolvedNavPaths);
+      if (uniqueNavPaths.size === 1) {
+        return { actionMode: "route", targetPath: resolvedNavPaths[0]! };
+      }
+      return { actionMode: "filter", targetPath: "" };
+    }
+  }
+
+  if (!rawTarget || rawTarget.startsWith("/首页")) {
+    return { actionMode: "filter", targetPath: "" };
+  }
+  return { actionMode: "route", targetPath: rawTarget };
+}
+
 /** 后端已按职责给出动作分组；缺失时返回空数组，首页退回四队列。 */
 export function toHomeActionGroups(
   workItems: WorkItemsReadModel | null | undefined
 ): HomeActionGroupCard[] {
-  return (workItems?.groups ?? []).map((group: WorkItemActionGroupReadModel) => ({
-    key: group.key,
-    title: group.title,
-    description: group.description,
-    count: group.count,
-    countText: String(group.count),
-    targetPath: group.targetPath,
-    items: group.items.map((item) => ({
-      id: item.id,
-      title: item.title,
-      meta: [item.projectName, item.businessCode].filter(Boolean).join(" · "),
-      targetPath: item.targetPath
-    }))
-  }));
+  const allPending = workItems?.queues?.pending ?? [];
+  return (workItems?.groups ?? []).map((group: WorkItemActionGroupReadModel) => {
+    const bucketFromPending = allPending.filter((item) => item.actionGroup === group.key);
+    const sourceItems = bucketFromPending.length >= group.items.length ? bucketFromPending : group.items;
+    const signedUploadCount = sourceItems.filter((item) => isSignedUploadWorkItem(item)).length;
+    const navigation = resolveHomeActionGroupNavigation(group, sourceItems);
+    return {
+      key: group.key,
+      title: group.title,
+      description: group.description,
+      count: group.count,
+      countText: String(group.count),
+      targetPath: navigation.targetPath,
+      actionMode: navigation.actionMode,
+      signedUploadCount,
+      items: group.items.map((item) => ({
+        id: item.id,
+        title: item.title,
+        meta: [item.projectName, item.businessCode].filter(Boolean).join(" · "),
+        targetPath: item.targetPath,
+        businessTypeLabel: workItemBusinessTypeLabel(item),
+        actionLabel: resolveHomeWorkItemActionLabel("pending", item),
+        isSignedUpload: isSignedUploadWorkItem(item)
+      }))
+    };
+  });
+}
+
+export function buildMobileHomeHeroSummary(
+  workItems: WorkItemsReadModel | null | undefined,
+  pendingRows: readonly HomeWorkItemRow[]
+): MobileHomeHeroSummary {
+  const badges = navigationWorkItemBadgeCounts(workItems);
+  const approvalCount = badges["/审批中心"] ?? 0;
+  const handlingCount = badges["/首页"] ?? 0;
+  const totalPendingCount = approvalCount + handlingCount;
+  const pendingApprovalItems = workItems?.approvalCenter?.pendingApproval ?? [];
+  const approvalOverdue = pendingApprovalItems.filter((item) => item.overdue).length;
+  const overdueCount =
+    approvalOverdue > 0
+      ? approvalOverdue
+      : pendingRows.filter((row) => row.overdue || row.statusLabel === "超时").length;
+
+  const nonApprovalRows = pendingRows.filter((row) => isNonApprovalHandlingWorkItem(row));
+  const signedUploadRows = nonApprovalRows.filter((row) => row.isSignedUpload);
+  const signedUploadCount = signedUploadRows.length;
+
+  let mode: MobileHomeHeroSummary["mode"] = "empty";
+  if (approvalCount > 0 && handlingCount > 0) mode = "approval_and_handling";
+  else if (handlingCount > 0) mode = "handling_only";
+  else if (approvalCount > 0) mode = "approval_only";
+
+  let handlingCtaLabel = "";
+  let handlingTargetPath: string | null = null;
+  let handlingFilterGroup: WorkItemActionGroupKey | "" = "";
+
+  if (handlingCount > 0) {
+    if (handlingCount === 1 && nonApprovalRows.length === 1 && nonApprovalRows[0]?.targetPath) {
+      handlingTargetPath = nonApprovalRows[0].targetPath;
+      handlingCtaLabel = signedUploadCount === 1 ? "去上传双签件 ›" : "立即办理 ›";
+      handlingFilterGroup = nonApprovalRows[0].actionGroup ?? "";
+    } else if (signedUploadCount > 0) {
+      handlingCtaLabel =
+        mode === "handling_only"
+          ? `去上传双签件 (${signedUploadCount}) ›`
+          : `待我办理 (${handlingCount})`;
+      handlingFilterGroup = "supplement";
+    } else {
+      handlingCtaLabel =
+        mode === "handling_only"
+          ? `查看待我办理 (${handlingCount}) ›`
+          : `待我办理 (${handlingCount})`;
+      const groups = new Set(
+        nonApprovalRows
+          .map((row) => row.actionGroup)
+          .filter((group): group is WorkItemActionGroupKey => Boolean(group && group !== "other"))
+      );
+      if (groups.size === 1) {
+        handlingFilterGroup = [...groups][0]!;
+      }
+    }
+  }
+
+  return {
+    approvalCount,
+    handlingCount,
+    totalPendingCount,
+    overdueCount,
+    signedUploadCount,
+    mode,
+    handlingCtaLabel,
+    handlingTargetPath,
+    handlingFilterGroup
+  };
 }
 
 export function toHomeWorkItemRows(
@@ -467,6 +631,8 @@ export function toHomeWorkItemRows(
         businessTypeLabel: workItemBusinessTypeLabel(item),
         statusLabel: workItemStatusLabel(queue.id, item),
         statusTone: workItemStatusTone(queue.id, item),
+        actionLabel: resolveHomeWorkItemActionLabel(queue.id, item),
+        isSignedUpload: isSignedUploadWorkItem(item),
         summaryText,
         mobileSummaryText,
         displayHandlerName: handlerText,
@@ -542,11 +708,13 @@ export function filterAndSortHomeWorkItemRows(
       row.applicantName,
       row.businessCode,
       row.businessTypeLabel,
+      row.statusLabel,
       row.contractRelationshipLabel,
       row.currentNode,
       ...(row.currentHandlerNames ?? []),
       row.currentHandlerSubtitle,
       row.nextAction,
+      row.actionLabel,
       row.amountText
     ]
       .filter(Boolean)
@@ -565,7 +733,10 @@ export function filterAndSortHomeWorkItemRows(
       (!filters.group || row.actionGroup === filters.group) &&
       (!filters.project || row.projectName === filters.project) &&
       (!filters.businessType || row.businessTypeLabel === filters.businessType) &&
-      (!filters.status || row.statusLabel === filters.status) &&
+      (!filters.status ||
+        (filters.status === "待上传双签件"
+          ? Boolean(row.isSignedUpload || row.statusLabel === "待上传双签件")
+          : row.statusLabel === filters.status)) &&
       matchesPriority &&
       (!keyword || searchable.includes(keyword))
     );
@@ -776,8 +947,103 @@ export function resolveDeletableUserFormDraftId(
   return null;
 }
 
+type WorkItemIdentityLike = Pick<WorkItemReadModel, "type" | "businessType" | "targetPath"> &
+  Partial<
+    Pick<
+      WorkItemReadModel,
+      "id" | "actionGroup" | "businessStatus" | "title" | "currentNode" | "nextAction" | "canHandle"
+    >
+  >;
+
+const SIGNED_UPLOAD_HINT_RE = /上传|签章|签认|双签/;
+const ARCHIVE_CONFIRM_HINT_RE = /确认归档|归档确认|主管确认/;
+
+function normalizeWorkItemId(rawId: string | undefined): string {
+  const trimmed = (rawId ?? "").trim();
+  return trimmed.startsWith("started:") ? trimmed.slice("started:".length) : trimmed;
+}
+
+export function classifySignedUploadWorkItem(
+  item: WorkItemIdentityLike
+): SignedUploadWorkItemKind | null {
+  const id = normalizeWorkItemId(item.id);
+  const text = `${item.title ?? ""} ${item.currentNode ?? ""} ${item.nextAction ?? ""}`;
+  const currentNode = item.currentNode ?? "";
+
+  if (
+    id.startsWith("contract-v2-archive:") ||
+    id.startsWith("external-contract-archive-upload:")
+  ) {
+    return "contract";
+  }
+  if (
+    id.startsWith("contract-archive:") &&
+    (item.actionGroup === "supplement" ||
+      (!item.actionGroup &&
+        SIGNED_UPLOAD_HINT_RE.test(text) &&
+        !ARCHIVE_CONFIRM_HINT_RE.test(currentNode)))
+  ) {
+    return "contract";
+  }
+  if (
+    item.type === "archive" &&
+    (item.businessType === "contract_version" ||
+      item.businessType === "external_contract_application" ||
+      item.businessType === "contract") &&
+    (item.actionGroup === "supplement" ||
+      item.businessStatus === "seal_approved_pending_archive")
+  ) {
+    return "contract";
+  }
+
+  if (
+    id.startsWith("settlement-archive:") &&
+    (item.actionGroup === "supplement" ||
+      (!item.actionGroup &&
+        SIGNED_UPLOAD_HINT_RE.test(text) &&
+        !ARCHIVE_CONFIRM_HINT_RE.test(currentNode)))
+  ) {
+    return "settlement";
+  }
+  if (
+    item.type === "archive" &&
+    (item.businessType === "settlement" || item.businessType === "settlement_archive") &&
+    item.actionGroup === "supplement"
+  ) {
+    return "settlement";
+  }
+  return null;
+}
+
+export function isSignedUploadWorkItem(item: WorkItemIdentityLike): boolean {
+  return classifySignedUploadWorkItem(item) !== null;
+}
+
+export function isNonApprovalHandlingWorkItem(
+  item: Pick<WorkItemReadModel, "type" | "actionGroup">
+): boolean {
+  if (item.actionGroup) {
+    return item.actionGroup !== "approval" && item.actionGroup !== "review";
+  }
+  return item.type !== "approval";
+}
+
+export function resolveHomeWorkItemActionLabel(
+  queueId: WorkItemQueueViewModel["id"],
+  item: WorkItemIdentityLike
+): string {
+  if (
+    queueId === "pending" &&
+    item.canHandle !== false &&
+    classifySignedUploadWorkItem(item) !== null
+  ) {
+    return "去上传双签件";
+  }
+  return item.nextAction?.trim() || "去办理";
+}
+
 export function workItemBusinessTypeLabel(
-  item: Pick<WorkItemReadModel, "type" | "businessType" | "targetPath">
+  item: WorkItemIdentityLike
 ): string {
   if (item.type === "draft") {
     if (item.businessType === "user_form_draft" || isUserFormDraftFormKey(item.businessType)) {
@@ -787,6 +1053,29 @@ export function workItemBusinessTypeLabel(
   }
   if (item.businessType === "outbound_loan" && item.type === "payment_execution") {
     return "对外出借放款";
+  }
+
+  const signedUploadKind = classifySignedUploadWorkItem(item);
+  if (signedUploadKind === "contract") return "合同待传双签件";
+  if (signedUploadKind === "settlement") return "结算待传双签件";
+
+  const id = normalizeWorkItemId(item.id);
+  if (
+    id.startsWith("contract-v2-seal:") ||
+    id.startsWith("external-contract-seal:") ||
+    (id.startsWith("contract-archive:") && item.actionGroup === "approval")
+  ) {
+    return "合同用印审批";
+  }
+  if (
+    id.startsWith("contract-v2-archive-confirm:") ||
+    id.startsWith("external-contract-archive-confirm:") ||
+    (id.startsWith("contract-archive:") && item.actionGroup === "review")
+  ) {
+    return "合同归档确认";
+  }
+  if (id.startsWith("settlement-archive:") && item.actionGroup === "review") {
+    return "结算归档确认";
   }
 
   const labels: Record<string, string> = {
@@ -806,6 +1095,8 @@ export function workItemBusinessTypeLabel(
     payment_execution_correction: "实付更正复核",
     contract_version: "合同审批",
     contract_seal: "合同用印审批",
+    contract_archive: "合同归档确认",
+    contract_post_approval: "合同盖章与归档",
     contract_signed_change: "已签补充协议",
     contract_work_completion: "合同履约确认",
     contract_economic_review: "合同经济复核",
@@ -815,6 +1106,9 @@ export function workItemBusinessTypeLabel(
     upward_receipt_match: "对上收款匹配",
     contract_tax_fact_revision: "合同税务修订",
     external_contract_application: "表外/对上合同",
+    external_contract_seal: "合同用印审批",
+    external_contract_archive: "合同归档确认",
+    external_contract_post_approval: "合同盖章与归档",
     general_procurement: "综合采购审批",
     expense_claim: "费用申请审批",
     settlement: "结算审批",
@@ -875,6 +1169,7 @@ function workItemStatusLabel(queueId: WorkItemQueueViewModel["id"], item: WorkIt
   if (queueId === "drafts" && item.agingStatus === "long_running") return "长期未处理";
   if (queueId === "drafts") return "草稿";
   if (queueId === "started") return "进行中";
+  if (classifySignedUploadWorkItem(item) !== null) return "待上传双签件";
   return "待处理";
 }
 
@@ -884,6 +1179,7 @@ function workItemStatusTone(
 ): HomeWorkItemRow["statusTone"] {
   const status = workItemStatusLabel(queueId, item);
   if (status === "超时" || status === "阻塞" || status === "已驳回") return "danger";
+  if (status === "待上传双签件") return "warning";
   if (status === "90天以上草稿" || status === "长期未处理") return "warning";
   if (status === "草稿") return "default";
   if (status === "进行中") return "default";

@@ -425,7 +425,8 @@ const ALLOWED_EXTENSIONS = new Set([
   ".pdf",
   ".png",
   ".jpg",
-  ".jpeg"
+  ".jpeg",
+  ".webp"
 ]);
 const INVALID_PRIVATE_FILE_PATH_MESSAGE = "私有文件路径无效，系统已阻止本次文件读取。";
 const UUID_V4_PATTERN =
@@ -4458,7 +4459,7 @@ export class FileService {
       throw new BadRequestException("更正依据附件不存在或当前不可用，请重新上传");
     }
     if (file.uploadedByUserId !== actorUserId) {
-      throw new ForbiddenException("更正依据附件必须由当前合同员本人上传");
+      throw new ForbiddenException("所选附件必须由当前操作人本人上传");
     }
     if (await this.isFileReferenced(tx, fileId, normalArchiveVersionId)) {
       throw new BadRequestException("该文件已用于其他业务，请重新上传专用的更正依据附件");
@@ -6248,7 +6249,7 @@ export class FileService {
           handlerUserId: contract.ownerUserId,
           uploadedByUserId: contractV2ArchiveReview.submittedByUserId
         });
-        if (access.canConfirm || (contractV2ArchiveReview.submittedByUserId === actorUserId && access.canUpload)) {
+        if (access.canConfirm || access.canCollaborateUpload) {
           return;
         }
       }

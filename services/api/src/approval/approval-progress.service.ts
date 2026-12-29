@@ -2341,12 +2341,30 @@ export class ApprovalProgressService {
       }
       return false;
     })();
+    const canViewContractPostApprovalActor =
+      actorId !== null &&
+      !isActorSuperAdmin &&
+      !isDraftBusinessRecord &&
+      instance.status === "approved" &&
+      (instance.businessType === "contract_version" ||
+        instance.businessType === "external_contract_application") &&
+      (() => {
+        const actorScopes = roles.get(actorId);
+        if (!actorScopes) return false;
+        const effective = resolveEffectiveRoleKeys(actorScopes.globalRoleKeys, actorScopes.projectRoleKeys);
+        return (
+          effective.includes("contract_staff") ||
+          effective.includes("contract_director") ||
+          actorScopes.globalRoleKeys.includes("comprehensive_director")
+        );
+      })();
     if (actorId !== null && !participant) {
       // 可见范围与可办理分离：管理查看人只读进度，不进入任何职责候选；草稿绝不向非参与人泄露。
       const viewerAllowed = allowViewer && !isDraftBusinessRecord && (
         isGlobalRemindLeader ||
         canViewGeneralProcurement ||
         canViewNewBusinessType ||
+        canViewContractPostApprovalActor ||
         (!isD11ConfidentialBusinessType && this.files
           ? await this.files.canViewApprovalFlow(instance.businessType, instance.businessId, actorId)
           : false)

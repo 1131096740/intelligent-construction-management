@@ -102,7 +102,7 @@ export async function resolveRetainedApprovalTargetPath(
   if (!businessId) return null;
   const db = prisma as unknown as Record<string, { findUnique?: (args: unknown) => Promise<Record<string, unknown> | null> } | undefined>;
 
-  if (businessType === "contract_version" || businessType === "contract_archive") {
+  if (businessType === "contract_version" || businessType === "contract_archive" || businessType === "contract_post_approval") {
     const version = await db.contractVersion?.findUnique?.({ where: { id: businessId }, select: { contractId: true } });
     const contractId = text(version?.contractId);
     return contractId ? approvalDutyTarget("contract", contractId) : null;
@@ -130,7 +130,8 @@ export async function resolveRetainedApprovalTargetPath(
   if (
     businessType === "external_contract_application" ||
     businessType === "external_contract_seal" ||
-    businessType === "external_contract_archive"
+    businessType === "external_contract_archive" ||
+    businessType === "external_contract_post_approval"
   ) {
     return `/合同工作台/表外对上/${encodeURIComponent(businessId)}`;
   }

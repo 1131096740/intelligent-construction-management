@@ -25,11 +25,12 @@ describe("ACL alignment and hardcoded canDownload removal regression checks", ()
     expect(source).toContain('normalizedType === "application/octet-stream"');
   });
 
-  it("gates ExternalContractDetailPage fallback PDF button and gallery items", () => {
+  it("gates ExternalContractDetailPage gallery items and relies on bottom ApprovalProgressPanel for approval PDF", () => {
     const source = readPage("./contracts/ExternalContractDetailPage.vue");
     expect(source).toContain("EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS");
-    expect(source).toContain('v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"');
     expect(source).toContain("canReadExternalContractFiles");
+    expect(source).not.toContain("<ApprovalDocumentDownload");
+    expect(source).toContain("<ApprovalProgressPanel");
   });
 
   it("gates PaymentDetailPage parent plan PDF button by payment_plan.read and PaymentListPage export button", () => {

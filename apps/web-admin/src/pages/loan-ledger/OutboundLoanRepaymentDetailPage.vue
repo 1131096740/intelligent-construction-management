@@ -596,7 +596,6 @@ onMounted(load);
       class="repayment-detail"
     >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`收回出借本金 · ${detail.borrowerNameSnapshot}`"
         :status="detail.statusLabel"

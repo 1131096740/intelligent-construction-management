@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { chinaDateOnly, GENERAL_PROCUREMENT_CATEGORIES, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
@@ -3274,12 +3273,6 @@ watch(
               mode="actions"
               :auto-open-disburse="route.query.openPayment === '1'"
               @updated="loadDetail"
-            />
-            <ApprovalDocumentDownload
-              business-type="expense_claim"
-              :business-id="detail.id"
-              :approval-instance-id="detail.approvalInstanceId ?? detail.approval?.approvalInstanceId"
-              :refresh-key="detail.status"
             />
             <t-button
               v-if="detail.canWithdrawApproval && withdrawApprovalInstanceId"

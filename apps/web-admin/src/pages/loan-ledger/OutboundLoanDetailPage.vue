@@ -27,7 +27,6 @@ import {
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -860,7 +859,6 @@ onBeforeUnmount(() => {
       class="outbound-loan-detail"
     >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`对外出借 · ${detail.borrowerNameSnapshot}`"
         :status="detail.statusLabel"
@@ -876,12 +874,6 @@ onBeforeUnmount(() => {
         back-label="返回借款总台账"
       >
         <template #actions>
-          <ApprovalDocumentDownload
-            business-type="outbound_loan"
-            :business-id="detail.id"
-            :approval-instance-id="detail.approvalInstanceId"
-            :refresh-key="approvalRefreshKey"
-          />
           <JgBusinessRecordLink
             :to="{ path: '/借款总台账', query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey } }"
             appearance="button-outline"

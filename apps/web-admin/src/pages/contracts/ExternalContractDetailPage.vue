@@ -19,7 +19,6 @@ import {
   type ExternalContractPendingDuty
 } from "../../api/external-contract-application.api";
 import {
-  downloadApprovalForm,
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
@@ -37,7 +36,6 @@ import { contractTypeLabel } from "./contract-labels";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import {
@@ -58,6 +56,11 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
+import {
+  CONTRACT_SIGNED_SCAN_ACCEPT,
+  isContractSignedScanImageFile,
+  validateContractSignedScanFile
+} from "../../components/file-upload-policy.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
@@ -190,9 +193,15 @@ function resetExternalContractTransientState() {
   archiveConfirmVisible.value = false;
   confirmArchivePassword.value = "";
   confirmArchiveSelfReason.value = "";
+  confirmArchivePaperNumber.value = "";
   archiveSelfConfirmReason.value = "";
   confirmImmediately.value = false;
+  signedArchiveModalVisible.value = false;
+  signedUploadedFiles.value = [];
   pendingSignedUploads.value = [];
+  archivePaperNumber.value = "";
+  signedAt.value = chinaDateOnly();
+  uploadingSigned.value = false;
 }
 
 // Seal confirmation dialog
@@ -319,9 +328,17 @@ async function scrollToApprovalPanel() {
   }
 }
 
+const EXTERNAL_UNIFIED_STATUS_LABELS: Record<string, string> = {
+  approved_pending_seal: "待盖章",
+  seal_approved_pending_archive: "待上传双签件",
+  pending_archive_confirm: "待归档确认"
+};
+
 const statusLabel = computed(() =>
   detail.value
-    ? (EXTERNAL_CONTRACT_STATUS_LABELS[detail.value.status] ?? formatLedgerStatusToken(detail.value.status, "处理中"))
+    ? (EXTERNAL_UNIFIED_STATUS_LABELS[detail.value.status] ??
+        EXTERNAL_CONTRACT_STATUS_LABELS[detail.value.status] ??
+        formatLedgerStatusToken(detail.value.status, "处理中"))
     : ""
 );
 
@@ -329,7 +346,14 @@ const statusTheme = computed(() => {
   const s = detail.value?.status;
   if (s === "effective") return "success";
   if (s === "rejected" || s === "abandoned") return "danger";
-  if (s === "returned_for_revision") return "warning";
+  if (
+    s === "returned_for_revision" ||
+    s === "approved_pending_seal" ||
+    s === "seal_approved_pending_archive" ||
+    s === "pending_archive_confirm"
+  ) {
+    return "warning";
+  }
   return "primary";
 });
 
@@ -401,26 +425,127 @@ const headerNextStep = computed(() => {
   if (!row) return "";
   if (row.status === "draft" || row.status === "returned_for_revision") return "核对合同内容与草稿附件后提交审批";
   if (row.status === "in_approval") return "等待当前审批岗位办理";
-  if (row.status === "approved_pending_seal") return "等待综合部主管确认线下用章完成";
-  if (row.status === "seal_approved_pending_archive") return "上传双方签章原件扫描件并提交归档";
-  if (row.status === "pending_archive_confirm") return "等待合同部主管确认归档生效";
+  if (row.status === "approved_pending_seal") {
+    return row.availableActions.includes("confirm_seal")
+      ? "请点击右上角「确认我方用章已完成」完成线下盖章确认"
+      : "等待综合部主管确认我方线下用章完成，盖章完成后即可上传双方签章原件";
+  }
+  if (row.status === "seal_approved_pending_archive") {
+    return row.availableActions.includes("upload_signed_archive")
+      ? "请点击右上角「上传双方签章原件」（支持 PDF 或图片）"
+      : "待本项目合同员上传双方签章原件，请将双签扫描件交由项目合同员上传";
+  }
+  if (row.status === "pending_archive_confirm") {
+    return row.availableActions.includes("confirm_archive")
+      ? "请点击右上角「确认归档生效」核对原件并归档"
+      : "双方签章原件已上传，等待合同部主管核对确认归档生效";
+  }
   if (row.status === "effective") return "合同已正式生效入账，附件与审批单可随时查阅";
   return "流程已结束，历史记录保留留痕";
 });
 
-const currentStepIndex = computed(() => {
-  const s = detail.value?.status;
-  if (!s) return 0;
-  if (s === "draft" || s === "returned_for_revision") return 0;
-  if (s === "in_approval" || s === "rejected" || s === "abandoned") return 1;
-  if (detail.value?.applicationType === "upward") {
-    if (s === "approved_pending_seal") return 2;
-    if (s === "seal_approved_pending_archive" || s === "pending_archive_confirm") return 3;
-    return 4;
+type ExternalHeaderPrimaryActionKey =
+  | "confirm_seal"
+  | "upload_signed_archive"
+  | "confirm_archive"
+  | "submit";
+
+const headerPrimaryAction = computed<{
+  key: ExternalHeaderPrimaryActionKey;
+  label: string;
+} | null>(() => {
+  const row = detail.value;
+  if (!row) return null;
+  if (row.availableActions.includes("confirm_seal")) {
+    return { key: "confirm_seal", label: "确认我方用章已完成" };
   }
-  if (s === "seal_approved_pending_archive" || s === "pending_archive_confirm") return 2;
-  return 3;
+  if (row.status === "pending_archive_confirm" && row.availableActions.includes("confirm_archive")) {
+    return { key: "confirm_archive", label: "确认归档生效" };
+  }
+  if (row.availableActions.includes("upload_signed_archive")) {
+    return { key: "upload_signed_archive", label: "上传双方签章原件" };
+  }
+  if (row.availableActions.includes("confirm_archive")) {
+    return { key: "confirm_archive", label: "确认归档生效" };
+  }
+  if (row.availableActions.includes("submit")) {
+    return { key: "submit", label: "提交审批" };
+  }
+  return null;
 });
+
+const headerPrimaryActionLabel = computed(() => headerPrimaryAction.value?.label ?? "");
+
+const signedArchiveModalVisible = ref(false);
+const MAX_SIGNED_ARCHIVE_FILES = 20;
+
+function closeSealDialog() {
+  sealDialogVisible.value = false;
+  sealPassword.value = "";
+  sealComment.value = "";
+}
+
+function closeArchiveConfirmDialog() {
+  archiveConfirmVisible.value = false;
+  confirmArchivePassword.value = "";
+  confirmArchiveSelfReason.value = "";
+}
+
+const postApprovalViewerGuidance = computed<{ title: string; message: string } | null>(() => {
+  const row = detail.value;
+  if (!row) return null;
+  if (row.status === "approved_pending_seal" && !row.availableActions.includes("confirm_seal")) {
+    return {
+      title: "当前阶段：待盖章",
+      message: "当前等待综合部主管确认我方线下盖章完成，盖章完成后即可由项目合同员上传双方签章原件。"
+    };
+  }
+  if (
+    row.status === "seal_approved_pending_archive" &&
+    !row.availableActions.includes("upload_signed_archive")
+  ) {
+    return {
+      title: "当前阶段：待上传双签件",
+      message: "待本项目合同员上传双方签章原件，请将双签扫描件（PDF 或清晰图片）交由项目合同员上传。"
+    };
+  }
+  if (row.status === "pending_archive_confirm" && !row.availableActions.includes("confirm_archive")) {
+    return {
+      title: "当前阶段：待归档确认",
+      message: "双方签章原件已上传，当前等待合同部主管核对确认归档生效。"
+    };
+  }
+  return null;
+});
+
+function handleHeaderPrimaryAction() {
+  const action = headerPrimaryAction.value;
+  if (!action || busy.value) return;
+  if (action.key === "confirm_seal") {
+    sealDialogVisible.value = true;
+    return;
+  }
+  if (action.key === "upload_signed_archive") {
+    signedArchiveModalVisible.value = true;
+    return;
+  }
+  if (action.key === "confirm_archive") {
+    archiveConfirmVisible.value = true;
+    return;
+  }
+  if (action.key === "submit") {
+    void handleSubmit();
+  }
+}
+
+function moveSignedUploadedFile(index: number, delta: number) {
+  const target = index + delta;
+  if (target < 0 || target >= signedUploadedFiles.value.length) return;
+  const next = [...signedUploadedFiles.value];
+  const [item] = next.splice(index, 1);
+  next.splice(target, 0, item);
+  signedUploadedFiles.value = next;
+}
 
 async function loadDetail() {
   const targetId = applicationId.value.trim();
@@ -463,9 +588,6 @@ async function loadDetail() {
   }
 }
 
-const downloadingApprovalPdf = ref(false);
-const headerApprovalDocAvailable = ref(false);
-
 async function handleDownloadFile(fileId: string, originalName: string) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   if (!capability.availableActions.includes("create_private_file_download_ticket")) {
@@ -507,18 +629,6 @@ function resolveExternalFileCanDownload(file: { canDownload?: boolean }): boolea
   return canReadExternalContractFiles.value;
 }
 
-const canDownloadFallbackApprovalPdf = computed(() => {
-  const row = detail.value;
-  if (!row?.approvalInstance) return false;
-  if (!["approved", "in_progress", "approval_pending"].includes(row.approvalInstance.status)) {
-    return false;
-  }
-  return (
-    row.availableActions.includes("download_approval_form") ||
-    canReadExternalContractFiles.value
-  );
-});
-
 const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   (detail.value?.draftFiles ?? []).map((file) => {
     const canDownload = resolveExternalFileCanDownload(file as { canDownload?: boolean });
@@ -550,22 +660,6 @@ const signedFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
     };
   })
 );
-
-async function handleDownloadApprovalPdf() {
-  if (!detail.value?.approvalInstance) return;
-  if (downloadingApprovalPdf.value) return;
-  downloadingApprovalPdf.value = true;
-  try {
-    await downloadApprovalForm("external_contract_application", detail.value.id, {
-      expectedApprovalInstanceId: detail.value.approvalInstance.id,
-      downloadReason: "下载表外/对上合同审批单"
-    });
-  } catch (err) {
-    toastError(formatUnknownApiError(err, "下载审批单 PDF 失败"));
-  } finally {
-    downloadingApprovalPdf.value = false;
-  }
-}
 
 async function handleSubmit() {
   if (!detail.value) return;
@@ -806,28 +900,81 @@ async function handleSignedFileChange(files: UploadFile[]) {
     .filter((raw): raw is File => raw instanceof File);
   pendingSignedUploads.value = [];
   if (!rawFiles.length) return;
-  uploadingSigned.value = true;
-  try {
-    for (const file of rawFiles) {
-      const uploaded = await uploadExternalContractApplicationFile(file);
-      signedUploadedFiles.value.push({
-        id: uploaded.id,
-        originalName: uploaded.originalName,
-        sizeBytes: uploaded.sizeBytes
-      });
+  for (const file of rawFiles) {
+    const formatError = validateContractSignedScanFile(file);
+    if (formatError) {
+      toastWarning(formatError);
+      return;
     }
-    toastSuccess(`已上传 ${rawFiles.length} 份双方签章扫描件`);
+  }
+  const existingKeys = new Set(
+    signedUploadedFiles.value.map((item) => `${item.originalName}::${item.sizeBytes}`)
+  );
+  const uniqueFiles: File[] = [];
+  let skippedDuplicateCount = 0;
+  for (const file of rawFiles) {
+    const key = `${file.name}::${file.size}`;
+    if (existingKeys.has(key)) {
+      skippedDuplicateCount += 1;
+      continue;
+    }
+    existingKeys.add(key);
+    uniqueFiles.push(file);
+  }
+  if (!uniqueFiles.length) {
+    if (skippedDuplicateCount > 0) {
+      toastWarning("所选文件已在已上传列表中，请勿重复上传");
+    }
+    return;
+  }
+  if (signedUploadedFiles.value.length + uniqueFiles.length > MAX_SIGNED_ARCHIVE_FILES) {
+    toastWarning(`双方签章原件最多上传 ${MAX_SIGNED_ARCHIVE_FILES} 份`);
+    return;
+  }
+  const startApplicationId = applicationId.value.trim();
+  const startRequestSeq = loadRequestSeq;
+  uploadingSigned.value = true;
+  let uploadedCount = 0;
+  try {
+    for (const file of uniqueFiles) {
+      if (applicationId.value.trim() !== startApplicationId || loadRequestSeq !== startRequestSeq) {
+        return;
+      }
+      const uploaded = await uploadExternalContractApplicationFile(file);
+      if (applicationId.value.trim() !== startApplicationId || loadRequestSeq !== startRequestSeq) {
+        return;
+      }
+      if (!signedUploadedFiles.value.some((item) => item.id === uploaded.id)) {
+        signedUploadedFiles.value.push({
+          id: uploaded.id,
+          originalName: uploaded.originalName,
+          sizeBytes: uploaded.sizeBytes
+        });
+        uploadedCount += 1;
+      }
+    }
+    if (uploadedCount > 0) {
+      toastSuccess(
+        skippedDuplicateCount > 0
+          ? `已上传 ${uploadedCount} 份双方签章原件（跳过 ${skippedDuplicateCount} 份重复文件）`
+          : `已上传 ${uploadedCount} 份双方签章原件`
+      );
+    }
   } catch (err) {
-    toastError(formatUnknownApiError(err, "上传双方签章扫描件失败"));
+    if (applicationId.value.trim() === startApplicationId && loadRequestSeq === startRequestSeq) {
+      toastError(formatUnknownApiError(err, "上传双方签章原件失败"));
+    }
   } finally {
-    uploadingSigned.value = false;
+    if (applicationId.value.trim() === startApplicationId && loadRequestSeq === startRequestSeq) {
+      uploadingSigned.value = false;
+    }
   }
 }
 
 async function handleSubmitSignedArchive() {
   if (!detail.value || busy.value) return;
   if (!signedUploadedFiles.value.length) {
-    toastWarning("请至少上传 1 份双方签章原件扫描件");
+    toastWarning("请至少上传 1 份双方签章原件（PDF 或图片）");
     return;
   }
   if (confirmImmediately.value) {
@@ -843,6 +990,7 @@ async function handleSubmitSignedArchive() {
       signedFileIds: signedUploadedFiles.value.map((f) => f.id),
       confirmImmediately: false
     });
+    signedArchiveModalVisible.value = false;
     toastSuccess("已上传双方签章原件，等待合同部主管确认归档");
     await loadDetail();
   } catch (err) {
@@ -867,6 +1015,7 @@ async function confirmDirectSignedArchive(values: { password: string }) {
       selfConfirmReason: archiveSelfConfirmReason.value.trim() || undefined
     });
     directArchiveDialogVisible.value = false;
+    signedArchiveModalVisible.value = false;
     archiveSelfConfirmReason.value = "";
     toastSuccess("已归档生效并写入合同台账");
     await loadDetail();
@@ -953,7 +1102,10 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="ext-detail-page jg-responsive-detail">
-    <div class="detail-back-bar">
+    <div
+      v-if="!detail || !isCompact"
+      class="detail-back-bar"
+    >
       <t-button
         variant="text"
         size="small"
@@ -971,7 +1123,6 @@ onBeforeUnmount(() => {
     >
       <JgDetailHeader
         v-if="detail"
-        collapsible
         :business-code="detail.paperContractNumber || detail.applicationCode"
         :title="detail.contractName"
         :status="statusLabel"
@@ -983,8 +1134,11 @@ onBeforeUnmount(() => {
         :owner="detail.applicantName"
         :current-node="headerCurrentNode"
         :next-step="headerNextStep"
+        :primary-action-label="headerPrimaryActionLabel"
+        :primary-action-disabled="busy"
         back-to="/合同工作台"
         back-label="返回合同工作台"
+        @primary-action="handleHeaderPrimaryAction"
       >
         <template #actions>
           <t-button
@@ -994,14 +1148,6 @@ onBeforeUnmount(() => {
             @click="router.push(`/合同工作台/表外对上新建?editId=${encodeURIComponent(detail.id)}`)"
           >
             编辑草稿
-          </t-button>
-          <t-button
-            v-if="detail.availableActions.includes('submit')"
-            theme="primary"
-            :loading="busy"
-            @click="handleSubmit"
-          >
-            提交审批
           </t-button>
           <t-button
             v-if="detail.availableActions.includes('withdraw')"
@@ -1021,36 +1167,17 @@ onBeforeUnmount(() => {
           >
             放弃申请
           </t-button>
-          <ApprovalDocumentDownload
-            business-type="external_contract_application"
-            :business-id="detail.id"
-            :approval-instance-id="detail.approvalInstance?.id"
-            :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
-            @availability-change="headerApprovalDocAvailable = $event.available"
-          />
-          <t-button
-            v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
-            variant="outline"
-            :loading="downloadingApprovalPdf"
-            :disabled="busy"
-            @click="handleDownloadApprovalPdf"
-          >
-            下载审批单 PDF
-          </t-button>
         </template>
       </JgDetailHeader>
 
     <t-card v-if="detail" :bordered="true">
-      <t-steps :current="currentStepIndex" readonly class="ext-steps">
-        <t-step-item title="起草与上传文档" />
-        <t-step-item title="我方审批链审批" />
-        <t-step-item
-          v-if="detail.applicationType === 'upward'"
-          title="综合部线下用章确认"
-        />
-        <t-step-item title="双方签章归档确认" />
-        <t-step-item title="正式生效入账" />
-      </t-steps>
+      <t-alert
+        v-if="postApprovalViewerGuidance"
+        theme="info"
+        :title="postApprovalViewerGuidance.title"
+        :message="postApprovalViewerGuidance.message"
+        class="ext-mb"
+      />
 
       <t-alert
         v-if="detail.ownerContractRisk"
@@ -1117,36 +1244,6 @@ onBeforeUnmount(() => {
           :items="signedFileGalleryItems"
           preview-reason="在线预览表外/对上合同双方签章归档原件"
           download-reason="查阅表外/对上合同双方签章归档原件"
-        />
-      </div>
-
-      <!-- Visual approval progress flowchart -->
-      <div class="ext-section">
-        <ApprovalProgressPanel
-          business-type="external_contract_application"
-          :business-id="detail.id"
-          :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
-          @loaded="handleExternalApprovalFlowLoaded"
-        />
-      </div>
-      <div
-        v-if="detail.applicationType === 'upward' && ['approved_pending_seal', 'seal_approved_pending_archive', 'pending_archive_confirm', 'archived', 'effective'].includes(detail.status)"
-        class="ext-section"
-      >
-        <ApprovalProgressPanel
-          business-type="external_contract_seal"
-          :business-id="detail.id"
-          :refresh-key="`seal:${detail.id}:${detail.status}:${detail.sealConfirmedAt ?? ''}`"
-        />
-      </div>
-      <div
-        v-if="['pending_archive_confirm', 'archived', 'effective'].includes(detail.status)"
-        class="ext-section"
-      >
-        <ApprovalProgressPanel
-          business-type="external_contract_archive"
-          :business-id="detail.id"
-          :refresh-key="`archive:${detail.id}:${detail.status}:${detail.archiveConfirmedAt ?? ''}`"
         />
       </div>
 
@@ -1232,79 +1329,6 @@ onBeforeUnmount(() => {
         <t-button theme="primary" @click="sealDialogVisible = true">确认我方用章已完成</t-button>
       </t-card>
 
-      <!-- Upload mutually signed archive scan -->
-      <t-card
-        v-if="detail.availableActions.includes('upload_signed_archive')"
-        title="上传双方签章合同原件扫描件"
-        :bordered="true"
-        class="ext-section"
-      >
-        <t-form label-align="top">
-          <div class="ext-grid-2">
-            <t-form-item label="实际签订日期" required-mark>
-              <t-date-picker v-model="signedAt" value-type="YYYY-MM-DD" />
-            </t-form-item>
-            <t-form-item label="纸面合同编号（选填，留空则沿用审批单号）">
-              <t-input v-model="archivePaperNumber" placeholder="例如：HT-2026-088" />
-            </t-form-item>
-          </div>
-
-          <t-form-item label="双方签章扫描件（须独立上传，不能直接复用草稿文件）" required-mark>
-            <t-upload
-              v-model="pendingSignedUploads"
-              theme="file-input"
-              :auto-upload="false"
-              multiple
-              accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :disabled="uploadingSigned || busy"
-              :placeholder="uploadingSigned ? '正在上传...' : '选择并上传双方签章原件扫描件'"
-              @change="handleSignedFileChange"
-            />
-            <div v-if="signedUploadedFiles.length" class="ext-file-list ext-mt">
-              <div v-for="file in signedUploadedFiles" :key="file.id" class="ext-file-row">
-                <span>{{ file.originalName }}</span>
-                <t-popconfirm
-                  content="确定移除该签章原件扫描件吗？"
-                  confirm-btn="确认移除"
-                  cancel-btn="取消"
-                  theme="danger"
-                  @confirm="signedUploadedFiles = signedUploadedFiles.filter((f) => f.id !== file.id)"
-                >
-                  <t-button
-                    size="small"
-                    variant="text"
-                    theme="danger"
-                  >
-                    移除
-                  </t-button>
-                </t-popconfirm>
-              </div>
-            </div>
-          </t-form-item>
-
-          <div
-            v-if="
-              detail.canDirectArchiveConfirm ||
-              detail.availableActions.includes('confirm_archive')
-            "
-            class="ext-mb"
-          >
-            <t-checkbox v-model="confirmImmediately">
-              我是合同部主管，上传后同时确认归档生效（点击提交后在确认弹窗中输入密码）
-            </t-checkbox>
-            <div v-if="confirmImmediately" class="ext-mt">
-              <t-form-item label="自录自认说明（选填）">
-                <t-input v-model="archiveSelfConfirmReason" placeholder="例如：主管亲自核对双签原件" />
-              </t-form-item>
-            </div>
-          </div>
-
-          <t-button theme="primary" :loading="busy" @click="handleSubmitSignedArchive">
-            {{ confirmImmediately ? "上传并立即归档生效" : "提交双签原件等待主管确认" }}
-          </t-button>
-        </t-form>
-      </t-card>
-
       <!-- Contract director archive confirmation -->
       <t-card
         v-if="detail.availableActions.includes('confirm_archive')"
@@ -1317,6 +1341,57 @@ onBeforeUnmount(() => {
         </p>
         <t-button theme="primary" @click="archiveConfirmVisible = true">确认归档生效</t-button>
       </t-card>
+
+      <!-- Upload mutually signed archive scan (inline quick entry -> opens unified modal) -->
+      <t-card
+        v-if="detail.availableActions.includes('upload_signed_archive')"
+        :title="
+          detail.status === 'pending_archive_confirm' && detail.availableActions.includes('confirm_archive')
+            ? '补充或重新上传双方签章原件（次级操作）'
+            : '上传双方签章合同原件'
+        "
+        :bordered="true"
+        class="ext-section"
+      >
+        <p class="ext-hint">
+          支持上传多份 PDF 或清晰图片（JPG / PNG / WEBP），可调整页序后提交合同部主管归档生效。
+          <template v-if="signedUploadedFiles.length">
+            当前已选 {{ signedUploadedFiles.length }} 份原件。
+          </template>
+        </p>
+        <t-button
+          :theme="
+            detail.status === 'pending_archive_confirm' && detail.availableActions.includes('confirm_archive')
+              ? 'default'
+              : 'primary'
+          "
+          :variant="
+            detail.status === 'pending_archive_confirm' && detail.availableActions.includes('confirm_archive')
+              ? 'outline'
+              : 'base'
+          "
+          :loading="busy"
+          @click="signedArchiveModalVisible = true"
+        >
+          {{
+            detail.status === 'pending_archive_confirm' && detail.availableActions.includes('confirm_archive')
+              ? '补充或重新上传双签原件'
+              : '上传双方签章原件'
+          }}
+        </t-button>
+      </t-card>
+
+      <!-- Unified end-to-end approval & post-approval progress flowchart -->
+      <div class="ext-section">
+        <ApprovalProgressPanel
+          business-type="external_contract_application"
+          :business-id="detail.id"
+          post-approval-business-type="external_contract_post_approval"
+          :post-approval-preset="detail.applicationType === 'upward' ? 'upward' : 'outside'"
+          :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}:${detail.sealConfirmedAt ?? ''}:${detail.archiveConfirmedAt ?? ''}:${detail.signedFiles.length}`"
+          @loaded="handleExternalApprovalFlowLoaded"
+        />
+      </div>
     </t-card>
     </JgResultState>
 
@@ -1382,10 +1457,119 @@ onBeforeUnmount(() => {
 
     <t-dialog
       attach="body"
+      v-model:visible="signedArchiveModalVisible"
+      header="上传双方签章合同原件"
+      width="min(680px, 94vw)"
+      :footer="false"
+      :close-on-overlay-click="false"
+    >
+      <t-form
+        v-if="detail?.availableActions.includes('upload_signed_archive')"
+        label-align="top"
+      >
+        <div class="ext-grid-2">
+          <t-form-item label="实际签订日期" required-mark>
+            <t-date-picker v-model="signedAt" value-type="YYYY-MM-DD" />
+          </t-form-item>
+          <t-form-item label="纸面合同编号（选填，留空则沿用审批单号）">
+            <t-input v-model="archivePaperNumber" placeholder="例如：HT-2026-088" />
+          </t-form-item>
+        </div>
+
+        <t-form-item label="双方签章原件（支持多份 PDF / JPG / PNG / WEBP，须独立上传，不能直接复用草稿文件）" required-mark>
+          <t-upload
+            v-model="pendingSignedUploads"
+            theme="file-input"
+            :auto-upload="false"
+            multiple
+            :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
+            :disabled="uploadingSigned || busy"
+            :placeholder="uploadingSigned ? '正在上传...' : '选择并上传双方签章原件（PDF 或图片）'"
+            @change="handleSignedFileChange"
+          />
+          <div v-if="signedUploadedFiles.length" class="ext-file-list ext-mt">
+            <div v-for="(file, index) in signedUploadedFiles" :key="file.id" class="ext-file-row">
+              <div class="ext-file-name">
+                <JgStatusTag
+                  size="small"
+                  :tone="isContractSignedScanImageFile({ name: file.originalName }) ? 'success' : 'primary'"
+                  :label="isContractSignedScanImageFile({ name: file.originalName }) ? '图片' : 'PDF'"
+                />
+                <span>{{ file.originalName }}</span>
+              </div>
+              <div class="ext-file-actions">
+                <t-button
+                  size="small"
+                  variant="text"
+                  :disabled="busy || index === 0"
+                  @click="moveSignedUploadedFile(index, -1)"
+                >
+                  上移
+                </t-button>
+                <t-button
+                  size="small"
+                  variant="text"
+                  :disabled="busy || index === signedUploadedFiles.length - 1"
+                  @click="moveSignedUploadedFile(index, 1)"
+                >
+                  下移
+                </t-button>
+                <t-popconfirm
+                  content="确定移除该签章原件扫描件吗？"
+                  confirm-btn="确认移除"
+                  cancel-btn="取消"
+                  theme="danger"
+                  @confirm="signedUploadedFiles = signedUploadedFiles.filter((f) => f.id !== file.id)"
+                >
+                  <t-button
+                    size="small"
+                    variant="text"
+                    theme="danger"
+                  >
+                    移除
+                  </t-button>
+                </t-popconfirm>
+              </div>
+            </div>
+          </div>
+        </t-form-item>
+
+        <div
+          v-if="
+            detail.canDirectArchiveConfirm ||
+            detail.availableActions.includes('confirm_archive')
+          "
+          class="ext-mb"
+        >
+          <t-checkbox v-model="confirmImmediately">
+            我是合同部主管，上传后同时确认归档生效（点击提交后在确认弹窗中输入密码）
+          </t-checkbox>
+          <div v-if="confirmImmediately" class="ext-mt">
+            <t-form-item label="自录自认说明（选填）">
+              <t-input v-model="archiveSelfConfirmReason" placeholder="例如：主管亲自核对双签原件" />
+            </t-form-item>
+          </div>
+        </div>
+
+        <div class="ext-dialog-footer">
+          <t-button variant="outline" :disabled="busy" @click="signedArchiveModalVisible = false">
+            取消
+          </t-button>
+          <t-button theme="primary" :loading="busy" :disabled="uploadingSigned" @click="handleSubmitSignedArchive">
+            {{ confirmImmediately ? "上传并立即归档生效" : "提交双签原件等待主管确认" }}
+          </t-button>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog
+      attach="body"
       v-model:visible="sealDialogVisible"
       header="确认对上合同我方用章完成"
       :confirm-btn="{ content: '确认完成', loading: busy }"
       @confirm="handleConfirmSeal"
+      @cancel="closeSealDialog"
+      @close="closeSealDialog"
     >
       <t-form label-align="top">
         <t-form-item label="当前登录密码" required-mark>
@@ -1403,6 +1587,8 @@ onBeforeUnmount(() => {
       header="确认双方签章原件归档生效"
       :confirm-btn="{ content: '确认归档生效', loading: busy }"
       @confirm="handleConfirmArchive"
+      @cancel="closeArchiveConfirmDialog"
+      @close="closeArchiveConfirmDialog"
     >
       <t-form label-align="top">
         <t-form-item label="最终纸面合同编号（选填）">
@@ -1432,15 +1618,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.ext-detail-page { display: flex; flex-direction: column; gap: var(--jg-space-md); }
-.ext-withdraw-dialog-body { display: flex; flex-direction: column; gap: var(--jg-space-md); }
-.ext-steps { margin-top: var(--jg-space-xs); }
+.ext-detail-page, .ext-withdraw-dialog-body { display: flex; flex-direction: column; gap: var(--jg-space-md); }
 .ext-section { margin-top: var(--jg-space-lg); }
 .ext-inline-approval-wrap { min-width: 0; outline: none; scroll-margin-top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset) + var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
 .ext-block-title { margin: 0 0 var(--jg-space-sm); font-size: var(--jg-font-size-section-title); }
 .ext-file-list { display: flex; flex-direction: column; gap: var(--jg-space-xs); }
 .ext-file-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--jg-space-sm); padding: var(--jg-space-xs) var(--jg-space-sm); background: var(--jg-color-bg-panel); border-radius: var(--jg-radius-control); }
-.ext-file-row > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.ext-file-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.ext-file-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs); }
+.ext-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
 .ext-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--jg-space-md); }
 .ext-hint { margin: 0 0 var(--jg-space-sm); color: var(--jg-color-text-secondary); }
 .ext-mt { margin-top: var(--jg-space-sm); }
@@ -1448,41 +1634,10 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .ext-inline-approval-wrap { scroll-margin-top: calc(var(--jg-layout-continuous-bar-height) + var(--jg-space-lg)); }
   .ext-grid-2 { grid-template-columns: minmax(0, 1fr); }
-
-  .ext-detail-page :deep(.t-radio-group--filled) {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-    height: auto;
-    gap: var(--jg-space-xs);
-  }
-
-  .ext-detail-page :deep(.t-radio-group--filled .t-radio-group__bg-block) {
-    display: none;
-  }
-
-  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button) {
-    width: 100%;
-    height: auto;
-    min-height: var(--jg-layout-control-min-height);
-    padding-block: var(--jg-space-xs);
-    white-space: normal;
-    line-height: var(--jg-line-height-body);
-    justify-content: flex-start;
-    text-align: left;
-  }
-
-  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button__label) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button.t-is-checked) {
-    background: var(--jg-color-bg-panel);
-    color: var(--jg-color-brand);
-    border-radius: var(--jg-radius-control);
-    box-shadow: var(--jg-shadow-segment-thumb);
-  }
+  .ext-detail-page :deep(.t-radio-group--filled) { display: flex; flex-direction: column; align-items: stretch; width: 100%; height: auto; gap: var(--jg-space-xs); }
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-group__bg-block) { display: none; }
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button) { width: 100%; height: auto; min-height: var(--jg-layout-control-min-height); padding-block: var(--jg-space-xs); white-space: normal; line-height: var(--jg-line-height-body); justify-content: flex-start; text-align: left; }
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button__label) { white-space: normal; overflow-wrap: anywhere; }
+  .ext-detail-page :deep(.t-radio-group--filled .t-radio-button.t-is-checked) { background: var(--jg-color-bg-panel); color: var(--jg-color-brand); border-radius: var(--jg-radius-control); box-shadow: var(--jg-shadow-segment-thumb); }
 }
 </style>

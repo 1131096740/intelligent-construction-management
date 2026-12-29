@@ -150,13 +150,13 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
       /theme="primary"[\s\S]{0,80}提交合同部主管复核/
     );
     const archiveDirect = readPage("./ContractSignedArchiveSection.vue");
-    expect(archiveDirect).toContain('v-if="canSeal" theme="primary"');
-    expect(archiveDirect).toContain('v-if="canArchive" theme="primary"');
+    expect(archiveDirect).toMatch(/v-if="canSeal"\s+theme="primary"/);
+    expect(archiveDirect).toMatch(/v-if="canArchive"\s+theme="primary"/);
     const archiveDual = readPage("./ContractSignedArchiveDualReviewSection.vue");
-    expect(archiveDual).toContain('v-if="canDirectorConfirm" theme="primary"');
-    expect(archiveDual).toContain('<t-button theme="primary" :loading="busy" :disabled="externalBusy" @click="openSubmitDialog">');
-    expect(archiveDual).toContain('<t-button theme="primary" type="submit" :loading="busy" :disabled="!submitMatching">');
-    expect(archiveDual).toContain('<t-button theme="primary" type="submit" :loading="busy" :disabled="!directorMatching">');
+    expect(archiveDual).toMatch(/v-if="canDirectorConfirm"\s+theme="primary"/);
+    expect(archiveDual).toMatch(/theme="primary"[\s\S]{0,120}@click="openUploadModal"/);
+    expect(archiveDual).toMatch(/theme="primary"[\s\S]{0,120}type="submit"[\s\S]{0,120}:disabled="!submitMatching/);
+    expect(archiveDual).toMatch(/theme="primary"[\s\S]{0,120}type="submit"[\s\S]{0,120}:disabled="!directorMatching"/);
     const workCompletion = readPage("./ContractWorkCompletionSection.vue");
     expect(workCompletion).toMatch(/theme="primary"[\s\S]{0,80}保存履约草稿/);
     expect(workCompletion).toMatch(/theme="primary"[\s\S]{0,80}通过确认/);
@@ -174,7 +174,8 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
 
   it("enforces loading states on downloads and removes forbidden static refresh buttons", () => {
     const extDetail = readPage("./ExternalContractDetailPage.vue");
-    expect(extDetail).toContain(':loading="downloadingApprovalPdf"');
+    expect(extDetail).not.toContain("<ApprovalDocumentDownload");
+    expect(extDetail).toContain("<ApprovalProgressPanel");
     expect(extDetail).toContain("<JgInlineFileGallery");
 
     const globalSearch = readPage("../search/GlobalSearchPage.vue");
@@ -206,7 +207,7 @@ describe("PR-P1-1 core flow button hierarchy, loading guards, and bug fixes", ()
     expect(extCreate).toContain("保存草稿");
     expect(extCreate).not.toContain("仅保存草稿");
     expect(extCreate).toContain(':disabled="saving || uploadingFile"');
-    expect(extCreate).toContain('accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"');
+    expect(extCreate).toContain(':accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"');
     expect(extCreate).toContain("Excel");
   });
 });

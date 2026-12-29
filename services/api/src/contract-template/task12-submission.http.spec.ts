@@ -1426,7 +1426,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       const archiveTodoResponse = await fetch(`${await server.app.getUrl()}/me/work-items`, { headers: draft.headers });
       const archiveTodo = await archiveTodoResponse.json();
       expect(archiveTodoResponse.status).toBe(200);
-      expect(archiveTodo.queues.pending.filter((item: { businessId: string; type: string }) => item.businessId === draft.version.id && item.type === "archive")).toEqual([expect.objectContaining({ currentNode: "上传双方签章原件", nextAction: "上传双方签章PDF后提交合同部主管确认", amountText: sourceAmount === null ? "金额待确定" : `${sourceAmount} 元` })]);
+      expect(archiveTodo.queues.pending.filter((item: { businessId: string; type: string }) => item.businessId === draft.version.id && item.type === "archive")).toEqual([expect.objectContaining({ currentNode: "上传双方签章原件", nextAction: "上传双方签章原件（PDF或图片）后提交合同部主管确认", amountText: sourceAmount === null ? "金额待确定" : `${sourceAmount} 元` })]);
 
       {
         await server.store.prisma.projectMember.create({ data: { projectId: draft.projectId, userId: "finance", positionKey: "finance_staff" } });
@@ -1475,7 +1475,13 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           // Dual-control redline (#515-B2): ordinary contract_staff cannot direct-archive without contract_director confirmation.
           expect((await sendDirectArchive()).status).toBe(403);
           if (!operatingEnabled) {
+            const staffGlobalPositions = await server.store.prisma.userPosition.findMany({
+              where: { userId: "staff", positionId: "contract_staff" }
+            });
             await server.store.prisma.projectMember.delete({ where: { id: staffMembership.id } });
+            await server.store.prisma.userPosition.deleteMany({
+              where: { userId: "staff", positionId: "contract_staff" }
+            });
             expect((await fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive-submissions`, {
               method: "POST",
               headers: draft.headers,
@@ -1490,6 +1496,9 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
             })).status).toBe(403);
             expect(await server.store.prisma.contractArchiveFile.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
             await server.store.prisma.projectMember.create({ data: staffMembership });
+            if (staffGlobalPositions.length) {
+              await server.store.prisma.userPosition.createMany({ data: staffGlobalPositions });
+            }
           }
           const submittedRes = await fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive-submissions`, {
             method: "POST",

@@ -271,7 +271,13 @@ export type ContractV2LifecycleReadModel = {
   sealOutcome: { status: "pending" | "completed"; completedAt: string | null; completedByUserId: string | null };
   /** Stored metadata only; real bytes are revalidated by the command. */
   approvalSource: { status: "references_ready" };
-  signedFilePolicy: { mimeType: "application/pdf"; minCount: 1; maxCount: 20; ordered: true };
+  signedFilePolicy: {
+    mimeType: "application/pdf";
+    mimeTypes?: readonly ("application/pdf" | "image/jpeg" | "image/png" | "image/webp")[];
+    minCount: 1;
+    maxCount: 20;
+    ordered: true;
+  };
 });
 
 export interface ContractDetailReadModel {

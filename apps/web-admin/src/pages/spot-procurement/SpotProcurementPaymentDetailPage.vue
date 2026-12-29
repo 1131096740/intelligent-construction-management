@@ -3126,11 +3126,6 @@ function canInvalidateInvoiceRow(row: {
         amount-label="审批金额"
       >
         <template #actions>
-          <ApprovalDocumentDownload
-            business-type="spot_procurement_payment"
-            :business-id="payment.id"
-            :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}:${progressReloadNonce}`"
-          />
           <t-button
             v-if="actionEnabled('record_execution')"
             theme="primary"

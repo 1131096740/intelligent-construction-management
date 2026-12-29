@@ -115,7 +115,6 @@ type ContractPageBindings = {
   archiveActionBusy: MutableValue<string>;
   contractDetailVersionStatus: MutableValue<string | undefined>;
   isEffectiveContract: MutableValue<boolean>;
-  requestContractApprovalFormDownload: () => void;
   archiveActionMessage: MutableValue<string>;
   clearContractActionTransientState: () => void;
   clearContractReviewInlineError: () => void;
@@ -578,11 +577,10 @@ it("审批及盖章阶段可读取当前状态，归档生效后开放电子归�
       bindings.contractDetail.value = { ...detail, richBodyLifecycle: { status, counterpartySignedFiles: [] } };
       expect(bindings.contractDetailVersionStatus.value).toBe(status);
       expect(bindings.isEffectiveContract.value).toBe(status === "effective");
-      if (status === "in_approval") {
-        void bindings.requestContractApprovalFormDownload();
-        expect(bindings.sensitiveAction.visible).toBe(false);
-      }
     }
+    const source = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+    expect(source).not.toContain("<ApprovalDocumentDownload");
+    expect(source).toContain("<ApprovalProgressPanel");
   } finally { scope.stop(); }
 });
 

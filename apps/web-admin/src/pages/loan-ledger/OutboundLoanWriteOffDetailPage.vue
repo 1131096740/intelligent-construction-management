@@ -23,7 +23,6 @@ import {
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -640,7 +639,6 @@ onBeforeUnmount(() => {
       class="outbound-loan-write-off-detail"
     >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`对外出借坏账核销 · ${detail.borrowerName}`"
         :status="detail.statusLabel"
@@ -656,12 +654,6 @@ onBeforeUnmount(() => {
         :back-label="backLabel"
       >
         <template #actions>
-          <ApprovalDocumentDownload
-            business-type="outbound_loan_write_off"
-            :business-id="detail.id"
-            :approval-instance-id="detail.approvalInstanceId"
-            :refresh-key="approvalRefreshKey"
-          />
           <JgBusinessRecordLink
             v-if="sourceLoanPath"
             :to="sourceLoanPath"

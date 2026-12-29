@@ -217,7 +217,7 @@ describe("payment detail page configuration", () => {
   it("adopts JgDetailHeader V2, embedded decision-sheet mobile fast approval, and eliminates dead review CSS / brand blue", () => {
     const detailPage = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
     const headerBlock = detailPage.match(/<JgDetailHeader[\s\S]*?<\/JgDetailHeader>/)?.[0] ?? "";
-    expect(headerBlock).toContain("collapsible");
+    expect(headerBlock).not.toContain("collapsible");
     expect(headerBlock).toContain('status-variant="dot"');
     expect(headerBlock).toContain(':eyebrow-items="paymentHeaderEyebrowItems"');
     expect(headerBlock).toContain(':party-facts="paymentHeaderPartyFacts"');

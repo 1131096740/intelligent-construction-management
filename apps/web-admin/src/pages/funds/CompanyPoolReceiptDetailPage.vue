@@ -553,7 +553,6 @@ onMounted(() => {
         class="detail-stack"
       >
         <JgDetailHeader
-          collapsible
           :business-code="detail.code"
           :title="`统筹资金入账 · ${detail.sourceLabel}`"
           :status="statusDisplayLabel"

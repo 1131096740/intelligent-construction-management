@@ -42,6 +42,10 @@ import {
   type ProjectAffiliateCompanyContractsReadModel
 } from "../../../api/core-flow-read.api";
 import {
+  CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT,
+  validateContractDocumentFile
+} from "../../../components/file-upload-policy.config";
+import {
   fetchActiveCompanyEntities,
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
@@ -55,7 +59,21 @@ import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
-const props = defineProps<{ projectId: string; autoOpenCreate?: boolean }>();
+const props = defineProps<{
+  projectId: string;
+  autoOpenCreate?: boolean;
+  openCreateSignal?: number;
+}>();
+
+const emit = defineEmits<{
+  changed: [];
+  "create-capability": [payload: { canCreate: boolean; disabledReason: string }];
+  "select-progress": [payload: {
+    businessType: "affiliate_company_contract";
+    businessId: string;
+    title: string;
+  }];
+}>();
 
 type ConfirmContext = {
   projectId: string;
@@ -425,6 +443,45 @@ function openRecord() {
   recordVisible.value = true;
 }
 
+watch(
+  [loading, data],
+  () => {
+    if (typeof emit !== "function") return;
+    if (loading.value || !data.value) {
+      emit("create-capability", { canCreate: false, disabledReason: "正在读取该项目对上合同补录权限，请稍候" });
+      return;
+    }
+    const allowed = data.value.availableActions.includes("record_affiliate_company_contract");
+    emit("create-capability", {
+      canCreate: allowed,
+      disabledReason: allowed ? "" : "当前角色或项目状态暂不可补录对上合同"
+    });
+  },
+  { immediate: true }
+);
+
+watch(
+  () => props.openCreateSignal,
+  (next, prev) => {
+    if (next && next !== prev && recordActionEnabled("record_affiliate_company_contract")) {
+      openRecord();
+    }
+  }
+);
+
+function handleSignedFilesChange(nextFiles: UploadFile[]) {
+  const raw = nextFiles[0]?.raw;
+  if (raw instanceof File) {
+    const formatError = validateContractDocumentFile(raw);
+    if (formatError) {
+      recordError.value = formatError;
+      signedFiles.value = [];
+      return;
+    }
+    recordError.value = "";
+  }
+}
+
 function submitRecord() {
   const context = captureRecordOperation();
   const request = recordProjectAffiliateCompanyContractWithUpload(
@@ -500,7 +557,9 @@ function completeRecord(context: RecordOperationContext) {
   clearRecordSelection();
   notice.value =
     "已签线下合同已登记并冻结双方主体与文件摘要；未创建我方审批、用章或业主回款。";
-  return load();
+  return load().finally(() => {
+    if (typeof emit === "function") emit("changed");
+  });
 }
 
 function failRecord(error: unknown, context: RecordOperationContext) {
@@ -662,7 +721,9 @@ function completeConfirm(context: ConfirmOperationContext) {
   clearConfirmSelection();
   notice.value =
     "合同主管已确认并冻结当前手写签名版本；该确认不是我方合同审批。";
-  return load();
+  return load().finally(() => {
+    if (typeof emit === "function") emit("changed");
+  });
 }
 
 function failConfirm(error: unknown, context: ConfirmOperationContext) {
@@ -815,17 +876,21 @@ function errorMessage(error: unknown, fallback: string) {
           :amount="row.amountCents != null ? formatContractAmount(row) : undefined"
           :facts="mobileContractFacts(row)"
         >
-          <template
-            v-if="confirmActionEnabled(row.id, 'confirm')"
-            #actions
-          >
+          <template #actions>
             <t-button
+              v-if="confirmActionEnabled(row.id, 'confirm')"
               theme="primary"
-              variant="outline"
               size="small"
               @click="openConfirm(row)"
             >
-              确认
+              确认归档
+            </t-button>
+            <t-button
+              size="small"
+              variant="text"
+              @click="emit('select-progress', { businessType: 'affiliate_company_contract', businessId: row.id, title: row.contractName || row.contractReference })"
+            >
+              查看进度
             </t-button>
           </template>
         </JgMobileRecordCard>
@@ -861,13 +926,22 @@ function errorMessage(error: unknown, fallback: string) {
           </t-tag>
         </template>
         <template #operation="{ row }">
-          <t-link
-            v-if="confirmActionEnabled(row.id, 'confirm')"
-            theme="primary"
-            @click="openConfirm(row)"
-          >
-            确认
-          </t-link>
+          <t-space size="small" break-line>
+            <t-button
+              v-if="confirmActionEnabled(row.id, 'confirm')"
+              size="small"
+              theme="primary"
+              @click="openConfirm(row)"
+            >
+              确认归档
+            </t-button>
+            <t-link
+              theme="default"
+              @click="emit('select-progress', { businessType: 'affiliate_company_contract', businessId: row.id, title: row.contractName || row.contractReference })"
+            >
+              查看进度
+            </t-link>
+          </t-space>
         </template>
       </JgLedgerTable>
     </t-loading>
@@ -950,7 +1024,8 @@ function errorMessage(error: unknown, fallback: string) {
           :multiple="false"
           :max="1"
           :disabled="recordAttempted"
-          accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+          :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
+          @change="handleSignedFilesChange"
         />
         <t-alert
           v-if="recordError"
