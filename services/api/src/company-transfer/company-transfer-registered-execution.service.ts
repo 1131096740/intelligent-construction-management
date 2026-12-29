@@ -79,7 +79,7 @@ function sourceScopeGroupLabel(
   return "公司统筹 / 待归属";
 }
 
-interface CompanyTransferAvailableSourceItem {
+export interface CompanyTransferAvailableSourceItem {
   id: string;
   lineNo: number;
   sourceStatus: string;

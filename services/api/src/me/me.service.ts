@@ -40,6 +40,17 @@ import {
 } from "./upcoming-approval-work-items";
 import { computeNavBadgeCounts, sortPendingWorkItems } from "./navigation-badge-counts";
 import {
+  canActorManagePaymentQueuePriority,
+  loadActorGlobalRoleKeys,
+  loadPaymentQueuePrioritiesMap,
+  normalizePaymentQueueBusinessType,
+  paymentQueuePriorityKey
+} from "../payment-queue-priority/payment-queue-priority.service";
+import type {
+  PaymentQueuePriorityBusinessType,
+  PaymentQueuePriorityLevel
+} from "../payment-queue-priority/payment-queue-priority.dto";
+import {
   groupWorkItems,
   workItemActionGroup,
   type WorkItemActionGroupKey
@@ -403,6 +414,18 @@ export interface WorkItem {
   canWithdraw?: boolean;
   /** 撤回确认弹窗附加业务提示（释放额度/预留等）。 */
   withdrawHint?: string | null;
+  /** 已批待付队列优先级（urgent 优先付 / normal 正常 / deferred 可暂缓）。 */
+  paymentPriority?: PaymentQueuePriorityLevel;
+  /** 待付款优先级备注（如「老板交代今天付」）。 */
+  paymentPriorityNote?: string | null;
+  /** 待付款优先级最近标记人。 */
+  paymentPriorityUpdatedByName?: string | null;
+  /** 待付款优先级最近标记时间 ISO。 */
+  paymentPriorityUpdatedAt?: string | null;
+  /** 当前登录账号是否可直接调整该条待付款优先级。 */
+  canSetPaymentPriority?: boolean;
+  /** 标准化后的待付款优先级业务类型。 */
+  paymentPriorityBusinessType?: PaymentQueuePriorityBusinessType;
 }
 
 export interface WorkItemActionGroupView {
@@ -1523,6 +1546,7 @@ export class MeService {
       dedupedUpcoming.map((item) => ({ ...item, canHandle: false }))
     );
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    await this.attachPaymentQueuePriorities(userId, scopes, pending);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
       (item) => item.actionGroup === "approval" || item.actionGroup === "review"
@@ -1587,6 +1611,7 @@ export class MeService {
     const { evaluatedAt, scopes, pending, noticeItems, snapshot } =
       await this.readAuthorizedNotices(userId, options);
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    await this.attachPaymentQueuePriorities(userId, scopes, pending);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
       (item) => item.actionGroup === "approval" || item.actionGroup === "review"
@@ -4753,6 +4778,65 @@ export class MeService {
       }
     }
     return supplemental;
+  }
+
+  private async attachPaymentQueuePriorities(
+    userId: string,
+    scopes: readonly ProjectRoleScope[],
+    items: WorkItem[]
+  ): Promise<void> {
+    const payableEntries: Array<{
+      item: WorkItem;
+      businessType: PaymentQueuePriorityBusinessType;
+      businessId: string;
+    }> = [];
+    for (const item of items) {
+      const group = item.actionGroup ?? workItemActionGroup(item);
+      if (group !== "payment" && item.type !== "payment_execution") continue;
+      const bt = normalizePaymentQueueBusinessType(item.businessType);
+      const bid = item.businessId?.trim();
+      if (!bt || !bid) continue;
+      payableEntries.push({ item, businessType: bt, businessId: bid });
+    }
+    if (!payableEntries.length) return;
+
+    const priorityMap = await loadPaymentQueuePrioritiesMap(
+      this.prisma,
+      payableEntries.map((entry) => ({
+        businessType: entry.businessType,
+        businessId: entry.businessId
+      }))
+    );
+
+    const globalRoles = await loadActorGlobalRoleKeys(this.prisma, userId);
+    const projectRolesByProjectId = new Map<string, readonly string[]>();
+    for (const scope of scopes) {
+      projectRolesByProjectId.set(scope.projectId, scope.roleKeys);
+    }
+
+    for (const entry of payableEntries) {
+      const info = priorityMap.get(
+        paymentQueuePriorityKey(entry.businessType, entry.businessId)
+      );
+      const isPublicCashItem =
+        entry.item.payerName === "公共现金" ||
+        entry.item.payerName === "公共现金（现金账户）" ||
+        entry.item.currentNode.includes("公共现金");
+      const canSet = canActorManagePaymentQueuePriority({
+        projectId: entry.item.projectId ?? null,
+        isPublicCashEligible: isPublicCashItem,
+        globalRoles,
+        projectRoles: entry.item.projectId
+          ? projectRolesByProjectId.get(entry.item.projectId) ?? []
+          : []
+      });
+      entry.item.paymentPriorityBusinessType = entry.businessType;
+      entry.item.paymentPriority = info?.priority ?? "normal";
+      entry.item.paymentPriorityNote = info?.note ?? null;
+      entry.item.paymentPriorityUpdatedByName = info?.updatedByName ?? null;
+      entry.item.paymentPriorityUpdatedAt = info?.updatedAt ?? null;
+      entry.item.canSetPaymentPriority = canSet;
+    }
   }
 
   private async attachActiveApprovalReminders(userId: string, pending: WorkItem[], evaluatedAt: Date) {

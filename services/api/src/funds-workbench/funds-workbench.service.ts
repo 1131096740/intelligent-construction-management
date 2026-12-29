@@ -22,6 +22,17 @@ import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "../spot-procurement/spot-procur
 import { executionHasActiveVoucher } from "../spot-procurement/spot-payment-voucher";
 import { spotPaymentRefundOwnerId } from "../spot-procurement/spot-payment-refund-owner";
 import { resolveCorrectionState } from "../payment/payment-correction.service";
+import {
+  canActorManagePaymentQueuePriority,
+  loadActorGlobalRoleKeys,
+  loadPaymentQueuePrioritiesMap,
+  paymentQueuePriorityKey,
+  paymentQueuePriorityRank
+} from "../payment-queue-priority/payment-queue-priority.service";
+import type {
+  PaymentQueuePriorityBusinessType,
+  PaymentQueuePriorityLevel
+} from "../payment-queue-priority/payment-queue-priority.dto";
 
 const FUNDS_WORKBENCH_READ_ROLES = new Set<RoleKey>([
   "finance_staff",
@@ -45,7 +56,8 @@ const FUND_SORTS = [
   "updatedAt:desc",
   "updatedAt:asc",
   "amount:desc",
-  "amount:asc"
+  "amount:asc",
+  "priority:asc"
 ] as const;
 const DATABASE_IN_BATCH_SIZE = 500;
 const RESPONSE_BUDGET_BYTES = 8 * 1024 * 1024;
@@ -107,6 +119,14 @@ type FundRow = {
   purchaserName?: string | null;
   materialSummary?: string | null;
   invoiceSummary?: string | null;
+  paymentPriority?: PaymentQueuePriorityLevel;
+  paymentPriorityNote?: string | null;
+  paymentPriorityUpdatedByName?: string | null;
+  paymentPriorityUpdatedAt?: string | null;
+  canSetPaymentPriority?: boolean;
+  paymentPriorityBusinessType?: PaymentQueuePriorityBusinessType;
+  voidedRemainingAmountCents?: string | null;
+  closedShortReason?: string | null;
 };
 
 @Injectable()
@@ -855,31 +875,54 @@ export class FundsWorkbenchService {
             spotApprovalSummaries,
             expenseApprovalSummaries,
             roleHolders
-          ] =
-            await Promise.all([
-              loadActiveApprovalSummaries(tx, "payment_request", pendingApprovalPaymentIds, {
-                projectIdByBusinessId: paymentProjectIdById,
+          ] = await Promise.all([
+            loadActiveApprovalSummaries(tx, "payment_request", pendingApprovalPaymentIds, {
+              projectIdByBusinessId: paymentProjectIdById,
+              prioritizeUserId: actorUserId
+            }),
+            loadActiveApprovalSummaries(tx, "project_fund_plan", pendingApprovalPlanIds, {
+              projectIdByBusinessId: planProjectIdById,
+              prioritizeUserId: actorUserId
+            }),
+            loadActiveApprovalSummaries(
+              tx,
+              SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+              pendingApprovalSpotIds,
+              {
+                projectIdByBusinessId: spotProjectIdById,
                 prioritizeUserId: actorUserId
-              }),
-              loadActiveApprovalSummaries(tx, "project_fund_plan", pendingApprovalPlanIds, {
-                projectIdByBusinessId: planProjectIdById,
-                prioritizeUserId: actorUserId
-              }),
-              loadActiveApprovalSummaries(
-                tx,
-                SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
-                pendingApprovalSpotIds,
-                {
-                  projectIdByBusinessId: spotProjectIdById,
-                  prioritizeUserId: actorUserId
-                }
-              ),
-              loadActiveApprovalSummaries(tx, "expense_claim", pendingApprovalExpenseIds, {
-                projectIdByBusinessId: expenseProjectIdById,
-                prioritizeUserId: actorUserId
-              }),
-              resolveRoleHolderNamesBatch(tx, [...roleRequestMap.values()])
-            ]);
+              }
+            ),
+            loadActiveApprovalSummaries(tx, "expense_claim", pendingApprovalExpenseIds, {
+              projectIdByBusinessId: expenseProjectIdById,
+              prioritizeUserId: actorUserId
+            }),
+            resolveRoleHolderNamesBatch(tx, [...roleRequestMap.values()])
+          ]);
+          const priorityTargets: Array<{
+            businessType: PaymentQueuePriorityBusinessType;
+            businessId: string;
+          }> = [];
+          for (const payment of payments) {
+            if (["approved_pending_payment", "partially_paid"].includes(payment.status) && payment.remainingWithdrawnCents == null) {
+              priorityTargets.push({ businessType: "payment_request", businessId: payment.id });
+            }
+          }
+          for (const spot of spotPayments) {
+            if (["approved_pending_payment", "partially_paid"].includes(spot.status)) {
+              priorityTargets.push({ businessType: "spot_procurement_payment", businessId: spot.id });
+            }
+          }
+          for (const exp of expenses) {
+            if (["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(exp.status)) {
+              priorityTargets.push({ businessType: "expense_claim", businessId: exp.id });
+            }
+          }
+          const paymentPriorities = await loadPaymentQueuePrioritiesMap(tx, priorityTargets);
+          const actorGlobalRoles =
+            priorityTargets.length > 0
+              ? await loadActorGlobalRoleKeys(tx, actorUserId)
+              : [];
           return {
             projects,
             contracts,
@@ -917,7 +960,9 @@ export class FundsWorkbenchService {
             paymentPlanApprovalSummaries,
             spotApprovalSummaries,
             expenseApprovalSummaries,
-            roleHolders
+            roleHolders,
+            paymentPriorities,
+            actorGlobalRoles
           };
         }
       );
@@ -959,7 +1004,9 @@ export class FundsWorkbenchService {
       paymentPlanApprovalSummaries,
       spotApprovalSummaries,
       expenseApprovalSummaries,
-      roleHolders
+      roleHolders,
+      paymentPriorities,
+      actorGlobalRoles
     } = snapshot.additional;
     const pendingRefundSpotPaymentIds = new Set([
       ...narrowRefundPaymentIds,
@@ -1260,10 +1307,56 @@ export class FundsWorkbenchService {
     const isRemainderWithdrawn = (row: FundRow) =>
       row.source === "contract_payment" && remainderWithdrawnContractPaymentIds.has(row.id);
     const formalRows = rows.filter((row) => this.isFormal(row));
+    const priorityMap = paymentPriorities ?? new Map();
+    const globalRoles: readonly string[] = actorGlobalRoles ?? [];
+    const projectFinanceSet = new Set(executionCapabilities.financeStaffProjectIds ?? []);
+    for (const row of formalRows) {
+      const isPayableRow =
+        ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(row.status) &&
+        row.remainingAmountCents !== "0" &&
+        !isRemainderWithdrawn(row);
+      if (!isPayableRow) continue;
+      const businessType: PaymentQueuePriorityBusinessType =
+        row.source === "contract_payment"
+          ? "payment_request"
+          : row.source === "spot_procurement_payment"
+            ? "spot_procurement_payment"
+            : "expense_claim";
+      const info = priorityMap.get(paymentQueuePriorityKey(businessType, row.id));
+      const isPublicCashRow =
+        row.paymentSubject === "public_cash" ||
+        row.payerName === "公共现金" ||
+        row.payerName === "公共现金（现金账户）";
+      const canSet = canActorManagePaymentQueuePriority({
+        projectId: row.project?.id ?? null,
+        isPublicCashEligible: isPublicCashRow,
+        globalRoles,
+        projectRoles: row.project?.id && projectFinanceSet.has(row.project.id) ? ["finance_staff"] : []
+      });
+      row.paymentPriorityBusinessType = businessType;
+      row.paymentPriority = info?.priority ?? "normal";
+      row.paymentPriorityNote = info?.note ?? null;
+      row.paymentPriorityUpdatedByName = info?.updatedByName ?? null;
+      row.paymentPriorityUpdatedAt = info?.updatedAt ?? null;
+      row.canSetPaymentPriority = canSet;
+    }
     const sourceRows = formalRows.filter((row) => !source || row.source === source);
+    const applyPriorityTier =
+      sort === "priority:asc" ||
+      view === "pending_action" ||
+      view === "pending_funds" ||
+      view === "partial_payment";
     const selected = sourceRows
       .filter((row) => this.inView(row, view, isRemainderWithdrawn(row)))
-      .sort((left, right) => this.compareRows(left, right, sort));
+      .sort((left, right) => {
+        if (applyPriorityTier) {
+          const prioDiff =
+            paymentQueuePriorityRank(left.paymentPriority) -
+            paymentQueuePriorityRank(right.paymentPriority);
+          if (prioDiff !== 0) return prioDiff;
+        }
+        return this.compareRows(left, right, sort === "priority:asc" ? "createdAt:asc" : sort);
+      });
 
     const response = {
       view,
@@ -1829,6 +1922,12 @@ export class FundsWorkbenchService {
         const l = BigInt(left.requestedAmountCents);
         const r = BigInt(right.requestedAmountCents);
         return (r < l ? -1 : r > l ? 1 : 0) || left.code.localeCompare(right.code);
+      }
+      case "priority:asc": {
+        const p =
+          paymentQueuePriorityRank(left.paymentPriority) -
+          paymentQueuePriorityRank(right.paymentPriority);
+        return p || left.createdAt.localeCompare(right.createdAt) || left.code.localeCompare(right.code);
       }
     }
   }

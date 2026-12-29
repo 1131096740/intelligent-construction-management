@@ -2675,7 +2675,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   />
                 </t-form-item>
                 <div class="transfer-allocations">
-                  <div class="transfer-allocations__head">
+                  <div class="transfer-row-heading">
                     <div>
                       <h4>
                         {{
@@ -2710,7 +2710,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                       :key="group.groupKey"
                       :label="sourceGroupLabel(group)"
                     >
-                      <div class="transfer-allocation-row">
+                      <div class="transfer-row-heading">
                         <JgMoneyInput
                           :model-value="registeredProjectAllocations[group.groupKey] ?? ''"
                           unit="yuan"
@@ -2930,9 +2930,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-account-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); }
 .transfer-account-card, .transfer-allocations { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
 .transfer-allocations { gap: var(--jg-space-sm); }
-.transfer-allocations__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
-.transfer-allocation-row { display: flex; align-items: center; gap: var(--jg-space-sm); width: 100%; }
-.transfer-allocation-row > :first-child { flex: 1 1 auto; min-width: 0; }
 .transfer-account-card p, .transfer-dialog-body p { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .transfer-dialog-body p { font-size: inherit; }
 .transfer-row {

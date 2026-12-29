@@ -1046,4 +1046,103 @@ describe("home workbench ledger table columns, proxy handler display, sorting an
     expect(parseAmountRiskValue("2.5万元")).toBe(25000);
     expect(parseAmountRiskValue("1200.50")).toBe(1200.5);
   });
+
+  it("sorts urgent payments first and deferred payments last in pending queue default order, and supports priority filters", () => {
+    const queues = toWorkItemQueues({
+      generatedAt: "2026-12-29T08:00:00.000Z",
+      visibleProjectCount: 1,
+      queues: {
+        pending: [
+          {
+            id: "pay-deferred-oldest",
+            type: "payment_execution",
+            actionGroup: "payment",
+            title: "老单可暂缓",
+            projectName: "测试项目",
+            businessCode: "FY-001",
+            businessType: "expense_claim",
+            businessId: "ec-1",
+            amountText: "¥100.00",
+            currentNode: "财务登记实际付款",
+            stayedText: "已停留 20 天",
+            submittedAt: "2026-11-05T07:00:00.000Z",
+            nextAction: "登记实际付款",
+            targetPath: "/费用与报销工作台/ec-1",
+            tone: "warning",
+            paymentPriority: "deferred"
+          },
+          {
+            id: "pay-normal-mid",
+            type: "payment_execution",
+            actionGroup: "payment",
+            title: "普通付款",
+            projectName: "测试项目",
+            businessCode: "FY-002",
+            businessType: "expense_claim",
+            businessId: "ec-2",
+            amountText: "¥200.00",
+            currentNode: "财务登记实际付款",
+            stayedText: "已停留 5 天",
+            submittedAt: "2026-12-20T07:00:00.000Z",
+            nextAction: "登记实际付款",
+            targetPath: "/费用与报销工作台/ec-2",
+            tone: "warning",
+            paymentPriority: "normal"
+          },
+          {
+            id: "pay-urgent-newest",
+            type: "payment_execution",
+            actionGroup: "payment",
+            title: "今天急付款",
+            projectName: "测试项目",
+            businessCode: "FY-003",
+            businessType: "expense_claim",
+            businessId: "ec-3",
+            amountText: "¥50000.00",
+            currentNode: "财务登记实际付款",
+            stayedText: "已停留 1 小时",
+            submittedAt: "2026-12-29T07:00:00.000Z",
+            nextAction: "登记实际付款",
+            targetPath: "/费用与报销工作台/ec-3",
+            tone: "warning",
+            paymentPriority: "urgent"
+          }
+        ],
+        blocked: [],
+        started: [],
+        drafts: []
+      },
+      queueMeta: {
+        pending: { total: 3, returned: 3, truncated: false },
+        blocked: { total: 0, returned: 0, truncated: false },
+        started: { total: 0, returned: 0, truncated: false },
+        drafts: { total: 0, returned: 0, truncated: false }
+      },
+      approvalCenter: {
+        pendingApproval: [],
+        upcomingApproval: [],
+        startedByMe: [],
+        handledByMe: []
+      },
+      groups: []
+    });
+    const rows = toHomeWorkItemRows(queues);
+    expect(
+      filterAndSortHomeWorkItemRows(rows, emptyHomeWorkItemFilters(), "pending").map((r) => r.id)
+    ).toEqual(["pay-urgent-newest", "pay-normal-mid", "pay-deferred-oldest"]);
+    expect(
+      filterAndSortHomeWorkItemRows(
+        rows,
+        { ...emptyHomeWorkItemFilters(), paymentPriority: "urgent" },
+        "pending"
+      ).map((r) => r.id)
+    ).toEqual(["pay-urgent-newest"]);
+    expect(
+      filterAndSortHomeWorkItemRows(
+        rows,
+        { ...emptyHomeWorkItemFilters(), paymentPriority: "hide_deferred" },
+        "pending"
+      ).map((r) => r.id)
+    ).toEqual(["pay-urgent-newest", "pay-normal-mid"]);
+  });
 });

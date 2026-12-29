@@ -68,6 +68,7 @@ export interface WorkItemViewModel extends WorkItemReadModel {
 
 export type HomeWorkItemSort =
   | "default"
+  | "priority"
   | "submitted_asc"
   | "submitted_desc"
   | "amount_desc"
@@ -78,6 +79,8 @@ export type HomeWorkItemSort =
 
 export type ResolvedHomeWorkItemSort = Exclude<HomeWorkItemSort, "default">;
 
+export type HomePaymentPriorityFilter = "" | "urgent" | "hide_deferred";
+
 export interface HomeWorkItemFilters {
   project: string;
   businessType: string;
@@ -85,6 +88,7 @@ export interface HomeWorkItemFilters {
   keyword: string;
   sort: HomeWorkItemSort;
   group: string;
+  paymentPriority?: HomePaymentPriorityFilter;
 }
 
 export interface HomeWorkItemRow extends WorkItemViewModel {
@@ -109,7 +113,8 @@ export const HOME_WORK_ITEM_SORT_OPTIONS: ReadonlyArray<{
   label: string;
   value: HomeWorkItemSort;
 }> = [
-  { label: "默认排序（按当前标签）", value: "default" },
+  { label: "默认排序（优先付置顶 · 按提交时间）", value: "default" },
+  { label: "付款优先级优先", value: "priority" },
   { label: "提交时间正序（最早优先）", value: "submitted_asc" },
   { label: "提交时间倒序（最新优先）", value: "submitted_desc" },
   { label: "金额从高到低", value: "amount_desc" },
@@ -544,19 +549,43 @@ export function filterAndSortHomeWorkItemRows(
       .join(" ")
       .toLocaleLowerCase();
 
+    const matchesPriority =
+      !filters.paymentPriority ||
+      (filters.paymentPriority === "urgent"
+        ? row.paymentPriority === "urgent"
+        : filters.paymentPriority === "hide_deferred"
+          ? row.paymentPriority !== "deferred"
+          : true);
+
     return (
       (!filters.group || row.actionGroup === filters.group) &&
       (!filters.project || row.projectName === filters.project) &&
       (!filters.businessType || row.businessTypeLabel === filters.businessType) &&
       (!filters.status || row.statusLabel === filters.status) &&
+      matchesPriority &&
       (!keyword || searchable.includes(keyword))
     );
   });
 
   const effectiveQueue = queueId ?? filtered[0]?.queueId ?? rows[0]?.queueId ?? "pending";
   const effectiveSort = resolveEffectiveHomeWorkItemSort(filters.sort, effectiveQueue);
+  const applyPriorityTier =
+    filters.sort === "priority" ||
+    (filters.sort === "default" && effectiveQueue === "pending");
 
-  return [...filtered].sort((left, right) => compareHomeWorkItemRows(left, right, effectiveSort));
+  return [...filtered].sort((left, right) => {
+    if (applyPriorityTier) {
+      const pDiff =
+        homePaymentPriorityRank(left.paymentPriority) -
+        homePaymentPriorityRank(right.paymentPriority);
+      if (pDiff !== 0) return pDiff;
+    }
+    return compareHomeWorkItemRows(
+      left,
+      right,
+      effectiveSort === "priority" ? "submitted_asc" : effectiveSort
+    );
+  });
 }
 
 const actionGroupLabels: Record<WorkItemActionGroupKey, string> = {
@@ -588,6 +617,7 @@ export function homeWorkItemFilterOptions(rows: readonly HomeWorkItemRow[]) {
 const queueIds: readonly WorkItemQueueViewModel["id"][] = ["pending", "blocked", "started", "drafts"];
 const validSorts: readonly HomeWorkItemSort[] = [
   "default",
+  "priority",
   "submitted_asc",
   "submitted_desc",
   "amount_desc",
@@ -596,6 +626,12 @@ const validSorts: readonly HomeWorkItemSort[] = [
   "overdue",
   "stayed"
 ];
+
+function homePaymentPriorityRank(priority: string | null | undefined): number {
+  if (priority === "urgent") return 0;
+  if (priority === "deferred") return 2;
+  return 1;
+}
 
 function queryValue(value: unknown): string {
   return typeof value === "string" ? value : Array.isArray(value) && typeof value[0] === "string" ? value[0] : "";
@@ -618,6 +654,11 @@ function normalizeQuerySort(rawSort: string): HomeWorkItemSort {
 export function readHomeWorkItemQuery(query: Record<string, unknown>): HomeWorkItemQueryState {
   const queue = queryValue(query.queue);
   const sort = queryValue(query.sort);
+  const rawPriority = queryValue(query.paymentPriority);
+  const paymentPriority: HomePaymentPriorityFilter | undefined =
+    rawPriority === "urgent" || rawPriority === "hide_deferred"
+      ? rawPriority
+      : undefined;
   return {
     queue: queueIds.includes(queue as WorkItemQueueViewModel["id"])
       ? (queue as WorkItemQueueViewModel["id"])
@@ -628,7 +669,8 @@ export function readHomeWorkItemQuery(query: Record<string, unknown>): HomeWorkI
       status: queryValue(query.status),
       keyword: queryValue(query.keyword),
       sort: normalizeQuerySort(sort),
-      group: queryValue(query.group)
+      group: queryValue(query.group),
+      ...(paymentPriority ? { paymentPriority } : {})
     },
     showStaleDrafts: queryValue(query.stale) === "1"
   };
@@ -642,6 +684,7 @@ export function homeWorkItemQuery(state: HomeWorkItemQueryState): Record<string,
     if (state.filters[key]) query[key] = state.filters[key];
   }
   if (state.filters.sort !== "default") query.sort = state.filters.sort;
+  if (state.filters.paymentPriority) query.paymentPriority = state.filters.paymentPriority;
   if (state.showStaleDrafts) query.stale = "1";
   return query;
 }
@@ -944,6 +987,12 @@ function compareHomeWorkItemRows(
   right: HomeWorkItemRow,
   sort: ResolvedHomeWorkItemSort
 ): number {
+  if (sort === "priority") {
+    const pDiff =
+      homePaymentPriorityRank(left.paymentPriority) -
+      homePaymentPriorityRank(right.paymentPriority);
+    return pDiff || compareBySubmittedAt(left, right, "asc");
+  }
   if (sort === "submitted_asc") return compareBySubmittedAt(left, right, "asc");
   if (sort === "submitted_desc") return compareBySubmittedAt(left, right, "desc");
   if (sort === "amount_desc") return compareByAmount(left, right, "desc");

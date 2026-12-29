@@ -38,6 +38,8 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPartyPair from "../../components/JgPartyPair.vue";
+import JgPaymentPriorityControl from "../../components/JgPaymentPriorityControl.vue";
+import type { PaymentQueuePriorityResponse } from "../../api/payment-queue-priority.api";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { hasUpcomingApprovalTurn } from "../../components/jg-pending-handler.helpers";
 import JgResultState from "../../components/JgResultState.vue";
@@ -129,6 +131,12 @@ const selectedProjectId = ref(typeof route.query.project === "string" ? route.qu
 const selectedProjectSelfOperated = ref(false);
 let projectProfileLoadSeq = 0;
 const keyword = ref("");
+const priorityFilter = ref<"" | "urgent" | "hide_deferred">("");
+const priorityFilterOptions = [
+  { label: "全部优先级", value: "" },
+  { label: "只看优先付", value: "urgent" },
+  { label: "隐藏可暂缓", value: "hide_deferred" }
+];
 const page = ref(1);
 const pageSize = ref(20);
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -319,6 +327,12 @@ const filteredRows = computed(() => {
     if (selectedProjectId.value && row.project?.id !== selectedProjectId.value) {
       return false;
     }
+    if (priorityFilter.value === "urgent" && row.paymentPriority !== "urgent") {
+      return false;
+    }
+    if (priorityFilter.value === "hide_deferred" && row.paymentPriority === "deferred") {
+      return false;
+    }
     if (!kw) return true;
     const haystack = [
       row.code,
@@ -365,8 +379,31 @@ const hasActiveFilters = computed(
   () =>
     source.value !== "all" ||
     Boolean(selectedProjectId.value) ||
+    Boolean(priorityFilter.value) ||
     Boolean(keyword.value.trim())
 );
+
+function handleFundsPriorityUpdated(payload: PaymentQueuePriorityResponse) {
+  rows.value = rows.value.map((row) => {
+    if (
+      row.paymentPriorityBusinessType === payload.businessType &&
+      row.id === payload.businessId
+    ) {
+      return {
+        ...row,
+        paymentPriority: payload.priority,
+        paymentPriorityNote: payload.note,
+        paymentPriorityUpdatedByName: payload.updatedByName,
+        paymentPriorityUpdatedAt: payload.updatedAt
+      };
+    }
+    return row;
+  });
+  const rank = (p?: string) => (p === "urgent" ? 0 : p === "deferred" ? 2 : 1);
+  if (["pending_action", "pending_funds", "partial_payment"].includes(view.value)) {
+    rows.value = [...rows.value].sort((a, b) => rank(a.paymentPriority) - rank(b.paymentPriority));
+  }
+}
 
 const activeFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
@@ -382,6 +419,12 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
       sanitizeLedgerDisplayText(source.value, "已选来源");
     chips.push({ key: "source", label: "来源", valueLabel: label });
   }
+  if (priorityFilter.value) {
+    const label =
+      priorityFilterOptions.find((option) => option.value === priorityFilter.value)?.label ??
+      priorityFilter.value;
+    chips.push({ key: "priority", label: "优先级", valueLabel: label });
+  }
   return chips;
 });
 
@@ -396,12 +439,14 @@ function resetFilters() {
   keyword.value = "";
   selectedProjectId.value = "";
   source.value = "all";
+  priorityFilter.value = "";
   page.value = 1;
 }
 
 function removeFilterChip(key: string) {
   if (key === "project") selectedProjectId.value = "";
   if (key === "source") source.value = "all";
+  if (key === "priority") priorityFilter.value = "";
   page.value = 1;
 }
 
@@ -807,6 +852,15 @@ onMounted(() => {
                 :disabled="loading"
               />
             </div>
+            <div class="funds-workbench__filter-field">
+              <t-select
+                v-model="priorityFilter"
+                :options="priorityFilterOptions"
+                size="medium"
+                aria-label="按付款优先级筛选"
+                :disabled="loading"
+              />
+            </div>
           </template>
         </JgFilterBar>
       </template>
@@ -977,6 +1031,18 @@ onMounted(() => {
                   variant="dot"
                   :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
                   :tone="statusTone(row)"
+                />
+                <JgPaymentPriorityControl
+                  v-if="row.paymentPriorityBusinessType"
+                  :business-type="row.paymentPriorityBusinessType"
+                  :business-id="row.id"
+                  :priority="row.paymentPriority"
+                  :note="row.paymentPriorityNote"
+                  :updated-by-name="row.paymentPriorityUpdatedByName"
+                  :updated-at="row.paymentPriorityUpdatedAt"
+                  :can-edit="Boolean(row.canSetPaymentPriority)"
+                  show-inline-note
+                  @updated="handleFundsPriorityUpdated"
                 />
                 <JgPendingHandlerCell
                   v-if="hasFundsPendingHandler(row)"
