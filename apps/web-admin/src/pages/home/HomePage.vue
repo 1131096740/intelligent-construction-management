@@ -864,7 +864,11 @@ const mobileSecondaryStats = computed(() =>
   }))
 );
 const mobileHeroPreviewRows = computed(() =>
-  allRows.value.filter((row) => row.queueId === "pending").slice(0, 3)
+  filterAndSortHomeWorkItemRows(
+    allRows.value.filter((row) => row.queueId === "pending"),
+    emptyHomeWorkItemFilters(),
+    "pending"
+  ).slice(0, 3)
 );
 const mobileShortcuts = computed(() => {
   const visiblePaths = new Set(
@@ -964,7 +968,7 @@ const hasActiveFilters = computed(() =>
     filters.keyword.trim() ||
     filters.project ||
     filters.businessType ||
-    filters.paymentPriority ||
+    (activeQueue.value === "pending" && filters.paymentPriority) ||
     activeAdvancedFilterCount.value > 0
   )
 );
@@ -998,7 +1002,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
     const label = sortOptions.find((o) => o.value === filters.sort)?.label ?? "自定义排序";
     chips.push({ key: "sort", label: "排序", valueLabel: label });
   }
-  if (filters.paymentPriority) {
+  if (activeQueue.value === "pending" && filters.paymentPriority) {
     const label =
       paymentPriorityFilterOptions.find((o) => o.value === filters.paymentPriority)?.label ?? "已选优先级";
     chips.push({ key: "paymentPriority", label: "付款优先级", valueLabel: label });
@@ -1127,12 +1131,12 @@ async function loadProjects() {
 }
 
 function resetFilters() {
-  Object.assign(filters, emptyHomeWorkItemFilters(), { paymentPriority: "" });
+  Object.assign(filters, emptyHomeWorkItemFilters());
 }
 
 function viewGroup(groupKey: string) {
   activeQueue.value = "pending";
-  Object.assign(filters, emptyHomeWorkItemFilters(), { paymentPriority: "" });
+  Object.assign(filters, emptyHomeWorkItemFilters());
   filters.group = groupKey;
   showAllRows.value = false;
   document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });

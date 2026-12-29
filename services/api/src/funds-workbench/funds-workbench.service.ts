@@ -216,7 +216,7 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
                 affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, paymentSubjectType: true, status: true,
-                requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true, remainingWithdrawnCents: true, createdAt: true, updatedAt: true
+                requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true, remainingWithdrawnCents: true, remainingVoidReason: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
             }))
@@ -238,7 +238,7 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, procurementId: true, procurementVersionId: true, status: true, createdAt: true,
                 handlerUserId: true, createdByUserId: true,
-                companyPaymentAmountCents: true, canceledCompanyPaymentAmountCents: true, invalidatedAt: true, paymentNote: true,
+                companyPaymentAmountCents: true, canceledCompanyPaymentAmountCents: true, invalidatedAt: true, closedShortReason: true, paymentNote: true,
                 payeeNameSnapshot: true, payerCompanyNameSnapshot: true, payerAccountKind: true, updatedAt: true
               },
               take: remaining + 1
@@ -1138,6 +1138,7 @@ export class FundsWorkbenchService {
     const executableContractPaymentProjectIds = new Set(
       executionCapabilities.executableContractPaymentProjectIds
     );
+    const publicCashRowKeys = new Set<string>();
     const rows: FundRow[] = [
       ...payments.map((payment) => {
         const paid = contractExecNetByPaymentId.has(payment.id)
@@ -1229,6 +1230,9 @@ export class FundsWorkbenchService {
         const pendingMyAction =
           pendingSpotPaymentIds.has(payment.id) &&
           (!isPayableStatus || remainingCents === null || remainingCents > 0n);
+        if (payment.payerAccountKind === "public_cash") {
+          publicCashRowKeys.add(`spot_procurement_payment:${payment.id}`);
+        }
         const row = this.spotPaymentRow(
           payment,
           paid,
@@ -1269,8 +1273,12 @@ export class FundsWorkbenchService {
         const canFinancePay = expense.projectId
           ? financeStaffProjectIds.has(expense.projectId)
           : executionCapabilities.hasGlobalFinanceStaff;
+        const voidedRemainingCents =
+          (expense as { voidedRemainingAmountCents?: bigint | null }).voidedRemainingAmountCents ?? 0n;
         const loanEffectiveTargetCents =
-          expense.requestedAmountCents - ((expense as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n);
+          expense.requestedAmountCents > voidedRemainingCents
+            ? expense.requestedAmountCents - voidedRemainingCents
+            : 0n;
         const canRecordPayment =
           expense.claimType === "loan"
             ? ["approved_pending_disbursement", "partially_disbursed"].includes(expense.status) &&
@@ -1282,7 +1290,9 @@ export class FundsWorkbenchService {
               (paid === null || expense.companyPayableAmountCents > paid) &&
               (executionCapabilities.isPublicCashCustodian || canFinancePay);
         const isPublicCash =
-          expense.loanFundingChannel === "public_cash" || expense.paymentSubject === "public_cash";
+          expense.claimType === "loan"
+            ? expense.loanFundingChannel === "public_cash"
+            : expense.paymentSubject === "public_cash";
         return this.expenseRows(
           expense,
           paid,
@@ -1291,15 +1301,20 @@ export class FundsWorkbenchService {
           expenseClaimLinesByClaimId.get(expense.id) ?? [],
           pendingExpenseClaimIds.has(expense.id),
           canRecordPayment
-        ).map((row) => ({
-          ...row,
-          ...resolveFundRowPendingHandlers({
-            row,
-            activeApproval: expenseApprovalSummaries?.get(expense.id) ?? null,
-            roleHolders,
-            channel: isPublicCash ? "public_cash" : "company"
-          })
-        }));
+        ).map((row) => {
+          if (isPublicCash) {
+            publicCashRowKeys.add(`${row.source}:${row.id}`);
+          }
+          return {
+            ...row,
+            ...resolveFundRowPendingHandlers({
+              row,
+              activeApproval: expenseApprovalSummaries?.get(expense.id) ?? null,
+              roleHolders,
+              channel: isPublicCash ? "public_cash" : "company"
+            })
+          };
+        });
       })
     ];
     const remainderWithdrawnContractPaymentIds = new Set(
@@ -1326,10 +1341,7 @@ export class FundsWorkbenchService {
             ? "spot_procurement_payment"
             : "expense_claim";
       const info = priorityMap.get(paymentQueuePriorityKey(businessType, row.id));
-      const isPublicCashRow =
-        row.paymentSubject === "public_cash" ||
-        row.payerName === "公共现金" ||
-        row.payerName === "公共现金（现金账户）";
+      const isPublicCashRow = publicCashRowKeys.has(`${row.source}:${row.id}`);
       const canSet = canActorManagePaymentQueuePriority({
         projectId: row.project?.id ?? null,
         isPublicCashEligible: isPublicCashRow,
@@ -1400,6 +1412,7 @@ export class FundsWorkbenchService {
       approvedAmountCents?: bigint | null;
       paidAmountCents?: bigint | null;
       remainingWithdrawnCents?: bigint | null;
+      remainingVoidReason?: string | null;
       createdAt?: Date;
       updatedAt: Date;
     },
@@ -1534,6 +1547,12 @@ export class FundsWorkbenchService {
     });
     const extra: Partial<FundRow> = {
       ...(summaryTags?.length ? { summaryTags } : {}),
+      ...(payment.remainingWithdrawnCents != null && payment.remainingWithdrawnCents > 0n
+        ? {
+            voidedRemainingAmountCents: moneyCentsToApi(payment.remainingWithdrawnCents),
+            closedShortReason: payment.remainingVoidReason?.trim() || null
+          }
+        : {}),
       ...(payment.paymentPlanId
         ? {
             paymentPlanId: payment.paymentPlanId,
@@ -1577,7 +1596,7 @@ export class FundsWorkbenchService {
   private spotPaymentRow(payment: {
     id: string; code: string; projectId: string; procurementId: string; procurementVersionId: string; status: string; createdAt: Date;
     handlerUserId?: string | null; createdByUserId?: string | null;
-    companyPaymentAmountCents: bigint; canceledCompanyPaymentAmountCents?: bigint | null; invalidatedAt?: Date | null; paymentNote: string | null;
+    companyPaymentAmountCents: bigint; canceledCompanyPaymentAmountCents?: bigint | null; invalidatedAt?: Date | null; closedShortReason?: string | null; paymentNote: string | null;
     payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; payerAccountKind?: string | null; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, spotProcurementById: Map<string, { id: string; code: string }>, spotVersionById: Map<string, { id: string; purchaserNameSnapshot?: string | null; applicationNameSnapshot?: string | null }>, spotLinesByVersionId: Map<string, Array<{ id: string; materialName: string }>>, spotLineNameById: Map<string, string>, spotPaymentLinesByPaymentId: Map<string, Array<{ procurementLineId?: string | null; expectedInvoiceCondition?: string | null; vatRateLabelSnapshot?: string | null }>>, userNameById: Map<string, string>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
     const payerName =
@@ -1612,11 +1631,18 @@ export class FundsWorkbenchService {
     );
     const invoiceSummary = summarizeSpotPaymentInvoiceTag(paymentLines);
     const summaryTags = buildSummaryTags([invoiceSummary, materialSummary]);
+    const canceledCents = payment.canceledCompanyPaymentAmountCents ?? 0n;
     const extra: Partial<FundRow> = {
       ...(summaryTags?.length ? { summaryTags } : {}),
       ...(purchaserName ? { purchaserName } : {}),
       ...(materialSummary ? { materialSummary } : {}),
-      ...(invoiceSummary ? { invoiceSummary } : {})
+      ...(invoiceSummary ? { invoiceSummary } : {}),
+      ...(canceledCents > 0n || payment.closedShortReason?.trim()
+        ? {
+            voidedRemainingAmountCents: canceledCents > 0n ? moneyCentsToApi(canceledCents) : null,
+            closedShortReason: payment.closedShortReason?.trim() || null
+          }
+        : {})
     };
     const effectivePayableCents = effectiveSpotPaymentPayableCents(payment);
     return this.row({
@@ -1650,7 +1676,7 @@ export class FundsWorkbenchService {
     applicantPhoneSnapshot?: string | null;
     payeeAccountNameSnapshot?: string | null; payeeBankNameSnapshot?: string | null; payeeBankAccountSnapshot?: string | null;
     requestedAmountCents: bigint;
-    companyPayableAmountCents: bigint; createdAt?: Date; updatedAt: Date;
+    companyPayableAmountCents: bigint; voidedRemainingAmountCents?: bigint | null; closedShortReason?: string | null; createdAt?: Date; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, userNameById: Map<string, string>, expenseLines: ReadonlyArray<{ evidenceType?: string | null; receiptCount?: number | null; expenseCategory?: string | null }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
     const expensePayerName =
@@ -1687,6 +1713,15 @@ export class FundsWorkbenchService {
       ...(summaryTags?.length ? { summaryTags } : {}),
       ...(invoiceSummary ? { invoiceSummary } : {})
     };
+    const voidedRemainingCents = expense.voidedRemainingAmountCents ?? 0n;
+    const closedShortMeta: Partial<FundRow> =
+      voidedRemainingCents > 0n || expense.closedShortReason?.trim()
+        ? {
+            voidedRemainingAmountCents:
+              voidedRemainingCents > 0n ? moneyCentsToApi(voidedRemainingCents) : null,
+            closedShortReason: expense.closedShortReason?.trim() || null
+          }
+        : {};
     const batchPaymentMeta: Partial<FundRow> = {
       paymentSubject: expense.paymentSubject ?? null,
       originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
@@ -1696,7 +1731,8 @@ export class FundsWorkbenchService {
       payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot ?? null,
       payeeBankNameSnapshot: expense.payeeBankNameSnapshot ?? null,
       payeeBankAccountSnapshot: expense.payeeBankAccountSnapshot ?? null,
-      ...summaryExtra
+      ...summaryExtra,
+      ...closedShortMeta
     };
     if (expense.claimType === "reimbursement" && expense.companyPayableAmountCents > 0n) {
       return [this.row({
@@ -1747,6 +1783,14 @@ export class FundsWorkbenchService {
     }
     if (expense.claimType === "loan") {
       const isPublicCash = expense.loanFundingChannel === "public_cash";
+      const effectiveLoanRequested =
+        expense.requestedAmountCents > voidedRemainingCents
+          ? expense.requestedAmountCents - voidedRemainingCents
+          : 0n;
+      const loanExtra: Partial<FundRow> = {
+        ...summaryExtra,
+        ...closedShortMeta
+      };
       return [this.row({
         id: expense.id,
         code: expense.code,
@@ -1758,14 +1802,14 @@ export class FundsWorkbenchService {
         payerName: isPublicCash ? "公共现金（综合部主管）" : expense.companyEntityNameSnapshot ?? "公司账户（财务放款）",
         handlerName,
         applicantName,
-        requested: expense.requestedAmountCents,
+        requested: effectiveLoanRequested,
         paid: paidAmountCents,
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
         createdAt,
         updatedAt: expense.updatedAt,
-        ...(Object.keys(summaryExtra).length ? { extra: summaryExtra } : {})
+        ...(Object.keys(loanExtra).length ? { extra: loanExtra } : {})
       })];
     }
     return [];

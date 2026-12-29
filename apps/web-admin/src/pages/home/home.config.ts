@@ -423,7 +423,8 @@ export function emptyHomeWorkItemFilters(): HomeWorkItemFilters {
     status: "",
     keyword: "",
     sort: "default",
-    group: ""
+    group: "",
+    paymentPriority: ""
   };
 }
 
@@ -526,6 +527,9 @@ export function filterAndSortHomeWorkItemRows(
   filters: HomeWorkItemFilters,
   queueId?: WorkItemQueueViewModel["id"]
 ): HomeWorkItemRow[] {
+  const effectiveQueue = queueId ?? rows[0]?.queueId ?? "pending";
+  const activePaymentPriorityFilter: HomePaymentPriorityFilter =
+    effectiveQueue === "pending" ? (filters.paymentPriority ?? "") : "";
   const keyword = filters.keyword.trim().toLocaleLowerCase();
   const filtered = rows.filter((row) => {
     const searchable = [
@@ -550,10 +554,10 @@ export function filterAndSortHomeWorkItemRows(
       .toLocaleLowerCase();
 
     const matchesPriority =
-      !filters.paymentPriority ||
-      (filters.paymentPriority === "urgent"
+      !activePaymentPriorityFilter ||
+      (activePaymentPriorityFilter === "urgent"
         ? row.paymentPriority === "urgent"
-        : filters.paymentPriority === "hide_deferred"
+        : activePaymentPriorityFilter === "hide_deferred"
           ? row.paymentPriority !== "deferred"
           : true);
 
@@ -567,7 +571,6 @@ export function filterAndSortHomeWorkItemRows(
     );
   });
 
-  const effectiveQueue = queueId ?? filtered[0]?.queueId ?? rows[0]?.queueId ?? "pending";
   const effectiveSort = resolveEffectiveHomeWorkItemSort(filters.sort, effectiveQueue);
   const applyPriorityTier =
     filters.sort === "priority" ||
@@ -655,10 +658,10 @@ export function readHomeWorkItemQuery(query: Record<string, unknown>): HomeWorkI
   const queue = queryValue(query.queue);
   const sort = queryValue(query.sort);
   const rawPriority = queryValue(query.paymentPriority);
-  const paymentPriority: HomePaymentPriorityFilter | undefined =
+  const paymentPriority: HomePaymentPriorityFilter =
     rawPriority === "urgent" || rawPriority === "hide_deferred"
       ? rawPriority
-      : undefined;
+      : "";
   return {
     queue: queueIds.includes(queue as WorkItemQueueViewModel["id"])
       ? (queue as WorkItemQueueViewModel["id"])
@@ -670,7 +673,7 @@ export function readHomeWorkItemQuery(query: Record<string, unknown>): HomeWorkI
       keyword: queryValue(query.keyword),
       sort: normalizeQuerySort(sort),
       group: queryValue(query.group),
-      ...(paymentPriority ? { paymentPriority } : {})
+      paymentPriority
     },
     showStaleDrafts: queryValue(query.stale) === "1"
   };

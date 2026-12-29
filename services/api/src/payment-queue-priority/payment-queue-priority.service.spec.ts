@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { PaymentQueuePriorityService } from "./payment-queue-priority.service";
 
@@ -6,6 +7,11 @@ describe("PaymentQueuePriorityService", () => {
     globalRoles: string[];
     projectRoles?: string[];
     claim?: Record<string, unknown> | null;
+    paymentRequest?: Record<string, unknown> | null;
+    spotPayment?: Record<string, unknown> | null;
+    principalReturn?: Record<string, unknown> | null;
+    advanceReceipt?: Record<string, unknown> | null;
+    paymentAdvance?: Record<string, unknown> | null;
     existingPriority?: Record<string, unknown> | null;
   }) {
     const upserted: unknown[] = [];
@@ -51,6 +57,21 @@ describe("PaymentQueuePriorityService", () => {
               }
             : options.claim
         )
+      },
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue(options.paymentRequest ?? null)
+      },
+      spotProcurementPayment: {
+        findUnique: jest.fn().mockResolvedValue(options.spotPayment ?? null)
+      },
+      registeredPrincipalReturnApplication: {
+        findUnique: jest.fn().mockResolvedValue(options.principalReturn ?? null)
+      },
+      registeredFundAdvanceReceipt: {
+        findUnique: jest.fn().mockResolvedValue(options.advanceReceipt ?? null)
+      },
+      registeredPaymentProjectAdvance: {
+        findUnique: jest.fn().mockResolvedValue(options.paymentAdvance ?? null)
       },
       paymentQueuePriority: {
         findUnique: jest.fn().mockResolvedValue(options.existingPriority ?? null),
@@ -203,5 +224,194 @@ describe("PaymentQueuePriorityService", () => {
     await expect(
       denied.service.getCapability("u-actor", "expense_claim", "claim-1")
     ).resolves.toEqual({ canEdit: false });
+  });
+
+  it("aligns comprehensive_director public-cash permissions across payment_request, expense_claim, spot_procurement_payment, and registered_principal_return", async () => {
+    // 1. payment_request (our_company) is NOT public cash -> comprehensive_director rejected with 403
+    const ourCompanyPayment = buildService({
+      globalRoles: ["comprehensive_director"],
+      paymentRequest: {
+        id: "pay-1",
+        code: "FK-001",
+        projectId: "proj-1",
+        status: "approved_pending_payment",
+        paymentSubjectType: "our_company",
+        approvedAmountCents: 50000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null
+      }
+    });
+    await expect(
+      ourCompanyPayment.service.getCapability("u-actor", "payment_request", "pay-1")
+    ).resolves.toEqual({ canEdit: false });
+    await expect(
+      ourCompanyPayment.service.setPriority("u-actor", {
+        businessType: "payment_request",
+        businessId: "pay-1",
+        priority: "urgent"
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // 2. expense_claim with null or undecided paymentSubject / null loanFundingChannel -> routes to company, rejected for comprehensive_director
+    for (const claim of [
+      {
+        id: "claim-null",
+        code: "FY-NULL",
+        projectId: "proj-1",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        requestedAmountCents: 5000n,
+        companyPayableAmountCents: 5000n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        paymentSubject: null,
+        loanFundingChannel: null
+      },
+      {
+        id: "claim-undecided",
+        code: "FY-UND",
+        projectId: "proj-1",
+        claimType: "incidental_expense",
+        status: "approved_pending_payment",
+        requestedAmountCents: 5000n,
+        companyPayableAmountCents: 5000n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        paymentSubject: "undecided",
+        loanFundingChannel: null
+      },
+      {
+        id: "loan-null",
+        code: "JK-NULL",
+        projectId: "proj-1",
+        claimType: "loan",
+        status: "approved_pending_disbursement",
+        requestedAmountCents: 5000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        paymentSubject: null,
+        loanFundingChannel: null
+      }
+    ]) {
+      const ctx = buildService({ globalRoles: ["comprehensive_director"], claim });
+      await expect(
+        ctx.service.getCapability("u-actor", "expense_claim", claim.id)
+      ).resolves.toEqual({ canEdit: false });
+      await expect(
+        ctx.service.setPriority("u-actor", {
+          businessType: "expense_claim",
+          businessId: claim.id,
+          priority: "urgent"
+        })
+      ).rejects.toThrow(ForbiddenException);
+    }
+
+    // 2b. public_cash loan IS allowed for comprehensive_director
+    const publicCashLoan = buildService({
+      globalRoles: ["comprehensive_director"],
+      claim: {
+        id: "loan-cash",
+        code: "JK-CASH",
+        projectId: "proj-1",
+        claimType: "loan",
+        status: "approved_pending_disbursement",
+        requestedAmountCents: 8000n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 0n,
+        paymentSubject: null,
+        loanFundingChannel: "public_cash"
+      }
+    });
+    await expect(
+      publicCashLoan.service.getCapability("u-actor", "expense_claim", "loan-cash")
+    ).resolves.toEqual({ canEdit: true });
+
+    // 3. spot_procurement_payment: public_cash allowed, null/pending/company denied
+    const spotNull = buildService({
+      globalRoles: ["comprehensive_director"],
+      spotPayment: {
+        id: "spot-null",
+        code: "LCFK-NULL",
+        projectId: "proj-1",
+        status: "approved_pending_payment",
+        invalidatedAt: null,
+        companyPaymentAmountCents: 10000n,
+        canceledCompanyPaymentAmountCents: 0n,
+        paidAmountCents: 0n,
+        payerAccountKind: null
+      }
+    });
+    await expect(
+      spotNull.service.getCapability("u-actor", "spot_procurement_payment", "spot-null")
+    ).resolves.toEqual({ canEdit: false });
+
+    const spotCash = buildService({
+      globalRoles: ["comprehensive_director"],
+      spotPayment: {
+        id: "spot-cash",
+        code: "LCFK-CASH",
+        projectId: "proj-1",
+        status: "approved_pending_payment",
+        invalidatedAt: null,
+        companyPaymentAmountCents: 10000n,
+        canceledCompanyPaymentAmountCents: 0n,
+        paidAmountCents: 0n,
+        payerAccountKind: "public_cash"
+      }
+    });
+    await expect(
+      spotCash.service.getCapability("u-actor", "spot_procurement_payment", "spot-cash")
+    ).resolves.toEqual({ canEdit: true });
+
+    // 4. registered_principal_return sourced from payment_advance -> resolves public_cash vs company account
+    const prPaymentAdvanceCash = buildService({
+      globalRoles: ["comprehensive_director"],
+      principalReturn: {
+        id: "pr-pa-cash",
+        sourceKind: "payment_advance",
+        sourceId: "exec-cash-1",
+        projectId: "proj-1",
+        status: "approved",
+        approvedYuan: new Prisma.Decimal("500.0000"),
+        paidYuan: new Prisma.Decimal("0.0000")
+      },
+      paymentAdvance: { account: { kind: "public_cash" } }
+    });
+    await expect(
+      prPaymentAdvanceCash.service.getCapability("u-actor", "registered_principal_return", "pr-pa-cash")
+    ).resolves.toEqual({ canEdit: true });
+    await expect(
+      prPaymentAdvanceCash.service.setPriority("u-actor", {
+        businessType: "registered_principal_return",
+        businessId: "pr-pa-cash",
+        priority: "urgent"
+      })
+    ).resolves.toMatchObject({ priority: "urgent" });
+
+    const prPaymentAdvanceCompany = buildService({
+      globalRoles: ["comprehensive_director"],
+      principalReturn: {
+        id: "pr-pa-company",
+        sourceKind: "payment_advance",
+        sourceId: "exec-comp-1",
+        projectId: "proj-1",
+        status: "approved",
+        approvedYuan: new Prisma.Decimal("500.0000"),
+        paidYuan: new Prisma.Decimal("0.0000")
+      },
+      paymentAdvance: { account: { kind: "company" } }
+    });
+    await expect(
+      prPaymentAdvanceCompany.service.getCapability("u-actor", "registered_principal_return", "pr-pa-company")
+    ).resolves.toEqual({ canEdit: false });
+    await expect(
+      prPaymentAdvanceCompany.service.setPriority("u-actor", {
+        businessType: "registered_principal_return",
+        businessId: "pr-pa-company",
+        priority: "urgent"
+      })
+    ).rejects.toThrow(ForbiddenException);
   });
 });

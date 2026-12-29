@@ -279,6 +279,7 @@ export type WorkItemKind =
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
 const workItemApprovalInstance = Symbol("approvalInstance");
 const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
+export const workItemIsPublicCashPayable = Symbol("workItemIsPublicCashPayable");
 
 const INDEPENDENT_WORK_ITEM_PROGRESS_KIND_ALIASES: Record<string, string> = {
   contract_takeover: "takeover_review",
@@ -426,6 +427,8 @@ export interface WorkItem {
   canSetPaymentPriority?: boolean;
   /** 标准化后的待付款优先级业务类型。 */
   paymentPriorityBusinessType?: PaymentQueuePriorityBusinessType;
+  /** 内部结构化标记：该待付款项是否属于公共现金通道，供优先级权限判定使用。 */
+  [workItemIsPublicCashPayable]?: boolean;
 }
 
 export interface WorkItemActionGroupView {
@@ -1610,8 +1613,6 @@ export class MeService {
     const pageSize = 30;
     const { evaluatedAt, scopes, pending, noticeItems, snapshot } =
       await this.readAuthorizedNotices(userId, options);
-    for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
-    await this.attachPaymentQueuePriorities(userId, scopes, pending);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
       (item) => item.actionGroup === "approval" || item.actionGroup === "review"
@@ -1685,6 +1686,8 @@ export class MeService {
     const noticeItems = [...pending, ...independent, ...paymentVoidNotices];
     const currentUserName = await this.loadCurrentUserName(userId);
     finalizeWorkItemMetadata(noticeItems, currentUserName);
+    for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
+    await this.attachPaymentQueuePriorities(userId, scopes, pending);
     const snapshot = workItemNoticeSnapshot(noticeItems);
     const result = { scopeFingerprint, evaluatedAt, scopes, pending, noticeItems, snapshot };
     setMeCachedEntry(
@@ -3639,6 +3642,7 @@ export class MeService {
       return {
         id: `payment-execution:${payment.paymentId}`,
         type: "payment_execution",
+        [workItemIsPublicCashPayable]: false,
         projectId: payment.projectId,
         businessType: "payment_request",
         businessId: payment.paymentId,
@@ -3809,9 +3813,12 @@ export class MeService {
           : `/费用与报销/${encodeURIComponent(claim.id)}`;
       const applicantName = cleanOptionalText(claim.applicantNameSnapshot);
       const handlerName = cleanOptionalText(claim.handledByNameSnapshot) ?? applicantName;
+      const isPublicCashDuty =
+        duty.duty === "payment_public_cash" || duty.duty === "loan_public_cash_disbursement";
       return [{
         id: `expense-funding:${duty.duty}:${claim.id}`,
         type: "payment_execution" as const,
+        [workItemIsPublicCashPayable]: isPublicCashDuty,
         businessType: "expense_claim", businessId: claim.id, businessCode: claim.code, projectId: projectId ?? "",
         title,
         summary: cleanOptionalText(claim.reason) ?? title,
@@ -3872,6 +3879,7 @@ export class MeService {
       return [{
         id: `temp-advance-execution:${row.id}`,
         type: "payment_execution" as const,
+        [workItemIsPublicCashPayable]: false,
         businessType: "temporary_contract_advance",
         businessId: row.id,
         businessCode: row.code,
@@ -3985,6 +3993,7 @@ export class MeService {
       items.push({
         id: `spot-payment-execution:${payment.id}`,
         type: "payment_execution",
+        [workItemIsPublicCashPayable]: isPublicCashPayment,
         title: isPublicCashPayment ? "登记零星材料现金实付" : "登记零星材料实付与凭证",
         summary: cleanOptionalText(payment.paymentNote) ?? (payeeName ? `零星材料付款（${payeeName}）` : `零星材料付款 ${payment.code}`),
         submittedAt: toIsoDate(payment.submittedAt ?? payment.createdAt ?? payment.updatedAt),
@@ -4882,6 +4891,9 @@ export class MeService {
       const bt = normalizePaymentQueueBusinessType(item.businessType);
       const bid = item.businessId?.trim();
       if (!bt || !bid) continue;
+      if (bt === "company_transfer" && !item.id.endsWith(":registered_execution")) {
+        continue;
+      }
       payableEntries.push({ item, businessType: bt, businessId: bid });
     }
     if (!payableEntries.length) return;
@@ -4905,9 +4917,15 @@ export class MeService {
         paymentQueuePriorityKey(entry.businessType, entry.businessId)
       );
       const isPublicCashItem =
-        entry.item.payerName === "公共现金" ||
-        entry.item.payerName === "公共现金（现金账户）" ||
-        entry.item.currentNode.includes("公共现金");
+        entry.businessType === "payment_request" ||
+        entry.businessType === "temporary_contract_advance" ||
+        entry.businessType === "company_transfer"
+          ? false
+          : typeof entry.item[workItemIsPublicCashPayable] === "boolean"
+            ? entry.item[workItemIsPublicCashPayable]
+            : entry.item.payerName === "公共现金" ||
+              entry.item.payerName === "公共现金（现金账户）" ||
+              entry.item.currentNode.includes("公共现金");
       const canSet = canActorManagePaymentQueuePriority({
         projectId: entry.item.projectId ?? null,
         isPublicCashEligible: isPublicCashItem,

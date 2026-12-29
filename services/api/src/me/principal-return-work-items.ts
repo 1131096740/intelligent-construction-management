@@ -13,7 +13,7 @@ import {
   resolvePrincipalReturnReviewIdentity,
 } from "../fund-account/fund-principal-return.service";
 import { workItemNoticeAt } from "./work-item-notice-order";
-import type { WorkItem } from "./me.service";
+import { workItemIsPublicCashPayable, type WorkItem } from "./me.service";
 
 export async function principalReturnWorkItems(
   prisma: PrismaService, actorId: string, mode: "pending" | "started" | "delegated",
@@ -128,9 +128,19 @@ export async function principalReturnWorkItems(
         if (originKind === "company" && !canPayCompany) continue;
         const remainingYuan = new RegisteredBalanceDecimal(row.approvedYuan.toFixed(4))
           .minus(row.paidYuan.toFixed(4)).toFixed(4);
-        items.push({ ...base, id: `principal-return-pay:${row.id}`, type: "payment_execution", actionGroup: "payment",
+        const isPublicCashOrigin = originKind === "public_cash";
+        items.push({
+          ...base,
+          id: `principal-return-pay:${row.id}`,
+          type: "payment_execution",
+          actionGroup: "payment",
+          ...(isPublicCashOrigin ? { payerName: "公共现金" } : {}),
+          [workItemIsPublicCashPayable]: isPublicCashOrigin,
           amountText: `待归还 ¥${remainingYuan}`,
-          currentNode: "登记实际归还", nextAction: "登记实付", tone: "warning", canHandle: true,
+          currentNode: "登记实际归还",
+          nextAction: "登记实付",
+          tone: "warning",
+          canHandle: true,
         });
         continue;
       }

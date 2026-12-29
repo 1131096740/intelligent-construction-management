@@ -91,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
   fetchPaymentQueuePriorityCapability,
@@ -172,11 +172,28 @@ function stopClickPropagation() {
   // Prevent parent row click navigation when interacting with priority controls.
 }
 
-function openEditor() {
+function syncDraftFromProps() {
   draftPriority.value = props.priority;
   draftNote.value = props.note ?? "";
   saveError.value = "";
 }
+
+function openEditor() {
+  syncDraftFromProps();
+}
+
+watch(open, (visible) => {
+  if (visible) {
+    syncDraftFromProps();
+  }
+});
+
+watch([() => props.priority, () => props.note], () => {
+  if (!saving.value) {
+    draftPriority.value = props.priority;
+    draftNote.value = props.note ?? "";
+  }
+});
 
 async function setPaymentQueuePriorityWithCapability(
   payload: Parameters<typeof setPaymentQueuePriority>[0]

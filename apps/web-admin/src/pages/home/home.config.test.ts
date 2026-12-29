@@ -462,7 +462,8 @@ describe("home action groups and list state", () => {
         status: "待处理",
         keyword: "钢材",
         sort: "overdue",
-        group: "approval"
+        group: "approval",
+        paymentPriority: ""
       },
       showStaleDrafts: true
     });
@@ -1144,5 +1145,26 @@ describe("home workbench ledger table columns, proxy handler display, sorting an
         "pending"
       ).map((r) => r.id)
     ).toEqual(["pay-urgent-newest", "pay-normal-mid"]);
+  });
+
+  it("defaults paymentPriority to empty string and ignores paymentPriority filter on non-pending tabs", () => {
+    expect(emptyHomeWorkItemFilters().paymentPriority).toBe("");
+    expect(readHomeWorkItemQuery({}).filters.paymentPriority).toBe("");
+    expect(readHomeWorkItemQuery({ paymentPriority: "invalid" }).filters.paymentPriority).toBe("");
+    expect(readHomeWorkItemQuery({ paymentPriority: "urgent" }).filters.paymentPriority).toBe("urgent");
+
+    const model = workItemsFixture();
+    const allRows = toHomeWorkItemRows(toWorkItemQueues(model));
+    const urgentFilter = { ...emptyHomeWorkItemFilters(), paymentPriority: "urgent" as const };
+
+    for (const queueId of ["blocked", "started", "drafts"] as const) {
+      const queueRows = allRows.filter((row) => row.queueId === queueId);
+      expect(queueRows.length).toBeGreaterThan(0);
+      expect(
+        filterAndSortHomeWorkItemRows(queueRows, urgentFilter, queueId).map((row) => row.id)
+      ).toEqual(
+        filterAndSortHomeWorkItemRows(queueRows, emptyHomeWorkItemFilters(), queueId).map((row) => row.id)
+      );
+    }
   });
 });

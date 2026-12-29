@@ -321,6 +321,18 @@ function submittedAtText(row: FundsWorkbenchItem): string {
   return dateTime(row.createdAt || row.updatedAt);
 }
 
+const PENDING_PRIORITY_VIEWS: ReadonlySet<FundsWorkbenchView> = new Set([
+  "pending_action",
+  "pending_funds",
+  "partial_payment"
+]);
+
+function paymentQueuePriorityRank(priority?: string | null): number {
+  if (priority === "urgent") return 0;
+  if (priority === "deferred") return 2;
+  return 1;
+}
+
 const filteredRows = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
   const matched = rows.value.filter((row) => {
@@ -358,8 +370,18 @@ const filteredRows = computed(() => {
   });
 
   const activeSort = tablePrefs.sort.value ?? DEFAULT_FUNDS_SORT;
+  const isDefaultSort =
+    activeSort.key === DEFAULT_FUNDS_SORT.key &&
+    activeSort.direction === DEFAULT_FUNDS_SORT.direction;
+  const applyPriorityTier = PENDING_PRIORITY_VIEWS.has(view.value) && isDefaultSort;
   const factor = activeSort.direction === "asc" ? 1 : -1;
   return [...matched].sort((left, right) => {
+    if (applyPriorityTier) {
+      const priorityDiff =
+        paymentQueuePriorityRank(left.paymentPriority) -
+        paymentQueuePriorityRank(right.paymentPriority);
+      if (priorityDiff !== 0) return priorityDiff;
+    }
     if (activeSort.key === "progress") {
       return compareBigIntCents(left.requestedAmountCents, right.requestedAmountCents) * factor;
     }
@@ -399,10 +421,6 @@ function handleFundsPriorityUpdated(payload: PaymentQueuePriorityResponse) {
     }
     return row;
   });
-  const rank = (p?: string) => (p === "urgent" ? 0 : p === "deferred" ? 2 : 1);
-  if (["pending_action", "pending_funds", "partial_payment"].includes(view.value)) {
-    rows.value = [...rows.value].sort((a, b) => rank(a.paymentPriority) - rank(b.paymentPriority));
-  }
 }
 
 const activeFilterChips = computed<JgFilterChip[]>(() => {
@@ -733,7 +751,7 @@ watch(
   { immediate: true }
 );
 
-watch([selectedProjectId, keyword], () => {
+watch([selectedProjectId, keyword, priorityFilter], () => {
   page.value = 1;
 });
 watch(
@@ -1143,6 +1161,21 @@ onMounted(() => {
             :facts="mobileFundsFacts(row)"
             :aria-label="row.code"
           >
+            <template
+              v-if="row.paymentPriorityBusinessType"
+              #tags
+            >
+              <JgPaymentPriorityControl
+                :business-type="row.paymentPriorityBusinessType"
+                :business-id="row.id"
+                :priority="row.paymentPriority"
+                :note="row.paymentPriorityNote"
+                :updated-by-name="row.paymentPriorityUpdatedByName"
+                :updated-at="row.paymentPriorityUpdatedAt"
+                :can-edit="Boolean(row.canSetPaymentPriority)"
+                @updated="handleFundsPriorityUpdated"
+              />
+            </template>
             <template #selection>
               <t-tooltip
                 :content="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
@@ -1175,9 +1208,15 @@ onMounted(() => {
               </div>
             </template>
             <template
-              v-if="hasFundsPendingHandler(row) || row.paymentPlanId || row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot"
+              v-if="row.paymentPriorityNote || hasFundsPendingHandler(row) || row.paymentPlanId || row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot"
               #extra
             >
+              <div
+                v-if="row.paymentPriorityNote"
+                class="funds-plan-meta"
+              >
+                <span class="funds-cell-sub">优先级说明：{{ row.paymentPriorityNote }}</span>
+              </div>
               <div
                 v-if="hasFundsPendingHandler(row)"
                 class="funds-plan-meta"

@@ -430,7 +430,7 @@ export class PaymentQueuePriorityService {
         businessId: row.id,
         projectId: row.projectId,
         code: row.code,
-        isPublicCashEligible: row.paymentSubjectType === "our_company"
+        isPublicCashEligible: false
       };
     }
 
@@ -467,10 +467,8 @@ export class PaymentQueuePriorityService {
       }
       const isPublicCash =
         row.claimType === "loan"
-          ? row.loanFundingChannel === "public_cash" || !row.loanFundingChannel
-          : row.paymentSubject === "public_cash" ||
-            row.paymentSubject === "undecided" ||
-            !row.paymentSubject;
+          ? row.loanFundingChannel === "public_cash"
+          : row.paymentSubject === "public_cash";
       return {
         businessType,
         businessId: row.id,
@@ -512,8 +510,7 @@ export class PaymentQueuePriorityService {
         businessId: row.id,
         projectId: row.projectId,
         code: row.code,
-        isPublicCashEligible:
-          row.payerAccountKind === "public_cash" || !row.payerAccountKind
+        isPublicCashEligible: row.payerAccountKind === "public_cash"
       };
     }
 
@@ -611,12 +608,24 @@ export class PaymentQueuePriorityService {
         throw new ConflictException("仅已审批待归还的本金归还申请可以设置付款优先级");
       }
       let isPublicCash = false;
-      if (row.sourceKind === "advance_receipt") {
+      if (
+        row.sourceKind === "advance_receipt" &&
+        typeof tx.registeredFundAdvanceReceipt?.findUnique === "function"
+      ) {
         const receipt = await tx.registeredFundAdvanceReceipt.findUnique({
           where: { id: row.sourceId },
           select: { account: { select: { kind: true } } }
         });
         isPublicCash = receipt?.account?.kind === "public_cash";
+      } else if (
+        row.sourceKind === "payment_advance" &&
+        typeof tx.registeredPaymentProjectAdvance?.findUnique === "function"
+      ) {
+        const advance = await tx.registeredPaymentProjectAdvance.findUnique({
+          where: { executionId: row.sourceId },
+          select: { account: { select: { kind: true } } }
+        });
+        isPublicCash = advance?.account?.kind === "public_cash";
       }
       return {
         businessType,
