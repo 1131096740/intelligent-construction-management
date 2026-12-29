@@ -7,9 +7,29 @@ import type {
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
-export type RelationshipLedgerSourceMode = ContractRelationshipLedgerSourceMode;
-export type ContractRelationshipLedgerRowWithContractId = ContractRelationshipLedgerRow & {
+export type PaymentLedgerSourceMode =
+  | "company_execution"
+  | "legacy_takeover"
+  | "affiliate_payment"
+  | "proxy_execution"
+  | "temp_advance_conversion";
+
+export type RelationshipLedgerSourceMode =
+  | ContractRelationshipLedgerSourceMode
+  | PaymentLedgerSourceMode;
+
+export type PaymentLedgerVoucherStatus =
+  | "uploaded"
+  | "pending"
+  | "exempt"
+  | "not_applicable";
+
+export type ContractRelationshipLedgerRowWithContractId = Omit<ContractRelationshipLedgerRow, "sourceMode"> & {
   contractId?: string | null;
+  paymentRequestId?: string | null;
+  sourceMode?: RelationshipLedgerSourceMode;
+  voucherStatus?: PaymentLedgerVoucherStatus;
+  voucherStatusLabel?: string;
 };
 
 export interface RelationshipLedgerQuery {

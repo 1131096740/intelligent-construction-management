@@ -1,4 +1,4 @@
-import { hasNavigationEntryAccess, type RoleKey } from "@jiangkong/shared-domain";
+import { canPerform, hasNavigationEntryAccess, type RoleKey } from "@jiangkong/shared-domain";
 import {
   businessPartyCreateRoleKeys,
   contractMaintenanceRoleKeys,
@@ -191,10 +191,11 @@ const QUICK_CREATE_SPECS: readonly QuickCreateSpec[] = [
     id: "quick:payment-workbench",
     title: "发起付款申请",
     subtitle: "新建单据 · 付款工作台",
-    path: "/付款工作台",
+    path: "/付款工作台/新建",
     icon: "payment",
     keywords: "新建 发起 付款 申请 fqfk fukuan payment",
-    isAuthorized: (roles, globalRoles) => hasNavigationEntryAccess("payment_workbench", roles, globalRoles)
+    isAuthorized: (roles, globalRoles) =>
+      canPerform("payment.create", [...(roles ?? []), ...(globalRoles ?? [])])
   },
   {
     id: "quick:new-expense-claim",

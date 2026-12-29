@@ -102,7 +102,7 @@ describe("ledger sticky headers and exact BigInt totals (#675 M3)", () => {
     const coreLedgers = [
       "pages/contracts/ContractListPage.vue",
       "pages/settlements/SettlementListPage.vue",
-      "pages/payments/PaymentListPage.vue",
+      "pages/payments/PaymentWorkbenchListPage.vue",
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
       "pages/general-procurement/GeneralProcurementWorkbenchPage.vue",

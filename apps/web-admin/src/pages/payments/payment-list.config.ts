@@ -4,6 +4,10 @@ import type {
   ContractPaymentStageOptionReadModel
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type {
+  PaymentWorkbenchUnifiedRow,
+  PaymentWorkbenchUnifiedStageFilter
+} from "../../api/payment-core.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
@@ -867,4 +871,146 @@ export function canShowContractPaymentApplicationPreview(
     return preview.paymentMode !== "contract_advance";
   }
   return false;
+}
+
+export const PAYMENT_WORKBENCH_UNIFIED_DEFAULT_SORT: PersonalTableSort = {
+  key: "updatedAt",
+  direction: "desc"
+};
+
+export const paymentWorkbenchStageFilterOptions: ReadonlyArray<{
+  value: "" | Exclude<PaymentWorkbenchUnifiedStageFilter, "returned_for_revision">;
+  label: string;
+}> = [
+  { value: "", label: "全部阶段" },
+  { value: "in_approval", label: "审批中" },
+  { value: "approved_pending_payment", label: "已批待付" },
+  { value: "partially_paid", label: "部分付款" },
+  { value: "pending_confirm", label: "待确认补录/更正" }
+];
+
+export const paymentWorkbenchSortOptions: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "", label: "最近更新倒序（默认）" },
+  { value: "updatedAt:asc", label: "最近更新正序" },
+  { value: "createdAt:desc", label: "发起时间倒序" },
+  { value: "createdAt:asc", label: "发起时间正序" },
+  { value: "amount:desc", label: "金额从高到低" },
+  { value: "amount:asc", label: "金额从低到高" },
+  { value: "projectName:asc", label: "所属项目正序" },
+  { value: "projectName:desc", label: "所属项目倒序" }
+];
+
+export const paymentWorkbenchUnifiedColumnDefs: readonly JgLedgerColumnDefinition<PaymentWorkbenchUnifiedRow>[] =
+  [
+    { key: "relationship", label: "合同分类", defaultWidth: 104, minWidth: 92, cellRole: "short" },
+    { key: "matterSummary", label: "事项与归属", required: true, defaultWidth: 268, minWidth: 220, cellRole: "full-name" },
+    { key: "parties", label: "付款方 / 收款方", defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+    { key: "amountDisplay", label: "申请/批复金额（元）", defaultWidth: 168, minWidth: 148, align: "right", cellRole: "money", sortable: true },
+    { key: "statusLabel", label: "状态与待办", defaultWidth: 168, minWidth: 148, cellRole: "full-name" },
+    { key: "ownerName", label: "经办与发起时间", defaultWidth: 132, minWidth: 112, cellRole: "short", sortable: true },
+    { key: "sourceMode", label: "来源类型", defaultVisible: false, defaultWidth: 112, minWidth: 96, cellRole: "short" },
+    { key: "projectName", label: "所属项目", defaultVisible: false, defaultWidth: 196, minWidth: 156, cellRole: "full-name", sortable: true },
+    { key: "returnReason", label: "退回/作废原因", defaultVisible: false, defaultWidth: 200, minWidth: 152, cellRole: "summary" },
+    { key: "updatedAt", label: "最近更新", defaultVisible: false, defaultWidth: 152, minWidth: 136, cellRole: "time", sortable: true },
+    { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 128, minWidth: 108, cellRole: "actions", resizable: false }
+  ];
+
+const WORKBENCH_SORT_COLUMN_TO_SERVER: Record<string, string> = {
+  updatedAt: "updatedAt",
+  ownerName: "createdAt",
+  createdAt: "createdAt",
+  amountDisplay: "amount",
+  projectName: "projectName"
+};
+
+const SERVER_TO_WORKBENCH_SORT_COLUMN: Record<string, string> = {
+  updatedAt: "updatedAt",
+  createdAt: "ownerName",
+  amount: "amountDisplay",
+  projectName: "projectName"
+};
+
+export function mapPaymentWorkbenchSortToServerParam(sort: PersonalTableSort | null): string {
+  if (!sort) return "";
+  const field = WORKBENCH_SORT_COLUMN_TO_SERVER[sort.key];
+  if (!field) return "";
+  if (field === "updatedAt" && sort.direction === "desc") return "";
+  return `${field}:${sort.direction}`;
+}
+
+export function parseServerSortToPaymentWorkbenchSort(rawSort: string): PersonalTableSort {
+  const trimmed = rawSort.trim();
+  if (!trimmed) return { ...PAYMENT_WORKBENCH_UNIFIED_DEFAULT_SORT };
+  const [rawField, rawDirection] = trimmed.split(":");
+  const key = SERVER_TO_WORKBENCH_SORT_COLUMN[rawField];
+  if (!key) return { ...PAYMENT_WORKBENCH_UNIFIED_DEFAULT_SORT };
+  return { key, direction: rawDirection === "asc" ? "asc" : "desc" };
+}
+
+export function expandPaymentWorkbenchExportColumnKeys(visibleColumnKeys: readonly string[]): string[] {
+  const expanded: string[] = [];
+  const pushUnique = (key: string) => {
+    if (!expanded.includes(key)) expanded.push(key);
+  };
+  for (const key of visibleColumnKeys) {
+    if (key === "operation") continue;
+    if (key === "relationship") {
+      pushUnique("relationshipLabel");
+      continue;
+    }
+    if (key === "sourceMode") {
+      pushUnique("sourceModeLabel");
+      continue;
+    }
+    if (key === "matterSummary") {
+      pushUnique("code");
+      pushUnique("title");
+      pushUnique("projectName");
+      pushUnique("contractNo");
+      continue;
+    }
+    if (key === "parties") {
+      pushUnique("signingParty");
+      pushUnique("payeeName");
+      continue;
+    }
+    if (key === "amountDisplay") {
+      pushUnique("payableAmountNumeric");
+      pushUnique("paidAmountNumeric");
+      pushUnique("remainingAmountNumeric");
+      pushUnique("paymentProgressSummary");
+      continue;
+    }
+    if (key === "statusLabel") {
+      pushUnique("statusLabel");
+      pushUnique("stageLabel");
+      pushUnique("currentHandlerLabel");
+      continue;
+    }
+    if (key === "ownerName") {
+      pushUnique("ownerName");
+      pushUnique("createdAt");
+      continue;
+    }
+    pushUnique(key);
+  }
+  return expanded;
+}
+
+export const PAYMENT_WORKBENCH_LEGACY_CREATE_KEYS = [
+  "draftId",
+  "editPaymentId",
+  "resubmitPaymentId",
+  "contract",
+  "project"
+] as const;
+
+export function hasLegacyPaymentCreateQuery(query: Record<string, unknown>): boolean {
+  return PAYMENT_WORKBENCH_LEGACY_CREATE_KEYS.some((key) => {
+    const value = query[key];
+    if (Array.isArray(value)) {
+      return value.some((item) => typeof item === "string" && item.trim().length > 0);
+    }
+    return typeof value === "string" && value.trim().length > 0;
+  });
 }

@@ -449,8 +449,30 @@ test("captures the UI P0 enterprise sample and reproducible states", async ({ pa
     const capability = { projectId: "project-ui-1", availableActions: ["create_payment"] } satisfies PaymentCreateCapabilityReadModel;
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(capability) });
   });
+  await page.route("**/api/company-entities*", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify([{ id: "comp-ui-1", name: "城建总公司" }]) })
+  );
+  await page.route("**/api/payments/ledger-cross-counts*", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        paidTotal: 1,
+        paidByCategory: { inside: 1, outside: 0, non_contract: 0 },
+        unclassifiedCount: 0,
+        inProgressTotal: 1,
+        inProgressByStage: { in_approval: 1, approved_pending_payment: 0, partially_paid: 0, pending_confirm: 0 }
+      })
+    })
+  );
   await page.route("**/api/contract-relationship-ledger?*", (route) => {
     expect(new URL(route.request().url()).searchParams.get("section")).toBe("payments");
+    if (ledgerMode === "failure") {
+      return route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ message: "台账服务暂时不可用" })
+      });
+    }
     const ledger = {
       readAt: "2026-10-23T00:00:00.000Z", rows: [], totals: [], notice: "当前合成验收范围无补充分类记录"
     } satisfies ContractRelationshipLedger;
@@ -511,22 +533,18 @@ test("captures the UI P0 enterprise sample and reproducible states", async ({ pa
   await captureRequiredViewports(page, "home", "home-normal");
 
   await page.goto("/付款管理");
-  await expect(page.getByRole("heading", { name: "付款台账", exact: true })).toBeVisible();
-  await expect(page.getByText(/当前页由服务端按权限范围分页返回/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "合同付款台账", exact: true })).toBeVisible();
   await captureRequiredViewports(page, "payment-ledger", "payment-ledger-normal");
 
   await page.setViewportSize({ width: 1440, height: 900 });
   ledgerMode = "failure";
   await page.goto("/付款管理");
-  await expect(page.getByText("付款记录暂时无法读取")).toBeVisible();
-  await expect(page.locator(".business-status-summary")).toContainText("—");
-  await expect(page.getByText("数据成功加载后，将在此说明本次展示范围。")).toBeVisible();
-  await expect(page.getByText(/当前页由服务端按权限范围分页返回/)).toHaveCount(0);
+  await expect(page.getByText("合同付款台账读取失败")).toBeVisible();
   await capture(page, "payment-ledger-failure-1440x900.png");
   ledgerMode = "normal";
 
-  await page.goto("/付款工作台");
-  await expect(page.getByRole("heading", { name: "付款工作台" })).toBeVisible();
+  await page.goto("/付款工作台/新建");
+  await expect(page.getByRole("heading", { name: "新建付款申请" })).toBeVisible();
   const workbenchSelects = page.locator(".create-grid .t-select");
   await expect(workbenchSelects).toHaveCount(4);
   await workbenchSelects.nth(1).click();
