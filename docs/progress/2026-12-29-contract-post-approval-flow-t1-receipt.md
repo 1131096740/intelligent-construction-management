@@ -1,15 +1,15 @@
 # 合同审后三步（盖章 / 上传双签件 / 归档确认）全链路协同与体验改造（T1 主回执）
 
 - **日期**：2026-12-29
-- **分支**：`feat/contract-post-approval-flow`（最新同步 `origin/main` = `b37ffa960` / PR `#1009`，PR `#1007`）
-- **实测候选 SHA**：`996970300d94c6dda43f41192d4b22e94fd3fa91`（本回执提交紧随该候选 SHA，无代码改动）
+- **分支**：`feat/contract-post-approval-flow`（最新同步 `origin/main` = `ded7fdc3a` / PR `#1010`，PR `#1007`）
+- **实测候选 SHA**：`6aafb6d68c21c7f402048b2e0399e2d23ef10e99`（本回执提交紧随该候选 SHA，无代码改动）
 - **自动计算分档**：`T1`（`pnpm verify:verification-tier:local` 触发数据库迁移 `#426` 及 `approval`/`contract`/`me`/`file` 权限与状态核心路径）
 - **数据库迁移**：**新增 1 个迁移（同步 PR `#1009` 后为 `#426`）** `services/api/prisma/migrations/20261229020000_contract_v2_archive_images_and_staff_scope/migration.sql`（SHA-256：`f09048346d3efb0e836a0ff75aedd184c86dff6a89384b4839516a6420041387`），同步推进 3 层上行闭环锁与迁移基线（426 迁移，0 漂移）
 - **生产触碰**：**0 次**（未触碰 `jgzg-prod`、生产库或腾讯云 COS）
 
 ## 一、核心改动与根治清单
 
-### 1. 数据库迁移 `#425` 与现网 P0 地雷拆弹（`services/api/prisma/migrations/20261229020000_contract_v2_archive_images_and_staff_scope/migration.sql`）
+### 1. 数据库迁移 `#426` 与现网 P0 地雷拆弹（`services/api/prisma/migrations/20261229020000_contract_v2_archive_images_and_staff_scope/migration.sql`）
 - **拆 PR `#900` 现网地雷**：修复 `public.jg_assert_contract_archive_v2_manifest(p_archive_id TEXT)`，将 `counterpartySignedFiles` 数组长度约束从 `NOT BETWEEN 1 AND 20` 修正为 `NOT BETWEEN 0 AND 20`，避免新签合同走免审前乙方扫描件流程时在最终归档落库阶段被触发器拒绝。
 - **表内 V2 双签原件支持图片（PDF / JPG / PNG / WEBP）**：放宽 `ContractArchiveEvidenceFile.mimeType` CHECK 约束与 `jg_contract_archive_v2_parent_guard()`，并在真实本地 PG16 上实算 `prosrc` SHA-256 级联更新 3 层闭环锁（`jg_require_contract_direct_upward_source_v2` → `jg_upward_archive_catalog_projection_v2` → `jg_upward_direct_archive_admission_v1`）。
 - **已签补充协议补查公司级合同员**：更新 `public.jg_submit_contract_signed_change_v1(...)`，在既有项目成员校验基础上补查 `UserPosition(projectId IS NULL OR projectId = project_id, 'contract_staff')`，保持 `SECURITY DEFINER`、`REVOKE ALL FROM PUBLIC`、`GRANT EXECUTE TO jiangkong_runtime` 与拒 `super_admin` 铁律。
@@ -41,7 +41,7 @@
   - **全站 12 张详情页顶栏审批单 PDF 去重（统一收口至底部 `ApprovalProgressPanel`）**：清理 12 张详情页页头重复 `<ApprovalDocumentDownload>` 与旧兜底按钮/死代码（`ContractDetailPage`、`ExternalContractDetailPage`、`SettlementDetailPage`、`PaymentDetailPage`、`PaymentPlanDetailPage`、`ExpenseClaimDetailPage`、`TemporaryContractAdvanceDetailPage`、`OutboundLoanDetailPage`、`OutboundLoanWriteOffDetailPage`、`SpotProcurementDetailPage`、`SpotProcurementPaymentDetailPage`、`GeneralProcurementDetailPage`）；`ApprovalProgressPanel.vue` 增强 `hideDocumentDownload`（作废隐藏）、`documentBusinessId`（透传旧 V1 合同 `contract_seal` 的 `sealTask.id`）、`PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE`（`project_fund_plan`）实例 ID 锁定与 `documentRefreshNonce` 刷新重检；严格保留 4 处非详情/无底部进度条入口（`CompanyTransferPage`、`PersonnelDetailsDrawer`/`EmployeeApplicationsCard`、`ContractEconomicReviewPanel`、`SpotProcurementPaymentDetailPage` 出纳实付态）与 `PaymentDetailPage` 父资金计划 PDF 下载（`downloadParentPlanApprovalPdfWithCapability`）。
   - 同步更新 `scripts/lib/external-owner-contract-page-action-proof.mjs`、`scripts/lib/pol21-cross-domain-acceptance.mjs`、`services/api/prisma/{database-dynamic-gate-manifest.json,dynamic-gate-353.cjs,run-database-dynamic-gate-local.cjs,local-staged-tail-qualification.cjs}`、`docs/product/manifests/retired-web-api-wrappers.json`、`route-usage.registry.json`、`web-page-actions.registry.json`、`web-api-wrappers.json` 与 `web-page-actions.json`（597 actions，0 blockers；同步 `origin/main` `b37ffa960` 后零漂移）。
 
-## 二、验证命令与实测结果（最终候选 SHA `996970300d94c6dda43f41192d4b22e94fd3fa91`）
+## 二、验证命令与实测结果（最终候选 SHA `6aafb6d68c21c7f402048b2e0399e2d23ef10e99`）
 
 | 门禁类别 | 执行命令 | 实测结果 |
 | --- | --- | --- |
@@ -57,4 +57,4 @@
 
 1. **PR `#1007` 全量远端 CI**：本次已获业务负责人确认更新分支 `feat/contract-post-approval-flow` 触发 PR `#1007` 远端全量 CI（含远端 PostgreSQL 16 迁移与受限角色门禁、全分片后端单测、全量前端单测与 E2E），需全部门禁绿灯；**严禁未经二次确认合入 `main`**。
 2. **本地真库预览环境清理**：业务负责人本地验收通过后，已优雅停止本地预览 API（`127.0.0.1:3100`）与 Vite（`localhost:5173`），并按 `docs/runbooks/local-development-docker-cleanup.md` 精确移除一次性容器 `jiangkong-once-preview-pg16`（`4d7db5b91a44...`）及其匿名卷（`b9510ff08b73...`），核验 0 残留。
-3. **生产发布与迁移执行**：未触碰 `jgzg-prod` 与生产数据库；正式上线前需业务负责人本地预览验收确认并审批生产发布窗口，上线时执行迁移 `#425` 并按规程更新 `PROGRESS.md`。
+3. **生产发布与迁移执行**：未触碰 `jgzg-prod` 与生产数据库；正式上线前需业务负责人审批生产发布窗口，上线时执行迁移 `#426` 并按规程更新 `PROGRESS.md`。
