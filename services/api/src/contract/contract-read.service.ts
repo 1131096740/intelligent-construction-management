@@ -572,10 +572,16 @@ export class ContractReadService {
     const takeoverByVersion = new Map(
       takeovers.map((takeover) => [takeover.contractVersionId, takeover])
     );
+    const pendingV2ArchiveReviewIds = await this.pendingV2ArchiveReviewVersionIds(
+      [...versionByContractId.values()]
+    );
 
     const rows = contracts.flatMap<Record<string, unknown>>((contract) => {
       const version = versionByContractId.get(contract.id);
       if (!version) return [];
+      const displayVersion = pendingV2ArchiveReviewIds.has(version.id)
+        ? { ...version, status: "pending_archive_confirm" }
+        : version;
       if (isBridgedChangeSupplementCarrier(contract, version)) return [];
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
       const visibility = this.resolveLedgerVisibility(projectRoleKeys, contract, internalOptions?.actorUserId, participantIds);
@@ -600,7 +606,7 @@ export class ContractReadService {
         : undefined;
       return [this.contractLedgerRow(
         contract,
-        version,
+        displayVersion,
         termsVersion,
         projectById.get(contract.projectId),
         {
@@ -959,6 +965,7 @@ export class ContractReadService {
     const takeoverByVersion = new Map(
       takeovers.map((takeover) => [takeover.contractVersionId, takeover])
     );
+    const pendingV2ArchiveReviewIds = await this.pendingV2ArchiveReviewVersionIds(versions);
     const filterMetaByRow = new WeakMap<
       Record<string, unknown>,
       { projectId: string; occurredAt: string | null }
@@ -1008,9 +1015,12 @@ export class ContractReadService {
         view === "formal_ledger" &&
         canPerform("payment.create", projectRoleKeys) &&
         this.isContractPaymentReady(contract, rowVersion, rowTakeover);
+      const displayRowVersion = pendingV2ArchiveReviewIds.has(rowVersion.id)
+        ? { ...rowVersion, status: "pending_archive_confirm" }
+        : rowVersion;
       return [this.contractLedgerRow(
         contract,
-        rowVersion,
+        displayRowVersion,
         termsByVersion.get(rowVersion.id),
         projectById.get(contract.projectId),
         {
@@ -2526,7 +2536,14 @@ export class ContractReadService {
       ? await this.readUpwardOperatingReference(contract.id, version.id, contract.projectId, actorUserId)
       : null;
     const directDisplay = directPending ? this.directPendingDisplay(version.status) : null;
-    const status = directDisplay ? { label: directDisplay.label, tone: "default" as const } : this.statusView(version.status);
+    const displayStatus =
+      !directPending &&
+      version.numericProtocolVersion === 2 &&
+      v2Lifecycle?.status === "ready" &&
+      v2Lifecycle.state === "pending_archive_confirm"
+        ? "pending_archive_confirm"
+        : version.status;
+    const status = directDisplay ? { label: directDisplay.label, tone: "default" as const } : this.statusView(displayStatus);
     const pendingLegacyForm = isPendingLegacyContractCutover(version, latestApprovalInstance) &&
       Boolean(contract.code?.trim()) && historicalApprovedInstances.filter(item => item.businessId === version.id && item.status === "in_progress").length === 1;
     const pendingApprovalForm = pendingLegacyForm || contractPendingApprovalSnapshot(version, latestApprovalInstance);
@@ -2815,8 +2832,8 @@ export class ContractReadService {
         { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[upwardReference ? "upward" : downstreamContractRelationship(version)] },
         { label: "付款条款", value: terms ? `v${terms.versionNo} ${this.termsStatusLabel(terms.status)}` : "未填写付款约定" },
         { label: "责任部门", value: "合同部" },
-        { label: "当前处理人", value: this.currentOwnerLabel(version.status) },
-        { label: "下一步动作", value: directDisplay?.nextAction ?? this.nextActionLabel(version.status), tone: status.tone }
+        { label: "当前处理人", value: this.currentOwnerLabel(displayStatus) },
+        { label: "下一步动作", value: directDisplay?.nextAction ?? this.nextActionLabel(displayStatus), tone: status.tone }
       ],
       baseInfo: [
         { label: "合同编号", value: contractCode },
@@ -2841,7 +2858,7 @@ export class ContractReadService {
         },
         { label: "创建人", value: contractApplicantName ?? "未记录" }
       ],
-      effectivenessSteps: directDisplay?.steps ?? this.effectivenessSteps(version.status),
+      effectivenessSteps: directDisplay?.steps ?? this.effectivenessSteps(displayStatus),
       paymentTermStages: terms ? stages.map((stage) => ({
         id: stage.id,
         version: `v${terms.versionNo}`,
@@ -2894,7 +2911,13 @@ export class ContractReadService {
         { label: "审计日志", to: "/audit" }
       ],
       changeVersions: contractChangeVersionsReadModel(
-        versions.filter(candidate => !inconsistentDirectEndings.has(candidate.id)),
+        versions
+          .filter(candidate => !inconsistentDirectEndings.has(candidate.id))
+          .map(candidate =>
+            candidate.id === version.id && displayStatus !== version.status
+              ? { ...candidate, status: displayStatus }
+              : candidate
+          ),
         historicalApprovedInstances
       )
     };
@@ -5277,6 +5300,34 @@ export class ContractReadService {
       return new Prisma.Decimal(raw.trim()).toFixed(4);
     }
     return null;
+  }
+
+  private async pendingV2ArchiveReviewVersionIds(
+    versions: ReadonlyArray<{ id: string; status: string; numericProtocolVersion?: number | null }>
+  ): Promise<Set<string>> {
+    const candidateIds = [
+      ...new Set(
+        versions
+          .filter(
+            (item) =>
+              item.numericProtocolVersion === 2 &&
+              item.status === "seal_approved_pending_archive"
+          )
+          .map((item) => item.id)
+      )
+    ];
+    if (!candidateIds.length) return new Set();
+    const reviewClient = (this.prisma as unknown as {
+      contractV2ArchiveReview?: {
+        findMany?: Prisma.TransactionClient["contractV2ArchiveReview"]["findMany"];
+      };
+    }).contractV2ArchiveReview;
+    if (typeof reviewClient?.findMany !== "function") return new Set();
+    const rows = await reviewClient.findMany({
+      where: { contractVersionId: { in: candidateIds }, status: "pending_confirm" },
+      select: { contractVersionId: true }
+    });
+    return new Set(rows.map((row) => row.contractVersionId));
   }
 
   private contractLedgerRow(

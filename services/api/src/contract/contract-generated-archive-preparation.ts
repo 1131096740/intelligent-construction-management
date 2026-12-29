@@ -12,7 +12,7 @@ export type GeneratedArchivePreparationReader = Pick<PrivateFileStorage, "readVe
 
 export async function prepareGeneratedArchive(
   tx: Prisma.TransactionClient, files: FileService, reader: GeneratedArchivePreparationReader,
-  scope: GeneratedArchiveSealScope, request: { uploaderUserId: string; idempotencyKey: string; requestSha256: string; fileIds: readonly string[] }
+  scope: GeneratedArchiveSealScope, request: { uploaderUserId: string; fileOwnerUserId?: string; idempotencyKey: string; requestSha256: string; fileIds: readonly string[] }
 ): Promise<{ binding: GeneratedArchiveRequestBinding; verifiedVersions: readonly GeneratedArchiveVerifiedVersion[] }> {
   const enterprise = scope.signingIdentity.enterprise as Record<string, unknown>;
   const assignment = await tx.projectAffiliateAssignment.findUnique({ where: { id: String(enterprise.assignmentId) } });
@@ -31,7 +31,7 @@ export async function prepareGeneratedArchive(
 
   const originals: GeneratedArchiveSignedOriginal[] = [];
   for (const [displayOrder, fileId] of request.fileIds.entries()) {
-    await files.assertCanAttachUnlinkedFile(tx, fileId, scope.handlerUserId, scope.contractVersionId);
+    await files.assertCanAttachUnlinkedFile(tx, fileId, request.fileOwnerUserId ?? scope.handlerUserId, scope.contractVersionId);
     const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
     if (file.mimeType !== "application/pdf" || !Number.isSafeInteger(file.sizeBytes) || file.sizeBytes <= 0
       || !file.contentSha256 || !/^[a-f0-9]{64}$/u.test(file.contentSha256)) {

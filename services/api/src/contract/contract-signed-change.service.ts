@@ -92,72 +92,88 @@ export class ContractSignedChangeService {
     if (!summary) throw new BadRequestException("请填写补充协议的变更说明");
     const amountDeltaYuan = this.amount(input.amountDeltaYuan);
     const paymentAgreementText = input.paymentAgreementText?.trim() || null;
-    const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
-      const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
-      if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以提交补充协议");
-      const signingKey = this.signingKey();
-      const fileId = input.fileId.trim();
-      const pdf = await this.formalFiles.inspectOwnedStoredPdf(fileId, actorUserId);
-      const binding = await fundBalanceWitnessBinding(tx);
-      const proof = signFundBalanceWitness(signingKey, [
-        "contract_signed_change_submit_v1", binding.database, binding.role, binding.xid, binding.backend, binding.expires,
-        contract.projectId, contract.id, version.id, actorUserId, fileId, pdf.sha256,
-        String(pdf.fileSnapshot.sizeBytes), String(pdf.pageCount), summary, paymentAgreementText, amountDeltaYuan
-      ]);
-      try {
-        const [change] = await tx.$queryRaw<ContractSignedChange[]>`
-          SELECT * FROM public.jg_submit_contract_signed_change_v1(
-            ${contract.projectId}::text,${contract.id}::text,${version.id}::text,${actorUserId}::text,
-            ${fileId}::text,${pdf.sha256}::text,${pdf.fileSnapshot.sizeBytes}::integer,${pdf.pageCount}::integer,
-            ${summary}::text,${paymentAgreementText}::text,${amountDeltaYuan}::text,${binding.expires}::text,${proof}::text
-          )
-        `;
-        // The prompt never blocks registration; record the comparison snapshot
-        // so a deliberately below-balance supplement remains auditable.
-        const effectiveAmountYuan = change.effectiveAmountYuan?.toFixed(4) ?? null;
-        const balance = await readContractBalancePosition(tx, contract.id);
-        const balanceAssessment = assessContractBalance(effectiveAmountYuan, balance);
-        if (balanceAssessment.belowSettled || balanceAssessment.belowPaid) {
-          await tx.auditLog.create({
-            data: {
-              actorUserId,
-              action: "contract.signed_change.balance_check",
-              businessType: "contract_version",
-              businessId: version.id,
-              metadata: {
-                changeId: change.id,
-                contractId: contract.id,
-                effectiveAmountYuan,
-                totalEffectiveSettlementYuan: formatContractBalanceYuan(balance.totalEffectiveSettlementCents),
-                cumulativePaidYuan: formatContractBalanceYuan(balance.cumulativePaidCents),
-                belowSettled: balanceAssessment.belowSettled,
-                belowPaid: balanceAssessment.belowPaid
+    const rawFileId = input.fileId.trim();
+    let createdCopyFileId: string | null = null;
+    try {
+      const { row, noticeQueued } = await withSerializableRetry(this.prisma, async tx => {
+        const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
+        if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以提交补充协议");
+        const signingKey = this.signingKey();
+        const prepared =
+          typeof this.formalFiles.prepareOwnedSignedChangeAppendix === "function"
+            ? await this.formalFiles.prepareOwnedSignedChangeAppendix(rawFileId, actorUserId)
+            : { ...(await this.formalFiles.inspectOwnedStoredPdf(rawFileId, actorUserId)), fileId: rawFileId, createdCopyFileId: null };
+        if (prepared.createdCopyFileId) {
+          createdCopyFileId = prepared.createdCopyFileId;
+        }
+        const fileId = prepared.fileId;
+        const pdf = prepared;
+        const binding = await fundBalanceWitnessBinding(tx);
+        const proof = signFundBalanceWitness(signingKey, [
+          "contract_signed_change_submit_v1", binding.database, binding.role, binding.xid, binding.backend, binding.expires,
+          contract.projectId, contract.id, version.id, actorUserId, fileId, pdf.sha256,
+          String(pdf.fileSnapshot.sizeBytes), String(pdf.pageCount), summary, paymentAgreementText, amountDeltaYuan
+        ]);
+        try {
+          const [change] = await tx.$queryRaw<ContractSignedChange[]>`
+            SELECT * FROM public.jg_submit_contract_signed_change_v1(
+              ${contract.projectId}::text,${contract.id}::text,${version.id}::text,${actorUserId}::text,
+              ${fileId}::text,${pdf.sha256}::text,${pdf.fileSnapshot.sizeBytes}::integer,${pdf.pageCount}::integer,
+              ${summary}::text,${paymentAgreementText}::text,${amountDeltaYuan}::text,${binding.expires}::text,${proof}::text
+            )
+          `;
+          // The prompt never blocks registration; record the comparison snapshot
+          // so a deliberately below-balance supplement remains auditable.
+          const effectiveAmountYuan = change.effectiveAmountYuan?.toFixed(4) ?? null;
+          const balance = await readContractBalancePosition(tx, contract.id);
+          const balanceAssessment = assessContractBalance(effectiveAmountYuan, balance);
+          if (balanceAssessment.belowSettled || balanceAssessment.belowPaid) {
+            await tx.auditLog.create({
+              data: {
+                actorUserId,
+                action: "contract.signed_change.balance_check",
+                businessType: "contract_version",
+                businessId: version.id,
+                metadata: {
+                  changeId: change.id,
+                  contractId: contract.id,
+                  effectiveAmountYuan,
+                  totalEffectiveSettlementYuan: formatContractBalanceYuan(balance.totalEffectiveSettlementCents),
+                  cumulativePaidYuan: formatContractBalanceYuan(balance.cumulativePaidCents),
+                  belowSettled: balanceAssessment.belowSettled,
+                  belowPaid: balanceAssessment.belowPaid
+                }
               }
-            }
-          });
+            });
+          }
+          let queued = false;
+          if (change.status === "pending_review" && this.notifications) {
+            queued = await this.notifications.queueDuty(tx, {
+              changeId: change.id,
+              contractId: contract.id,
+              projectId: contract.projectId,
+              baseVersionId: version.id,
+              sequenceNo: change.sequenceNo,
+              actorUserId
+            });
+          }
+          return { row: this.readRow(change), noticeQueued: queued };
+        } catch (error) {
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") throw error;
+          if (error.meta?.code === "23505") throw new ConflictException("合同已有待复核补充协议或原件已被占用，请刷新后查看");
+          if (error.meta?.code === "23514") throw new ConflictException("合同版本或原件已变化，或变更金额超出范围，请核对后重试");
+          if (error.meta?.code === "42501") throw new ForbiddenException("当前提交资格无法确认，请核对经办权限");
+          throw error;
         }
-        let queued = false;
-        if (change.status === "pending_review" && this.notifications) {
-          queued = await this.notifications.queueDuty(tx, {
-            changeId: change.id,
-            contractId: contract.id,
-            projectId: contract.projectId,
-            baseVersionId: version.id,
-            sequenceNo: change.sequenceNo,
-            actorUserId
-          });
-        }
-        return { row: this.readRow(change), noticeQueued: queued };
-      } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") throw error;
-        if (error.meta?.code === "23505") throw new ConflictException("合同已有待复核补充协议或原件已被占用，请刷新后查看");
-        if (error.meta?.code === "23514") throw new ConflictException("合同版本或原件已变化，或变更金额超出范围，请核对后重试");
-        if (error.meta?.code === "42501") throw new ForbiddenException("当前提交资格无法确认，请核对经办权限");
-        throw error;
+      }, { timeout: 15_000 });
+      if (noticeQueued) void this.notifications?.afterCommit();
+      return row;
+    } catch (error) {
+      if (createdCopyFileId) {
+        await this.formalFiles.discardUnusedAppendixCopy?.(createdCopyFileId, actorUserId);
       }
-    }, { timeout: 15_000 });
-    if (noticeQueued) void this.notifications?.afterCommit();
-    return row;
+      throw error;
+    }
   }
 
   async review(versionId: string, changeId: string, actorUserId: string, input: ReviewSignedContractChangeDto) {
@@ -507,27 +523,38 @@ export class ContractSignedChangeService {
     if (currentAppendix && currentAppendix.fileId === trimmedFileId) {
       return currentAppendixFormalFileId;
     }
-    const pdf = await this.formalFiles.inspectOwnedStoredPdf(trimmedFileId, actorUserId);
-    await acquireFileBusinessBindingTransactionLock(tx);
-    if (await hasNonReceiptBusinessFileBinding(tx, [trimmedFileId])) {
-      throw new ConflictException("补充协议原件已绑定其他业务，请重新上传原件");
-    }
-    const created = await tx.contractFormalFile.create({
-      data: {
-        contractVersionId: version.id,
-        purpose: "signed_change_appendix",
-        fileId: trimmedFileId,
-        contentSha256: pdf.sha256,
-        pageCount: pdf.pageCount,
-        sourceRevision: version.draftRevision,
-        status: "active",
-        uploadedByUserId: actorUserId,
-        declaredByUserId: actorUserId,
-        declaredAt: new Date(),
-        declarationSnapshot: { includesMutualSignatures: true, baseVersionId: version.id }
+    const prepared =
+      typeof this.formalFiles.prepareOwnedSignedChangeAppendix === "function"
+        ? await this.formalFiles.prepareOwnedSignedChangeAppendix(trimmedFileId, actorUserId)
+        : { ...(await this.formalFiles.inspectOwnedStoredPdf(trimmedFileId, actorUserId)), fileId: trimmedFileId, createdCopyFileId: null };
+    const resolvedFileId = prepared.fileId;
+    try {
+      await acquireFileBusinessBindingTransactionLock(tx);
+      if (await hasNonReceiptBusinessFileBinding(tx, [resolvedFileId])) {
+        throw new ConflictException("补充协议原件已绑定其他业务，请重新上传原件");
       }
-    });
-    return created.id;
+      const created = await tx.contractFormalFile.create({
+        data: {
+          contractVersionId: version.id,
+          purpose: "signed_change_appendix",
+          fileId: resolvedFileId,
+          contentSha256: prepared.sha256,
+          pageCount: prepared.pageCount,
+          sourceRevision: version.draftRevision,
+          status: "active",
+          uploadedByUserId: actorUserId,
+          declaredByUserId: actorUserId,
+          declaredAt: new Date(),
+          declarationSnapshot: { includesMutualSignatures: true, baseVersionId: version.id }
+        }
+      });
+      return created.id;
+    } catch (error) {
+      if (prepared.createdCopyFileId) {
+        await this.formalFiles.discardUnusedAppendixCopy?.(prepared.createdCopyFileId, actorUserId);
+      }
+      throw error;
+    }
   }
 
   private async loadScope(tx: Prisma.TransactionClient, versionId: string, actorUserId: string) {
