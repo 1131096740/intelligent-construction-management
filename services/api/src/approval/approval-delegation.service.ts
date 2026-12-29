@@ -44,8 +44,7 @@ export class ApprovalDelegationService {
     if (input.resourceType === GENERAL_REQUEST_DUTY_RESOURCE) return this.createGeneralDutyDelegation(fromUserId, input);
     if (input.resourceType === SPOT_APPROVAL_DUTY_RESOURCE) return this.createDutyDelegation(fromUserId, input);
     const scope = delegationScope(input);
-    // Retain the existing clearing creation contract; other historical consumers remain read-compatible.
-    if (scope && !(scope.actionKey === "clearing.confirm" && scope.resourceType === "clearing_event")) {
+    if (scope) {
       throw new BadRequestException("当前不支持该委托作用域，请选择需要委托的具体审批职责");
     }
 
@@ -80,32 +79,7 @@ export class ApprovalDelegationService {
       throw new BadRequestException("委托结束时间必须晚于开始时间");
     }
 
-    if (!scope) throw new BadRequestException("请选择明确的审批职责，不能创建无范围委托");
-
-    const delegation = await this.prisma.approvalDelegation.create({
-      data: {
-        fromUserId,
-        toUserId: input.toUserId,
-        startsAt,
-        endsAt,
-        ...(scope ?? {})
-      }
-    });
-
-    await this.audit.record(this.prisma, {
-      actorUserId: fromUserId,
-      action: "approval.delegation.create",
-      businessType: "approval_delegation",
-      businessId: delegation.id,
-      metadata: {
-        toUserId: input.toUserId,
-        startsAt: startsAt.toISOString(),
-        endsAt: endsAt.toISOString(),
-        ...(scope ?? {})
-      }
-    });
-
-    return delegation;
+    throw new BadRequestException("请选择明确的审批职责，不能创建无范围委托");
   }
 
 
@@ -342,20 +316,6 @@ export class ApprovalDelegationService {
           .filter((id): id is string => Boolean(id))
       )
     ];
-    const clearingEventIds = [
-      ...new Set(
-        delegations
-          .filter((d) => d.resourceType === "clearing_event" && d.resourceId)
-          .map((d) => d.resourceId!)
-      )
-    ];
-    const directProjectIds = [
-      ...new Set(
-        delegations
-          .filter((d) => d.resourceType === "clearing_project" && d.resourceId)
-          .map((d) => d.resourceId!)
-      )
-    ];
 
     const prismaOpt = this.prisma as unknown as {
       approvalInstance?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; businessType: true; businessId: true } }) => Promise<Array<{ id: string; businessType: string; businessId: string }>> };
@@ -364,29 +324,16 @@ export class ApprovalDelegationService {
       generalProcurement?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; projectId: true; reason: true } }) => Promise<Array<{ id: string; code: string; projectId: string | null; reason: string }>> };
       registeredPrincipalReturnApplication?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; projectId: true; contributorName: true; reason: true } }) => Promise<Array<{ id: string; projectId: string | null; contributorName: string; reason: string }>> };
       fundAccountBalanceRegistration?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; accountId: true; asOfDate: true } }) => Promise<Array<{ id: string; accountId: string; asOfDate: string }>> };
-      clearingEvent?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; clearingCaseId: true; kind: true; clearingCase: { select: { projectId: true; governedSubjectKey: true } } } }) => Promise<Array<{ id: string; clearingCaseId: string; kind: string; clearingCase?: { projectId: string; governedSubjectKey: string } | null }>> };
       project?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
     };
 
-    const [rounds, clearingEvents] = await Promise.all([
+    const rounds =
       roundIds.length && typeof prismaOpt.approvalInstance?.findMany === "function"
-        ? prismaOpt.approvalInstance.findMany({
+        ? await prismaOpt.approvalInstance.findMany({
             where: { id: { in: roundIds } },
             select: { id: true, businessType: true, businessId: true }
           })
-        : Promise.resolve([]),
-      clearingEventIds.length && typeof prismaOpt.clearingEvent?.findMany === "function"
-        ? prismaOpt.clearingEvent.findMany({
-            where: { id: { in: clearingEventIds } },
-            select: {
-              id: true,
-              clearingCaseId: true,
-              kind: true,
-              clearingCase: { select: { projectId: true, governedSubjectKey: true } }
-            }
-          })
-        : Promise.resolve([])
-    ]);
+        : [];
 
     const roundById = new Map(rounds.map((r) => [r.id, r]));
     const spotVersionIds = [
@@ -441,11 +388,9 @@ export class ApprovalDelegationService {
     const allProjectIds = [
       ...new Set(
         [
-          ...directProjectIds,
           ...spotProcurements.map((p) => p.projectId),
           ...generals.map((g) => g.projectId),
-          ...principalReturns.map((p) => p.projectId),
-          ...clearingEvents.map((e) => e.clearingCase?.projectId)
+          ...principalReturns.map((p) => p.projectId)
         ].filter((id): id is string => typeof id === "string" && id.length > 0)
       )
     ];
@@ -463,7 +408,6 @@ export class ApprovalDelegationService {
     const generalById = new Map(generals.map((g) => [g.id, g]));
     const principalReturnById = new Map(principalReturns.map((p) => [p.id, p]));
     const fundBalanceById = new Map(fundBalances.map((f) => [f.id, f]));
-    const clearingEventById = new Map(clearingEvents.map((e) => [e.id, e]));
 
     for (const delegation of delegations) {
       const rt = delegation.resourceType;
@@ -511,25 +455,6 @@ export class ApprovalDelegationService {
           summary: bal?.asOfDate ? `资金账户余额核对（截至 ${bal.asOfDate}）` : "资金账户余额核对",
           businessCode: null,
           targetPath: reviewPathById.get(delegation.id) ?? (regId ? `/资金余额复核/${encodeURIComponent(regId)}` : null)
-        });
-      } else if (rt === "clearing_event") {
-        const ev = clearingEventById.get(rid);
-        const caseId = ev?.clearingCaseId ?? null;
-        const projId = ev?.clearingCase?.projectId ?? null;
-        result.set(delegation.id, {
-          projectName: projId ? (projectNameById.get(projId) ?? null) : null,
-          summary: ev?.clearingCase?.governedSubjectKey ? `清分确认（${ev.clearingCase.governedSubjectKey}）` : "清分确认",
-          businessCode: null,
-          targetPath: caseId
-            ? `/清分工作台?recordId=${encodeURIComponent(caseId)}${projId ? `&projectId=${encodeURIComponent(projId)}` : ""}`
-            : null
-        });
-      } else if (rt === "clearing_project") {
-        result.set(delegation.id, {
-          projectName: projectNameById.get(rid) ?? null,
-          summary: "项目清分工作台",
-          businessCode: null,
-          targetPath: `/清分工作台?projectId=${encodeURIComponent(rid)}`
         });
       } else if (rt === "contract") {
         result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/合同管理/${encodeURIComponent(rid)}` });

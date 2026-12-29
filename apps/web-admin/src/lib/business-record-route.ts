@@ -281,23 +281,7 @@ export function resolveBusinessRecordRoute(
         mergeContextQuery({ projectId: recordId, tab: ctx?.tab }, ctx)
       );
 
-    // 6 类抽屉 / 全屏详情型工作台：统一 ?recordId=<id> 深链
-    case "clearing":
-    case "clearing_case":
-    case "清分":
-    case "清分工作台":
-    case "清分事项":
-      return withOptionalQuery(
-        "/清分工作台",
-        mergeContextQuery(
-          {
-            recordId,
-            projectId: ctx?.projectId
-          },
-          ctx
-        )
-      );
-
+    // 抽屉 / 全屏详情型工作台：统一 ?recordId=<id> 深链
     case "company_transfer":
     case "company_transfer_event":
     case "公司互转":

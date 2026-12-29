@@ -24,7 +24,7 @@ describe("new-tab-navigation", () => {
     });
 
     const href = resolveRouteHref(router, {
-      path: "/清分工作台",
+      path: "/公司互转台账",
       query: { recordId: "case-1", projectId: "proj-1" }
     });
     expect(href).toContain("/admin/");
@@ -217,7 +217,7 @@ describe("new-tab-navigation", () => {
     expect(
       clearRouteQueryKeys(
         { replace },
-        { path: "/清分工作台", query: { projectId: "p-1" }, hash: "" },
+        { path: "/公司互转台账", query: { projectId: "p-1" }, hash: "" },
         ["recordId"]
       )
     ).toBe(false);
@@ -227,7 +227,7 @@ describe("new-tab-navigation", () => {
       clearRouteQueryKeys(
         { replace },
         {
-          path: "/清分工作台",
+          path: "/公司互转台账",
           query: { projectId: "p-1", recordId: "case-1" },
           hash: ""
         },
@@ -235,7 +235,7 @@ describe("new-tab-navigation", () => {
       )
     ).toBe(true);
     expect(replace).toHaveBeenCalledWith({
-      path: "/清分工作台",
+      path: "/公司互转台账",
       query: { projectId: "p-1" },
       hash: ""
     });

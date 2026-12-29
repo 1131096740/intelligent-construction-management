@@ -11,7 +11,6 @@ import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
 import { BusinessPartyModule } from "./business-party/business-party.module";
 import { BusinessEntryDefinitionModule } from "./business-entry-definition/business-entry-definition.module";
-import { ClearingModule } from "./clearing/clearing.module";
 import { CompanyEntityModule } from "./company-entity/company-entity.module";
 import { ContractBillModule } from "./contract-bill/contract-bill.module";
 import { ContractDocumentModule } from "./contract-document/contract-document.module";
@@ -76,7 +75,6 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     ExternalContractApplicationModule,
     BusinessPartyModule,
     BusinessEntryDefinitionModule,
-    ClearingModule,
     CompanyEntityModule,
     OperatingLedgerModule,
     FundFlowModule,

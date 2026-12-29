@@ -14,7 +14,6 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     const ledgerPages = [
       "pages/funds/FundsWorkbenchPage.vue",
       "pages/fund-flow/FundFlowPage.vue",
-      "pages/clearing/ClearingWorkbenchPage.vue",
       "pages/projects/ProjectRosterPage.vue"
     ];
 
@@ -62,7 +61,6 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
 
   it("财务域非巨页表格金额列全面右对齐并启用 tabular-nums", () => {
     const alignedFiles = [
-      "pages/clearing/ClearingWorkbenchPage.vue",
       "pages/projects/components/AffiliateBusinessLedgerPanel.vue",
       "pages/projects/components/AffiliateCompanyContractPanel.vue",
       "pages/projects/components/OwnerContractPanel.vue",

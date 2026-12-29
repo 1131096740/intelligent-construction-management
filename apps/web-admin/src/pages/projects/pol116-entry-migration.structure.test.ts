@@ -12,21 +12,4 @@ describe("POL-19D unified user entry migration", () => {
     expect(overviewPage).toContain("<ProjectUpstreamAndExpenseTab");
     expect(operationsTab).toContain("<BusinessEntryForm");
   });
-
-  it("migrates clearing fields while retaining the original confirmation capability", () => {
-    const clearing = read("../clearing/ClearingWorkbenchPage.vue");
-    expect(clearing).toContain("<BusinessEntryForm");
-    expect(clearing).toContain(":definition=\"activeConfirmationDefinition\"");
-    expect(clearing).toContain('availableActions.includes("clearing.confirm")');
-    expect(clearing).not.toContain("冻结业务快照 JSON");
-    expect(clearing).not.toContain("来源事件版本 ID");
-    expect(clearing).not.toContain("本次分配金额（分）");
-    expect(clearing).not.toContain("{{ detail.projectId }}");
-    expect(clearing).not.toContain("{{ detail.constructionEnterpriseAssignmentId }}");
-    expect(clearing).not.toContain("{{ detail.authoritySnapshotRef }}");
-    expect(clearing).not.toContain("authority case");
-    expect(clearing).not.toContain("客户端 JSON");
-    expect(clearing).toContain("已按系统核验资料冻结");
-    expect(clearing).toContain("协议、返还条件和金额上限由系统确认");
-  });
 });

@@ -34,7 +34,7 @@ describe("Issue #621: jiangkong_runtime least-privilege SQL function & archive t
     const audit = contract.auditRuntimeRoleFunctionCoverage(repoRoot);
 
     expect(audit.invokedCount).toBeGreaterThan(50);
-    expect(audit.coveredByMigrations.length).toBeGreaterThanOrEqual(30);
+    expect(audit.coveredByMigrations.length).toBeGreaterThanOrEqual(29);
     expect(audit.ungranted).toEqual([]);
   });
 

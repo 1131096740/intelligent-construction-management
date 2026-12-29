@@ -546,8 +546,6 @@ describe("independentPendingWorkItems", () => {
       "project_upstream_settlement",
       "project_owner_contract",
       "project_owner_contract_supplement",
-      "clearing_event",
-      "affiliate_clearing_authority",
       "contract_tax_fact_revision",
       "contract_takeover_batch",
       "contract_takeover_contract_facts",
@@ -561,6 +559,8 @@ describe("independentPendingWorkItems", () => {
       expect(businessTypes.has(expectedType)).toBe(true);
     }
     for (const retiredType of [
+      "clearing_event",
+      "affiliate_clearing_authority",
       "fund_movement",
       "necessary_expense_reserve",
       "project_fund_dispute",
@@ -578,12 +578,6 @@ describe("independentPendingWorkItems", () => {
     );
     expect(allItems.find((i) => i.businessType === "company_history_expense_batch")?.targetPath).toBe(
       "/历史费用核实入账?recordId=cheb-1"
-    );
-    expect(allItems.find((i) => i.businessType === "clearing_event")?.targetPath).toBe(
-      "/清分工作台?recordId=cc-1"
-    );
-    expect(allItems.find((i) => i.businessType === "affiliate_clearing_authority")?.targetPath).toBe(
-      "/清分工作台?projectId=p-1&authorityId=acav-1"
     );
     expect(allItems.every((i) => i.canHandle === true && Boolean(i.applicantName))).toBe(true);
     expect(allItems.some((i) => i.id.includes("uff-rev"))).toBe(false);

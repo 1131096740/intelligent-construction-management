@@ -44,7 +44,7 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     expect(takeover).toContain(".takeover-header--sticky { position: static; }");
   });
 
-  it("persists PaymentWorkbenchPage invoice slot summary, fixes PaymentDetailPage approver overview tab, and filters empty Clearing project option", () => {
+  it("persists PaymentWorkbenchPage invoice slot summary and fixes PaymentDetailPage approver overview tab", () => {
     const paymentWorkbench = readSrc("pages/payments/PaymentWorkbenchPage.vue");
     expect(paymentWorkbench).toContain("formatInvoiceSlotSummary(invoiceSlotDraft.value)");
     expect(paymentWorkbench).toContain("invoiceSlotDraft: { ...invoiceSlotDraft.value }");
@@ -53,9 +53,6 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
     expect(paymentDetail).toContain(`<template v-if="activeTab === 'overview'">`);
     expect(paymentDetail).not.toContain(`v-if="!paymentReviewEnabled && activeTab === 'overview'"`);
-
-    const clearing = readSrc("pages/clearing/ClearingWorkbenchPage.vue");
-    expect(clearing).toContain("projectOptions.value.filter((option) => Boolean(option.value))");
   });
 
   it("fixes ApprovalProgressPanel remindChannel=in_app detection + popconfirm disabled, focus-trap overlay delegation, and org password drawer overlay close", () => {

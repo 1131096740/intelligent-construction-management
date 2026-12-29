@@ -77,24 +77,9 @@ function makeBaseTx(readAt: Date, project: { id: string; code: string; name: str
     effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(new Map([[project.id, ["finance_staff"]]])),
     assertProjectAccessInTransaction: jest.fn().mockResolvedValue(undefined)
   };
-  const riskReader = {
-    readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-      projectId: project.id,
-      projectCode: project.code,
-      projectName: project.name,
-      relationshipCompleteness: "complete",
-      openPendingGrossCents: 0n,
-      openCoveredCents: 0n,
-      openUncoveredCents: 0n,
-      continuedWithheldRetainedCents: 0n,
-      items: [],
-      coveredWithheldSources: []
-    })
-  };
   const service = new OperatingProjectionService(
     { $transaction: jest.fn((work: (client: unknown) => Promise<unknown>) => work(tx)) } as never,
     visibility as never,
-    riskReader as never,
     { record: jest.fn() } as never,
     { confirmPassword: jest.fn() } as never
   );

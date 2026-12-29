@@ -93,13 +93,7 @@ describe("resolveBusinessRecordRoute", () => {
     });
   });
 
-  it("resolves all 4 recordId drawer/fullscreen deep-link workbench routes", () => {
-    expect(
-      resolveBusinessRecordRoute("clearing", "case-1", { projectId: "p-1" })
-    ).toEqual({
-      path: "/清分工作台",
-      query: { recordId: "case-1", projectId: "p-1" }
-    });
+  it("resolves recordId drawer/fullscreen deep-link workbench routes", () => {
     expect(
       resolveBusinessRecordRoute("company_transfer", "tr-1", {
         projectId: "p-1"
@@ -123,10 +117,6 @@ describe("resolveBusinessRecordRoute", () => {
     expect(resolveBusinessRecordRoute("合同", "HT-001")).toBe("/合同管理/HT-001");
     expect(resolveBusinessRecordRoute("结算", "JS-001")).toBe("/结算管理/JS-001");
     expect(resolveBusinessRecordRoute("付款", "FK-001")).toBe("/付款管理/FK-001");
-    expect(resolveBusinessRecordRoute("清分事项", "cl-1")).toEqual({
-      path: "/清分工作台",
-      query: { recordId: "cl-1" }
-    });
     expect(resolveBusinessRecordRoute("contract", "")).toBeNull();
     expect(resolveBusinessRecordRoute("contract", "—")).toBeNull();
     expect(resolveBusinessRecordRoute("contract", "相关业务")).toBeNull();
@@ -408,10 +398,10 @@ describe("resolveBusinessRecordRoute", () => {
   it("stringifies route locations consistently", () => {
     expect(
       stringifyRouteLocation({
-        path: "/清分工作台",
+        path: "/公司互转台账",
         query: { recordId: "c-1", projectId: "p-2" },
         hash: "#top"
       })
-    ).toBe("/清分工作台?recordId=c-1&projectId=p-2#top");
+    ).toBe("/公司互转台账?recordId=c-1&projectId=p-2#top");
   });
 });

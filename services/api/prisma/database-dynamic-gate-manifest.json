@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 90,
-    "fullyPendingSuites": 76,
+    "pendingFiles": 87,
+    "fullyPendingSuites": 73,
     "partiallyPendingSuites": 14,
-    "pendingTests": 491,
-    "coveredFiles": 90,
-    "coveredTests": 491,
+    "pendingTests": 479,
+    "coveredFiles": 87,
+    "coveredTests": 479,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -107,29 +107,6 @@
       "runner": {
         "kind": "node",
         "path": "services/api/prisma/run-payment-execution-concurrency-local.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
-      "id": "clearing_reconciliation_pol275",
-      "pendingTests": 11,
-      "testFiles": [
-        {
-          "path": "services/api/src/database/clearing-reconciliation-concurrency.spec.ts",
-          "pendingTests": 10,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/clearing-reconciliation-legacy-compatibility.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "workspaceScript",
-        "script": "verify:pol275-clearing-reconciliation:local",
-        "path": "services/api/prisma/run-pol275-clearing-reconciliation-local.cjs",
-        "evidenceEnv": "POL275_CLEARING_RECONCILIATION_EVIDENCE_PATH"
       },
       "state": "executable_local_runner"
     },
@@ -237,7 +214,7 @@
     },
     {
       "id": "remaining_dynamic_postgresql16",
-      "pendingTests": 117,
+      "pendingTests": 116,
       "testFiles": [
         {
           "path": "services/api/src/database/operating-takeover-constraints.spec.ts",
@@ -351,11 +328,6 @@
         },
         {
           "path": "services/api/src/database/operating-ledger-concurrency.spec.ts",
-          "pendingTests": 1,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/clearing-concurrency.spec.ts",
           "pendingTests": 1,
           "suiteStatus": "fully_pending"
         },
@@ -932,9 +904,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 33,
-      "files": 88,
-      "tests": 489
+      "groups": 32,
+      "files": 85,
+      "tests": 477
     },
     "manualOnly": {
       "groups": 2,

@@ -30,7 +30,6 @@ function emptyProjectionTx(
     interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
     companyEntityVersion: { findMany: jest.fn().mockResolvedValue([]) },
-    clearingCase: { findMany: jest.fn().mockResolvedValue([]) },
     operatingFact: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([])
@@ -39,26 +38,6 @@ function emptyProjectionTx(
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([])
     }
-  };
-}
-
-function zeroRiskReader() {
-  return {
-    readClearingReconciliationRiskInTransaction: jest.fn()
-      .mockImplementation(async (
-        _tx: unknown,
-        input: { projectId: string; asOf: Date }
-      ) => ({
-        projectId: input.projectId,
-        asOf: input.asOf.toISOString(),
-        relationshipCompleteness: "complete",
-        openPendingGrossCents: 0n,
-        openCoveredCents: 0n,
-        openUncoveredCents: 0n,
-        continuedWithheldRetainedCents: 0n,
-        coveredWithheldSources: [],
-        items: []
-      }))
   };
 }
 
@@ -128,7 +107,7 @@ describe("OperatingProjectionService", () => {
       })
     };
     const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, 
       { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never,
       downloadAnomalyMonitor as never
     );
@@ -203,8 +182,7 @@ describe("OperatingProjectionService", () => {
     tx.operatingImpactEntry.findMany.mockImplementation(async (query: { where: { factId?: { in: string[] } } }) =>
       query.where.factId ? impacts.filter((impact) => query.where.factId!.in.includes(impact.factId)) : impacts);
     const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never, overviewVisibility([project.id]) as never,
-      zeroRiskReader() as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+      { $transaction: jest.fn((work) => work(tx)) } as never, overviewVisibility([project.id]) as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
     );
     const beforeRefund = await service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-24" });
     expect(beforeRefund.actualFunds.projectExternalPaidCents).toBe("12000");
@@ -282,7 +260,7 @@ describe("OperatingProjectionService", () => {
       })
     };
     const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, 
       { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never,
       downloadAnomalyMonitor as never
     );
@@ -357,7 +335,7 @@ describe("OperatingProjectionService", () => {
       })
     };
     const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, 
       { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never,
       downloadAnomalyMonitor as never
     );
@@ -480,7 +458,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -506,7 +483,7 @@ describe("OperatingProjectionService", () => {
         mockNoRefundCandidates(tx);
         const service = new OperatingProjectionService(
           { $transaction: jest.fn((work) => work(tx)) } as never,
-          overviewVisibility([project.id]) as never, zeroRiskReader() as never,
+          overviewVisibility([project.id]) as never, 
           { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
         );
         const result = service.getProjectView(actor, { projectId: project.id });
@@ -539,7 +516,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -584,7 +560,6 @@ describe("OperatingProjectionService", () => {
       prisma as never,
       {} as never,
       {} as never,
-      {} as never,
       {} as never
     );
     (service as unknown as { readLimiter: { acquire: typeof acquire } }).readLimiter = { acquire };
@@ -600,7 +575,6 @@ describe("OperatingProjectionService", () => {
 
   it("charges exactly one actor slot for both first and continuation detail entry paths", async () => {
     const service = new OperatingProjectionService(
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -641,7 +615,6 @@ describe("OperatingProjectionService", () => {
           new Map([[project.id, ["finance_staff"]]])
         )
       } as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -757,8 +730,7 @@ describe("OperatingProjectionService", () => {
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
     const audit = { record: jest.fn() };
     const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never,
-      zeroRiskReader() as never, audit as never, { confirmPassword: jest.fn() } as never
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, audit as never, { confirmPassword: jest.fn() } as never
     );
 
     const request = { projectId: project.id, pageSize: 1 };
@@ -831,7 +803,6 @@ describe("OperatingProjectionService", () => {
           new Map([[project.id, ["finance_director"]]])
         )
       } as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -900,9 +871,8 @@ describe("OperatingProjectionService", () => {
     })).not.toContainEqual({ kind: "counterparty", id: "forged-owner" });
   });
 
-  it("uses one repeatable-read read-only snapshot and passes the historical cutoff to the public #275 reader", async () => {
+  it("uses one repeatable-read read-only snapshot for historical cutoff queries", async () => {
     const readAt = new Date("2026-09-11T01:02:03.000Z");
-    const historicalCutoff = new Date("2026-09-05T15:59:59.999Z");
     const tx = {
       $executeRawUnsafe: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue([{ readAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }]),
@@ -917,8 +887,7 @@ describe("OperatingProjectionService", () => {
       operatingImpactEntry: {
         count: jest.fn().mockResolvedValue(0),
         findMany: jest.fn().mockResolvedValue([])
-      },
-      clearingCase: { findMany: jest.fn().mockResolvedValue([{ id: "case-1" }]) }
+      }
     };
     const prisma = {
       $transaction: jest.fn(async (work, options) => {
@@ -931,24 +900,10 @@ describe("OperatingProjectionService", () => {
       })
     };
     const visibility = overviewVisibility(["project-1"]);
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-        projectId: "project-1",
-        asOf: readAt.toISOString(),
-        relationshipCompleteness: "complete",
-        openPendingGrossCents: 0n,
-        openCoveredCents: 0n,
-        openUncoveredCents: 0n,
-        continuedWithheldRetainedCents: 0n,
-        coveredWithheldSources: [],
-        items: []
-      })
-    };
     mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       prisma as never,
       visibility as never,
-      clearing as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -964,16 +919,9 @@ describe("OperatingProjectionService", () => {
       "user-1",
       ["project-1"]
     );
-    expect(clearing.readClearingReconciliationRiskInTransaction).toHaveBeenCalledWith(
-      tx,
-      {
-        projectId: "project-1",
-        asOf: historicalCutoff,
-        readAt,
-        clearingCaseIds: ["case-1"]
-      }
-    );
     expect(result.scope).toEqual({ label: "单项目口径", projectCount: 1 });
+    expect(result.restrictions.openPendingReconciliationGrossCents).toBe("0");
+    expect(result.profitAndLoss.estimatedClearingExpenseCents).toBe("0");
     expect(result).not.toHaveProperty("details");
     expect(result).not.toHaveProperty("sourceDrilldown");
   });
@@ -995,7 +943,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1005,153 +952,6 @@ describe("OperatingProjectionService", () => {
       projectIds: projects.map((item) => item.id)
     })).rejects.toBeInstanceOf(ForbiddenException);
     expect(tx.operatingFact.findMany).not.toHaveBeenCalled();
-  });
-
-  it("suppresses every #275 risk detail when any case makes the scope fail closed", async () => {
-    const readAt = new Date("2026-09-11T01:02:03.000Z");
-    const tx = emptyProjectionTx(readAt, [project]);
-    tx.clearingCase.findMany.mockResolvedValue([{ id: "case-conflict" }]);
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-        projectId: project.id,
-        asOf: readAt.toISOString(),
-        relationshipCompleteness: "integrity_conflict",
-        openPendingGrossCents: null,
-        openCoveredCents: null,
-        openUncoveredCents: null,
-        continuedWithheldRetainedCents: null,
-        coveredWithheldSources: [],
-        items: []
-      })
-    };
-    const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never,
-      {
-        visibleRequestedProjectIdsInTransaction: jest.fn().mockResolvedValue([project.id]),
-        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
-          new Map([[project.id, ["finance_director"]]])
-        )
-      } as never,
-      clearing as never,
-      { record: jest.fn() } as never,
-      { confirmPassword: jest.fn() } as never
-    );
-
-    const result = await service.getProjectDetailPage("user-1", {
-      projectId: project.id,
-      pageSize: 20
-    });
-
-    expect(result.items).toEqual([]);
-    expect(result.page.nextCursor).toBeNull();
-    expect(result.projection.restrictions.openPendingReconciliationGrossCents).toBeNull();
-    expect(clearing.readClearingReconciliationRiskInTransaction).toHaveBeenCalledTimes(1);
-  });
-
-  it("maps #275 reconciliation risk into sanitized detail and source drilldown rows", async () => {
-    const readAt = new Date("2026-09-11T01:02:03.000Z");
-    const tx = emptyProjectionTx(readAt, [project]);
-    tx.clearingCase.findMany.mockResolvedValue([{ id: "case-1" }]);
-    const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never,
-      {
-        visibleRequestedProjectIdsInTransaction: jest.fn().mockResolvedValue([project.id]),
-        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
-          new Map([[project.id, ["finance_director"]]])
-        )
-      } as never,
-      {
-        readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-          projectId: project.id,
-          asOf: readAt.toISOString(),
-          relationshipCompleteness: "coverage_incomplete",
-          openPendingGrossCents: 60n,
-          openCoveredCents: 20n,
-          openUncoveredCents: 40n,
-          continuedWithheldRetainedCents: 5n,
-          coveredWithheldSources: [{
-            withheldEventVersionId: "internal-withheld-version-id",
-            openCoveredCents: 20n,
-            continuedRetainedCents: 5n
-          }],
-          items: [{
-            itemId: "internal-item-id",
-            currentRevisionId: "internal-revision-id",
-            openAmountCents: 60n,
-            openCoveredCents: 20n,
-            openUncoveredCents: 40n,
-            status: "open"
-          }]
-        })
-      } as never,
-      { record: jest.fn() } as never,
-      { confirmPassword: jest.fn() } as never
-    );
-
-    const result = await service.getProjectDetailPage("user-1", {
-      projectId: project.id,
-      sourceType: "clearing_event_version",
-      costCategoryCode: "construction_enterprise_deduction"
-    });
-
-    expect(result.projection.restrictions.openPendingReconciliationGrossCents).toBe("60");
-    expect(result.projection.sources).toContainEqual({
-      sourceTypeLabel: "施工企业清分",
-      factCount: 0,
-      impactCount: 0,
-      riskItemCount: 1,
-      signedImpactCents: "60"
-    });
-    expect(result.items).toContainEqual({
-      projectCode: project.code,
-      projectName: project.name,
-      sourceTypeLabel: "施工企业清分",
-      sourceBusinessCode: "待核对清分风险",
-      factKindLabel: "待核对关系",
-      evidenceLevel: null,
-      occurredAt: null,
-      confirmedAt: null,
-      confirmedAfterAsOf: false,
-      impactKindLabel: "待核对未结金额",
-      directionLabel: "限制",
-      signedImpactCents: "60",
-      costCategoryCode: "construction_enterprise_deduction",
-      fundPurpose: null,
-      reconciliationRisk: {
-        openPendingGrossCents: "60",
-        openCoveredCents: "20",
-        openUncoveredCents: "40",
-        continuedWithheldRetainedCents: "0",
-        statusLabel: "待核对"
-      }
-    });
-    expect(result.items).toContainEqual({
-      projectCode: project.code,
-      projectName: project.name,
-      sourceTypeLabel: "施工企业清分",
-      sourceBusinessCode: "继续暂扣风险",
-      factKindLabel: "待核对关系",
-      evidenceLevel: null,
-      occurredAt: null,
-      confirmedAt: null,
-      confirmedAfterAsOf: false,
-      impactKindLabel: "继续暂扣保留金额",
-      directionLabel: "限制",
-      signedImpactCents: "5",
-      costCategoryCode: "construction_enterprise_deduction",
-      fundPurpose: null,
-      reconciliationRisk: {
-        openPendingGrossCents: null,
-        openCoveredCents: "20",
-        openUncoveredCents: null,
-        continuedWithheldRetainedCents: "5",
-        statusLabel: "继续暂扣"
-      }
-    });
-    expect(JSON.stringify(result)).not.toContain("internal-item-id");
-    expect(JSON.stringify(result)).not.toContain("internal-revision-id");
-    expect(JSON.stringify(result)).not.toContain("internal-withheld-version-id");
-    expect(JSON.stringify(result.items)).not.toContain(project.id);
   });
 
   it("rejects a project outside the actor's existing visibility scope", async () => {
@@ -1184,7 +984,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       auth as never
     );
@@ -1319,19 +1118,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
-      {
-        readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-          projectId: "project-1",
-          asOf: readAt.toISOString(),
-          relationshipCompleteness: "complete",
-          openPendingGrossCents: 0n,
-          openCoveredCents: 0n,
-          openUncoveredCents: 0n,
-          continuedWithheldRetainedCents: 0n,
-          coveredWithheldSources: [],
-          items: []
-        })
-      } as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1399,18 +1185,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(projectIds) as never,
-      {
-        readClearingReconciliationRiskInTransaction: jest.fn()
-          .mockImplementation(async (_tx, input) => ({
-            projectId: input.projectId,
-            relationshipCompleteness: "complete",
-            openPendingGrossCents: 0n,
-            openCoveredCents: 0n,
-            openUncoveredCents: 0n,
-            continuedWithheldRetainedCents: 0n,
-            items: []
-          }))
-      } as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1464,22 +1238,10 @@ describe("OperatingProjectionService", () => {
       },
       clearingCase: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-        projectId: "project-1",
-        relationshipCompleteness: "complete",
-        openPendingGrossCents: 0n,
-        openCoveredCents: 0n,
-        openUncoveredCents: 0n,
-        continuedWithheldRetainedCents: 0n,
-        items: []
-      })
-    };
     mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(visibleProjectIds) as never,
-      clearing as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1523,7 +1285,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1571,7 +1332,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1604,7 +1364,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1645,19 +1404,6 @@ describe("OperatingProjectionService", () => {
       },
       clearingCase: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const clearing = {
-      readClearingReconciliationRiskInTransaction: jest.fn().mockImplementation(
-        async (_tx, input) => ({
-          projectId: input.projectId,
-          relationshipCompleteness: "complete",
-          openPendingGrossCents: 0n,
-          openCoveredCents: 0n,
-          openUncoveredCents: 0n,
-          continuedWithheldRetainedCents: 0n,
-          items: []
-        })
-      )
-    };
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       {
@@ -1665,7 +1411,6 @@ describe("OperatingProjectionService", () => {
           visibleProjects.map((item) => item.id)
         )
       } as never,
-      clearing as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1703,7 +1448,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility([project.id]) as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1752,7 +1496,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility([project.id]) as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1835,17 +1578,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
-      {
-        readClearingReconciliationRiskInTransaction: jest.fn().mockResolvedValue({
-          projectId: "project-1",
-          relationshipCompleteness: "complete",
-          openPendingGrossCents: 0n,
-          openCoveredCents: 0n,
-          openUncoveredCents: 0n,
-          continuedWithheldRetainedCents: 0n,
-          items: []
-        })
-      } as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1869,7 +1601,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1957,7 +1688,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1977,12 +1707,9 @@ describe("OperatingProjectionService", () => {
   it("clamps today's date-only cutoff to readAt instead of rejecting it", async () => {
     const readAt = new Date("2026-09-11T01:02:03.000Z");
     const tx = emptyProjectionTx(readAt, [project]);
-    tx.clearingCase.findMany.mockResolvedValue([{ id: "case-1" }]);
-    const clearing = zeroRiskReader();
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
-      clearing as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -1993,13 +1720,6 @@ describe("OperatingProjectionService", () => {
     })).resolves.toEqual(expect.objectContaining({
       asOf: expect.objectContaining({ businessDate: "2026-09-11" })
     }));
-    expect(clearing.readClearingReconciliationRiskInTransaction)
-      .toHaveBeenCalledWith(tx, {
-        projectId: "project-1",
-        asOf: readAt,
-        readAt,
-        clearingCaseIds: ["case-1"]
-      });
   });
 
   it.each([
@@ -2013,7 +1733,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility([project.id]) as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -2024,71 +1743,12 @@ describe("OperatingProjectionService", () => {
     })).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it("scopes #275 risk by construction enterprise and suppresses unrelated sources", async () => {
-    const readAt = new Date("2026-09-11T01:02:03.000Z");
-    const tx = emptyProjectionTx(readAt, [project]);
-    tx.projectAffiliateAssignment.findMany.mockResolvedValue([{
-      id: "assignment-1",
-      projectId: "project-1",
-      businessPartyId: "enterprise-1",
-      businessPartyVersionId: "enterprise-v1"
-    }]);
-    tx.clearingCase.findMany.mockResolvedValue([{ id: "case-1" }]);
-    const clearing = zeroRiskReader();
-    const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never,
-      overviewVisibility(["project-1"]) as never,
-      clearing as never,
-      { record: jest.fn() } as never,
-      { confirmPassword: jest.fn() } as never
-    );
-
-    await service.getProjectView("user-1", {
-      projectId: "project-1",
-      constructionEnterpriseId: "enterprise-1"
-    });
-    expect(clearing.readClearingReconciliationRiskInTransaction)
-      .toHaveBeenLastCalledWith(tx, {
-        projectId: "project-1",
-        asOf: readAt,
-        readAt,
-        clearingCaseIds: ["case-1"]
-      });
-
-    clearing.readClearingReconciliationRiskInTransaction.mockClear();
-    await service.getProjectView("user-1", {
-      projectId: "project-1",
-      sourceType: "owner_settlement"
-    });
-    expect(clearing.readClearingReconciliationRiskInTransaction).not.toHaveBeenCalled();
-
-    for (const filters of [
-      { companyEntityId: "company-1" },
-      { counterpartyId: "counterparty-1" },
-      { costCategoryCode: "materials" }
-    ]) {
-      await service.getProjectView("user-1", { projectId: "project-1", ...filters });
-    }
-    expect(clearing.readClearingReconciliationRiskInTransaction).not.toHaveBeenCalled();
-
-    await service.getProjectView("user-1", {
-      projectId: "project-1",
-      sourceType: "clearing_event_version",
-      costCategoryCode: "construction_enterprise_deduction"
-    });
-    expect(clearing.readClearingReconciliationRiskInTransaction).toHaveBeenCalledWith(
-      tx,
-      { projectId: "project-1", asOf: readAt, readAt, clearingCaseIds: ["case-1"] }
-    );
-  });
-
   it("exports a completed detailed CSV from a controlled file, protects cells, and records audit", async () => {
     const prisma = {};
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
     const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
     const service = new OperatingProjectionService(
       prisma as never,
-      {} as never,
       {} as never,
       audit as never,
       auth as never
@@ -2177,8 +1837,7 @@ describe("OperatingProjectionService", () => {
       new Map([[project.id, ["finance_director"]]])
     );
     const service = new OperatingProjectionService(
-      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never,
-      zeroRiskReader() as never, audit as never, { confirmPassword: jest.fn() } as never
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, audit as never, { confirmPassword: jest.fn() } as never
     );
     const result = service.exportView("user-1", { scopeKind: "project", projectId: project.id },
       "password", "project_operating_ledger_detail");
@@ -2197,7 +1856,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       {} as never,
       {} as never,
-      {} as never,
       { record: jest.fn() } as never,
       auth as never
     );
@@ -2213,7 +1871,6 @@ describe("OperatingProjectionService", () => {
     const audit = { record: jest.fn() };
     const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
     const service = new OperatingProjectionService(
-      {} as never,
       {} as never,
       {} as never,
       audit as never,
@@ -2257,7 +1914,6 @@ describe("OperatingProjectionService", () => {
     const service = new OperatingProjectionService(
       prisma as never,
       visibility as never,
-      {} as never,
       { record: jest.fn() } as never,
       auth as never
     );
@@ -2366,8 +2022,7 @@ describe("退款经营投影按实际账户收付", () => {
     tx.operatingImpactEntry.findMany.mockResolvedValueOnce([impactRow]).mockResolvedValueOnce([impactRow]);
     const visibility = overviewVisibility(options.allowed === false ? [] : [project.id]);
     visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
-    const service = new OperatingProjectionService({ $transaction: jest.fn((work) => work(tx)) } as never, visibility as never,
-      zeroRiskReader() as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never);
+    const service = new OperatingProjectionService({ $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never);
     return { service, refund, payment, accounts, tx, visibility };
   }
   it("甲实付120、乙账户收退20：项目净付100，甲支出120，乙收入20", async () => {
@@ -2860,7 +2515,6 @@ describe("退款经营投影按实际账户收付", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility([project.id]) as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -2928,7 +2582,6 @@ describe("退款经营投影按实际账户收付", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -3012,7 +2665,6 @@ describe("退款经营投影按实际账户收付", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );
@@ -3442,7 +3094,6 @@ describe("退款经营投影按实际账户收付", () => {
     const service = new OperatingProjectionService(
       { $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)) } as never,
       visibility as never,
-      zeroRiskReader() as never,
       { record: jest.fn() } as never,
       { confirmPassword: jest.fn() } as never
     );

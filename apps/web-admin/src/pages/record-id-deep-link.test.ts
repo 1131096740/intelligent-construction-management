@@ -5,15 +5,8 @@ import { resolveBusinessRecordRoute } from "../lib/business-record-route";
 const readPage = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
 
-describe("4 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#670)", () => {
+describe("workbench pages ?recordId= deep-link auto-expand and URL cleanup (#670)", () => {
   const workbenches = [
-    {
-      name: "ClearingWorkbenchPage",
-      file: "./clearing/ClearingWorkbenchPage.vue",
-      businessType: "clearing_case",
-      expectedPath: "/清分工作台",
-      routeContext: { projectId: "proj-1" }
-    },
     {
       name: "CompanyTransferPage",
       file: "./fund-movements/CompanyTransferPage.vue",
@@ -61,11 +54,7 @@ describe("4 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#6
     expect(source).toContain('clearRouteQueryKeys(router, route, ["recordId", "transferId"])');
   });
 
-  it("ClearingWorkbenchPage syncs selectedProjectId on cross-project deep-link and HistoryExpensePage probes scopes & resets tab on project switch", () => {
-    const clearing = readPage("./clearing/ClearingWorkbenchPage.vue");
-    expect(clearing).toContain("loaded.projectId && loaded.projectId !== selectedProjectId.value");
-    expect(clearing).toContain("selectedProjectId.value = loaded.projectId;");
-
+  it("HistoryExpensePage probes scopes & resets tab on project switch", () => {
     const history = readPage("./projects/HistoryExpensePage.vue");
     expect(history).toContain("resolveDeepLinkedBatch");
     expect(history).toContain('if (historyTab.value === "detail")');

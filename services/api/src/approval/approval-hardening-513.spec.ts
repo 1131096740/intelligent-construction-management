@@ -187,10 +187,7 @@ describe("issue #513 approval delegation, super_admin, self-review and legacy ar
         service.create("finance-1", {
           toUserId: "admin-1",
           startsAt: new Date(Date.now() - 60_000).toISOString(),
-          endsAt: new Date(Date.now() + 3600_000).toISOString(),
-          actionKey: "clearing.confirm",
-          resourceType: "clearing_event",
-          resourceId: "evt-1"
+          endsAt: new Date(Date.now() + 3600_000).toISOString()
         })
       ).rejects.toThrow("技术管理员不能作为业务审批接收人");
       expect(prisma.approvalDelegation.create).not.toHaveBeenCalled();

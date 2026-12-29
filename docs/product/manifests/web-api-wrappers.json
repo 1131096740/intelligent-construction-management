@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 64,
-    "exportedFunctionCount": 810,
-    "transportWrapperCount": 790,
+    "apiModuleCount": 63,
+    "exportedFunctionCount": 795,
+    "transportWrapperCount": 775,
     "pureExportCount": 20,
-    "mainRequestBindingCount": 859,
+    "mainRequestBindingCount": 844,
     "ticketFollowupCount": 3,
-    "requestEdgeCount": 808,
-    "productionConsumerCount": 784,
+    "requestEdgeCount": 793,
+    "productionConsumerCount": 769,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 563,
-    "reachableProductionModuleCount": 556
+    "productionModuleCount": 558,
+    "reachableProductionModuleCount": 551
   },
   "wrappers": [
     {
@@ -1419,446 +1419,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyCreatePage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "attestClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/attest",
-          "normalizedPath": "/clearing-cases/events/:param/attest",
-          "normalizedKey": "POST /clearing-cases/events/:param/attest",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "attestClearingEvent",
-              "command",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/clearing.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/confirm",
-          "normalizedPath": "/clearing-cases/events/:param/confirm",
-          "normalizedKey": "POST /clearing-cases/events/:param/confirm",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmClearingEvent",
-              "command",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/clearing.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createClearingCase",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases",
-          "normalizedPath": "/clearing-cases",
-          "normalizedKey": "POST /clearing-cases",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createClearingCase",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/:param/events",
-          "normalizedPath": "/clearing-cases/:param/events",
-          "normalizedKey": "POST /clearing-cases/:param/events",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createClearingEvent",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/clearing.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "deleteClearingEventDraft",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/draft-deletion",
-          "normalizedPath": "/clearing-cases/events/:param/draft-deletion",
-          "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "deleteClearingEventDraft",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchAffiliateClearingAuthorityOptions",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 142,
-          "method": "GET",
-          "path": "/affiliate-clearing-authorities/options",
-          "normalizedPath": "/affiliate-clearing-authorities/options",
-          "normalizedKey": "GET /affiliate-clearing-authorities/options",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchAffiliateClearingAuthorityOptions",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchClearingAllocationOptions",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 142,
-          "method": "GET",
-          "path": "/affiliate-clearing-authorities/allocation-options/:param",
-          "normalizedPath": "/affiliate-clearing-authorities/allocation-options/:param",
-          "normalizedKey": "GET /affiliate-clearing-authorities/allocation-options/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchClearingAllocationOptions",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchClearingCapabilities",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 142,
-          "method": "GET",
-          "path": "/clearing-cases/capabilities",
-          "normalizedPath": "/clearing-cases/capabilities",
-          "normalizedKey": "GET /clearing-cases/capabilities",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchClearingCapabilities",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/clearing.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchClearingCase",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 142,
-          "method": "GET",
-          "path": "/clearing-cases/:param",
-          "normalizedPath": "/clearing-cases/:param",
-          "normalizedKey": "GET /clearing-cases/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchClearingCase",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/clearing.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchClearingCases",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 142,
-          "method": "GET",
-          "path": "/clearing-cases",
-          "normalizedPath": "/clearing-cases",
-          "normalizedKey": "GET /clearing-cases",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchClearingCases",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reopenClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/reopen",
-          "normalizedPath": "/clearing-cases/events/:param/reopen",
-          "normalizedKey": "POST /clearing-cases/events/:param/reopen",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reopenClearingEvent",
-              "command",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "returnClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/return",
-          "normalizedPath": "/clearing-cases/events/:param/return",
-          "normalizedKey": "POST /clearing-cases/events/:param/return",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "returnClearingEvent",
-              "command",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviseClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 154,
-          "method": "PATCH",
-          "path": "/clearing-cases/events/:param/draft",
-          "normalizedPath": "/clearing-cases/events/:param/draft",
-          "normalizedKey": "PATCH /clearing-cases/events/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviseClearingEvent",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/clearing.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/submit",
-          "normalizedPath": "/clearing-cases/events/:param/submit",
-          "normalizedKey": "POST /clearing-cases/events/:param/submit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitClearingEvent",
-              "command",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawClearingEvent",
-      "apiFile": "apps/web-admin/src/api/clearing.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 146,
-          "method": "POST",
-          "path": "/clearing-cases/events/:param/withdraw",
-          "normalizedPath": "/clearing-cases/events/:param/withdraw",
-          "normalizedKey": "POST /clearing-cases/events/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawClearingEvent",
-              "command",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wave3-nomig-withdraw.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -17465,7 +17025,6 @@
         "apps/web-admin/src/pages/projects/components/project-operating-profile-readonly.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
         "apps/web-admin/src/pages/contracts/ContractListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
@@ -17561,7 +17120,6 @@
         "apps/web-admin/src/pages/projects/components/project-operating-profile-readonly.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
         "apps/web-admin/src/pages/contracts/ContractListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
@@ -18582,7 +18140,6 @@
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
         "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
         "apps/web-admin/src/pages/contracts/ContractListPage.vue",
         "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",

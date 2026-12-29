@@ -28,7 +28,6 @@ import { SpotProcurementAccessService } from "../spot-procurement/spot-procureme
 import { ContractEconomicReviewService } from "../contract-ledger/contract-economic-review.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { syntheticOperatingWrite } from "../operating-ledger/operating-precision.persistence.test-support";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -1265,7 +1264,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
       { provide: GENERATED_UPWARD_OPERATING_ACTIVATION, useValue: nativeGeneratedUpwardOperatingActivation },
       OperatingLedgerService,
       { provide: OperatingSourceAdapterRegistry, useFactory: () => new OperatingSourceAdapterRegistry([new ContractOperatingSourceAdapter(), new ContractEconomicReviewOperatingSourceAdapter()]) },
-      OperatingSourceReplayService, ContractEconomicReviewService, OperatingProjectionService, CompanyRoleResolverService, ClearingReconciliationReaderService,
+      OperatingSourceReplayService, ContractEconomicReviewService, OperatingProjectionService, CompanyRoleResolverService,
       { provide: ContractSealService, useFactory: () => new ContractSealService(prisma, audit, undefined, auth) },
       { provide: ContractService, useFactory: () => new ContractService(prisma, audit) },
       ...(options.legacyWorkbenchReads ? [

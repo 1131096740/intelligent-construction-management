@@ -43,7 +43,6 @@ export const organizationAdminRoleKeys = ORGANIZATION_DIRECTORY_READ_ROLE_KEYS;
 export const contractMaintenanceRoleKeys =
   ACTION_REQUIRED_ROLES["contract.create"];
 export const historyExpenseRoleKeys = navigationEntryRoleKeys("historical_expense") ?? [];
-export const clearingRoleKeys = ACTION_REQUIRED_ROLES["clearing.read"];
 export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
 export type RouteAccessMode = "public" | "authenticated_any" | "role_scoped";
@@ -228,14 +227,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "历史费用核实入账",
         component: () => import("../pages/projects/HistoryExpensePage.vue"),
         meta: { accessMode: "role_scoped", requiredRoleKeys: historyExpenseRoleKeys, title: "历史费用核实入账" }
-      },
-      {
-        path: "清分工作台",
-        component: () => import("../pages/clearing/ClearingWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped",
-          requiredGlobalRoleKeys: clearingRoleKeys,
-          title: "施工企业扣款对账"
-        }
       },
       {
         path: "项目花名册",

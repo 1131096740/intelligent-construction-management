@@ -87,7 +87,6 @@ import {
 } from "../auth/project-visibility.service";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { PrismaService } from "../database/prisma.service";
 import {
   contractKeyFromSnapshot,
@@ -129,7 +128,6 @@ const DETAIL_IMPACT_SCAN_BATCH_SIZE = 200;
 const MAX_DETAIL_SCAN_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 const MAX_DETAIL_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_EXPORT_BYTES = 8 * 1024 * 1024;
-const CLEARING_CASE_BATCH_SIZE = 25;
 const MAX_RESTRICTION_INTEGRITY_FACTS = 20_000;
 const MAX_RESTRICTION_INTEGRITY_IMPACTS = 40_000;
 const MAX_RESTRICTION_SOURCE_SNAPSHOT_BYTES = 8 * 1024 * 1024;
@@ -142,8 +140,6 @@ const MAX_READS_PER_ACTOR_PER_MINUTE = 60;
 const TRANSACTION_TIMEOUT_MS = 30_000;
 const TRANSACTION_MAX_WAIT_MS = 5_000;
 const STATEMENT_TIMEOUT_MS = 15_000;
-const CLEARING_SOURCE_TYPE = "clearing_event_version";
-const CLEARING_COST_CATEGORY_CODE = "construction_enterprise_deduction";
 
 type ProtocolReadModel<P extends 1 | 2> = P extends 2 ? OperatingProjectionV2ReadModel : OperatingProjectionReadModel;
 
@@ -255,7 +251,6 @@ export class OperatingProjectionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly projectVisibility: ProjectVisibilityService,
-    private readonly clearingReconciliation: ClearingReconciliationReaderService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
@@ -502,22 +497,9 @@ export class OperatingProjectionService {
         throw new BadRequestException("经营汇总明细上下文已变化，请重新读取首屏");
       }
       const position = cursor?.position ?? null;
-      let detailPage = position?.phase === "risks"
-        ? await this.readRiskDetailPageInTransaction(tx, context, position, pageSize)
-        : position?.phase === "done"
-          ? { items: [], nextPosition: null }
-          : await readMergedDetailPageInTransaction(tx, context, position, pageSize);
-      if (
-        detailPage.items.length === 0 &&
-        detailPage.nextPosition?.phase === "risks"
-      ) {
-        detailPage = await this.readRiskDetailPageInTransaction(
-          tx,
-          context,
-          detailPage.nextPosition,
-          pageSize
-        );
-      }
+      const detailPage = position?.phase === "risks" || position?.phase === "done"
+        ? { items: [], nextPosition: null }
+        : await readMergedDetailPageInTransaction(tx, context, position, pageSize);
       const nextCursor = detailPage.nextPosition
         ? this.detailCursor.issue({
             actorUserId,
@@ -544,99 +526,6 @@ export class OperatingProjectionService {
       return response;
     });
     return bundle.additional;
-  }
-
-  private async readRiskDetailPageInTransaction(
-    tx: Prisma.TransactionClient,
-    context: ProjectionReadContext,
-    position: Extract<OperatingProjectionCursorPosition, { phase: "risks" }>,
-    pageSize: number,
-    includeExportMetadata = false
-  ): Promise<{ items: Array<Record<string, unknown>>; nextPosition: OperatingProjectionCursorPosition | null }> {
-    if (!context.riskDetailsAllowed) return { items: [], nextPosition: null };
-    const filters = context.scope.filters;
-    if (
-      (filters?.sourceType && filters.sourceType !== CLEARING_SOURCE_TYPE) ||
-      (filters?.costCategoryCode && filters.costCategoryCode !== CLEARING_COST_CATEGORY_CODE) ||
-      filters?.companyEntityId ||
-      filters?.counterpartyId
-    ) {
-      return { items: [], nextPosition: null };
-    }
-    const items: Array<Record<string, unknown>> = [];
-    const projectIds = [...context.scope.projectIds].sort();
-    const firstProjectIndex = position.projectId
-      ? Math.max(0, projectIds.indexOf(position.projectId))
-      : 0;
-    for (let projectIndex = firstProjectIndex; projectIndex < projectIds.length; projectIndex += 1) {
-      const projectId = projectIds[projectIndex]!;
-      const assignmentIds = filters?.constructionEnterpriseId
-        ? context.affiliateAssignments
-            .filter((assignment) => assignment.projectId === projectId && [
-              assignment.id,
-              assignment.businessPartyId,
-              assignment.businessPartyVersionId
-            ].includes(filters.constructionEnterpriseId!))
-            .map((assignment) => assignment.id)
-        : undefined;
-      if (filters?.constructionEnterpriseId && !assignmentIds?.length) continue;
-      let afterCaseId = projectId === position.projectId ? position.clearingCaseId : undefined;
-      let includeAfterCase = Boolean(afterCaseId && (position.itemOffset ?? 0) > 0);
-      for (;;) {
-        const cases = await tx.clearingCase.findMany({
-          where: {
-            projectId,
-            ...(assignmentIds
-              ? { constructionEnterpriseAssignmentId: { in: assignmentIds } }
-              : {}),
-            ...(afterCaseId
-              ? { id: includeAfterCase ? { gte: afterCaseId } : { gt: afterCaseId } }
-              : {})
-          },
-          select: { id: true },
-          orderBy: { id: "asc" },
-          take: CLEARING_CASE_BATCH_SIZE
-        });
-        includeAfterCase = false;
-        if (!cases.length) break;
-        for (const clearingCase of cases) {
-          const risk = await this.clearingReconciliation
-            .readClearingReconciliationRiskInTransaction(tx, {
-              projectId,
-              asOf: context.cutoffAt,
-              readAt: context.readAt,
-              clearingCaseIds: [clearingCase.id]
-            });
-          const rows = publicRiskDetailRows(
-            projectId,
-            context.projectById.get(projectId),
-            risk,
-            includeExportMetadata
-          );
-          const offset = projectId === position.projectId &&
-            clearingCase.id === position.clearingCaseId
-            ? position.itemOffset ?? 0
-            : 0;
-          for (let index = offset; index < rows.length; index += 1) {
-            if (items.length === pageSize) {
-              return {
-                items,
-                nextPosition: {
-                  phase: "risks",
-                  projectId,
-                  clearingCaseId: clearingCase.id,
-                  itemOffset: index
-                }
-              };
-            }
-            items.push(rows[index]!);
-          }
-          afterCaseId = clearingCase.id;
-        }
-        if (cases.length < CLEARING_CASE_BATCH_SIZE) break;
-      }
-    }
-    return { items, nextPosition: null };
   }
 
   private async authorizeExportScopeBeforePassword(
@@ -830,15 +719,8 @@ export class OperatingProjectionService {
         let rowCount = 0;
         let position: OperatingProjectionCursorPosition | null = null;
         for (;;) {
-          const detailPage: ProjectionDetailPageResult = position?.phase === "risks"
-            ? await this.readRiskDetailPageInTransaction(
-                tx,
-                context,
-                position,
-                DETAIL_IMPACT_SCAN_BATCH_SIZE,
-                true
-              )
-            : position?.phase === "done"
+          const detailPage: ProjectionDetailPageResult =
+            position?.phase === "risks" || position?.phase === "done"
               ? { items: [], nextPosition: null }
               : await readMergedDetailPageInTransaction(
                   tx,
@@ -2065,17 +1947,10 @@ export class OperatingProjectionService {
               ];
             })
           : [];
-      const riskByProject = (await this.readRiskByProjectInBatches(
-        tx,
-        projectIds,
-        cutoffAt,
-        readAt,
-        input.scope.filters,
-        filterAffiliateAssignments
-      )).map((risk) => ({
-        ...risk,
-        projectCode: projectById.get(risk.projectId)?.code ?? "未知项目",
-        projectName: projectById.get(risk.projectId)?.name ?? "未知项目"
+      const riskByProject = projectIds.map((projectId) => ({
+        ...zeroClearingRisk(projectId),
+        projectCode: projectById.get(projectId)?.code ?? "未知项目",
+        projectName: projectById.get(projectId)?.name ?? "未知项目"
       }));
       const restrictionSources: ProjectionRestrictionSourceInput[] = [];
       const replacementImpacts: StoredOperatingImpact[] = [];
@@ -2458,179 +2333,6 @@ export class OperatingProjectionService {
       }
       throw error;
     }
-  }
-
-  private async readRiskByProjectInBatches(
-    tx: Prisma.TransactionClient,
-    projectIds: string[],
-    cutoffAt: Date,
-    readAt: Date,
-    filters: ProjectionFilters | undefined,
-    affiliateAssignments: Array<{
-      id: string;
-      projectId: string;
-      businessPartyId: string;
-      businessPartyVersionId: string;
-    }>
-  ): Promise<ProjectionRiskInput[]> {
-    if (
-      (filters?.sourceType && filters.sourceType !== CLEARING_SOURCE_TYPE) ||
-      (filters?.costCategoryCode &&
-        filters.costCategoryCode !== CLEARING_COST_CATEGORY_CODE) ||
-      filters?.companyEntityId ||
-      filters?.counterpartyId
-    ) {
-      return projectIds.map(zeroClearingRisk);
-    }
-    const assignmentIdsByProject = filters?.constructionEnterpriseId
-      ? new Map(
-          projectIds.map((projectId) => [
-            projectId,
-            affiliateAssignments
-              .filter(
-                (assignment) =>
-                  assignment.projectId === projectId &&
-                  [
-                    assignment.id,
-                    assignment.businessPartyId,
-                    assignment.businessPartyVersionId
-                  ].includes(filters.constructionEnterpriseId!)
-              )
-              .map((assignment) => assignment.id)
-          ])
-        )
-      : null;
-
-    if (projectIds.length > 1) {
-      const eligibleProjectIds = assignmentIdsByProject
-        ? projectIds.filter((projectId) => (assignmentIdsByProject.get(projectId)?.length ?? 0) > 0)
-        : projectIds;
-      const casesByProject = new Map<string, string[]>();
-      let batchPrefetchUsable = true;
-
-      for (const projectBatch of batches(eligibleProjectIds, PROJECT_QUERY_BATCH_SIZE)) {
-        const allowedAssignments = assignmentIdsByProject
-          ? Array.from(
-              new Set(projectBatch.flatMap((projectId) => assignmentIdsByProject.get(projectId) ?? []))
-            )
-          : null;
-        let afterCaseId: string | undefined;
-        for (;;) {
-          const rows = await tx.clearingCase.findMany({
-            where: {
-              projectId: { in: projectBatch },
-              ...(allowedAssignments
-                ? { constructionEnterpriseAssignmentId: { in: allowedAssignments } }
-                : {}),
-              ...(afterCaseId ? { id: { gt: afterCaseId } } : {})
-            },
-            select: {
-              id: true,
-              projectId: true,
-              ...(assignmentIdsByProject ? { constructionEnterpriseAssignmentId: true } : {})
-            },
-            orderBy: { id: "asc" },
-            take: DATABASE_IN_BATCH_SIZE
-          });
-          if (!rows.length) break;
-          for (const row of rows as Array<{
-            id: string;
-            projectId?: string;
-            constructionEnterpriseAssignmentId?: string;
-          }>) {
-            if (typeof row.projectId !== "string") {
-              batchPrefetchUsable = false;
-              break;
-            }
-            if (assignmentIdsByProject) {
-              const allowedForProject = assignmentIdsByProject.get(row.projectId);
-              if (
-                !allowedForProject ||
-                typeof row.constructionEnterpriseAssignmentId !== "string" ||
-                !allowedForProject.includes(row.constructionEnterpriseAssignmentId)
-              ) {
-                continue;
-              }
-            }
-            const bucket = casesByProject.get(row.projectId) ?? [];
-            bucket.push(row.id);
-            casesByProject.set(row.projectId, bucket);
-          }
-          if (!batchPrefetchUsable) break;
-          afterCaseId = rows.at(-1)!.id;
-          if (rows.length < DATABASE_IN_BATCH_SIZE) break;
-        }
-        if (!batchPrefetchUsable) break;
-      }
-
-      if (batchPrefetchUsable) {
-        const batchedResults: ProjectionRiskInput[] = [];
-        for (const projectId of projectIds) {
-          const projectCaseIds = casesByProject.get(projectId);
-          if (!projectCaseIds?.length) {
-            batchedResults.push(zeroClearingRisk(projectId));
-            continue;
-          }
-          let summary = zeroClearingRisk(projectId);
-          for (const caseBatch of batches(projectCaseIds, CLEARING_CASE_BATCH_SIZE)) {
-            const risk = await this.clearingReconciliation
-              .readClearingReconciliationRiskInTransaction(tx, {
-                projectId,
-                asOf: cutoffAt,
-                readAt,
-                clearingCaseIds: caseBatch
-              });
-            summary = mergeRiskSummary(summary, summarizeRisk(projectId, risk));
-          }
-          batchedResults.push(summary);
-        }
-        return batchedResults;
-      }
-    }
-
-    const results: ProjectionRiskInput[] = [];
-    for (const projectId of projectIds) {
-      const assignmentIds = assignmentIdsByProject?.get(projectId);
-      if (filters?.constructionEnterpriseId && !assignmentIds?.length) {
-        results.push(zeroClearingRisk(projectId));
-        continue;
-      }
-      let summary = zeroClearingRisk(projectId);
-      let afterCaseId: string | undefined;
-      let caseCount = 0;
-      for (;;) {
-        const cases = await tx.clearingCase.findMany({
-          where: {
-            projectId,
-            ...(assignmentIds
-              ? { constructionEnterpriseAssignmentId: { in: assignmentIds } }
-              : {}),
-            ...(afterCaseId ? { id: { gt: afterCaseId } } : {})
-          },
-          select: { id: true },
-          orderBy: { id: "asc" },
-          take: CLEARING_CASE_BATCH_SIZE
-        });
-        if (!cases.length) break;
-        caseCount += cases.length;
-        const risk = await this.clearingReconciliation
-          .readClearingReconciliationRiskInTransaction(tx, {
-            projectId,
-            asOf: cutoffAt,
-            readAt,
-            clearingCaseIds: cases.map((item) => item.id)
-          });
-        summary = mergeRiskSummary(summary, summarizeRisk(projectId, risk));
-        afterCaseId = cases.at(-1)!.id;
-        if (cases.length < CLEARING_CASE_BATCH_SIZE) break;
-      }
-      if (caseCount === 0) {
-        results.push(zeroClearingRisk(projectId));
-        continue;
-      }
-      results.push(summary);
-    }
-    return results;
   }
 
   private async resolveProjectIdsInTransaction(
@@ -3271,9 +2973,7 @@ async function readFactDetailPageInTransaction(
   if (!retainCursor) for (const item of items) delete item._cursor;
   return {
     items,
-    nextPosition: riskFiltersEligible(context.scope.filters)
-      ? { phase: "risks" }
-      : null
+    nextPosition: null
   };
 }
 
@@ -3386,109 +3086,10 @@ async function readMergedDetailPageInTransaction(
   );
   return {
     items: merged.items.map((row) => row.item),
-    nextPosition: merged.next ? { phase: "facts", occurredAt: merged.next.occurredAt, impactId: merged.next.id, source: merged.next.source }
-      : riskFiltersEligible(context.scope.filters) ? { phase: "risks" } : null
+    nextPosition: merged.next
+      ? { phase: "facts", occurredAt: merged.next.occurredAt, impactId: merged.next.id, source: merged.next.source }
+      : null
   };
-}
-
-function riskFiltersEligible(filters: ProjectionFilters | undefined): boolean {
-  return !(
-    (filters?.sourceType && filters.sourceType !== CLEARING_SOURCE_TYPE) ||
-    (filters?.costCategoryCode && filters.costCategoryCode !== CLEARING_COST_CATEGORY_CODE) ||
-    filters?.companyEntityId ||
-    filters?.counterpartyId
-  );
-}
-
-function publicRiskDetailRows(
-  projectId: string,
-  project: { code: string; name: string } | undefined,
-  risk: Pick<ProjectionRiskInput,
-    "relationshipCompleteness" |
-    "openPendingGrossCents" |
-    "openCoveredCents" |
-    "openUncoveredCents" |
-    "continuedWithheldRetainedCents" |
-    "coveredWithheldSources" |
-    "items">,
-  includeExportMetadata = false
-): Array<Record<string, unknown>> {
-  const summary = summarizeRisk(projectId, risk);
-  const moneyKnown = summary.breakdownConsistent &&
-    !["legacy_unmodeled", "integrity_conflict"].includes(risk.relationshipCompleteness) &&
-    risk.openPendingGrossCents !== null &&
-    risk.openCoveredCents !== null &&
-    risk.openUncoveredCents !== null &&
-    risk.continuedWithheldRetainedCents !== null;
-  if (!moneyKnown) return [];
-  const base = {
-    projectCode: project?.code ?? "未知项目",
-    projectName: project?.name ?? "未知项目",
-    sourceTypeLabel: "施工企业清分",
-    factKindLabel: "待核对关系",
-    evidenceLevel: null,
-    occurredAt: null,
-    confirmedAt: null,
-    confirmedAfterAsOf: false,
-    directionLabel: "限制",
-    costCategoryCode: CLEARING_COST_CATEGORY_CODE,
-    fundPurpose: null
-  };
-  return [
-    ...risk.items.map((item) => ({
-      ...base,
-      sourceBusinessCode: "待核对清分风险",
-      impactKindLabel: "待核对未结金额",
-      signedImpactCents: item.openAmountCents.toString(),
-      reconciliationRisk: {
-        openPendingGrossCents: item.openAmountCents.toString(),
-        openCoveredCents: item.openCoveredCents.toString(),
-        openUncoveredCents: item.openUncoveredCents.toString(),
-        continuedWithheldRetainedCents: "0",
-        statusLabel: riskStatusLabel(item.status)
-      },
-      ...(includeExportMetadata ? {
-        _export: {
-          sourceType: CLEARING_SOURCE_TYPE,
-          factKind: "clearing_reconciliation_risk",
-          impactKind: "clearing_open_reconciliation_risk",
-          factAmountCents: item.openAmountCents.toString(),
-          subjectLabels: []
-        } satisfies ProjectionExportMetadata
-      } : {})
-    })),
-    ...risk.coveredWithheldSources
-      .filter((source) => source.continuedRetainedCents > 0n)
-      .map((source) => ({
-        ...base,
-        sourceBusinessCode: "继续暂扣风险",
-        impactKindLabel: "继续暂扣保留金额",
-        signedImpactCents: source.continuedRetainedCents.toString(),
-        reconciliationRisk: {
-          openPendingGrossCents: null,
-          openCoveredCents: source.openCoveredCents.toString(),
-          openUncoveredCents: null,
-          continuedWithheldRetainedCents: source.continuedRetainedCents.toString(),
-          statusLabel: "继续暂扣"
-        },
-        ...(includeExportMetadata ? {
-          _export: {
-            sourceType: CLEARING_SOURCE_TYPE,
-            factKind: "clearing_reconciliation_risk",
-            impactKind: "clearing_continued_withheld_risk",
-            factAmountCents: source.continuedRetainedCents.toString(),
-            subjectLabels: []
-          } satisfies ProjectionExportMetadata
-        } : {})
-      }))
-  ];
-}
-
-function riskStatusLabel(value: ProjectionRiskInput["items"][number]["status"]): string {
-  if (value === "open") return "待核对";
-  if (value === "partially_resolved") return "部分已核定";
-  if (value === "resolved") return "已核定";
-  return "定义反向待纠正";
 }
 async function* operatingFactPages<Fact extends { id: string }>(
   projectIds: string[],
@@ -3966,105 +3567,6 @@ function zeroClearingRisk(projectId: string): ProjectionRiskInput {
     retainedSourceCount: 0,
     retainedSourceCents: 0n
   };
-}
-
-function summarizeRisk(
-  projectId: string,
-  risk: Pick<ProjectionRiskInput,
-    "relationshipCompleteness" |
-    "openPendingGrossCents" |
-    "openCoveredCents" |
-    "openUncoveredCents" |
-    "continuedWithheldRetainedCents" |
-    "coveredWithheldSources" |
-    "items">
-): ProjectionRiskInput {
-  const items = risk.items ?? [];
-  const sources = risk.coveredWithheldSources ?? [];
-  const itemTotals = items.reduce((totals, item) => ({
-    gross: totals.gross + item.openAmountCents,
-    covered: totals.covered + item.openCoveredCents,
-    uncovered: totals.uncovered + item.openUncoveredCents,
-    consistent: totals.consistent &&
-      item.openAmountCents === item.openCoveredCents + item.openUncoveredCents
-  }), { gross: 0n, covered: 0n, uncovered: 0n, consistent: true });
-  const sourceCovered = sources.reduce((sum, source) => sum + source.openCoveredCents, 0n);
-  const retained = sources.reduce((sum, source) => sum + source.continuedRetainedCents, 0n);
-  const valuesKnown = risk.openPendingGrossCents !== null &&
-    risk.openCoveredCents !== null &&
-    risk.openUncoveredCents !== null &&
-    risk.continuedWithheldRetainedCents !== null;
-  const breakdownConsistent = valuesKnown
-    ? itemTotals.consistent &&
-      itemTotals.gross === risk.openPendingGrossCents &&
-      itemTotals.covered === risk.openCoveredCents &&
-      itemTotals.uncovered === risk.openUncoveredCents &&
-      sourceCovered === risk.openCoveredCents &&
-      retained === risk.continuedWithheldRetainedCents
-    : items.length === 0 && sources.length === 0;
-  const retainedSources = sources.filter((source) => source.continuedRetainedCents > 0n);
-  return {
-    projectId,
-    relationshipCompleteness: risk.relationshipCompleteness,
-    openPendingGrossCents: risk.openPendingGrossCents,
-    openCoveredCents: risk.openCoveredCents,
-    openUncoveredCents: risk.openUncoveredCents,
-    continuedWithheldRetainedCents: risk.continuedWithheldRetainedCents,
-    coveredWithheldSources: [],
-    items: [],
-    breakdownConsistent,
-    riskItemCount: items.length,
-    riskItemGrossCents: itemTotals.gross,
-    retainedSourceCount: retainedSources.length,
-    retainedSourceCents: retainedSources.reduce(
-      (sum, source) => sum + source.continuedRetainedCents,
-      0n
-    )
-  };
-}
-
-function mergeRiskSummary(
-  left: ProjectionRiskInput,
-  right: ProjectionRiskInput
-): ProjectionRiskInput {
-  const sumNullable = (a: bigint | null, b: bigint | null) =>
-    a === null || b === null ? null : a + b;
-  return {
-    projectId: left.projectId,
-    relationshipCompleteness: mergeRiskCompleteness(
-      left.relationshipCompleteness,
-      right.relationshipCompleteness
-    ),
-    openPendingGrossCents: sumNullable(
-      left.openPendingGrossCents,
-      right.openPendingGrossCents
-    ),
-    openCoveredCents: sumNullable(left.openCoveredCents, right.openCoveredCents),
-    openUncoveredCents: sumNullable(left.openUncoveredCents, right.openUncoveredCents),
-    continuedWithheldRetainedCents: sumNullable(
-      left.continuedWithheldRetainedCents,
-      right.continuedWithheldRetainedCents
-    ),
-    coveredWithheldSources: [],
-    items: [],
-    breakdownConsistent: (left.breakdownConsistent ?? false) &&
-      (right.breakdownConsistent ?? false),
-    riskItemCount: (left.riskItemCount ?? 0) + (right.riskItemCount ?? 0),
-    riskItemGrossCents: (left.riskItemGrossCents ?? 0n) +
-      (right.riskItemGrossCents ?? 0n),
-    retainedSourceCount: (left.retainedSourceCount ?? 0) +
-      (right.retainedSourceCount ?? 0),
-    retainedSourceCents: (left.retainedSourceCents ?? 0n) +
-      (right.retainedSourceCents ?? 0n)
-  };
-}
-
-function mergeRiskCompleteness(
-  left: ProjectionRiskInput["relationshipCompleteness"],
-  right: ProjectionRiskInput["relationshipCompleteness"]
-): ProjectionRiskInput["relationshipCompleteness"] {
-  const order = ["complete", "coverage_incomplete", "legacy_unmodeled", "integrity_conflict"] as const;
-  return order[Math.max(order.indexOf(left), order.indexOf(right))]!;
 }
 
 function canonicalAffiliateAssignments(assignments: Array<{

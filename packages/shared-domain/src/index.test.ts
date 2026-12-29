@@ -3,7 +3,6 @@ import {
   ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES,
   BANK_FEE_CATEGORIES,
   CANONICAL_CONTRACT_TYPE_KEYS,
-  CLEARING_EVENT_TRANSITIONS,
   EMPLOYEE_LOAN_BORROWER_KINDS,
   LEGACY_APPROVAL_ACTION_ALIASES,
   SENSITIVE_ACTION_ERROR_CODES,
@@ -12,7 +11,6 @@ import {
   buildContributorKey,
   buildEmployeeLoanBorrowerKey,
   buildOutboundLoanCounterpartyKey,
-  canRunClearingEventAction,
   canonicalContractTypeLabel,
   contractInvoiceTypeLabel,
   evaluateOutboundLoanOverdue,
@@ -128,8 +126,6 @@ describe("shared-domain public entry", () => {
   });
 
   it("exports workflow transitions, vocabulary normalizers, and sensitive action error codes", () => {
-    expect(CLEARING_EVENT_TRANSITIONS.reopen.nextStatus).toBe("draft");
-    expect(typeof canRunClearingEventAction).toBe("function");
     expect(LEGACY_APPROVAL_ACTION_ALIASES.reject_previous).toBe("return_to_previous");
     expect(normalizeApprovalAction("reject_previous")).toBe("return_to_previous");
     expect(isReturnToPreviousAction("return_to_previous")).toBe(true);

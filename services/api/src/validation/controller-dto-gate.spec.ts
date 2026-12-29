@@ -8,10 +8,6 @@ import {
 } from "../approval/dto/approval-form.dto";
 import { CreateApprovalDelegationDto } from "../approval/dto/create-approval-delegation.dto";
 import {
-  ConfirmClearingEventDto,
-  CreateClearingCaseDto
-} from "../clearing/clearing.dto";
-import {
   SignedContractArchiveV2Pipe,
   SignedContractArchiveV2RequestDto
 } from "../contract/dto/contract-lifecycle-v2.dto";
@@ -48,20 +44,18 @@ describe("controller DTO gate compatibility with ApiValidationPipe", () => {
   const pipe = createApiValidationPipe();
 
   it("strips ES2022 undefined class fields while preserving null and nested values", () => {
-    const instance = new CreateClearingCaseDto();
-    instance.idempotencyKey = "idem-1";
-    instance.expectedRevision = 0;
-    instance.category = "deposit";
-    instance.authoritySelectionRef = "auth-ref-1";
+    const instance = new CreateApprovalDelegationDto();
+    instance.toUserId = "u2";
+    instance.startsAt = "2026-01-01T00:00:00Z";
+    instance.endsAt = "2026-01-02T00:00:00Z";
 
-    expect(Object.hasOwn(instance, "projectId")).toBe(true);
+    expect(Object.hasOwn(instance, "actionKey")).toBe(true);
     const cleaned = stripUndefinedDtoFields(instance);
-    expect(Object.hasOwn(cleaned, "projectId")).toBe(false);
+    expect(Object.hasOwn(cleaned, "actionKey")).toBe(false);
     expect(cleaned).toEqual({
-      idempotencyKey: "idem-1",
-      expectedRevision: 0,
-      category: "deposit",
-      authoritySelectionRef: "auth-ref-1"
+      toUserId: "u2",
+      startsAt: "2026-01-01T00:00:00Z",
+      endsAt: "2026-01-02T00:00:00Z"
     });
   });
 
@@ -297,7 +291,7 @@ describe("controller DTO gate compatibility with ApiValidationPipe", () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it("validates economic review, clearing, approval, project, fund execution, and upload DTOs", async () => {
+  it("validates economic review, approval, project, fund execution, and upload DTOs", async () => {
     await expect(
       pipe.transform(
         {
@@ -335,17 +329,6 @@ describe("controller DTO gate compatibility with ApiValidationPipe", () => {
         { type: "body", metatype: PrepareEconomicSettlementDto }
       )
     ).resolves.toMatchObject({ sourceRef: "settlement:s1" });
-
-    await expect(
-      pipe.transform(
-        {
-          idempotencyKey: randomUUID(),
-          expectedRevision: 1,
-          allocations: [{ sourceKind: "authority_cap", amountCents: "100" }]
-        },
-        { type: "body", metatype: ConfirmClearingEventDto }
-      )
-    ).resolves.toMatchObject({ expectedRevision: 1 });
 
     await expect(
       pipe.transform(

@@ -40,7 +40,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(56);
+    expect(SOURCES).toHaveLength(54);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -548,20 +548,7 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(ownerSupp?.nodes[0]).toMatchObject({ roleKeys: ["contract_director"], status: "处理中" });
   });
 
-  it("projects clearing_event, affiliate_clearing_authority, and fund_movement", async () => {
-    const clearing = await load("clearing_event", {
-      clearingEvent: [row({ clearingCaseId: "case-1", workflowStatus: "submitted", currentVersionNo: 1, createdByUserId: "acc" })],
-      clearingCase: [row({ id: "case-1", projectId: "p-1", governedSubjectKey: "TAX-01" })],
-      clearingEventVersion: [row({ id: "ver-1", clearingEventId: "item", versionNo: 1, createdByUserId: "acc" })]
-    });
-    expect(clearing?.projectId).toBe("p-1");
-    expect(clearing?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
-
-    const authority = await load("affiliate_clearing_authority", {
-      affiliateClearingAuthorityVersion: [row({ status: "submitted", createdByUserId: "c1", submittedByUserId: "s1", protocolReferenceSnapshot: "AUTH-1" })]
-    });
-    expect(authority?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", excludeUserIds: ["c1", "s1"], status: "处理中" });
-
+  it("projects fund_movement", async () => {
     const movement = await load("fund_movement", {
       fundMovement: [row({ status: "submitted", sourceProjectId: "p-src", createdByUserId: "acc", kind: "cross_project_payment" })]
     });

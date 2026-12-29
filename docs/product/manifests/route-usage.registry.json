@@ -3,34 +3,28 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 913,
-    "classificationOverrideCount": 127,
-    "derivedProductionPageCount": 786,
-    "classificationOverrideSha256": "e3ff47a4729aaf80362d452f7e14db203fcf04791cb2f25aa18ca4aef0a26f39",
-    "consumerSurfaceOverrideSha256": "b45754dd32891551f295814ad1f754bfe64edafb81bcf2f894f91cf3fbfae36d",
+    "routeCount": 892,
+    "classificationOverrideCount": 121,
+    "derivedProductionPageCount": 771,
+    "classificationOverrideSha256": "9f4c30ed0c1a32e71aedf67920c0de440edd13690514cce2778302a49e806e17",
+    "consumerSurfaceOverrideSha256": "a9f0bbd8bcb9e55d70dd9a483f1740f90c8324e95de84447f1615c2c867fe87d",
     "usageCounts": {
-      "page": 805,
+      "page": 790,
       "external_takeover": 20,
       "exit_candidate": 13,
-      "internal_task": 75,
+      "internal_task": 69,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 814,
+      "web_api_wrapper": 799,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 73,
+      "operator_endpoint": 67,
       "none": 14
     }
   },
   "overrides": [
-    {
-      "method": "GET",
-      "path": "/clearing-cases/reconciliation-risk",
-      "usage": "internal_task",
-      "reason": "pol_275_controlled_reconciliation_risk_user_read_no_page_consumer_future_pol_108_uses_internal_seam"
-    },
     {
       "method": "GET",
       "path": "/operating-projections/as-of",
@@ -354,36 +348,6 @@
       "path": "/business-entry-definitions/:sceneKey/validate",
       "usage": "external_takeover",
       "reason": "controlled_business_entry_definition_backend_surface"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities",
-      "usage": "internal_task",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/confirm",
-      "usage": "internal_task",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/return",
-      "usage": "internal_task",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/submit",
-      "usage": "internal_task",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/withdraw",
-      "usage": "internal_task",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
     },
     {
       "method": "GET",
@@ -791,12 +755,6 @@
   "consumerSurfaceOverrides": [
     {
       "method": "GET",
-      "path": "/clearing-cases/reconciliation-risk",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_275_controlled_user_read_endpoint_no_page_consumer"
-    },
-    {
-      "method": "GET",
       "path": "/operating-projections/as-of/details",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_108_authenticated_finance_detail_endpoint"
@@ -844,36 +802,6 @@
       "path": "/draft-retention/controlled-entry",
       "consumerSurface": "operator_endpoint",
       "reason": "super_admin_controlled_preview_entry_execute_forbidden"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/confirm",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/return",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/submit",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/affiliate-clearing-authorities/:authorityId/withdraw",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
     },
     {
       "method": "GET",

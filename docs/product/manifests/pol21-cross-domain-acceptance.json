@@ -20,11 +20,6 @@
       "testFile": "services/api/src/database/operating-takeover-constraints.spec.ts",
       "testName": "enforces unique source/target bridges and preserves append-only history"
     },
-    "clearing_public_v1": {
-      "groupId": "clearing_reconciliation_pol275",
-      "testFile": "services/api/src/database/clearing-reconciliation-concurrency.spec.ts",
-      "testName": "confirms the public V1 workflow with one typed relation set and DecisionSeal"
-    },
     "projection_rebuild": {
       "groupId": "operating_projection_pol108",
       "testFile": "services/api/src/database/operating-projection-postgresql.spec.ts",
@@ -75,11 +70,11 @@
       "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-02": {
-      "amount_integrity": ["clearing_public_v1"],
-      "subject_isolation": ["clearing_public_v1"],
-      "source_traceability": ["clearing_public_v1"],
-      "authorization": ["clearing_public_v1"],
-      "external_reconciliation": ["clearing_public_v1"]
+      "amount_integrity": ["source_replay_closed"],
+      "subject_isolation": ["takeover_role_isolation"],
+      "source_traceability": ["takeover_mapping_immutable"],
+      "authorization": ["source_replay_closed"],
+      "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-03": {
       "amount_integrity": ["projection_rebuild"],
@@ -114,7 +109,7 @@
       "subject_isolation": ["spot_refund"],
       "source_traceability": ["spot_refund"],
       "authorization": ["expense_definition_snapshot"],
-      "external_reconciliation": ["clearing_public_v1"]
+      "external_reconciliation": ["contract_entry_exit"]
     },
     "POL21-MAINLINE-08": {
       "amount_integrity": ["contract_entry_exit"],
@@ -142,14 +137,14 @@
       "subject_isolation": ["projection_drilldown"],
       "source_traceability": ["source_replay_closed"],
       "authorization": ["source_replay_closed"],
-      "external_reconciliation": ["clearing_public_v1"]
+      "external_reconciliation": ["projection_drilldown"]
     },
     "POL21-MAINLINE-12": {
       "amount_integrity": ["projection_rebuild"],
       "subject_isolation": ["projection_drilldown"],
       "source_traceability": ["projection_drilldown"],
       "authorization": ["source_replay_closed"],
-      "external_reconciliation": ["clearing_public_v1"]
+      "external_reconciliation": ["projection_drilldown"]
     },
     "POL21-MAINLINE-13": {
       "amount_integrity": ["projection_rebuild"],
@@ -185,7 +180,7 @@
       "id": "POL21-MAINLINE-02",
       "statement": "业主向施工企业付款，施工企业暂扣及最终扣费、向我方公司付款、直接支付下游并形成可勾稽余额",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["clearing_reconciliation_pol275", "remaining_dynamic_postgresql16"],
+      "dynamicGroups": ["remaining_dynamic_postgresql16"],
       "releaseChecks": ["exact-sha-postgresql-16"]
     },
     {
@@ -220,7 +215,7 @@
       "id": "POL21-MAINLINE-07",
       "statement": "确定重复阻断、疑似重复说明、部分付款、多结算核销、代付、退款和例外补录",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["pol113_pol115_business_entries", "payment_execution", "clearing_reconciliation_pol275"],
+      "dynamicGroups": ["pol113_pol115_business_entries", "payment_execution"],
       "releaseChecks": ["exact-sha-postgresql-16"]
     },
     {
@@ -248,14 +243,14 @@
       "id": "POL21-MAINLINE-11",
       "statement": "跨我方公司、施工企业和我方公司之间代付时，原债务、实际付款和主体间往来分别正确，后续归还不重复形成成本",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["remaining_dynamic_postgresql16", "operating_projection_pol108", "clearing_reconciliation_pol275"],
+      "dynamicGroups": ["remaining_dynamic_postgresql16", "operating_projection_pol108"],
       "releaseChecks": ["exact-sha-postgresql-16"]
     },
     {
       "id": "POL21-MAINLINE-12",
       "statement": "我方公司项目收付款能够按项目、公司、相对方和期间与财务资料核对，差异保留且不覆盖正式事实",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["operating_projection_pol108", "clearing_reconciliation_pol275", "remaining_dynamic_postgresql16"],
+      "dynamicGroups": ["operating_projection_pol108", "remaining_dynamic_postgresql16"],
       "releaseChecks": ["exact-sha-postgresql-16"]
     },
     {

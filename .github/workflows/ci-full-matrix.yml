@@ -236,7 +236,6 @@ jobs:
           - contract_template_scenario
           - contract_settlement_v2
           - payment_execution
-          - clearing_reconciliation_pol275
           - operating_projection_pol108
           - operating_projection_pol108_facts
           - operating_projection_pol108_impacts
@@ -299,18 +298,6 @@ jobs:
 
       - name: Install frozen dependencies
         run: CI=true pnpm install --frozen-lockfile
-
-      - name: Prefetch POL-275 reviewed-base frozen dependencies
-        if: ${{ matrix.group == 'clearing_reconciliation_pol275' }}
-        run: |
-          set -euo pipefail
-          legacy_sha="$(node -p "require('./services/api/prisma/run-pol275-clearing-reconciliation-local.cjs').REVIEWED_BASE_SHA")"
-          legacy_root="$(mktemp -d "$RUNNER_TEMP/pol275-reviewed-dependencies.XXXXXX")"
-          trap 'rm -rf "$legacy_root"' EXIT
-          git show "$legacy_sha:pnpm-lock.yaml" > "$legacy_root/pnpm-lock.yaml"
-          lock_sha="$(sha256sum "$legacy_root/pnpm-lock.yaml" | cut -d ' ' -f 1)"
-          pnpm --dir "$legacy_root" fetch --ignore-scripts
-          test "$(sha256sum "$legacy_root/pnpm-lock.yaml" | cut -d ' ' -f 1)" = "$lock_sha"
 
       - name: Prefer official HTTPS Ubuntu mirrors
         run: |
@@ -499,15 +486,11 @@ jobs:
               operating_projection_pol108_facts) lane=pol108-facts ;;
               operating_projection_pol108_impacts) lane=pol108-impacts ;;
               project_financing_quota) lane=pfq ;;
-              clearing_reconciliation_pol275) lane=pol275 ;;
               employee_onboarding) lane=onboarding ;;
               general_procurement) lane=procurement ;;
               *) lane= ;;
             esac
             if [[ -n "$lane" ]]; then
-              if [[ "$lane" == pol275 ]] && (( ${#mode_args[@]} )); then
-                exec bash .github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh "$CI_SOURCE_SHA" "$lane" "${mode_args[@]}" "$predecessor"
-              fi
               exec bash .github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh "$CI_SOURCE_SHA" "$lane" ${mode_args[@]+"${mode_args[@]}"}
             fi
           fi
@@ -531,7 +514,6 @@ jobs:
                 operating_projection_pol108) exec bash .github/task12-install-290/run.sh pol108-core ;;
                 operating_projection_pol108_facts) exec bash .github/task12-install-290/run.sh pol108-facts ;;
                 operating_projection_pol108_impacts) exec bash .github/task12-install-290/run.sh pol108-impacts ;;
-                clearing_reconciliation_pol275) exec bash .github/task12-install-290/run.sh pol275 ;;
                 task398_shared_standard) exec bash .github/task12-install-290/standard/run.sh ;;
                 task407_public_cash_handover) exec bash .github/task12-install-290/cash-principal/run.sh cash-handover ;;
                 task409_principal_return) exec bash .github/task12-install-290/cash-principal/run.sh principal-return ;;
@@ -546,7 +528,6 @@ jobs:
               operating_projection_pol108) exec bash .github/task12-install-289/run.sh pol108-core ;;
               operating_projection_pol108_facts) exec bash .github/task12-install-289/run.sh pol108-facts ;;
               operating_projection_pol108_impacts) exec bash .github/task12-install-289/run.sh pol108-impacts ;;
-              clearing_reconciliation_pol275) exec bash .github/task12-install-289/run.sh pol275 ;;
               project_financing_quota) exec bash .github/task12-install-289/run.sh pfq ;;
             esac
           fi

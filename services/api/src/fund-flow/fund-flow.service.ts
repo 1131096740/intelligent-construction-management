@@ -295,10 +295,6 @@ function resolveFundFlowTargetPath(input: {
     text(snapshot.temporaryAdvanceId) ??
     text(snapshot.temporaryContractAdvanceId) ??
     text(snapshot.advanceId);
-  const clearingCaseId =
-    text(input.clearingCaseId) ??
-    text(snapshot.clearingCaseId) ??
-    text(snapshot.caseId);
 
   switch (input.sourceType) {
     case "payment_execution":
@@ -369,13 +365,6 @@ function resolveFundFlowTargetPath(input: {
     case "fund_account_advance":
     case "registered_fund_advance":
       return sourceId ? `/资金账户/垫资借款/${encodeURIComponent(sourceId)}` : null;
-    case "clearing_event_version":
-    case "clearing_case": {
-      const id = clearingCaseId ?? (input.sourceType === "clearing_case" ? sourceId : null);
-      return id
-        ? `/清分工作台?recordId=${encodeURIComponent(id)}&projectId=${encodeURIComponent(input.projectId)}`
-        : null;
-    }
     case "owner_settlement":
     case "project_owner_settlement_entry":
     case "owner_receipt":

@@ -5,11 +5,9 @@ import { assertOrderedIssue333Database } from "../../test-support/ordered-issue3
 import { PrismaService } from "./prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
-import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
 import {
   EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
@@ -45,8 +43,7 @@ run("issue #418 public cash attribution and fund flow on the ordered ledger", ()
   it("成本归属读侧分列承担公司、待归属与公共现金来源", async () => {
     const { projectId, directorId, companyA, companyB, audit, auth, visibility } = scope;
     const projections = new OperatingProjectionService(
-      prisma, visibility, new ClearingReconciliationReaderService(prisma, new CompanyRoleResolverService(prisma)),
-      audit, auth
+      prisma, visibility, audit, auth
     );
     const view = await projections.getProjectView(directorId, { projectId });
     expect(view.costAttribution.unattributedCostCents).toBe("8700");
@@ -81,8 +78,7 @@ run("issue #418 public cash attribution and fund flow on the ordered ledger", ()
     expect(fact.amountCents).toBe(700n);
     expect(await prisma.operatingFact.count({ where: { projectId } })).toBe(before);
     const projections = new OperatingProjectionService(
-      prisma, visibility, new ClearingReconciliationReaderService(prisma, new CompanyRoleResolverService(prisma)),
-      audit, auth
+      prisma, visibility, audit, auth
     );
     const view = await projections.getProjectView(directorId, { projectId });
     expect(view.costAttribution.unattributedCostCents).toBe("8000");

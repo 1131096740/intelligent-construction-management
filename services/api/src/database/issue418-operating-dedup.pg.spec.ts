@@ -700,7 +700,6 @@ run("issue #418 operating dedup on real PostgreSQL", () => {
     const projection = new OperatingProjectionService(
       prisma as never,
       visibility as never,
-      {} as never,
       audit,
       auth as never
     );
@@ -805,7 +804,6 @@ run("issue #418 operating dedup on real PostgreSQL", () => {
     const projection = new OperatingProjectionService(
       prisma as never,
       visibility as never,
-      {} as never,
       new AuditService(prisma as never),
       { confirmPassword: jest.fn() } as never
     );

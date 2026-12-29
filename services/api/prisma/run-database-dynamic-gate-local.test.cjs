@@ -31,18 +31,6 @@ const {
 const {
   waitForPostgres: waitForContractTemplateScenarioPostgres
 } = require("./run-contract-template-scenario-concurrency-local.cjs");
-const {
-  CURRENT_PROCESS_DYNAMIC_TESTS,
-  assertCanonicalMigrationBaseline: assertPol275CanonicalMigrationBaseline,
-  assertSafeEnvironment: assertPol275SafeEnvironment,
-  inheritedDatabaseTargetNames: inheritedPol275DatabaseTargetNames,
-  isExpectedRoleMembershipGuardError,
-  legacyJestCli,
-  LEGACY_PROCESS_COMPATIBILITY_TESTS,
-  REVIEWED_BASE_SHA,
-  runtimeEnvironment: createPol275RuntimeEnvironment,
-  selectPostgresDiagnostics
-} = require("./run-pol275-clearing-reconciliation-local.cjs");
 
 const runnerPath = path.join(
   __dirname,
@@ -246,7 +234,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
   assert.deepEqual(resolved.args.slice(1), [sha, "--historical-settlement-334", "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
   const remaining = manifest.coveredGroups.find(group => group.id === "remaining_dynamic_postgresql16");
   const resolvedRemaining = resolveGroupCommand(remaining, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(remaining.pendingTests, 117);
+  assert.equal(remaining.pendingTests, 116);
   assert.equal(resolvedRemaining.command, "bash");
   assert.match(resolvedRemaining.args[0], /contract-finance\/run-remaining[.]sh$/u);
   assert.deepEqual(resolvedRemaining.args.slice(1), [sha, "--historical-settlement-334"]);
@@ -363,18 +351,6 @@ test("334 routes the original Task410 company proxy repayment group on its own",
   assert.deepEqual(resolved.args.slice(1), [sha, "company-proxy", "--historical-settlement-334"]);
 });
 
-test("334 routes the original POL275 with the pinned collision source", () => {
-  const group = loadManifest().coveredGroups.find(item => item.id === "clearing_reconciliation_pol275");
-  const sha = "e".repeat(40);
-  assert.equal(group.pendingTests, 11);
-  assert.deepEqual(group.testFiles.map(file => file.pendingTests), [10, 1]);
-  const resolved = resolveGroupCommand(group, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(resolved.command, "bash");
-  assert.match(resolved.args[0], /run-contract-adjacent-ci[.]sh$/u);
-  assert.deepEqual(resolved.args.slice(1), [sha, "pol275", "--historical-settlement-334",
-    "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
-});
-
 test("334 routes the three original POL108 shards with their original case counts", () => {
   const manifest = loadManifest();
   const sha = "e".repeat(40);
@@ -397,8 +373,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 33, files: 88, tests: 489 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 491);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 32, files: 85, tests: 477 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 479);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -489,9 +465,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 33, files: 88, tests: 484 });
-  assert.equal(receipt.coveredFiles, 88);
-  assert.equal(receipt.coveredTests, 484);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 32, files: 85, tests: 472 });
+  assert.equal(receipt.coveredFiles, 85);
+  assert.equal(receipt.coveredTests, 472);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -630,19 +606,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 90,
-    fullyPendingSuites: 76,
+    pendingFiles: 87,
+    fullyPendingSuites: 73,
     partiallyPendingSuites: 14,
-    pendingTests: 491,
-    coveredFiles: 90,
-    coveredTests: 491,
+    pendingTests: 479,
+    coveredFiles: 87,
+    coveredTests: 479,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 489);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 477);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -750,183 +726,9 @@ test("retired necessary-expense-reserve and project-fund-dispute groups are remo
     manifest.coveredGroups.find((candidate) => candidate.id === "project_fund_dispute_pol280"),
     undefined
   );
-});
-
-test("canonical manifest executes all 11 POL-275 PG16 tests", () => {
-  const manifest = loadManifest();
-  const group = manifest.coveredGroups.find(
-    (candidate) => candidate.id === "clearing_reconciliation_pol275"
-  );
-
-  assert.deepEqual(group, {
-    id: "clearing_reconciliation_pol275",
-    pendingTests: 11,
-    testFiles: [
-      {
-        path: "services/api/src/database/clearing-reconciliation-concurrency.spec.ts",
-        pendingTests: 10,
-        suiteStatus: "fully_pending"
-      },
-      {
-        path: "services/api/src/database/clearing-reconciliation-legacy-compatibility.spec.ts",
-        pendingTests: 1,
-        suiteStatus: "fully_pending"
-      }
-    ],
-    runner: {
-      kind: "workspaceScript",
-      script: "verify:pol275-clearing-reconciliation:local",
-      path: "services/api/prisma/run-pol275-clearing-reconciliation-local.cjs",
-      evidenceEnv: "POL275_CLEARING_RECONCILIATION_EVIDENCE_PATH"
-    },
-    state: "executable_local_runner"
-  });
-});
-
-test("POL-275 receipt counts match the canonical manifest", () => {
-  const manifest = loadManifest();
-  const group = manifest.coveredGroups.find(
-    (candidate) => candidate.id === "clearing_reconciliation_pol275"
-  );
-  const currentProcessFile = group.testFiles.find(
-    (file) => file.path.endsWith("clearing-reconciliation-concurrency.spec.ts")
-  );
-  const legacyProcessFile = group.testFiles.find(
-    (file) => file.path.endsWith("clearing-reconciliation-legacy-compatibility.spec.ts")
-  );
-
-  assert.equal(CURRENT_PROCESS_DYNAMIC_TESTS, currentProcessFile.pendingTests);
-  assert.equal(LEGACY_PROCESS_COMPATIBILITY_TESTS, legacyProcessFile.pendingTests);
   assert.equal(
-    CURRENT_PROCESS_DYNAMIC_TESTS + LEGACY_PROCESS_COMPATIBILITY_TESTS,
-    group.pendingTests
-  );
-});
-
-test("POL-275 runner keeps its frozen migration position while allowing later migrations", () => {
-  const pol275Migration = "20260909100000_pol275_clearing_reconciliation_repair";
-  const laterMigration = "20260910170000_pol279_necessary_expense_reserve";
-  assert.doesNotThrow(() => assertPol275CanonicalMigrationBaseline(
-    {
-      expectedDirectoryCount: 167,
-      terminalMigration: laterMigration
-    },
-    [
-      ...Array.from({ length: 165 }, (_, index) => `migration-${index}`),
-      pol275Migration,
-      laterMigration
-    ]
-  ));
-  assert.throws(
-    () => assertPol275CanonicalMigrationBaseline(
-      {
-        expectedDirectoryCount: 167,
-        terminalMigration: laterMigration
-      },
-      [
-        ...Array.from({ length: 165 }, (_, index) => `migration-${index}`),
-        "unexpected-migration",
-        laterMigration
-      ]
-    ),
-    /POL-275 第 166 个迁移/u
-  );
-});
-
-test("POL-275 runner fails closed without confirmation and inherited database targets", () => {
-  assert.throws(
-    () => assertPol275SafeEnvironment({ NODE_ENV: "test" }),
-    /LOCAL_PG16_DYNAMIC_GATE/u
-  );
-  assert.deepEqual(
-    inheritedPol275DatabaseTargetNames({
-      DATABASE_URL: "secret-one",
-      WAGE_DATABASE_URL: "secret-two",
-      PATH: "/usr/bin"
-    }),
-    ["DATABASE_URL", "WAGE_DATABASE_URL"]
-  );
-  assert.throws(
-    () => assertPol275SafeEnvironment({
-      NODE_ENV: "test",
-      LOCAL_PG16_DYNAMIC_GATE: "LOCAL_PG16_DYNAMIC_GATE",
-      DATABASE_URL: "must-not-be-used"
-    }),
-    /DATABASE_URL/u
-  );
-});
-
-test("POL-275 runner preserves rather than repurposes the caller home", () => {
-  const environment = createPol275RuntimeEnvironment(
-    { HOME: "/caller/home", PATH: "/usr/bin" },
-    "/tmp/pol275",
-    "postgresql://local/test",
-    "local-secret"
-  );
-  assert.equal(environment.HOME, "/caller/home");
-  assert.equal(environment.TMPDIR, "/tmp/pol275");
-});
-
-test("POL-275 legacy compatibility binds the reviewed base and its own frozen dependencies", () => {
-  assert.equal(REVIEWED_BASE_SHA, "3cf11b6c46b301856b554598522213f0839ef595");
-  assert.equal(
-    legacyJestCli("/tmp/pol275-reviewed-base"),
-    path.join(
-      "/tmp/pol275-reviewed-base",
-      "services",
-      "api",
-      "node_modules",
-      "jest",
-      "bin",
-      "jest.js"
-    )
-  );
-  const runnerSource = require("node:fs").readFileSync(
-    path.join(__dirname, "run-pol275-clearing-reconciliation-local.cjs"),
-    "utf8"
-  );
-  assert.match(runnerSource, /reviewed_base_frozen_lockfile_offline/u);
-  assert.match(runnerSource, /nodeModulesLinkedFromCandidate: false/u);
-  assert.doesNotMatch(runnerSource, /await symlink/u);
-  assert.doesNotMatch(runnerSource, /NODE_PATH:/u);
-});
-
-test("POL-275 role-collision receipt accepts only the exact 42501 membership guard", () => {
-  assert.equal(
-    isExpectedRoleMembershipGuardError({
-      code: "P2010",
-      meta: {
-        code: "42501",
-        message: "ERROR: POL-275 同名技术角色已有成员关系，拒绝迁移且不自动清理"
-      }
-    }),
-    true
-  );
-  assert.equal(
-    isExpectedRoleMembershipGuardError({
-      code: "P2010",
-      meta: { code: "42601", message: "syntax error" }
-    }),
-    false
-  );
-  assert.equal(
-    isExpectedRoleMembershipGuardError({
-      code: "P2010",
-      meta: { code: "42501", message: "unrelated permission denial" }
-    }),
-    false
-  );
-});
-
-test("POL-275 runner reports only bounded PostgreSQL error diagnostics", () => {
-  assert.equal(
-    selectPostgresDiagnostics([
-      "LOG: statement: sensitive bulk SQL",
-      "ERROR: first migration error",
-      "CONTEXT: PL/pgSQL function inline_code_block line 9",
-      "STATEMENT: sensitive bulk SQL"
-    ].join("\n")),
-    "ERROR: first migration error\nCONTEXT: PL/pgSQL function inline_code_block line 9"
+    manifest.coveredGroups.find((candidate) => candidate.id === "clearing_reconciliation_pol275"),
+    undefined
   );
 });
 
@@ -936,7 +738,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=491/u
+    /inventory\.coveredTests=26，派生值=479/u
   );
 });
 

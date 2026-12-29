@@ -17,7 +17,6 @@ import { OfflinePaidBackfillService } from "../fund-account/offline-paid-backfil
 import { BankFeeService } from "../fund-account/bank-fee.service";
 import { FundAccountAdvanceService } from "../fund-account/fund-account-advance.service";
 import { FundAccountTransferService } from "../fund-account/fund-account-transfer.service";
-import { ClearingService } from "../clearing/clearing.service";
 import { independentPendingWorkItems } from "../me/independent-pending-work-items";
 import { SOURCES } from "../approval/independent-approval-progress.sources";
 
@@ -683,27 +682,6 @@ describe("Site-wide draft visibility isolation regressions", () => {
       const tr = new FundAccountTransferService(prisma as never, {} as never);
       const trList = await tr.list("u-other");
       expect("transfers" in trList ? trList.transfers : []).toEqual([]);
-    });
-
-    it("hides others' draft-only containers in Clearing", async () => {
-      const prismaClearing = {
-        clearingCase: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: "cc-1",
-            projectId: "p1",
-            createdByUserId: "u-owner",
-            events: [{ id: "ce-1", workflowStatus: "draft", createdByUserId: "u-owner", versions: [] }]
-          })
-        }
-      };
-      const rolesClearing = { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_director"]) };
-      const clearingSvc = new ClearingService(
-        prismaClearing as never,
-        rolesClearing as never,
-        {} as never,
-        {} as never
-      );
-      await expect(clearingSvc.detail("u-other", "cc-1")).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it("keeps draft/withdrawn/abandoned Issue #917 records isolated in pending work items and approval progress readers with empty AuditLog", async () => {

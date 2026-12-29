@@ -10,8 +10,6 @@ import { resolveCanonicalPrivateFileMime } from "./file-magic";
 import { FileService, type PrivateFileStorage } from "./file.service";
 import { PaymentAmountService } from "../payment/payment-amount.service";
 import { PaymentRequestService } from "../payment/payment-request.service";
-import { AffiliateClearingAuthorityService } from "../clearing/affiliate-clearing-authority.service";
-import { CreateAffiliateClearingAuthorityDto, AuthorityLifecycleDto } from "../clearing/affiliate-clearing-authority.dto";
 import { QueueContractDocumentDto, MAX_CONTRACT_DOCUMENT_ATTACHMENT_FILES } from "../contract-document/dto/queue-contract-document.dto";
 import { ContractDocumentService } from "../contract-document/contract-document.service";
 import { HistoryExpenseService } from "../history-expense/history-expense.service";
@@ -516,36 +514,9 @@ describe("S0-A P0/P1 security hardening regression suite", () => {
     });
   });
 
-  describe("[P1] 4 file-binding endpoints & real DTO validation", () => {
-    it("enforces class-validator whitelist DTOs on AffiliateClearingAuthority and ContractDocument", async () => {
+  describe("[P1] file-binding endpoints & real DTO validation", () => {
+    it("enforces class-validator whitelist DTOs on ContractDocument", async () => {
       const pipe = createApiValidationPipe();
-
-      // Rejects Prisma object injection on evidenceRef and unknown fields
-      await expect(
-        pipe.transform(
-          {
-            idempotencyKey: "k-1",
-            expectedRevision: 0,
-            contractSelectionRef: "c-1",
-            effectiveFrom: "2026-08-01",
-            evidenceRef: { not: "injected" },
-            wageLines: [],
-            guaranteeObligations: []
-          },
-          { type: "body", metatype: CreateAffiliateClearingAuthorityDto }
-        )
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      await expect(
-        pipe.transform(
-          {
-            idempotencyKey: "k-1",
-            expectedRevision: 0,
-            unexpectedField: "forged"
-          },
-          { type: "body", metatype: AuthorityLifecycleDto }
-        )
-      ).rejects.toBeInstanceOf(BadRequestException);
 
       // Rejects >30 attachmentFileIds and unknown fields on QueueContractDocumentDto
       await expect(
@@ -567,136 +538,6 @@ describe("S0-A P0/P1 security hardening regression suite", () => {
           { type: "body", metatype: QueueContractDocumentDto }
         )
       ).rejects.toBeInstanceOf(BadRequestException);
-    });
-
-    it("rejects non-string evidenceRef, non-uploader, and already-bound files in AffiliateClearingAuthorityService.createAuthority", async () => {
-      const makeAuthorityService = (opts: {
-        file?: Record<string, unknown> | null;
-        boundIds?: string[];
-      }) => {
-        const tx = {
-          $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
-            const sql = query.strings?.join("?") ?? "";
-            if (sql.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
-            if (sql.includes("receipt_non_receipt_file_binding")) {
-              return (opts.boundIds ?? []).map((fileId) => ({ fileId }));
-            }
-            return [{ id: "file-1" }];
-          }),
-          affiliateClearingAuthorityVersion: {
-            findUnique: jest.fn().mockResolvedValue(null),
-            findFirst: jest.fn().mockResolvedValue(null)
-          },
-          projectAffiliateCompanyContract: {
-            findFirst: jest.fn().mockResolvedValue({
-              id: "contract-1",
-              projectId: "project-1",
-              contractReference: "HT-1",
-              contractName: "挂靠协议",
-              affiliateAssignmentId: "assign-1",
-              affiliateNameSnapshot: "挂靠企业",
-              companyEntityNameSnapshot: "公司",
-              companyEntityCreditCodeSnapshot: "9111"
-            })
-          },
-          projectAffiliateAssignment: {
-            findFirst: jest.fn().mockResolvedValue({
-              id: "assign-1",
-              projectId: "project-1",
-              affiliateNameSnapshot: "挂靠企业",
-              affiliateCreditCodeSnapshot: "9111"
-            })
-          },
-          fileObject: {
-            findFirst: jest.fn().mockResolvedValue(opts.file ?? null)
-          }
-        };
-        const prisma = {
-          $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
-        };
-        const roles = {
-          resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_accountant"])
-        };
-        const selectionRefs = {
-          verify: jest.fn().mockReturnValue({
-            actorUserId: "actor-1",
-            subjectId: "contract-1",
-            subjectFingerprint: "fp",
-            kind: "contract",
-            expectedVersion: 0
-          })
-        };
-        const svc = new AffiliateClearingAuthorityService(
-          prisma as never,
-          roles as never,
-          selectionRefs as never,
-          { record: jest.fn() } as never
-        );
-        jest
-          .spyOn(svc as unknown as { findContractBySelection: () => Promise<unknown> }, "findContractBySelection")
-          .mockResolvedValue({
-            id: "contract-1",
-            projectId: "project-1",
-            contractReference: "HT-1",
-            contractName: "挂靠协议",
-            affiliateAssignmentId: "assign-1",
-            affiliateNameSnapshot: "挂靠企业",
-            companyEntityNameSnapshot: "公司",
-            companyEntityCreditCodeSnapshot: "9111"
-          });
-        return svc;
-      };
-
-      const baseInput = {
-        idempotencyKey: "11111111-1111-4111-8111-111111111111",
-        expectedRevision: 0,
-        contractSelectionRef: "ref-1",
-        effectiveFrom: "2026-08-01",
-        evidenceRef: "file-1",
-        wageLines: [],
-        guaranteeObligations: [
-          {
-            selectionRef: "g-1",
-            baseAmountCents: "10000",
-            calculationMode: "FIXED_AMOUNT" as const,
-            fixedAmountCents: "10000",
-            returnCondition: "完工返还"
-          }
-        ]
-      };
-
-      // Non-string evidenceRef (object injection) -> 400
-      await expect(
-        makeAuthorityService({}).createAuthority("actor-1", {
-          ...baseInput,
-          evidenceRef: { not: "x" } as unknown as string
-        })
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      // Non-uploader -> 403
-      await expect(
-        makeAuthorityService({
-          file: {
-            id: "file-1",
-            storageStatus: "active",
-            uploadedByUserId: "other-user",
-            contentSha256: "b".repeat(64)
-          }
-        }).createAuthority("actor-1", baseInput)
-      ).rejects.toBeInstanceOf(ForbiddenException);
-
-      // Already bound -> 409
-      await expect(
-        makeAuthorityService({
-          file: {
-            id: "file-1",
-            storageStatus: "active",
-            uploadedByUserId: "actor-1",
-            contentSha256: "b".repeat(64)
-          },
-          boundIds: ["file-1"]
-        }).createAuthority("actor-1", baseInput)
-      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it("enforces attachment limit and contract draft binding check in ContractDocumentService.queue", async () => {

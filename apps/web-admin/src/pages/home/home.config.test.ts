@@ -690,8 +690,6 @@ describe("untruncated pending queue display, truncation titles, and business typ
       "project_owner_contract",
       "project_owner_contract_supplement",
       "project_construction_payment_correction",
-      "clearing_event",
-      "affiliate_clearing_authority",
       "contract_tax_fact_revision",
       "contract_takeover_batch",
       "contract_takeover_contract_facts",
