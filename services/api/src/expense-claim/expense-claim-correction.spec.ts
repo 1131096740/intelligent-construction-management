@@ -268,4 +268,33 @@ describe("ExpenseClaimCorrectionService", () => {
     expect(preparePasswordConfirmation).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it("locks Project FOR UPDATE before ExpenseClaim FOR UPDATE and rejects project drift", async () => {
+    const { service, tx } = correctionFixture();
+    const sqlLog: string[] = [];
+    (tx.expenseClaim as Record<string, unknown>).findUnique = jest.fn().mockResolvedValue({
+      id: CLAIM.id,
+      projectId: CLAIM.projectId
+    });
+    tx.$queryRaw.mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      sqlLog.push(sql);
+      if (sql.includes('FROM "Project"')) return [{ id: CLAIM.projectId }];
+      return [CLAIM];
+    });
+
+    await service.correctConfirmedAmount(CLAIM.id, "director-1", CORRECTION_INPUT);
+    expect(sqlLog[0]).toContain('FROM "Project"');
+    expect(sqlLog[1]).toContain('FROM "ExpenseClaim"');
+
+    // Drift between pre-read and FOR UPDATE fails closed with 409
+    tx.$queryRaw.mockReset().mockImplementation(async (query: { sql?: string }) => {
+      const sql = String(query?.sql ?? "");
+      if (sql.includes('FROM "Project"')) return [{ id: CLAIM.projectId }];
+      return [{ ...CLAIM, projectId: "project-2" }];
+    });
+    await expect(
+      service.correctConfirmedAmount(CLAIM.id, "director-1", CORRECTION_INPUT)
+    ).rejects.toThrow("费用申请所属项目范围已变化，请刷新后重试");
+  });
 });

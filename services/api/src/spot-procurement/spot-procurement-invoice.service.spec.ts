@@ -32,6 +32,12 @@ function context(roleKey = "material_staff") {
   const invoices: Array<Record<string, unknown>> = [];
   const tx = {
     $queryRaw: jest.fn(),
+    spotProcurementPayment: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "payment-1",
+        procurementId: "procurement-1"
+      })
+    },
     userPosition: { findMany: jest.fn().mockResolvedValue([]) },
     projectMember: {
       findMany: jest.fn().mockResolvedValue([{ positionKey: roleKey }])
@@ -79,6 +85,7 @@ function context(roleKey = "material_staff") {
       files as never,
       pilot as never
     ),
+    prisma,
     tx,
     files,
     audit,
@@ -96,8 +103,8 @@ describe("SpotProcurementInvoiceService", () => {
   it("lets the handler append one image or PDF without structured invoice facts", async () => {
     const { service, tx, audit } = context();
     tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
 
     const result = await service.append("payment-1", "handler-1", {
       fileId: "file-1"
@@ -109,6 +116,12 @@ describe("SpotProcurementInvoiceService", () => {
       status: "active",
       uploadedByUserId: "handler-1"
     });
+    expect(String((tx.$queryRaw.mock.calls[0]?.[0] as { sql?: string })?.sql ?? "")).toContain(
+      'FROM "SpotProcurement"'
+    );
+    expect(String((tx.$queryRaw.mock.calls[1]?.[0] as { sql?: string })?.sql ?? "")).toContain(
+      'FROM "SpotProcurementPayment"'
+    );
     expect(
       tx.spotProcurementPaymentExecution.findFirst
     ).toHaveBeenCalledWith({
@@ -132,8 +145,8 @@ describe("SpotProcurementInvoiceService", () => {
   it("allows project finance director but rejects accountant, cashier and another material user", async () => {
     const finance = context("finance_director");
     finance.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     finance.files.assertFileHasNoBusinessBinding.mockResolvedValue({
       id: "file-2",
       mimeType: "image/jpeg",
@@ -146,24 +159,24 @@ describe("SpotProcurementInvoiceService", () => {
 
     const accountant = context("finance_accountant");
     accountant.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     await expect(
       accountant.service.append("payment-1", "accountant-1", { fileId: "file-2" })
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     const cashier = context("finance_staff");
     cashier.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     await expect(
       cashier.service.append("payment-1", "cashier-1", { fileId: "file-2" })
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     const otherMaterial = context("material_staff");
     otherMaterial.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     await expect(
       otherMaterial.service.append("payment-1", "other-material-1", {
         fileId: "file-1"
@@ -174,8 +187,8 @@ describe("SpotProcurementInvoiceService", () => {
   it("rejects a revoked handler role and a payment without active execution before any file or invoice write", async () => {
     const revokedHandler = context("employee");
     revokedHandler.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     await expect(
       revokedHandler.service.append("payment-1", "handler-1", {
         fileId: "file-1"
@@ -191,8 +204,8 @@ describe("SpotProcurementInvoiceService", () => {
 
     const unpaid = context();
     unpaid.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     unpaid.tx.spotProcurementPaymentExecution.findFirst.mockResolvedValue(
       null
     );
@@ -226,8 +239,8 @@ describe("SpotProcurementInvoiceService", () => {
       createdAt: now
     };
     open.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement()]);
+      .mockResolvedValueOnce([procurement()])
+      .mockResolvedValueOnce([payment()]);
     open.tx.spotProcurementPaymentInvoice.findFirst.mockResolvedValue(existing);
     await expect(
       open.service.invalidate("payment-1", "invoice-1", "handler-1", {
@@ -237,8 +250,8 @@ describe("SpotProcurementInvoiceService", () => {
 
     const closed = context();
     closed.tx.$queryRaw
-      .mockResolvedValueOnce([payment()])
-      .mockResolvedValueOnce([procurement({ status: "closed" })]);
+      .mockResolvedValueOnce([procurement({ status: "closed" })])
+      .mockResolvedValueOnce([payment()]);
     await expect(
       closed.service.invalidate("payment-1", "invoice-1", "handler-1", {
         reason: "办结后不应作废"
@@ -246,5 +259,25 @@ describe("SpotProcurementInvoiceService", () => {
     ).rejects.toEqual(
       new ConflictException("采购完成或异常终止后只能追加发票，不能作废既有附件")
     );
+  });
+
+  it("locks SpotProcurement before SpotProcurementPayment, rejects procurementId drift, and retries 40P01 to 409", async () => {
+    const drifted = context();
+    drifted.tx.$queryRaw
+      .mockResolvedValueOnce([procurement({ id: "procurement-1" })])
+      .mockResolvedValueOnce([payment({ procurementId: "procurement-2" })]);
+    await expect(
+      drifted.service.append("payment-1", "handler-1", { fileId: "file-1" })
+    ).rejects.toEqual(new ConflictException("付款申请关联的当前采购事实不一致"));
+
+    const deadlocked = context();
+    deadlocked.prisma.$transaction.mockRejectedValue({
+      code: "P2010",
+      meta: { code: "40P01", message: "deadlock detected" }
+    });
+    await expect(
+      deadlocked.service.append("payment-1", "handler-1", { fileId: "file-1" })
+    ).rejects.toEqual(new ConflictException("付款发票附件数据已变化，请刷新后重试"));
+    expect(deadlocked.prisma.$transaction).toHaveBeenCalledTimes(3);
   });
 });

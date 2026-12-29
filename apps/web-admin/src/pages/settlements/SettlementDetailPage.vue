@@ -35,21 +35,6 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
-        <ApprovalDocumentDownload
-          v-if="settlementDetail"
-          business-type="settlement"
-          :business-id="settlementDetail.settlementId || settlementDetail.id"
-          :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${progressRefreshCounter}`"
-          @availability-change="headerApprovalDocAvailable = $event.available"
-        />
-        <t-button
-          v-if="!headerApprovalDocAvailable && isSettlementActionEnabled('download_approval_form')"
-          variant="outline"
-          :loading="archiveActionBusy === 'approvalForm'"
-          @click="requestApprovalFormDownload"
-        >
-          {{ settlementDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
-        </t-button>
         <JgActionButton
           v-if="canViewAuditLogs"
           variant="text"
@@ -690,7 +675,6 @@ import {
   type CoreFlowTone,
   type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -718,7 +702,6 @@ import {
   createPrivateFileDownloadTicket,
   downloadSettlementAttachmentTemplate,
   downloadSettlementDraftExcel,
-  downloadSettlementLatestApprovalPdf,
   fetchSettlementActionCapability,
   fetchSettlementDetail,
   getPrivateFileDownloadTicketCapability,
@@ -765,7 +748,6 @@ type SettlementDetailWithEnhancedFields = SettlementDetailReadModel & {
 };
 
 type SensitiveActionKind =
-  | "approvalFormDownload"
   | "archiveConfirm"
   | "fileDownload";
 
@@ -835,7 +817,6 @@ const settlementDetailLoadError = ref("");
 const settlementDetailLoadErrorStatus = ref<number | null>(null);
 const activeTab = ref("overview");
 const archiveActionBusy = ref("");
-const headerApprovalDocAvailable = ref(false);
 const archiveActionMessage = ref("");
 const archiveActionMessageTone = ref<"success" | "danger">("success");
 const settlementArchiveUploadFiles = ref<UploadFile[]>([]);
@@ -1441,23 +1422,6 @@ async function runReadOnlyDownloadAction(key: string, action: () => Promise<unkn
   }
 }
 
-async function downloadSettlementApprovalPdfWithCapability(
-  settlementId: string,
-  body: {
-    confirmationPassword?: string;
-    downloadReason?: string;
-  } = {}
-) {
-  const capability = await fetchSettlementActionCapability(settlementId);
-  const matchesRequestedSettlement = capability.settlementId === settlementId;
-  if (!matchesRequestedSettlement) throw new Error("结算已变化，请刷新详情后重试");
-  const operationAllowed = capability.availableActions.includes(
-    "download_approval_form"
-  );
-  if (!operationAllowed) throw new Error("当前用户不能下载该结算单");
-  return downloadSettlementLatestApprovalPdf(settlementId, body);
-}
-
 async function uploadSettlementArchiveWithCapability(
   settlementId: string,
   file: File
@@ -1540,20 +1504,6 @@ function requestSettlementArchiveConfirmation() {
     confirmText: "确认归档并生效",
     requirePassword: true
   });
-}
-
-async function requestApprovalFormDownload() {
-  try {
-    currentSettlementId();
-  } catch (error) {
-    setActionError(error, "无法下载结算单，请刷新后重试。");
-    return;
-  }
-  await runReadOnlyDownloadAction("approvalForm", () =>
-    downloadSettlementApprovalPdfWithCapability(currentSettlementId(), {
-      downloadReason: "结算审批单下载"
-    })
-  );
 }
 
 async function requestSettlementFileDownload() {

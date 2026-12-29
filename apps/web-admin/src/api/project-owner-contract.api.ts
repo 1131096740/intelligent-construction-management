@@ -29,6 +29,8 @@ export interface ProjectOwnerContractSupplementReadModel {
   amountDeltaCents: string;
   summary: string;
   fileId: string;
+  fileName?: string | null;
+  fileMimeType?: string | null;
   documentVersion: number;
   fileContentSha256Snapshot: string;
   recordedByUserId: string;
@@ -80,6 +82,8 @@ export interface ProjectOwnerContractItemReadModel {
   contractorPartyKind?: "external_construction_enterprise" | "self_operated_company";
   contractorPartyName?: string | null;
   fileId: string;
+  fileName?: string | null;
+  fileMimeType?: string | null;
   documentVersion: number;
   fileContentSha256Snapshot: string | null;
   recordedByUserId: string;

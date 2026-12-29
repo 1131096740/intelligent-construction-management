@@ -33,6 +33,14 @@
       "wrappers": [
         "uploadSpotProcurementRefundVoucherFile"
       ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "classification": "test_only",
+      "reason": "Superseded in production UI by unified ApprovalDocumentDownload inside ApprovalProgressPanel; retained for API/E2E compatibility tests.",
+      "wrappers": [
+        "downloadSettlementLatestApprovalPdf"
+      ]
     }
   ]
 }

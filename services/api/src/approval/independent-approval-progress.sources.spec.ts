@@ -40,7 +40,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(54);
+    expect(SOURCES).toHaveLength(56);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -1275,5 +1275,240 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(overdueCandidate).toBeDefined();
     expect(overdueCandidate?.dutyKey).toBe("independent:company_history_expense_batch:he-overdue-verify:node:0:rev:4");
     expect(overdueCandidate?.enteredAt.toISOString()).toBe(overdueVerifyAt.toISOString());
+  });
+
+  it("projects unified 3-step contract_post_approval & external_contract_post_approval progress, excludes from merged list, and sweeps overdue only on node 1", async () => {
+    const sealedAt = new Date("2026-12-08T00:00:00.000Z");
+    const uploadedAt = new Date("2026-12-09T00:00:00.000Z");
+    const now = new Date("2026-12-10T12:00:00.000Z");
+
+    const baseData: Data = {
+      project: [row({ id: "project", name: "测试项目", isActive: true })],
+      contract: [
+        row({ id: "c-seal", projectId: "project", code: "HT-SEAL", name: "待盖章合同", ownerUserId: "staff-1", counterparty: "乙A" }),
+        row({ id: "c-upload", projectId: "project", code: "HT-UPLOAD", name: "待上传合同", ownerUserId: "staff-1", counterparty: "乙B" }),
+        row({ id: "c-confirm", projectId: "project", code: "HT-CONFIRM", name: "待确认合同", ownerUserId: "staff-1", counterparty: "乙C" }),
+        row({ id: "c-eff", projectId: "project", code: "HT-EFF", name: "已生效合同", ownerUserId: "staff-1", counterparty: "乙D" })
+      ],
+      contractVersion: [
+        row({ id: "v-seal", contractId: "c-seal", status: "approved_pending_seal", numericProtocolVersion: 2, updatedAt: sealedAt }),
+        row({ id: "v-upload", contractId: "c-upload", status: "seal_approved_pending_archive", numericProtocolVersion: 2, updatedAt: sealedAt }),
+        row({ id: "v-confirm", contractId: "c-confirm", status: "seal_approved_pending_archive", numericProtocolVersion: 2, updatedAt: sealedAt }),
+        row({ id: "v-eff", contractId: "c-eff", status: "effective", numericProtocolVersion: 2, updatedAt: uploadedAt })
+      ],
+      contractSealTask: [
+        row({ id: "t-seal", contractVersionId: "v-seal", handlerUserId: "staff-1", status: "in_seal", updatedAt: sealedAt }),
+        row({ id: "t-upload", contractVersionId: "v-upload", handlerUserId: "staff-1", status: "completed", completedByUserId: "comp-1", completedAt: sealedAt, updatedAt: sealedAt }),
+        row({ id: "t-confirm", contractVersionId: "v-confirm", handlerUserId: "staff-1", status: "completed", completedByUserId: "comp-1", completedAt: sealedAt, updatedAt: sealedAt }),
+        row({ id: "t-eff", contractVersionId: "v-eff", handlerUserId: "staff-1", status: "completed", completedByUserId: "comp-1", completedAt: sealedAt, updatedAt: sealedAt })
+      ],
+      contractV2ArchiveReview: [
+        row({ id: "rev-confirm", contractVersionId: "v-confirm", status: "pending_confirm", submittedByUserId: "director-uploader", createdAt: uploadedAt, updatedAt: uploadedAt })
+      ],
+      contractArchiveFile: [
+        row({ id: "arch-eff", contractVersionId: "v-eff", uploadedByUserId: "staff-1", confirmedByUserId: "director-1", confirmedAt: uploadedAt })
+      ],
+      externalContractApplication: [
+        row({ id: "ext-upward-seal", projectId: "project", applicationType: "upward", status: "approved_pending_seal", applicationCode: "DS-1", contractName: "对上待盖章", applicantUserId: "staff-1", updatedAt: sealedAt }),
+        row({ id: "ext-outside-upload", projectId: "project", applicationType: "outside", status: "seal_approved_pending_archive", applicationCode: "BW-1", contractName: "表外待上传", applicantUserId: "staff-1", updatedAt: sealedAt }),
+        row({ id: "ext-outside-confirm", projectId: "project", applicationType: "outside", status: "pending_archive_confirm", applicationCode: "BW-2", contractName: "表外待确认", applicantUserId: "staff-1", archiveUploadedByUserId: "staff-1", archiveUploadedAt: uploadedAt, updatedAt: uploadedAt })
+      ],
+      user: [
+        row({ id: "comp-1", name: "综合部主管", isActive: true, phone: "13800000001" }),
+        row({ id: "staff-1", name: "合同员甲", isActive: true, phone: "13800000002" }),
+        row({ id: "director-1", name: "合同主管甲", isActive: true, phone: "13800000003" }),
+        row({ id: "director-uploader", name: "合同主管乙", isActive: true, phone: "13800000004" })
+      ],
+      position: [
+        row({ id: "p-comp", key: "comprehensive_director" }),
+        row({ id: "p-cs", key: "contract_staff" }),
+        row({ id: "p-cd", key: "contract_director" })
+      ],
+      userPosition: [
+        { userId: "comp-1", positionId: "p-comp", projectId: null },
+        { userId: "staff-1", positionId: "p-cs", projectId: null },
+        { userId: "director-1", positionId: "p-cd", projectId: null },
+        { userId: "director-uploader", positionId: "p-cd", projectId: null }
+      ],
+      projectMember: [],
+      auditLog: []
+    };
+
+    const client = db(baseData);
+    // Filter contractSealTask / contractV2ArchiveReview / contractArchiveFile by contractVersionId in mock findMany
+    const delegates = client as unknown as Record<string, { findMany: jest.Mock }>;
+    for (const key of ["contractSealTask", "contractV2ArchiveReview", "contractArchiveFile"]) {
+      delegates[key].findMany.mockImplementation(async (args: { where?: { contractVersionId?: string } }) =>
+        (baseData[key] ?? []).filter(r => !args?.where?.contractVersionId || r.contractVersionId === args.where.contractVersionId)
+      );
+    }
+
+    // 1. 表内 V2 三步串联状态
+    const sSeal = await source("contract_post_approval").load(client, "v-seal");
+    expect(sSeal?.currentNodeIndex).toBe(0);
+    expect(sSeal?.nodes.map(n => [n.name, n.status])).toEqual([
+      ["综合部确认盖章", "处理中"],
+      ["上传双方签章原件", "未开始"],
+      ["合同部主管归档确认", "未开始"]
+    ]);
+
+    const sUpload = await source("contract_post_approval").load(client, "v-upload");
+    expect(sUpload?.currentNodeIndex).toBe(1);
+    expect(sUpload?.nodes.map(n => [n.name, n.status])).toEqual([
+      ["综合部确认盖章", "已通过"],
+      ["上传双方签章原件", "处理中"],
+      ["合同部主管归档确认", "未开始"]
+    ]);
+
+    const sConfirm = await source("contract_post_approval").load(client, "v-confirm");
+    expect(sConfirm?.currentNodeIndex).toBe(2);
+    expect(sConfirm?.nodes.map(n => [n.name, n.status])).toEqual([
+      ["综合部确认盖章", "已通过"],
+      ["上传双方签章原件", "已通过"],
+      ["合同部主管归档确认", "处理中"]
+    ]);
+    // Non-handler director who uploaded is excluded from node 2 pending confirmers
+    expect(sConfirm?.nodes[2]?.excludeUserIds).toEqual(["director-uploader"]);
+
+    const sEff = await source("contract_post_approval").load(client, "v-eff");
+    expect(sEff?.status).toBe("approved");
+    expect(sEff?.currentNodeIndex).toBe(3);
+    expect(sEff?.nodes.every(n => n.status === "已通过")).toBe(true);
+
+    // 2. 表外/对上三步串联状态 + 免我方用章节点无误归属签名
+    const service = new IndependentApprovalProgressService(
+      client as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+    const extOutsideDetail = await service.detail("independent:external_contract_post_approval:ext-outside-confirm", "staff-1");
+    expect(extOutsideDetail.title).toBe("表外合同盖章与归档");
+    expect(extOutsideDetail.nodes.map(n => [n.name, n.status])).toEqual([
+      ["施工企业盖章（免我方用章）", "已通过"],
+      ["上传双方签章原件", "已通过"],
+      ["合同部主管归档确认", "处理中"]
+    ]);
+    // Exempt node 0 must NOT falsely display the uploader's signature
+    expect(extOutsideDetail.nodes[0]?.signatures).toEqual([]);
+
+    const extUpwardDetail = await service.detail("independent:external_contract_post_approval:ext-upward-seal", "staff-1");
+    expect(extUpwardDetail.title).toBe("对上合同盖章与归档");
+    expect(extUpwardDetail.nodes.map(n => [n.name, n.status])).toEqual([
+      ["综合部确认盖章", "处理中"],
+      ["上传双方签章原件", "未开始"],
+      ["合同部主管归档确认", "未开始"]
+    ]);
+
+    // 3. Merged list excludes contract_post_approval & external_contract_post_approval when kind is unset
+    const merged = await service.listForMerge("director-1", { allowViewer: true });
+    expect(merged.items.some(i => i.businessType === "contract_post_approval" || i.businessType === "external_contract_post_approval")).toBe(false);
+    // Explicit kind query returns them
+    const byKind = await service.listForMerge("director-1", { kind: "contract_post_approval", businessId: "v-upload", allowViewer: true });
+    expect(byKind.items).toHaveLength(1);
+    expect(byKind.items[0]?.id).toBe("independent:contract_post_approval:v-upload");
+
+    // 4. Overdue sweep emits ONLY node 1 (上传双方签章原件) for both new sources — zero duplication on node 0 or node 2
+    const overdue = await service.listActiveOverdueCandidates(client, 24 * 3_600_000, now);
+    const postApprovalOverdue = overdue.filter(c =>
+      c.dutyKey.includes(":contract_post_approval:") || c.dutyKey.includes(":external_contract_post_approval:")
+    );
+    expect(postApprovalOverdue.map(c => c.dutyKey).sort()).toEqual([
+      "independent:contract_post_approval:v-upload:node:1",
+      "independent:external_contract_post_approval:ext-outside-upload:node:1"
+    ]);
+  });
+
+  it("P1-1/P1-2/P1-3: reads V2 contractArchiveFile even with contractGovernanceVersion=1, isolates node signatures across overlapping roles, and allows uploader & downstream director reminders", async () => {
+    const t0 = new Date("2026-12-28T01:00:00Z");
+    const t1 = new Date("2026-12-28T02:00:00Z");
+    const t2 = new Date("2026-12-28T03:00:00Z");
+    const data: Data = {
+      project: [row({ id: "proj-1", name: "测试项目", isActive: true })],
+      contract: [
+        row({ id: "c-direct", projectId: "proj-1", ownerUserId: "director-1", code: "HT-DIR", name: "主管直归合同" }),
+        row({ id: "c-collab", projectId: "proj-1", ownerUserId: "owner-1", code: "HT-COL", name: "协作上传合同" })
+      ],
+      contractVersion: [
+        // V2 with contractGovernanceVersion = 1 (matches real DB rows!)
+        row({ id: "v-direct", contractId: "c-direct", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "effective", updatedAt: t2 }),
+        row({ id: "v-collab-upload", contractId: "c-collab", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "seal_approved_pending_archive", updatedAt: t0 }),
+        row({ id: "v-collab-confirm", contractId: "c-collab", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "seal_approved_pending_archive", updatedAt: t1 }),
+        row({ id: "v-collab-done", contractId: "c-collab", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "effective", updatedAt: t2 })
+      ],
+      contractSealTask: [
+        row({ id: "st-direct", contractVersionId: "v-direct", status: "completed", handlerUserId: "director-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 }),
+        row({ id: "st-up", contractVersionId: "v-collab-upload", status: "completed", handlerUserId: "owner-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 }),
+        row({ id: "st-cf", contractVersionId: "v-collab-confirm", status: "completed", handlerUserId: "owner-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 }),
+        row({ id: "st-dn", contractVersionId: "v-collab-done", status: "completed", handlerUserId: "owner-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 })
+      ],
+      contractV2ArchiveReview: [
+        // v-direct has NO review row (direct_self_confirm!)
+        row({ id: "rv-cf", contractVersionId: "v-collab-confirm", status: "pending_confirm", submittedByUserId: "collab-staff", createdAt: t1, updatedAt: t1 }),
+        row({ id: "rv-dn", contractVersionId: "v-collab-done", status: "confirmed", submittedByUserId: "director-uploader", createdAt: t1, reviewedByUserId: "director-1", reviewedAt: t2, updatedAt: t2 })
+      ],
+      contractArchiveFile: [
+        row({ id: "af-direct", contractVersionId: "v-direct", status: "confirmed", uploadedByUserId: "director-1", createdAt: t1, confirmedByUserId: "director-1", confirmedAt: t2 }),
+        row({ id: "af-dn", contractVersionId: "v-collab-done", status: "confirmed", uploadedByUserId: "owner-1", createdAt: t2, confirmedByUserId: "director-1", confirmedAt: t2 })
+      ],
+      contractFormalFile: [],
+      user: [
+        row({ id: "owner-1", name: "原经办", isActive: true, phone: "13800000010" }),
+        row({ id: "comp-dir", name: "杨颖", isActive: true, phone: "13800000011" }),
+        row({ id: "collab-staff", name: "张工", isActive: true, phone: "13800000012" }),
+        row({ id: "director-1", name: "陈全航", isActive: true, phone: "13800000013" }),
+        row({ id: "director-uploader", name: "副合同主管", isActive: true, phone: "13800000014" })
+      ],
+      position: [
+        { id: "p-comp", key: "comprehensive_director" },
+        { id: "p-cs", key: "contract_staff" },
+        { id: "p-cd", key: "contract_director" }
+      ],
+      userPosition: [
+        { userId: "comp-dir", positionId: "p-comp", projectId: null },
+        { userId: "collab-staff", positionId: "p-cs", projectId: null },
+        { userId: "director-1", positionId: "p-cd", projectId: null },
+        { userId: "director-uploader", positionId: "p-cd", projectId: null }
+      ],
+      projectMember: [],
+      auditLog: []
+    };
+
+    const client = db(data);
+    const delegates = client as unknown as Record<string, { findMany: jest.Mock }>;
+    for (const key of ["contractSealTask", "contractV2ArchiveReview", "contractArchiveFile", "contractFormalFile"]) {
+      delegates[key].findMany.mockImplementation(async (args: { where?: { contractVersionId?: string } }) =>
+        (data[key] ?? []).filter(r => !args?.where?.contractVersionId || r.contractVersionId === args.where.contractVersionId)
+      );
+    }
+
+    const service = new IndependentApprovalProgressService(
+      client as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+
+    // P1-1: Direct self-confirmed V2 (with contractGovernanceVersion=1) reads contractArchiveFile
+    // and populates signatures on all 3 nodes without dropping node 1 / node 2!
+    const directDetail = await service.detail("independent:contract_post_approval:v-direct", "director-1");
+    expect(directDetail.nodes[0]?.signatures?.map(s => s.name)).toEqual(["杨颖"]);
+    expect(directDetail.nodes[1]?.signatures?.map(s => s.name)).toEqual(["陈全航"]);
+    expect(directDetail.nodes[2]?.signatures?.map(s => s.name)).toEqual(["陈全航"]);
+
+    // P1-2: Director A uploaded, Director B confirmed — node 1 must show ONLY Director A, node 2 ONLY Director B!
+    const collabDoneDetail = await service.detail("independent:contract_post_approval:v-collab-done", "director-1");
+    expect(collabDoneDetail.nodes[0]?.signatures?.map(s => s.name)).toEqual(["杨颖"]);
+    expect(collabDoneDetail.nodes[1]?.signatures?.map(s => s.name)).toEqual(["副合同主管"]);
+    expect(collabDoneDetail.nodes[2]?.signatures?.map(s => s.name)).toEqual(["陈全航"]);
+
+    // P1-3a: Collaborator uploader (张工) can remind contract_director during pending_archive_confirm
+    const confirmDetailForUploader = await service.detail("independent:contract_post_approval:v-collab-confirm", "collab-staff");
+    expect(confirmDetailForUploader.canRemind).toBe(true);
+    expect(confirmDetailForUploader.remindableRecipients?.map(r => r.id)).toEqual(
+      expect.arrayContaining(["director-1", "director-uploader"])
+    );
+
+    // P1-3b: Downstream contract_director (陈全航) can remind contract_staff during pending_archive (excluding self!)
+    const uploadDetailForDirector = await service.detail("independent:contract_post_approval:v-collab-upload", "director-1");
+    expect(uploadDetailForDirector.canRemind).toBe(true);
+    expect(uploadDetailForDirector.remindableRecipients?.map(r => r.id)).toContain("collab-staff");
+    expect(uploadDetailForDirector.remindableRecipients?.map(r => r.id)).not.toContain("director-1");
   });
 });

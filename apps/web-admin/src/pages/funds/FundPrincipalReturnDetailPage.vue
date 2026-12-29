@@ -189,7 +189,6 @@ onBeforeUnmount(() => {
   >
     <template #header>
       <JgDetailHeader
-        collapsible
         :business-code="matchedEntry?.source.code || applicationId || '垫资本金归还'"
         :title="matchedEntry ? `垫资本金归还 · ${matchedEntry.source.contributorName}` : '垫资本金归还详情'"
         :status="headerStatusLabel"

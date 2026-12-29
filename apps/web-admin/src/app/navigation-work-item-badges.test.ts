@@ -136,6 +136,57 @@ describe("navigation work-item badges", () => {
     }
   });
 
+  it("counts contract signed-scan uploads under /首页 while keeping seal and archive confirmation under /审批中心", () => {
+    const fixture = workItemsFixture();
+    fixture.navBadgeCounts = undefined;
+    fixture.queueMeta = {
+      pending: { total: 4, returned: 4, truncated: false },
+      blocked: { total: 0, returned: 0, truncated: false },
+      started: { total: 0, returned: 0, truncated: false },
+      drafts: { total: 0, returned: 0, truncated: false }
+    };
+    fixture.approvalCenterMeta = {
+      pendingApprovalTotal: 2,
+      startedByMeTotal: 0,
+      handledByMeTotal: 0
+    };
+    fixture.queues.pending = [
+      pendingItem({
+        id: "contract-v2-seal:v1",
+        type: "archive",
+        businessType: "contract_version",
+        actionGroup: "approval",
+        targetPath: "/合同管理/HT-01"
+      }),
+      pendingItem({
+        id: "contract-v2-archive:v2",
+        type: "archive",
+        businessType: "contract_version",
+        actionGroup: "supplement",
+        targetPath: "/合同管理/HT-02"
+      }),
+      pendingItem({
+        id: "external-contract-archive-upload:app-3",
+        type: "archive",
+        businessType: "external_contract_application",
+        actionGroup: "supplement",
+        targetPath: "/合同工作台/表外对上/app-3"
+      }),
+      pendingItem({
+        id: "contract-v2-archive-confirm:v4",
+        type: "archive",
+        businessType: "contract_version",
+        actionGroup: "review",
+        targetPath: "/合同管理/HT-04"
+      })
+    ];
+
+    expect(navigationWorkItemBadgeCounts(fixture)).toEqual({
+      "/首页": 2,
+      "/审批中心": 2
+    });
+  });
+
   it("maps special workbench routes and businessType fallbacks accurately", () => {
     expect(
       resolveNavigationPathForWorkItem({

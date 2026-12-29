@@ -8,9 +8,11 @@ import { assertSafeOoxmlArchive } from "../contract-document/ooxml-security-vali
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import {
+  buildSignedAppendixPdfFromFiles,
   inspectSignedPdf,
   mergeCounterpartyImagesToPdf
 } from "./contract-formal-pdf-inspector";
+import { isContractCounterpartyScan } from "../file/contract-rich-body-file";
 import { lockContractDraftMutationBoundary } from "./contract-draft-lifecycle";
 import type {
   ConfirmCounterpartySignedFileDto,
@@ -689,6 +691,101 @@ export class ContractFormalFileService {
         contentSha256: file.contentSha256
       }
     };
+  }
+
+  async prepareOwnedSignedChangeAppendix(fileId: string, actorUserId: string) {
+    const file = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
+    if (!file || file.storageStatus !== "active") {
+      throw this.deny("所选补充协议文件不存在或当前不可用，请重新上传", "contract.formal_file.file_denied");
+    }
+    if (file.uploadedByUserId !== actorUserId) {
+      throw this.deny("只能关联本人本次上传的补充协议文件", "contract.formal_file.file_denied");
+    }
+    if (file.mimeType === PDF_MIME) {
+      const inspected = await this.inspectLockedPdf(fileId, file);
+      return {
+        ...inspected,
+        fileId: file.id,
+        createdCopyFileId: null as string | null,
+        fileSnapshot: {
+          storageStatus: file.storageStatus,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          contentSha256: file.contentSha256
+        }
+      };
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimeType)) {
+      throw this.deny("补充协议原件仅支持 PDF、JPG、PNG 或 WEBP 格式", "contract.formal_file.file_denied");
+    }
+    if (!this.files) {
+      throw new BadRequestException("合同文件校验服务暂不可用，请稍后重试或联系管理员");
+    }
+    if (file.sizeBytes <= 0 || file.sizeBytes > Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)) {
+      throw this.deny("补充协议图片为空或超过系统允许大小，请重新上传", "contract.formal_file.file_denied");
+    }
+    if (!file.contentSha256 || !SHA256_PATTERN.test(file.contentSha256)) {
+      throw this.deny("补充协议图片缺少完整性摘要，请重新上传", "contract.formal_file.file_denied");
+    }
+    let loaded: Awaited<ReturnType<FileService["getFileBuffer"]>>;
+    try {
+      loaded = await this.files.getFileBuffer(fileId);
+    } catch {
+      throw this.deny("补充协议图片暂时无法读取，请重新上传或稍后重试", "contract.formal_file.file_denied");
+    }
+    if (
+      loaded.file.id !== file.id ||
+      loaded.file.storageStatus !== file.storageStatus ||
+      loaded.file.mimeType !== file.mimeType ||
+      loaded.file.sizeBytes !== file.sizeBytes ||
+      loaded.file.contentSha256 !== file.contentSha256 ||
+      loaded.buffer.length !== file.sizeBytes
+    ) {
+      throw this.deny("补充协议图片在校验期间发生变化，请重新上传", "contract.formal_file.file_denied");
+    }
+    const actualSha256 = createHash("sha256").update(loaded.buffer).digest("hex");
+    if (actualSha256 !== file.contentSha256) {
+      throw this.deny("补充协议图片完整性校验失败，请重新上传", "contract.formal_file.file_denied");
+    }
+    if (!isContractCounterpartyScan(file.mimeType, Buffer.from(loaded.buffer))) {
+      throw this.deny("补充协议图片内容与声明格式不符，请重新上传真实图片", "contract.formal_file.file_denied");
+    }
+    let built: Awaited<ReturnType<typeof buildSignedAppendixPdfFromFiles>>;
+    try {
+      built = await buildSignedAppendixPdfFromFiles([
+        { buffer: loaded.buffer, mimeType: file.mimeType, name: file.originalName }
+      ]);
+    } catch (error) {
+      const message = error instanceof Error && error.message.trim()
+        ? error.message
+        : "补充协议图片无法转换为归档 PDF，请重新上传";
+      throw this.deny(message, "contract.formal_file.file_denied");
+    }
+    const baseName = file.originalName.replace(/\.[^.]+$/u, "").trim() || "补充协议原件";
+    const uploaded = await this.files.uploadPrivateFile({
+      originalName: `${baseName}.pdf`,
+      mimeType: PDF_MIME,
+      sizeBytes: built.buffer.length,
+      uploadedByUserId: actorUserId,
+      buffer: built.buffer
+    });
+    return {
+      sha256: uploaded.contentSha256 ?? built.sha256,
+      pageCount: built.pageCount,
+      pages: [],
+      fileId: uploaded.id,
+      createdCopyFileId: uploaded.id,
+      fileSnapshot: {
+        storageStatus: "active",
+        mimeType: PDF_MIME,
+        sizeBytes: uploaded.sizeBytes,
+        contentSha256: uploaded.contentSha256 ?? built.sha256
+      }
+    };
+  }
+
+  async discardUnusedAppendixCopy(fileId: string, actorUserId: string) {
+    await this.discardPreviewOrphan(fileId, actorUserId);
   }
 
   async inspectOwnedStoredFinalArchive(fileId: string, actorUserId: string) {

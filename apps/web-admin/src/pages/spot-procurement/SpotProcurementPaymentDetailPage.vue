@@ -2215,8 +2215,9 @@ function openExecution(trigger: HTMLElement | null = null) {
   fundingOpeningReason.value = "";
   fundingOpeningEvidence.value = "";
   directorProxyReason.value = executionAttempt.value?.directorProxyReason ?? "";
-  bankFeeYuan.value = executionAttempt.value?.bankFeeCents
-    ? centsTextToYuanText(executionAttempt.value.bankFeeCents).replaceAll(",", "")
+  const rawBankFeeCents = executionAttempt.value?.bankFeeCents?.trim() ?? "";
+  bankFeeYuan.value = CENTS_INT_TEXT_PATTERN.test(rawBankFeeCents)
+    ? centsTextToYuanText(rawBankFeeCents).replaceAll(",", "")
     : "";
   spotVoidRemainingAfterPay.value = Boolean(executionAttempt.value?.voidRemainingAfterPayment);
   spotVoidRemainingReason.value = executionAttempt.value?.voidRemainingReason ?? "";
@@ -3125,11 +3126,6 @@ function canInvalidateInvoiceRow(row: {
         amount-label="审批金额"
       >
         <template #actions>
-          <ApprovalDocumentDownload
-            business-type="spot_procurement_payment"
-            :business-id="payment.id"
-            :refresh-key="`${payment.id}:${payment.status}:${detail.approval.status}:${payment.updatedAt}:${progressReloadNonce}`"
-          />
           <t-button
             v-if="actionEnabled('record_execution')"
             theme="primary"

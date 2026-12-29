@@ -6,7 +6,6 @@ import {
 } from "../../lib/payment-execution-role";
 import { businessAmountToPaymentCents, calculateBusinessLineAmount } from "@jiangkong/shared-domain";
 import { formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import JgInlineApprovalPanel, {
@@ -2975,11 +2974,6 @@ onBeforeUnmount(() => {
         @primary-action="runPrimaryAction"
       >
         <template #actions>
-          <ApprovalDocumentDownload
-            business-type="spot_procurement_version"
-            :business-id="detail.currentVersion.id"
-            :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}:${detail.procurement.updatedAt}:${progressReloadNonce}`"
-          />
           <t-button
             v-if="detail.procurement.status === 'draft' && submitApprovalAction?.enabled && primaryAction?.key !== 'submit_approval'"
             theme="primary"

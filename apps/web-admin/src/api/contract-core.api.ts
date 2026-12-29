@@ -472,6 +472,8 @@ export interface SignedContractChange {
   precedingAmountYuan: string | null;
   effectiveAmountYuan: string | null;
   appendixFileId: string;
+  appendixFileName?: string | null;
+  appendixMimeType?: string | null;
   requiresSelfReview: boolean;
   reviewReason: string | null;
   canWithdraw?: boolean;

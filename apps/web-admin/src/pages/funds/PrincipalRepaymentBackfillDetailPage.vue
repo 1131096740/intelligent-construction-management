@@ -702,7 +702,6 @@ onMounted(load);
         class="principal-backfill-detail"
       >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`已归还本金补录 · ${detail.contributorNameSnapshot}`"
         :status="statusLabelDisplay"

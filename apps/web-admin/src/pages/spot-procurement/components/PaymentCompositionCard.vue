@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { centsTextToYuanText } from "../../../lib/money";
+import { formatCentsDisplay } from "../../../lib/money";
 
 defineProps<{
   approvalAmountCents?: string | null;
@@ -11,9 +11,7 @@ defineProps<{
 }>();
 
 function money(value: string | null | undefined) {
-  return value === null || value === undefined
-    ? "待确定"
-    : `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value, { emptyText: "待确定" });
 }
 </script>
 

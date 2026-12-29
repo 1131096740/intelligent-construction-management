@@ -6,6 +6,10 @@ const source = readFileSync(
   fileURLToPath(new URL("./HomePage.vue", import.meta.url)),
   "utf8"
 );
+const handlingStrip = readFileSync(
+  fileURLToPath(new URL("./HomeHandlingFocusStrip.vue", import.meta.url)),
+  "utf8"
+);
 const projects = readFileSync(
   fileURLToPath(new URL("./HomeProjectSection.vue", import.meta.url)),
   "utf8"
@@ -140,12 +144,18 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(roleOverview).toContain("home-role-overview__actions");
   });
 
-  it("keeps <=767px mobile first screen deduplicated with unified pending count, 4-column shortcuts, 4-equal queue tabs, and same-tab navigation", () => {
+  it("keeps <=767px mobile first screen deduplicated with dual approval/handling metrics, signed-upload focus strip, 4-column shortcuts, 4-equal queue tabs, and same-tab navigation", () => {
     expect(source).toContain('data-testid="home-mobile-hero"');
     expect(source).toContain('data-testid="home-mobile-approval-card"');
-    expect(source).toContain('<span class="home-mobile-approval-card__label">待我处理</span>');
-    expect(source).not.toContain('<span class="home-mobile-approval-card__label">待我审批</span>');
+    expect(source).toContain('data-testid="home-mobile-hero-metrics"');
+    expect(source).toContain('data-testid="home-mobile-handling-count"');
+    expect(source).toContain('data-testid="home-mobile-handling-btn"');
+    expect(source).toContain("<HomeHandlingFocusStrip");
+    expect(handlingStrip).toContain('data-testid="home-handling-focus-strip"');
+    expect(handlingStrip).toContain('data-testid="home-handling-direct-upload-link"');
+    expect(handlingStrip).toContain('data-testid="home-handling-upload-filter-btn"');
     expect(source).toContain("进入连续审批 ›");
+    expect(source).toContain("待我办理");
     expect(source).toContain('data-testid="home-mobile-overdue-badge"');
     expect(source).not.toContain('data-testid="home-mobile-top3-list"');
     expect(source).not.toContain('data-testid="home-mobile-stats-3"');
@@ -159,9 +169,8 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("grid-template-columns: repeat(4, minmax(0, 1fr))");
   });
 
-  it("unifies mobilePendingCount with pending queue total and gates paymentPriority & group filter UI on pending queue", () => {
-    expect(source).toContain('queues.value.find((queue) => queue.id === "pending")?.total ?? 0');
-    expect(source).not.toContain("approvalCenterMeta?.pendingApprovalTotal");
+  it("uses buildMobileHomeHeroSummary and gates paymentPriority & group filter UI on pending queue", () => {
+    expect(source).toContain("buildMobileHomeHeroSummary(workItems.value, pendingRows.value)");
     expect(source).toContain('activeQueue.value === "pending" && filters.paymentPriority');
     expect(source).toContain('activeQueue.value === "pending" && filters.group');
   });

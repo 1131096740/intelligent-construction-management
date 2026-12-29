@@ -321,12 +321,12 @@ const {
 } = useSimpleContractWorkbench();
 
 const steps = [
-  { value: 1, label: "填写核心信息与清单" }, { value: 2, label: "生成和编辑正文" }, { value: 3, label: "回传盖章件并审批" }
+  { value: 1, label: "填写核心信息与清单" }, { value: 2, label: "生成和编辑正文" }, { value: 3, label: "核对并提交审批" }
 ];
 const labels: Record<string, string> = {
   draft: "草稿", approval_rejected: "审批退回", in_approval: "审批中",
-  approved_pending_seal: "待盖章", in_seal: "用印中", seal_approved_pending_archive: "待归档",
-  pending_archive_confirm: "待确认归档", effective: "已生效", superseded: "已替代",
+  approved_pending_seal: "待盖章", in_seal: "用印中", seal_approved_pending_archive: "待上传双签件",
+  pending_archive_confirm: "待归档确认", effective: "已生效", superseded: "已替代",
   voided: "已作废", abandoned: "已放弃"
 };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Shanghai" });
@@ -412,7 +412,7 @@ function confirmImport() {
 
 <style scoped>
 .contract-workbench { display: grid; gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
-.workbench-header { position: sticky; top: var(--jg-layout-header-height); z-index: var(--jg-z-summary-bar); display: flex; flex-wrap: wrap; align-items: center;
+.workbench-header { display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .workbench-title, .workbench-actions, .workbench-actions__desktop-btns, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
@@ -434,9 +434,6 @@ function confirmImport() {
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 @media (max-width: 767px) {
   .workbench-header {
-    position: static;
-    top: auto;
-    z-index: auto;
     gap: var(--jg-space-xs);
     padding: var(--jg-space-sm);
   }

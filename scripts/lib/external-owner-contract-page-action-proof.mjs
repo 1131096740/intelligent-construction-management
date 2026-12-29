@@ -163,16 +163,6 @@ const ACTIONS = {
     wrappers: [{ apiFile: EXT_API, name: "confirmExternalContractArchive" }],
     serverPins: [[EXT_CONTROLLER, '@Post(":applicationId/archive-confirm")']]
   },
-  "external-contract.approval-form.download": {
-    page: EXT_DETAIL_PAGE,
-    route: "/合同工作台/表外对上/:applicationId",
-    handler: "handleDownloadApprovalPdf",
-    capability: { kind: "available_action_string", source: "detail.availableActions", key: "download_approval_form" },
-    guardPin: "if (!detail.value?.approvalInstance) return;",
-    read: EXT_DETAIL_READ,
-    wrappers: [{ apiFile: FILE_API, name: "downloadApprovalForm" }],
-    serverPins: [[EXT_CONTROLLER, '@Get(":applicationId")']]
-  },
   "external-contract.private-file.download": {
     page: EXT_DETAIL_PAGE,
     route: "/合同工作台/表外对上/:applicationId",

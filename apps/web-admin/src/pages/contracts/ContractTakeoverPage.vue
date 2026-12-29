@@ -373,7 +373,7 @@
     </template>
 
     <template v-else>
-      <header class="takeover-header takeover-header--sticky">
+      <header class="takeover-header">
         <div class="takeover-title">
           <t-button
             variant="text"
@@ -3047,7 +3047,6 @@ onMounted(async () => {
 .takeover-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.takeover-header--sticky { position: sticky; top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar); }
 .takeover-title, .takeover-actions, .row-actions, .bottom-actions, .status-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .takeover-title { flex: 1 1 280px; min-width: 0; }
 .takeover-subtitle { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }
@@ -3107,7 +3106,6 @@ onMounted(async () => {
   .takeover-header { flex-direction: column; align-items: stretch; padding: var(--jg-space-sm); }
   .takeover-title { flex: 0 0 auto; }
   .takeover-actions { width: 100%; }
-  .takeover-header--sticky { position: static; }
   .takeover-step :deep(.t-card__header) { flex-wrap: wrap; align-items: flex-start; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
   .takeover-step :deep(.t-card__header-wrapper) { flex: 1 1 100%; min-width: 0; }
   .takeover-step :deep(.t-card__title) { margin-right: 0; word-break: normal; overflow-wrap: anywhere; }

@@ -22,7 +22,6 @@ describe("settlement capability gates", () => {
   });
 
   it.each([
-    ["download_approval_form", "downloadSettlementApprovalPdfWithCapability"],
     ["upload_archive", "uploadSettlementArchiveWithCapability"],
     ["confirm_archive", "confirmSettlementArchiveWithCapability"],
     ["generate_pdf_archive", "generateSettlementPdfArchiveWithCapability"]

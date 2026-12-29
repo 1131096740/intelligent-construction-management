@@ -866,9 +866,13 @@ test("@webkit-mobile expense claim PDF preview attaches to body and keeps top ac
   await expect(page.getByRole("heading", { name: "费用报销" })).toBeVisible();
   await expectNoDocumentHorizontalOverflow(page);
 
+  await expect(
+    page.locator(".jg-detail-header").getByRole("button", { name: "预览当前审批单（审批中）", exact: true })
+  ).toHaveCount(0);
   const previewTrigger = page
-    .locator(".jg-detail-header")
+    .getByRole("region", { name: "完整审批进度", exact: true })
     .getByRole("button", { name: "预览当前审批单（审批中）", exact: true });
+  await previewTrigger.scrollIntoViewIfNeeded();
   await expect(previewTrigger).toBeVisible();
   await previewTrigger.click();
 

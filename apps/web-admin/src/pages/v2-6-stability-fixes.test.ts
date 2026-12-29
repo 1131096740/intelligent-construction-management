@@ -34,14 +34,15 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     expect(billTable).toContain("commitMobileTextCell");
   });
 
-  it("fixes mobile contract PDF button visibility and takeover sticky header", () => {
+  it("fixes mobile contract primary CTA visibility and keeps takeover header non-sticky", () => {
     const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
     expect(contractDetail).toContain(
       ".contract-detail-page--has-mobile-approval :deep(.jg-detail-header__actions > .t-button--variant-base.t-button--theme-primary)"
     );
 
     const takeover = readSrc("pages/contracts/ContractTakeoverPage.vue");
-    expect(takeover).toContain(".takeover-header--sticky { position: static; }");
+    expect(takeover).not.toContain("takeover-header--sticky");
+    expect(takeover).not.toContain("position: sticky");
   });
 
   it("persists PaymentWorkbenchPage invoice slot summary and fixes PaymentDetailPage approver overview tab", () => {

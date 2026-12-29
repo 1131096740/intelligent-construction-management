@@ -51,7 +51,7 @@ export const WORK_ITEM_ACTION_GROUPS: readonly WorkItemActionGroupDefinition[] =
     key: "supplement",
     title: "待补资料",
     description: "缺资料、缺上传或待补录的事项。",
-    targetPath: "/历史合同接管"
+    targetPath: "/首页"
   }
 ] as const;
 
@@ -196,7 +196,19 @@ export function groupWorkItems<T extends WorkItemActionGroupInput>(
         ? (bucket.length === 1 && bucket[0]?.targetPath
             ? bucket[0].targetPath
             : "/历史合同接管")
-        : definition.targetPath;
+        : definition.key === "supplement"
+          ? (bucket.length === 1 && bucket[0]?.targetPath
+              ? bucket[0].targetPath
+              : bucket.every((entry) => entry.type === "contract_takeover")
+                ? "/历史合同接管"
+                : bucket.every(
+                      (entry) =>
+                        entry.businessType === "contract_version" ||
+                        entry.businessType === "external_contract_application"
+                    )
+                  ? "/合同工作台"
+                  : definition.targetPath)
+          : definition.targetPath;
     return [{
       ...definition,
       targetPath,

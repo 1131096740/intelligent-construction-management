@@ -9,7 +9,7 @@ import type {
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
-import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   defaultSpotPaymentExecutionDraft,
   spotPaymentExecutionVoucherLabel
@@ -261,7 +261,7 @@ function setInnerInputLabel(
 
       <template v-if="!confirming">
         <dl class="payment-execution-drawer__facts">
-          <div><dt>剩余待付</dt><dd>¥{{ remainingAmountCents ? centsTextToYuanText(remainingAmountCents) : "0.00" }}</dd></div>
+          <div><dt>剩余待付</dt><dd>{{ formatCentsDisplay(remainingAmountCents, { emptyText: "¥0.00" }) }}</dd></div>
           <div><dt>凭证要求</dt><dd>{{ voucherLabel }}</dd></div>
         </dl>
         <label><span>本次实际付款金额</span><JgMoneyInput
@@ -389,7 +389,7 @@ function setInnerInputLabel(
 
       <template v-if="!confirming">
         <dl class="payment-execution-drawer__facts">
-          <div><dt>剩余待付</dt><dd>¥{{ remainingAmountCents ? centsTextToYuanText(remainingAmountCents) : "0.00" }}</dd></div>
+          <div><dt>剩余待付</dt><dd>{{ formatCentsDisplay(remainingAmountCents, { emptyText: "¥0.00" }) }}</dd></div>
           <div><dt>凭证要求</dt><dd>{{ voucherLabel }}</dd></div>
         </dl>
         <label><span>本次实际付款金额</span><JgMoneyInput

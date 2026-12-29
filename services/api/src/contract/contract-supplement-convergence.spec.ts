@@ -778,7 +778,7 @@ describe("contract-supplement-convergence", () => {
     expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ sourceType: CONTRACT_SIGNED_CHANGE_SOURCE_TYPE, sourceBusinessId: signedChanges[0].id }),
-      "handler"
+      "director-1"
     );
     const frozenAuthority = (archiveRecord as Record<string, unknown> | undefined)?.authoritySnapshot as Record<string, unknown> | undefined;
     expect(frozenAuthority?.operatingConsequence).toMatchObject({

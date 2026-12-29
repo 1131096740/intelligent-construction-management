@@ -108,6 +108,7 @@
       v-if="!formalLedgerOnly"
       v-model:selected-category="selectedCategory"
       :inside-count="lifecycleSummary.formal_ledger"
+      :inside-lifecycle-rows="hubInsideLifecycleRows"
       :can-manage-contracts="canManageContracts"
       :selected-project-id="serverFilters.projectId"
       :is-selected-project-self-operated="isSelectedProjectSelfOperated"
@@ -196,6 +197,33 @@
               <t-button
                 v-if="activeTab !== 'my_drafts'"
                 size="small"
+                :variant="serverFilters.status === 'approved_pending_seal' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'approved_pending_seal' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('approved_pending_seal')"
+              >
+                待盖章
+              </t-button>
+              <t-button
+                v-if="activeTab !== 'my_drafts'"
+                size="small"
+                :variant="serverFilters.status === 'seal_approved_pending_archive' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'seal_approved_pending_archive' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('seal_approved_pending_archive')"
+              >
+                待上传双签件
+              </t-button>
+              <t-button
+                v-if="activeTab !== 'my_drafts'"
+                size="small"
+                :variant="serverFilters.status === 'pending_archive_confirm' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'pending_archive_confirm' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('pending_archive_confirm')"
+              >
+                待归档确认
+              </t-button>
+              <t-button
+                v-if="activeTab !== 'my_drafts'"
+                size="small"
                 :variant="serverFilters.status === 'effective' ? 'base' : 'outline'"
                 :theme="serverFilters.status === 'effective' ? 'primary' : 'default'"
                 @click="applyContractStatusPreset('effective')"
@@ -259,6 +287,33 @@
                 @click="applyContractStatusPreset('in_approval')"
               >
                 审批中
+              </t-button>
+              <t-button
+                v-if="activeTab !== 'my_drafts'"
+                size="small"
+                :variant="serverFilters.status === 'approved_pending_seal' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'approved_pending_seal' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('approved_pending_seal')"
+              >
+                待盖章
+              </t-button>
+              <t-button
+                v-if="activeTab !== 'my_drafts'"
+                size="small"
+                :variant="serverFilters.status === 'seal_approved_pending_archive' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'seal_approved_pending_archive' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('seal_approved_pending_archive')"
+              >
+                待上传双签件
+              </t-button>
+              <t-button
+                v-if="activeTab !== 'my_drafts'"
+                size="small"
+                :variant="serverFilters.status === 'pending_archive_confirm' ? 'base' : 'outline'"
+                :theme="serverFilters.status === 'pending_archive_confirm' ? 'primary' : 'default'"
+                @click="applyContractStatusPreset('pending_archive_confirm')"
+              >
+                待归档确认
               </t-button>
               <t-button
                 v-if="activeTab !== 'my_drafts'"
@@ -667,6 +722,7 @@ import type {
 import {
   CONTRACT_LEDGER_DEFAULT_SORT,
   contractLedgerColumnDefs,
+  contractPostApprovalActionLabel,
   contractStatusFilterOptions,
   contractWorkbenchRouteContractId,
   historicalTakeoverOperationLabel,
@@ -762,11 +818,31 @@ const takeoverDropdownOptions = computed<DropdownOption[]>(() => {
     : base;
 });
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
+const hubInsideLifecycleRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
+let hubInsideRequestId = 0;
+async function loadHubInsideLifecycleRows() {
+  if (props.formalLedgerOnly) return;
+  const requestId = ++hubInsideRequestId;
+  const projectId = serverFilters.projectId.trim();
+  try {
+    const result = await fetchContractLifecycleLedger(
+      "formal_ledger",
+      1,
+      100,
+      projectId ? { projectId } : {}
+    );
+    if (requestId !== hubInsideRequestId) return;
+    hubInsideLifecycleRows.value = result.rows;
+  } catch {
+    // Hub table degrades gracefully to effective relationship ledger rows if auxiliary fetch fails.
+  }
+}
 const serverFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
 
 watch(
   () => serverFilters.projectId,
   async (nextProjectId) => {
+    void loadHubInsideLifecycleRows();
     const seq = ++selectedProjectProfileSeq;
     if (!nextProjectId) {
       isSelectedProjectSelfOperated.value = false;
@@ -1181,7 +1257,7 @@ const activeLifecycleTitle = computed(() => ({
   ended: "已结束"
 })[activeTab.value]);
 const activeLifecycleDescription = computed(() => ({
-  formal_ledger: "只展示已归档生效或保留的正式合同记录，不含草稿与已结束申请。",
+  formal_ledger: "展示审批中、待盖章、待上传双签件、待归档确认及已生效的合同记录，不含草稿与已结束申请。",
   my_drafts: "仅显示当前账号可继续办理的合同草稿；合同部主管与超级管理员可查看全部未提交草稿。",
   returned_for_revision: "只显示退回给当前账号修改的合同草稿，可继续办理或放弃申请。",
   ended: "展示已放弃或最终驳回的合同申请记录；仅保留查看详情能力。"
@@ -1459,9 +1535,10 @@ function recordActionLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow) 
       ? (canDeleteDraftFromLedger(row) ? "进入工作台删除草稿" : "进入工作台")
       : "继续办理";
   }
-  return !props.formalLedgerOnly && isHistoricalTakeoverLedgerRow(row)
-    ? historicalTakeoverLedgerOperationLabel(row)
-    : "查看详情";
+  if (!props.formalLedgerOnly && isHistoricalTakeoverLedgerRow(row)) {
+    return historicalTakeoverLedgerOperationLabel(row);
+  }
+  return contractPostApprovalActionLabel(row);
 }
 
 function openRecord(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
@@ -1634,6 +1711,7 @@ onMounted(() => {
   }
   if (!showFullFormalLedger.value) {
     void loadContractLedger();
+    void loadHubInsideLifecycleRows();
     void loadFormalProjects();
   }
   if (!props.formalLedgerOnly && !relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {

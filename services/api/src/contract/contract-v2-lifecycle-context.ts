@@ -18,6 +18,22 @@ import { generatedArchiveSealScope } from "./contract-generated-archive-seal-aut
 import { qualifyGeneratedArchiveSealAuthority } from "./contract-generated-archive-installation";
 import { qualifyGeneratedUpwardSealCompletion } from "./contract-upward-pending-save-profile";
 
+const V2_SIGNED_FILE_POLICY = {
+  mimeType: "application/pdf" as const,
+  mimeTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const,
+  minCount: 1 as const,
+  maxCount: 20 as const,
+  ordered: true as const
+};
+
+const V2_EXTERNAL_SIGNED_FILE_POLICY = {
+  mimeType: "application/pdf" as const,
+  mimeTypes: ["application/pdf"] as const,
+  minCount: 1 as const,
+  maxCount: 20 as const,
+  ordered: true as const
+};
+
 const WEB_WRITE_CLOSED = "新版合同办理入口尚未开放";
 function object(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -84,7 +100,7 @@ async function readArchiveReviewContext(
   const userNameById = new Map(users.map(u => [u.id, u.name]));
   const fileById = new Map(files.map(f => [f.id, f]));
   const canDownloadPending = Boolean(
-    pendingRow && (access.canConfirm || (pendingRow.submittedByUserId === actorUserId && access.canUpload))
+    pendingRow && (access.canConfirm || access.canCollaborateUpload)
   );
 
   const pendingArchiveReview: ContractV2PendingArchiveReviewReadModel | null = pendingRow
@@ -127,7 +143,8 @@ function resolveV2ArchiveControls(
   },
   actorUserId: string,
   isOwnerOrHandler: boolean,
-  archiveBlockedReason: string | null
+  archiveBlockedReason: string | null,
+  allowCollaborativeUpload = true
 ) {
   if (baseState !== "pending_archive") {
     return {
@@ -171,7 +188,9 @@ function resolveV2ArchiveControls(
     };
   }
   const canDirectSelfConfirm = isOwnerOrHandler && access.canUpload && access.canSelfConfirm;
-  const canSubmitForReview = isOwnerOrHandler && access.canUpload && !access.canSelfConfirm;
+  const canSubmitForReview =
+    (allowCollaborativeUpload ? access.canCollaborateUpload : access.canUpload) &&
+    !canDirectSelfConfirm;
   const archiveMode = canDirectSelfConfirm
     ? "direct_self_confirm" as const
     : canSubmitForReview
@@ -184,7 +203,7 @@ function resolveV2ArchiveControls(
       "archive_signed_v2",
       canDirectSelfConfirm,
       canSubmitForReview
-        ? "普通合同员上传双方签章原件后，须由合同部主管二次确认方可归档生效"
+        ? "上传双方签章原件后，须由合同部主管二次确认方可归档生效"
         : "仅当前原经办人且具备当前合同部主管权限可直接归档生效",
       true
     ),
@@ -193,7 +212,7 @@ function resolveV2ArchiveControls(
       canSubmitForReview,
       canDirectSelfConfirm
         ? "当前合同部主管本人经办可直接归档生效"
-        : "仅当前原经办人且具备项目合同上传权限可上传双方签章原件",
+        : "仅本项目合同员或合同部主管可上传双方签章原件",
       true
     ),
     confirmArchiveAction: action("confirm_archive_v2", false, "请先由合同经办人上传双方签章原件", true),
@@ -242,8 +261,8 @@ async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Con
 
   const reviewCtx = state === "pending_archive"
     ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
-    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false } };
-  const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === task.handlerUserId, null);
+    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false } };
+  const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === task.handlerUserId, null, false);
   return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval",
     scope: relationship === "outside" ? "outside_original" : "upward_original", webWriteReleased: controls.state !== "archived", actorUserId,
     approvalInstanceId: round.id, sealTaskId: task.id, documentContentRevision: version.documentContentRevision, documentContentFingerprint: fingerprint,
@@ -254,7 +273,7 @@ async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Con
     confirmArchiveAction: controls.confirmArchiveAction,
     returnArchiveAction: controls.returnArchiveAction,
     sealOutcome: { status: completedSeal ? "completed" : "pending", completedAt: task.completedAt?.toISOString() ?? null, completedByUserId: task.completedByUserId },
-    approvalSource: { status: "references_ready" }, signedFilePolicy: { mimeType: "application/pdf", minCount: 1, maxCount: 20, ordered: true } };
+    approvalSource: { status: "references_ready" }, signedFilePolicy: V2_EXTERNAL_SIGNED_FILE_POLICY };
 }
 
 /** Read hint only. Commands independently recheck current authority in their TX. */
@@ -346,7 +365,7 @@ export async function readContractV2LifecycleContext(
   }
   const reviewCtx = state === "pending_archive"
     ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
-    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false } };
+    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canCollaborateUpload: false, canConfirm: false, canSelfConfirm: false } };
   const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === contract.ownerUserId, archiveBlockedReason);
   return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval", scope: "inside_original", webWriteReleased: controls.state !== "archived", actorUserId,
     approvalInstanceId: round.id, sealTaskId: task.id, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
@@ -357,5 +376,5 @@ export async function readContractV2LifecycleContext(
     confirmArchiveAction: controls.confirmArchiveAction,
     returnArchiveAction: controls.returnArchiveAction,
     sealOutcome: { status: task.status === "completed" ? "completed" : "pending", completedAt: task.completedAt?.toISOString() ?? null, completedByUserId: task.completedByUserId },
-    approvalSource: { status: "references_ready" }, signedFilePolicy: { mimeType: "application/pdf", minCount: 1, maxCount: 20, ordered: true } };
+    approvalSource: { status: "references_ready" }, signedFilePolicy: V2_SIGNED_FILE_POLICY };
 }

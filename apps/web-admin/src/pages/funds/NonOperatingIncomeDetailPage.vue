@@ -591,7 +591,6 @@ onMounted(load);
         class="fund-receipt-detail"
       >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`营业外收入 · ${detail.incomeCategoryLabel}`"
         :status="statusDisplayLabel"

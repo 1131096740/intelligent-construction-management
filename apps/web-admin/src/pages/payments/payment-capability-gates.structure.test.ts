@@ -32,7 +32,6 @@ describe("payment capability gates", () => {
   it.each([
     ["abandon_application", "abandonPaymentRequestWithCapability"],
     ["delegate_approval", "delegatePaymentApprovalWithCapability"],
-    ["download_approval_form", "downloadPaymentApprovalFormWithCapability"],
     ["archive_pdf", "generatePaymentPdfArchiveWithCapability"],
     ["archive_pdf", "recordPaymentPdfArchiveWithCapability"],
     ["transfer_approval", "transferPaymentApprovalWithCapability"],

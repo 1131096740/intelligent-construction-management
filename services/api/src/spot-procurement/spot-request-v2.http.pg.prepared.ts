@@ -24,11 +24,10 @@ export async function runPreparedSpotRequestV2HttpCases(http: PreparedSpotReques
   const saved = await read(first);
   assert.equal(saved.lines[0]!.estimatedAmount, "1.524"); assert.equal(saved.lines[1]!.quantity, null);
   await call("applicant", `/spot-procurements/${first}/submission`, "POST", {expectedVersionId: saved.currentVersion.id, expectedDraftRevision: saved.currentVersion.draftRevision}, 201);
-  const [director, manager] = await Promise.all([read(first, "director"), read(first, "manager")]);
-  await Promise.all([
-    call("director", `/spot-procurements/${first}/approval`, "POST", {...director.reviewApprovalContext, expectedNodeIndex: 0, decision: "approve"}, 201),
-    call("manager", `/spot-procurements/${first}/approval`, "POST", {...manager.reviewApprovalContext, expectedNodeIndex: 1, decision: "approve"}, 201)
-  ]);
+  const manager = await read(first, "manager");
+  await call("manager", `/spot-procurements/${first}/approval`, "POST", {...manager.reviewApprovalContext, expectedNodeIndex: 0, decision: "approve"}, 201);
+  const director = await read(first, "director");
+  await call("director", `/spot-procurements/${first}/approval`, "POST", {...director.reviewApprovalContext, expectedNodeIndex: 1, decision: "approve"}, 201);
   const approved = await read(first);
   assert.equal(approved.procurement.status, "approved_in_progress");
   assert.deepEqual(approved.payments, []); assert.equal(approved.receipt.available, false); assert.equal(approved.receipt.currentRevisionNo, null);
@@ -37,7 +36,7 @@ export async function runPreparedSpotRequestV2HttpCases(http: PreparedSpotReques
   const old = {expectedVersionId: draft.currentVersion.id, expectedDraftRevision: draft.currentVersion.draftRevision};
   await call("applicant", `/spot-procurements/${returnedId}/submission`, "POST", old, 201);
   const pending = await read(returnedId, "manager");
-  await call("manager", `/spot-procurements/${returnedId}/approval`, "POST", {...pending.reviewApprovalContext, expectedNodeIndex: 1, decision: "reject", comment: "需求请补充"}, 201);
+  await call("manager", `/spot-procurements/${returnedId}/approval`, "POST", {...pending.reviewApprovalContext, expectedNodeIndex: 0, decision: "reject", comment: "需求请补充"}, 201);
   const returned = await read(returnedId); assert.equal(returned.procurement.status, "draft"); assert.notEqual(returned.currentVersion.id, draft.currentVersion.id);
   await call("applicant", `/spot-procurements/${returnedId}/draft`, "PATCH", {...values, ...old}, 409);
   await call("applicant", `/spot-procurements/${returnedId}/submission`, "POST", old, 409);

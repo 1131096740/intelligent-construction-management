@@ -13,6 +13,11 @@ import {
   isSingleSideApprovalBusinessType,
   resolveApprovalPartyLabels
 } from "../lib/approval-party-labels";
+import {
+  isSignedUploadWorkItem,
+  resolveHomeWorkItemActionLabel,
+  workItemBusinessTypeLabel
+} from "../pages/home/home.config";
 
 const props = defineProps<{
   header?: boolean;
@@ -89,10 +94,19 @@ function resolveNoticeAmount(item: WorkItemReadModel): string | null {
 
 function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
   if (item.overdue || item.tone === "danger") return "danger";
+  if (isSignedUploadWorkItem(item)) return "warning";
   if (item.tone === "warning") return "warning";
   if (item.tone === "success") return "success";
   if (item.tone === "primary") return "primary";
   return "default";
+}
+
+function resolveNoticeBusinessTypeLabel(item: WorkItemReadModel): string {
+  return workItemBusinessTypeLabel(item);
+}
+
+function resolveNoticeActionLabel(item: WorkItemReadModel): string {
+  return resolveHomeWorkItemActionLabel("pending", item);
 }
 </script>
 
@@ -158,6 +172,14 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
               :size="15"
             />
             <span class="work-notices__label">消息</span>
+            <t-badge
+              v-if="count > 0"
+              class="work-notices__count-badge"
+              :count="count"
+              :max-count="99"
+              size="small"
+              data-testid="header-notices-badge"
+            />
           </span>
         </template>
         <template v-else>
@@ -199,6 +221,13 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
                   {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
                 </JgBusinessRecordLink>
                 <div class="work-notices__item-facts">
+                  <t-tag
+                    size="small"
+                    :theme="isSignedUploadWorkItem(latestOutsidePage) ? 'warning' : 'default'"
+                    variant="light"
+                  >
+                    {{ resolveNoticeBusinessTypeLabel(latestOutsidePage) }}
+                  </t-tag>
                   <span v-if="latestOutsidePage.projectName" class="work-notices__item-project">
                     {{ latestOutsidePage.projectName }}
                   </span>
@@ -249,6 +278,13 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
                 />
               </div>
               <div class="work-notices__item-facts">
+                <t-tag
+                  size="small"
+                  :theme="isSignedUploadWorkItem(item) ? 'warning' : 'default'"
+                  variant="light"
+                >
+                  {{ resolveNoticeBusinessTypeLabel(item) }}
+                </t-tag>
                 <span
                   v-if="item.projectName"
                   class="work-notices__item-project"
@@ -275,6 +311,15 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
               >
                 {{ resolveNoticeSummary(item) }}
               </p>
+              <div class="work-notices__item-actions">
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="item.targetPath"
+                  size="small"
+                  :label="resolveNoticeActionLabel(item)"
+                  @click="handleNoticeLinkClick"
+                />
+              </div>
             </li>
           </ol>
           <div
@@ -382,6 +427,10 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
   line-height: var(--jg-line-height-compact);
   overflow-wrap: anywhere;
 }
+.work-notices__item-actions {
+  display: flex;
+  justify-content: flex-end;
+}
 .work-notices__pages {
   display: flex;
   align-items: center;
@@ -452,8 +501,9 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
   }
   .work-notices--header .work-notices__count-badge {
     position: absolute;
-    top: 4px;
-    inset-inline-end: 2px;
+    top: 2px;
+    inset-inline-end: 0;
+    transform: translate(18%, -12%);
   }
   :global(.work-notices__popup--header.t-popup) {
     position: fixed !important;

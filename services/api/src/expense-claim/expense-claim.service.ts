@@ -539,7 +539,7 @@ export class ExpenseClaimService {
         ...(options.statusFilter ? { status: options.statusFilter } : {})
       },
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],
-      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantUserId: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, createdAt: true, submittedAt: true, updatedAt: true }
+      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantUserId: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, payeeAccountNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, voidedRemainingAmountCents: true, closedShortAt: true, createdAt: true, submittedAt: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
     const rejectionCandidateIds = rows
@@ -610,6 +610,11 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
         companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
         fundedAmountCents: moneyCentsToApi(row.fundedAmountCents),
+        voidedRemainingAmountCents: moneyCentsToApi(
+          (row as { voidedRemainingAmountCents?: bigint | null }).voidedRemainingAmountCents ?? 0n
+        ),
+        closedShortAt:
+          (row as { closedShortAt?: Date | null }).closedShortAt?.toISOString() ?? null,
         refundedAmountCents: moneyCentsToApi(refundedByClaimId.get(row.id) ?? 0n)
       };
     });
@@ -737,12 +742,13 @@ export class ExpenseClaimService {
       rows: rows.map((row) => {
         const refundedCents =
           row.claimType === "loan" ? 0n : BigInt(row.refundedAmountCents ?? "0");
+        const voidedRemainingCents = BigInt(row.voidedRemainingAmountCents ?? "0");
         const grossFundedCents = BigInt(row.fundedAmountCents);
         const netFundedCents =
           grossFundedCents > refundedCents ? grossFundedCents - refundedCents : 0n;
         const rawOutstandingCents =
           row.claimType === "loan"
-            ? BigInt(row.requestedAmountCents) - grossFundedCents
+            ? BigInt(row.requestedAmountCents) - grossFundedCents - voidedRemainingCents
             : BigInt(row.companyPayableAmountCents) - netFundedCents;
         const outstandingCents = rawOutstandingCents > 0n ? rawOutstandingCents : 0n;
         return {
@@ -823,6 +829,8 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: row.loanOffsetAmountCents,
         companyPayableAmountCents: row.companyPayableAmountCents,
         fundedAmountCents: row.fundedAmountCents,
+        voidedRemainingAmountCents: row.voidedRemainingAmountCents ?? "0",
+        closedShortAt: row.closedShortAt ?? null,
         refundedAmountCents: row.refundedAmountCents ?? "0",
         createdAt: rawCreatedAt instanceof Date ? rawCreatedAt.toISOString() : String(rawCreatedAt),
         submittedAt: rawSubmittedAt
@@ -877,6 +885,8 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: true,
         companyPayableAmountCents: true,
         fundedAmountCents: true,
+        voidedRemainingAmountCents: true,
+        closedShortAt: true,
         createdAt: true,
         submittedAt: true,
         updatedAt: true
@@ -989,6 +999,11 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
         companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
         fundedAmountCents: moneyCentsToApi(row.fundedAmountCents),
+        voidedRemainingAmountCents: moneyCentsToApi(
+          (row as { voidedRemainingAmountCents?: bigint | null }).voidedRemainingAmountCents ?? 0n
+        ),
+        closedShortAt:
+          (row as { closedShortAt?: Date | null }).closedShortAt?.toISOString() ?? null,
         refundedAmountCents: moneyCentsToApi(refundedByClaimId.get(row.id) ?? 0n),
         createdAt: (row.createdAt ?? row.updatedAt).toISOString(),
         submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
@@ -4730,6 +4745,18 @@ export class ExpenseClaimService {
     const result = await translateProjectOperatingSerializationConflict(
       withSerializableRetry(this.prisma, async (tx) => {
         await assertPasswordInTx(tx);
+        const hasTxClaimFindUnique =
+          typeof (tx as { expenseClaim?: { findUnique?: unknown } }).expenseClaim?.findUnique === "function";
+        const preReadClaim = hasTxClaimFindUnique
+          ? await tx.expenseClaim.findUnique({
+              where: { id: claimId },
+              select: { id: true, projectId: true }
+            })
+          : null;
+        const preReadProjectId = preReadClaim?.projectId ?? null;
+        if (preReadProjectId) {
+          await lockMasterDataRow(tx, "Project", preReadProjectId);
+        }
         const rows = await tx.$queryRaw<
           Array<{
             id: string;
@@ -4769,6 +4796,12 @@ export class ExpenseClaimService {
         const claim = rows[0];
         if (!claim) {
           throw new NotFoundException("费用或备用金申请不存在");
+        }
+        if (
+          hasTxClaimFindUnique &&
+          (preReadClaim?.id !== claim.id || claim.projectId !== preReadProjectId)
+        ) {
+          throw new ConflictException("费用单所属项目范围已变化，请刷新后重试");
         }
         if ((claim.voidedRemainingAmountCents ?? 0n) > 0n || claim.closedShortAt != null) {
           throw new ConflictException("该申请单已作废过剩余未付金额，无需重复操作");
@@ -5155,6 +5188,19 @@ export class ExpenseClaimService {
           await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
         }
 
+        const hasTxClaimFindUnique =
+          typeof (tx as { expenseClaim?: { findUnique?: unknown } }).expenseClaim?.findUnique === "function";
+        const preReadClaim = hasTxClaimFindUnique
+          ? await tx.expenseClaim.findUnique({
+              where: { id: claimId },
+              select: { id: true, projectId: true }
+            })
+          : null;
+        const preReadProjectId = preReadClaim?.projectId ?? null;
+        if (preReadProjectId) {
+          await lockMasterDataRow(tx, "Project", preReadProjectId);
+        }
+
         const claims = await tx.$queryRaw<Array<{
           id: string;
           code: string;
@@ -5174,6 +5220,12 @@ export class ExpenseClaimService {
         const claim = claims[0];
         if (!claim) {
           throw new NotFoundException("费用报销申请不存在");
+        }
+        if (
+          hasTxClaimFindUnique &&
+          (preReadClaim?.id !== claim.id || claim.projectId !== preReadProjectId)
+        ) {
+          throw new ConflictException("报销单所属项目范围已变化，请刷新后重试");
         }
         if (claim.claimType !== "reimbursement") {
           throw new BadRequestException("仅常规费用报销单支持冲销实付记录");
@@ -5910,9 +5962,22 @@ export class ExpenseClaimService {
         : (await this.auth.confirmPassword(actorUserId, input.confirmationPassword), null);
 
     const result = await translateProjectOperatingSerializationConflict(
-      this.prisma.$transaction(async (tx) => {
+      withSerializableRetry(
+        this.prisma,
+        async (tx) => {
         if (preparedPassword) {
           await authLike.assertConfirmedPasswordInTransaction!(tx, actorUserId, preparedPassword.passwordHash);
+        }
+        const hasTxClaimFindUnique =
+          typeof (tx as { expenseClaim?: { findUnique?: unknown } }).expenseClaim?.findUnique === "function";
+        const fundingScope = hasTxClaimFindUnique
+          ? await tx.expenseClaim.findUnique({
+              where: { id: claimId },
+              select: { id: true, claimType: true, projectId: true }
+            })
+          : null;
+        if (fundingScope?.projectId) {
+          await lockActiveProjectForUpdate(tx, fundingScope.projectId);
         }
         const claims = await tx.$queryRaw<Array<{
           id: string;
@@ -5934,6 +5999,13 @@ export class ExpenseClaimService {
         }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "applicantUserId", "handledByUserId", "applicantNameSnapshot", "applicantPhoneSnapshot", "requestedAmountCents", "fundedAmountCents", "voidedRemainingAmountCents", "closedShortAt", "closedShortReason", "loanFundingChannel" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
         const claim = claims[0];
         if (!claim) throw new NotFoundException("暂支备用金申请不存在");
+        if (
+          hasTxClaimFindUnique &&
+          (fundingScope?.id !== claim.id ||
+            (fundingScope?.projectId ?? null) !== claim.projectId)
+        ) {
+          throw new ConflictException("暂支申请的项目资金范围已变化，请刷新后重试");
+        }
         const borrower = claim.claimType === "loan"
           ? tryBuildEmployeeLoanBorrowerKey({
               userId: claim.applicantUserId,
@@ -6250,7 +6322,9 @@ export class ExpenseClaimService {
           status,
           replayed: false
         };
-      }),
+      },
+      { conflictMessage: "暂支放款遇到并发变化，请刷新后重试" }
+      ),
       "暂支放款遇到并发变化，请刷新后重试"
     );
 
@@ -8132,6 +8206,8 @@ type ExpenseLedgerRow = {
   loanOffsetAmountCents: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
+  voidedRemainingAmountCents?: string;
+  closedShortAt?: string | null;
   refundedAmountCents?: string;
   createdAt: string;
   submittedAt: string | null;

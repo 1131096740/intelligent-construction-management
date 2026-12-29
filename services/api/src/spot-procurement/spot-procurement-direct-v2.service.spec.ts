@@ -337,8 +337,22 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
   it("blocks standalone invoice file upload preflight before execution and allows material_director after execution", async () => {
     const buildInvoiceHarness = (hasExecution: boolean, roles: string[]) => {
       const tx = {
+        spotProcurementPayment: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "pay-1",
+            procurementId: "proc-1"
+          })
+        },
         $queryRaw: jest
           .fn()
+          .mockResolvedValueOnce([
+            {
+              id: "proc-1",
+              projectId: "project-1",
+              currentVersionId: "ver-1",
+              status: "approved_in_progress"
+            }
+          ])
           .mockResolvedValueOnce([
             {
               id: "pay-1",
@@ -350,14 +364,6 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
               factsFrozenAt: new Date("2026-12-09T02:00:00.000Z"),
               handlerUserId: "other-handler",
               invalidatedAt: null
-            }
-          ])
-          .mockResolvedValueOnce([
-            {
-              id: "proc-1",
-              projectId: "project-1",
-              currentVersionId: "ver-1",
-              status: "approved_in_progress"
             }
           ]),
         userPosition: {

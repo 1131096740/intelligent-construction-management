@@ -39,7 +39,7 @@ const CONTRACT_CHECK_CONSTRAINT_MESSAGES: ReadonlyArray<readonly [string, string
 
 const POSTGRES_ERROR_LINK_MAX_DEPTH = 8;
 
-export function postgresSqlState(error: unknown): "40001" | "40P01" | undefined {
+export function postgresSqlState(error: unknown): "40001" | "40P01" | "55P03" | undefined {
   const pending: Array<{ candidate: object; depth: number }> = [];
   const visited = new Set<object>();
   if (error && typeof error === "object") {
@@ -56,7 +56,9 @@ export function postgresSqlState(error: unknown): "40001" | "40P01" | undefined 
       const value = candidate[key];
       if (typeof value !== "string") continue;
       const normalized = value.toUpperCase();
-      if (normalized === "40001" || normalized === "40P01") return normalized;
+      if (normalized === "40001" || normalized === "40P01" || normalized === "55P03") {
+        return normalized;
+      }
     }
     if (current.depth >= POSTGRES_ERROR_LINK_MAX_DEPTH) continue;
     for (const key of ["meta", "cause"] as const) {
@@ -71,6 +73,10 @@ export function postgresSqlState(error: unknown): "40001" | "40P01" | undefined 
 
 export function isPostgresSerializationFailure(error: unknown): boolean {
   return postgresSqlState(error) === "40001";
+}
+
+export function isPostgresLockNotAvailable(error: unknown): boolean {
+  return postgresSqlState(error) === "55P03";
 }
 
 function contractCheckConstraintMessage(detail: string) {

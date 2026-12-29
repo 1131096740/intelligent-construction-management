@@ -3244,4 +3244,114 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
     const paidDetail = await service.getMine("reimb-reversed-1", "user-a");
     expect(paidDetail.finalPaymentPdf).toMatchObject({ id: "pdf-stale-1", fileId: "file-stale-1" });
   });
+
+  it("serializes voidedRemainingAmountCents & closedShortAt in listLedger (global and non-global) and zeros short-closed loan outstanding in exportLedger", async () => {
+    const closedShortAt = new Date("2026-12-29T08:00:00.000Z");
+    const loanRows = [
+      {
+        id: "loan-short-1",
+        code: "JK-SHORT-001",
+        claimType: "loan",
+        incidentalExpenseCategory: null,
+        loanFundingChannel: "company",
+        status: "disbursed",
+        projectId: null,
+        companyEntityNameSnapshot: "甲公司",
+        paymentSubject: "company",
+        paymentSubjectNameSnapshot: "甲公司",
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        handledByNameSnapshot: "张三",
+        reason: "备用金按实结清",
+        payeeNameSnapshot: "张三",
+        payeeAccountNameSnapshot: "张三",
+        requestedAmountCents: 100000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 40000n,
+        voidedRemainingAmountCents: 60000n,
+        closedShortAt,
+        createdAt: new Date("2026-12-01T00:00:00.000Z"),
+        submittedAt: new Date("2026-12-01T01:00:00.000Z"),
+        updatedAt: closedShortAt
+      },
+      {
+        id: "loan-void-1",
+        code: "JK-VOID-001",
+        claimType: "loan",
+        incidentalExpenseCategory: null,
+        loanFundingChannel: "company",
+        status: "voided",
+        projectId: null,
+        companyEntityNameSnapshot: "甲公司",
+        paymentSubject: "company",
+        paymentSubjectNameSnapshot: "甲公司",
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        handledByNameSnapshot: "张三",
+        reason: "备用金整单作废",
+        payeeNameSnapshot: "张三",
+        payeeAccountNameSnapshot: "张三",
+        requestedAmountCents: 50000n,
+        requestedAmountYuan: null,
+        loanOffsetAmountCents: 0n,
+        companyPayableAmountCents: 0n,
+        fundedAmountCents: 0n,
+        voidedRemainingAmountCents: 50000n,
+        closedShortAt,
+        createdAt: new Date("2026-12-02T00:00:00.000Z"),
+        submittedAt: new Date("2026-12-02T01:00:00.000Z"),
+        updatedAt: closedShortAt
+      }
+    ];
+
+    // 1. Global role path
+    const globalHarness = createHarness({ roles: ["finance_director"] });
+    globalHarness.prisma.expenseClaim.findMany.mockResolvedValue(loanRows);
+    const completedGlobal = await globalHarness.service.listLedger("finance-1", { view: "completed" });
+    expect(completedGlobal.rows).toEqual([
+      expect.objectContaining({
+        id: "loan-short-1",
+        voidedRemainingAmountCents: "60000",
+        closedShortAt: closedShortAt.toISOString()
+      })
+    ]);
+    const endedGlobal = await globalHarness.service.listLedger("finance-1", { view: "ended" });
+    expect(endedGlobal.rows).toEqual([
+      expect.objectContaining({
+        id: "loan-void-1",
+        voidedRemainingAmountCents: "50000",
+        closedShortAt: closedShortAt.toISOString()
+      })
+    ]);
+
+    // Exported Excel must report 0.00 outstanding for short-closed loan (not 600.00)
+    const exported = await globalHarness.service.exportLedger("finance-1", {
+      view: "completed",
+      columns: "code,outstandingAmount"
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.buffer as never);
+    const sheet = workbook.worksheets[0]!;
+    const headers = sheet.getRow(1).values as Array<string | undefined>;
+    const outstandingColIndex = headers.findIndex((header) =>
+      typeof header === "string" && header.includes("待付")
+    );
+    expect(outstandingColIndex).toBeGreaterThan(0);
+    expect(sheet.getRow(2).getCell(1).value).toBe("JK-SHORT-001");
+    expect(Number(sheet.getRow(2).getCell(outstandingColIndex).value)).toBe(0);
+
+    // 2. Non-global employee path
+    const employeeHarness = createHarness({ roles: ["employee"] });
+    employeeHarness.prisma.expenseClaim.findMany.mockResolvedValue(loanRows);
+    const completedEmployee = await employeeHarness.service.listLedger("emp-1", { view: "completed" });
+    expect(completedEmployee.rows).toEqual([
+      expect.objectContaining({
+        id: "loan-short-1",
+        voidedRemainingAmountCents: "60000",
+        closedShortAt: closedShortAt.toISOString()
+      })
+    ]);
+  });
 });

@@ -276,8 +276,13 @@ type LockedUnboundFileRow = Pick<
 >;
 
 const FILE_ALREADY_BOUND_MESSAGE = "该文件已绑定其他业务记录，不能重复使用";
+const SPOT_PAYMENT_ARCHIVE_FILE_BINDING = {
+  table: "SpotProcurementPaymentArchiveFile",
+  column: "fileId"
+} as const;
 const REFUND_VOUCHER_BINDING = [
-  { table: "SpotProcurementRefund", column: "voucherFileId" }
+  { table: "SpotProcurementRefund", column: "voucherFileId" },
+  SPOT_PAYMENT_ARCHIVE_FILE_BINDING
 ] as const;
 const INVOICE_RECORD_FILE_BINDING = [
   { table: "InvoiceRecord", column: "fileId" }
@@ -290,7 +295,8 @@ const GLOBAL_INVOICE_REPAIR_FILE_BINDINGS = [
   }
 ] as const;
 const SPOT_PAYMENT_INVOICE_FILE_BINDING = [
-  { table: "SpotProcurementPaymentInvoice", column: "fileId" }
+  { table: "SpotProcurementPaymentInvoice", column: "fileId" },
+  SPOT_PAYMENT_ARCHIVE_FILE_BINDING
 ] as const;
 const NO_INVOICE_PROOF_BINDING = [
   { table: "NoInvoiceConfirmation", column: "proofFileId" }
@@ -419,7 +425,8 @@ const ALLOWED_EXTENSIONS = new Set([
   ".pdf",
   ".png",
   ".jpg",
-  ".jpeg"
+  ".jpeg",
+  ".webp"
 ]);
 const INVALID_PRIVATE_FILE_PATH_MESSAGE = "私有文件路径无效，系统已阻止本次文件读取。";
 const UUID_V4_PATTERN =
@@ -4452,7 +4459,7 @@ export class FileService {
       throw new BadRequestException("更正依据附件不存在或当前不可用，请重新上传");
     }
     if (file.uploadedByUserId !== actorUserId) {
-      throw new ForbiddenException("更正依据附件必须由当前合同员本人上传");
+      throw new ForbiddenException("所选附件必须由当前操作人本人上传");
     }
     if (await this.isFileReferenced(tx, fileId, normalArchiveVersionId)) {
       throw new BadRequestException("该文件已用于其他业务，请重新上传专用的更正依据附件");
@@ -4724,7 +4731,7 @@ export class FileService {
         })
       : null;
     if (cashReturnEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4756,7 +4763,7 @@ export class FileService {
         })
       : null;
     if (offlineBackfillEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4781,7 +4788,7 @@ export class FileService {
         })
       : null;
     if (advanceReceiptEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4806,7 +4813,7 @@ export class FileService {
         })
       : null;
     if (nonOperatingIncomeEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4831,7 +4838,7 @@ export class FileService {
         })
       : null;
     if (legacyDebtOffsetEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "comprehensive_staff",
@@ -4859,7 +4866,7 @@ export class FileService {
         })
       : null;
     if (companyPoolReceiptEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4884,7 +4891,7 @@ export class FileService {
         })
       : null;
     if (principalRepaymentBackfillEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4909,7 +4916,7 @@ export class FileService {
         })
       : null;
     if (bankFeeEvidence) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(tx, actorUserId);
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -4941,20 +4948,11 @@ export class FileService {
         throw new ForbiddenException("当前账号无权读取对外出借附件");
       }
       if (outboundLoanEvidence.createdByUserId === actorUserId) return;
-      let globalRoles: RoleKey[] = [];
-      try {
-        globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      } catch (error) {
-        if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
-          throw error;
-        }
-        const actorRow = typeof tx.user?.findUnique === "function"
-          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
-          : null;
-        if (!actorRow || !actorRow.isActive) {
-          throw new ForbiddenException("当前账号无权读取对外出借附件");
-        }
-      }
+      const globalRoles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借附件"
+      );
       const hasLedgerRole = globalRoles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role));
       if (hasLedgerRole) return;
       if (outboundLoanEvidence.entryMode === "approval") {
@@ -4986,7 +4984,11 @@ export class FileService {
         })
       : null;
     if (outboundLoanDisbVoucher) {
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借放款回单"
+      );
       if (
         outboundLoanDisbVoucher.outboundLoan?.createdByUserId !== actorUserId &&
         !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
@@ -5010,7 +5012,11 @@ export class FileService {
         if (outboundLoanRepaymentEvidence.createdByUserId === actorUserId) return;
         throw new ForbiddenException("当前账号无权读取对外出借收回本金凭证");
       }
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借收回本金凭证"
+      );
       if (
         outboundLoanRepaymentEvidence.createdByUserId !== actorUserId &&
         !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
@@ -5032,7 +5038,11 @@ export class FileService {
         })
       : null;
     if (paymentExecLoanOffsetEvidence) {
-      const globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const globalRoles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取合同实付跨名抵扣确认单"
+      );
       const hasLedgerRole = globalRoles.some((role) => [
         "comprehensive_director",
         "finance_staff",
@@ -5072,20 +5082,11 @@ export class FileService {
         throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
       }
       if (outboundLoanWriteOffEvidence.requestedByUserId === actorUserId) return;
-      let globalRoles: RoleKey[] = [];
-      try {
-        globalRoles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
-      } catch (error) {
-        if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
-          throw error;
-        }
-        const actorRow = typeof tx.user?.findUnique === "function"
-          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
-          : null;
-        if (!actorRow || !actorRow.isActive) {
-          throw new ForbiddenException("当前账号无权读取对外出借坏账核销佐证材料");
-        }
-      }
+      const globalRoles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取对外出借坏账核销佐证材料"
+      );
       const hasLedgerRole = globalRoles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role));
       if (hasLedgerRole) return;
       if (outboundLoanWriteOffEvidence.projectId) {
@@ -5122,7 +5123,11 @@ export class FileService {
         if (loanBilateralOffsetEvidence.createdByUserId === actorUserId) return;
         throw new ForbiddenException("当前账号无权读取双向显式互抵确认单");
       }
-      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+      const roles = await this.resolveActiveCompanyRoleScopesOrEmpty(
+        tx,
+        actorUserId,
+        "当前账号无权读取双向显式互抵确认单"
+      );
       if (
         loanBilateralOffsetEvidence.createdByUserId !== actorUserId &&
         !roles.some((role) => LOAN_LEDGER_READ_ROLE_SET.has(role))
@@ -5234,12 +5239,12 @@ export class FileService {
         }),
         tx.spotProcurementRefund.findMany({
           where: { voucherFileId: file.id },
-          select: { id: true },
+          select: { id: true, paymentId: true },
           take: 2
         }),
         tx.spotProcurementPaymentInvoice.findMany({
           where: { fileId: file.id },
-          select: { id: true },
+          select: { id: true, paymentId: true },
           take: 2
         }),
         tx.invoiceRecord.findMany({
@@ -5280,7 +5285,14 @@ export class FileService {
               tx,
               [file.id],
               evidenceBindingExclusions[0]
-            ))))
+            )) ||
+            (spotPaymentInvoiceBindings.length === 1 &&
+              (await this.hasCrossPaymentSpotArchiveFileBinding(
+                tx,
+                file.id,
+                spotPaymentInvoiceBindings[0]!.paymentId,
+                ["payment_invoice", "invalidated_payment_invoice"]
+              )))))
       ) {
         throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
       }
@@ -5301,6 +5313,12 @@ export class FileService {
               tx,
               [file.id],
               REFUND_VOUCHER_BINDING
+            )) ||
+            (await this.hasCrossPaymentSpotArchiveFileBinding(
+              tx,
+              file.id,
+              refundBindings[0]!.paymentId,
+              ["refund_voucher"]
             ))))
       ) {
         throw new ConflictException("资料文件存在跨业务绑定冲突，暂不能下载");
@@ -6231,7 +6249,7 @@ export class FileService {
           handlerUserId: contract.ownerUserId,
           uploadedByUserId: contractV2ArchiveReview.submittedByUserId
         });
-        if (access.canConfirm || (contractV2ArchiveReview.submittedByUserId === actorUserId && access.canUpload)) {
+        if (access.canConfirm || access.canCollaborateUpload) {
           return;
         }
       }
@@ -8328,6 +8346,71 @@ export class FileService {
         }
       }
       throw error;
+    }
+  }
+
+  private async hasCrossPaymentSpotArchiveFileBinding(
+    tx: Prisma.TransactionClient,
+    fileId: string,
+    expectedPaymentId: string | null | undefined,
+    allowedRoles: readonly string[]
+  ): Promise<boolean> {
+    const clients = tx as unknown as {
+      spotProcurementPaymentArchiveFile?: {
+        findMany?: Prisma.TransactionClient["spotProcurementPaymentArchiveFile"]["findMany"];
+      };
+      spotProcurementPaymentArchive?: {
+        findMany?: Prisma.TransactionClient["spotProcurementPaymentArchive"]["findMany"];
+      };
+    };
+    if (typeof clients.spotProcurementPaymentArchiveFile?.findMany !== "function") {
+      return false;
+    }
+    const archiveFiles = await clients.spotProcurementPaymentArchiveFile.findMany({
+      where: { fileId },
+      select: { archiveId: true, fileRole: true }
+    });
+    if (!archiveFiles.length) {
+      return false;
+    }
+    if (!expectedPaymentId) {
+      return true;
+    }
+    if (archiveFiles.some((row) => !allowedRoles.includes(row.fileRole))) {
+      return true;
+    }
+    if (typeof clients.spotProcurementPaymentArchive?.findMany !== "function") {
+      return true;
+    }
+    const archiveIds = [...new Set(archiveFiles.map((row) => row.archiveId))];
+    const archives = await clients.spotProcurementPaymentArchive.findMany({
+      where: { id: { in: archiveIds } },
+      select: { id: true, paymentId: true }
+    });
+    const paymentIdByArchiveId = new Map(archives.map((row) => [row.id, row.paymentId]));
+    return archiveIds.some((archiveId) => paymentIdByArchiveId.get(archiveId) !== expectedPaymentId);
+  }
+
+  private async resolveActiveCompanyRoleScopesOrEmpty(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    deniedMessage?: string
+  ): Promise<RoleKey[]> {
+    try {
+      return await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId);
+    } catch (error) {
+      if (!(error instanceof Error && error.message === COMPANY_ROLE_RESOLUTION_ERROR)) {
+        throw error;
+      }
+      if (deniedMessage !== undefined) {
+        const actorRow = typeof tx.user?.findUnique === "function"
+          ? await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } })
+          : null;
+        if (!actorRow || !actorRow.isActive) {
+          throw new ForbiddenException(deniedMessage);
+        }
+      }
+      return [];
     }
   }
 

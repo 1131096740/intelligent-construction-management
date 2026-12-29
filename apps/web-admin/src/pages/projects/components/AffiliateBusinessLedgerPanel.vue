@@ -52,6 +52,10 @@ import {
   type ProjectAffiliateSettlementFactReadModel
 } from "../../../api/core-flow-read.api";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import {
+  CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT,
+  validateContractDocumentFile
+} from "../../../components/file-upload-policy.config";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -67,6 +71,17 @@ const props = defineProps<{
   initialPaymentRequestId?: string;
   initialQuickAction?: "contract" | "settlement" | "payment";
   contractsOnly?: boolean;
+  openCreateSignal?: number;
+}>();
+
+const emit = defineEmits<{
+  changed: [];
+  "create-capability": [payload: { canCreate: boolean; disabledReason: string }];
+  "select-progress": [payload: {
+    businessType: "affiliate_contract";
+    businessId: string;
+    title: string;
+  }];
 }>();
 
 type RecordType = ProjectAffiliateBusinessFactType;
@@ -417,6 +432,31 @@ watch(
   }
 );
 watch(
+  [loading, data],
+  () => {
+    if (typeof emit !== "function") return;
+    if (loading.value || !data.value) {
+      emit("create-capability", { canCreate: false, disabledReason: "正在读取该项目表外合同补录权限，请稍候" });
+      return;
+    }
+    const allowed = data.value.availableActions.includes("record_contract");
+    emit("create-capability", {
+      canCreate: allowed,
+      disabledReason: allowed ? "" : "当前角色或项目状态暂不可补录表外合同"
+    });
+  },
+  { immediate: true }
+);
+watch(
+  () => props.openCreateSignal,
+  (next, prev) => {
+    if (next && next !== prev && data.value?.availableActions.includes("record_contract")) {
+      activeTab.value = "contract";
+      openRecord("contract");
+    }
+  }
+);
+watch(
   () => props.projectId,
   () => {
     data.value = null;
@@ -563,6 +603,13 @@ async function submitRecord() {
   recordError.value = "";
   try {
     const evidenceFile = selectedEvidenceFile(evidenceFiles.value);
+    if (evidenceFile) {
+      const formatError = validateContractDocumentFile(evidenceFile);
+      if (formatError) {
+        recordError.value = formatError;
+        return;
+      }
+    }
     if (recordType.value === "contract") {
       const form = contractForm.value;
       const evidenceFileId = evidenceFile
@@ -694,6 +741,7 @@ async function submitRecord() {
     recordVisible.value = false;
     showNotice("外部信息已追加到不可变台账，未创建我方审批流程。");
     await load();
+    emit("changed");
   } catch (error) {
     recordError.value = errorMessage(error, "外部事实登记失败");
   } finally {
@@ -881,6 +929,7 @@ async function submitVoidContract(values: { password: string; reason: string }) 
     voidTarget.value = null;
     showNotice("待确认的表外合同已作废撤回，原记录保留在不可变台账中留痕。");
     await load();
+    emit("changed");
   } catch (error) {
     voidError.value = errorMessage(error, "作废撤回表外合同失败");
   } finally {
@@ -943,6 +992,7 @@ async function submitConfirmation(values: { password: string; reason?: string })
     confirmTarget.value = null;
     showNotice("外部信息已确认并留存当前签名；该动作不是我方审批。");
     await load();
+    emit("changed");
   } catch (error) {
     confirmError.value = errorMessage(error, "外部信息确认失败");
   } finally {
@@ -1039,6 +1089,7 @@ async function submitSupplement() {
     supplementTarget.value = null;
     showNotice("外部依据已作为新版本追加，原确认事实未被覆盖。");
     await load();
+    emit("changed");
   } catch (error) {
     supplementError.value = errorMessage(error, "补充外部依据失败");
   } finally {
@@ -1067,6 +1118,10 @@ async function supplementProjectAffiliateBusinessEvidenceWithCapability(
     "supplement_affiliate_evidence"
   );
   if (!operationAllowed) throw new Error("当前用户不能为该施工企业外部事实补充依据");
+  const fileFormatError = validateContractDocumentFile(file);
+  if (fileFormatError) {
+    throw new Error(fileFormatError);
+  }
   const uploaded = await uploadProjectAffiliateBusinessPrivateFile(
     projectId,
     target.businessType,
@@ -1409,11 +1464,17 @@ function errorMessage(error: unknown, fallback: string) {
                 <t-button
                   v-if="actionAvailable(row, 'confirm')"
                   theme="primary"
-                  variant="outline"
                   size="small"
                   @click="openConfirmation(targetOf('contract', row))"
                 >
-                  确认
+                  确认归档
+                </t-button>
+                <t-button
+                  size="small"
+                  variant="text"
+                  @click="emit('select-progress', { businessType: 'affiliate_contract', businessId: row.id, title: row.counterpartyName || row.externalContractReference })"
+                >
+                  查看进度
                 </t-button>
                 <t-button
                   v-if="actionAvailable(row, 'void')"
@@ -1492,12 +1553,19 @@ function errorMessage(error: unknown, fallback: string) {
             </template>
             <template #operation="{ row }">
               <t-space size="small" break-line>
-                <t-link
+                <t-button
                   v-if="actionAvailable(row, 'confirm')"
+                  size="small"
                   theme="primary"
                   @click="openConfirmation(targetOf('contract', row))"
                 >
-                  确认
+                  确认归档
+                </t-button>
+                <t-link
+                  theme="default"
+                  @click="emit('select-progress', { businessType: 'affiliate_contract', businessId: row.id, title: row.counterpartyName || row.externalContractReference })"
+                >
+                  查看进度
                 </t-link>
                 <t-link
                   v-if="actionAvailable(row, 'void')"
@@ -2031,8 +2099,8 @@ function errorMessage(error: unknown, fallback: string) {
           theme="file-input"
           :auto-upload="false"
           :max="1"
-          accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-          placeholder="选择外部合同、结算或付款依据"
+          :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
+          placeholder="选择外部合同、结算或付款依据（PDF / Office / 图片）"
         />
         <label class="affiliate-ledger__field">
           <span class="jg-field-label">说明</span>
@@ -2120,7 +2188,7 @@ function errorMessage(error: unknown, fallback: string) {
           theme="file-input"
           :auto-upload="false"
           :max="1"
-          accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
+          :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
         />
         <label class="affiliate-ledger__field">
           <span class="jg-field-label">补充依据说明</span>

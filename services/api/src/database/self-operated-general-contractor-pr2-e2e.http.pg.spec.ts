@@ -1498,20 +1498,40 @@ describePg16(
           201
         );
 
-        // 验证 OperatingProjectionReadModel 中多公司持资归集严格按 companyEntityId 归属到云南署舜（19000 + 12000 = 31000 元 = 3,100,000 分），协作公司为 0
-        const projection = expectStatus<{
-          companyProjectFundsByCompanyCents?: Record<string, string>;
+        // 验证 OperatingProjectionReadModel 中多公司持资归集严格按 companyEntityId 归属到云南署舜：
+        // 实时持资为 19000 元（1,900,000 分），含期初业主直收 12000 元后项目累计确认流入为 31000 元（3,100,000 分）；协作公司均为 0
+        const gcProjection = expectStatus<{
+          actualFunds?: {
+            companyProjectFundsCents?: string;
+            confirmedProjectInflowsCents?: string;
+          };
         }>(
-          "read-self-operated-projection",
+          "read-self-operated-projection-gc",
           await requestJson(
             financeDirector.token,
             "GET",
-            `/operating-projections/projects/${selfProject.id}`
+            `/operating-projections/project/${selfProject.id}?numericProtocolVersion=2&companyEntityId=${gcCompany.id}`
           ),
           200
         );
-        expect(projection.companyProjectFundsByCompanyCents?.[gcCompany.id]).toBe("3100000");
-        expect(projection.companyProjectFundsByCompanyCents?.[coCompany.id] ?? "0").toBe("0");
+        expect(gcProjection.actualFunds?.companyProjectFundsCents).toBe("1900000");
+        expect(gcProjection.actualFunds?.confirmedProjectInflowsCents).toBe("3100000");
+        const coProjection = expectStatus<{
+          actualFunds?: {
+            companyProjectFundsCents?: string;
+            confirmedProjectInflowsCents?: string;
+          };
+        }>(
+          "read-self-operated-projection-co",
+          await requestJson(
+            financeDirector.token,
+            "GET",
+            `/operating-projections/project/${selfProject.id}?numericProtocolVersion=2&companyEntityId=${coCompany.id}`
+          ),
+          200
+        );
+        expect(coProjection.actualFunds?.companyProjectFundsCents ?? "0").toBe("0");
+        expect(coProjection.actualFunds?.confirmedProjectInflowsCents ?? "0").toBe("0");
 
         // 外部施工企业专属收款/对上入口在自营总包项目下全部硬拦截
         const badVoucher = await makeFile(financeDirector.id, "bad-external");

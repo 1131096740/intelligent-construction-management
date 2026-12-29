@@ -426,4 +426,119 @@ describe("ContractSignedChangeService", () => {
       else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
     }
   });
+
+  it("wraps image appendix into a PDF via prepareOwnedSignedChangeAppendix and discards unused copy on error", async () => {
+    const { service, tx, row, formalFiles } = fixture();
+    const prepareOwnedSignedChangeAppendix = jest.fn().mockResolvedValue({
+      fileId: "wrapped-pdf-file",
+      sha256: "wrapped-sha256",
+      pageCount: 1,
+      fileSnapshot: {
+        id: "wrapped-pdf-file",
+        bucket: "private",
+        objectKey: "uploads/wrapped-pdf-file.pdf",
+        originalName: "补充协议.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 4096,
+        contentSha256: "wrapped-sha256"
+      },
+      createdCopyFileId: "wrapped-pdf-file"
+    });
+    const discardUnusedAppendixCopy = jest.fn().mockResolvedValue(undefined);
+    Object.assign(formalFiles, { prepareOwnedSignedChangeAppendix, discardUnusedAppendixCopy });
+
+    const oldKey = process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+    process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = "a".repeat(64);
+    try {
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([row]);
+
+      await expect(service.submit("version", "staff", {
+        fileId: "image-file-1",
+        summary: "图片版已签补充协议",
+        amountDeltaYuan: "10.0000"
+      })).resolves.toMatchObject({ status: "pending_review" });
+      expect(prepareOwnedSignedChangeAppendix).toHaveBeenCalledWith("image-file-1", "staff");
+      expect(discardUnusedAppendixCopy).not.toHaveBeenCalled();
+
+      // When DB submit fails, orphan wrapped PDF copy is discarded cleanly
+      tx.$queryRaw.mockRejectedValueOnce(new Error("23505"));
+      await expect(service.submit("version", "staff", {
+        fileId: "image-file-1",
+        summary: "冲突提交",
+        amountDeltaYuan: "10.0000"
+      })).rejects.toThrow();
+      expect(discardUnusedAppendixCopy).toHaveBeenCalledWith("wrapped-pdf-file", "staff");
+    } finally {
+      if (oldKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+      else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
+    }
+  });
+
+  it("includes appendixFileName and appendixMimeType in list() for seamless inline preview of PDF and image-wrapped appendices", async () => {
+    const { service, tx, row } = fixture();
+    Object.assign(tx, {
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "wrapped-pdf-file", originalName: "扫描照片.pdf", mimeType: "application/pdf" }
+        ])
+      }
+    });
+    tx.$queryRaw.mockResolvedValue([{ ...row, appendixFileId: "wrapped-pdf-file" }]);
+
+    const listed = await service.list("version", "staff");
+    expect(listed.changes).toEqual([
+      expect.objectContaining({
+        appendixFileId: "wrapped-pdf-file",
+        appendixFileName: "扫描照片.pdf",
+        appendixMimeType: "application/pdf"
+      })
+    ]);
+  });
+
+  it("prepares image appendix ONCE outside SERIALIZABLE transaction retry loop (no duplicate COS wrap or orphan PDF leak)", async () => {
+    const { service, tx, row, formalFiles } = fixture();
+    const prepareOwnedSignedChangeAppendix = jest.fn().mockResolvedValue({
+      fileId: "wrapped-pdf-once",
+      sha256: "wrapped-once-sha256",
+      pageCount: 1,
+      fileSnapshot: {
+        id: "wrapped-pdf-once",
+        bucket: "private",
+        objectKey: "uploads/wrapped-pdf-once.pdf",
+        originalName: "补充协议.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 2048,
+        contentSha256: "wrapped-once-sha256"
+      },
+      createdCopyFileId: "wrapped-pdf-once"
+    });
+    const discardUnusedAppendixCopy = jest.fn().mockResolvedValue(undefined);
+    Object.assign(formalFiles, { prepareOwnedSignedChangeAppendix, discardUnusedAppendixCopy });
+
+    const serializationErr = Object.assign(new Error("could not serialize access"), {
+      code: "P2034"
+    });
+    const oldKey = process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+    process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = "a".repeat(64);
+    try {
+      tx.$queryRaw
+        .mockRejectedValueOnce(serializationErr)
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([row]);
+
+      await expect(service.submit("version", "staff", {
+        fileId: "image-retry-1",
+        summary: "并发重试测试",
+        amountDeltaYuan: "5.0000"
+      })).resolves.toMatchObject({ status: "pending_review" });
+
+      expect(prepareOwnedSignedChangeAppendix).toHaveBeenCalledTimes(1);
+      expect(discardUnusedAppendixCopy).not.toHaveBeenCalled();
+    } finally {
+      if (oldKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+      else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
+    }
+  });
 });

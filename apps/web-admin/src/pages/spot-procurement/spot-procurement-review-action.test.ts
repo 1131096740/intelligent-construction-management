@@ -830,7 +830,7 @@ describe("spot procurement approve/reject page ownership", () => {
 
       const sfc = readFileSync(new URL("./SpotProcurementDetailPage.vue", import.meta.url), "utf8");
       expect(sfc).toContain(":refresh-key=\"`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}:${progressReloadNonce}`\"");
-      expect(sfc).toContain(":refresh-key=\"`${detail.currentVersion.id}:${detail.procurement.status}:${detail.procurement.updatedAt}:${progressReloadNonce}`\"");
+      expect(sfc).not.toContain("<ApprovalDocumentDownload");
     } finally {
       scope.stop();
     }

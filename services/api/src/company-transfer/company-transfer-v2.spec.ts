@@ -1116,4 +1116,56 @@ describe("Company Transfer V2 workflow, fund linkage & duty boundaries", () => {
     );
     expect(msg).toBeNull();
   });
+
+  it("retries PostgreSQL 40P01 via withSerializableRetry on execute() and reverse() and maps exhausted conflicts to HTTP 409", async () => {
+    const deadlock = { code: "P2010", meta: { code: "40P01", message: "deadlock detected" } };
+    const execTx = jest.fn().mockRejectedValue(deadlock);
+    const execPrisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_staff" }]),
+      registeredCompanyTransferExecution: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: execTx
+    };
+    const execService = new CompanyTransferRegisteredExecutionService(
+      execPrisma as never,
+      { confirmPassword: async () => undefined } as never,
+      { record: async () => undefined } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never
+    );
+
+    await expect(
+      execService.execute("u-cashier", "tr-v2", {
+        paidOn: "2026-12-14",
+        amountCents: "100000",
+        expectedSourceRegistrationId: "reg-src",
+        expectedDestinationRegistrationId: "reg-dst",
+        sourceAllocations: [{ sourceBatchId: "batch-1", amountCents: "100000" }],
+        voucherFileId: "file-v-1",
+        confirmationPassword: "pwd",
+        idempotencyKey: "idem-deadlock-exec-1"
+      })
+    ).rejects.toMatchObject({ status: 409, message: "公司互转实付遇到并发变化，请刷新后重试" });
+    expect(execTx).toHaveBeenCalledTimes(3);
+
+    const revTx = jest.fn().mockRejectedValue(deadlock);
+    const revPrisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ key: "finance_director" }]),
+      registeredCompanyTransferExecution: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: revTx
+    };
+    const revService = new CompanyTransferRegisteredExecutionService(
+      revPrisma as never,
+      { confirmPassword: async () => undefined } as never,
+      { record: async () => undefined } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: async () => undefined } as never
+    );
+
+    await expect(
+      revService.reverse("u-fd", "tr-v2", "exec-1", {
+        reason: "测试冲销死锁重试",
+        confirmationPassword: "pwd",
+        idempotencyKey: "idem-deadlock-rev-1"
+      })
+    ).rejects.toMatchObject({ status: 409, message: "公司互转冲销遇到并发变化，请刷新后重试" });
+    expect(revTx).toHaveBeenCalledTimes(3);
+  });
 });

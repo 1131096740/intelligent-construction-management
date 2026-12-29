@@ -163,15 +163,43 @@ export const contractStatusFilterOptions = [
   { label: "全部状态", value: "" },
   { label: "草稿", value: "draft" },
   { label: "审批中", value: "in_approval" },
-  { label: "已批待用印", value: "approved_pending_seal" },
-  { label: "用印审批中", value: "in_seal" },
-  { label: "待上传签章原件", value: "seal_approved_pending_archive" },
+  { label: "待盖章", value: "approved_pending_seal" },
+  { label: "用章中", value: "in_seal" },
+  { label: "待上传双签件", value: "seal_approved_pending_archive" },
   { label: "待归档确认", value: "pending_archive_confirm" },
   { label: "已生效", value: "effective" },
   { label: "已驳回", value: "approval_rejected" },
   { label: "已放弃", value: "abandoned" },
   { label: "已作废", value: "voided" }
 ] as const;
+
+export function contractPostApprovalActionLabel(input: {
+  status?: string | null;
+  currentNode?: string | null;
+  nextAction?: string | null;
+}): string {
+  const status = (input.status ?? "").trim();
+  if (status === "approved_pending_seal" || status === "pending_seal" || status === "in_seal") {
+    return "去确认盖章";
+  }
+  if (status === "seal_approved_pending_archive") {
+    return "去上传双签件";
+  }
+  if (status === "pending_archive_confirm") {
+    return "去归档确认";
+  }
+  const combined = `${input.currentNode ?? ""} ${input.nextAction ?? ""}`;
+  if (/待归档确认|待确认归档|归档确认/.test(combined)) {
+    return "去归档确认";
+  }
+  if (/待上传双签件|待上传归档|待上传签章原件|上传双方签章|上传签章/.test(combined)) {
+    return "去上传双签件";
+  }
+  if (/待盖章|待用章|已批待用印|确认盖章|用章/.test(combined)) {
+    return "去确认盖章";
+  }
+  return "查看详情";
+}
 
 export const contractSummaryItems: ContractSummaryItem[] = [
   { label: "正式台账", value: "0", tone: "primary" },
