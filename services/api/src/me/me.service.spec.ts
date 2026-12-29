@@ -3596,11 +3596,6 @@ describe("MeService takeover handover continuation", () => {
           }
         ])
       },
-      projectFinancingQuota: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "pfq-1", projectId: "p-1", amountCents: 800000n, reason: "临时融资额度", requestedByRoleKey: "project_manager" }
-        ])
-      },
       projectSettlementExceptionQuota: {
         findMany: jest.fn().mockResolvedValue([
           { id: "pseq-1", projectId: "p-1", amountCents: 250000n, reason: "超结算例外付款" }
@@ -3632,18 +3627,6 @@ describe("MeService takeover handover continuation", () => {
                   approvedRoleKeys: []
                 }
               ]
-            },
-            {
-              id: "ap-pfq",
-              businessType: "project_financing_quota",
-              businessId: "pfq-1",
-              flowType: "project_financing_quota.approve",
-              status: "in_progress",
-              currentNodeIndex: 0,
-              applicantUserId: "u-staff",
-              createdAt: now,
-              updatedAt: now,
-              frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
             }
           ];
         })
@@ -3659,7 +3642,6 @@ describe("MeService takeover handover continuation", () => {
     const approvalIds = workItems.approvalCenter.pendingApproval.map((i) => i.id);
     for (const expectedId of [
       "approval:ap-ec-direct",
-      "approval:ap-pfq",
       "contract-archive:cv-v1"
     ]) {
       expect(pendingIds).toContain(expectedId);
@@ -3684,8 +3666,7 @@ describe("MeService takeover handover continuation", () => {
 
     const summary = await service.getWorkbenchSummary("u-exec");
     const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
-    expect(approvalCard?.count).toBe(2);
-    expect(approvalCard?.description).toContain("额度审批 1");
+    expect(approvalCard?.count).toBe(1);
   });
 
   it("returns untruncated >30 pending/approval items with accurate approvalCenterMeta and navBadgeCounts, and includes review items while excluding payment_execution from pendingApproval", async () => {
@@ -3844,25 +3825,6 @@ describe("MeService takeover handover continuation", () => {
         }
       ]
     };
-    const selfQuotaInstance = {
-      id: "ap-self-quota",
-      businessType: "project_financing_quota",
-      businessId: "pfq-self",
-      flowType: "project_financing_quota.approve",
-      status: "in_progress",
-      currentNodeIndex: 0,
-      applicantUserId: "u-delegatee",
-      createdAt: now,
-      updatedAt: now,
-      frozenNodes: [
-        {
-          name: "项目经理初审",
-          mode: "any",
-          roleKeys: ["project_manager"],
-          approvedRoleKeys: []
-        }
-      ]
-    };
     const scopeMismatchInstance = {
       id: "ap-scope-mismatch",
       businessType: "payment_request",
@@ -3930,11 +3892,6 @@ describe("MeService takeover handover continuation", () => {
           { id: "pay-scope-1", projectId: "p-1", contractId: "c-1", code: "FK-SCOPE-1", requestedAmountCents: 10000n }
         ])
       },
-      projectFinancingQuota: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "pfq-self", projectId: "p-1", amountCents: 100000n, reason: "自提融资额度", requestedByRoleKey: "project_manager" }
-        ])
-      },
       projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
       spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
       spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
@@ -3949,7 +3906,7 @@ describe("MeService takeover handover continuation", () => {
       approvalInstance: {
         findMany: jest.fn().mockImplementation(({ where }: { where?: { applicantUserId?: string } }) => {
           if (where?.applicantUserId) return [];
-          return [parallelPaymentInstance, selfQuotaInstance, scopeMismatchInstance];
+          return [parallelPaymentInstance, scopeMismatchInstance];
         })
       },
       $queryRaw: jest.fn().mockResolvedValue([])
@@ -3962,7 +3919,6 @@ describe("MeService takeover handover continuation", () => {
     // 1. Parallel-mode global ApprovalDelegation surfaces ap-par-pay for u-delegatee!
     expect(workItems.approvalCenter.pendingApproval.map((i) => i.id)).toEqual(["approval:ap-par-pay"]);
     // 2. Project-scoped finance_director did NOT match global-scoped frozen node (ap-scope-mismatch)!
-    // 3. Applicant u-delegatee on project_financing_quota (non-finance_director) did NOT get phantom 403 todo (ap-self-quota)!
 
     // 4. getWorkbenchSummary / countApprovalTodos ALSO counts the parallel delegated round!
     const summary = await service.getWorkbenchSummary("u-delegatee");
@@ -4551,9 +4507,9 @@ describe("MeService takeover handover continuation", () => {
             : [
                 {
                   id: "ap-fresh-1",
-                  businessType: "project_financing_quota",
-                  businessId: "pfq-1",
-                  flowType: "project_financing_quota.approve",
+                  businessType: "payment_request",
+                  businessId: "pay-fresh-1",
+                  flowType: "payment.approve",
                   status: "in_progress",
                   currentNodeIndex: 0,
                   applicantUserId: "u-staff",
@@ -4566,15 +4522,18 @@ describe("MeService takeover handover continuation", () => {
       },
       approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
       approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
-      projectFinancingQuota: {
+      contract: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "pfq-1", projectId: "p-1", amountCents: 100_000n, reason: "临时融资", requestedByRoleKey: "project_manager" }
+          { id: "c-1", projectId: "p-1", code: "HT-1", temporaryCode: null, name: "合同1" }
         ])
       },
-      contract: { findMany: jest.fn().mockResolvedValue([]) },
       contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
       settlement: { findMany: jest.fn().mockResolvedValue([]) },
-      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-fresh-1", projectId: "p-1", contractId: "c-1", code: "FK-FRESH-1", requestedAmountCents: 100_000n }
+        ])
+      },
       projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
       spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
       spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },

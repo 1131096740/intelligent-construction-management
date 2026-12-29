@@ -9963,28 +9963,6 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     });
   });
 
-  it("releases an abnormal residual occupied financing usage exactly once", async () => {
-    const usage = {
-      id: "usage-1",
-      quotaId: "quota-1",
-      projectId: "project-1",
-      amountCents: 12_000n,
-      status: "occupied"
-    };
-    const { tx, service: paymentService, input } = returnedPaymentAbandonmentFixture({ usages: [usage] });
-
-    await paymentService.abandonReturnedRequest("payment-1", "applicant-1", input);
-
-    expect(tx.projectFinancingQuotaUsage.update).toHaveBeenCalledTimes(1);
-    expect(tx.projectFinancingQuotaUsage.update).toHaveBeenCalledWith({
-      where: { id: "usage-1" },
-      data: { status: "released" }
-    });
-    expect(tx.auditLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ action: "payment.financing_quota.release.abandonment" })
-    });
-  });
-
   it("is idempotent after payment abandonment without releasing quota or writing history again", async () => {
     const { tx, service: paymentService, input } = returnedPaymentAbandonmentFixture({
       paymentStatus: "abandoned"
@@ -10051,23 +10029,6 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     await expect(
       paymentService.abandonReturnedRequest("payment-1", "applicant-1", input)
     ).rejects.toThrow(message);
-    expect(tx.paymentRequest.updateMany).not.toHaveBeenCalled();
-  });
-
-  it("blocks abandonment when financing quota has already become used", async () => {
-    const { tx, service: paymentService, input } = returnedPaymentAbandonmentFixture({
-      usages: [{
-        id: "usage-used",
-        quotaId: "quota-1",
-        projectId: "project-1",
-        amountCents: 1_000n,
-        status: "used"
-      }]
-    });
-
-    await expect(
-      paymentService.abandonReturnedRequest("payment-1", "applicant-1", input)
-    ).rejects.toThrow("付款申请已有融资额度转为实付使用，不能放弃申请");
     expect(tx.paymentRequest.updateMany).not.toHaveBeenCalled();
   });
 

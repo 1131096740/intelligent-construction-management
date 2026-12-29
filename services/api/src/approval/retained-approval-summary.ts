@@ -218,7 +218,6 @@ export async function resolveRetainedApprovalTargetPath(
     return "/费用与报销工作台";
   }
   if (
-    businessType === "project_financing_quota" ||
     businessType === "operating_cost_attribution" ||
     businessType === "upstream_fund" ||
     businessType === "affiliate_contract" ||

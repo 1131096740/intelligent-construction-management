@@ -9,9 +9,6 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
 import { dbMoneyToBigInt, moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
-import {
-  ProjectFundingAvailabilityService
-} from "../project-funding/project-funding-availability.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { type OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
 import { ProjectUpstreamFundFactCursorCodec } from "./project-upstream-fund-fact-cursor";
@@ -20,7 +17,6 @@ export interface ProjectDependencies {
   readonly approvalNotifications: ApprovalTransitionNotificationService | undefined;
   readonly audit: AuditService;
   readonly auth: AuthService | undefined;
-  readonly funding: ProjectFundingAvailabilityService;
   readonly masterDataAccess: CompanyEntityAccess;
   readonly operatingProjection: OperatingProjectionService | undefined;
   readonly operatingSources: OperatingSourceAppendPort;

@@ -4,6 +4,28 @@ import type {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 
+export interface ProjectOverviewRequestOwner {
+  begin(): number;
+  isCurrent(requestId: number): boolean;
+  invalidate(): void;
+}
+
+export function createProjectOverviewRequestOwner(): ProjectOverviewRequestOwner {
+  let currentRequestId = 0;
+  return {
+    begin() {
+      currentRequestId += 1;
+      return currentRequestId;
+    },
+    isCurrent(requestId) {
+      return requestId === currentRequestId;
+    },
+    invalidate() {
+      currentRequestId += 1;
+    }
+  };
+}
+
 type UpstreamFundFactsLoader = (
   projectId: string,
   query?: { cursor?: string; pageSize?: number }

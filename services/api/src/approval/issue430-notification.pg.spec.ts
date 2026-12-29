@@ -6,14 +6,12 @@ import type { AuthService } from "../auth/auth.service";
 import type { PrismaService } from "../database/prisma.service";
 import { ExpenseClaimFundingNotificationService } from "../expense-claim/expense-claim-funding-notification.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
-import { ProjectService } from "../project/project.service";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
 import { isOwnedIssue430NativeDatabase, issue430EligibleRoleUsers, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "./issue430-notification.test-support";
 
 const enabled = process.env.RUN_POL115_ENTRY_PG16 === "1";
 const pg = enabled ? test : test.skip;
-const transitionKind = "approval_transition_duty_notification";
 const expenseKind = "expense_claim_approval_duty_notification";
 const rollback = new Error("合成事务回滚");
 const reviewerPhone = "issue430-reviewer";
@@ -196,74 +194,3 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
     expect(await expenses.approvalStatus(resubmitted.claim.id, applicant.id, undefined, resubmitted.round.id)).toBeNull();
   } finally { await db.$disconnect(); }
 }, 30_000);
-
-pg.each(["project_financing_quota"] as const)(
-  "%s 实际审批事务撤销、职责去重和驳回短信",
-  async businessType => {
-    const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, makeFile } = await databaseFixture();
-    try {
-      const projects = new ProjectService(db, audit, auth, undefined, undefined, undefined, undefined, undefined, notifications);
-      const seed = async () => {
-        const attachment = await makeFile(applicant.id);
-        await projects.requestProjectFinancingQuota(project.id, applicant.id, {
-          amountCents: "100", reason: "合成额度事由", attachmentFileId: attachment.id, idempotencyKey: randomUUID()
-        });
-        return db.projectFinancingQuota.findUniqueOrThrow({ where: { attachmentFileId: attachment.id } });
-      };
-      const roundFor = (businessId: string) => db.approvalInstance.findFirstOrThrow({ where: { businessId, businessType } });
-      const first = await seed();
-      const round = await roundFor(first.id);
-      const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
-      const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
-      const eligible = await db.$transaction(tx => issue430EligibleRoleUsers(tx, "finance_director", project.id, "both"));
-      const expected = eligible.map(id => `0:${id}`).sort();
-      const keys = (items: typeof initialRows) => items.map(({ metadata }) => {
-        const data = metadata as Prisma.JsonObject;
-        return `${data.duty}:${data.recipientId}`;
-      }).sort();
-      expect(keys(initialRows)).toEqual(expected);
-      for (const actor of [reviewer, secondReviewer]) {
-        expect(initialRows.filter(row => (row.metadata as Prisma.JsonObject).recipientId === actor.id)).toHaveLength(1);
-      }
-      await db.$transaction(tx => notifications.queue(tx, round.id, applicant.id));
-      const approvalRows = await db.auditLog.findMany({ where: queued(round.id) });
-      expect(keys(approvalRows)).toEqual(keys(initialRows));
-      expect(approvalRows.map(row => row.metadata)).toContainEqual({ duty: 0, recipientId: reviewer.id });
-
-      const reject = async (record: typeof first) => {
-        const signatureFile = await makeFile(reviewer.id);
-        await db.handwrittenSignatureVersion.create({ data: { userId: reviewer.id, fileId: signatureFile.id, contentSha256: "a".repeat(64) } });
-        const proof = await projects.getProjectFinancingQuotaReviewCapability(project.id, record.id, reviewer.id);
-        await projects.reviewProjectFinancingQuota(project.id, record.id, reviewer.id, {
-          decision: "reject", confirmationPassword: "synthetic", comment: "合成驳回",
-          actionId: randomUUID(), expectedLifecycleToken: proof.lifecycleToken
-        });
-      };
-      const originalQueue = notifications.queue.bind(notifications);
-      jest.spyOn(notifications, "queue").mockImplementationOnce(async (...args) => {
-        expect(args[3]).toBe(true);
-        expect(await originalQueue(...args)).toBe(true);
-        throw rollback;
-      });
-      await expect(reject(first)).rejects.toThrow(rollback);
-      expect((await roundFor(first.id)).status).toBe("in_progress");
-      expect(await db.auditLog.count({ where: queued(round.id) })).toBe(approvalRows.length);
-
-      await reject(first);
-      expect((await roundFor(first.id)).status).toBe("rejected");
-      const correction = await db.auditLog.findMany({ where: { ...queued(round.id), metadata: { path: ["duty"], equals: "correction" } } });
-      expect(correction.map(row => row.metadata)).toEqual([{ duty: "correction", recipientId: applicant.id }]);
-      await verifyIssue430CorrectionDelivery({
-        scenario: businessType, deliveryKey: round.id,
-        applicant, otherActorId: secondReviewer.id, probe, sendPending: () => notifications.afterCommit(),
-        status: (id, actor) => notifications.status(id, actor), retry: (id, actor, attempt) => notifications.retry(id, actor, attempt),
-        queueUnknown: async () => {
-          const unknown = await seed();
-          const unknownRound = await roundFor(unknown.id);
-          await reject(unknown);
-          return unknownRound.id;
-        }
-      });
-    } finally { await db.$disconnect(); }
-  }, 30_000
-);

@@ -69,14 +69,6 @@ import { RecordProjectAffiliateSettlementFactDto } from "./dto/record-project-af
 import { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import { RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
-import {
-  AbandonProjectQuotaDto,
-  ResubmitProjectFinancingQuotaDto,
-  UpdateProjectFinancingQuotaDraftDto,
-  WithdrawProjectQuotaDto
-} from "./dto/project-quota-draft.dto";
-import { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
-import { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import { SupplementProjectAffiliateBusinessEvidenceDto } from "./dto/supplement-project-affiliate-business-evidence.dto";
 import { UpdateProjectDto } from "./dto/update-project.dto";
 import { UpdateProjectStatusDto } from "./dto/update-project-status.dto";
@@ -385,43 +377,6 @@ export class ProjectController {
     return this.operatingProfileService().removeParticipatingCompany(
       projectId,
       participantId,
-      user.id
-    );
-  }
-
-  @Get(":projectId/financing-quotas")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
-  projectFinancingQuotaWorkbench(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.projects.getProjectFinancingQuotaWorkbench(projectId, user.id);
-  }
-
-  @Get(":projectId/financing-quotas/:quotaId/review-capability")
-  @RequireProjectRole("project.financing_quota.approve")
-  projectFinancingQuotaReviewCapability(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.projects.getProjectFinancingQuotaReviewCapability(
-      projectId,
-      quotaId,
-      user.id
-    );
-  }
-
-  @Get(":projectId/financing-quotas/:quotaId/termination-capability")
-  @RequireProjectRole("project.financing_quota.terminate")
-  projectFinancingQuotaTerminationCapability(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.projects.getProjectFinancingQuotaTerminationCapability(
-      projectId,
-      quotaId,
       user.id
     );
   }
@@ -1223,71 +1178,5 @@ export class ProjectController {
       uploadedByUserId: user.id,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
-  }
-
-  @Post(":projectId/financing-quotas/:quotaId/approval")
-  @RequireProjectRole("project.financing_quota.approve")
-  reviewProjectFinancingQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ReviewProjectFinancingQuotaDto
-  ) {
-    return this.projects.reviewProjectFinancingQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Post(":projectId/financing-quotas/:quotaId/termination")
-  @RequireProjectRole("project.financing_quota.terminate")
-  terminateProjectFinancingQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: TerminateProjectFinancingQuotaDto
-  ) {
-    return this.projects.terminateProjectFinancingQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Post(":projectId/financing-quotas/:quotaId/withdrawal")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
-  withdrawProjectFinancingQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: WithdrawProjectQuotaDto
-  ) {
-    return this.projects.withdrawProjectFinancingQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Patch(":projectId/financing-quotas/:quotaId/draft")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
-  updateProjectFinancingQuotaDraft(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: UpdateProjectFinancingQuotaDraftDto
-  ) {
-    return this.projects.updateProjectFinancingQuotaDraft(projectId, quotaId, user.id, body);
-  }
-
-  @Post(":projectId/financing-quotas/:quotaId/resubmission")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
-  resubmitProjectFinancingQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ResubmitProjectFinancingQuotaDto
-  ) {
-    return this.projects.resubmitProjectFinancingQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Post(":projectId/financing-quotas/:quotaId/abandonment")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
-  abandonProjectFinancingQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: AbandonProjectQuotaDto
-  ) {
-    return this.projects.abandonProjectFinancingQuota(projectId, quotaId, user.id, body);
   }
 }

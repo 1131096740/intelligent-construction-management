@@ -9,9 +9,6 @@ import { ReviewPaymentApprovalDto } from "../payment/dto/review-payment-approval
 import { ConfirmProjectOwnerContractDto } from "../project/dto/confirm-project-owner-contract.dto";
 import { RecordProjectOwnerContractDto } from "../project/dto/record-project-owner-contract.dto";
 import { RecordProjectProxyPaymentDto } from "../project/dto/record-project-proxy-payment.dto";
-import { RequestProjectFinancingQuotaDto } from "../project/dto/request-project-financing-quota.dto";
-import { ReviewProjectFinancingQuotaDto } from "../project/dto/review-project-financing-quota.dto";
-import { TerminateProjectFinancingQuotaDto } from "../project/dto/terminate-project-financing-quota.dto";
 
 type DtoConstructor = new () => object;
 type MetadataStorage = ReturnType<typeof getMetadataStorage>;
@@ -28,10 +25,7 @@ const task3DtoTypes: DtoConstructor[] = [
   ReviewPaymentApprovalDto,
   ConfirmProjectOwnerContractDto,
   RecordProjectOwnerContractDto,
-  RecordProjectProxyPaymentDto,
-  RequestProjectFinancingQuotaDto,
-  ReviewProjectFinancingQuotaDto,
-  TerminateProjectFinancingQuotaDto
+  RecordProjectProxyPaymentDto
 ];
 
 type StaticFieldGroup = {
@@ -86,8 +80,8 @@ async function staticErrors(group: StaticFieldGroup, value: unknown) {
 }
 
 describe("Task 3 DTO static field validation coverage", () => {
-  it("scans all 12 Task 3 runtime DTO classes and only fixed safe messages", () => {
-    expect(task3DtoTypes).toHaveLength(12);
+  it("scans all 9 Task 3 runtime DTO classes and only fixed safe messages", () => {
+    expect(task3DtoTypes).toHaveLength(9);
     expect(staticFieldGroups.length).toBeGreaterThan(0);
     for (const group of staticFieldGroups) {
       for (const entry of group.metadata) {
@@ -97,9 +91,9 @@ describe("Task 3 DTO static field validation coverage", () => {
     }
   });
 
-  it("covers all 7 money fields with one precise type or format error", async () => {
+  it("covers all 6 money fields with one precise type or format error", async () => {
     const groups = groupsWithRule("staticCanonicalMoneyText");
-    expect(groups).toHaveLength(7);
+    expect(groups).toHaveLength(6);
 
     for (const group of groups) {
       await expect(staticErrors(group, null)).resolves.toEqual([
