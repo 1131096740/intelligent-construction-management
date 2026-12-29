@@ -15,6 +15,10 @@ import {
   resolveCompanyExecutionCapability,
   type PaymentExecutionAuthorityResult
 } from "./payment-execution-authority";
+import {
+  afterVoidRemainingCommitted,
+  finalizeVoidRemainingSideEffects
+} from "./payment-remaining-void.helper";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
 import {
   confirmRegisteredContractHistory,
@@ -357,6 +361,21 @@ export async function executePayment(
 
   if (!input.confirmationPassword?.trim()) {
     throw new BadRequestException("登记实付需要当前登录密码确认");
+  }
+
+  const voidRemainingAfterPayment =
+    input.voidRemainingAfterPayment === true ||
+    registered?.voidRemainingAfterPayment === true;
+  const voidRemainingReason = (
+    input.voidRemainingReason ??
+    registered?.voidRemainingReason ??
+    ""
+  ).trim();
+  if (
+    voidRemainingAfterPayment &&
+    (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)
+  ) {
+    throw new BadRequestException("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
   }
 
   let paidAt: Date;
@@ -1027,6 +1046,45 @@ export async function executePayment(
         }
       });
 
+      const remainingAfterThisCents = approvedAmountCents - newPaymentPaidAmountCents;
+      const didVoidRemaining =
+        voidRemainingAfterPayment &&
+        remainingAfterThisCents > 0n &&
+        payment.remainingWithdrawnCents == null;
+      if (didVoidRemaining) {
+        const voidedNow = new Date();
+        await tx.paymentRequest.update({
+          where: { id: payment.id },
+          data: {
+            remainingWithdrawnCents: remainingAfterThisCents,
+            remainingVoidedAt: voidedNow,
+            remainingVoidedByUserId: actorUserId,
+            remainingVoidReason: voidRemainingReason
+          }
+        });
+        const round = await currentRegisteredPaymentApproval(tx, payment.id);
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: deps.audit as never,
+          actorUserId,
+          domainAction: "payment.request.remaining_voided",
+          businessType: "payment_request",
+          businessId: payment.id,
+          code: payment.code,
+          projectId: payment.projectId,
+          originalApprovedCents: approvedAmountCents,
+          paidCents: newPaymentPaidAmountCents,
+          voidedRemainingCents: remainingAfterThisCents,
+          reason: voidRemainingReason,
+          applicantUserId: round?.applicantUserId ?? null,
+          extraMetadata: {
+            triggeredByExecutionId: execution.id,
+            sourceType: payment.sourceType,
+            paymentSubjectType: payment.paymentSubjectType,
+            mode: "short_close_on_payment"
+          }
+        });
+      }
+
       if (settlement && newSettlementPaidAmountCents !== null && newSettlementStatus) {
         await tx.settlement.update({
           where: { id: settlement.id },
@@ -1126,6 +1184,9 @@ export async function executePayment(
       : execution;
     if (wagePayableBindings.length > 0) {
       return wagePaymentExecutionResponseToApi(confirmedExecution);
+    }
+    if (voidRemainingAfterPayment) {
+      afterVoidRemainingCommitted();
     }
     const baseResponse = paymentPostResponseToApi(confirmedExecution);
     return persistedOffsetReceipt

@@ -41,6 +41,12 @@ import {
   resolveCompanyExecutionCapability
 } from "../payment/payment-execution-authority";
 import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects,
+  validateVoidRemainingInputs
+} from "../payment/payment-remaining-void.helper";
+import {
   availableRegisteredBalance,
   RegisteredBalanceDecimal
 } from "../payment/registered-payment-funding";
@@ -49,7 +55,8 @@ import { companyTransferRoles } from "./company-transfer.access";
 import { lockCompanyTransfers, registeredExecutionTotals } from "./company-transfer.domain";
 import type {
   ExecuteRegisteredCompanyTransferDto,
-  ReverseRegisteredCompanyTransferExecutionDto
+  ReverseRegisteredCompanyTransferExecutionDto,
+  VoidCompanyTransferRemainingDto
 } from "./dto/company-transfer.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -360,8 +367,8 @@ export class CompanyTransferRegisteredExecutionService {
     const rawProxyReason = typeof input.directorProxyReason === "string" ? input.directorProxyReason.trim() : undefined;
     const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
     const voidRemainingReason = typeof input.voidRemainingReason === "string" ? input.voidRemainingReason.trim() : "";
-    if (voidRemainingAfterPayment && !voidRemainingReason) {
-      throw new BadRequestException("勾选作废剩余待转额度时，请填写作废原因");
+    if (voidRemainingAfterPayment && (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)) {
+      throw new BadRequestException("勾选作废剩余待转额度时，请填写作废原因（2-500字）");
     }
     const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
     if (bankFeeCents === 0n && input.feeSourceAllocations?.length) {
@@ -433,7 +440,7 @@ export class CompanyTransferRegisteredExecutionService {
 
     const preparedPassword = await this.preparePassword(actorId, input.confirmationPassword);
 
-    return this.prisma.$transaction(
+    const execResult = await this.prisma.$transaction(
       async (tx) => {
         await this.assertPasswordInTx(tx, actorId, preparedPassword);
 
@@ -465,7 +472,7 @@ export class CompanyTransferRegisteredExecutionService {
           if (prior.executedByUserId !== actorId || prior.requestFingerprint !== fingerprint) {
             throw new ConflictException("操作凭据已用于另一笔公司互转实付，请核对原记录");
           }
-          return this.formatExecutionResponse(prior);
+          return { response: this.formatExecutionResponse(prior), didVoidRemaining: false };
         }
 
         const transfer = await tx.companyTransfer.findUniqueOrThrow({
@@ -953,6 +960,41 @@ export class CompanyTransferRegisteredExecutionService {
           }
         }
 
+        const remainingAfterThis = effectiveApprovedCents - (confirmedAlready + amountCents);
+        const didVoidRemaining =
+          voidRemainingAfterPayment &&
+          remainingAfterThis > 0n &&
+          (transfer.voidedRemainingAmountCents ?? 0n) === 0n;
+        if (didVoidRemaining) {
+          await tx.companyTransfer.update({
+            where: { id: transfer.id },
+            data: {
+              voidedRemainingAmountCents: remainingAfterThis,
+              closedShortAt: now,
+              closedShortByUserId: actorId,
+              closedShortReason: voidRemainingReason
+            }
+          });
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
+            actorUserId: actorId,
+            domainAction: "company_transfer.remaining_voided",
+            businessType: "company_transfer",
+            businessId: transfer.id,
+            code: transfer.code,
+            projectId: transfer.sourceProjectId ?? transfer.destinationProjectId ?? null,
+            originalApprovedCents: transfer.amountCents,
+            paidCents: confirmedAlready + amountCents,
+            voidedRemainingCents: remainingAfterThis,
+            reason: voidRemainingReason,
+            applicantUserId: transfer.applicantUserId,
+            extraMetadata: {
+              triggeredByExecutionId: execution.id,
+              mode: "short_close_on_payment"
+            }
+          });
+        }
+
         await this.audit.record(tx, {
           actorUserId: actorId,
           action: "company_transfer.registered_execution",
@@ -969,15 +1011,136 @@ export class CompanyTransferRegisteredExecutionService {
             destinationRegistrationId: destReg.id,
             voucherFileId: voucherFile.id,
             executedAsDirectorProxy: authority.mode === "director_proxy",
+            ...(didVoidRemaining
+              ? { voidedRemainingAmountCents: remainingAfterThis.toString(), closedShortReason: voidRemainingReason }
+              : {}),
             ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}),
             ...paymentExecutionAuditMetadata(authority)
           }
         });
 
-        return this.formatExecutionResponse(execution);
+        return {
+          response: this.formatExecutionResponse(execution),
+          didVoidRemaining
+        };
       },
       { timeout: 30000 }
     );
+    if (execResult.didVoidRemaining) {
+      afterVoidRemainingCommitted();
+    }
+    return execResult.response;
+  }
+
+  async voidRemaining(
+    actorId: string,
+    transferId: string,
+    input: VoidCompanyTransferRemainingDto
+  ) {
+    const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
+
+    const preRoles = (await companyTransferRoles(this.prisma, actorId)) as RoleKey[];
+    await assertVoidRemainingAuthority(this.prisma as unknown as Tx, {
+      actorUserId: actorId,
+      channel: "company",
+      globalRoles: preRoles
+    });
+
+    const preparedPassword = await this.preparePassword(actorId, confirmationPassword);
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        await this.assertPasswordInTx(tx, actorId, preparedPassword);
+
+        const globalRoles = (await companyTransferRoles(tx, actorId)) as RoleKey[];
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId: actorId,
+          channel: "company",
+          globalRoles
+        });
+
+        const initial = await tx.companyTransfer.findUnique({
+          where: { id: transferId }
+        });
+        if (!initial) throw new NotFoundException("公司互转申请不存在");
+
+        await this.lockProjectsAndTransfers(tx, [
+          initial.sourceProjectId,
+          initial.destinationProjectId
+        ]);
+
+        const transfer = await tx.companyTransfer.findUniqueOrThrow({
+          where: { id: transferId }
+        });
+        if (transfer.protocolVersion !== 2) {
+          throw new ConflictException("历史旧版公司互转不支持作废剩余待转额度");
+        }
+        if (transfer.status !== "approved") {
+          throw new ConflictException("仅已审批待转出的公司互转单可以作废未付余额");
+        }
+        if ((transfer.voidedRemainingAmountCents ?? 0n) > 0n || transfer.closedShortAt != null) {
+          throw new ConflictException("该公司互转单已作废过剩余未付额度，无需重复操作");
+        }
+
+        const confirmedExecs = await tx.registeredCompanyTransferExecution.findMany({
+          where: { transferId: transfer.id, status: "confirmed" },
+          select: { amountCents: true }
+        });
+        const confirmedCents = confirmedExecs.reduce((sum, item) => sum + item.amountCents, 0n);
+        const remainingCents = transfer.amountCents - confirmedCents;
+        if (remainingCents <= 0n) {
+          throw new ConflictException("该公司互转单已全部转出，无剩余额度可作废");
+        }
+
+        const now = new Date();
+        const isZeroPaid = confirmedCents === 0n;
+        const nextStatus = isZeroPaid ? "abandoned" : "approved";
+
+        await tx.companyTransfer.update({
+          where: { id: transfer.id },
+          data: {
+            status: nextStatus,
+            voidedRemainingAmountCents: remainingCents,
+            closedShortAt: now,
+            closedShortByUserId: actorId,
+            closedShortReason: reason
+          }
+        });
+
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId: actorId,
+          domainAction: "company_transfer.remaining_voided",
+          businessType: "company_transfer",
+          businessId: transfer.id,
+          code: transfer.code,
+          projectId: transfer.sourceProjectId ?? transfer.destinationProjectId ?? null,
+          originalApprovedCents: transfer.amountCents,
+          paidCents: confirmedCents,
+          voidedRemainingCents: remainingCents,
+          reason,
+          applicantUserId: transfer.applicantUserId,
+          extraMetadata: {
+            mode: isZeroPaid ? "full_unpaid_void" : "short_close_standalone"
+          }
+        });
+
+        return {
+          transferId: transfer.id,
+          code: transfer.code,
+          status: nextStatus,
+          amountCents: transfer.amountCents.toString(),
+          executedCents: confirmedCents.toString(),
+          voidedRemainingAmountCents: remainingCents.toString(),
+          closedShortAt: now.toISOString(),
+          closedShortReason: reason
+        };
+      },
+      { timeout: 30000 }
+    );
+
+    afterVoidRemainingCommitted();
+    return result;
   }
 
   async reverse(
@@ -1083,6 +1246,9 @@ export class CompanyTransferRegisteredExecutionService {
         });
         if (exec.status !== "confirmed") {
           throw new ConflictException("该笔公司互转实付已冲销，不能重复冲销");
+        }
+        if (exec.transfer.closedShortAt != null || (exec.transfer.voidedRemainingAmountCents ?? 0n) > 0n) {
+          throw new ConflictException("该公司互转单已按实结清并作废剩余额度，禁止再冲销实付记录");
         }
 
         const [sourcePending, destPending, srcCrossedCorr, dstCrossedCorr] = await Promise.all([

@@ -29,6 +29,7 @@ import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurem
 import { UpdateSpotPaymentPayerDto } from "./dto/update-spot-payment-payer.dto";
 import { WithdrawSpotProcurementPaymentApprovalDto } from "./dto/withdraw-spot-procurement-approval.dto";
 import { VoidSpotProcurementDto } from "./dto/void-spot-procurement.dto";
+import { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
 import { SpotProcurementInvoiceService } from "./spot-procurement-invoice.service";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
 import { SpotProcurementReadService } from "./spot-procurement-read.service";
@@ -239,6 +240,16 @@ export class SpotProcurementPaymentController {
     @Body() body: RecordSpotProcurementPaymentDto
   ) {
     return this.payments.recordExecution(paymentId, user.id, body);
+  }
+
+  @Post(":paymentId/void-remaining")
+  @ServiceScopedAuth("服务层按出纳、公共现金保管人或财务主管岗位校验零星采购付款作废剩余未付权限")
+  voidRemaining(
+    @Param("paymentId") paymentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidRemainingPaymentDto
+  ) {
+    return this.payments.voidRemaining(paymentId, user.id, body);
   }
 
   private async uploadPrivateFile(

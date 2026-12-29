@@ -54,6 +54,10 @@ import {
   paymentExecutionAuditMetadata,
   resolveCompanyExecutionCapability
 } from "../payment/payment-execution-authority";
+import {
+  afterVoidRemainingCommitted,
+  finalizeVoidRemainingSideEffects
+} from "../payment/payment-remaining-void.helper";
 
 type Tx = Prisma.TransactionClient;
 type OriginKind = ApplyPrincipalReturnDto["sourceKind"];
@@ -274,13 +278,46 @@ export class FundPrincipalReturnService {
       let status = row.status as PrincipalReturnStatus;
       let approvedYuan = row.approvedYuan;
       if (input.action === "reduce") {
-        if (!(await currentFundCompanyRoles(tx,actor)).includes("finance_director")) throw new ForbiddenException("仅财务主管可核减未归还本金");
+        const roles = await currentFundCompanyRoles(tx, actor);
+        const isClosingRemaining =
+          Boolean(reducedYuan) && new RegisteredBalanceDecimal(reducedYuan!).eq(row.paidYuan);
+        const canCloseRemaining = roles.some((role) => PAY_ROLES.includes(role));
+        if (isClosingRemaining ? !canCloseRemaining : !roles.includes("finance_director")) {
+          throw new ForbiddenException(
+            isClosingRemaining
+              ? "仅出纳、公共现金保管人或财务主管可作废未归还本金余额"
+              : "仅财务主管可部分核减未归还本金"
+          );
+        }
         if (!input.confirmationPassword) throw new BadRequestException("请输入本人密码");
-        await this.auth.confirmPassword(actor,input.confirmationPassword,tx);
-        if (!reducedYuan || !approvedYuan || !["approved","partially_paid"].includes(status) ||
+        await this.auth.confirmPassword(actor, input.confirmationPassword, tx);
+        if (!reducedYuan || !approvedYuan || !["approved", "partially_paid"].includes(status) ||
             approvedYuan.lte(reducedYuan) || row.paidYuan.gt(reducedYuan)) throw rejected("只能核减尚未实付部分");
+        const previousApprovedYuan = approvedYuan;
         approvedYuan = new RegisteredBalanceDecimal(reducedYuan);
-        if (approvedYuan.eq(row.paidYuan)) status = row.paidYuan.eq(0) ? "withdrawn" : "paid";
+        if (approvedYuan.eq(row.paidYuan)) {
+          status = row.paidYuan.eq(0) ? "withdrawn" : "paid";
+          const voidedYuan = previousApprovedYuan.minus(approvedYuan);
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
+            actorUserId: actor,
+            domainAction: "fund_account.principal_return.remaining_voided",
+            businessType: "registered_principal_return",
+            businessId: row.id,
+            code: row.id.slice(0, 8).toUpperCase(),
+            projectId: row.projectId,
+            originalApprovedCents: BigInt(previousApprovedYuan.mul(100).toFixed(0)),
+            paidCents: BigInt(row.paidYuan.mul(100).toFixed(0)),
+            voidedRemainingCents: BigInt(voidedYuan.mul(100).toFixed(0)),
+            reason: reason!,
+            applicantUserId: row.createdByUserId,
+            extraMetadata: {
+              mode: row.paidYuan.eq(0) ? "full_unpaid_void" : "short_close_standalone",
+              previousApprovedYuan: previousApprovedYuan.toFixed(4),
+              reducedYuan: approvedYuan.toFixed(4)
+            }
+          });
+        }
       } else {
         if (status !== "pending" || !["in_progress", "approval_pending"].includes(round.status) || round.businessId !== row.id ||
             round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE ||
@@ -379,7 +416,7 @@ export class FundPrincipalReturnService {
   private async assertActionAccess(tx: Tx, actor: string, id: string, input: ActPrincipalReturnDto) {
     const denied = () => new ForbiddenException("当前账号无权办理此归还申请");
     const row = await tx.registeredPrincipalReturnApplication.findUnique({ where: { id }, select: {
-      createdByUserId: true, projectId: true, approvalInstanceId: true
+      createdByUserId: true, projectId: true, approvalInstanceId: true, paidYuan: true
     } });
     if (!row) throw denied();
     if (input.action === "abandon") {
@@ -394,8 +431,19 @@ export class FundPrincipalReturnService {
       input.action === "resubmit"
     ) {
       const roles = await currentFundCompanyRoles(tx, actor);
-      if (input.action === "reduce" ? !roles.includes("finance_director") :
-        row.createdByUserId !== actor || !roles.includes("comprehensive_director")) throw denied();
+      if (input.action === "reduce") {
+        const normalizedReduced =
+          input.reducedYuan !== undefined ? normalize(input.reducedYuan, true) : null;
+        const isClosingRemaining =
+          Boolean(normalizedReduced) &&
+          new RegisteredBalanceDecimal(normalizedReduced!).eq(row.paidYuan);
+        const allowed = isClosingRemaining
+          ? roles.some((role) => PAY_ROLES.includes(role))
+          : roles.includes("finance_director");
+        if (!allowed) throw denied();
+        return;
+      }
+      if (row.createdByUserId !== actor || !roles.includes("comprehensive_director")) throw denied();
       return;
     }
     const round = await tx.approvalInstance.findUnique({ where: { id: row.approvalInstanceId }, select: {
@@ -428,6 +476,11 @@ export class FundPrincipalReturnService {
     if (new Set(lines.map(line=>line.sourceBatchId)).size !== lines.length ||
         sumBusinessAmounts(lines.map(line=>line.amountYuan)) !== amountYuan) throw new BadRequestException("资金来源必须逐笔明确且合计等于实付归还");
     const trimmedProxyReason = input.directorProxyReason?.trim() || undefined;
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = input.voidRemainingReason?.trim() || "";
+    if (voidRemainingAfterPayment && (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)) {
+      throw new BadRequestException("勾选作废剩余待付本金时，请填写作废原因（2-500字）");
+    }
     const bankFeeCents = parseOptionalAttachedBankFeeCents(input.bankFeeCents);
     assertAttachedBankFeeAccountEligible(input.scopeKey, bankFeeCents, input.feeSourceAllocations);
     const feeFingerprintPart = bankFeeCents > 0n
@@ -446,7 +499,7 @@ export class FundPrincipalReturnService {
             : {})
         }]
       : [];
-    return this.command(actor,"pay",input.idempotencyKey,[id,input.expectedRevision,input.scopeKey,input.expectedRegistrationId,input.paidOn,amountYuan,lines,evidence,...(trimmedProxyReason ? [trimmedProxyReason] : []),...feeFingerprintPart],async tx => {
+    return this.command(actor,"pay",input.idempotencyKey,[id,input.expectedRevision,input.scopeKey,input.expectedRegistrationId,input.paidOn,amountYuan,lines,evidence,...(trimmedProxyReason ? [trimmedProxyReason] : []),...(voidRemainingAfterPayment ? [{ voidRemainingAfterPayment: true, voidRemainingReason }] : []),...feeFingerprintPart],async tx => {
       const roles = await currentFundCompanyRoles(tx,actor);
       if (!roles.some(role=>PAY_ROLES.includes(role))) throw new ForbiddenException("仅财务或综合部主管可登记实际归还");
       await this.auth.confirmPassword(actor,input.confirmationPassword,tx);
@@ -508,9 +561,37 @@ export class FundPrincipalReturnService {
         id:paymentId,registrationId:registration.id,applicationId:id,accountId:account.id,scopeKey:account.scopeKey,previousRegistrationId:current.id,amountYuan,
         paidOn:input.paidOn,evidenceReference:evidence,paidByUserId:actor,allocations:{create:lines},
       }});
+      const didVoidRemaining = voidRemainingAfterPayment && paidYuan.lt(row.approvedYuan);
+      const nextApprovedYuan = didVoidRemaining ? paidYuan : row.approvedYuan;
+      const nextAppStatus: PrincipalReturnStatus =
+        didVoidRemaining || paidYuan.eq(row.approvedYuan) ? "paid" : "partially_paid";
       const application = await tx.registeredPrincipalReturnApplication.update({where:{id},data:{
-        paidYuan,status:paidYuan.eq(row.approvedYuan) ? "paid" : "partially_paid",revision:{increment:1},
+        paidYuan,
+        ...(didVoidRemaining ? { approvedYuan: nextApprovedYuan } : {}),
+        status: nextAppStatus,
+        revision:{increment:1},
       }});
+      if (didVoidRemaining) {
+        const voidedYuan = new RegisteredBalanceDecimal(row.approvedYuan.toFixed(4)).minus(paidYuan);
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId: actor,
+          domainAction: "fund_account.principal_return.remaining_voided",
+          businessType: "registered_principal_return",
+          businessId: row.id,
+          code: row.id.slice(0, 8).toUpperCase(),
+          projectId: row.projectId,
+          originalApprovedCents: BigInt(row.approvedYuan.mul(100).toFixed(0)),
+          paidCents: BigInt(paidYuan.mul(100).toFixed(0)),
+          voidedRemainingCents: BigInt(voidedYuan.mul(100).toFixed(0)),
+          reason: voidRemainingReason,
+          applicantUserId: row.createdByUserId,
+          extraMetadata: {
+            triggeredByPaymentId: payment.id,
+            mode: "short_close_on_payment"
+          }
+        });
+      }
       let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
       if (bankFeeCents > 0n) {
         if (!this.bankFees) {
@@ -1033,6 +1114,7 @@ export class FundPrincipalReturnService {
                 canResubmit:row.status === "draft" && row.createdByUserId === actor && globalRoles.includes("comprehensive_director"),
                 canAbandon:row.status === "draft" && row.createdByUserId === actor,
                 canReduce:approved && globalRoles.includes("finance_director"),
+                canVoidRemaining:approved && globalRoles.some(role=>PAY_ROLES.includes(role)),
                 canPay:approved && payableScopeKeys.length>0,
                 requiresDirectorProxyReason:approved && primaryDutyScopeKeys.length === 0 && directorProxyScopeKeys.length > 0,
                 payments:row.payments.map(pay=>{
@@ -1189,6 +1271,7 @@ export class FundPrincipalReturnService {
     const row = await this.prisma.$transaction(found,{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     if (!row) throw new ConflictException({code:"REGISTERED_PRINCIPAL_RETURN_UNCONFIRMED",message:"归还结果暂未确认，请用原请求查询"});
     if (action === "apply" || action === "resubmit" || action === "approve") void this.notices?.afterCommit();
+    if (action === "reduce" || action === "pay") afterVoidRemainingCommitted();
     return this.receipt(row);
   }
 

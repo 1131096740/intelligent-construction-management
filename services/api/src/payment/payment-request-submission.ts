@@ -54,6 +54,14 @@ import {
   SETTLEMENT_CAPACITY_PAYMENT_STATUSES
 } from "./settlement-payment-capacity";
 import { loadActorRoleKeys } from "./payment-request-access";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
+import type { VoidRemainingPaymentDto } from "./payment-remaining-void.dto";
+import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects,
+  validateVoidRemainingInputs
+} from "./payment-remaining-void.helper";
 import { type PaymentApprovalNode } from "./payment-request-approval";
 import {
   assertContractDuePaymentCapacity,
@@ -581,6 +589,143 @@ export async function withdrawRemainder(deps: SubmissionDependencies, paymentId:
   });
   if (result.revised) await deps.approvalNotifications?.afterCommit(result.revised.id);
   return { origin: paymentPostResponseToApi(result.origin), revised: result.revised ? paymentPostResponseToApi(result.revised) : null };
+}
+
+export async function voidPaymentRemaining(
+  deps: Pick<PaymentRequestDependencies, "audit" | "auth" | "prisma">,
+  paymentId: string,
+  actorUserId: string,
+  input: VoidRemainingPaymentDto
+) {
+  if (!deps.prisma) throw new ServiceUnavailableException("付款作废服务暂不可用");
+  if (!deps.auth) throw new ServiceUnavailableException("密码确认服务暂不可用");
+  const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
+
+  const prePayment = await deps.prisma.paymentRequest.findFirst({
+    where: { OR: [{ id: paymentId }, { code: paymentId }] },
+    select: {
+      id: true,
+      code: true,
+      projectId: true,
+      status: true,
+      paymentSubjectType: true,
+      approvedAmountCents: true,
+      paidAmountCents: true,
+      remainingWithdrawnCents: true
+    }
+  });
+  if (!prePayment) {
+    throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
+  }
+  if (
+    !["approved_pending_payment", "partially_paid"].includes(prePayment.status) ||
+    prePayment.approvedAmountCents === null
+  ) {
+    throw new ConflictException("仅已审批待付或部分支付中的付款申请可以作废未付余额");
+  }
+  if (prePayment.remainingWithdrawnCents != null) {
+    throw new ConflictException("该付款申请的未付余额已作废或撤回，无需重复操作");
+  }
+  if (prePayment.approvedAmountCents <= prePayment.paidAmountCents) {
+    throw new ConflictException("该付款申请已全部支付完成，无剩余额度可作废");
+  }
+
+  const preProjectRoles = await loadActorRoleKeys(
+    deps.prisma as unknown as Prisma.TransactionClient,
+    actorUserId,
+    prePayment.projectId
+  );
+  await assertVoidRemainingAuthority(deps.prisma as unknown as Prisma.TransactionClient, {
+    actorUserId,
+    channel: "company",
+    projectRoles: preProjectRoles
+  });
+
+  const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+    deps.auth,
+    actorUserId,
+    confirmationPassword,
+    { passTxToLegacyMock: true }
+  );
+
+  const updated = await deps.prisma.$transaction(async (tx) => {
+    await assertPasswordInTx(tx);
+    const payment = await lockPaymentRequestForUpdate(tx, prePayment.id);
+    if (
+      !payment ||
+      !["approved_pending_payment", "partially_paid"].includes(payment.status) ||
+      payment.approvedAmountCents === null
+    ) {
+      throw new ConflictException("当前付款申请状态已变化，请刷新后重试");
+    }
+    if (payment.remainingWithdrawnCents != null) {
+      throw new ConflictException("该付款申请的未付余额已作废或撤回，无需重复操作");
+    }
+    const projectRoles = await loadActorRoleKeys(tx, actorUserId, payment.projectId);
+    await assertVoidRemainingAuthority(tx, {
+      actorUserId,
+      channel: "company",
+      projectRoles
+    });
+    if (
+      payment.paymentSubjectType === "affiliate" &&
+      typeof tx.projectAffiliatePaymentFact?.findFirst === "function"
+    ) {
+      const pendingFact = await tx.projectAffiliatePaymentFact.findFirst({
+        where: {
+          projectId: payment.projectId,
+          paymentRequestId: payment.id,
+          status: "pending_confirm"
+        },
+        select: { id: true }
+      });
+      if (pendingFact) {
+        throw new ConflictException("该施工企业付款申请存在待确认的实付记录，请先处理后再作废未付余款");
+      }
+    }
+
+    const voidedCents = payment.approvedAmountCents - payment.paidAmountCents;
+    if (voidedCents <= 0n) {
+      throw new ConflictException("该付款申请已全部支付完成，无剩余额度可作废");
+    }
+
+    const now = new Date();
+    const row = await tx.paymentRequest.update({
+      where: { id: payment.id },
+      data: {
+        remainingWithdrawnCents: voidedCents,
+        remainingVoidedAt: now,
+        remainingVoidedByUserId: actorUserId,
+        remainingVoidReason: reason
+      }
+    });
+
+    const round = await currentRegisteredPaymentApproval(tx, payment.id);
+    await finalizeVoidRemainingSideEffects(tx, {
+      audit: deps.audit as never,
+      actorUserId,
+      domainAction: "payment.request.remaining_voided",
+      businessType: "payment_request",
+      businessId: payment.id,
+      code: payment.code,
+      projectId: payment.projectId,
+      originalApprovedCents: payment.approvedAmountCents,
+      paidCents: payment.paidAmountCents,
+      voidedRemainingCents: voidedCents,
+      reason,
+      applicantUserId: round?.applicantUserId ?? null,
+      extraMetadata: {
+        sourceType: payment.sourceType,
+        paymentSubjectType: payment.paymentSubjectType,
+        mode: payment.paidAmountCents === 0n ? "full_unpaid_void" : "short_close_standalone"
+      }
+    });
+
+    return row;
+  });
+
+  afterVoidRemainingCommitted();
+  return paymentPostResponseToApi(updated);
 }
 
 async function createReducedRemainderRequest(

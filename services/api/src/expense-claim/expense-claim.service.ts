@@ -81,8 +81,17 @@ import {
 } from "../operating-ledger/operating-ledger.service";
 import {
   occurredBeforeEffectiveDate,
-  sourceJson
+  sourceJson,
+  stableNamedSubjectId
 } from "../operating-ledger/formal-operating-source.helpers";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
+import type { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
+import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects,
+  validateVoidRemainingInputs
+} from "../payment/payment-remaining-void.helper";
 import {
   appendRegisteredOperationalPayment,
   readRegisteredOperationalPayment,
@@ -112,7 +121,10 @@ import { freezeExpenseClaimEntryInTransaction } from "./expense-claim-entry.adap
 import { DEFAULT_EXPENSE_CATEGORIES, expenseCategoryKey, mergeExpenseCategories, resolveExpenseCategoryName } from "./expense-claim-category";
 import { parseExpenseQuantity } from "./expense-claim-quantity";
 import { exactReimbursementAmounts, parseNonReimbursementAmountYuanToCents } from "./expense-claim-amount";
-import { projectClaimPaymentCapacity } from "./other-project-payment";
+import {
+  OTHER_PROJECT_PAYMENT_CATEGORIES,
+  projectClaimPaymentCapacity
+} from "./other-project-payment";
 import { expenseCashCostBudgetCents } from "./expense-public-cash-cost-link";
 import { recordExpensePublicCashVoucher } from "./expense-public-cash-voucher";
 import { EXPENSE_CLAIM_ENTRY_DEFINITION, REIMBURSEMENT_ENTRY_DEFINITION } from "./expense-claim-entry.definition";
@@ -1863,9 +1875,14 @@ export class ExpenseClaimService {
       const hasRoleForReverse =
         claim.claimType === "reimbursement" &&
         (isPublicCashExec ? actorIsGlobalComprehensiveCustodian : actorIsGlobalFinanceDirector);
+      const isClaimClosedShort =
+        ((claim as { closedShortAt?: Date | null }).closedShortAt ?? null) !== null ||
+        ((claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n) > 0n;
       let reverseBlockedReason: string | null = null;
       if (execStatus === "confirmed" && hasRoleForReverse) {
-        if (refundedExecutionIds.has(execution.id)) {
+        if (isClaimClosedShort) {
+          reverseBlockedReason = "该费用报销单已按实结清并作废剩余额度，禁止再冲销实付记录";
+        } else if (refundedExecutionIds.has(execution.id)) {
           reverseBlockedReason = "该笔实付已存在生效退款记录，禁止直接冲销";
         } else if (opAny && opAny.openingTreatment !== "included_in_opening" && opAny.accountId) {
           if (pendingReviewPaymentAccountIds.has(opAny.accountId)) {
@@ -2117,6 +2134,11 @@ export class ExpenseClaimService {
       loanOffsetAmountCents: moneyCentsToApi(claim.loanOffsetAmountCents),
       companyPayableAmountCents: moneyCentsToApi(claim.companyPayableAmountCents),
       fundedAmountCents: moneyCentsToApi(claim.fundedAmountCents),
+      voidedRemainingAmountCents: moneyCentsToApi(
+        (claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n
+      ),
+      closedShortAt: (claim as { closedShortAt?: Date | null }).closedShortAt?.toISOString() ?? null,
+      closedShortReason: (claim as { closedShortReason?: string | null }).closedShortReason ?? null,
       approval: currentNode ? {
         currentNodeName: currentNode.name,
         canReview,
@@ -2134,6 +2156,31 @@ export class ExpenseClaimService {
       fundsPermissions: {
         canRecordPayment: canPayClaim && resolveCompanyExecutionCapability(roles).canExecute,
         canRecordPublicCashPayment,
+        canVoidRemaining: (() => {
+          const alreadyVoided =
+            ((claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n) > 0n ||
+            ((claim as { closedShortAt?: Date | null }).closedShortAt ?? null) !== null;
+          if (alreadyVoided || isSuperAdmin) return false;
+          if (claim.claimType === "loan") {
+            const loanRem = claim.requestedAmountCents - claim.fundedAmountCents;
+            if (!canDisburseLoan || loanRem <= 0n) return false;
+            return effectiveLoanChannel === "public_cash"
+              ? isPublicCashCustodian || roles.includes("finance_director")
+              : roles.includes("finance_staff") || roles.includes("finance_director");
+          }
+          if (!canPayClaim || paymentCapacity.remainingPayableCents <= 0n) return false;
+          if (paymentSubjectKind === "public_cash") {
+            return canRecordPublicCashPayment || roles.includes("finance_director");
+          }
+          if (paymentSubjectKind === "company") {
+            return roles.includes("finance_staff") || roles.includes("finance_director");
+          }
+          return (
+            roles.includes("finance_staff") ||
+            roles.includes("finance_director") ||
+            canRecordPublicCashPayment
+          );
+        })(),
         needsPublicCashCustodianSetup,
         paymentExecutionMode: canPayClaim
           ? (resolveCompanyExecutionCapability(roles).executionMode ?? (canRecordPublicCashPayment ? "public_cash_custodian" : null))
@@ -2295,6 +2342,9 @@ export class ExpenseClaimService {
     }
     if (detail.fundsPermissions.canRecordLoanPublicCashRepayment) {
       availableActions.push("record_expense_claim_loan_public_cash_repayment");
+    }
+    if (detail.fundsPermissions.canVoidRemaining) {
+      availableActions.push("void_expense_claim_remaining");
     }
     return {
       claimId: detail.id,
@@ -4243,6 +4293,14 @@ export class ExpenseClaimService {
     );
     if (paidAt.toISOString().slice(0, 10) > chinaDateOnly(new Date())) throw new BadRequestException("付款日期不能晚于当前时间");
     if (!this.auth || !input.confirmationPassword?.trim()) throw new BadRequestException("补付登记需要当前登录密码确认");
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = input.voidRemainingReason?.trim() ?? "";
+    if (
+      voidRemainingAfterPayment &&
+      (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)
+    ) {
+      throw new BadRequestException("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+    }
     const hasPreCheckPrisma =
       typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
       typeof (this.prisma as unknown as { expenseClaimPaymentExecution?: { findUnique?: unknown } })?.expenseClaimPaymentExecution?.findUnique === "function";
@@ -4326,7 +4384,7 @@ export class ExpenseClaimService {
           fundingScope.projectId
         );
       }
-      const claims = await tx.$queryRaw<Array<{ id: string; code?: string | null; claimType: string; status: string; projectId: string | null; generalProcurementId: string | null; companyEntityId: string | null; companyEntityNameSnapshot: string | null; companyPayableAmountCents: bigint; fundedAmountCents: bigint }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "generalProcurementId", "companyEntityId", "companyEntityNameSnapshot", "companyPayableAmountCents", "fundedAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+      const claims = await tx.$queryRaw<Array<{ id: string; code?: string | null; claimType: string; status: string; projectId: string | null; generalProcurementId: string | null; companyEntityId: string | null; companyEntityNameSnapshot: string | null; costBearingCompanySpecified?: boolean; costBearingCompanyEntityId?: string | null; actualPurchaseBatchId?: string | null; incidentalExpenseCategory?: string | null; applicantUserId?: string | null; applicantNameSnapshot?: string | null; applicantPhoneSnapshot?: string | null; handledByUserId?: string | null; payeeNameSnapshot?: string | null; companyPayableAmountCents: bigint; fundedAmountCents: bigint; voidedRemainingAmountCents?: bigint }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "generalProcurementId", "companyEntityId", "companyEntityNameSnapshot", "costBearingCompanySpecified", "costBearingCompanyEntityId", "actualPurchaseBatchId", "incidentalExpenseCategory", "applicantUserId", "applicantNameSnapshot", "applicantPhoneSnapshot", "handledByUserId", "payeeNameSnapshot", "companyPayableAmountCents", "fundedAmountCents", "voidedRemainingAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (
@@ -4515,12 +4573,41 @@ export class ExpenseClaimService {
             })
           : null;
       const fundedAmountCents = claim.fundedAmountCents + amountCents;
-      const status = projectClaimPaymentCapacity({
-        payableCents: claim.companyPayableAmountCents,
-        fundedCents: fundedAmountCents,
-        refundedCents: refundedBefore._sum?.amountCents ?? 0n
-      }).status;
-      await tx.expenseClaim.update({ where: { id: claim.id }, data: { fundedAmountCents, status } });
+      const remainingAfterThisCents =
+        claim.companyPayableAmountCents > fundedAmountCents
+          ? claim.companyPayableAmountCents - fundedAmountCents
+          : 0n;
+      const didVoidRemaining =
+        voidRemainingAfterPayment &&
+        remainingAfterThisCents > 0n &&
+        ((claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n) === 0n;
+      const nextPayableCents = didVoidRemaining
+        ? fundedAmountCents
+        : claim.companyPayableAmountCents;
+      const status = didVoidRemaining
+        ? "paid"
+        : projectClaimPaymentCapacity({
+            payableCents: claim.companyPayableAmountCents,
+            fundedCents: fundedAmountCents,
+            refundedCents: refundedBefore._sum?.amountCents ?? 0n
+          }).status;
+      const voidedNow = didVoidRemaining ? new Date() : null;
+      await tx.expenseClaim.update({
+        where: { id: claim.id },
+        data: {
+          fundedAmountCents,
+          status,
+          ...(didVoidRemaining
+            ? {
+                companyPayableAmountCents: nextPayableCents,
+                voidedRemainingAmountCents: remainingAfterThisCents,
+                closedShortAt: voidedNow,
+                closedShortByUserId: actorUserId,
+                closedShortReason: voidRemainingReason
+              }
+            : {})
+        }
+      });
       if (claim.projectId) {
         await this.appendOperatingExpenseClaimPaymentExecution(
           tx,
@@ -4529,11 +4616,48 @@ export class ExpenseClaimService {
           actorUserId
         );
       }
+      if (didVoidRemaining) {
+        await this.appendVoidRemainingOperatingCorrection(
+          tx,
+          {
+            ...claim,
+            code: claim.code ?? claim.id,
+            applicantUserId: claim.applicantUserId ?? null,
+            applicantNameSnapshot: claim.applicantNameSnapshot ?? ""
+          },
+          remainingAfterThisCents,
+          actorUserId,
+          voidRemainingReason,
+          voidedNow!
+        );
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId,
+          domainAction: "expense_claim.remaining_voided",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          code: claim.code ?? claim.id,
+          projectId: claim.projectId,
+          originalApprovedCents: claim.companyPayableAmountCents,
+          paidCents: fundedAmountCents,
+          voidedRemainingCents: remainingAfterThisCents,
+          reason: voidRemainingReason,
+          applicantUserId: claim.applicantUserId ?? claim.handledByUserId ?? null,
+          extraMetadata: {
+            claimType: claim.claimType,
+            triggeredByExecutionId: execution.id,
+            mode: "short_close_on_payment"
+          }
+        });
+      }
       await this.audit.record(tx, { actorUserId, action: claim.claimType === "incidental_expense" ? "incidental_expense.payment.record" : "expense_claim.reimbursement.payment.record", businessType, businessId: claim.id, metadata: { paymentExecutionId: execution.id, amountCents: amountCents.toString(), voucherFileId, paymentMethod, ...paymentExecutionAuditMetadata(paymentAuthority), ...(registered ? { registeredFunding: registered } : {}), ...(attachedBankFee ? { attachedBankFee: { id: attachedBankFee.id, code: attachedBankFee.code, amountCents: attachedBankFee.amountCents.toString(), registrationId: attachedBankFee.registrationId } } : {}), fundingAllocation: fundingAllocation ? { kind: fundingAllocation.kind, projectCashAmountCents: fundingAllocation.projectCashAmountCents.toString(), financingQuotaAmountCents: fundingAllocation.financingQuotaAmountCents.toString(), allocations: fundingAllocation.allocations.map((allocation) => ({ sourceType: allocation.sourceType, sourceId: allocation.sourceId, amountCents: allocation.amountCents.toString() })) } : null } });
         return { id: execution.id, expenseClaimId: claim.id, paidAmountCents: moneyCentsToApi(fundedAmountCents), status, claimType: claim.claimType, replayed: false, ...(registered ? { registeredFunding: registered } : {}) };
       }),
       "费用付款遇到参与公司并发变化，请刷新后重试"
     );
+    if (voidRemainingAfterPayment && !result.replayed) {
+      afterVoidRemainingCommitted();
+    }
     if (result.status === "paid" && !result.replayed && result.claimType === "reimbursement") {
       await this.ensureReimbursementFinalPaymentPdf(claimId, actorUserId).catch(async () => {
         await this.audit.record(this.prisma, { actorUserId, action: "expense_claim.reimbursement.final_pdf.generation_failed", businessType: "expense_claim", businessId: claimId, metadata: {} });
@@ -4546,6 +4670,451 @@ export class ExpenseClaimService {
       status: result.status,
       ...(result.registeredFunding ? { registeredFunding: result.registeredFunding } : {})
     };
+  }
+
+  async voidRemaining(
+    claimId: string,
+    actorUserId: string,
+    input: VoidRemainingPaymentDto
+  ) {
+    const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
+    if (!this.auth) {
+      throw new ServiceUnavailableException("密码确认服务暂不可用");
+    }
+
+    const preClaim = await this.prisma.expenseClaim.findUnique({
+      where: { id: claimId },
+      select: {
+        id: true,
+        code: true,
+        claimType: true,
+        status: true,
+        projectId: true,
+        paymentSubject: true,
+        paymentSubjectCompanyEntityId: true,
+        companyEntityId: true,
+        loanFundingChannel: true,
+        requestedAmountCents: true,
+        companyPayableAmountCents: true,
+        fundedAmountCents: true,
+        voidedRemainingAmountCents: true,
+        closedShortAt: true
+      }
+    });
+    if (!preClaim) {
+      throw new NotFoundException("费用或备用金申请不存在");
+    }
+    if (
+      (preClaim.voidedRemainingAmountCents ?? 0n) > 0n ||
+      preClaim.closedShortAt != null
+    ) {
+      throw new ConflictException("该申请单已作废过剩余未付金额，无需重复操作");
+    }
+    const isPreLoan = preClaim.claimType === "loan";
+    const validPreStatuses = isPreLoan
+      ? ["approved_pending_disbursement", "partially_disbursed"]
+      : ["approved_pending_payment", "partially_paid"];
+    if (!validPreStatuses.includes(preClaim.status)) {
+      throw new ConflictException("仅已审批待付或部分支付中的申请单可以作废未付金额");
+    }
+    const preChannel = isPreLoan
+      ? preClaim.loanFundingChannel === "public_cash"
+        ? "public_cash"
+        : "company"
+      : normalizedExpensePaymentSubjectKind(preClaim) === "public_cash"
+        ? "public_cash"
+        : normalizedExpensePaymentSubjectKind(preClaim) === "company"
+          ? "company"
+          : "any";
+    const preProjectRoles = preClaim.projectId
+      ? await this.loadRoleKeys(
+          this.prisma as unknown as Prisma.TransactionClient,
+          actorUserId,
+          preClaim.projectId
+        )
+      : [];
+    await assertVoidRemainingAuthority(
+      this.prisma as unknown as Prisma.TransactionClient,
+      {
+        actorUserId,
+        channel: preChannel,
+        projectRoles: preProjectRoles
+      }
+    );
+
+    const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth,
+      actorUserId,
+      confirmationPassword,
+      { passTxToLegacyMock: true }
+    );
+
+    const result = await translateProjectOperatingSerializationConflict(
+      withSerializableRetry(this.prisma, async (tx) => {
+        await assertPasswordInTx(tx);
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            code: string;
+            claimType: string;
+            status: string;
+            projectId: string | null;
+            companyEntityId: string | null;
+            costBearingCompanySpecified: boolean;
+            costBearingCompanyEntityId: string | null;
+            actualPurchaseBatchId: string | null;
+            incidentalExpenseCategory: string | null;
+            applicantUserId: string | null;
+            applicantNameSnapshot: string;
+            applicantPhoneSnapshot: string | null;
+            handledByUserId: string;
+            payeeNameSnapshot: string | null;
+            paymentSubject: string | null;
+            paymentSubjectCompanyEntityId: string | null;
+            loanFundingChannel: string | null;
+            requestedAmountCents: bigint;
+            loanOffsetAmountCents: bigint;
+            companyPayableAmountCents: bigint;
+            fundedAmountCents: bigint;
+            voidedRemainingAmountCents: bigint;
+            closedShortAt: Date | null;
+          }>
+        >(Prisma.sql`
+          SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId",
+                 "costBearingCompanySpecified", "costBearingCompanyEntityId", "actualPurchaseBatchId",
+                 "incidentalExpenseCategory", "applicantUserId", "applicantNameSnapshot",
+                 "applicantPhoneSnapshot", "handledByUserId", "payeeNameSnapshot",
+                 "paymentSubject", "paymentSubjectCompanyEntityId", "loanFundingChannel",
+                 "requestedAmountCents", "loanOffsetAmountCents", "companyPayableAmountCents",
+                 "fundedAmountCents", "voidedRemainingAmountCents", "closedShortAt"
+          FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        const claim = rows[0];
+        if (!claim) {
+          throw new NotFoundException("费用或备用金申请不存在");
+        }
+        if ((claim.voidedRemainingAmountCents ?? 0n) > 0n || claim.closedShortAt != null) {
+          throw new ConflictException("该申请单已作废过剩余未付金额，无需重复操作");
+        }
+        const isLoan = claim.claimType === "loan";
+        const validStatuses = isLoan
+          ? ["approved_pending_disbursement", "partially_disbursed"]
+          : ["approved_pending_payment", "partially_paid"];
+        if (!validStatuses.includes(claim.status)) {
+          throw new ConflictException("当前申请单状态已变化，不可作废未付金额");
+        }
+        const channel = isLoan
+          ? claim.loanFundingChannel === "public_cash"
+            ? "public_cash"
+            : "company"
+          : normalizedExpensePaymentSubjectKind(claim) === "public_cash"
+            ? "public_cash"
+            : normalizedExpensePaymentSubjectKind(claim) === "company"
+              ? "company"
+              : "any";
+        const projectRoles = claim.projectId
+          ? await this.loadRoleKeys(tx, actorUserId, claim.projectId)
+          : [];
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId,
+          channel,
+          projectRoles
+        });
+
+        const now = new Date();
+        if (isLoan) {
+          const remainingCents = claim.requestedAmountCents - claim.fundedAmountCents;
+          if (remainingCents <= 0n) {
+            throw new ConflictException("该备用金暂支单已全部放款，无剩余额度可作废");
+          }
+          const isZeroPaid = claim.fundedAmountCents === 0n;
+          const nextStatus = isZeroPaid ? "voided" : "disbursed";
+          await tx.expenseClaim.update({
+            where: { id: claim.id },
+            data: {
+              status: nextStatus,
+              voidedRemainingAmountCents: remainingCents,
+              closedShortAt: now,
+              closedShortByUserId: actorUserId,
+              closedShortReason: reason,
+              ...(isZeroPaid
+                ? { voidedAt: now, voidedByUserId: actorUserId, voidReason: reason }
+                : {})
+            }
+          });
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
+            actorUserId,
+            domainAction: "expense_claim.remaining_voided",
+            businessType: "expense_claim",
+            businessId: claim.id,
+            code: claim.code,
+            projectId: claim.projectId,
+            originalApprovedCents: claim.requestedAmountCents,
+            paidCents: claim.fundedAmountCents,
+            voidedRemainingCents: remainingCents,
+            reason,
+            applicantUserId: claim.applicantUserId ?? claim.handledByUserId,
+            extraMetadata: {
+              claimType: "loan",
+              mode: isZeroPaid ? "full_unpaid_void" : "short_close_standalone"
+            }
+          });
+          return {
+            id: claim.id,
+            code: claim.code,
+            status: nextStatus,
+            paidAmountCents: moneyCentsToApi(claim.fundedAmountCents),
+            voidedRemainingAmountCents: moneyCentsToApi(remainingCents),
+            closedShortAt: now.toISOString(),
+            closedShortReason: reason
+          };
+        }
+
+        // reimbursement / incidental_expense
+        const remainingCents = claim.companyPayableAmountCents - claim.fundedAmountCents;
+        if (remainingCents <= 0n) {
+          throw new ConflictException("该费用单已全部支付，无剩余额度可作废");
+        }
+        const isZeroCashPaid = claim.fundedAmountCents === 0n;
+        const isFullVoid = isZeroCashPaid && claim.loanOffsetAmountCents === 0n;
+        const nextStatus = isFullVoid
+          ? "voided"
+          : isZeroCashPaid
+            ? "offset_completed"
+            : "paid";
+
+        await tx.expenseClaim.update({
+          where: { id: claim.id },
+          data: {
+            status: nextStatus,
+            companyPayableAmountCents: claim.fundedAmountCents,
+            voidedRemainingAmountCents: remainingCents,
+            closedShortAt: now,
+            closedShortByUserId: actorUserId,
+            closedShortReason: reason,
+            ...(isFullVoid
+              ? { voidedAt: now, voidedByUserId: actorUserId, voidReason: reason }
+              : {})
+          }
+        });
+
+        await this.appendVoidRemainingOperatingCorrection(
+          tx,
+          claim,
+          remainingCents,
+          actorUserId,
+          reason,
+          now
+        );
+
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId,
+          domainAction: "expense_claim.remaining_voided",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          code: claim.code,
+          projectId: claim.projectId,
+          originalApprovedCents: claim.companyPayableAmountCents,
+          paidCents: claim.fundedAmountCents,
+          voidedRemainingCents: remainingCents,
+          reason,
+          applicantUserId: claim.applicantUserId ?? claim.handledByUserId,
+          extraMetadata: {
+            claimType: claim.claimType,
+            mode: isFullVoid ? "full_unpaid_void" : "short_close_standalone"
+          }
+        });
+
+        return {
+          id: claim.id,
+          code: claim.code,
+          status: nextStatus,
+          paidAmountCents: moneyCentsToApi(claim.fundedAmountCents),
+          voidedRemainingAmountCents: moneyCentsToApi(remainingCents),
+          closedShortAt: now.toISOString(),
+          closedShortReason: reason
+        };
+      }),
+      "作废费用未付余额遇到并发变化，请刷新后重试"
+    );
+
+    afterVoidRemainingCommitted();
+    return result;
+  }
+
+  private async appendVoidRemainingOperatingCorrection(
+    tx: Prisma.TransactionClient,
+    claim: {
+      id: string;
+      code: string;
+      claimType: string;
+      projectId: string | null;
+      companyEntityId: string | null;
+      costBearingCompanySpecified?: boolean;
+      costBearingCompanyEntityId?: string | null;
+      actualPurchaseBatchId?: string | null;
+      incidentalExpenseCategory?: string | null;
+      applicantUserId: string | null;
+      applicantNameSnapshot: string;
+      applicantPhoneSnapshot?: string | null;
+      payeeNameSnapshot?: string | null;
+    },
+    voidedCents: bigint,
+    actorUserId: string,
+    reason: string,
+    confirmedAt: Date
+  ): Promise<void> {
+    if (
+      !this.operatingLedger ||
+      !claim.projectId ||
+      voidedCents <= 0n ||
+      (claim.claimType !== "reimbursement" && claim.claimType !== "incidental_expense") ||
+      typeof tx.operatingFact?.findUnique !== "function"
+    ) {
+      return;
+    }
+    const original = await tx.operatingFact.findUnique({
+      where: {
+        sourceType_sourceBusinessId: {
+          sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
+          sourceBusinessId: claim.id
+        }
+      },
+      select: {
+        id: true,
+        operatingLedgerEffectiveDateSnapshot: true,
+        affiliateAssignmentId: true,
+        affiliateBusinessPartyVersionId: true,
+        affiliateNameSnapshot: true,
+        affiliateCreditCodeSnapshot: true
+      }
+    });
+    if (
+      !original ||
+      !original.affiliateAssignmentId ||
+      !original.affiliateBusinessPartyVersionId ||
+      !original.affiliateNameSnapshot
+    ) {
+      return;
+    }
+
+    const correctionBusinessId = `${claim.id}:void_remaining`;
+    const existingCorrection = await tx.operatingFact.findUnique({
+      where: {
+        sourceType_sourceBusinessId: {
+          sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
+          sourceBusinessId: correctionBusinessId
+        }
+      },
+      select: { id: true }
+    });
+    if (existingCorrection) return;
+
+    const companyId = claim.costBearingCompanySpecified
+      ? (claim.costBearingCompanyEntityId ?? null)
+      : claim.companyEntityId;
+    const company: AppendOperatingFactInput["subjects"]["costBearingCompany"] = companyId
+      ? { kind: "participating_company", id: companyId }
+      : undefined;
+    const payee: AppendOperatingFactInput["subjects"]["payee"] =
+      claim.claimType === "reimbursement"
+        ? claim.applicantUserId
+          ? { kind: "employee", id: claim.applicantUserId }
+          : {
+              kind: "employee",
+              id: stableNamedSubjectId(
+                "employee",
+                `${claim.applicantNameSnapshot}/${claim.applicantPhoneSnapshot ?? ""}`
+              )
+            }
+        : {
+            kind: "downstream_counterparty",
+            id: stableNamedSubjectId(
+              "downstream_counterparty",
+              claim.payeeNameSnapshot?.trim() || claim.applicantNameSnapshot
+            )
+          };
+
+    const costCategoryCode =
+      claim.claimType === "incidental_expense"
+        ? (OTHER_PROJECT_PAYMENT_CATEGORIES.find(
+            (item) => item.key === claim.incidentalExpenseCategory
+          )?.costCategoryCode ?? "other_project_cost")
+        : "project_daily_expense";
+
+    const impacts: AppendOperatingFactInput["impacts"] = [];
+    if (!claim.actualPurchaseBatchId) {
+      impacts.push({
+        idempotencyKey: `${EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE}:${correctionBusinessId}:confirmed_cost`,
+        sourceImpactKey: "confirmed_cost",
+        impactKind: "confirmed_cost",
+        amountCents: voidedCents,
+        direction: "decrease",
+        ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
+        costCategoryCode,
+        description: "作废费用未付余额调减项目成本"
+      });
+    }
+    impacts.push({
+      idempotencyKey: `${EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE}:${correctionBusinessId}:payable`,
+      sourceImpactKey: "payable",
+      impactKind: "payable_decrease",
+      amountCents: voidedCents,
+      direction: "decrease",
+      subjectRole: "payee",
+      subject: payee,
+      description: "作废费用未付余额减少待付应付"
+    });
+
+    const factInput: AppendOperatingFactInput = {
+      projectId: claim.projectId,
+      sourceType: EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE,
+      sourceBusinessId: correctionBusinessId,
+      sourceBusinessCode: `${claim.code}/作废余款`,
+      sourceVersion: 2,
+      idempotencyKey: `${EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE}:${correctionBusinessId}`,
+      adjustsFactId: original.id,
+      occurredAt: confirmedAt,
+      confirmedAt,
+      confirmedByUserId: actorUserId,
+      factKind: "expense",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      amountCents: voidedCents,
+      currencyCode: "CNY",
+      direction: "inflow",
+      isBeforeOperatingLedgerEffectiveDate: occurredBeforeEffectiveDate(
+        confirmedAt,
+        original.operatingLedgerEffectiveDateSnapshot
+      ),
+      affiliateAssignmentId: original.affiliateAssignmentId,
+      affiliateBusinessPartyVersionId: original.affiliateBusinessPartyVersionId,
+      affiliateNameSnapshot: original.affiliateNameSnapshot,
+      ...(original.affiliateCreditCodeSnapshot
+        ? { affiliateCreditCodeSnapshot: original.affiliateCreditCodeSnapshot }
+        : {}),
+      sourceSnapshot: sourceJson({
+        formalStatus: "confirmed",
+        claimId: claim.id,
+        originalOperatingFactId: original.id,
+        voidedRemainingAmountCents: voidedCents.toString(),
+        reason
+      }),
+      basisSnapshot: sourceJson({
+        authority: "expense_claim_void_remaining",
+        claimId: claim.id,
+        voidedRemainingAmountCents: voidedCents.toString()
+      }),
+      subjects: { ...(company ? { costBearingCompany: company } : {}), payee },
+      impacts
+    };
+    await this.operatingLedger.appendConfirmedSourceInTransaction(
+      tx,
+      factInput,
+      actorUserId,
+      "correction"
+    );
   }
 
   async reversePaymentExecution(
@@ -4587,9 +5156,12 @@ export class ExpenseClaimService {
           companyEntityId: string | null;
           companyPayableAmountCents: bigint;
           fundedAmountCents: bigint;
+          voidedRemainingAmountCents: bigint;
+          closedShortAt: Date | null;
         }>>(Prisma.sql`
           SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId",
-                 "companyPayableAmountCents", "fundedAmountCents"
+                 "companyPayableAmountCents", "fundedAmountCents",
+                 "voidedRemainingAmountCents", "closedShortAt"
           FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
         const claim = claims[0];
         if (!claim) {
@@ -4597,6 +5169,9 @@ export class ExpenseClaimService {
         }
         if (claim.claimType !== "reimbursement") {
           throw new BadRequestException("仅常规费用报销单支持冲销实付记录");
+        }
+        if (claim.closedShortAt != null || (claim.voidedRemainingAmountCents ?? 0n) > 0n) {
+          throw new ConflictException("该费用报销单已按实结清并作废剩余额度，禁止再冲销实付记录");
         }
 
         const execution = await tx.expenseClaimPaymentExecution.findFirst({
@@ -5240,6 +5815,14 @@ export class ExpenseClaimService {
     if (!this.auth || !input.confirmationPassword?.trim()) {
       throw new BadRequestException("放款登记需要当前登录密码确认");
     }
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = input.voidRemainingReason?.trim() ?? "";
+    if (
+      voidRemainingAfterPayment &&
+      (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)
+    ) {
+      throw new BadRequestException("勾选作废剩余未放款额度时，请填写作废原因（2-500字）");
+    }
     const hasPreCheckPrisma =
       typeof (this.prisma as unknown as { expenseClaim?: { findUnique?: unknown } })?.expenseClaim?.findUnique === "function" &&
       typeof (this.prisma as unknown as { employeeProjectLoanEntry?: { findFirst?: unknown } })?.employeeProjectLoanEntry?.findFirst === "function";
@@ -5319,12 +5902,14 @@ export class ExpenseClaimService {
           projectId: string | null;
           companyEntityId: string | null;
           applicantUserId: string | null;
+          handledByUserId?: string | null;
           applicantNameSnapshot?: string | null;
           applicantPhoneSnapshot?: string | null;
           requestedAmountCents: bigint;
           fundedAmountCents: bigint;
+          voidedRemainingAmountCents?: bigint;
           loanFundingChannel: string | null;
-        }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "applicantUserId", "applicantNameSnapshot", "applicantPhoneSnapshot", "requestedAmountCents", "fundedAmountCents", "loanFundingChannel" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "applicantUserId", "handledByUserId", "applicantNameSnapshot", "applicantPhoneSnapshot", "requestedAmountCents", "fundedAmountCents", "voidedRemainingAmountCents", "loanFundingChannel" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
         const claim = claims[0];
         if (!claim) throw new NotFoundException("暂支备用金申请不存在");
         const borrower = claim.claimType === "loan"
@@ -5369,7 +5954,9 @@ export class ExpenseClaimService {
         if (!["approved_pending_disbursement", "partially_disbursed"].includes(claim.status)) {
           throw new BadRequestException("当前暂支单不可登记放款");
         }
-        if (amountCents > claim.requestedAmountCents - claim.fundedAmountCents) {
+        const existingVoidedLoanCents =
+          (claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n;
+        if (amountCents > claim.requestedAmountCents - existingVoidedLoanCents - claim.fundedAmountCents) {
           throw new BadRequestException("放款金额超过暂支单剩余可放金额");
         }
         const voucher = await tx.fileObject.findUnique({
@@ -5493,12 +6080,53 @@ export class ExpenseClaimService {
           }
         });
         const fundedAmountCents = claim.fundedAmountCents + amountCents;
+        const remainingAfterLoanCents =
+          claim.requestedAmountCents - existingVoidedLoanCents - fundedAmountCents;
+        const didVoidLoanRemaining =
+          voidRemainingAfterPayment &&
+          remainingAfterLoanCents > 0n &&
+          existingVoidedLoanCents === 0n;
         const status =
-          fundedAmountCents === claim.requestedAmountCents ? "disbursed" : "partially_disbursed";
+          didVoidLoanRemaining || fundedAmountCents === claim.requestedAmountCents - existingVoidedLoanCents
+            ? "disbursed"
+            : "partially_disbursed";
+        const voidedLoanNow = didVoidLoanRemaining ? new Date() : null;
         await tx.expenseClaim.update({
           where: { id: claim.id },
-          data: { fundedAmountCents, status }
+          data: {
+            fundedAmountCents,
+            status,
+            ...(didVoidLoanRemaining
+              ? {
+                  voidedRemainingAmountCents: remainingAfterLoanCents,
+                  closedShortAt: voidedLoanNow,
+                  closedShortByUserId: actorUserId,
+                  closedShortReason: voidRemainingReason
+                }
+              : {})
+          }
         });
+        if (didVoidLoanRemaining) {
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
+            actorUserId,
+            domainAction: "expense_claim.remaining_voided",
+            businessType: "expense_claim",
+            businessId: claim.id,
+            code: claim.code,
+            projectId: claim.projectId,
+            originalApprovedCents: claim.requestedAmountCents,
+            paidCents: fundedAmountCents,
+            voidedRemainingCents: remainingAfterLoanCents,
+            reason: voidRemainingReason,
+            applicantUserId: claim.applicantUserId ?? claim.handledByUserId ?? null,
+            extraMetadata: {
+              claimType: "loan",
+              triggeredByLoanEntryId: entry.id,
+              mode: "short_close_on_payment"
+            }
+          });
+        }
 
         let attachedBankFee: { id: string; code: string; amountCents: bigint; registrationId: string | null } | null = null;
         if (bankFeeCents > 0n) {
@@ -5592,6 +6220,9 @@ export class ExpenseClaimService {
       "暂支放款遇到并发变化，请刷新后重试"
     );
 
+    if (voidRemainingAfterPayment && !result.replayed) {
+      afterVoidRemainingCommitted();
+    }
     if (result.status === "disbursed" && !result.replayed) {
       await this.ensureLoanFinalDisbursementPdf(claimId, actorUserId).catch(async () => {
         await this.audit.record(this.prisma, {

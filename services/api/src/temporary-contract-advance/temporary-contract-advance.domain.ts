@@ -185,20 +185,23 @@ export function deriveStatusAfterPaymentOrClosure(row: {
   approvedAmountCents: bigint | null;
   requestedAmountCents: bigint;
   paidAmountCents: bigint;
+  voidedRemainingAmountCents?: bigint | null;
   convertedAmountCents: bigint;
   refundedAmountCents: bigint;
   expenseConvertedAmountCents: bigint;
 }): TemporaryContractAdvanceStatus {
   const approvedCents = row.approvedAmountCents ?? row.requestedAmountCents;
+  const effectiveApprovedCents =
+    approvedCents - (row.voidedRemainingAmountCents ?? 0n);
   const settledCents =
     row.convertedAmountCents + row.refundedAmountCents + row.expenseConvertedAmountCents;
   if (row.paidAmountCents === 0n) {
     return "approved_pending_payment";
   }
-  if (row.paidAmountCents >= approvedCents && settledCents >= row.paidAmountCents) {
+  if (row.paidAmountCents >= effectiveApprovedCents && settledCents >= row.paidAmountCents) {
     return "closed";
   }
-  if (row.paidAmountCents < approvedCents) {
+  if (row.paidAmountCents < effectiveApprovedCents) {
     return "partially_paid";
   }
   return "paid_open";

@@ -276,7 +276,8 @@ export class FundsWorkbenchService {
                     applicantPhoneSnapshot: true,
                     payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
                     requestedAmountCents: true,
-                    companyPayableAmountCents: true, fundedAmountCents: true, createdAt: true, updatedAt: true
+                    companyPayableAmountCents: true, fundedAmountCents: true, voidedRemainingAmountCents: true,
+                    closedShortReason: true, createdAt: true, updatedAt: true
                   },
                   take: remaining + 1
                 });
@@ -1268,10 +1269,12 @@ export class FundsWorkbenchService {
         const canFinancePay = expense.projectId
           ? financeStaffProjectIds.has(expense.projectId)
           : executionCapabilities.hasGlobalFinanceStaff;
+        const loanEffectiveTargetCents =
+          expense.requestedAmountCents - ((expense as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n);
         const canRecordPayment =
           expense.claimType === "loan"
             ? ["approved_pending_disbursement", "partially_disbursed"].includes(expense.status) &&
-              (paid === null || expense.requestedAmountCents > paid) &&
+              (paid === null || loanEffectiveTargetCents > paid) &&
               (expense.loanFundingChannel === "public_cash"
                 ? executionCapabilities.isPublicCashCustodian
                 : canFinancePay)
@@ -2442,11 +2445,11 @@ async function countFundsViewsInTransaction(
         END AS source,
         claim.status,
         CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN ('reimbursement', 'loan')
-          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
           WHEN claim."claimType" = 'loan' AND claim."loanFundingChannel" = 'public_cash'
-          THEN GREATEST(claim."requestedAmountCents" - claim."fundedAmountCents", 0)
+          THEN GREATEST(claim."requestedAmountCents" - claim."voidedRemainingAmountCents" - claim."fundedAmountCents", 0)
           WHEN ${moneyComplete} AND claim."projectId" IS NOT NULL
-          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL END AS remaining,
         FALSE AS "remainderWithdrawn",
         FALSE,

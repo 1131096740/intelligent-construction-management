@@ -42,3 +42,14 @@ export class SetPaymentQueuePriorityDto {
   @MaxLength(200, { message: "优先级备注最多两百字" })
   note?: string | null;
 }
+
+export class QueryPaymentQueuePriorityCapabilityDto {
+  @IsIn(PAYMENT_QUEUE_PRIORITY_BUSINESS_TYPES, {
+    message: "不支持查询该业务类型的待付款优先级权限"
+  })
+  businessType!: PaymentQueuePriorityBusinessType;
+
+  @IsString({ message: "业务单据标识必须是文字" })
+  @MaxLength(128, { message: "业务单据标识超出长度限制" })
+  businessId!: string;
+}

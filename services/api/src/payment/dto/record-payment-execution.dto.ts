@@ -2,10 +2,13 @@ import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsISO8601,
   IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
   ValidateIf,
   ValidateNested
 } from "class-validator";
@@ -147,4 +150,13 @@ export class RecordPaymentExecutionDto {
   @ValidateNested({ message: "合同实付抵扣对外出借参数格式不正确" })
   @Type(() => PaymentExecutionOutboundLoanOffsetDto)
   outboundLoanOffset?: PaymentExecutionOutboundLoanOffsetDto;
+
+  @IsOptional()
+  @IsBoolean({ message: "作废剩余未付选项格式不正确" })
+  voidRemainingAfterPayment?: boolean;
+
+  @IsOptional()
+  @IsString({ message: "作废剩余未付原因必须是文字" })
+  @MaxLength(500, { message: "作废剩余未付原因不能超过 500 个字" })
+  voidRemainingReason?: string;
 }

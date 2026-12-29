@@ -4132,6 +4132,7 @@ export class FinanceReportsService {
                 reason: true,
                 requestedAmountCents: true,
                 requestedAmountYuan: true,
+                voidedRemainingAmountCents: true,
                 approvedAt: true,
                 updatedAt: true,
                 createdAt: true
@@ -4401,8 +4402,10 @@ export class FinanceReportsService {
           claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
             ? decimalOrStringToCents(claim.requestedAmountYuan)
             : claim.requestedAmountCents;
+        const voidedRemaining =
+          (claim as { voidedRemainingAmountCents?: bigint }).voidedRemainingAmountCents ?? 0n;
         const refunded = refundByClaimId.get(claim.id) ?? 0n;
-        return maxZero(gross - refunded);
+        return maxZero(gross - voidedRemaining - refunded);
       };
 
       // Initialize monthly buckets (12 months for full year, or 1 month if filtered)

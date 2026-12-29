@@ -83,8 +83,10 @@ import {
   createPaymentRequest,
   reviseAndSubmit,
   savePaymentRequestDraft,
+  voidPaymentRemaining,
   withdrawRemainder
 } from "./payment-request-submission";
+import type { VoidRemainingPaymentDto } from "./payment-remaining-void.dto";
 
 @Injectable()
 export class PaymentRequestService {
@@ -170,6 +172,10 @@ export class PaymentRequestService {
 
   async withdrawRemainder(paymentId: string, actorUserId: string, input: WithdrawPaymentRemainderDto) {
     return withdrawRemainder(this.dependencies, paymentId, actorUserId, input);
+  }
+
+  async voidRemaining(paymentId: string, actorUserId: string, input: VoidRemainingPaymentDto) {
+    return voidPaymentRemaining(this.dependencies, paymentId, actorUserId, input);
   }
 
   async withdrawApproval(

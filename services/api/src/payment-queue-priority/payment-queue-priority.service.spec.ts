@@ -192,4 +192,16 @@ describe("PaymentQueuePriorityService", () => {
     });
     expect(reset.deleted).toEqual([{ where: { id: "prio-1" } }]);
   });
+
+  it("exposes accurate canEdit capability for cashier/leader vs unauthorized roles", async () => {
+    const allowed = buildService({ globalRoles: ["finance_staff"] });
+    await expect(
+      allowed.service.getCapability("u-actor", "expense_claim", "claim-1")
+    ).resolves.toEqual({ canEdit: true });
+
+    const denied = buildService({ globalRoles: ["finance_accountant"] });
+    await expect(
+      denied.service.getCapability("u-actor", "expense_claim", "claim-1")
+    ).resolves.toEqual({ canEdit: false });
+  });
 });

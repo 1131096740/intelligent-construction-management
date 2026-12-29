@@ -208,6 +208,53 @@ export class PaymentQueuePriorityService {
     private readonly visibility: ProjectVisibilityService
   ) {}
 
+  async getCapability(
+    actorUserId: string,
+    businessType: PaymentQueuePriorityBusinessType,
+    businessId: string
+  ): Promise<{ canEdit: boolean }> {
+    const trimmedId = typeof businessId === "string" ? businessId.trim() : "";
+    if (
+      !trimmedId ||
+      !(PAYMENT_QUEUE_PRIORITY_BUSINESS_TYPES as readonly string[]).includes(
+        businessType
+      )
+    ) {
+      return { canEdit: false };
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const actor = await tx.user.findUnique({
+        where: { id: actorUserId },
+        select: { isActive: true }
+      });
+      if (!actor?.isActive) return { canEdit: false };
+      let target: PayableTargetResolution;
+      try {
+        target = await this.resolvePayableTarget(tx, businessType, trimmedId);
+      } catch {
+        return { canEdit: false };
+      }
+      const globalRoles = await loadActorGlobalRoleKeys(tx, actorUserId);
+      let projectRoles: string[] = [];
+      if (target.projectId) {
+        const scopes = await this.visibility.effectiveRoleScopesInTransaction(
+          tx,
+          actorUserId,
+          target.projectId
+        );
+        projectRoles = [...scopes.projectRoleKeys];
+      }
+      return {
+        canEdit: canActorManagePaymentQueuePriority({
+          projectId: target.projectId,
+          isPublicCashEligible: target.isPublicCashEligible,
+          globalRoles,
+          projectRoles
+        })
+      };
+    });
+  }
+
   async setPriority(actorUserId: string, input: SetPaymentQueuePriorityDto) {
     const businessType = input?.businessType;
     if (
@@ -597,7 +644,7 @@ export class PaymentQueuePriorityService {
     });
     if (!row) throw new NotFoundException("对外出借申请不存在");
     const remainingPositive = row.amountYuan
-      .minus(row.voidedRemainingYuan)
+      .minus(row.voidedRemainingYuan ?? 0)
       .gt(row.disbursedYuan);
     if (
       row.entryMode !== "approval" ||

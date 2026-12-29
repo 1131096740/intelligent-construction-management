@@ -1677,11 +1677,12 @@ export class MeService {
       evaluatedAt,
       lifecycleResult.pending
     );
-    const [independent] = await Promise.all([
+    const [independent, , paymentVoidNotices] = await Promise.all([
       this.attachIndependentApprovalReminders(userId, pending, evaluatedAt),
-      this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
+      this.attachActiveApprovalReminders(userId, pending, evaluatedAt),
+      this.collectPaymentVoidNotices(userId, evaluatedAt)
     ]);
-    const noticeItems = [...pending, ...independent];
+    const noticeItems = [...pending, ...independent, ...paymentVoidNotices];
     const currentUserName = await this.loadCurrentUserName(userId);
     finalizeWorkItemMetadata(noticeItems, currentUserName);
     const snapshot = workItemNoticeSnapshot(noticeItems);
@@ -4778,6 +4779,91 @@ export class MeService {
       }
     }
     return supplemental;
+  }
+
+  private async collectPaymentVoidNotices(userId: string, evaluatedAt: Date): Promise<WorkItem[]> {
+    if (typeof this.prisma?.auditLog?.findMany !== "function") return [];
+    const since = new Date(evaluatedAt.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const logs = await this.prisma.auditLog.findMany({
+      where: {
+        action: "payment.remaining_voided",
+        createdAt: { gte: since }
+      },
+      orderBy: { createdAt: "desc" },
+      take: 60,
+      select: {
+        id: true,
+        businessType: true,
+        businessId: true,
+        actorUserId: true,
+        metadata: true,
+        createdAt: true
+      }
+    });
+    const notices: WorkItem[] = [];
+    for (const log of logs) {
+      if (!log.businessId || !log.businessType) continue;
+      const meta =
+        log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+          ? (log.metadata as Record<string, unknown>)
+          : {};
+      const notifyUserIds = Array.isArray(meta.notifyUserIds)
+        ? meta.notifyUserIds.filter((id): id is string => typeof id === "string")
+        : [];
+      if (!notifyUserIds.includes(userId)) continue;
+      const code = typeof meta.code === "string" ? meta.code : log.businessId.slice(0, 8);
+      const title =
+        typeof meta.noticeTitle === "string" && meta.noticeTitle.trim()
+          ? meta.noticeTitle.trim()
+          : `待付单已作废剩余未付（${code}）`;
+      const summary =
+        typeof meta.noticeSummary === "string" && meta.noticeSummary.trim()
+          ? meta.noticeSummary.trim()
+          : typeof meta.reason === "string"
+            ? meta.reason
+            : "点击查看详情";
+      const targetPath = this.paymentVoidNoticeTargetPath(log.businessType, log.businessId);
+      notices.push({
+        id: `payment-void-notice:${log.id}`,
+        type: "payment_execution",
+        businessType: log.businessType,
+        businessId: log.businessId,
+        businessCode: code,
+        title,
+        summary,
+        projectName: "",
+        currentNode: meta.isFullUnpaidVoid === true ? "已整单作废" : "余款已作废",
+        amountText: "",
+        stayedText: "",
+        nextAction: "查看单据详情",
+        [workItemNoticeAt]: log.createdAt,
+        targetPath,
+        tone: "default"
+      });
+    }
+    return notices;
+  }
+
+  private paymentVoidNoticeTargetPath(businessType: string, businessId: string): string {
+    const encoded = encodeURIComponent(businessId);
+    switch (businessType) {
+      case "expense_claim":
+        return `/费用与报销/${encoded}`;
+      case "payment_request":
+        return `/付款管理/${encoded}`;
+      case "spot_procurement_payment":
+        return `/零星材料付款/${encoded}`;
+      case "temporary_contract_advance":
+        return `/待补合同暂付款/${encoded}`;
+      case "company_transfer":
+        return `/公司互转台账?recordId=${encoded}`;
+      case "registered_principal_return":
+        return `/垫资本金归还/${encoded}`;
+      case "outbound_loan":
+        return `/借款总台账/对外出借/${encoded}`;
+      default:
+        return "/首页";
+    }
   }
 
   private async attachPaymentQueuePriorities(

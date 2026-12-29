@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min, ValidateNested } from "class-validator";
 import { BankFeeSourceAllocationInputDto } from "./bank-fee.dto";
 
 const amountPattern = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,4})?$/u;
@@ -123,6 +123,15 @@ export class PayPrincipalReturnDto {
   @IsString({message:"财务主管代办原因必须是文字"})
   @MaxLength(500, {message:"财务主管代办原因不能超过500字"})
   directorProxyReason?: string;
+
+  @IsOptional()
+  @IsBoolean({message:"作废剩余未付选项格式不正确"})
+  voidRemainingAfterPayment?: boolean;
+
+  @IsOptional()
+  @IsString({message:"作废剩余未付原因必须是文字"})
+  @MaxLength(500, {message:"作废剩余未付原因不能超过500字"})
+  voidRemainingReason?: string;
 }
 
 export class ReversePrincipalReturnPaymentDto {

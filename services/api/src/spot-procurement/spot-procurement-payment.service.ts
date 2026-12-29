@@ -15,6 +15,13 @@ import {
   assertPaymentExecutionAuthority,
   paymentExecutionAuditMetadata
 } from "../payment/payment-execution-authority";
+import type { VoidRemainingPaymentDto } from "../payment/payment-remaining-void.dto";
+import {
+  afterVoidRemainingCommitted,
+  assertVoidRemainingAuthority,
+  finalizeVoidRemainingSideEffects,
+  validateVoidRemainingInputs
+} from "../payment/payment-remaining-void.helper";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
 import {
   lockProcurementsInCanonicalOrder
@@ -422,6 +429,14 @@ export class SpotProcurementPaymentService {
       256,
       "当前密码不能超过 256 个字符"
     );
+    const voidRemainingAfterPayment = input.voidRemainingAfterPayment === true;
+    const voidRemainingReason = input.voidRemainingReason?.trim() ?? "";
+    if (
+      voidRemainingAfterPayment &&
+      (voidRemainingReason.length < 2 || voidRemainingReason.length > 500)
+    ) {
+      throw new BadRequestException("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+    }
 
     await Promise.all(
       voucherFileIds.map((fileId) =>
@@ -812,10 +827,21 @@ export class SpotProcurementPaymentService {
 
         const newPaidAmountCents =
           payment.paidAmountCents + amountCents;
+        const remainingAfterThisCents =
+          effectiveCompanyPaymentAmountCents - newPaidAmountCents;
+        const didVoidRemaining =
+          voidRemainingAfterPayment && remainingAfterThisCents > 0n;
+        const nextCanceledCompanyPaymentAmountCents = didVoidRemaining
+          ? payment.canceledCompanyPaymentAmountCents + remainingAfterThisCents
+          : payment.canceledCompanyPaymentAmountCents;
+        const nextCanceledAmountCents = didVoidRemaining
+          ? payment.canceledAmountCents + remainingAfterThisCents
+          : payment.canceledAmountCents;
         const newStatus =
           deriveSpotProcurementPaymentExecutionStatus({
             ...payment,
-            paidAmountCents: newPaidAmountCents
+            paidAmountCents: newPaidAmountCents,
+            canceledCompanyPaymentAmountCents: nextCanceledCompanyPaymentAmountCents
           });
         const execution =
           await tx.spotProcurementPaymentExecution.create({
@@ -901,6 +927,7 @@ export class SpotProcurementPaymentService {
             occurredAt: paidAt,
             actorUserId
           });
+        const voidedNow = didVoidRemaining ? new Date() : null;
         const updated =
           await tx.spotProcurementPayment.updateMany({
             where: {
@@ -914,13 +941,42 @@ export class SpotProcurementPaymentService {
             },
             data: {
               paidAmountCents: newPaidAmountCents,
-              status: newStatus
+              status: newStatus,
+              ...(didVoidRemaining
+                ? {
+                    canceledAmountCents: nextCanceledAmountCents,
+                    canceledCompanyPaymentAmountCents: nextCanceledCompanyPaymentAmountCents,
+                    closedShortAt: voidedNow,
+                    closedShortByUserId: actorUserId,
+                    closedShortReason: voidRemainingReason
+                  }
+                : {})
             }
           });
         if (updated.count !== 1) {
           throw new ConflictException(
             "付款状态或已付金额已变化，请刷新后重试"
           );
+        }
+        if (didVoidRemaining) {
+          await finalizeVoidRemainingSideEffects(tx, {
+            audit: this.audit,
+            actorUserId,
+            domainAction: "spot_procurement.payment.remaining_voided",
+            businessType: "spot_procurement_payment",
+            businessId: payment.id,
+            code: payment.code,
+            projectId: payment.projectId,
+            originalApprovedCents: effectiveCompanyPaymentAmountCents,
+            paidCents: newPaidAmountCents,
+            voidedRemainingCents: remainingAfterThisCents,
+            reason: voidRemainingReason,
+            applicantUserId: payment.handlerUserId,
+            extraMetadata: {
+              triggeredByExecutionId: execution.id,
+              mode: "short_close_on_payment"
+            }
+          });
         }
         if (input.registeredFunding?.openingTreatment !== "included_in_opening") {
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
@@ -937,6 +993,8 @@ export class SpotProcurementPaymentService {
         const paymentAfter = {
           ...payment,
           paidAmountCents: newPaidAmountCents,
+          canceledAmountCents: nextCanceledAmountCents,
+          canceledCompanyPaymentAmountCents: nextCanceledCompanyPaymentAmountCents,
           status: newStatus
         };
         await this.audit.record(tx, {
@@ -1011,6 +1069,9 @@ export class SpotProcurementPaymentService {
         actorUserId,
         "payment.execution.record"
       );
+      if (voidRemainingAfterPayment) {
+        afterVoidRemainingCommitted();
+      }
       return result;
     } catch (error) {
       if (error instanceof HttpException) throw error;
@@ -2615,6 +2676,165 @@ export class SpotProcurementPaymentService {
         actorUserId,
         "approval.withdraw"
       );
+      return result;
+    });
+  }
+
+  async voidRemaining(
+    paymentId: string,
+    actorUserId: string,
+    input: VoidRemainingPaymentDto
+  ) {
+    const { reason, confirmationPassword } = validateVoidRemainingInputs(input);
+
+    const assertPasswordInTx =
+      typeof (this.auth as unknown as { preparePasswordConfirmation?: unknown }).preparePasswordConfirmation === "function" &&
+      typeof (this.auth as unknown as { assertConfirmedPasswordInTransaction?: unknown }).assertConfirmedPasswordInTransaction === "function"
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actorUserId, confirmationPassword)
+        : (await this.auth.confirmPassword(actorUserId, confirmationPassword), async () => undefined);
+
+    return this.runWrite(async () => {
+      const result = await this.runSerializable(async (tx) => {
+        await assertPasswordInTx(tx);
+        const version = await this.requireLockedVersionForPayment(tx, paymentId);
+        this.pilot.assertEnabled(version.projectId);
+        const payments = await this.lockProcurementPayments(tx, version.procurementId);
+        const payment = this.requirePayment(payments, paymentId);
+
+        if (
+          payment.invalidatedAt !== null ||
+          !["approved_pending_payment", "partially_paid"].includes(payment.status)
+        ) {
+          throw new ConflictException("仅已审批待付或部分支付中的零星采购付款单可以作废未付余额");
+        }
+
+        const actorScopes = await this.loadActorRoleScopes(tx, actorUserId, version.projectId);
+        await this.requireActiveUser(tx, actorUserId, "操作人不存在或已停用");
+        if (actorScopes.isSuperAdmin) {
+          throw new ForbiddenException("技术管理员不能作废已审批零星采购付款单");
+        }
+        const channel =
+          payment.payerAccountKind === "public_cash"
+            ? "public_cash"
+            : payment.payerAccountKind === "company"
+              ? "company"
+              : "any";
+        await assertVoidRemainingAuthority(tx, {
+          actorUserId,
+          channel,
+          globalRoles: actorScopes.globalRoleKeys,
+          projectRoles: actorScopes.projectRoleKeys
+        });
+
+        const effectiveCompanyPaymentAmountCents =
+          this.effectiveCompanyPaymentAmount(payment);
+        const remainingCents =
+          effectiveCompanyPaymentAmountCents - payment.paidAmountCents;
+        if (remainingCents <= 0n) {
+          throw new ConflictException("该零星采购付款单已无剩余未付公司付款额度可作废");
+        }
+
+        const executions = await tx.spotProcurementPaymentExecution.findMany({
+          where: { paymentId: payment.id, voidedAt: null },
+          select: { amountCents: true }
+        });
+        const activeExecutionTotal = executions.reduce(
+          (sum, row) => sum + row.amountCents,
+          0n
+        );
+        if (activeExecutionTotal !== payment.paidAmountCents) {
+          throw new ConflictException("付款累计与实际执行记录不一致，请先核对后再作废剩余额度");
+        }
+
+        const now = new Date();
+        const nextCanceledCompany =
+          payment.canceledCompanyPaymentAmountCents + remainingCents;
+        const nextCanceledTotal = payment.canceledAmountCents + remainingCents;
+        const isZeroPaid =
+          payment.paidAmountCents === 0n &&
+          payment.executedSupplierBalanceAmountCents === 0n;
+        const nextStatus = isZeroPaid
+          ? "voided"
+          : deriveSpotProcurementPaymentExecutionStatus({
+              ...payment,
+              canceledCompanyPaymentAmountCents: nextCanceledCompany
+            });
+
+        const updated = await tx.spotProcurementPayment.updateMany({
+          where: {
+            id: payment.id,
+            status: payment.status,
+            paidAmountCents: payment.paidAmountCents,
+            canceledCompanyPaymentAmountCents: payment.canceledCompanyPaymentAmountCents
+          },
+          data: {
+            status: nextStatus,
+            canceledAmountCents: nextCanceledTotal,
+            canceledCompanyPaymentAmountCents: nextCanceledCompany,
+            closedShortAt: now,
+            closedShortByUserId: actorUserId,
+            closedShortReason: reason,
+            ...(isZeroPaid
+              ? {
+                  invalidatedAt: now,
+                  invalidatedByUserId: actorUserId,
+                  invalidatedReason: reason
+                }
+              : {})
+          }
+        });
+        if (updated.count !== 1) {
+          throw new ConflictException("付款状态或已付金额已变化，请刷新后重试");
+        }
+
+        await finalizeVoidRemainingSideEffects(tx, {
+          audit: this.audit,
+          actorUserId,
+          domainAction: "spot_procurement.payment.remaining_voided",
+          businessType: "spot_procurement_payment",
+          businessId: payment.id,
+          code: payment.code,
+          projectId: payment.projectId,
+          originalApprovedCents: effectiveCompanyPaymentAmountCents,
+          paidCents: payment.paidAmountCents,
+          voidedRemainingCents: remainingCents,
+          reason,
+          applicantUserId: payment.handlerUserId,
+          extraMetadata: {
+            mode: isZeroPaid ? "full_unpaid_void" : "short_close_standalone"
+          }
+        });
+
+        if (
+          version.requestProtocolVersion !== 2 &&
+          payment.draftOrigin !== "direct_v2"
+        ) {
+          await this.closure.recalculateAndClose(
+            tx,
+            version.procurementId,
+            "payment.remaining_voided",
+            actorUserId
+          );
+        }
+
+        return {
+          id: payment.id,
+          code: payment.code,
+          status: nextStatus,
+          paidAmountCents: payment.paidAmountCents.toString(),
+          voidedRemainingAmountCents: remainingCents.toString(),
+          closedShortAt: now.toISOString(),
+          closedShortReason: reason
+        };
+      });
+
+      await this.approvalForms.tryRefreshLatestForBusiness(
+        SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+        paymentId,
+        actorUserId,
+        "payment.remaining_voided"
+      );
+      afterVoidRemainingCommitted();
       return result;
     });
   }

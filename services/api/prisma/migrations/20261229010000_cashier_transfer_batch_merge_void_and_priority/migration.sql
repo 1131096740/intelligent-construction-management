@@ -1170,6 +1170,7 @@ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."PaymentQueuePriority" TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public.jg_guard_payment_remaining_withdrawal_v1() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public.guard_company_transfer() TO jiangkong_runtime;
+    GRANT EXECUTE ON FUNCTION public.jg_company_transfer_original_used(text, timestamp without time zone, text) TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public."jg_registered_company_transfer_execution_check"() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public."jg_registered_company_transfer_reversal_check"() TO jiangkong_runtime;
     GRANT EXECUTE ON FUNCTION public."jg_outbound_loan_immutable"() TO jiangkong_runtime;
