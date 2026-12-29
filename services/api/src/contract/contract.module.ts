@@ -20,6 +20,7 @@ import { AuthModule } from "../auth/auth.module";
 import { BusinessNumberModule } from "../business-number/business-number.module";
 import { BusinessEntryTransactionModule } from "../business-entry-definition/business-entry-transaction.module";
 import { ContractBillModule } from "../contract-bill/contract-bill.module";
+import { ContractRelationshipLedgerModule } from "../contract-ledger/contract-relationship-ledger.module";
 import { ContractWorkbenchModule } from "../contract-workbench/contract-workbench.module";
 import { FileModule } from "../file/file.module";
 import { PrivateFileStorage } from "../file/file.service";
@@ -29,6 +30,7 @@ import {
   ContractNumberRuleController
 } from "./contract.controller";
 import { ContractReadService } from "./contract-read.service";
+import { ContractWorkbenchUnifiedService } from "./contract-workbench-unified.service";
 import { ContractV2SubmissionService } from "./contract-v2-submission.service";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { ContractSignedChangeNotificationService } from "./contract-signed-change-notification.service";
@@ -49,6 +51,7 @@ import { ContractVersionActivationService } from "./contract-version-activation.
     BusinessNumberModule,
     BusinessEntryTransactionModule,
     ContractBillModule,
+    ContractRelationshipLedgerModule,
     ContractDutyNotificationModule,
     forwardRef(() => ContractWorkbenchModule),
     FileModule,
@@ -93,6 +96,7 @@ import { ContractVersionActivationService } from "./contract-version-activation.
           ? nativeUpwardDirectArchiveAuthority(storage, runtime.issuer, runtime.executor) : undefined
     },
     ContractReadService,
+    ContractWorkbenchUnifiedService,
     { provide: CONTRACT_VERSION_FILE_READ_AUTHORITY, useExisting: ContractReadService },
     ContractApprovalRouteService,
     ContractFormalFileService,
@@ -109,6 +113,7 @@ import { ContractVersionActivationService } from "./contract-version-activation.
     ContractV2SubmissionService,
     ContractV2ArchiveService,
     ContractReadService,
+    ContractWorkbenchUnifiedService,
     CONTRACT_VERSION_FILE_READ_AUTHORITY,
     ContractFormalFileService,
     ContractAuthorizationService,

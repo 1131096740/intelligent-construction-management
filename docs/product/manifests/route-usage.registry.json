@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 891,
-    "classificationOverrideCount": 122,
-    "derivedProductionPageCount": 769,
-    "classificationOverrideSha256": "3afe273bf1c2dfea3781187570eca78f0b6e54635aa5ff0233017140dd1470e5",
+    "routeCount": 894,
+    "classificationOverrideCount": 124,
+    "derivedProductionPageCount": 770,
+    "classificationOverrideSha256": "1a8fce10ca54bea6a376654234ae70bd4d6f04183383a0193436eae4b11906a1",
     "consumerSurfaceOverrideSha256": "edc116b3a16d6e79c9bdff77250c226c799978a219ce2d03c0d82ac9642f9cc4",
     "usageCounts": {
-      "page": 788,
+      "page": 789,
       "external_takeover": 20,
-      "exit_candidate": 13,
+      "exit_candidate": 15,
       "internal_task": 70,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 797,
+      "web_api_wrapper": 798,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 68,
-      "none": 14
+      "none": 16
     }
   },
   "overrides": [
@@ -756,6 +756,18 @@
       "path": "/settlements/:settlementId/approval-pdf/latest",
       "usage": "internal_task",
       "reason": "superseded_by_unified_approval_document_download_backend_retained"
+    },
+    {
+      "method": "GET",
+      "path": "/contracts/ledger-export",
+      "usage": "exit_candidate",
+      "reason": "superseded_by_plan_b_contract_workbench_unified_export_candidate_only_no_deletion_authorization"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/owner-contracts/ledger",
+      "usage": "exit_candidate",
+      "reason": "superseded_by_plan_b_contract_workbench_unified_and_relationship_ledger_candidate_only_no_deletion_authorization"
     }
   ],
   "consumerSurfaceOverrides": [

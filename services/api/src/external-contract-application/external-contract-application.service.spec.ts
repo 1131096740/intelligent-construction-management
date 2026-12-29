@@ -1896,6 +1896,52 @@ describe("ExternalContractApplicationService", () => {
     expect(updatedNodes[0]!.approvedRoleKeys).toEqual([]);
     expect(updatedNodes[1]!.approvedRoleKeys).toEqual([]);
   });
+
+  it("B15: does not assign pending handler or 已退回待修改 to rejected applications and unlocks legacy approved_pending_archive upload", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "驳回标签测试合同",
+      counterpartyName: "供应商甲",
+      amountNature: "fixed",
+      amountCents: "100000",
+      summary: "测试",
+      draftFileIds: ["draft-b15-1"]
+    });
+    const app = h.apps.get(created.id)!;
+    app.status = "rejected";
+    const prismaMock = h.prisma as unknown as Record<string, Record<string, unknown>>;
+    prismaMock.externalContractApplication.findMany = jest.fn(async () =>
+      Array.from(h.apps.values()).map((a) => ({
+        ...a,
+        files: h.appFiles.filter((f) => f.applicationId === a.id)
+      }))
+    );
+    prismaMock.project.findMany = jest.fn(async () => [
+      { id: "proj-1", name: "测试项目A", code: "PRJ-A" }
+    ]);
+    prismaMock.user = {
+      ...(prismaMock.user ?? {}),
+      findMany: jest.fn(async () => [{ id: "staff-1", name: "合同员" }])
+    };
+
+    const listed = await h.service.list("staff-1", { projectId: "proj-1" });
+    const rejectedItem = listed.items.find((item) => item.id === created.id) as Record<string, unknown>;
+    expect(rejectedItem.currentHandlerNames).toEqual([]);
+    expect(rejectedItem.currentHandlerSubtitle).toBe("审批已驳回（已结束）");
+
+    // Legacy approved_pending_archive status no longer deadlocks detail/upload
+    app.status = "approved_pending_archive";
+    const detail = await h.service.getDetail(created.id, "staff-1");
+    expect(detail.availableActions).toContain("upload_signed_archive");
+    const uploaded = await h.service.uploadSignedArchive(created.id, "staff-1", {
+      signedAt: "2026-12-23",
+      signedFileIds: ["signed-b15-1"]
+    });
+    expect(uploaded.status).toBe("pending_archive_confirm");
+  });
 });
 
 describe("UploadExternalContractSignedArchiveDto via ApiValidationPipe", () => {

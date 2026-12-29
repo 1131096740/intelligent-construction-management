@@ -372,11 +372,18 @@ export class ExternalContractApplicationService {
               currentHandlerMode: "single" as const,
               currentHandlerSubtitle: "草稿待提交"
             };
-          } else if (row.status === "returned_for_revision" || row.status === "rejected") {
+          } else if (row.status === "returned_for_revision") {
             handlerFields = {
               currentHandlerNames: applicantName !== "未记录" ? [applicantName] : [],
               currentHandlerMode: "single" as const,
               currentHandlerSubtitle: "已退回待修改"
+            };
+          } else if (row.status === "rejected" || row.status === "abandoned") {
+            // B15：永久驳回/放弃属终态，不挂经办人待办，也不错标「已退回待修改」。
+            handlerFields = {
+              currentHandlerNames: [],
+              currentHandlerMode: "single" as const,
+              currentHandlerSubtitle: row.status === "abandoned" ? "已放弃（已结束）" : "审批已驳回（已结束）"
             };
           }
         }
@@ -607,7 +614,10 @@ export class ExternalContractApplicationService {
     if (app.status === "approved_pending_seal" && app.applicationType === "upward" && isSealRole) {
       availableActions.push("confirm_seal");
     }
-    if (app.status === "seal_approved_pending_archive" && isContractRole) {
+    if (
+      (app.status === "seal_approved_pending_archive" || app.status === "approved_pending_archive") &&
+      isContractRole
+    ) {
       availableActions.push("upload_signed_archive");
     }
     if (app.status === "pending_archive_confirm") {
@@ -2055,6 +2065,7 @@ export class ExternalContractApplicationService {
       await assertProjectAllowsExternalContractApplication(this.prisma, preApp.projectId);
       if (
         preApp.status !== "seal_approved_pending_archive" &&
+        preApp.status !== "approved_pending_archive" &&
         preApp.status !== "pending_archive_confirm"
       ) {
         throw new BadRequestException("当前状态不可上传双方签章归档原件");
@@ -2104,6 +2115,7 @@ export class ExternalContractApplicationService {
       await assertProjectAllowsExternalContractApplication(tx, app.projectId);
       if (
         app.status !== "seal_approved_pending_archive" &&
+        app.status !== "approved_pending_archive" &&
         app.status !== "pending_archive_confirm"
       ) {
         throw new BadRequestException("当前状态不可上传双方签章归档原件");

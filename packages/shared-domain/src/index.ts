@@ -17,6 +17,7 @@ export * from "./core-flow-read-model";
 export * from "./permissions";
 export * from "./navigation-access";
 export * from "./contract-workbench";
+export * from "./contract-workbench-fsm";
 export * from "./contract-lifecycle";
 export * from "./contract-takeover";
 export * from "./contract-settlement-mode";

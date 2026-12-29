@@ -48,7 +48,7 @@ export async function contractHandlingWorkItems(
     }
   }
   const userNames = await loadUserNames(tx, pending.map(entry => entry.applicantUserId));
-  return pending.map(({ row, applicantUserId, type, title, label, section }) => ({
+  return pending.map(({ row, applicantUserId, type, title, label }) => ({
     [workItemNoticeAt]: row.updatedAt ?? row.createdAt,
     id: `${type}:${row.id}`,
     type: "approval",
@@ -63,7 +63,7 @@ export async function contractHandlingWorkItems(
     currentNode: title,
     stayedText: `登记于 ${chinaDateOnly(row.createdAt)}`,
     nextAction: "查看依据并独立复核",
-    targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId ?? "")}&ledgerSection=${section}&reviewId=${encodeURIComponent(row.id)}`,
+    targetPath: `/合同工作台/专项核对?projectId=${encodeURIComponent(row.projectId ?? "")}&reviewId=${encodeURIComponent(row.id)}`,
     tone: "warning",
     contractRelationshipLabel: label,
     accountingEffect: "确认后按原业务依据入账，不能重复确认成本或资金",

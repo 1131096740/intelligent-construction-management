@@ -75,11 +75,12 @@ export interface LifecycleLedgerViewCount {
   ended: number;
 }
 
-/** A server-owned ledger slice. Counts always describe the full visible set. */
+/** A server-owned ledger slice. Counts always describe the full visible set; filteredSummary reflects active filters when present. */
 export interface LifecycleLedgerPage<T> {
   rows: T[];
   meta: LifecycleLedgerPageMeta;
   summary: LifecycleLedgerViewCount;
+  filteredSummary?: LifecycleLedgerViewCount;
 }
 
 export const CONTRACT_WORKBENCH_VIEWS = [

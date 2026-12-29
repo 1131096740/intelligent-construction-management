@@ -72,7 +72,7 @@ import {
   reviseWorkCompletionDraft,
   submitWorkCompletion,
   reviewWorkCompletion,
-  downloadContractLedgerExport,
+  exportContractWorkbenchUnified,
   downloadSettlementLedgerExport,
   createPaymentRequest,
   createPrivateFileDownloadTicket,
@@ -1376,11 +1376,11 @@ describe("core flow read API client", () => {
       })
     } as Response);
 
-    await downloadContractLedgerExport();
+    await exportContractWorkbenchUnified();
     await downloadSettlementLedgerExport();
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/contracts/ledger-export",
+      "/api/contracts/workbench-unified/export",
       "/api/settlements/ledger-export"
     ]);
     expect(click).toHaveBeenCalledTimes(2);

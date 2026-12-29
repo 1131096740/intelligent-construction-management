@@ -100,18 +100,32 @@ export class ContractRelationshipLedgerService {
       if (!projectIds.length) return {...summarizeRelationshipLedger([], section),asOf:businessDate};
       const scope = { projectId: { in: projectIds } };
       const projects = await tx.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } });
+      const isContractsSection = section === "contracts";
       const [contracts, external, upward, internalLinks] = section === "receipts"
         ? [[], [], [], []]
         : await Promise.all([
             tx.contract.findMany({ where: scope, take: MAX_ROWS + 1 }),
-            tx.projectAffiliateContractFact.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff } }, take: MAX_ROWS + 1 }),
-            tx.projectAffiliateCompanyContract.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff } }, take: MAX_ROWS + 1 }),
+            tx.projectAffiliateContractFact.findMany({
+              where: { ...scope, status: "confirmed", ...(isContractsSection ? { signedAt: { lte: cutoff } } : {}) },
+              take: MAX_ROWS + 1
+            }),
+            tx.projectAffiliateCompanyContract.findMany({
+              where: { ...scope, status: "confirmed", ...(isContractsSection ? { signedAt: { lte: cutoff } } : {}) },
+              take: MAX_ROWS + 1
+            }),
             tx.projectAffiliateSettlementFact.findMany({ where: { ...scope, status: "confirmed", affiliateCompanyContractId: { not: null } }, select: { contractLedgerId: true }, take: MAX_ROWS + 1 })
           ]);
       assertBounded(contracts, external, upward, internalLinks);
       const versions = section === "receipts" || !contracts.length
         ? []
-        : await tx.contractVersion.findMany({ where: { contractId: { in: contracts.map((c) => c.id) }, effectiveAt: { not: null, lte: cutoff } }, orderBy: { versionNo: "desc" }, take: MAX_ROWS + 1 });
+        : await tx.contractVersion.findMany({
+            where: {
+              contractId: { in: contracts.map((c) => c.id) },
+              effectiveAt: isContractsSection ? { not: null, lte: cutoff } : { not: null }
+            },
+            orderBy: { versionNo: "desc" },
+            take: MAX_ROWS + 1
+          });
       assertBounded(versions);
       const projectNames = new Map(projects.map((p) => [p.id, p.name]));
       const contractById = new Map(contracts.map((c) => [c.id, c]));
@@ -138,13 +152,13 @@ export class ContractRelationshipLedgerService {
       const normal = (contractId: string, versionId: string, id: string) => {
         const c = contractById.get(contractId); const v = versionById.get(versionId);
         if (!c) return null;
-        if (!v) return { ...base(c.projectId, id, "unclassified"), reference: c.code ?? c.name, name: c.name, counterparty: c.counterparty, detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
+        if (!v) return { ...base(c.projectId, id, "unclassified"), contractId: c.id, reference: c.code ?? c.name, name: c.name, counterparty: c.counterparty, detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
         const relationship = downstreamContractRelationship(v);
         const isUpward =
           relationship === "upward" ||
           v.signingSubjectType === "upward" ||
           isHistoricalUpwardDraft(v.draftData);
-        return { ...base(c.projectId, id, relationship), reference: c.code ?? c.temporaryCode ?? c.name,
+        return { ...base(c.projectId, id, relationship), contractId: c.id, reference: c.code ?? c.temporaryCode ?? c.name,
           name: c.name,
           signingParty: v.signingSubjectType === "affiliate" || isUpward
             ? (v.affiliateNameSnapshot ?? readHistoricalUpwardAffiliateName(v.draftData) ?? "待核对施工企业")
@@ -182,19 +196,32 @@ export class ContractRelationshipLedgerService {
           const row = normal(v.contractId, v.id, v.id); if (!row) continue;
           const c = contractById.get(v.contractId);
           const createdAt = toIsoTimestamp(c?.createdAt) ?? toIsoTimestamp(v.createdAt) ?? v.effectiveAt!.toISOString();
-          const isUnlimited = v.amountLimitType === "uncapped" || v.amountLimitType === "unlimited";
-          const baseAmountCents = isUnlimited ? null : v.amountCents.toString();
+          const isV2EmptyAmount =
+            v.numericProtocolVersion === 2 &&
+            (v.amountYuan === null || v.amountYuan === undefined) &&
+            v.amountCents === 0n;
+          const isUnlimited =
+            v.amountLimitType === "uncapped" ||
+            v.amountLimitType === "unlimited" ||
+            isV2EmptyAmount;
+          const baseUnits = isUnlimited
+            ? null
+            : v.numericProtocolVersion === 2 && v.amountYuan !== null && v.amountYuan !== undefined
+              ? (scaledYuan4(v.amountYuan) ?? v.amountCents * 100n)
+              : v.amountCents * 100n;
+          const baseAmountCents =
+            baseUnits === null
+              ? null
+              : baseUnits % 100n === 0n
+                ? (baseUnits / 100n).toString()
+                : v.amountCents.toString();
           const netDeltaUnits = isUnlimited ? 0n : (signedChangeDeltaByVersion.get(v.id) ?? 0n);
-          if (netDeltaUnits !== 0n && baseAmountCents !== null) {
-            const baseUnits =
-              v.numericProtocolVersion === 2 && v.amountYuan !== null && v.amountYuan !== undefined
-                ? scaledYuan4(v.amountYuan)
-                : v.amountCents * 100n;
-            const effectiveUnits = (baseUnits ?? v.amountCents * 100n) + netDeltaUnits;
+          if (netDeltaUnits !== 0n && baseUnits !== null) {
+            const effectiveUnits = baseUnits + netDeltaUnits;
             const exactCents = effectiveUnits % 100n === 0n ? (effectiveUnits / 100n).toString() : null;
             pushRow({
               ...row,
-              documentAmountCents: baseAmountCents,
+              ...(baseAmountCents !== null ? { documentAmountCents: baseAmountCents } : {}),
               amountCents: exactCents,
               ...(exactCents === null ? { amountYuan: formatYuan4(effectiveUnits) } : {}),
               occurredAt: v.effectiveAt!.toISOString(),
@@ -203,10 +230,22 @@ export class ContractRelationshipLedgerService {
                 ? "对上往来依据；不并入下游合同额及项目成本"
                 : "按已复核补充协议调整后合同承诺；结算后确认成本"
             }, c?.ownerUserId);
+          } else if (baseUnits !== null) {
+            const exactCents = baseUnits % 100n === 0n ? (baseUnits / 100n).toString() : null;
+            pushRow({
+              ...row,
+              amountCents: exactCents,
+              ...(exactCents === null ? { amountYuan: formatYuan4(baseUnits) } : {}),
+              occurredAt: v.effectiveAt!.toISOString(),
+              createdAt,
+              accountingEffect: row.relationship === "upward"
+                ? "对上往来依据；不并入下游合同额及项目成本"
+                : "仅合同承诺；结算后确认成本"
+            }, c?.ownerUserId);
           } else {
             pushRow({
               ...row,
-              amountCents: baseAmountCents,
+              amountCents: null,
               occurredAt: v.effectiveAt!.toISOString(),
               createdAt,
               accountingEffect: row.relationship === "upward"

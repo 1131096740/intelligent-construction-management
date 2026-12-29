@@ -440,7 +440,6 @@ describe("JgPendingHandlerCell", () => {
     const ledgerFiles = [
       "../pages/contracts/ContractListPage.vue",
       "../pages/contracts/ContractTakeoverPage.vue",
-      "../pages/contracts/components/ContractWorkbenchClassificationHub.vue",
       "../pages/settlements/SettlementListPage.vue",
       "../pages/payments/PaymentListPage.vue",
       "../pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",

@@ -33,7 +33,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/contracts/ContractListPage.vue",
       "pages/contracts/ContractTakeoverPage.vue",
       "pages/contracts/components/FullContractLedgerPanel.vue",
-      "pages/contracts/components/ContractWorkbenchClassificationHub.vue",
       "components/ContractRelationshipLedger.vue",
       "pages/settlements/SettlementListPage.vue",
       "pages/settlements/SignedSettlementLedgerPage.vue",

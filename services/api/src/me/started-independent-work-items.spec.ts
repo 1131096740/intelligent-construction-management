@@ -134,4 +134,47 @@ describe("startedAdditionalIndependentWorkItems (P1-4 contract_seal progressInst
     expect(byBusinessId.get("v-gov-no-task")?.progressInstanceId).toBeUndefined();
     expect(byBusinessId.get("v-gov-cancelled")?.progressInstanceId).toBeUndefined();
   });
+
+  it("B19: points contract_economic_review to /合同工作台/专项核对 and routes upward/bank/proxy/receipt deep links off removed Table 3", async () => {
+    const prisma = {
+      contractEconomicReview: {
+        findMany: jest.fn(async () => [
+          { id: "rev-1", projectId: "proj-1", status: "pending_review", reason: "疑似重复", preparedByUserId: "u-owner", createdAt: now }
+        ])
+      },
+      upwardContractAmountRevision: {
+        findMany: jest.fn(async () => [
+          { id: "ur-1", projectId: "proj-1", status: "pending_confirm", reason: "调增", amountCents: 100n, recordedByUserId: "u-owner", createdAt: now }
+        ])
+      },
+      contractBankVerificationRequest: {
+        findMany: jest.fn(async () => [
+          { id: "bv-1", projectId: "proj-1", status: "pending_confirm", companyName: "甲公司", reason: "核验", amountCents: 100n, recordedByUserId: "u-owner", createdAt: now }
+        ])
+      },
+      contractProxyExecution: {
+        findMany: jest.fn(async () => [
+          { id: "pe-1", projectId: "proj-1", status: "pending_confirm", reason: "代付", amountCents: 100n, recordedByUserId: "u-owner", createdAt: now }
+        ])
+      },
+      upwardReceiptMatch: {
+        findMany: jest.fn(async () => [
+          { id: "rm-1", projectId: "proj-1", status: "pending_confirm", reason: "核销", amountCents: 100n, recordedByUserId: "u-owner", createdAt: now }
+        ])
+      }
+    };
+
+    const items = await startedAdditionalIndependentWorkItems({
+      prisma: prisma as never,
+      userId: "u-owner",
+      projectNameById: new Map([["proj-1", "示范项目"]]),
+      evaluatedAt: now
+    });
+    const byType = new Map(items.map((item) => [item.businessType, item]));
+    expect(byType.get("contract_economic_review")?.targetPath).toBe("/合同工作台/专项核对?projectId=proj-1&reviewId=rev-1");
+    expect(byType.get("upward_contract_amount_revision")?.targetPath).toBe("/合同工作台/已签补录?type=upward&projectId=proj-1");
+    expect(byType.get("contract_bank_verification")?.targetPath).toBe("/项目经营?projectId=proj-1&tab=relationship-ledger&ledgerSection=payments");
+    expect(byType.get("contract_proxy_execution")?.targetPath).toBe("/项目经营?projectId=proj-1&tab=relationship-ledger&ledgerSection=payments");
+    expect(byType.get("upward_receipt_match")?.targetPath).toBe("/项目经营?projectId=proj-1&tab=relationship-ledger&ledgerSection=receipts");
+  });
 });

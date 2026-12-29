@@ -1642,19 +1642,6 @@ test("independent reviews retry only their own current SMS attempt and balance r
   const project = { id: "review-project", name: "合成项目", code: "XM-E2E" };
   await respond("/api/projects", [project]);
   await respond("/api/funds-workbench", { items: [], viewCounts: {} });
-  await respond("/api/contracts/lifecycle-ledger", {
-    rows: [],
-    summary: { formal_ledger: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
-    meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 }
-  });
-  await respond("/api/external-contract-applications", []);
-  await respond("/api/projects/owner-contracts/ledger", {
-    contracts: [],
-    summary: { effectiveFixedTotalCents: "0" }
-  });
-  await respond("/api/contract-relationship-ledger", { rows: [], totals: [], companies: [], asOf: "2026-11-18", readAt: "2026-11-18T00:00:00Z" });
-  await page.route(match("/api/operating-projections/project/review-project"), route => route.fulfill({ status: 404, json: {} }));
-  await respond("/api/projects/review-project/operating-profile", { participatingCompanies: [], constructionEnterprise: null });
   await respond("/api/contract-economic-reviews", { canReview: true, documents: [], candidates: [], pendingSettlements: [], reviews: [
     { id: "economic-review", canFinanceReview: true, status: "pending_finance_review", revision: 2, coverage: [], reason: "履约财务样例" },
     { id: "economic-contract-stage", canContractReview: true, canFinanceReview: false, revision: 1, coverage: [], reason: "合同专业样例" }
@@ -1690,7 +1677,7 @@ test("independent reviews retry only their own current SMS attempt and balance r
 
   await loginWithMockedAuth(page, ["finance_director", "contract_director"], ["finance_director", "contract_director"]);
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
-  await page.goto("/合同工作台?projectId=review-project&ledgerSection=contracts");
+  await page.goto("/合同工作台/专项核对?projectId=review-project");
   const panel = page.getByRole("region", { name: "待办短信" });
   await expect(panel).toHaveCount(1);
   await panel.first().getByRole("button", { name: "重新发送" }).click();
@@ -1984,34 +1971,66 @@ test("enterprise UI geometry sentinels enforce filter width, header alignment, z
       }
     })
   );
-  await page.route((url) => url.pathname === "/api/contracts/lifecycle-ledger", (route) =>
+  await page.route((url) => url.pathname === "/api/contracts/workbench-unified", (route) =>
     route.fulfill({
       json: {
-        rows: [
+        items: [
           {
-            id: "contract-geo-1",
-            contractVersionId: "cv-geo-1",
-            contractNo: "HT-OPEN-FC2FEBBC-2026-0001",
+            rowKey: "contract_version:cv-geo-1",
+            recordKind: "contract_version",
+            contractId: "contract-geo-1",
+            entityId: "cv-geo-1",
+            relationship: "inside",
+            relationshipLabel: "表内合同",
+            sourceMode: "new_approval",
+            sourceModeLabel: "新签送审",
+            code: "HT-OPEN-FC2FEBBC-2026-0001",
             name: "西山区草海市政钢材供应框架合同",
-            project: "西山区草海片区市政配套工程",
-            counterparty: "云南建工钢材供应链有限公司",
-            amount: "¥3,680,000.00",
-            version: "原合同 v1",
-            currentNode: "已生效",
-            nodeTone: "success",
-            ownerDepartment: "合同部",
-            pendingOwner: "—",
-            stalledFor: "—",
-            returnReason: "—",
-            nextAction: "查看详情",
-            updatedAt: "2026-12-11",
-            lifecycleKind: "formal",
+            versionNo: 1,
+            isSupplementOrChange: false,
+            projectId: "proj-geo-1",
+            projectName: "西山区草海片区市政配套工程",
+            projectContractingMode: "affiliated",
+            partyAName: "昆明建工总包有限公司",
+            partyBName: "云南建工钢材供应链有限公司",
+            amountYuan: "3680000.0000",
+            amountDisplay: "¥3,680,000.00",
+            status: "in_approval",
+            statusLabel: "审批中",
+            bucket: "in_progress",
+            stage: "in_approval",
+            stageLabel: "审批中",
+            currentHandlerLabel: "合同主管（审批中）",
+            isMyTurn: true,
+            returnReason: null,
+            ownerUserId: "u-staff",
+            ownerName: "合同经办",
+            createdAt: "2026-12-11T08:00:00.000Z",
+            updatedAt: "2026-12-11T08:00:00.000Z",
+            targetPath: "/合同管理/contract-geo-1?versionId=cv-geo-1",
+            primaryActionLabel: "去审批",
+            canDeleteDraft: false,
             draftRevision: 1,
-            lifecycleUpdatedAt: "2026-12-11T08:00:00.000Z"
+            endedAt: null,
+            retentionProtected: false,
+            canToggleRetention: false,
+            canInitiatePayment: false
           }
         ],
-        summary: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
-        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 }
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { in_progress: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: {
+          in_approval: 1,
+          pending_seal: 0,
+          pending_archive_upload: 0,
+          pending_archive_confirm_or_confirm: 0,
+          returned_for_revision: 0
+        },
+        effectiveCrossCount: {
+          effectiveTotal: 1,
+          effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+          unclassifiedCount: 0
+        }
       }
     })
   );
@@ -2032,7 +2051,7 @@ test("enterprise UI geometry sentinels enforce filter width, header alignment, z
     await expect(page.locator(".jg-mono-code").first()).toBeVisible();
     await assertEnterpriseUiGeometry(page, `/结算工作台 @ ${vp.label}`);
 
-    await page.goto("/合同工作台?view=formal_ledger");
+    await page.goto("/合同工作台?view=in_progress");
     await expect(page.getByRole("heading", { name: "合同工作台" })).toBeVisible();
     await expect(page.locator(".jg-mono-code").first()).toBeVisible();
     await assertEnterpriseUiGeometry(page, `/合同工作台 @ ${vp.label}`);
@@ -2576,34 +2595,66 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
       }
     })
   );
-  await page.route((url) => url.pathname === "/api/contracts/lifecycle-ledger", (route) =>
+  await page.route((url) => url.pathname === "/api/contracts/workbench-unified", (route) =>
     route.fulfill({
       json: {
-        rows: [
+        items: [
           {
-            id: "contract-typo-1",
-            contractVersionId: "cv-typo-1",
-            contractNo: "HT-TYPO-2026-0001",
+            rowKey: "contract_version:cv-typo-1",
+            recordKind: "contract_version",
+            contractId: "contract-typo-1",
+            entityId: "cv-typo-1",
+            relationship: "inside",
+            relationshipLabel: "表内合同",
+            sourceMode: "new_approval",
+            sourceModeLabel: "新签送审",
+            code: "HT-TYPO-2026-0001",
             name: "西山区草海片区市政配套钢材采购框架合同",
-            project: "西山区草海片区市政配套工程",
-            counterparty: "云南建工钢材供应链有限公司",
-            amount: "¥36,800,000.00",
-            version: "原合同 v1",
-            currentNode: "已生效",
-            nodeTone: "success",
-            ownerDepartment: "合同部",
-            pendingOwner: "—",
-            stalledFor: "—",
-            returnReason: "—",
-            nextAction: "查看详情",
-            updatedAt: "2026-12-26",
-            lifecycleKind: "formal",
+            versionNo: 1,
+            isSupplementOrChange: false,
+            projectId: "proj-typo-1",
+            projectName: "西山区草海片区市政配套工程",
+            projectContractingMode: "affiliated",
+            partyAName: "昆明建工总包有限公司",
+            partyBName: "云南建工钢材供应链有限公司",
+            amountYuan: "36800000.0000",
+            amountDisplay: "¥36,800,000.00",
+            status: "in_approval",
+            statusLabel: "审批中",
+            bucket: "in_progress",
+            stage: "in_approval",
+            stageLabel: "审批中",
+            currentHandlerLabel: "合同主管（审批中）",
+            isMyTurn: true,
+            returnReason: null,
+            ownerUserId: "u-staff",
+            ownerName: "合同经办",
+            createdAt: "2026-12-26T08:00:00.000Z",
+            updatedAt: "2026-12-26T08:00:00.000Z",
+            targetPath: "/合同管理/contract-typo-1?versionId=cv-typo-1",
+            primaryActionLabel: "去审批",
+            canDeleteDraft: false,
             draftRevision: 1,
-            lifecycleUpdatedAt: "2026-12-26T08:00:00.000Z"
+            endedAt: null,
+            retentionProtected: false,
+            canToggleRetention: false,
+            canInitiatePayment: false
           }
         ],
-        summary: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
-        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 }
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { in_progress: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        stageCounts: {
+          in_approval: 1,
+          pending_seal: 0,
+          pending_archive_upload: 0,
+          pending_archive_confirm_or_confirm: 0,
+          returned_for_revision: 0
+        },
+        effectiveCrossCount: {
+          effectiveTotal: 1,
+          effectiveByCategory: { inside: 1, outside: 0, upward: 0, owner: 0 },
+          unclassifiedCount: 0
+        }
       }
     })
   );
@@ -2726,7 +2777,7 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
     expectSingleLineTruncated: true
   });
 
-  await page.goto("/合同工作台?view=formal_ledger");
+  await page.goto("/合同工作台?view=in_progress");
   await expect(page.getByRole("heading", { name: "合同工作台" })).toBeVisible();
   await expect(page.locator(".jg-mobile-record-card").first()).toBeVisible();
   await assertTypographyGeometrySentinels(page, "/合同工作台 @ 390x844", {

@@ -23,10 +23,9 @@ import {
 } from "./contract-list.config";
 
 describe("contract ledger page configuration", () => {
-  it("uses the shared enterprise ledger structure without native controls", () => {
+  it("uses the shared enterprise single-table workbench structure without native controls or stacked tables", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(source).toContain("<JgPageHeader");
-    expect(source).toContain("<BusinessStatusSummary");
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain("<BusinessFeedback");
     expect(source).toContain("<JgResultState");
@@ -37,8 +36,10 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain("已签合同补录");
     expect(source).toContain("历史合同接管");
     expect(source).toContain("/合同工作台/已签补录");
+    expect(source).toContain("/合同工作台/专项核对");
     expect(source).not.toContain('path: "/项目经营"');
-    expect(source).toContain("<ContractWorkbenchClassificationHub");
+    expect(source).not.toContain("<ContractWorkbenchClassificationHub");
+    expect(source).not.toContain("<ContractRelationshipLedger");
   });
 
   it("uses the approved compact enterprise filter fields", () => {
@@ -62,8 +63,7 @@ describe("contract ledger page configuration", () => {
   it("keeps ended contract history readable without exposing the abandoned-draft copy mutation", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(source).toContain("activeTab === 'ended'");
-    expect(source).toContain("fetchContractLifecycleLedger(");
-    expect(source).toContain("activeTab.value === \"ended\" ? row.contractVersionId : undefined");
+    expect(source).toContain("fetchContractWorkbenchUnified(");
     expect(source).not.toContain("row.copyAvailable");
     expect(source).not.toContain("copyEndedContract");
     expect(source).not.toContain("copyAbandonedContractDraft");
@@ -73,18 +73,19 @@ describe("contract ledger page configuration", () => {
   it("does not describe editable withdrawals as ended history", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(source).toContain(
-      "展示已放弃或最终驳回的合同申请记录；仅保留查看详情能力。"
+      "展示已放弃、最终驳回或已作废的合同申请记录；仅保留查看详情能力。"
     );
     expect(source).not.toContain("已结束、已作废或已撤回");
   });
 
-  it("defaults an unqualified workbench visit to the formal lifecycle ledger", () => {
+  it("defaults an unqualified workbench visit to in_progress and maps legacy query views cleanly", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(source).toMatch(
-      /const requested = typeof value === "string"[\s\S]+?\s: "formal_ledger";/s
+      /const requested = typeof value === "string"[\s\S]+?\s: "in_progress";/s
     );
     expect(source).toContain('pending_action: "returned_for_revision"');
-    expect(source).toContain('all: "formal_ledger"');
+    expect(source).toContain('formal_ledger: "in_progress"');
+    expect(source).toContain('all: "in_progress"');
   });
 
   it("reads server-advertised draft lifecycle actions before showing the confirmation", () => {
@@ -94,45 +95,30 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain('<SensitiveActionDialog');
   });
 
-  it("routes pristine-draft deletion through the exact workbench instead of mutating from the ledger", () => {
+  it("routes pristine-draft deletion through server-provided targetPath based on canDeleteDraft instead of mutating inline", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
-    expect(source).toContain(
-      'canDeleteDraftFromLedger(row) ? "进入工作台删除草稿" : "进入工作台"'
-    );
-    expect(source).toContain("openLifecycleRow(row)");
-    expect(source).toContain(
-      "path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`"
-    );
-    expect(source).toContain(
-      "query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined"
-    );
+    expect(source).toContain('label="进入工作台删除草稿"');
     expect(source).toContain('activeTab.value === "my_drafts"');
-    expect(source).toContain('row.lifecycleKind === "pristine_draft"');
-    expect(source).toContain('row.workbenchEditable === true');
+    expect(source).toContain("row.canDeleteDraft === true");
     expect(source).not.toContain("abandonContractDraft");
     expect(source).not.toContain("confirmDraftDeletion");
     expect(source).not.toContain("<SensitiveActionDialog");
   });
 
-  it("does not publish the dedicated takeover entry to a ledger-only role", () => {
-    const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
-    expect(source).toContain(
-      "canReadTakeovers.value && row.takeoverReadable !== false"
-    );
-    expect(source).toContain(
-      "row.takeoverReadable === false"
-    );
-    expect(source).toContain("openDetail(row.id)");
-  });
+  it("keeps payment initiation and signed change exclusively in formal contract ledger (never in non-effective workbench)", () => {
+    const workbenchSource = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
+    expect(workbenchSource).not.toContain('label="发起付款"');
+    expect(workbenchSource).not.toContain("signedChange: true");
 
-  it("exposes payment initiation from formal ledger rows only when server marks canCreatePayment", () => {
-    const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("canInitiatePayment(row)");
-    expect(source).toContain('activeTab.value === "formal_ledger"');
-    expect(source).toContain("row.canCreatePayment === true");
-    expect(source).toContain("paymentWorkbenchRouteLocation(row)");
-    expect(source).toContain('path: "/付款工作台"');
-    expect(source).toContain("发起付款");
+    const formalLedgerSource = readFileSync(
+      new URL("./components/FullContractLedgerPanel.vue", import.meta.url),
+      "utf8"
+    );
+    expect(formalLedgerSource).toContain("canInitiatePaymentRow(row)");
+    expect(formalLedgerSource).toContain('canPerform("payment.create"');
+    expect(formalLedgerSource).toContain('path: "/付款工作台"');
+    expect(formalLedgerSource).toContain('label="发起付款"');
+    expect(formalLedgerSource).toContain('label="补充/变更"');
   });
 
   it("routes a coded draft by its internal contract id", () => {
@@ -400,12 +386,11 @@ describe("contract ledger page configuration", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("useTablePreferences");
-    expect(source).toContain('pageId: "contract-ledger"');
-    expect(source).toContain("schemaVersion: 4");
+    expect(source).toContain('pageId: "contract-workbench-unified"');
     expect(source).toContain("sumDisplayAmountsScaled");
     expect(source).toContain("formatTenThousandthsBigIntYuan");
-    expect(source).toContain("row.partyA || row.signingParty");
-    expect(source).toContain("row.initiatorName");
+    expect(source).toContain("row.partyAName");
+    expect(source).toContain("row.ownerName");
     expect(source).toContain("<JgLedgerSummaryCell");
     expect(source).not.toContain("height: 52px");
     expect(source).not.toContain("contract-column-popup");
@@ -449,29 +434,25 @@ describe("contract ledger page configuration", () => {
     expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_review" })).toBe("主管复核");
   });
 
-  it("wires mobile-drawer, 3-second mobile cards, deduplicated single-table view and relationship tab across ContractListPage & ClassificationHub", () => {
+  it("wires mobile-drawer, 3-second mobile cards, and 2x2 semantic button subtotal cards across ContractListPage & FullContractLedgerPanel", () => {
     const listSource = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(listSource).toContain("mobile-drawer");
     expect(listSource).toContain('mobile-drawer-title="筛选合同记录"');
     expect(listSource).toContain("#mobile-quick");
-    expect(listSource).toContain(':parties="mobileContractParties(row)"');
-    expect(listSource).toContain(':footer-meta="mobileContractFooterMeta(row)"');
+    expect(listSource).toContain(':parties="mobileUnifiedParties(row)"');
+    expect(listSource).toContain(':footer-meta="mobileUnifiedFooterMeta(row)"');
     expect(listSource).toContain('status-variant="dot"');
-    // Selecting "all" no longer stacks inside lifecycle table or relationship ledger simultaneously
-    expect(listSource).toContain("v-if=\"!showFullFormalLedger && (formalLedgerOnly || selectedCategory === 'inside')\"");
-    expect(listSource).toContain("v-if=\"!formalLedgerOnly && selectedCategory === 'relationship'\"");
-    expect(listSource).toContain("query.ledgerSection || query.contractHandling || query.reviewId");
-    expect(listSource).not.toContain("IntersectionObserver");
 
-    const hubSource = readFileSync(
-      new URL("./components/ContractWorkbenchClassificationHub.vue", import.meta.url),
+    const fullLedgerSource = readFileSync(
+      new URL("./components/FullContractLedgerPanel.vue", import.meta.url),
       "utf8"
     );
-    expect(hubSource).toContain("mobile-drawer");
-    expect(hubSource).not.toContain('class="subtotal-card"');
-    expect(hubSource).not.toContain("classification-hub__actions");
-    expect(hubSource).toContain('{ value: "relationship", label: "签约关系对账" }');
-    expect(hubSource).toContain("分口径小计：");
+    expect(fullLedgerSource).toContain(':mobile-drawer="true"');
+    expect(fullLedgerSource).toContain('class="subtotal-card"');
+    expect(fullLedgerSource).toContain(':aria-pressed="filters.relationship === card.key"');
+    expect(fullLedgerSource).toMatch(
+      /@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.full-contract-ledger__subtotals\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/u
+    );
   });
 });
 

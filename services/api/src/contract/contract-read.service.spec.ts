@@ -5197,6 +5197,8 @@ describe("ContractReadService", () => {
       expect(draftsFiltered.rows.map((r) => r.contractNo)).toEqual(["DRAFT-P2"]);
       expect(draftsFiltered.meta).toEqual({ page: 1, pageSize: 20, total: 1, totalPages: 1 });
       expect(draftsFiltered.summary.my_drafts).toBe(2);
+      expect(draftsFiltered.filteredSummary?.my_drafts).toBe(1);
+      expect(draftsFiltered.filteredSummary?.formal_ledger).toBe(0);
 
       // Other user's private draft is never leaked even when targeted by keyword
       const privateDraftProbe = await service.lifecycleLedger(
@@ -5210,7 +5212,7 @@ describe("ContractReadService", () => {
       );
       expect(privateDraftProbe.rows).toEqual([]);
 
-      // 2. returned_for_revision: filter by exact status enum & initiatorName keyword
+      // 2. returned_for_revision: filter by exact status enum & initiatorName keyword + B15 subtitle accuracy
       const returnedFiltered = await service.lifecycleLedger(
         "returned_for_revision",
         1,
@@ -5227,10 +5229,14 @@ describe("ContractReadService", () => {
         }
       );
       expect(returnedFiltered.rows.map((r) => r.contractNo)).toEqual(["RET-P1"]);
+      expect(returnedFiltered.rows[0]).toMatchObject({
+        currentHandlerSubtitle: "已退回待修改"
+      });
       expect(returnedFiltered.meta.total).toBe(1);
       expect(returnedFiltered.summary.returned_for_revision).toBe(1);
+      expect(returnedFiltered.filteredSummary?.returned_for_revision).toBe(1);
 
-      // 3. ended: filter by dateFrom/dateTo + sort + pagination
+      // 3. ended: filter by dateFrom/dateTo + sort + pagination + B15 terminal handler empty
       const endedDateFiltered = await service.lifecycleLedger(
         "ended",
         1,
@@ -5248,7 +5254,12 @@ describe("ContractReadService", () => {
         }
       );
       expect(endedDateFiltered.rows.map((r) => r.contractNo)).toEqual(["END-P2"]);
+      expect(endedDateFiltered.rows[0]).toMatchObject({
+        currentHandlerNames: [],
+        currentHandlerSubtitle: "已放弃（已结束）"
+      });
       expect(endedDateFiltered.summary.ended).toBe(2);
+      expect(endedDateFiltered.filteredSummary?.ended).toBe(1);
 
       // 4. formal_ledger: filter by legacy Chinese status label AND exact status code, plus invisible projectId fails closed
       const formalByCode = await service.lifecycleLedger(

@@ -82,22 +82,22 @@ describe("project-overview-integrity", () => {
     expect(settlementFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          createdAt: { lte: new Date("2026-09-30T23:59:59.999Z") }
+          createdAt: { lte: new Date("2026-09-30T23:59:59.999+08:00") }
         })
       })
     );
     expect(paymentRequestFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          createdAt: { lte: new Date("2026-09-30T23:59:59.999Z") }
+          createdAt: { lte: new Date("2026-09-30T23:59:59.999+08:00") }
         })
       })
     );
     expect(participantFindMany).toHaveBeenCalledWith({
       where: {
         projectId: "proj-1",
-        effectiveFrom: { lte: new Date("2026-09-30T23:59:59.999Z") },
-        OR: [{ endedAt: null }, { endedAt: { gt: new Date("2026-09-30T23:59:59.999Z") } }]
+        effectiveFrom: { lte: new Date("2026-09-30T23:59:59.999+08:00") },
+        OR: [{ endedAt: null }, { endedAt: { gt: new Date("2026-09-30T23:59:59.999+08:00") } }]
       },
       select: { companyEntityId: true }
     });
@@ -122,7 +122,9 @@ describe("project-overview-integrity", () => {
       {
         asOf: "2026-09-30",
         paymentRequestRows: [
-          { paidAmountCents: 1000n, createdAt: "2026-10-05T00:00:00.000Z" }
+          { paidAmountCents: 1000n, createdAt: "2026-10-05T00:00:00.000Z" },
+          // B20: 北京时间 2026-10-01 01:00:00 (= UTC 2026-09-30T17:00:00Z) 不得计入 2026-09-30！
+          { paidAmountCents: 2000n, createdAt: "2026-09-30T17:00:00.000Z" }
         ]
       }
     );
