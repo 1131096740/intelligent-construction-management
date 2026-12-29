@@ -65,6 +65,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   changed: [];
+  "create-capability": [payload: { canCreate: boolean; disabledReason: string }];
   "select-progress": [payload: {
     businessType: "owner_contract" | "owner_contract_supplement";
     businessId: string;
@@ -197,6 +198,8 @@ const previewDialogTarget = ref<{
   fileId: string;
   label: string;
   fallbackFileName: string;
+  fileName?: string | null;
+  fileMimeType?: string | null;
   metaItems: string[];
 } | null>(null);
 
@@ -1039,13 +1042,16 @@ function openProtectedFilePreview(
   label: string,
   title: string,
   fallbackFileName: string,
-  metaItems: string[] = []
+  metaItems: string[] = [],
+  initialMeta?: { fileName?: string | null; fileMimeType?: string | null }
 ) {
   previewDialogTarget.value = {
     title,
     fileId,
     label,
     fallbackFileName,
+    fileName: initialMeta?.fileName ?? null,
+    fileMimeType: initialMeta?.fileMimeType ?? null,
     metaItems
   };
 }
@@ -1056,15 +1062,20 @@ function buildProtectedGalleryItem(
   label: string,
   fallbackFileName: string,
   metaItems: string[],
-  tags?: InlineFileGalleryItem["tags"]
+  tags?: InlineFileGalleryItem["tags"],
+  initialMeta?: { fileName?: string | null; fileMimeType?: string | null }
 ): InlineFileGalleryItem {
   const meta = resolvedFileMeta.value[fileId];
-  const resolvedName = meta?.fileName || fallbackFileName;
+  const resolvedName = meta?.fileName || initialMeta?.fileName || fallbackFileName;
+  // 首屏若后端未带文件名/MIME，兜底按 application/pdf 触发 loadPreviewBlob，加载后再按真实 MIME 切换 PDF/图片渲染
+  const resolvedMime =
+    inferContractFileMimeType(resolvedName, meta?.mimeType || initialMeta?.fileMimeType) ??
+    "application/pdf";
   return {
     id,
     fileId,
     fileName: resolvedName,
-    mimeType: inferContractFileMimeType(resolvedName, meta?.mimeType),
+    mimeType: resolvedMime,
     metaItems,
     tags,
     loadPreviewBlob: async (signal) => {
@@ -1092,7 +1103,8 @@ const contractOriginalGalleryItems = computed<InlineFileGalleryItem[]>(() =>
           `业主：${contract.ownerName}`,
           `签订日期：${formatBeijingDate(contract.signedAt)}`
         ],
-        [{ label: statusLabel(contract.status), theme: statusTheme(contract.status) }]
+        [{ label: statusLabel(contract.status), theme: statusTheme(contract.status) }],
+        { fileName: contract.fileName, fileMimeType: contract.fileMimeType }
       )
     )
 );
@@ -1113,7 +1125,8 @@ const supplementGalleryItemsById = computed<Record<string, InlineFileGalleryItem
             `签订日期：${formatBeijingDate(supp.signedAt)}`,
             directionLabel(supp.changeDirection)
           ],
-          [{ label: statusLabel(supp.status), theme: statusTheme(supp.status) }]
+          [{ label: statusLabel(supp.status), theme: statusTheme(supp.status) }],
+          { fileName: supp.fileName, fileMimeType: supp.fileMimeType }
         )
       ];
     }
@@ -1130,7 +1143,9 @@ const previewDialogGalleryItems = computed<InlineFileGalleryItem[]>(() => {
       target.fileId,
       target.label,
       target.fallbackFileName,
-      target.metaItems
+      target.metaItems,
+      undefined,
+      { fileName: target.fileName, fileMimeType: target.fileMimeType }
     )
   ];
 });
@@ -1214,6 +1229,32 @@ function createSupplementForm() {
 function todayText() {
   return todayBeijingDate();
 }
+
+watch(
+  [loading, data, canRecord, hasContractor, isSelfOperated],
+  () => {
+    if (typeof emit !== "function") return;
+    if (loading.value || !data.value) {
+      emit("create-capability", { canCreate: false, disabledReason: "正在读取该项目业主主合同登记权限，请稍候" });
+      return;
+    }
+    if (!canRecord.value) {
+      emit("create-capability", { canCreate: false, disabledReason: "当前角色无权登记该项目的业主主合同" });
+      return;
+    }
+    if (!hasContractor.value) {
+      emit("create-capability", {
+        canCreate: false,
+        disabledReason: isSelfOperated.value
+          ? "请先在项目档案绑定我方总包公司后再登记业主主合同"
+          : "请先在项目档案绑定施工企业后再登记业主主合同"
+      });
+      return;
+    }
+    emit("create-capability", { canCreate: true, disabledReason: "" });
+  },
+  { immediate: true }
+);
 
 watch(
   () => props.openCreateSignal,
@@ -1325,7 +1366,8 @@ defineExpose({ openRecord, reload: load });
                     '业主主合同原件',
                     `${row.contractName}（${row.contractCode}）原件`,
                     `${row.contractCode || row.contractName}-业主主合同原件`,
-                    [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`]
+                    [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`],
+                    { fileName: row.fileName, fileMimeType: row.fileMimeType }
                   )
                 "
               >
@@ -1451,7 +1493,8 @@ defineExpose({ openRecord, reload: load });
                   '业主主合同原件',
                   `${row.contractName}（${row.contractCode}）原件`,
                   `${row.contractCode || row.contractName}-业主主合同原件`,
-                  [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`]
+                  [`业主：${row.ownerName}`, `签订日期：${formatBeijingDate(row.signedAt)}`],
+                  { fileName: row.fileName, fileMimeType: row.fileMimeType }
                 )
               "
             >

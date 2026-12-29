@@ -448,6 +448,7 @@ async function ensureItemPreview(entry: ClassifiedItem) {
 }
 
 function retryItemPreview(entry: ClassifiedItem) {
+  actionError.value = "";
   visibleItemIds[entry.item.id] = true;
   cancelAndRevokeItem(entry.item.id);
   void ensureItemPreview(entry);

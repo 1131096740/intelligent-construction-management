@@ -33,14 +33,20 @@
         v-if="canCreateSignedRecord || canCreateContract || canAccessHistoricalTakeover"
         class="signed-record-actions"
       >
-        <t-button
+        <t-tooltip
           v-if="canCreateSignedRecord && selectedProjectId"
-          theme="primary"
-          size="small"
-          @click="triggerActiveRecordCreate"
+          :content="activeCreateCapability.disabledReason"
+          :disabled="!activeCreateCapability.disabledReason"
         >
-          {{ activePrimaryCreateLabel }}
-        </t-button>
+          <t-button
+            theme="primary"
+            size="small"
+            :disabled="!activeCreateCapability.canCreate"
+            @click="triggerActiveRecordCreate"
+          >
+            {{ activePrimaryCreateLabel }}
+          </t-button>
+        </t-tooltip>
         <JgBusinessRecordLink
           v-if="canCreateContract"
           to="/合同工作台/新建"
@@ -144,6 +150,8 @@
           contracts-only
           :initial-quick-action="autoOpenTab === 'outside' ? 'contract' : undefined"
           :open-create-signal="createSignal.outside"
+          @create-capability="(cap) => handleCreateCapability('outside', cap)"
+          @changed="handlePanelChanged"
           @select-progress="handleSelectProgress"
         />
         <AffiliateCompanyContractPanel
@@ -152,6 +160,8 @@
           :project-id="selectedProjectId"
           :auto-open-create="autoOpenTab === 'upward'"
           :open-create-signal="createSignal.upward"
+          @create-capability="(cap) => handleCreateCapability('upward', cap)"
+          @changed="handlePanelChanged"
           @select-progress="handleSelectProgress"
         />
         <OwnerContractPanel
@@ -160,6 +170,8 @@
           :project-id="selectedProjectId"
           :auto-open-create="autoOpenTab === 'owner'"
           :open-create-signal="createSignal.owner"
+          @create-capability="(cap) => handleCreateCapability('owner', cap)"
+          @changed="handlePanelChanged"
           @select-progress="handleSelectProgress"
         />
       </div>
@@ -184,7 +196,7 @@
         <ApprovalProgressPanel
           :business-type="activeProgressTarget.businessType"
           :business-id="activeProgressTarget.businessId"
-          :refresh-key="`${activeProgressTarget.businessType}:${activeProgressTarget.businessId}`"
+          :refresh-key="`${activeProgressTarget.businessType}:${activeProgressTarget.businessId}:${progressRefreshSeq}`"
         />
       </div>
     </section>
@@ -280,19 +292,47 @@ function resolveProgressBusinessType(
 const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
 const selectedProjectId = ref(queryText(route.query.projectId));
 const progressPanelWrapRef = ref<HTMLElement | null>(null);
+const progressRefreshSeq = ref(0);
 const createSignal = reactive<Record<SignedRecordType, number>>({
   outside: 0,
   upward: 0,
   owner: 0
 });
+const panelCreateCapability = reactive<
+  Record<SignedRecordType, { canCreate: boolean; disabledReason: string }>
+>({
+  outside: { canCreate: false, disabledReason: "正在读取该项目表外合同补录权限，请稍候" },
+  upward: { canCreate: false, disabledReason: "正在读取该项目对上合同补录权限，请稍候" },
+  owner: { canCreate: false, disabledReason: "正在读取该项目业主主合同登记权限，请稍候" }
+});
+const effectiveActiveType = computed<SignedRecordType>(() =>
+  isSelfOperatedProject.value ? "owner" : activeType.value
+);
+const activeCreateCapability = computed(
+  () => panelCreateCapability[effectiveActiveType.value]
+);
 const activePrimaryCreateLabel = computed(() => {
-  if (activeType.value === "upward" && !isSelfOperatedProject.value) return "补录已签对上合同";
-  if (activeType.value === "outside" && !isSelfOperatedProject.value) return "补录已签表外合同";
+  if (effectiveActiveType.value === "upward") return "补录已签对上合同";
+  if (effectiveActiveType.value === "outside") return "补录已签表外合同";
   return "登记业主主合同";
 });
+function handleCreateCapability(
+  type: SignedRecordType,
+  capability: { canCreate: boolean; disabledReason: string }
+) {
+  panelCreateCapability[type] = capability;
+}
+function handlePanelChanged() {
+  progressRefreshSeq.value += 1;
+}
+function resetPanelCreateCapabilities() {
+  panelCreateCapability.outside = { canCreate: false, disabledReason: "正在读取该项目表外合同补录权限，请稍候" };
+  panelCreateCapability.upward = { canCreate: false, disabledReason: "正在读取该项目对上合同补录权限，请稍候" };
+  panelCreateCapability.owner = { canCreate: false, disabledReason: "正在读取该项目业主主合同登记权限，请稍候" };
+}
 function triggerActiveRecordCreate() {
-  const effectiveType: SignedRecordType = isSelfOperatedProject.value ? "owner" : activeType.value;
-  createSignal[effectiveType] += 1;
+  if (!activeCreateCapability.value.canCreate) return;
+  createSignal[effectiveActiveType.value] += 1;
 }
 
 const deepLinkRecord = ref<{
@@ -446,6 +486,7 @@ function handleTypeChange(value: string | number) {
 watch(
   selectedProjectId,
   (nextProjectId) => {
+    resetPanelCreateCapabilities();
     void syncProjectContractingMode(nextProjectId);
   },
   { immediate: true }

@@ -90,7 +90,7 @@
 
     <template v-if="context?.state === 'pending_archive' || archiveIntent">
       <p class="contract-v2-signing__hint">
-        支持上传 1 至 20 份 PDF 或图片（JPG / PNG / WEBP），按顺序保存；合同部主管自办合同人工核对后可直接归档生效。
+        支持上传 1 至 20 份 {{ signedScanPolicy.formatHint }}，按顺序保存；合同部主管自办合同人工核对后可直接归档生效。
       </p>
       <div
         v-if="canSelectFiles"
@@ -102,7 +102,7 @@
           aria-label="选择双方签章原件"
           type="file"
           hidden
-          :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
+          :accept="signedScanPolicy.accept"
           multiple
           :disabled="busy"
           @change="onFilesSelected"
@@ -114,7 +114,7 @@
           :disabled="busy"
           @click="signedPdfInput?.click()"
         >
-          选择双方签章原件（PDF / 图片）
+          选择双方签章原件（{{ signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF' }}）
         </t-button>
       </div>
       <ol
@@ -222,7 +222,15 @@
       :close-on-overlay-click="false"
       @confirm="submitSeal"
     >
-      <p>请确认我方线下盖章已经完成；确认后将自动通知本项目合同员上传双方签章原件。</p>
+      <div class="signed-modal-body">
+        <t-alert
+          v-if="message"
+          theme="warning"
+          :message="message"
+          role="status"
+        />
+        <p>请确认我方线下盖章已经完成；确认后将自动通知本项目合同员上传双方签章原件。</p>
+      </div>
     </t-dialog>
 
     <t-dialog
@@ -252,12 +260,12 @@
       <div class="signed-modal-body">
         <t-alert
           v-if="message"
-          theme="info"
+          theme="warning"
           :message="message"
           role="status"
         />
         <p class="contract-v2-signing__hint">
-          支持上传 1 至 20 份 PDF 或清晰图片（JPG / PNG / WEBP），可调整页序；归档后原件不能替换，合同将正式生效。
+          支持上传 1 至 20 份 {{ signedScanPolicy.formatHint }}，可调整页序；归档后原件不能替换，合同将正式生效。
         </p>
         <div
           v-if="canSelectFiles"
@@ -269,7 +277,7 @@
             :disabled="busy"
             @click="signedPdfInput?.click()"
           >
-            选择双方签章原件（PDF / 图片）
+            选择双方签章原件（{{ signedScanPolicy.allowsImages ? 'PDF / 图片' : 'PDF' }}）
           </t-button>
         </div>
         <ol
@@ -346,13 +354,17 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { ContractDetailReadModel } from "@jiangkong/shared-domain";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import {
-  CONTRACT_SIGNED_SCAN_ACCEPT,
   isContractSignedScanImageFile
 } from "../../components/file-upload-policy.config";
+import { toastWarning } from "../../lib/feedback-toast";
 import { useContractSignedArchive, type ContractSigningCompletion } from "./use-contract-signed-archive";
 
 const props = defineProps<{ detail: ContractDetailReadModel; actorUserId?: string; routeContractId: string; externalBusy: boolean }>();
-const emit = defineEmits<{ completed: [completion: ContractSigningCompletion]; lock: [value: boolean] }>();
+const emit = defineEmits<{
+  completed: [completion: ContractSigningCompletion];
+  lock: [value: boolean];
+  "attention-required": [payload: { kind: "seal" | "archive"; message: string }];
+}>();
 const sealDialog = ref(false);
 const sealContinueDialog = ref(false);
 const archiveDialog = ref(false);
@@ -362,7 +374,9 @@ const signedPdfInput = ref<HTMLInputElement>();
 
 const {
   context,
+  signedScanPolicy,
   busy,
+  storageBlocked,
   message,
   sealIntent,
   archiveIntent,
@@ -402,6 +416,16 @@ const stageSubtitle = computed(() => {
   return "盖章、上传双方签章原件与归档确认办理区";
 });
 
+watch(
+  () => props.detail.contractVersionId,
+  () => {
+    sealDialog.value = false;
+    sealContinueDialog.value = false;
+    archiveDialog.value = false;
+    continueDialog.value = false;
+    matching.value = false;
+  }
+);
 watch(locked, (value) => emit("lock", value), { immediate: true });
 onBeforeUnmount(() => emit("lock", false));
 
@@ -422,24 +446,62 @@ function openArchiveModal() {
 }
 
 async function submitSeal() {
-  sealDialog.value = false;
-  await confirmSeal();
+  const completed = await confirmSeal();
+  if (completed) {
+    sealDialog.value = false;
+    return;
+  }
+  if (message.value) {
+    toastWarning(message.value);
+  }
+  if (sealIntent.value || storageBlocked.value) {
+    sealDialog.value = false;
+    emit("attention-required", {
+      kind: "seal",
+      message: message.value || "盖章结果待核对，请前往凭证资料区核对"
+    });
+  }
 }
 
 async function submitSealContinue() {
-  sealContinueDialog.value = false;
-  await continueSeal();
+  const completed = await continueSeal();
+  if (completed) {
+    sealContinueDialog.value = false;
+    return;
+  }
+  if (message.value) {
+    toastWarning(message.value);
+  }
 }
 
 async function submitArchive() {
   if (!matching.value || !canArchive.value) return;
-  archiveDialog.value = false;
-  await confirmArchive();
+  const completed = await confirmArchive();
+  if (completed) {
+    archiveDialog.value = false;
+    return;
+  }
+  if (message.value) {
+    toastWarning(message.value);
+  }
+  if (archiveIntent.value || storageBlocked.value) {
+    archiveDialog.value = false;
+    emit("attention-required", {
+      kind: "archive",
+      message: message.value || "归档结果待核对，请前往凭证资料区查看恢复操作"
+    });
+  }
 }
 
 async function submitContinue() {
-  continueDialog.value = false;
-  await continueArchive();
+  const completed = await continueArchive();
+  if (completed) {
+    continueDialog.value = false;
+    return;
+  }
+  if (message.value) {
+    toastWarning(message.value);
+  }
 }
 
 async function onFilesSelected(event: Event) {
