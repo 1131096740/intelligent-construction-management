@@ -1,5 +1,5 @@
 <template>
-  <span class="jg-pay-priority" @click.stop>
+  <span class="jg-pay-priority" @click.stop="stopClickPropagation">
     <t-popup
       v-if="canEdit"
       v-model:visible="open"
@@ -94,6 +94,7 @@
 import { computed, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
+  fetchPaymentQueuePriorityCapability,
   setPaymentQueuePriority,
   type PaymentQueuePriorityBusinessType,
   type PaymentQueuePriorityLevel,
@@ -167,10 +168,28 @@ const tooltipText = computed(() => {
   return details ? `${base} · ${details}` : base;
 });
 
+function stopClickPropagation() {
+  // Prevent parent row click navigation when interacting with priority controls.
+}
+
 function openEditor() {
   draftPriority.value = props.priority;
   draftNote.value = props.note ?? "";
   saveError.value = "";
+}
+
+async function setPaymentQueuePriorityWithCapability(
+  payload: Parameters<typeof setPaymentQueuePriority>[0]
+) {
+  const capability = await fetchPaymentQueuePriorityCapability(
+    payload.businessType,
+    payload.businessId
+  );
+  const operationAllowed = capability.canEdit;
+  if (!operationAllowed) {
+    throw new Error("当前账号无权调整该待付申请单的付款优先级，请刷新页面");
+  }
+  return setPaymentQueuePriority(payload);
 }
 
 async function save() {
@@ -178,7 +197,7 @@ async function save() {
   saving.value = true;
   saveError.value = "";
   try {
-    const result = await setPaymentQueuePriority({
+    const result = await setPaymentQueuePriorityWithCapability({
       businessType: props.businessType,
       businessId: props.businessId,
       priority: draftPriority.value,

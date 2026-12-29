@@ -272,6 +272,7 @@ function setInnerInputLabel(
           v-if="!locked"
           name="funding"
           :paid-at="form.paidAt"
+          :amount-yuan="form.amountYuan"
         />
         <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
           v-model="voucherFiles"
@@ -396,6 +397,7 @@ function setInnerInputLabel(
           v-if="!locked"
           name="funding"
           :paid-at="form.paidAt"
+          :amount-yuan="form.amountYuan"
         />
         <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
           v-model="voucherFiles"

@@ -30,6 +30,8 @@ import { isContinuousApprovalQuery } from "../../lib/approval-queue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import JgVoidRemainingPaymentDialog from "../../components/JgVoidRemainingPaymentDialog.vue";
+import JgVoidRemainingAfterPayField from "../../components/JgVoidRemainingAfterPayField.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
@@ -50,6 +52,7 @@ import {
   fetchExpenseClaimSelectableProcurements,
   generateExpenseClaimFinalPaymentPdf,
   recordExpenseClaimPayment,
+  voidExpenseClaimRemaining,
   removeExpenseClaimAttachment,
   reverseExpenseClaimPaymentExecution,
   reviewExpenseClaim,
@@ -1989,12 +1992,21 @@ async function recordPayment(confirmationPassword: string) {
         paymentBankFeeYuan.value,
         Boolean(registeredFunding && registeredFunding.scopeKey !== "public_cash")
       );
+      const shouldVoidRemaining =
+        paymentVoidRemainingAfterPay.value && paymentRemainingAfterEnterCents.value > 0n;
+      const voidReasonText = paymentVoidRemainingReason.value.trim();
+      if (shouldVoidRemaining && (voidReasonText.length < 2 || voidReasonText.length > 500)) {
+        throw new Error("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+      }
       request = {
         ...payment,
         voucherFileId: uploaded.id,
         ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
         ...(bankFeeCents ? { bankFeeCents } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(shouldVoidRemaining
+          ? { voidRemainingAfterPayment: true, voidRemainingReason: voidReasonText }
+          : {}),
         registeredFunding
       };
       if (registeredFunding) {
@@ -2017,6 +2029,8 @@ async function recordPayment(confirmationPassword: string) {
     frozenPayment.value = null;
     paymentConfirmVisible.value = false;
     paymentVisible.value = false;
+    paymentVoidRemainingAfterPay.value = false;
+    paymentVoidRemainingReason.value = "";
     if (props.actionPage === "record-payment") {
       bypassActionLeaveGuard = true;
       initialActionDigest = "";
@@ -2047,6 +2061,82 @@ async function recordPayment(confirmationPassword: string) {
     paymentSubmitting.value = false;
   }
 }
+const paymentVoidRemainingAfterPay = ref(false);
+const paymentVoidRemainingReason = ref("");
+const voidRemainingDialogVisible = ref(false);
+const voidRemainingLoading = ref(false);
+const voidRemainingError = ref<string | null>(null);
+
+const canVoidClaimRemaining = computed(() =>
+  Boolean(detail.value?.fundsPermissions?.canVoidRemaining)
+);
+
+const claimApprovedCentsForVoid = computed(() => {
+  if (!detail.value) return 0n;
+  if (detail.value.claimType === "loan") return BigInt(detail.value.requestedAmountCents || "0");
+  return BigInt(detail.value.companyPayableAmountCents || "0");
+});
+
+const claimPaidCentsForVoid = computed(() => BigInt(detail.value?.fundedAmountCents || "0"));
+
+const claimRemainingCentsForVoid = computed(() => {
+  if (!detail.value) return 0n;
+  if (detail.value.claimType === "loan") {
+    const rem = claimApprovedCentsForVoid.value - BigInt(detail.value.voidedRemainingAmountCents || "0") - claimPaidCentsForVoid.value;
+    return rem > 0n ? rem : 0n;
+  }
+  const rem = BigInt(detail.value.paymentCapacity?.remainingPayableCents ?? (claimApprovedCentsForVoid.value > claimPaidCentsForVoid.value ? (claimApprovedCentsForVoid.value - claimPaidCentsForVoid.value).toString() : "0"));
+  return rem > 0n ? rem : 0n;
+});
+
+const paymentRemainingAfterEnterCents = computed(() => {
+  if (!detail.value || detail.value.claimType === "loan") return 0n;
+  const totalRem = claimRemainingCentsForVoid.value;
+  try {
+    const entered = BigInt(paymentForm.value.amountCents || "0");
+    if (entered <= 0n || entered >= totalRem) return 0n;
+    return totalRem - entered;
+  } catch {
+    return 0n;
+  }
+});
+
+function formatPlainYuanFromCentsBig(cents: bigint): string {
+  const abs = cents < 0n ? -cents : cents;
+  return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
+function openVoidRemainingDialog() {
+  voidRemainingError.value = null;
+  voidRemainingDialogVisible.value = true;
+}
+
+async function voidExpenseClaimRemainingWithCapability(
+  claimId: string,
+  payload: Parameters<typeof voidExpenseClaimRemaining>[1]
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const operationAllowed = capability.availableActions.includes("void_expense_claim_remaining");
+  if (!operationAllowed) throw new Error("当前申请单不可作废未付金额或权限已变化，请刷新页面");
+  return voidExpenseClaimRemaining(claimId, payload);
+}
+
+async function confirmVoidClaimRemaining(payload: { reason: string; confirmationPassword: string }) {
+  if (!detail.value || voidRemainingLoading.value) return;
+  voidRemainingLoading.value = true;
+  voidRemainingError.value = null;
+  try {
+    await voidExpenseClaimRemainingWithCapability(detail.value.id, payload);
+    voidRemainingDialogVisible.value = false;
+    toastSuccess(claimPaidCentsForVoid.value === 0n ? "已整单作废该待付申请单" : "已按实结清并作废剩余未付金额");
+    await loadDetail();
+  } catch (err) {
+    voidRemainingError.value = formatUnknownApiError(err, "作废剩余未付金额失败");
+  } finally {
+    voidRemainingLoading.value = false;
+  }
+}
+
 function requestPaymentRecord() {
   actionError.value = "";
   paymentDialogError.value = "";
@@ -2746,6 +2836,13 @@ watch(
               @copy-bank-account="copyBankAccount"
               @toggle-registered-funding="(enabled) => { if (enabled) void loadFundingAccounts(); }"
             />
+            <JgVoidRemainingAfterPayField
+              v-if="!frozenPayment && paymentRemainingAfterEnterCents > 0n"
+              v-model:checked="paymentVoidRemainingAfterPay"
+              v-model:reason="paymentVoidRemainingReason"
+              :remaining-after-pay-yuan-text="formatPlainYuanFromCentsBig(paymentRemainingAfterEnterCents)"
+              :disabled="paymentSubmitting"
+            />
             <div class="expense-payment-workbench__form-actions">
               <t-button
                 variant="outline"
@@ -2991,6 +3088,13 @@ watch(
               @copy-bank-account="copyBankAccount"
               @toggle-registered-funding="(enabled) => { if (enabled) void loadFundingAccounts(); }"
             />
+            <JgVoidRemainingAfterPayField
+              v-if="canOpenPayment && !frozenPayment && paymentRemainingAfterEnterCents > 0n"
+              v-model:checked="paymentVoidRemainingAfterPay"
+              v-model:reason="paymentVoidRemainingReason"
+              :remaining-after-pay-yuan-text="formatPlainYuanFromCentsBig(paymentRemainingAfterEnterCents)"
+              :disabled="paymentSubmitting"
+            />
           </section>
 
           <template #footer>
@@ -3081,6 +3185,15 @@ watch(
               @click="openPayment"
             >
               {{ paymentActionLabel }}
+            </t-button>
+            <t-button
+              v-if="canVoidClaimRemaining"
+              theme="danger"
+              variant="outline"
+              :disabled="submitting || voidRemainingLoading"
+              @click="openVoidRemainingDialog"
+            >
+              {{ claimPaidCentsForVoid === 0n ? '作废待付单' : '作废剩余未付' }}
             </t-button>
             <ExpenseClaimLoanFundsPanel
               v-if="detail.claimType === 'loan'"
@@ -3634,6 +3747,19 @@ watch(
         </t-card>
       </template>
     </JgResultState>
+    <JgVoidRemainingPaymentDialog
+      v-if="detail"
+      v-model:visible="voidRemainingDialogVisible"
+      :loading="voidRemainingLoading"
+      :code="detail.code"
+      :title-label="detail.claimType === 'loan' ? '备用金暂支单' : '费用申请单'"
+      :approved-yuan-text="formatPlainYuanFromCentsBig(claimApprovedCentsForVoid)"
+      :paid-yuan-text="formatPlainYuanFromCentsBig(claimPaidCentsForVoid)"
+      :remaining-yuan-text="formatPlainYuanFromCentsBig(claimRemainingCentsForVoid)"
+      :is-zero-paid="claimPaidCentsForVoid === 0n"
+      :error-message="voidRemainingError"
+      @confirm="confirmVoidClaimRemaining"
+    />
     <DutySmsStatusPanel
       v-if="!workbenchAction && !actionPage && detail?.id && (
         (detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment) ||

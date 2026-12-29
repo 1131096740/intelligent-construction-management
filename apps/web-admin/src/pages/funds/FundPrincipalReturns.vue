@@ -6,6 +6,7 @@ import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey, useRouter } from "vue-router";
 import { fetchApprovalProgress } from "../../api/approval-progress.api";
 import {
+  actOnPrincipalReturn,
   fetchPrincipalReturns,
   reversePrincipalReturnPayment,
   type PrincipalContributorSummary,
@@ -18,6 +19,8 @@ import {
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
+import JgVoidRemainingPaymentDialog from "../../components/JgVoidRemainingPaymentDialog.vue";
+import JgVoidRemainingAfterPayField from "../../components/JgVoidRemainingAfterPayField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -293,8 +296,72 @@ const form = reactive({
   note: "",
   directorProxyReason: "",
   bankFeeYuan: "",
+  voidRemainingAfterPayment: false,
+  voidRemainingReason: "",
   password: ""
 });
+const voidReturnTarget = ref<PrincipalReturnApplication | null>(null);
+const voidReturnLoading = ref(false);
+const voidReturnError = ref<string | null>(null);
+
+const payRemainingAfterEnterYuan = computed<string | null>(() => {
+  if (selected.value?.kind !== "pay") return null;
+  const app = selected.value.application;
+  const approved = Number(app.approvedYuan ?? app.requestedYuan);
+  const paid = Number(app.paidYuan);
+  const totalRem = Math.round((approved - paid) * 100);
+  if (totalRem <= 0) return null;
+  const entered = Number(form.amount.trim());
+  if (!Number.isFinite(entered) || entered <= 0) return null;
+  const enteredCents = Math.round(entered * 100);
+  if (enteredCents >= totalRem) return null;
+  return ((totalRem - enteredCents) / 100).toFixed(2);
+});
+
+function openVoidPrincipalReturnDialog(app: PrincipalReturnApplication) {
+  voidReturnError.value = null;
+  voidReturnTarget.value = app;
+}
+
+async function confirmVoidPrincipalReturnRemaining(payload: {
+  reason: string;
+  confirmationPassword: string;
+}) {
+  const app = voidReturnTarget.value;
+  if (!app || voidReturnLoading.value) return;
+  voidReturnLoading.value = true;
+  voidReturnError.value = null;
+  try {
+    const scopeVersion = actorVersion;
+    const isCurrent = () => scopeVersion === actorVersion;
+    await actOnPrincipalReturn(
+      {
+        idempotencyKey: crypto.randomUUID(),
+        kind: "act",
+        applicationId: app.id,
+        requiresPassword: true,
+        input: {
+          action: "reduce",
+          expectedRevision: app.revision,
+          reducedYuan: app.paidYuan,
+          reason: payload.reason
+        }
+      },
+      payload.confirmationPassword,
+      isCurrent
+    );
+    voidReturnTarget.value = null;
+    notice.value =
+      Number(app.paidYuan) === 0
+        ? "已整单作废该未付本金归还申请。"
+        : "已按实结清并作废剩余未付本金。";
+    await load();
+  } catch (err) {
+    voidReturnError.value = formatUnknownApiError(err, "作废本金归还剩余未付失败");
+  } finally {
+    voidReturnLoading.value = false;
+  }
+}
 const allocations = ref<Record<string, string>>({});
 const payerRegistrationId = ref<string | null>(null);
 const allPayableScopeKeys = computed(() => [
@@ -587,6 +654,15 @@ function makeCommand(selection: Selection, overrideAction?: PrincipalReturnActio
     form.bankFeeYuan,
     currentAccount.kind === "company"
   );
+  const shouldVoidReturnRemaining =
+    form.voidRemainingAfterPayment && payRemainingAfterEnterYuan.value !== null;
+  const returnVoidReason = form.voidRemainingReason.trim();
+  if (
+    shouldVoidReturnRemaining &&
+    (returnVoidReason.length < 2 || returnVoidReason.length > 500)
+  ) {
+    throw new Error("勾选作废剩余待付本金时，请填写作废原因（2-500字）");
+  }
   const amountYuan = positiveAmount(form.amount);
   const sourceAllocations = sources.value.flatMap(({ id }) => {
     const rawAmount = allocations.value[id!] || "";
@@ -608,7 +684,10 @@ function makeCommand(selection: Selection, overrideAction?: PrincipalReturnActio
       sourceAllocations,
       evidenceReference: note,
       ...(bankFeeCents ? { bankFeeCents } : {}),
-      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {})
+      ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+      ...(shouldVoidReturnRemaining
+        ? { voidRemainingAfterPayment: true, voidRemainingReason: returnVoidReason }
+        : {})
     }
   };
 }
@@ -1190,6 +1269,15 @@ async function submitReversePayment() {
                   >
                     {{ payRowButtonLabel }}
                   </t-button>
+                  <t-button
+                    v-if="application.canVoidRemaining"
+                    theme="danger"
+                    variant="outline"
+                    :disabled="!storageReady || busy || !!pending || voidReturnLoading"
+                    @click="openVoidPrincipalReturnDialog(application)"
+                  >
+                    {{ Number(application.paidYuan) === 0 ? "作废待付单" : "作废剩余未付" }}
+                  </t-button>
                 </div>
               </div>
             </template>
@@ -1513,6 +1601,13 @@ async function submitReversePayment() {
             :disabled="busy"
             hint="仅从我方转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不占用待归还本金额度。"
           />
+          <JgVoidRemainingAfterPayField
+            v-if="payRemainingAfterEnterYuan !== null"
+            v-model:checked="form.voidRemainingAfterPayment"
+            v-model:reason="form.voidRemainingReason"
+            :remaining-after-pay-yuan-text="payRemainingAfterEnterYuan"
+            :disabled="busy"
+          />
         </template>
         <t-form-item
           :label="
@@ -1612,6 +1707,20 @@ async function submitReversePayment() {
         </t-form-item>
       </t-form>
     </t-dialog>
+    <JgVoidRemainingPaymentDialog
+      v-if="voidReturnTarget"
+      :visible="Boolean(voidReturnTarget)"
+      :loading="voidReturnLoading"
+      :code="voidReturnTarget.id.slice(0, 8).toUpperCase()"
+      title-label="本金归还申请单"
+      :approved-yuan-text="Number(voidReturnTarget.approvedYuan ?? voidReturnTarget.requestedYuan).toFixed(2)"
+      :paid-yuan-text="Number(voidReturnTarget.paidYuan).toFixed(2)"
+      :remaining-yuan-text="Math.max(0, Number(voidReturnTarget.approvedYuan ?? voidReturnTarget.requestedYuan) - Number(voidReturnTarget.paidYuan)).toFixed(2)"
+      :is-zero-paid="Number(voidReturnTarget.paidYuan) === 0"
+      :error-message="voidReturnError"
+      @update:visible="(v) => { if (!v) voidReturnTarget = null; }"
+      @confirm="confirmVoidPrincipalReturnRemaining"
+    />
   </section>
 </template>
 

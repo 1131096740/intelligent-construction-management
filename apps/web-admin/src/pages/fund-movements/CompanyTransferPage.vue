@@ -34,6 +34,8 @@ import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgVoidRemainingPaymentDialog from "../../components/JgVoidRemainingPaymentDialog.vue";
+import JgVoidRemainingAfterPayField from "../../components/JgVoidRemainingAfterPayField.vue";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
@@ -44,6 +46,7 @@ import {
   abandonCompanyTransfer,
   createCompanyTransfer,
   decideCompanyTransfer,
+  voidCompanyTransferRemaining,
   executeCompanyTransfer,
   executeCompanyTransferRegistered,
   exportCompanyTransfers,
@@ -431,8 +434,64 @@ const registeredExecForm = reactive({
   paidOn: chinaDateOnly(),
   amountYuan: "",
   directorProxyReason: "",
-  bankFeeYuan: ""
+  bankFeeYuan: "",
+  voidRemainingAfterPayment: false,
+  voidRemainingReason: ""
 });
+const voidTransferTarget = ref<TransferRow | null>(null);
+const voidTransferLoading = ref(false);
+const voidTransferError = ref<string | null>(null);
+
+const registeredRemainingAfterEnterCents = computed(() => {
+  if (!selected.value || !registeredContext.value) return 0n;
+  const maxRem = registeredContext.value.remainingCents
+    ? BigInt(registeredContext.value.remainingCents)
+    : remainingTransferCents(selected.value);
+  if (maxRem <= 0n) return 0n;
+  try {
+    const entered = BigInt(yuanTextToCentsText(registeredExecForm.amountYuan.trim()));
+    if (entered <= 0n || entered >= maxRem) return 0n;
+    return maxRem - entered;
+  } catch {
+    return 0n;
+  }
+});
+
+function formatTransferPlainYuan(cents: bigint): string {
+  const abs = cents < 0n ? -cents : cents;
+  return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
+function openVoidTransferDialog(row: TransferRow) {
+  voidTransferError.value = null;
+  voidTransferTarget.value = row;
+}
+
+async function voidCompanyTransferRemainingWithCapability(
+  transferId: string,
+  payload: Parameters<typeof voidCompanyTransferRemaining>[1]
+) {
+  const latest = await fetchCompanyTransfer(transferId);
+  const operationAllowed = latest.canVoidRemaining;
+  if (!operationAllowed) throw new Error("当前公司互转单不可作废未付金额或权限已变化，请刷新台账");
+  return voidCompanyTransferRemaining(transferId, payload);
+}
+
+async function confirmVoidTransferRemaining(payload: { reason: string; confirmationPassword: string }) {
+  const row = voidTransferTarget.value;
+  if (!row || voidTransferLoading.value) return;
+  voidTransferLoading.value = true;
+  voidTransferError.value = null;
+  try {
+    await voidCompanyTransferRemainingWithCapability(row.id, payload);
+    voidTransferTarget.value = null;
+    await load();
+  } catch (err) {
+    voidTransferError.value = formatUnknownApiError(err, "作废公司互转未付余额失败");
+  } finally {
+    voidTransferLoading.value = false;
+  }
+}
 const registeredAllocationMode = ref<"project" | "batch">("project");
 const registeredProjectAllocations = ref<Record<string, string>>({});
 const registeredAllocations = ref<Record<string, string>>({});
@@ -513,11 +572,13 @@ function remainingTransferCents(row: TransferRow): bigint {
   try {
     const total = BigInt(row.amountCents);
     const sent = BigInt(row.sentCents);
+    const voided = BigInt(row.voidedRemainingAmountCents ?? "0");
     const confirmedRegistered = (row.registeredExecutions ?? [])
       .filter(item => item.status === "confirmed")
       .reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
     const executed = sent > confirmedRegistered ? sent : confirmedRegistered;
-    return total > executed ? total - executed : 0n;
+    const effective = total > voided ? total - voided : 0n;
+    return effective > executed ? effective - executed : 0n;
   } catch {
     return 0n;
   }
@@ -1506,6 +1567,16 @@ async function save() {
         registeredExecForm.bankFeeYuan,
         true
       );
+      const shouldVoidTransferRemaining =
+        registeredExecForm.voidRemainingAfterPayment &&
+        registeredRemainingAfterEnterCents.value > 0n;
+      const transferVoidReason = registeredExecForm.voidRemainingReason.trim();
+      if (
+        shouldVoidTransferRemaining &&
+        (transferVoidReason.length < 2 || transferVoidReason.length > 500)
+      ) {
+        throw new Error("勾选作废剩余待转额度时，请填写作废原因（2-500字）");
+      }
       await executeCompanyTransferRegisteredWithCapability(row.id, {
         paidOn,
         amountCents,
@@ -1515,9 +1586,14 @@ async function save() {
         voucherFileId: registeredVoucherFileId.value,
         ...(bankFeeCents ? { bankFeeCents } : {}),
         ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
+        ...(shouldVoidTransferRemaining
+          ? { voidRemainingAfterPayment: true, voidRemainingReason: transferVoidReason }
+          : {}),
         confirmationPassword: password.value,
         idempotencyKey: key
       });
+      registeredExecForm.voidRemainingAfterPayment = false;
+      registeredExecForm.voidRemainingReason = "";
     } else if (mode.value === "registered_reverse") {
       const row = selected.value;
       const target = selectedReversalExecution.value;
@@ -2174,6 +2250,15 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             >
               {{ isDirectorProxyForRow(r) ? "代出纳登记实际转账" : "登记实际转账" }}
             </t-button>
+            <t-button
+              v-if="r.canVoidRemaining && remainingTransferCents(r) > 0n"
+              theme="danger"
+              variant="outline"
+              size="small"
+              @click="openVoidTransferDialog(r)"
+            >
+              {{ BigInt(r.sentCents) === 0n ? "作废待转单" : "作废剩余未转" }}
+            </t-button>
           </template>
           <template v-else-if="r.canExecute">
             <t-button v-if="BigInt(r.sentCents) < BigInt(r.amountCents)" size="small" @click="start('outgoing', r)">登记实际出款</t-button>
@@ -2289,6 +2374,14 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             @click="startRegisteredExecution(r)"
           >
             {{ isDirectorProxyForRow(r) ? "代出纳登记实际转账" : "登记实际转账" }}
+          </t-button>
+          <t-button
+            v-if="r.canVoidRemaining && remainingTransferCents(r) > 0n"
+            theme="danger"
+            variant="outline"
+            @click="openVoidTransferDialog(r)"
+          >
+            {{ BigInt(r.sentCents) === 0n ? "作废待转单" : "作废剩余未转" }}
           </t-button>
         </template>
         <template v-else-if="r.canExecute">
@@ -2766,6 +2859,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   :disabled="busy"
                   hint="仅从转出公司对公户余额额外扣减并归入「公司日常 / 财务费用」，绝不计入转入公司到账金额或公司间往来本金。"
                 />
+                <JgVoidRemainingAfterPayField
+                  v-if="registeredRemainingAfterEnterCents > 0n"
+                  v-model:checked="registeredExecForm.voidRemainingAfterPayment"
+                  v-model:reason="registeredExecForm.voidRemainingReason"
+                  :remaining-after-pay-yuan-text="formatTransferPlainYuan(registeredRemainingAfterEnterCents)"
+                  :disabled="busy"
+                />
               </template>
             </template>
           </template>
@@ -2883,6 +2983,20 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         />
       </div>
     </t-dialog>
+    <JgVoidRemainingPaymentDialog
+      v-if="voidTransferTarget"
+      :visible="Boolean(voidTransferTarget)"
+      :loading="voidTransferLoading"
+      :code="voidTransferTarget.code"
+      title-label="公司互转单"
+      :approved-yuan-text="formatTransferPlainYuan(BigInt(voidTransferTarget.amountCents))"
+      :paid-yuan-text="formatTransferPlainYuan(BigInt(voidTransferTarget.sentCents))"
+      :remaining-yuan-text="formatTransferPlainYuan(remainingTransferCents(voidTransferTarget))"
+      :is-zero-paid="BigInt(voidTransferTarget.sentCents) === 0n"
+      :error-message="voidTransferError"
+      @update:visible="(v) => { if (!v) voidTransferTarget = null; }"
+      @confirm="confirmVoidTransferRemaining"
+    />
     <CompanyTransferOriginalDebtCorrections
       v-if="correctionSelection"
       :key="correctionSelection.event.id"

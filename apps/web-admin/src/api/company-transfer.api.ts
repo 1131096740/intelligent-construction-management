@@ -309,6 +309,22 @@ export function decideCompanyTransfer(id: string, body: unknown) {
   return request(`/company-transfers/${encodeURIComponent(id)}/decision`, body);
 }
 
+export function voidCompanyTransferRemaining(
+  id: string,
+  body: { reason: string; confirmationPassword: string }
+) {
+  return request<{
+    transferId: string;
+    code: string;
+    status: string;
+    amountCents: string;
+    executedCents: string;
+    voidedRemainingAmountCents: string;
+    closedShortAt: string;
+    closedShortReason: string;
+  }>(`/company-transfers/${encodeURIComponent(id)}/void-remaining`, body);
+}
+
 export function executeCompanyTransfer(id: string, body: unknown) {
   return request(`/company-transfers/${encodeURIComponent(id)}/events`, body);
 }

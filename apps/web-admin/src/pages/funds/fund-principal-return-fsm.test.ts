@@ -69,6 +69,8 @@ function compileFundPrincipalReturns(): Vue.Component {
     "../../components/DutySmsStatusPanel.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/BankFeeOptionalField.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/DirectorProxyPaymentField.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/JgVoidRemainingPaymentDialog.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/JgVoidRemainingAfterPayField.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ setup: () => () => h("a") }) },
     "../../components/JgMoneyInput.vue": {
       default: defineComponent({

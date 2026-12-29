@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 303 条 |
+| Controller 源码路由 | 已扫描 304 条 |
 | Web API 请求 | 已扫描 109 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 892 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 900 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,7 +18,7 @@
 | --- | ---: |
 | matched | 102 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 191 |
+| backend_without_frontend | 192 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -335,6 +335,7 @@
 | POST | `/temporary-contract-advances/:param/expense-conversions/:param/withdrawal` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/refunds` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/revision-submission` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/void-remaining` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/voucher-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/attachment-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/temporary-contract-advances/create-options` | — |  | backend_without_frontend | 补入口 | 否 | — |

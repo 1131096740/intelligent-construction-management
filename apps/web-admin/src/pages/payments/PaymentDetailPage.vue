@@ -469,6 +469,36 @@
               前往实付登记
             </t-button>
           </div>
+          <div
+            v-if="canVoidPaymentRemaining"
+            class="payment-execution-cta"
+          >
+            <div>
+              <strong>{{ paymentPaidCentsForVoid === 0n ? '作废未付申请单' : '作废剩余未付金额' }}</strong>
+              <span>如实际付款少于批准金额或本单不再付款，可直接作废剩余未付金额 ¥{{ formatPaymentVoidPlainYuan(paymentRemainingCentsForVoid) }}。</span>
+            </div>
+            <t-button
+              theme="danger"
+              variant="outline"
+              :disabled="voidPaymentRemainingLoading"
+              @click="openVoidPaymentRemainingDialog"
+            >
+              {{ paymentPaidCentsForVoid === 0n ? '作废待付单' : '作废剩余未付' }}
+            </t-button>
+          </div>
+          <JgVoidRemainingPaymentDialog
+            v-if="paymentDetail"
+            v-model:visible="voidPaymentRemainingVisible"
+            :loading="voidPaymentRemainingLoading"
+            :code="paymentDetail.id"
+            title-label="合同付款申请单"
+            :approved-yuan-text="formatPaymentVoidPlainYuan(paymentApprovedCentsForVoid)"
+            :paid-yuan-text="formatPaymentVoidPlainYuan(paymentPaidCentsForVoid)"
+            :remaining-yuan-text="formatPaymentVoidPlainYuan(paymentRemainingCentsForVoid)"
+            :is-zero-paid="paymentPaidCentsForVoid === 0n"
+            :error-message="voidPaymentRemainingError"
+            @confirm="confirmVoidPaymentRemaining"
+          />
 
           <div
             v-if="hasSecondaryActionGrid"
@@ -936,6 +966,8 @@ import { apiFetch } from "../../api/api-fetch";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
+import { voidPaymentRequestRemaining } from "../../api/payment-core.api";
+import JgVoidRemainingPaymentDialog from "../../components/JgVoidRemainingPaymentDialog.vue";
 import {
   createPrivateFileDownloadTicket,
   createPaymentExecutionRecordAttemptState,
@@ -3292,6 +3324,81 @@ async function runPaymentAction(key: string, action: () => Promise<unknown>) {
     return false;
   } finally {
     actionBusy.value = "";
+  }
+}
+
+const voidPaymentRemainingVisible = ref(false);
+const voidPaymentRemainingLoading = ref(false);
+const voidPaymentRemainingError = ref<string | null>(null);
+
+const canVoidPaymentRemaining = computed(() =>
+  Boolean(paymentDetail.value?.canVoidRemaining)
+);
+
+const paymentPaidCentsForVoid = computed(() =>
+  BigInt(paymentDetail.value?.paidAmountCents ?? "0")
+);
+
+const paymentApprovedCentsForVoid = computed(() => {
+  const detail = paymentDetail.value;
+  if (!detail) return 0n;
+  const remainingFromCtx = detail.remainderWithdrawalContext?.remainingAmountCents;
+  if (remainingFromCtx) {
+    return paymentPaidCentsForVoid.value + BigInt(remainingFromCtx);
+  }
+  const approvedItem = detail.baseInfo?.find((item) => item.label === "批准金额") ?? detail.baseInfo?.find((item) => item.label === "申请金额");
+  const raw = approvedItem?.value?.replace(/[^\d.]/gu, "") ?? "";
+  if (raw) {
+    try {
+      const [intPart = "0", decPart = ""] = raw.split(".");
+      return BigInt(intPart) * 100n + BigInt(decPart.padEnd(2, "0").slice(0, 2));
+    } catch {
+      // fall through
+    }
+  }
+  return paymentPaidCentsForVoid.value;
+});
+
+const paymentRemainingCentsForVoid = computed(() => {
+  const diff = paymentApprovedCentsForVoid.value - paymentPaidCentsForVoid.value;
+  return diff > 0n ? diff : 0n;
+});
+
+function formatPaymentVoidPlainYuan(cents: bigint): string {
+  const abs = cents < 0n ? -cents : cents;
+  return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
+function openVoidPaymentRemainingDialog() {
+  voidPaymentRemainingError.value = null;
+  voidPaymentRemainingVisible.value = true;
+}
+
+async function voidPaymentRequestRemainingWithCapability(
+  paymentId: string,
+  payload: Parameters<typeof voidPaymentRequestRemaining>[1]
+) {
+  const capability = await fetchPaymentActionCapability(paymentId);
+  const matchesRequestedPayment = capability.paymentId === paymentId;
+  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请重新核对");
+  const operationAllowed = capability.availableActions.includes("void_remaining");
+  if (!operationAllowed) throw new Error("当前申请单不可作废未付金额或权限已变化，请刷新详情");
+  return voidPaymentRequestRemaining(paymentId, payload);
+}
+
+async function confirmVoidPaymentRemaining(payload: { reason: string; confirmationPassword: string }) {
+  const targetId = paymentDetail.value?.paymentId ?? paymentDetail.value?.id;
+  if (!targetId || voidPaymentRemainingLoading.value) return;
+  voidPaymentRemainingLoading.value = true;
+  voidPaymentRemainingError.value = null;
+  try {
+    await voidPaymentRequestRemainingWithCapability(targetId, payload);
+    voidPaymentRemainingVisible.value = false;
+    await reloadPaymentDetail();
+  } catch (err) {
+    voidPaymentRemainingError.value = formatUnknownApiError(err, "作废剩余未付金额失败");
+  } finally {
+    voidPaymentRemainingLoading.value = false;
   }
 }
 
