@@ -33,7 +33,7 @@ export type RolePersonaId =
 
 /**
  * 建工智管 2.0：收敛为 6 个清晰业务域分组（消灭 14 组平铺与单条目碎片组），
- * 同时将 /历史经营接管、/组织权限 挂入正式导航发现点。
+ * 同时将 /历史经营接管 挂入正式导航发现点，/员工管理 统一承接组织权限与项目花名册。
  * 可见性全部由 shared-domain 的 `access` 决定，不在本文件手写岗位列表。
  */
 export const adminNavigationGroups: AdminNavigationGroup[] = [
@@ -109,7 +109,6 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "组织与运维",
     items: [
       { label: "员工管理", path: "/员工管理", access: "employee_management" },
-      { label: "组织权限", path: "/组织权限", access: "organization_governance" },
       { label: "审计日志", path: "/审计日志", access: "audit_logs" },
       { label: "我方公司主体", path: "/我方公司主体", access: "company_entity" },
       { label: "合作单位档案", path: "/合作单位档案", access: "business_parties" },

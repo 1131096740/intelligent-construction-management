@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 1018,
-    "classificationOverrideCount": 151,
-    "derivedProductionPageCount": 867,
-    "classificationOverrideSha256": "7db39131f27edbdcdd7fcafbd5e7ca9bcad1613c9b5f06fc9fa428a65da84f64",
-    "consumerSurfaceOverrideSha256": "0a784c0deb5a453b9b626b820d5feb4735f9f6f751c8d4b46eb441756c341afc",
+    "routeCount": 972,
+    "classificationOverrideCount": 143,
+    "derivedProductionPageCount": 829,
+    "classificationOverrideSha256": "3705c2d44cc0b69f19e7481be092aab1a078be4c66474d99377230e168b88b00",
+    "consumerSurfaceOverrideSha256": "3bdd5c6b3a78fb77d7d8cb7190935504f9408c56ab4544f7e4e51bf9d2252a9c",
     "usageCounts": {
-      "page": 886,
-      "external_takeover": 26,
+      "page": 848,
+      "external_takeover": 23,
       "exit_candidate": 13,
-      "internal_task": 93,
+      "internal_task": 88,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 897,
+      "web_api_wrapper": 859,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 91,
-      "none": 18
+      "operator_endpoint": 86,
+      "none": 15
     }
   },
   "overrides": [
@@ -136,12 +136,6 @@
     {
       "method": "GET",
       "path": "/projects/:projectId/affiliate-company-contracts",
-      "usage": "external_takeover",
-      "reason": "project_historical_or_affiliate_external_fact"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/affiliate-mapping-report",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
     },
@@ -340,18 +334,6 @@
     {
       "method": "POST",
       "path": "/projects/:projectId/upstream-fund-facts/:fundFactId/confirmation",
-      "usage": "external_takeover",
-      "reason": "project_historical_or_affiliate_external_fact"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/upstream-settlements",
-      "usage": "external_takeover",
-      "reason": "project_historical_or_affiliate_external_fact"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/upstream-settlements/:upstreamSettlementId/confirmation",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
     },
@@ -774,36 +756,6 @@
       "path": "/loan-bilateral-offsets",
       "usage": "internal_task",
       "reason": "outbound_loans_raw_list_retained_for_audit_and_api_clients_ui_uses_loan_ledgers"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/settlement-exception-quotas",
-      "usage": "internal_task",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/draft",
-      "usage": "internal_task",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/withdrawal",
-      "usage": "internal_task",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/resubmission",
-      "usage": "internal_task",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/abandonment",
-      "usage": "internal_task",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
     },
     {
       "method": "GET",
@@ -1362,36 +1314,6 @@
       "path": "/loan-bilateral-offsets",
       "consumerSurface": "operator_endpoint",
       "reason": "outbound_loans_raw_list_retained_for_audit_and_api_clients_ui_uses_loan_ledgers"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/settlement-exception-quotas",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/draft",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/withdrawal",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/resubmission",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/abandonment",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wave2_settlement_exception_quota_draft_and_withdraw_api_ready_for_approval_center_and_workbench"
     },
     {
       "method": "GET",

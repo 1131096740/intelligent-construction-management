@@ -38,7 +38,6 @@ import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
 } from "../../lib/ledger-plain-text";
-import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
 import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import {
@@ -101,7 +100,6 @@ const company = ref(typeof route.query.companyId === "string" ? route.query.comp
 const asOf = ref(typeof route.query.asOf === "string" ? route.query.asOf : "");
 const searchKeyword = ref(typeof route.query.q === "string" ? route.query.q : "");
 const statusFilter = ref<CompanyTransferStatusFilter>("");
-const bankProject = ref<string | null>(null);
 
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 
@@ -588,10 +586,6 @@ const registeredContextBlockedReason = computed(() => {
   }
   return "";
 });
-
-const hasLegacyV1ActiveRows = computed(() =>
-  visibleRows.value.some(row => !isV2Transfer(row) && row.canExecute)
-);
 
 function canReverseExecution(row: TransferRow, execution: RegisteredCompanyTransferExecution): boolean {
   if (!isV2Transfer(row) || execution.status !== "confirmed") return false;
@@ -2304,29 +2298,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       :show-page-size="false"
       @current-change="load"
     />
-    <section
-      v-if="(hasLegacyV1ActiveRows || data?.canUseOwnFunds) && data?.canCreate && !hasOriginalLink && !hasTransferLink"
-      class="jg-ledger-card transfer-bank-card"
-    >
-      <div class="jg-ledger-card__tabs transfer-ledger__head">
-        <h3>{{ hasLegacyV1ActiveRows ? '历史单据银行账户和流水核验' : '银行账户和流水核验（自有资金及历史单据）' }}</h3>
-      </div>
-      <div class="transfer-bank-card__body">
-        <div class="transfer-bank-card__select">
-          <t-select
-            v-model="bankProject"
-            :options="projectOptions"
-            placeholder="选择流水所属项目或公司自有资金"
-            aria-label="银行核验资金归属"
-          />
-        </div>
-        <ContractBankVerificationPanel
-          v-if="bankProject !== null"
-          :project-id="bankProject"
-          @changed="load"
-        />
-      </div>
-    </section>
     <JgFullscreenActionPage
       :visible="!!mode"
       :title="actionPageTitle"

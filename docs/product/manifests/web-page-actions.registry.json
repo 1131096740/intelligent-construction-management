@@ -2207,31 +2207,6 @@
       ]
     },
     {
-      "id": "payment-detail.finance-record",
-      "usage": "background",
-      "routePaths": [
-        "/付款管理/:paymentId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "recordPaymentFinanceWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "record_finance"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "name": "recordPaymentFinance"
-        }
-      ]
-    },
-    {
       "id": "payment-detail.pdf-archive",
       "usage": "background",
       "routePaths": [
@@ -5052,7 +5027,6 @@
       "id": "organization.department.create",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationDetailsDrawer.vue",
@@ -5077,7 +5051,6 @@
       "id": "organization.department.update",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationDetailsDrawer.vue",
@@ -5102,7 +5075,6 @@
       "id": "organization.user.update",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationDetailsDrawer.vue",
@@ -5127,7 +5099,6 @@
       "id": "organization.user.create",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationUserCreationDrawer.vue",
@@ -5152,7 +5123,6 @@
       "id": "organization.role-addition.preview",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleAdditionDrawer.vue",
@@ -5177,7 +5147,6 @@
       "id": "organization.role-addition.apply",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleAdditionDrawer.vue",
@@ -5202,7 +5171,6 @@
       "id": "organization.role-removal.preview",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleRemovalDrawer.vue",
@@ -5227,7 +5195,6 @@
       "id": "organization.role-removal.apply",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleRemovalDrawer.vue",
@@ -5422,7 +5389,6 @@
       "id": "employee.review",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/EmployeeApplicationsCard.vue",
@@ -5447,7 +5413,6 @@
       "id": "employee.admin-reset",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/系统配置",
         "/员工管理"
       ],
@@ -5473,7 +5438,6 @@
       "id": "employee.generate-recovery",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/系统配置",
         "/员工管理"
       ],
@@ -5940,7 +5904,6 @@
       "id": "project.roster.preview",
       "usage": "background",
       "routePaths": [
-        "/项目花名册",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
@@ -5965,7 +5928,6 @@
       "id": "project.roster.apply",
       "usage": "background",
       "routePaths": [
-        "/项目花名册",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
@@ -6109,102 +6071,6 @@
       ]
     },
     {
-      "id": "contract-bank-verification.prepareBankVerification",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareBankVerificationWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "name": "prepareBankVerification"
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.decideBankVerification",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideBankVerificationWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "name": "decideBankVerification"
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.uploadPrivateFile",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "uploadPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.downloadPrivateFileByTicket",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadPrivateFileByTicketWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReadEvidence"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "downloadPrivateFileByTicket"
-        }
-      ]
-    },
-    {
       "id": "contract-economic-review.prepareEconomicReview",
       "usage": "background",
       "routePaths": [
@@ -6273,198 +6139,6 @@
         {
           "apiFile": "apps/web-admin/src/api/contract-economic-review.api.ts",
           "name": "prepareEconomicSettlement"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.prepareContractProxyExecution",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareContractProxyExecutionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "name": "prepareContractProxyExecution"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.decideContractProxyExecution",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideContractProxyExecutionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "name": "decideContractProxyExecution"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.uploadPrivateFile",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "uploadPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.prepareUpwardAmount",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareUpwardAmountWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "name": "prepareUpwardAmount"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.decideUpwardAmount",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideUpwardAmountWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "name": "decideUpwardAmount"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.uploadPrivateFile",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "uploadPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.prepareReceiptMatch",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareReceiptMatchWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "name": "prepareReceiptMatch"
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.decideReceiptMatch",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideReceiptMatchWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "name": "decideReceiptMatch"
         }
       ]
     },
@@ -6760,8 +6434,7 @@
       "id": "personnel.change.preview",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "trigger": {
@@ -6785,8 +6458,7 @@
       "id": "personnel.change.apply",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "trigger": {
@@ -6900,7 +6572,6 @@
       "id": "employee.admin-phone-change",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/components/AccountPhoneChangeDialog.vue",
@@ -6925,7 +6596,6 @@
       "id": "employee.admin-phone-change-sms",
       "usage": "background",
       "routePaths": [
-        "/组织权限",
         "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/components/SmsCodeField.vue",
@@ -14603,102 +14273,6 @@
       ]
     },
     {
-      "id": "contract-bank-verification.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawBankVerificationWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "name": "withdrawBankVerification"
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateBankVerificationDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "name": "updateBankVerificationDraft"
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitBankVerificationDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "name": "resubmitBankVerificationDraft"
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonBankVerificationDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "name": "abandonBankVerificationDraft"
-        }
-      ]
-    },
-    {
       "id": "contract-economic-review.withdraw",
       "usage": "background",
       "routePaths": [
@@ -14791,294 +14365,6 @@
         {
           "apiFile": "apps/web-admin/src/api/contract-economic-review.api.ts",
           "name": "abandonEconomicReviewDraft"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawContractProxyExecutionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "name": "withdrawContractProxyExecution"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateContractProxyExecutionDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "name": "updateContractProxyExecutionDraft"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitContractProxyExecutionDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "name": "resubmitContractProxyExecutionDraft"
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonContractProxyExecutionDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "name": "abandonContractProxyExecutionDraft"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawUpwardAmountWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "name": "withdrawUpwardAmount"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateUpwardAmountDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "name": "updateUpwardAmountDraft"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitUpwardAmountDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "name": "resubmitUpwardAmountDraft"
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonUpwardAmountDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "name": "abandonUpwardAmountDraft"
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawReceiptMatchWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "name": "withdrawReceiptMatch"
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateReceiptMatchDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "name": "updateReceiptMatchDraft"
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitReceiptMatchDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "name": "resubmitReceiptMatchDraft"
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonReceiptMatchDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "name": "abandonReceiptMatchDraft"
         }
       ]
     },

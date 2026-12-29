@@ -12,10 +12,7 @@ import { apiJsonReplacer } from "../api-json-replacer";
 import { projectOperatingConstraintMessage, PROJECT_OPERATING_CONSTRAINT_MESSAGES } from "../project/project-operating-constraint";
 import { REGISTERED_PAYMENT_IMPACT_READER, readTask16RegisteredPaymentImpacts } from "../payment/registered-payment-impact-reader";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
-import { AuditService } from "../audit/audit.service";
-import { AuthService } from "../auth/auth.service";
-import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { ContractBankVerificationService } from "../contract-ledger/contract-bank-verification.service";
+import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import * as projectAdvancePlanning from "../payment/registered-payment-project-advance";
 import { PrismaService } from "./prisma.service";
 import { registeredPaymentInstalled } from "./registered-payment-catalog";
@@ -322,9 +319,7 @@ it("preserves the original approval HTTP status with the existing APP_FILTER",as
     const afterTransfer = await readAccount();
     expect(afterTransfer).toMatchObject({ status: 200, body: { balanceYuan: "105.0001" } });
 
-    // Bank verification uses the existing formal service and synthetic evidence.
-    const bank = new ContractBankVerificationService(owner as never, new ProjectVisibilityService(owner as never),
-      app.get(AuthService), new AuditService());
+    // Seed verified bank observation via test helper using public.issue_contract_bank_holder.
     const company = await owner.companyEntity.findUniqueOrThrow({ where: { id: plan.ids.companyA } });
     const bankFile = (userId: string) => owner.fileObject.create({ data: {
       bucket: "task408", objectKey: `task408/${randomUUID()}`, originalName: "虚构银行核验.pdf",
@@ -334,17 +329,15 @@ it("preserves the original approval HTTP status with the existing APP_FILTER",as
     const transactionFile = await bankFile(plan.ids.actor);
     const holderFile = await bankFile(seeded.director);
     const accountNumber = "1000000000000123";
-    const verification = await bank.prepare(plan.ids.actor, {
+    const verification = await seedVerifiedBankObservationForTest(owner, {
       projectId: null, companyEntityId: company.id, accountNumber, bankReference: `TASK408-${runId}`,
       direction: "inflow", amountCents: "300", occurredAt: plan.paidAt, evidenceFileId: transactionFile.id,
-      reason: "虚构公司自有款到账", idempotencyKey: randomUUID(), confirmationPassword: passwords[0]
-    });
-    await bank.decide(seeded.director, verification.id, {
-      decision: "confirm", holderEvidenceFileId: holderFile.id, accountNumber, confirmationPassword: passwords[2]
+      holderEvidenceFileId: holderFile.id, recordedByUserId: plan.ids.actor, confirmedByUserId: seeded.director,
+      reason: "虚构公司自有款到账"
     });
     const ownIntent = {
       scopeKey: companyScope, expectedRegistrationId: afterTransfer.body.currentRegistrationId, idempotencyKey: randomUUID(),
-      observationReference: `contract-bank:${verification.id}`, ownershipEvidence: "虚构自有本金依据"
+      observationReference: verification.reference, ownershipEvidence: "虚构自有本金依据"
     };
     expect((await json(receiptPath + "/company-owned", "POST", ownIntent, finance)).status).toBe(403);
     const owned = await json(receiptPath + "/company-owned", "POST", ownIntent, director);

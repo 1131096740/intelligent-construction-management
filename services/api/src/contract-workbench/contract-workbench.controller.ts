@@ -17,11 +17,9 @@ import {
   PreviewContractTypeChangeDto,
   TransferContractDraftDto
 } from "./dto/contract-workbench.dto";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import { ContractWorkbenchService } from "./contract-workbench.service";
 
-@ContractCutoverSurface()
 @Controller("contract-workbench")
 export class ContractWorkbenchController {
   constructor(private readonly workbench: ContractWorkbenchService) {}

@@ -6,11 +6,8 @@ import { hash } from "bcryptjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
-import { AuditService } from "../audit/audit.service";
-import { AuthService } from "../auth/auth.service";
-import { ContractBankVerificationService } from "../contract-ledger/contract-bank-verification.service";
-import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { createApiValidationPipe } from "../validation/api-validation";
+import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import { PrismaService } from "./prisma.service";
 
 const ONE_PIXEL_PNG = Buffer.from(
@@ -982,12 +979,6 @@ testFn(
       // SCENARIO 4: `company_owned` immutability + `projectStatus = 'pending'`
       // (both company_owned AND projectless ordinary post_opening_add advance)
       // =========================================================================
-      const bankSvc = new ContractBankVerificationService(
-        ownerDb as never,
-        new ProjectVisibilityService(ownerDb as never),
-        app.get(AuthService),
-        new AuditService()
-      );
       const makeOwnerFile = (userId: string) =>
         ownerDb.fileObject.create({
           data: {
@@ -1002,7 +993,7 @@ testFn(
           }
         });
       const bankAccountNo = "6222026880000123";
-      const bankVerification = await bankSvc.prepare(actors.financeStaff.id, {
+      const bankVerification = await seedVerifiedBankObservationForTest(ownerDb, {
         projectId: null,
         companyEntityId: companyA.id,
         accountNumber: bankAccountNo,
@@ -1011,15 +1002,10 @@ testFn(
         amountCents: "30000",
         occurredAt: "2026-12-08T02:00:00.000Z",
         evidenceFileId: (await makeOwnerFile(actors.financeStaff.id)).id,
-        reason: "公司自有本金银行入账",
-        idempotencyKey: randomUUID(),
-        confirmationPassword: password
-      });
-      await bankSvc.decide(actors.financeDirector.id, bankVerification.id, {
-        decision: "confirm",
         holderEvidenceFileId: (await makeOwnerFile(actors.financeDirector.id)).id,
-        accountNumber: bankAccountNo,
-        confirmationPassword: password
+        recordedByUserId: actors.financeStaff.id,
+        confirmedByUserId: actors.financeDirector.id,
+        reason: "公司自有本金银行入账"
       });
 
       const companyOwnedRes = await exchange(
@@ -1032,7 +1018,7 @@ testFn(
           scopeKey: `company:${companyA.id}`,
           expectedRegistrationId: companyAOpening.id,
           idempotencyKey: randomUUID(),
-          observationReference: `contract-bank:${bankVerification.id}`,
+          observationReference: bankVerification.reference,
           ownershipEvidence: "公司A自有本金银行回单核验"
         }
       );
@@ -1096,7 +1082,7 @@ testFn(
       ).rejects.toThrow(/permission denied/u);
 
       // P1-5: company_owned bank inflow predating account asOfDate MUST be rejected by Service with 409 Chinese message (never 500)
-      const earlyBankVerification = await bankSvc.prepare(actors.financeStaff.id, {
+      const earlyBankVerification = await seedVerifiedBankObservationForTest(ownerDb, {
         projectId: null,
         companyEntityId: companyA.id,
         accountNumber: bankAccountNo,
@@ -1105,15 +1091,10 @@ testFn(
         amountCents: "15000",
         occurredAt: "2026-12-05T02:00:00.000Z",
         evidenceFileId: (await makeOwnerFile(actors.financeStaff.id)).id,
-        reason: "早于接管日的公司自有本金银行入账",
-        idempotencyKey: randomUUID(),
-        confirmationPassword: password
-      });
-      await bankSvc.decide(actors.financeDirector.id, earlyBankVerification.id, {
-        decision: "confirm",
         holderEvidenceFileId: (await makeOwnerFile(actors.financeDirector.id)).id,
-        accountNumber: bankAccountNo,
-        confirmationPassword: password
+        recordedByUserId: actors.financeStaff.id,
+        confirmedByUserId: actors.financeDirector.id,
+        reason: "早于接管日的公司自有本金银行入账"
       });
       const earlyCompanyOwned = await exchange(
         "s4-company-owned-early-409",
@@ -1125,7 +1106,7 @@ testFn(
           scopeKey: `company:${companyA.id}`,
           expectedRegistrationId: companyOwnedRes.body.registrationId,
           idempotencyKey: randomUUID(),
-          observationReference: `contract-bank:${earlyBankVerification.id}`,
+          observationReference: earlyBankVerification.reference,
           ownershipEvidence: "早于接管日自有本金误录"
         }
       );

@@ -688,7 +688,7 @@ export class ContractRelationshipLedgerService {
       if (section === "payments") {
         const proxy = await tx.contractProxyExecution.findMany({where:{...scope,status:"confirmed",occurredAt:{lte:cutoff}},take:MAX_ROWS+1});assertBounded(proxy);
         for(const p of proxy){
-          const frozen=p.frozenSource as unknown as import("./contract-proxy-source").ProxySource;
+          const frozen=p.frozenSource as unknown as {contractRelationship:"inside"|"outside";reference:string;counterparty:string;companyEntityId:string|null;debtor:{kind:string;id:string;name:string};actualPayer:{kind:string;id:string;name:string};payee:{kind:string;id:string;name:string}};
           const involved=[frozen.debtor,frozen.actualPayer].filter(p=>p.kind==="participating_company");for(const party of involved)involvedCompanies.set(party.id,party.name);
           const row={...base(p.projectId,p.id,frozen.contractRelationship),involvedCompanyIds:involved.map(p=>p.id),reference:frozen.reference,name:frozen.reference,signingParty:frozen.debtor.name,counterparty:frozen.counterparty,companyEntityId:frozen.companyEntityId,actualPayer:p.entryKind==="repayment"?frozen.debtor.name:p.entryKind==="refund"?frozen.payee.name:frozen.actualPayer.name,amountCents:(p.entryKind==="refund"?-p.amountCents:p.amountCents).toString(),occurredAt:p.occurredAt.toISOString(),createdAt:toIsoTimestamp(p.createdAt)??p.occurredAt.toISOString(),accountingEffect:p.entryKind==="repayment"?"归还代付往来；不再核销下游欠款、不增加成本":p.entryKind==="refund"?"退款恢复应付和资金，冲回代付往来；不是收入":"代付核销原下游应付一次，形成主体往来；不改变原合同分类",detailPath:`/资金执行案件?projectId=${encodeURIComponent(p.projectId)}`};
           // 主体间归还单列说明，不加进对外下游实付小计。

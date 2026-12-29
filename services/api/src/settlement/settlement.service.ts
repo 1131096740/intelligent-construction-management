@@ -146,27 +146,6 @@ export class SettlementService {
       missingOperatingSourceReplayService()
   ) {}
 
-  private async useSettlementExceptionQuotaUsage(
-    tx: Prisma.TransactionClient,
-    settlementId: string,
-    actorUserId: string
-  ) {
-    const updated = await tx.projectSettlementExceptionQuotaUsage.updateMany({
-      where: { settlementId, status: "occupied" },
-      data: { status: "used" }
-    });
-
-    if (updated.count > 0) {
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "settlement.exception_quota.use",
-        businessType: "settlement",
-        businessId: settlementId,
-        metadata: { usedUsageCount: updated.count }
-      });
-    }
-  }
-
   async uploadArchiveFile(
     settlementId: string,
     actorUserId: string,
@@ -336,7 +315,6 @@ export class SettlementService {
           where: { id: settlement.id }, data: { status: "effective" satisfies SettlementStatus }
         });
         await this.closeContractAfterFinalSettlement(tx, effectiveSettlement, actorUserId);
-        await this.useSettlementExceptionQuotaUsage(tx, settlement.id, actorUserId);
         await this.appendOperatingSettlement(
           tx,
           effectiveSettlement.projectId,
@@ -393,7 +371,6 @@ export class SettlementService {
       });
 
       await this.closeContractAfterFinalSettlement(tx, effectiveSettlement, actorUserId);
-      await this.useSettlementExceptionQuotaUsage(tx, settlement.id, actorUserId);
       await this.appendOperatingSettlement(
         tx,
         effectiveSettlement.projectId,

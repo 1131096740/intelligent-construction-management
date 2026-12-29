@@ -871,8 +871,6 @@ export class PermissionGuard implements CanActivate {
     const settlementIdFromParams = this.readOptionalStringResourceId(request.params, "settlementId");
     const contractBillIdFromParams = this.readOptionalStringResourceId(request.params, "billId");
     const targetContractVersionId = this.readOptionalStringResourceId(request.params, "toContractVersionId");
-    const negotiationRoundId = this.readOptionalStringResourceId(request.params, "roundId");
-    const contractDifferenceId = this.readOptionalStringResourceId(request.params, "differenceId");
     const offlineRevisionId = this.readOptionalStringResourceId(request.params, "revisionId");
     const takeoverIdFromParams = this.readOptionalStringResourceId(request.params, "takeoverId");
     const generatedDocumentId = this.readOptionalStringResourceId(request.params, "documentId");
@@ -993,18 +991,6 @@ export class PermissionGuard implements CanActivate {
 
     if (targetContractVersionId) {
       recordProjectId(await this.extractProjectIdFromContractVersion(targetContractVersionId));
-    }
-
-    if (negotiationRoundId) {
-      recordProjectId(
-        await this.extractProjectIdFromContractNegotiationRound(negotiationRoundId)
-      );
-    }
-
-    if (contractDifferenceId) {
-      recordProjectId(
-        await this.extractProjectIdFromContractDocumentDifference(contractDifferenceId)
-      );
     }
 
     if (offlineRevisionId && !takeoverIdFromParams) {
@@ -1208,28 +1194,6 @@ export class PermissionGuard implements CanActivate {
     return projectId;
   }
 
-  private async extractProjectIdFromContractNegotiationRound(roundId: string) {
-    if (this.supportsRawSqlJoin(typeof this.prisma.contractNegotiationRound?.findUnique === "function")) {
-      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
-        SELECT c."projectId"
-        FROM "ContractNegotiationRound" r
-        JOIN "ContractVersion" cv ON cv."id" = r."contractVersionId"
-        JOIN "Contract" c ON c."id" = cv."contractId"
-        WHERE r."id" = ${roundId}
-        LIMIT 1
-      `);
-      if (!rows[0]?.projectId) {
-        throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
-      }
-      return rows[0].projectId;
-    }
-    const round = await this.prisma.contractNegotiationRound.findUnique({
-      where: { id: roundId },
-      select: { contractVersionId: true }
-    });
-    return this.requireContractDocumentProjectId(round?.contractVersionId);
-  }
-
   private async extractProjectIdFromContractOfflineRevision(revisionId: string) {
     if (this.supportsRawSqlJoin(typeof this.prisma.contractOfflineRevision?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
@@ -1272,50 +1236,6 @@ export class PermissionGuard implements CanActivate {
       select: { contractVersionId: true }
     });
     return this.requireContractDocumentProjectId(document?.contractVersionId);
-  }
-
-  private async extractProjectIdFromContractDocumentDifference(
-    differenceId: string
-  ) {
-    if (this.supportsRawSqlJoin(typeof this.prisma.contractDocumentDifference?.findUnique === "function")) {
-      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
-        SELECT c."projectId"
-        FROM "ContractDocumentDifference" diff
-        JOIN "ContractDocumentComparison" cmp ON cmp."id" = diff."comparisonId"
-        LEFT JOIN "ContractOfflineRevision" rev ON rev."id" = cmp."offlineRevisionId"
-        LEFT JOIN "ContractNegotiationRound" rnd ON rnd."id" = cmp."negotiationRoundId"
-        JOIN "ContractVersion" cv ON cv."id" = CASE WHEN cmp."offlineRevisionId" IS NOT NULL THEN rev."contractVersionId" ELSE rnd."contractVersionId" END
-        JOIN "Contract" c ON c."id" = cv."contractId"
-        WHERE diff."id" = ${differenceId}
-        LIMIT 1
-      `);
-      if (!rows[0]?.projectId) {
-        throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
-      }
-      return rows[0].projectId;
-    }
-    const difference = await this.prisma.contractDocumentDifference.findUnique({
-      where: { id: differenceId },
-      select: { comparisonId: true }
-    });
-    if (!difference) {
-      throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
-    }
-    const comparison = await this.prisma.contractDocumentComparison.findUnique({
-      where: { id: difference.comparisonId },
-      select: { negotiationRoundId: true, offlineRevisionId: true }
-    });
-    if (!comparison) {
-      throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
-    }
-    if (comparison.offlineRevisionId) {
-      return this.extractProjectIdFromContractOfflineRevision(
-        comparison.offlineRevisionId
-      );
-    }
-    return this.extractProjectIdFromContractNegotiationRound(
-      comparison.negotiationRoundId
-    );
   }
 
   private async requireContractDocumentProjectId(

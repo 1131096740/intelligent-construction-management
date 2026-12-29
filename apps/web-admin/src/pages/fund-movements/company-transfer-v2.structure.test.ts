@@ -35,7 +35,6 @@ describe("CompanyTransferPage V2 fund-account linkage & role governance", () => 
     expect(page).toContain("登记实际转账");
     expect(page).toContain("冲销该笔转账");
     expect(page).toContain("minRegisteredPaidOn");
-    expect(page).toContain("hasLegacyV1ActiveRows");
   });
 
   it("integrates JgInlineFileGallery for transfer evidence and registered bank vouchers with preview-blob resolution", () => {

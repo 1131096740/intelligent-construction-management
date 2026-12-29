@@ -3,7 +3,6 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractDocumentService } from "./contract-document.service";
 import { QueueContractDocumentDto } from "./dto/queue-contract-document.dto";
 import { ContractNegotiationService } from "./contract-negotiation.service";
@@ -16,7 +15,6 @@ export class ContractDocumentController {
   ) {}
 
   @Post("contract-workbench/:contractVersionId/documents")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.create")
   queue(
     @Param("contractVersionId") contractVersionId: string,
@@ -54,7 +52,6 @@ export class ContractDocumentController {
   }
 
   @Post("contract-documents/:documentId/retry")
-  @ContractCutoverSurface()
   @RequireProjectRole("contract.create")
   retry(
     @Param("documentId") documentId: string,

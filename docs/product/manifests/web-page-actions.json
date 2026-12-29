@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 684,
+    "registeredActionCount": 655,
     "pageActionCount": 101,
-    "backgroundActionCount": 583,
-    "reachableVueFileCount": 318,
-    "routeRootCount": 114,
-    "totalVueFileCount": 322,
-    "parsedVueFileCount": 322,
-    "reachableProductionModuleCount": 581,
-    "templateEventDirectiveCount": 3175,
+    "backgroundActionCount": 554,
+    "reachableVueFileCount": 312,
+    "routeRootCount": 112,
+    "totalVueFileCount": 316,
+    "parsedVueFileCount": 316,
+    "reachableProductionModuleCount": 571,
+    "templateEventDirectiveCount": 3116,
     "propCallbackDirectiveCount": 0,
-    "coveredProductionMutationConsumerCount": 678,
-    "candidateProductionMutationConsumerCount": 678,
-    "acceptedProductionMutationConsumerCount": 678,
-    "productionMutationConsumerPairCount": 678,
+    "coveredProductionMutationConsumerCount": 649,
+    "candidateProductionMutationConsumerCount": 649,
+    "acceptedProductionMutationConsumerCount": 649,
+    "productionMutationConsumerPairCount": 649,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 588,
-    "reachableProductionModuleCount": 581,
-    "totalVueFileCount": 322,
-    "parsedVueFileCount": 322
+    "totalProductionModuleCount": 578,
+    "reachableProductionModuleCount": 571,
+    "totalVueFileCount": 316,
+    "parsedVueFileCount": 316
   },
   "actions": [
     {
@@ -4248,7 +4248,7 @@
         "event": "call",
         "handler": "abandonCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1573,
+        "sourceLine": 1567,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4376,7 +4376,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1555,
+        "sourceLine": 1549,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4440,7 +4440,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1579,
+        "sourceLine": 1573,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4504,7 +4504,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 1627,
+        "sourceLine": 1621,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4537,12 +4537,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
@@ -4585,12 +4583,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
@@ -4628,7 +4624,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1585,
+        "sourceLine": 1579,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4692,7 +4688,7 @@
         "event": "call",
         "handler": "executeCompanyTransferRegisteredWithCapability",
         "kind": "background_call",
-        "sourceLine": 1602,
+        "sourceLine": 1596,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4823,7 +4819,7 @@
         "event": "call",
         "handler": "resubmitCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1567,
+        "sourceLine": 1561,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4887,7 +4883,7 @@
         "event": "call",
         "handler": "reverseCompanyTransferRegisteredExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1611,
+        "sourceLine": 1605,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4953,7 +4949,7 @@
         "event": "call",
         "handler": "saveCompanyTransferDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1561,
+        "sourceLine": 1555,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5017,7 +5013,7 @@
         "event": "call",
         "handler": "uploadCompanyTransferRegisteredVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 1591,
+        "sourceLine": 1585,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5084,7 +5080,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1621,
+        "sourceLine": 1615,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5123,11 +5119,9 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "causalVerified": true,
@@ -5801,624 +5795,6 @@
             "localCallChain": [
               "uploadContractArchivePrivateFileWithCapability",
               "uploadPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.decideBankVerification",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideBankVerificationWithCapability",
-        "kind": "background_call",
-        "sourceLine": 88,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "wrapper": "decideBankVerification",
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/decision",
-          "normalizedKey": "POST /contract-bank-verifications/:param/decision",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-bank-verifications/:id/decision",
-            "normalizedKey": "POST /contract-bank-verifications/:param/decision",
-            "controller": "ContractBankVerificationController",
-            "handler": "decide",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "decideBankVerificationWithCapability",
-              "decideBankVerification"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.downloadPrivateFileByTicket",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadPrivateFileByTicketWithCapability",
-        "kind": "background_call",
-        "sourceLine": 100,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReadEvidence",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "downloadPrivateFileByTicket",
-          "method": "GET",
-          "path": "/files/:param/download-ticket-capability",
-          "normalizedKey": "GET /files/:param/download-ticket-capability",
-          "bodyKind": "none",
-          "nestRoute": {
-            "method": "GET",
-            "path": "/files/:fileId/download-ticket-capability",
-            "normalizedKey": "GET /files/:param/download-ticket-capability",
-            "controller": "FileController",
-            "handler": "downloadTicketCapability",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "downloadPrivateFileByTicketWithCapability",
-              "downloadPrivateFileByTicket"
-            ]
-          },
-          "ticketFollowups": [
-            {
-              "kind": "ticket_followup",
-              "sourceLine": 170,
-              "method": "GET",
-              "ticketField": "downloadUrl",
-              "bodyKind": "none"
-            }
-          ]
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "downloadPrivateFileByTicket",
-          "method": "POST",
-          "path": "/files/:param/download-ticket",
-          "normalizedKey": "POST /files/:param/download-ticket",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files/:fileId/download-ticket",
-            "normalizedKey": "POST /files/:param/download-ticket",
-            "controller": "FileController",
-            "handler": "createDownloadTicket",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "downloadPrivateFileByTicketWithCapability",
-              "downloadPrivateFileByTicket"
-            ]
-          },
-          "ticketFollowups": [
-            {
-              "kind": "ticket_followup",
-              "sourceLine": 170,
-              "method": "GET",
-              "ticketField": "downloadUrl",
-              "bodyKind": "none"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonBankVerificationDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 82,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "wrapper": "abandonBankVerificationDraft",
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/abandon",
-          "normalizedKey": "POST /contract-bank-verifications/:param/abandon",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-bank-verifications/:id/abandon",
-            "normalizedKey": "POST /contract-bank-verifications/:param/abandon",
-            "controller": "ContractBankVerificationController",
-            "handler": "abandonDraft",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonBankVerificationDraftWithCapability",
-              "abandonBankVerificationDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitBankVerificationDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 76,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "wrapper": "resubmitBankVerificationDraft",
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/resubmit",
-          "normalizedKey": "POST /contract-bank-verifications/:param/resubmit",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-bank-verifications/:id/resubmit",
-            "normalizedKey": "POST /contract-bank-verifications/:param/resubmit",
-            "controller": "ContractBankVerificationController",
-            "handler": "resubmitDraft",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "resubmitBankVerificationDraftWithCapability",
-              "resubmitBankVerificationDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateBankVerificationDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 70,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "wrapper": "updateBankVerificationDraft",
-          "method": "PATCH",
-          "path": "/contract-bank-verifications/:param/draft",
-          "normalizedKey": "PATCH /contract-bank-verifications/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/contract-bank-verifications/:id/draft",
-            "normalizedKey": "PATCH /contract-bank-verifications/:param/draft",
-            "controller": "ContractBankVerificationController",
-            "handler": "updateDraft",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "updateBankVerificationDraftWithCapability",
-              "updateBankVerificationDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.prepareBankVerification",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareBankVerificationWithCapability",
-        "kind": "background_call",
-        "sourceLine": 58,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "wrapper": "prepareBankVerification",
-          "method": "POST",
-          "path": "/contract-bank-verifications",
-          "normalizedKey": "POST /contract-bank-verifications",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-bank-verifications",
-            "normalizedKey": "POST /contract-bank-verifications",
-            "controller": "ContractBankVerificationController",
-            "handler": "prepare",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "prepareBankVerificationWithCapability",
-              "prepareBankVerification"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.uploadPrivateFile",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability",
-        "kind": "background_call",
-        "sourceLine": 94,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "uploadPrivateFile",
-          "method": "POST",
-          "path": "/files",
-          "normalizedKey": "POST /files",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files",
-            "normalizedKey": "POST /files",
-            "controller": "FileController",
-            "handler": "upload",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director",
-              "contract_staff",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "uploadPrivateFileWithCapability",
-              "uploadPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-bank-verification.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/公司互转台账",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawBankVerificationWithCapability",
-        "kind": "background_call",
-        "sourceLine": 64,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-          "wrapper": "withdrawBankVerification",
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/withdraw",
-          "normalizedKey": "POST /contract-bank-verifications/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-bank-verifications/:id/withdraw",
-            "normalizedKey": "POST /contract-bank-verifications/:param/withdraw",
-            "controller": "ContractBankVerificationController",
-            "handler": "withdraw",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawBankVerificationWithCapability",
-              "withdrawBankVerification"
             ]
           },
           "ticketFollowups": []
@@ -9726,495 +9102,6 @@
             "localCallChain": [
               "withdrawContractLegacyDebtOffsetWithCapability",
               "withdrawContractLegacyDebtOffset"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.decideContractProxyExecution",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideContractProxyExecutionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 103,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "wrapper": "decideContractProxyExecution",
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/decision",
-          "normalizedKey": "POST /contract-proxy-executions/:param/decision",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-proxy-executions/:id/decision",
-            "normalizedKey": "POST /contract-proxy-executions/:param/decision",
-            "controller": "ContractProxyExecutionController",
-            "handler": "decide",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "decideContractProxyExecutionWithCapability",
-              "decideContractProxyExecution"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonContractProxyExecutionDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 97,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "wrapper": "abandonContractProxyExecutionDraft",
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/abandon",
-          "normalizedKey": "POST /contract-proxy-executions/:param/abandon",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-proxy-executions/:id/abandon",
-            "normalizedKey": "POST /contract-proxy-executions/:param/abandon",
-            "controller": "ContractProxyExecutionController",
-            "handler": "abandonDraft",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonContractProxyExecutionDraftWithCapability",
-              "abandonContractProxyExecutionDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitContractProxyExecutionDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 91,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "wrapper": "resubmitContractProxyExecutionDraft",
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/resubmit",
-          "normalizedKey": "POST /contract-proxy-executions/:param/resubmit",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-proxy-executions/:id/resubmit",
-            "normalizedKey": "POST /contract-proxy-executions/:param/resubmit",
-            "controller": "ContractProxyExecutionController",
-            "handler": "resubmitDraft",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "resubmitContractProxyExecutionDraftWithCapability",
-              "resubmitContractProxyExecutionDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateContractProxyExecutionDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 85,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "wrapper": "updateContractProxyExecutionDraft",
-          "method": "PATCH",
-          "path": "/contract-proxy-executions/:param/draft",
-          "normalizedKey": "PATCH /contract-proxy-executions/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/contract-proxy-executions/:id/draft",
-            "normalizedKey": "PATCH /contract-proxy-executions/:param/draft",
-            "controller": "ContractProxyExecutionController",
-            "handler": "updateDraft",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "updateContractProxyExecutionDraftWithCapability",
-              "updateContractProxyExecutionDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.prepareContractProxyExecution",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareContractProxyExecutionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 73,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "wrapper": "prepareContractProxyExecution",
-          "method": "POST",
-          "path": "/contract-proxy-executions",
-          "normalizedKey": "POST /contract-proxy-executions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-proxy-executions",
-            "normalizedKey": "POST /contract-proxy-executions",
-            "controller": "ContractProxyExecutionController",
-            "handler": "prepare",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "prepareContractProxyExecutionWithCapability",
-              "prepareContractProxyExecution"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.uploadPrivateFile",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability",
-        "kind": "background_call",
-        "sourceLine": 109,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "uploadPrivateFile",
-          "method": "POST",
-          "path": "/files",
-          "normalizedKey": "POST /files",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files",
-            "normalizedKey": "POST /files",
-            "controller": "FileController",
-            "handler": "upload",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director",
-              "contract_staff",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "uploadPrivateFileWithCapability",
-              "uploadPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "contract-proxy-execution.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawContractProxyExecutionWithCapability",
-        "kind": "background_call",
-        "sourceLine": 79,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-          "wrapper": "withdrawContractProxyExecution",
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/withdraw",
-          "normalizedKey": "POST /contract-proxy-executions/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-proxy-executions/:id/withdraw",
-            "normalizedKey": "POST /contract-proxy-executions/:param/withdraw",
-            "controller": "ContractProxyExecutionController",
-            "handler": "withdraw",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawContractProxyExecutionWithCapability",
-              "withdrawContractProxyExecution"
             ]
           },
           "ticketFollowups": []
@@ -13610,42 +12497,6 @@
           "apiFile": "apps/web-admin/src/api/duty-sms.api.ts",
           "wrapper": "retryDutySms",
           "method": "POST",
-          "path": "/contract-bank-verifications/:param/duty-sms/retry",
-          "normalizedKey": "POST /contract-bank-verifications/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-bank-verifications/:id/duty-sms/retry",
-            "normalizedKey": "POST /contract-bank-verifications/:param/duty-sms/retry",
-            "controller": "ContractBankVerificationController",
-            "handler": "retryDutySms",
-            "sourceFile": "services/api/src/contract-ledger/contract-bank-verification.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "retry",
-              "retryDutySms"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/duty-sms.api.ts",
-          "wrapper": "retryDutySms",
-          "method": "POST",
           "path": "/contract-economic-reviews/:param/duty-sms/retry",
           "normalizedKey": "POST /contract-economic-reviews/:param/duty-sms/retry",
           "bodyKind": "json",
@@ -13656,42 +12507,6 @@
             "controller": "ContractEconomicReviewController",
             "handler": "retryDutySms",
             "sourceFile": "services/api/src/contract-ledger/contract-economic-review.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "retry",
-              "retryDutySms"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/duty-sms.api.ts",
-          "wrapper": "retryDutySms",
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/duty-sms/retry",
-          "normalizedKey": "POST /contract-proxy-executions/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/contract-proxy-executions/:id/duty-sms/retry",
-            "normalizedKey": "POST /contract-proxy-executions/:param/duty-sms/retry",
-            "controller": "ContractProxyExecutionController",
-            "handler": "retryDutySms",
-            "sourceFile": "services/api/src/contract-ledger/contract-proxy-execution.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
             "guardAuthorization": "authenticated_only",
@@ -14041,78 +12856,6 @@
             ]
           },
           "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/duty-sms.api.ts",
-          "wrapper": "retryDutySms",
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/duty-sms/retry",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-contract-amount-revisions/:id/duty-sms/retry",
-            "normalizedKey": "POST /upward-contract-amount-revisions/:param/duty-sms/retry",
-            "controller": "UpwardContractAmountController",
-            "handler": "retryDutySms",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "retry",
-              "retryDutySms"
-            ]
-          },
-          "ticketFollowups": []
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/duty-sms.api.ts",
-          "wrapper": "retryDutySms",
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/duty-sms/retry",
-          "normalizedKey": "POST /upward-receipt-matches/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-receipt-matches/:id/duty-sms/retry",
-            "normalizedKey": "POST /upward-receipt-matches/:param/duty-sms/retry",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "retryDutySms",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/DutySmsStatusPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "retry",
-              "retryDutySms"
-            ]
-          },
-          "ticketFollowups": []
         }
       ]
     },
@@ -14120,12 +12863,10 @@
       "id": "employee.admin-phone-change",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/components/AccountPhoneChangeDialog.vue",
       "trigger": {
@@ -14189,15 +12930,13 @@
       "id": "employee.admin-phone-change-sms",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
         "/forgot-password",
         "/register",
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "sourceFile": "apps/web-admin/src/components/SmsCodeField.vue",
       "trigger": {
@@ -14262,13 +13001,11 @@
       "usage": "background",
       "routePaths": [
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "ownerRoutePaths": [
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "sourceFile": "apps/web-admin/src/components/AccountCredentialDialog.vue",
       "trigger": {
@@ -14564,13 +13301,11 @@
       "usage": "background",
       "routePaths": [
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "ownerRoutePaths": [
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "sourceFile": "apps/web-admin/src/components/AccountCredentialDialog.vue",
       "trigger": {
@@ -14639,8 +13374,7 @@
         "/forgot-password",
         "/register",
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "sourceFile": "apps/web-admin/src/components/SmsCodeField.vue",
       "trigger": {
@@ -14829,12 +13563,10 @@
       "id": "employee.review",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/EmployeeApplicationsCard.vue",
       "trigger": {
@@ -14906,8 +13638,7 @@
         "/forgot-password",
         "/register",
         "/员工管理",
-        "/系统配置",
-        "/组织权限"
+        "/系统配置"
       ],
       "sourceFile": "apps/web-admin/src/components/SmsCodeField.vue",
       "trigger": {
@@ -29962,12 +28693,10 @@
       "id": "organization.department.create",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationDetailsDrawer.vue",
       "trigger": {
@@ -30031,12 +28760,10 @@
       "id": "organization.department.update",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationDetailsDrawer.vue",
       "trigger": {
@@ -30100,12 +28827,10 @@
       "id": "organization.role-addition.apply",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleAdditionDrawer.vue",
       "trigger": {
@@ -30177,12 +28902,10 @@
       "id": "organization.role-addition.preview",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleAdditionDrawer.vue",
       "trigger": {
@@ -30254,12 +28977,10 @@
       "id": "organization.role-removal.apply",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleRemovalDrawer.vue",
       "trigger": {
@@ -30331,12 +29052,10 @@
       "id": "organization.role-removal.preview",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationRoleRemovalDrawer.vue",
       "trigger": {
@@ -30408,12 +29127,10 @@
       "id": "organization.user.create",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationUserCreationDrawer.vue",
       "trigger": {
@@ -30485,12 +29202,10 @@
       "id": "organization.user.update",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/components/OrganizationDetailsDrawer.vue",
       "trigger": {
@@ -35540,7 +34255,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 3399,
+        "sourceLine": 3334,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35605,7 +34320,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 3423,
+        "sourceLine": 3358,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35672,7 +34387,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 3411,
+        "sourceLine": 3346,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35737,7 +34452,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 3524,
+        "sourceLine": 3447,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35788,71 +34503,6 @@
       ]
     },
     {
-      "id": "payment-detail.finance-record",
-      "usage": "background",
-      "routePaths": [
-        "/付款管理/:paymentId"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理/:paymentId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "recordPaymentFinanceWithCapability",
-        "kind": "background_call",
-        "sourceLine": 3474,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "record_finance",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-          "wrapper": "recordPaymentFinance",
-          "method": "POST",
-          "path": "/payments/:param/finance-records",
-          "normalizedKey": "POST /payments/:param/finance-records",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/payments/:paymentId/finance-records",
-            "normalizedKey": "POST /payments/:param/finance-records",
-            "controller": "PaymentController",
-            "handler": "recordFinance",
-            "sourceFile": "services/api/src/payment/payment.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "payment.finance_record"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "recordPaymentFinanceWithCapability",
-              "recordPaymentFinance"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "payment-detail.pdf-archive",
       "usage": "background",
       "routePaths": [
@@ -35867,7 +34517,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 3486,
+        "sourceLine": 3409,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -35968,7 +34618,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 3465,
+        "sourceLine": 3400,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36033,7 +34683,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3387,
+        "sourceLine": 3322,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36098,7 +34748,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 3503,
+        "sourceLine": 3426,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36163,7 +34813,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 3515,
+        "sourceLine": 3438,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36228,7 +34878,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 3363,
+        "sourceLine": 3298,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -36293,7 +34943,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 883,
+        "sourceLine": 847,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -37657,7 +36307,7 @@
         "event": "call",
         "handler": "savePaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 3375,
+        "sourceLine": 3310,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -37841,13 +36491,10 @@
       "id": "personnel.change.apply",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限",
-        "/项目花名册"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "trigger": {
@@ -37911,13 +36558,10 @@
       "id": "personnel.change.preview",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/组织权限"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限",
-        "/项目花名册"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "trigger": {
@@ -43203,13 +41847,10 @@
       "id": "project.roster.apply",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/项目花名册"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限",
-        "/项目花名册"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "trigger": {
@@ -43273,13 +41914,10 @@
       "id": "project.roster.preview",
       "usage": "background",
       "routePaths": [
-        "/员工管理",
-        "/项目花名册"
+        "/员工管理"
       ],
       "ownerRoutePaths": [
-        "/员工管理",
-        "/组织权限",
-        "/项目花名册"
+        "/员工管理"
       ],
       "sourceFile": "apps/web-admin/src/pages/organization/personnel-authorized-actions.ts",
       "trigger": {
@@ -50033,909 +48671,6 @@
             "localCallChain": [
               "handleWithdrawApproval",
               "withdrawTemporaryContractAdvanceApproval"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.decideUpwardAmount",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideUpwardAmountWithCapability",
-        "kind": "background_call",
-        "sourceLine": 128,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "wrapper": "decideUpwardAmount",
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/decision",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/decision",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-contract-amount-revisions/:id/decision",
-            "normalizedKey": "POST /upward-contract-amount-revisions/:param/decision",
-            "controller": "UpwardContractAmountController",
-            "handler": "decide",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "decideUpwardAmountWithCapability",
-              "decideUpwardAmount"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonUpwardAmountDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 122,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "wrapper": "abandonUpwardAmountDraft",
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/abandon",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/abandon",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-contract-amount-revisions/:id/abandon",
-            "normalizedKey": "POST /upward-contract-amount-revisions/:param/abandon",
-            "controller": "UpwardContractAmountController",
-            "handler": "abandonDraft",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonUpwardAmountDraftWithCapability",
-              "abandonUpwardAmountDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitUpwardAmountDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 116,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "wrapper": "resubmitUpwardAmountDraft",
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/resubmit",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/resubmit",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-contract-amount-revisions/:id/resubmit",
-            "normalizedKey": "POST /upward-contract-amount-revisions/:param/resubmit",
-            "controller": "UpwardContractAmountController",
-            "handler": "resubmitDraft",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "resubmitUpwardAmountDraftWithCapability",
-              "resubmitUpwardAmountDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateUpwardAmountDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 110,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "wrapper": "updateUpwardAmountDraft",
-          "method": "PATCH",
-          "path": "/upward-contract-amount-revisions/:param/draft",
-          "normalizedKey": "PATCH /upward-contract-amount-revisions/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/upward-contract-amount-revisions/:id/draft",
-            "normalizedKey": "PATCH /upward-contract-amount-revisions/:param/draft",
-            "controller": "UpwardContractAmountController",
-            "handler": "updateDraft",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "updateUpwardAmountDraftWithCapability",
-              "updateUpwardAmountDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.prepareUpwardAmount",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareUpwardAmountWithCapability",
-        "kind": "background_call",
-        "sourceLine": 98,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "wrapper": "prepareUpwardAmount",
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions",
-          "normalizedKey": "POST /upward-contract-amount-revisions",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-contract-amount-revisions",
-            "normalizedKey": "POST /upward-contract-amount-revisions",
-            "controller": "UpwardContractAmountController",
-            "handler": "prepare",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "prepareUpwardAmountWithCapability",
-              "prepareUpwardAmount"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.uploadPrivateFile",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability",
-        "kind": "background_call",
-        "sourceLine": 134,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "wrapper": "uploadPrivateFile",
-          "method": "POST",
-          "path": "/files",
-          "normalizedKey": "POST /files",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/files",
-            "normalizedKey": "POST /files",
-            "controller": "FileController",
-            "handler": "upload",
-            "sourceFile": "services/api/src/file/file.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "positions",
-            "isPublic": false,
-            "requiredPositions": [
-              "contract_director",
-              "contract_staff",
-              "finance_accountant",
-              "finance_director",
-              "finance_staff"
-            ],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "uploadPrivateFileWithCapability",
-              "uploadPrivateFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-contract-amount.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/项目经营"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawUpwardAmountWithCapability",
-        "kind": "background_call",
-        "sourceLine": 104,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-          "wrapper": "withdrawUpwardAmount",
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/withdraw",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-contract-amount-revisions/:id/withdraw",
-            "normalizedKey": "POST /upward-contract-amount-revisions/:param/withdraw",
-            "controller": "UpwardContractAmountController",
-            "handler": "withdraw",
-            "sourceFile": "services/api/src/contract-ledger/upward-contract-amount.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawUpwardAmountWithCapability",
-              "withdrawUpwardAmount"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.decideReceiptMatch",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "decideReceiptMatchWithCapability",
-        "kind": "background_call",
-        "sourceLine": 81,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canReview",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "wrapper": "decideReceiptMatch",
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/decision",
-          "normalizedKey": "POST /upward-receipt-matches/:param/decision",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-receipt-matches/:id/decision",
-            "normalizedKey": "POST /upward-receipt-matches/:param/decision",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "decide",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "decideReceiptMatchWithCapability",
-              "decideReceiptMatch"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.draft.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonReceiptMatchDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 75,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "wrapper": "abandonReceiptMatchDraft",
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/abandon",
-          "normalizedKey": "POST /upward-receipt-matches/:param/abandon",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-receipt-matches/:id/abandon",
-            "normalizedKey": "POST /upward-receipt-matches/:param/abandon",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "abandonDraft",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "abandonReceiptMatchDraftWithCapability",
-              "abandonReceiptMatchDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.draft.resubmit",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "resubmitReceiptMatchDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 69,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "wrapper": "resubmitReceiptMatchDraft",
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/resubmit",
-          "normalizedKey": "POST /upward-receipt-matches/:param/resubmit",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-receipt-matches/:id/resubmit",
-            "normalizedKey": "POST /upward-receipt-matches/:param/resubmit",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "resubmitDraft",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "resubmitReceiptMatchDraftWithCapability",
-              "resubmitReceiptMatchDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.draft.update",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateReceiptMatchDraftWithCapability",
-        "kind": "background_call",
-        "sourceLine": 63,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "wrapper": "updateReceiptMatchDraft",
-          "method": "PATCH",
-          "path": "/upward-receipt-matches/:param/draft",
-          "normalizedKey": "PATCH /upward-receipt-matches/:param/draft",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "PATCH",
-            "path": "/upward-receipt-matches/:id/draft",
-            "normalizedKey": "PATCH /upward-receipt-matches/:param/draft",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "updateDraft",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "updateReceiptMatchDraftWithCapability",
-              "updateReceiptMatchDraft"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.prepareReceiptMatch",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "prepareReceiptMatchWithCapability",
-        "kind": "background_call",
-        "sourceLine": 51,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "wrapper": "prepareReceiptMatch",
-          "method": "POST",
-          "path": "/upward-receipt-matches",
-          "normalizedKey": "POST /upward-receipt-matches",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-receipt-matches",
-            "normalizedKey": "POST /upward-receipt-matches",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "prepare",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "prepareReceiptMatchWithCapability",
-              "prepareReceiptMatch"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "upward-receipt-match.withdraw",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台"
-      ],
-      "ownerRoutePaths": [
-        "/付款管理",
-        "/历史经营接管",
-        "/合同台账",
-        "/合同工作台",
-        "/清分工作台",
-        "/项目经营"
-      ],
-      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawReceiptMatchWithCapability",
-        "kind": "background_call",
-        "sourceLine": 57,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canPrepare",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-          "wrapper": "withdrawReceiptMatch",
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/withdraw",
-          "normalizedKey": "POST /upward-receipt-matches/:param/withdraw",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/upward-receipt-matches/:id/withdraw",
-            "normalizedKey": "POST /upward-receipt-matches/:param/withdraw",
-            "controller": "UpwardReceiptMatchController",
-            "handler": "withdraw",
-            "sourceFile": "services/api/src/contract-ledger/upward-receipt-match.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "withdrawReceiptMatchWithCapability",
-              "withdrawReceiptMatch"
             ]
           },
           "ticketFollowups": []

@@ -124,7 +124,7 @@ const LABELS: Record<string, string> = {
   project_fund_plan: "项目资金计划审批",
   expense_claim: "费用审批",
   spot_procurement_version: "零采申请审批", spot_procurement_payment: "零采付款审批",
-  project_financing_quota: "垫资额度审批", project_settlement_exception_quota: "结算例外额度审批",
+  project_financing_quota: "垫资额度审批",
   general_procurement: "综合采购审批", company_transfer: "公司互转审批", fund_execution_case: "资金执行审批",
   contract_work_completion: "履约确认审批",
   temporary_contract_advance: "待补合同暂付款审批",
@@ -1725,22 +1725,6 @@ export class ApprovalProgressService {
           } satisfies ApprovalProgressBusinessMeta
         };
       }
-      case "project_settlement_exception_quota": {
-        const row = await db.projectSettlementExceptionQuota.findUnique({ where: { id }, select: {
-          projectId: true, requestedByUserId: true, status: true, amountCents: true, reason: true, createdAt: true
-        } });
-        if (!row) return null;
-        return {
-          ...row,
-          _meta: {
-            summary: cleanProgressText(row.reason) ?? "超结算付款例外额度",
-            amountCents: toOptionalBigInt(row.amountCents),
-            handlerUserId: cleanProgressText(row.requestedByUserId),
-            submittedAt: toProgressIso(row.createdAt),
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
-          } satisfies ApprovalProgressBusinessMeta
-        };
-      }
       case "fund_account_balance_registration": {
         if (typeof db.fundAccountBalanceRegistration?.findUnique !== "function") return null;
         const row = await db.fundAccountBalanceRegistration.findUnique({
@@ -1900,7 +1884,6 @@ export class ApprovalProgressService {
     const round = await db.approvalInstance.findUnique({ where: { id } });
     const flowTypes: Record<string, string[]> = {
       project_financing_quota: ["project_financing_quota.approve"],
-      project_settlement_exception_quota: ["settlement_exception_quota.approve"],
       fund_execution_case: ["fund_execution_case.approve"],
       external_contract_application: ["external_contract_outside", "external_contract_upward"],
       project_fund_plan: ["payment_plan.approve"]
@@ -2491,7 +2474,6 @@ export class ApprovalProgressService {
         // Mirror each domain's existing self-review eligibility, without performing its confirmation step.
         if (["expense_claim", "general_procurement"].includes(instance.businessType)) return identity.representedUserId === user.id && !identity.viaAssignment;
         if (instance.businessType === "project_financing_quota") return "requestedByRoleKey" in business && business.requestedByRoleKey === "finance_director" && index === 0 && identity.approvedRoleKey === "finance_director";
-        if (instance.businessType === "project_settlement_exception_quota") return true;
         try {
           assertOrdinaryApplicantCannotReview({
             applicantUserId: user.id, actorUserId: user.id, actorRoleKeys,
@@ -2530,7 +2512,7 @@ export class ApprovalProgressService {
         const selfReview = instance.applicantUserId === actorId || legacyOriginators?.includes(actorId);
         if (
           selfReview &&
-          !["fund_execution_case", "expense_claim", "general_procurement", "project_settlement_exception_quota"].includes(instance.businessType) &&
+          !["fund_execution_case", "expense_claim", "general_procurement"].includes(instance.businessType) &&
           !parallelSpot
         ) {
           const actorRoleKeys = allRoles(actorId);

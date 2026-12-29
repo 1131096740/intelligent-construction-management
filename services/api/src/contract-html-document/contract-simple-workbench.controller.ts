@@ -7,7 +7,6 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { type DiskOrMemoryUploadedFile, FileInterceptor } from "../file/uploaded-file";
 import { recordValue } from "./contract-html-document.types";
@@ -47,7 +46,6 @@ class FriendlyContractFileIdPipe implements PipeTransform<string, string> {
   }
 }
 
-@ContractCutoverSurface()
 @Controller("contract-drafts")
 export class ContractSimpleWorkbenchController {
   constructor(private readonly workbench: ContractSimpleWorkbenchService) {}

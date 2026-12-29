@@ -18,7 +18,6 @@ import { IsOptional, IsString } from "class-validator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import {
-  RequireGlobalPositions,
   RequireScopedPositions
 } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
@@ -53,7 +52,6 @@ import {
   VoidProjectOwnerContractDto,
   WithdrawProjectOwnerContractDto
 } from "./dto/project-owner-contract-actions.dto";
-import { ConfirmProjectUpstreamSettlementDto } from "./dto/confirm-project-upstream-settlement.dto";
 import { ConfirmProjectUpstreamFundFactDto } from "./dto/confirm-project-upstream-fund-fact.dto";
 import { ListProjectUpstreamFundFactsDto } from "./dto/list-project-upstream-fund-facts.dto";
 import { ListConstructionEnterprisePaidDto } from "./dto/list-construction-enterprise-paid.dto";
@@ -70,14 +68,11 @@ import { RecordProjectAffiliatePaymentFactDto } from "./dto/record-project-affil
 import { RecordProjectAffiliateSettlementFactDto } from "./dto/record-project-affiliate-settlement-fact.dto";
 import { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment.dto";
 import { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
-import { RecordProjectUpstreamSettlementDto } from "./dto/record-project-upstream-settlement.dto";
 import { RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
 import {
   AbandonProjectQuotaDto,
   ResubmitProjectFinancingQuotaDto,
-  ResubmitSettlementExceptionQuotaDto,
   UpdateProjectFinancingQuotaDraftDto,
-  UpdateSettlementExceptionQuotaDraftDto,
   WithdrawProjectQuotaDto
 } from "./dto/project-quota-draft.dto";
 import { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
@@ -223,12 +218,6 @@ export class ProjectController {
   @ServiceScopedAuth("服务层按登录人在各项目的实际经办权限返回可新建合同项目选项")
   contractCreateOptions(@CurrentUser() user: AuthenticatedUser) {
     return this.projects.listContractCreateOptions(user.id);
-  }
-
-  @Get("affiliate-mapping-report")
-  @RequireGlobalPositions("chairman", "general_manager", "deputy_general_manager", "contract_director")
-  affiliateMappingReport() {
-    return this.projects.getAffiliateMappingReport();
   }
 
   @Get("roster")
@@ -962,32 +951,6 @@ export class ProjectController {
     return this.uploadPrivateFile(file, user, idempotencyKey, "业主付款凭证");
   }
 
-  @Post(":projectId/upstream-settlements")
-  @RequireProjectRole("project.upstream_settlement.record")
-  recordUpstreamSettlement(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RecordProjectUpstreamSettlementDto
-  ) {
-    return this.projects.recordUpstreamSettlement(projectId, user.id, body);
-  }
-
-  @Post(":projectId/upstream-settlements/:upstreamSettlementId/confirmation")
-  @RequireProjectRole("project.upstream_settlement.confirm")
-  confirmUpstreamSettlement(
-    @Param("projectId") projectId: string,
-    @Param("upstreamSettlementId") upstreamSettlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ConfirmProjectUpstreamSettlementDto
-  ) {
-    return this.projects.confirmUpstreamSettlement(
-      projectId,
-      upstreamSettlementId,
-      user.id,
-      body
-    );
-  }
-
   @Get(":projectId/owner-contracts")
   @RequireScopedPositions(...LEDGER_READ_POSITION_KEYS)
   listOwnerContracts(
@@ -1326,58 +1289,5 @@ export class ProjectController {
     @Body() body: AbandonProjectQuotaDto
   ) {
     return this.projects.abandonProjectFinancingQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Get(":projectId/settlement-exception-quotas")
-  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
-  listSettlementExceptionQuotas(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.projects.listSettlementExceptionQuotas(projectId, user.id);
-  }
-
-  @Post(":projectId/settlement-exception-quotas/:quotaId/withdrawal")
-  @ServiceScopedAuth("服务层按结算例外额度发起人及首位审批同意前规则校验撤回权限")
-  withdrawSettlementExceptionQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: WithdrawProjectQuotaDto
-  ) {
-    return this.projects.withdrawSettlementExceptionQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Patch(":projectId/settlement-exception-quotas/:quotaId/draft")
-  @ServiceScopedAuth("服务层按结算例外额度草稿发起人校验编辑权限")
-  updateSettlementExceptionQuotaDraft(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: UpdateSettlementExceptionQuotaDraftDto
-  ) {
-    return this.projects.updateSettlementExceptionQuotaDraft(projectId, quotaId, user.id, body);
-  }
-
-  @Post(":projectId/settlement-exception-quotas/:quotaId/resubmission")
-  @ServiceScopedAuth("服务层按结算例外额度草稿发起人校验重提权限")
-  resubmitSettlementExceptionQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ResubmitSettlementExceptionQuotaDto
-  ) {
-    return this.projects.resubmitSettlementExceptionQuota(projectId, quotaId, user.id, body);
-  }
-
-  @Post(":projectId/settlement-exception-quotas/:quotaId/abandonment")
-  @ServiceScopedAuth("服务层按结算例外额度草稿发起人校验放弃权限")
-  abandonSettlementExceptionQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: AbandonProjectQuotaDto
-  ) {
-    return this.projects.abandonSettlementExceptionQuota(projectId, quotaId, user.id, body);
   }
 }

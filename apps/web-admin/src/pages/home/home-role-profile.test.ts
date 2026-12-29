@@ -68,7 +68,6 @@ describe("7-persona home profile and launcher ordering", () => {
     expect(profile.isOpsOnly).toBe(true);
     expect(profile.quickActions.map((item) => item.path)).toEqual([
       "/员工管理",
-      "/组织权限",
       "/审计日志",
       "/系统配置"
     ]);

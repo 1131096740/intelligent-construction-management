@@ -24,8 +24,6 @@ type ProjectMoneyBodyMethod =
   | "supplementAffiliateBusinessEvidence"
   | "recordAffiliateCompanyContract"
   | "confirmAffiliateCompanyContract"
-  | "recordUpstreamSettlement"
-  | "confirmUpstreamSettlement"
   | "recordOwnerContract"
   | "confirmOwnerContract"
   | "reviewProjectFinancingQuota"
@@ -44,8 +42,6 @@ const projectMoneyBodyIndex: Record<ProjectMoneyBodyMethod, number> = {
   supplementAffiliateBusinessEvidence: 3,
   recordAffiliateCompanyContract: 2,
   confirmAffiliateCompanyContract: 3,
-  recordUpstreamSettlement: 2,
-  confirmUpstreamSettlement: 3,
   recordOwnerContract: 2,
   confirmOwnerContract: 3,
   reviewProjectFinancingQuota: 3,
@@ -115,11 +111,19 @@ describe("ProjectController authorization wiring", () => {
     confirmationPassword: string;
   };
 
-  it("no longer exposes the 6 permanently retired legacy project write handlers", () => {
+  it("no longer exposes the permanently retired legacy project routes", () => {
     expect(ProjectController.prototype).not.toHaveProperty("recordReceipt");
     expect(ProjectController.prototype).not.toHaveProperty("recordProxyPayment");
+    expect(ProjectController.prototype).not.toHaveProperty("affiliateMappingReport");
+    expect(ProjectController.prototype).not.toHaveProperty("recordUpstreamSettlement");
+    expect(ProjectController.prototype).not.toHaveProperty("confirmUpstreamSettlement");
     expect(ProjectController.prototype).not.toHaveProperty("requestSettlementExceptionQuota");
     expect(ProjectController.prototype).not.toHaveProperty("reviewSettlementExceptionQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("settlementExceptionQuotas");
+    expect(ProjectController.prototype).not.toHaveProperty("withdrawSettlementExceptionQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("updateSettlementExceptionQuotaDraft");
+    expect(ProjectController.prototype).not.toHaveProperty("resubmitSettlementExceptionQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("abandonSettlementExceptionQuota");
     expect(ProjectController.prototype).not.toHaveProperty("requestProjectFinancingQuota");
     expect(ProjectController.prototype).not.toHaveProperty(
       "uploadProjectFinancingQuotaPrivateFile"
@@ -245,19 +249,6 @@ describe("ProjectController authorization wiring", () => {
       }
     ],
     [
-      "recordUpstreamSettlement",
-      {
-        settledAt: "2026-07-11",
-        reportedAmountCents: "12000",
-        approvedAmountCents: "10000",
-        approvingPartyName: "总包单位",
-        periodLabel: "2026-06",
-        isFinal: false,
-        voucherFileId: "file-1"
-      }
-    ],
-    ["confirmUpstreamSettlement", { confirmationPassword: "current-password" }],
-    [
       "recordOwnerContract",
       {
         ownerName: "建设单位",
@@ -356,20 +347,6 @@ describe("ProjectController authorization wiring", () => {
     expect(response.errors).toContain("上游资金确认幂等键必须是 UUID");
   });
 
-  it("rejects string isFinal without implicit boolean conversion", async () => {
-    const response = await getProjectMoneyValidationResponse("recordUpstreamSettlement", {
-      settledAt: "2026-07-11",
-      reportedAmountCents: "12000",
-      approvedAmountCents: "10000",
-      approvingPartyName: "总包单位",
-      periodLabel: "2026-06",
-      isFinal: "false",
-      voucherFileId: "file-1"
-    });
-
-    expect(response.errors).toContain("最终结算标记必须是布尔值");
-  });
-
   it.each([0, 10_000])("accepts owner contract tax rate boundary %s", async (taxRateBps) => {
     await expect(
       validateProjectMoneyBody("recordOwnerContract", {
@@ -406,18 +383,6 @@ describe("ProjectController authorization wiring", () => {
 
   it.each([
     [
-      "recordUpstreamSettlement",
-      {
-        settledAt: "2026-02-30",
-        reportedAmountCents: "100",
-        approvedAmountCents: "100",
-        approvingPartyName: "总包单位",
-        periodLabel: "2026-02",
-        voucherFileId: "file-1"
-      },
-      "对上结算日期格式不正确"
-    ],
-    [
       "recordOwnerContract",
       {
         ownerName: "建设单位",
@@ -440,10 +405,10 @@ describe("ProjectController authorization wiring", () => {
   });
 
   it("rejects empty required project money fields and unknown fields", async () => {
-    const requiredResponse = await getProjectMoneyValidationResponse("confirmUpstreamSettlement", {
+    const requiredResponse = await getProjectMoneyValidationResponse("confirmOwnerContract", {
       confirmationPassword: ""
     });
-    const unknownResponse = await getProjectMoneyValidationResponse("confirmUpstreamSettlement", {
+    const unknownResponse = await getProjectMoneyValidationResponse("confirmOwnerContract", {
       confirmationPassword: "current-password",
       internalSecret: "TOP-SECRET"
     });
@@ -519,16 +484,13 @@ describe("ProjectController authorization wiring", () => {
     );
   });
 
-  it("limits legacy affiliate mapping writes to master-data maintainers and exposes a read-only review report", () => {
+  it("limits legacy affiliate mapping writes to master-data maintainers", () => {
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, ProjectController.prototype.assignAffiliate)
     ).toBeUndefined();
     expect(
       Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, ProjectController.prototype.assignAffiliate)
     ).toBe("project.master_data.manage");
-    expect(
-      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, ProjectController.prototype.affiliateMappingReport)
-    ).toEqual(["chairman", "general_manager", "deputy_general_manager", "contract_director"]);
   });
 
   it("guards project overview with the management read policy so global positions can see every project", () => {
@@ -768,18 +730,6 @@ describe("ProjectController authorization wiring", () => {
     );
   });
 
-  it("guards project upstream settlement recording with budget project role", () => {
-    expect(
-      Reflect.getMetadata("requiredProjectAction", ProjectController.prototype.recordUpstreamSettlement)
-    ).toBe("project.upstream_settlement.record");
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        ProjectController.prototype.confirmUpstreamSettlement
-      )
-    ).toBe("project.upstream_settlement.confirm");
-  });
-
   it("guards project owner contract recording and confirmation with contract project roles", () => {
     expect(
       Reflect.getMetadata(
@@ -999,48 +949,6 @@ describe("ProjectController authorization wiring", () => {
       )).rejects.toBeInstanceOf(BadRequestException);
     }
   );
-
-  it("forwards project upstream settlement payload with authenticated user id", async () => {
-    const projects = { recordUpstreamSettlement: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      settledAt: "2026-07-02T00:00:00.000Z",
-      reportedAmountCents: "120000",
-      approvedAmountCents: "100000",
-      approvingPartyName: "总包单位",
-      periodLabel: "2026-06",
-      isFinal: false,
-      voucherFileId: "file-1"
-    };
-
-    await controller.recordUpstreamSettlement("project-1", { id: "budget-1" } as never, body);
-
-    expect(projects.recordUpstreamSettlement).toHaveBeenCalledWith(
-      "project-1",
-      "budget-1",
-      body
-    );
-  });
-
-  it("forwards upstream settlement confirmation metadata and actor", async () => {
-    const projects = { confirmUpstreamSettlement: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = { confirmationPassword: "current-password" };
-
-    await controller.confirmUpstreamSettlement(
-      "project-1",
-      "upstream-1",
-      { id: "budget-1" } as never,
-      body
-    );
-
-    expect(projects.confirmUpstreamSettlement).toHaveBeenCalledWith(
-      "project-1",
-      "upstream-1",
-      "budget-1",
-      body
-    );
-  });
 
   it("forwards project owner contract record payload with authenticated user id", async () => {
     const projects = { recordOwnerContract: jest.fn() };

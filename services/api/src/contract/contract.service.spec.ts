@@ -7430,15 +7430,8 @@ name: "签批人甲",
     expect((tx as Record<string, unknown>).contractDraftAttachment).toBeUndefined();
   });
 
-  it("closes active negotiation work while retaining completed comparison history", async () => {
+  it("stales active offline revisions while retaining completed comparison history", async () => {
     const tx = abandonDraftTx({
-      contractNegotiationRound: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "round-2" },
-          { id: "round-1" }
-        ]),
-        updateMany: jest.fn().mockResolvedValue({ count: 2 })
-      },
       contractOfflineRevision: {
         findMany: jest.fn().mockResolvedValue([
           { id: "offline-2" },
@@ -7462,25 +7455,6 @@ name: "签批人甲",
       action: "delete_pristine_draft"
     });
 
-    expect(tx.contractNegotiationRound.findMany).toHaveBeenCalledWith({
-      where: {
-        contractVersionId: "contract-version-1",
-        status: "open"
-      },
-      orderBy: { id: "asc" },
-      select: { id: true }
-    });
-    expect(tx.contractNegotiationRound.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ["round-2", "round-1"] },
-        status: "open"
-      },
-      data: {
-        status: "closed",
-        closedByUserId: "owner-1",
-        closedAt: expect.any(Date)
-      }
-    });
     expect(tx.contractOfflineRevision.findMany).toHaveBeenCalledWith({
       where: {
         contractVersionId: "contract-version-1",
@@ -7503,10 +7477,7 @@ name: "签批人甲",
     expect(tx.contractDocumentComparison.findMany).toHaveBeenCalledWith({
       where: {
         status: { in: ["queued", "processing"] },
-        OR: [
-          { negotiationRoundId: { in: ["round-2", "round-1"] } },
-          { offlineRevisionId: { in: ["offline-2", "offline-1"] } }
-        ]
+        offlineRevisionId: { in: ["offline-2", "offline-1"] }
       },
       orderBy: { id: "asc" },
       select: { id: true }
@@ -7527,7 +7498,7 @@ name: "签批人甲",
       tx,
       expect.objectContaining({
         metadata: expect.objectContaining({
-          negotiationRoundsClosedCount: 2,
+          negotiationRoundsClosedCount: 0,
           offlineRevisionsStaledCount: 2,
           documentComparisonsStaledCount: 2
         })

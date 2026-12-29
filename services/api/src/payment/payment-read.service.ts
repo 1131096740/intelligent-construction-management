@@ -137,7 +137,6 @@ import {
 } from "./settlement-payment-capacity";
 import { loadSettlementPaymentConfirmationFacts } from "./settlement-confirmation-facts";
 import { loadSignedSettlementPaymentBasis } from "./signed-settlement-payment-capacity";
-import { PAYMENT_FINANCE_ENTRY_DEFINITION } from "./payment-business-entry-definition";
 
 type RegisteredExecutionCapability = {
   supportedDomain: boolean;
@@ -2499,24 +2498,14 @@ export class PaymentReadService {
       blockedReasons.push("付款申请版本信息未读取，刷新详情后再试");
     }
 
-    const readSnapshots = (financeHistory: boolean) => this.prisma.$queryRaw<Array<{
+    const requestSnapshots = await this.prisma.$queryRaw<Array<{
       sceneKey: string; entityType: string; entityId: string; revision: number; definitionVersion: number;
       definitionSnapshot: Prisma.JsonValue; valuesSnapshot: Prisma.JsonValue; frozenAt: Date;
     }>>`
       SELECT * FROM public.jg_read_payment_detail_snapshots_v1(
-        ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text, ${financeHistory}::boolean
+        ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text, ${false}::boolean
       )
     `;
-    const financeSnapshots = financeRecords.length && canPerform("payment.finance_record", roleKeys)
-      ? await readSnapshots(true) : [];
-    const financeHistory: BusinessEntryFrozenSnapshot[] = financeSnapshots.map((snapshot) => ({
-      sceneKey: snapshot.sceneKey,
-      target: { projectId: payment.projectId, entityType: snapshot.entityType, entityId: snapshot.entityId },
-      revision: snapshot.revision, definitionVersion: snapshot.definitionVersion,
-      definition: snapshot.definitionSnapshot as unknown as BusinessEntrySceneDefinition,
-      values: snapshot.valuesSnapshot as unknown as Record<string, unknown>, frozenAt: snapshot.frozenAt.toISOString()
-    }));
-    const requestSnapshots = await readSnapshots(false);
     const businessEntryHistory: BusinessEntryFrozenSnapshot[] = requestSnapshots.map((snapshot) => ({
       sceneKey: snapshot.sceneKey,
       target: { projectId: payment.projectId, entityType: snapshot.entityType, entityId: snapshot.entityId },
@@ -2758,7 +2747,6 @@ export class PaymentReadService {
       paymentMatter: payment.paymentMatter ?? null,
       amountCalculationExplanation: payment.amountCalculationExplanation ?? null,
       businessEntryHistory,
-      financeEntry: { definition: PAYMENT_FINANCE_ENTRY_DEFINITION, history: financeHistory },
       title:
         payment.paymentSubjectType === "affiliate"
           ? `${payment.code} · ${resolvedContractName ? `${resolvedContractName} · ` : ""}施工企业付款需求审批单`
@@ -4457,7 +4445,7 @@ export class PaymentReadService {
     canRecordExecution: boolean,
     approvalReviewAccess: ApprovalReviewAccess,
     executionComplete: boolean,
-    financeRecordedAmountCents: bigint,
+    _financeRecordedAmountCents: bigint,
     paidAmountCents: bigint,
     evidenceFiles: PaymentDetailReadModel["evidenceFiles"],
     parallelReview: boolean,
@@ -4569,21 +4557,6 @@ export class PaymentReadService {
       );
     }
 
-    if (!isAffiliatePayment && (paidAmountCents > 0 || status === "paid" || status === "completed")) {
-      actions.push(
-        detailAction({
-          key: "record_finance",
-          label: "财务入账",
-          kind: "primary",
-          roleKeys,
-          requiredAction: "payment.finance_record",
-          enabled: financeRecordedAmountCents < paidAmountCents,
-          disabledReason: "财务已完成入账",
-          requiresPassword: true
-        })
-      );
-    }
-
     if (!isAffiliatePayment && (status === "paid" || status === "completed" || executionComplete)) {
       actions.push(
         detailAction({
@@ -4592,8 +4565,8 @@ export class PaymentReadService {
           kind: "normal",
           roleKeys,
           requiredAction: "payment.pdf_archive",
-          enabled: paidAmountCents > 0 && financeRecordedAmountCents >= paidAmountCents,
-          disabledReason: "财务入账未完成",
+          enabled: paidAmountCents > 0,
+          disabledReason: "付款尚未登记实付",
           requiresPassword: true
         })
       );

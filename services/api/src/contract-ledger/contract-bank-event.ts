@@ -1,7 +1,7 @@
 import {BadRequestException,ConflictException} from "@nestjs/common";
 import type {Prisma} from "@prisma/client";
 import {assertContractBankProject} from "./contract-bank-project";
-import {businessDay} from "./contract-proxy-bank";
+const businessDay=(date:Date)=>date.toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"});
 /** One real company-bank event, shared by ordinary payments, remittances and proxy handling. */
 export async function requireContractBankEvent(tx:Prisma.TransactionClient,input:{projectId:string;reference?:string;companyId:string;amountCents:bigint;occurredAt:Date;direction:"inflow"|"outflow"}){
  if(!input.reference?.trim())throw new BadRequestException("请选择已核验银行流水；实际收付须先核验银行交易再登记");

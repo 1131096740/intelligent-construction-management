@@ -5,8 +5,7 @@ import { ProjectService } from "./project.service";
 import { ProjectConstructionPaymentCorrectionService } from "./project-construction-payment-correction.service";
 import { ProjectOwnerContractService } from "./project-owner-contract.service";
 import {
-  ProjectUpstreamFundFactOperatingSourceAdapter,
-  ProjectUpstreamSettlementOperatingSourceAdapter
+  ProjectUpstreamFundFactOperatingSourceAdapter
 } from "./project-operating-source.adapter";
 import {
   readOwnerSettlementCumulative,
@@ -1116,56 +1115,6 @@ describe("PR 2: self-operated owner direct funds, owner contract, owner balance,
           direction: "increase"
         })
       ]);
-
-      // ProjectUpstreamSettlementOperatingSourceAdapter self-operated creditor
-      const upstreamSettlementAdapter = new ProjectUpstreamSettlementOperatingSourceAdapter();
-      const usSnap = await upstreamSettlementAdapter.readSourceSnapshot(
-        {
-          project: {
-            findUnique: jest.fn().mockResolvedValue({
-              operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z"),
-              contractingMode: "self_operated",
-              generalContractorCompanyEntityId: "company-gc-1"
-            })
-          },
-          projectAffiliateAssignment: {
-            findFirst: jest.fn().mockResolvedValue({
-              id: "anchor-1",
-              businessPartyVersionId: "company-gc-ver-1",
-              affiliateNameSnapshot: "我方总包公司",
-              affiliateCreditCodeSnapshot: null
-            })
-          },
-          projectUpstreamSettlement: {
-            findFirst: jest.fn().mockResolvedValue({
-              id: "us-1",
-              projectId: "project-1",
-              settledAt: new Date("2026-08-15T00:00:00.000Z"),
-              approvedAmountCents: 10_000_000n,
-              approvingPartyName: "某市水务局",
-              periodLabel: "第1期",
-              isFinal: false,
-              affiliateAssignmentId: "anchor-1",
-              affiliateBusinessPartyVersionId: "company-gc-ver-1",
-              description: null,
-              voucherFileId: "file-1",
-              documentVersion: 1,
-              confirmedByUserId: "u-1",
-              confirmedAt: new Date("2026-08-15T01:00:00.000Z")
-            })
-          }
-        } as never,
-        {
-          projectId: "project-1",
-          sourceType: upstreamSettlementAdapter.sourceType,
-          sourceBusinessId: "us-1"
-        }
-      );
-      const usFact = upstreamSettlementAdapter.toOperatingFactInput(usSnap!);
-      expect(usFact.input.subjects.creditor).toEqual({
-        kind: "participating_company",
-        id: "company-gc-1"
-      });
     });
   });
 

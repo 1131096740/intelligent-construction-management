@@ -493,10 +493,6 @@
                   />
                 </div>
                 <label class="action-field">
-                  <CompanyBankEventSelect
-                    v-model="paymentActionForm.bankReceiptReference"
-                    :project-id="paymentDetail?.projectId ?? ''"
-                  />
                   <span>付款时间 <b aria-hidden="true">*</b></span>
                   <t-date-picker
                     v-model="paymentActionForm.paidAt"
@@ -546,38 +542,6 @@
                   {{ legacyExecutionSubmitLabel }}
                 </t-button>
               </div>
-            </div>
-
-            <div
-              v-if="isPaymentActionEnabled('record_finance')"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>财务入账</strong>
-                <span>基于已实付金额登记</span>
-              </div>
-              <PaymentFinanceEntryForm
-                v-if="paymentDetail.financeEntry"
-                v-model:amount-yuan="paymentActionForm.financeAmountYuan"
-                v-model:occurred-at="paymentActionForm.occurredAt"
-                :definition="paymentDetail.financeEntry.definition"
-                :disabled="Boolean(actionBusy)"
-              />
-              <t-alert
-                v-else
-                theme="warning"
-                title="财务入账字段尚未加载，请刷新后重试"
-              />
-              <JgActionButton
-                :theme="buttonTheme('record_finance')"
-                :variant="buttonVariant('record_finance')"
-                :loading="actionBusy === 'finance'"
-                :disabled="!paymentDetail.financeEntry"
-                :disabled-reason="!paymentDetail.financeEntry ? '财务入账字段尚未加载完成，请稍候重试' : ''"
-                @click="requestFinance"
-              >
-                确认入账
-              </JgActionButton>
             </div>
 
             <div
@@ -932,7 +896,6 @@ import {
   PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
   requiredPastChinaDate
 } from "@jiangkong/shared-domain";
-import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
@@ -987,7 +950,6 @@ import {
   getPrivateFileDownloadTicketCapability,
   preparePaymentApprovalReviewAction,
   recordPaymentExecutionWithUpload,
-  recordPaymentFinance,
   recordPaymentPdfArchive,
   reviseAndSubmitPaymentRequest,
   savePaymentRequestDraft,
@@ -1018,7 +980,6 @@ import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
 import PaymentExecutionCorrectionRefundPanel from "./components/PaymentExecutionCorrectionRefundPanel.vue";
-import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
@@ -1064,7 +1025,6 @@ import {
 type SensitiveActionKind =
   | "approvalFormDownload"
   | "execution"
-  | "finance"
   | "pdfArchive"
   | "pdfGenerate"
   | "abandon"
@@ -1420,8 +1380,6 @@ const paymentActionForm = reactive({
   selfReviewPassword: "",
   executionAmountYuan: "",
   paidAt: toDatetimePickerValue(new Date()),
-  financeAmountYuan: "",
-  occurredAt: toDatetimePickerValue(new Date()),
   assignmentUserId: "",
   delegationNodeIndex: undefined as number | undefined,
   delegationEndsAt: "",
@@ -2132,7 +2090,6 @@ const showPaymentAssistanceActions = computed(
 const hasSecondaryActionGrid = computed(
   () =>
     (!isAffiliatePayment.value && !registeredExecutionCapability.value?.supportedDomain && isPaymentActionEnabled("record_execution")) ||
-    isPaymentActionEnabled("record_finance") ||
     isPaymentActionEnabled("archive_pdf") ||
     showPaymentAssistanceActions.value
 );
@@ -2502,8 +2459,6 @@ function clearPaymentDetailTransientState() {
   paymentActionForm.selfReviewReason = "";
   paymentActionForm.executionAmountYuan = "";
   paymentActionForm.paidAt = toDatetimePickerValue(new Date());
-  paymentActionForm.financeAmountYuan = "";
-  paymentActionForm.occurredAt = toDatetimePickerValue(new Date());
   paymentActionForm.assignmentUserId = "";
   paymentActionForm.delegationNodeIndex = undefined;
   paymentActionForm.delegationEndsAt = "";
@@ -3171,23 +3126,6 @@ function cancelPaymentExecution() {
   invalidatePaymentExecutionDialog(true);
 }
 
-function requestFinance() {
-  try {
-    currentPaymentId();
-    parseYuanAmount(paymentActionForm.financeAmountYuan, "入账金额");
-    toIsoDatetime(paymentActionForm.occurredAt, "入账时间");
-  } catch (error) {
-    setActionError(error, "入账信息不完整，请修正后重试。");
-    return;
-  }
-  openSensitiveAction("finance", {
-    title: "确认财务入账？",
-    description: "提交后将记录入账金额、发生时间、经办人和审计日志，用于财务台账核对。",
-    confirmText: "确认入账",
-    requirePassword: true
-  });
-}
-
 function requestPdfArchive() {
   if (!selectedPaymentPdfArchiveFile.value) {
     setActionError(new Error("财务入账凭证 PDF 不能为空"), "入账凭证文件不完整，请重试。");
@@ -3280,9 +3218,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
     switch (actionKind) {
       case "approvalFormDownload":
         succeeded = await performApprovalFormDownload(values);
-        break;
-      case "finance":
-        succeeded = await performFinance(values.password);
         break;
       case "pdfArchive":
         succeeded = await performPdfArchive();
@@ -3471,18 +3406,6 @@ async function generatePaymentPdfArchiveWithCapability(paymentId: string) {
   return generatePaymentPdfArchive(paymentId);
 }
 
-async function recordPaymentFinanceWithCapability(
-  paymentId: string,
-  body: Parameters<typeof recordPaymentFinance>[1]
-) {
-  const capability = await fetchPaymentActionCapability(paymentId);
-  const matchesRequestedPayment = capability.paymentId === paymentId;
-  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
-  const operationAllowed = capability.availableActions.includes("record_finance");
-  if (!operationAllowed) throw new Error("当前用户不能登记该付款财务入账");
-  return recordPaymentFinance(paymentId, body);
-}
-
 async function recordPaymentPdfArchiveWithCapability(
   paymentId: string,
   file: File
@@ -3541,16 +3464,6 @@ function performApprovalFormDownload(values: { reason?: string; password?: strin
         ? { confirmationPassword: values.password, downloadReason: values.reason }
         : {}
     )
-  );
-}
-
-function performFinance(password: string) {
-  return runPaymentAction("finance", () =>
-    recordPaymentFinanceWithCapability(currentPaymentId(), {
-      amountCents: parseYuanAmount(paymentActionForm.financeAmountYuan, "入账金额"),
-      occurredAt: toIsoDatetime(paymentActionForm.occurredAt, "入账时间"),
-      confirmationPassword: password
-    })
   );
 }
 

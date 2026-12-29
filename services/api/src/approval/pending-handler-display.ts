@@ -577,10 +577,7 @@ export async function resolvePendingHandlersForInstances(
     if (!applicantId || applicantId !== userId) return false;
     const businessType = entry.instance.businessType;
     if (businessType === "company_transfer") return true;
-    if (
-      businessType === "fund_execution_case" ||
-      businessType === "project_settlement_exception_quota"
-    ) {
+    if (businessType === "fund_execution_case") {
       return false;
     }
 

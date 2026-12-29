@@ -45,8 +45,7 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "fund_execution_case",
   "contract_work_completion",
   "temporary_contract_advance_expense_conversion",
-  "project_financing_quota",
-  "project_settlement_exception_quota"
+  "project_financing_quota"
 ]);
 
 /** 全部 19 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
@@ -127,8 +126,7 @@ export function isEligibleWithdrawalActor(
   }
   if (
     instance.businessType === "temporary_contract_advance_expense_conversion" ||
-    instance.businessType === "project_financing_quota" ||
-    instance.businessType === "project_settlement_exception_quota"
+    instance.businessType === "project_financing_quota"
   ) {
     const requestedByUserId =
       typeof business?.requestedByUserId === "string"
@@ -224,7 +222,6 @@ export function isBusinessStatusWithdrawable(
       return status === undefined || status === "in_approval";
     case "temporary_contract_advance_expense_conversion":
     case "project_financing_quota":
-    case "project_settlement_exception_quota":
       return status === undefined || status === "approval_pending";
     default:
       return false;
@@ -448,12 +445,6 @@ export class ApprovalWithdrawalDispatcherService {
       case "project_financing_quota": {
         const service = this.resolveService<ProjectService>("ProjectService", "项目垫资额度");
         return service.withdrawProjectFinancingQuotaById(instance.businessId, actorId, {
-          ...(trimmedReason ? { reason: trimmedReason } : {})
-        });
-      }
-      case "project_settlement_exception_quota": {
-        const service = this.resolveService<ProjectService>("ProjectService", "结算例外额度");
-        return service.withdrawSettlementExceptionQuotaById(instance.businessId, actorId, {
           ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }

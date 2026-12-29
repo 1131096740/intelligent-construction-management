@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { ProjectService } from "./project.service";
 
 function makeQuotaFixture(options: {
@@ -208,82 +208,5 @@ describe("ProjectFinancingQuota & ProjectSettlementExceptionQuota Wave 2 withdra
     await expect(
       other.service.withdrawProjectFinancingQuota("proj-1", "fq-1", "other-user")
     ).rejects.toBeInstanceOf(ForbiddenException);
-  });
-
-  it("settlement exception quota: list flags, withdraw before first approval -> draft, edit, resubmit, abandon, block after approval", async () => {
-    const { service, exceptionQuota } = makeQuotaFixture();
-
-    const listBefore = await service.listSettlementExceptionQuotas("proj-1", "applicant-1");
-    expect(listBefore[0]).toMatchObject({
-      canWithdrawApproval: true,
-      canEditDraft: false,
-      canAbandonDraft: false
-    });
-
-    const withdrawn = await service.withdrawSettlementExceptionQuotaById("seq-1", "applicant-1", {
-      reason: "换合同重提"
-    });
-    expect(withdrawn.status).toBe("draft");
-
-    exceptionQuota.status = "draft";
-    const updated = await service.updateSettlementExceptionQuotaDraft("proj-1", "seq-1", "applicant-1", {
-      contractId: "contract-2",
-      amountCents: "60000",
-      reason: "更新后例外原因"
-    });
-    expect(updated.contractId).toBe("contract-2");
-    expect(updated.amountCents).toBe("60000");
-
-    const resubmitted = await service.resubmitSettlementExceptionQuota("proj-1", "seq-1", "applicant-1");
-    expect(resubmitted.status).toBe("approval_pending");
-    expect(resubmitted.approvalInstanceId).toBe("new-round-2");
-
-    const abandoned = await service.abandonSettlementExceptionQuota("proj-1", "seq-1", "applicant-1", {
-      reason: "不需要了"
-    });
-    expect(abandoned.status).toBe("abandoned");
-
-    const approved = makeQuotaFixture({ hasApproveLog: true });
-    await expect(
-      approved.service.withdrawSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
-    ).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it("settlement exception quota: locks Project -> Quota -> ApprovalInstance FOR UPDATE, rejects inactive project and duplicate active round", async () => {
-    const active = makeQuotaFixture();
-    await active.service.withdrawSettlementExceptionQuota("proj-1", "seq-1", "applicant-1");
-    const lockedSqls = active.tx.$queryRaw.mock.calls.map((call: [{ strings?: string[] }]) =>
-      (call[0]?.strings ?? []).join("?")
-    );
-    expect(lockedSqls.some((s: string) => s.includes('FROM "Project"') && s.includes("FOR UPDATE"))).toBe(true);
-    expect(
-      lockedSqls.some((s: string) => s.includes('FROM "ProjectSettlementExceptionQuota"') && s.includes("FOR UPDATE"))
-    ).toBe(true);
-    expect(
-      lockedSqls.some((s: string) => s.includes('FROM "ApprovalInstance"') && s.includes("FOR UPDATE"))
-    ).toBe(true);
-
-    const inactive = makeQuotaFixture({ projectActive: false });
-    await expect(
-      inactive.service.withdrawSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
-    ).rejects.toBeInstanceOf(NotFoundException);
-
-    const inactiveDraft = makeQuotaFixture({ projectActive: false, exceptionStatus: "draft" });
-    await expect(
-      inactiveDraft.service.updateSettlementExceptionQuotaDraft("proj-1", "seq-1", "applicant-1", {
-        reason: "修改原因"
-      })
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      inactiveDraft.service.resubmitSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      inactiveDraft.service.abandonSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
-    ).rejects.toBeInstanceOf(NotFoundException);
-
-    const dupRound = makeQuotaFixture({ exceptionStatus: "draft", exceptionRoundStatus: "in_progress" });
-    await expect(
-      dupRound.service.resubmitSettlementExceptionQuota("proj-1", "seq-1", "applicant-1")
-    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

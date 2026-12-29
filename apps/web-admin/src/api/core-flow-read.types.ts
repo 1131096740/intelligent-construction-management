@@ -396,12 +396,6 @@ export interface PaymentExecutionRecordAttemptState {
   requestPromise: Promise<unknown> | null;
 }
 
-export interface RecordPaymentFinancePayload {
-  amountCents: string;
-  occurredAt: string;
-  confirmationPassword: string;
-}
-
 export interface RecordPaymentPdfArchivePayload {
   fileId: string;
   templateKey?: string;
@@ -1452,20 +1446,6 @@ export interface RecordProjectOwnerContractPayload {
 
 export interface ConfirmProjectOwnerContractPayload {
   confirmationPassword: string;
-}
-
-export interface RequestSettlementExceptionQuotaPayload {
-  contractId: string;
-  amountCents: string;
-  reason: string;
-  validUntil: string;
-  attachmentFileId: string;
-}
-
-export interface ReviewSettlementExceptionQuotaPayload {
-  decision: "approve" | "reject";
-  confirmationPassword: string;
-  comment?: string;
 }
 
 export type WorkbenchCardTone = "default" | "primary" | "warning" | "danger" | "success";

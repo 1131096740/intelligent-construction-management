@@ -12,10 +12,7 @@ import type {
   ProjectUpstreamFundFactPageReadModel,
   ProjectUpstreamFundReferenceOptionsReadModel
 } from "../src/api/core-flow-read.api";
-import type { BankVerificationData } from "../src/api/contract-bank-verification.api";
-import type { ProxyData, fetchCompanyBankEvents } from "../src/api/contract-proxy-execution.api";
 import type { EconomicReviewData } from "../src/api/contract-economic-review.api";
-import type { UpwardAmountData } from "../src/api/upward-contract-amount.api";
 import type { ProjectParticipatingCompanyOption } from "../src/api/project-operating-profile.api";
 import {
   expectBusinessContentWithinViewport,
@@ -265,18 +262,6 @@ async function mockSession(page: Page) {
       }],
       totals: [{ relationship: "inside", label: "表内合同", knownAmountCents: "58000000", unknownAmountCount: 0, count: 1 }]
     } satisfies ContractRelationshipLedger
-  }));
-  await page.route("**/api/contract-bank-verifications?*", (route) => route.fulfill({
-    json: { canPrepare: false, canReview: false, canReadEvidence: true, page: 1, pageSize: 50, total: 0, companies: [], rows: [] } satisfies BankVerificationData
-  }));
-  await page.route("**/api/contract-proxy-executions?*", (route) => route.fulfill({
-    json: { canPrepare: false, canReview: false, observations: [], requests: [], sources: [], payers: [], entries: [] } satisfies ProxyData
-  }));
-  await page.route("**/api/contract-proxy-executions/bank-options?*", (route) => route.fulfill({
-    json: [] satisfies Awaited<ReturnType<typeof fetchCompanyBankEvents>>
-  }));
-  await page.route("**/api/upward-contract-amount-revisions?*", (route) => route.fulfill({
-    json: { canPrepare: false, canReview: false, contracts: [], revisions: [] } satisfies UpwardAmountData
   }));
   await page.route("**/api/contract-economic-reviews?*", (route) => route.fulfill({
     json: { canPrepare: false, canReview: false, documents: [], candidates: [], reviews: [], pendingSettlements: [] } satisfies EconomicReviewData

@@ -305,32 +305,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       "handler-1"
     );
     expect(fqDetail.canWithdraw).toBe(true);
-
-    // 4) project_settlement_exception_quota
-    const seqPrisma = {
-      ...createDetailPrisma({
-        instance: makeInstance({
-          businessType: "project_settlement_exception_quota",
-          flowType: "settlement_exception_quota.approve",
-          applicantUserId: "handler-1"
-        })
-      }),
-      projectSettlementExceptionQuota: {
-        findUnique: jest.fn().mockResolvedValue({
-          projectId: "proj-1",
-          requestedByUserId: "handler-1",
-          status: "approval_pending",
-          amountCents: 150000n,
-          reason: "超结算例外",
-          createdAt: UPDATED_AT
-        })
-      }
-    };
-    const seqDetail = await new ApprovalProgressService(seqPrisma as never, sms as never).detail(
-      "inst-1",
-      "handler-1"
-    );
-    expect(seqDetail.canWithdraw).toBe(true);
   });
 
   it("blocks non-initiator with 403 and post-first-approval with 409 without calling domain service", async () => {
@@ -407,10 +381,7 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
         {
           withdrawProjectFinancingQuotaById: jest
             .fn()
-            .mockResolvedValue({ ok: "project_financing_quota" }),
-          withdrawSettlementExceptionQuotaById: jest
-            .fn()
-            .mockResolvedValue({ ok: "project_settlement_exception_quota" })
+            .mockResolvedValue({ ok: "project_financing_quota" })
         }
       ]
     ]);
@@ -457,16 +428,11 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
         TemporaryContractAdvanceService,
         "withdrawExpenseConversionById"
       ],
-      ["project_financing_quota", ProjectService, "withdrawProjectFinancingQuotaById"],
-      [
-        "project_settlement_exception_quota",
-        ProjectService,
-        "withdrawSettlementExceptionQuotaById"
-      ]
+      ["project_financing_quota", ProjectService, "withdrawProjectFinancingQuotaById"]
     ];
 
-    expect(cases).toHaveLength(19);
-    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(19);
+    expect(cases).toHaveLength(18);
+    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(18);
 
     for (const [businessType, token, method] of cases) {
       expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(businessType)).toBe(true);

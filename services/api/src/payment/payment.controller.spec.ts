@@ -14,7 +14,6 @@ type PaymentBodyMethod =
   | "transferApproval"
   | "delegateApproval"
   | "recordExecution"
-  | "recordFinance"
   | "recordPdfArchive"
   | "generatePdfArchive";
 
@@ -223,14 +222,6 @@ describe("PaymentController authorization wiring", () => {
         confirmationPassword: "current-password"
       }
     ],
-    [
-      "recordFinance",
-      {
-        amountCents: "10000",
-        occurredAt: "2026-07-11T10:00:00.000Z",
-        confirmationPassword: "current-password"
-      }
-    ],
     ["recordPdfArchive", { fileId: "file-1", templateKey: "payment", departmentScope: "finance" }],
     ["generatePdfArchive", {}]
   ] as const)("accepts a valid %s body through its runtime DTO", async (method, value) => {
@@ -310,11 +301,6 @@ describe("PaymentController authorization wiring", () => {
         confirmationPassword: "pwd"
       },
       "付款日期格式不正确"
-    ],
-    [
-      "recordFinance",
-      { amountCents: "100", occurredAt: "2026-02-30", confirmationPassword: "pwd" },
-      "入账日期格式不正确"
     ]
   ] as const)("rejects a non-existent calendar date for %s", async (method, value, message) => {
     const response = await getPaymentValidationResponse(method, 2, value);
@@ -349,7 +335,6 @@ describe("PaymentController authorization wiring", () => {
         confirmationPassword: "pwd"
       }
     ],
-    ["recordFinance", { amountCents: "100", occurredAt: "2026-07-11", confirmationPassword: "" }],
     ["recordPdfArchive", { fileId: "" }]
   ] as const)("rejects empty required fields for %s", async (method, value) => {
     const response = await getPaymentValidationResponse(method, 2, value);
@@ -487,7 +472,6 @@ describe("PaymentController authorization wiring", () => {
     ["transferApproval", "payment.approve"],
     ["delegateApproval", "payment.approve"],
     ["recordExecution", "payment.execution"],
-    ["recordFinance", "payment.finance_record"],
     ["recordPdfArchive", "payment.pdf_archive"],
     ["uploadPdfArchivePrivateFile", "payment.pdf_archive"],
     ["generatePdfArchive", "payment.pdf_archive"]
@@ -563,7 +547,7 @@ describe("PaymentController authorization wiring", () => {
     const paymentRead = {
       getDetail: jest.fn().mockResolvedValue({
         id: "FK-2026-011",
-        availableActionKeys: ["record_finance"]
+        availableActionKeys: ["archive_pdf"]
       })
     };
     const projectVisibility = { visibleProjectIds: jest.fn().mockResolvedValue(["project-1"]) };
@@ -573,7 +557,7 @@ describe("PaymentController authorization wiring", () => {
       controller.capability("FK-2026-011", { id: "user-1" } as never)
     ).resolves.toEqual({
       paymentId: "FK-2026-011",
-      availableActions: ["record_finance"]
+      availableActions: ["archive_pdf"]
     });
     expect(paymentRead.getDetail).toHaveBeenCalledWith(
       "FK-2026-011",

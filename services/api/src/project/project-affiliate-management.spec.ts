@@ -27,69 +27,6 @@ describe("ProjectService affiliate mapping", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("reports explicit ready, missing, and conflicting mappings without guessing from names", async () => {
-    const prisma = {
-      project: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "project-1", code: "P-001", name: "有映射项目" },
-          { id: "project-2", code: "P-002", name: "挂靠集团同名项目" },
-          { id: "project-3", code: "P-003", name: "冲突项目" }
-        ])
-      },
-      projectAffiliateAssignment: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "assignment-1",
-            projectId: "project-1",
-            affiliateNameSnapshot: "明确挂靠公司",
-            affiliateCreditCodeSnapshot: "91310000READY",
-            businessPartyVersionId: "party-version-1",
-            effectiveFrom: new Date("2026-07-01T00:00:00.000Z")
-          },
-          {
-            id: "assignment-3a",
-            projectId: "project-3",
-            affiliateNameSnapshot: "冲突甲",
-            affiliateCreditCodeSnapshot: null,
-            businessPartyVersionId: "party-version-3a",
-            effectiveFrom: new Date("2026-07-01T00:00:00.000Z")
-          },
-          {
-            id: "assignment-3b",
-            projectId: "project-3",
-            affiliateNameSnapshot: "冲突乙",
-            affiliateCreditCodeSnapshot: null,
-            businessPartyVersionId: "party-version-3b",
-            effectiveFrom: new Date("2026-07-02T00:00:00.000Z")
-          }
-        ])
-      }
-    };
-    const service = new ProjectService(prisma as never);
-
-    await expect(service.getAffiliateMappingReport()).resolves.toEqual({
-      generatedAt: expect.any(String),
-      rows: [
-        expect.objectContaining({
-          projectId: "project-1",
-          status: "ready",
-          affiliateName: "明确挂靠公司"
-        }),
-        expect.objectContaining({
-          projectId: "project-2",
-          status: "missing",
-          affiliateName: null
-        }),
-        expect.objectContaining({
-          projectId: "project-3",
-          status: "conflict",
-          affiliateName: null
-        })
-      ],
-      summary: { ready: 1, missing: 1, conflict: 1 }
-    });
-  });
-
   it.each(["party-version-new", "party-version-current"])("rejects replacing an initial binding before any formal fact (%s)", async (versionId) => {
     const tx = {
       $queryRaw: jest.fn()

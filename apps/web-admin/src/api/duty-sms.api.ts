@@ -4,9 +4,7 @@ import { extractApiErrorMessage, extractResponseRequestId } from "./error-messag
 export type DutySmsDomain =
   | "approval-progress"
   | "expense-claim-approvals"
-  | "contract-bank-verifications"
   | "contract-economic-reviews"
-  | "contract-proxy-executions"
   | "expense-claims"
   | "fund-account-transfers"
   | "fund-accounts/registrations"
@@ -14,9 +12,7 @@ export type DutySmsDomain =
   | "payment-executions"
   | "payments"
   | "settlements"
-  | "spot-procurement-payments"
-  | "upward-contract-amount-revisions"
-  | "upward-receipt-matches";
+  | "spot-procurement-payments";
 
 export type DutySmsDeliveryMode = "digest" | "immediate";
 
@@ -31,9 +27,7 @@ export interface DutySmsStatus {
 function path(domain: Exclude<DutySmsDomain, "expense-claim-approvals">, id: string, dutyKey?: string) {
   const resource = encodeURIComponent(id);
   if (domain === "approval-progress") return `/approval-progress/${resource}/duty-sms`;
-  if (domain === "contract-bank-verifications") return `/contract-bank-verifications/${resource}/duty-sms`;
   if (domain === "contract-economic-reviews") return `/contract-economic-reviews/${resource}/duty-sms`;
-  if (domain === "contract-proxy-executions") return `/contract-proxy-executions/${resource}/duty-sms`;
   if (domain === "expense-claims") return `/expense-claims/${resource}/duty-sms`;
   if (domain === "fund-account-transfers") return `/fund-account-transfers/${resource}/duty-sms`;
   if (domain === "fund-accounts/principal-returns") {
@@ -45,8 +39,6 @@ function path(domain: Exclude<DutySmsDomain, "expense-claim-approvals">, id: str
   if (domain === "payments") return `/payments/${resource}/approval/duty-sms`;
   if (domain === "settlements") return `/settlements/${resource}/duty-sms`;
   if (domain === "spot-procurement-payments") return `/spot-procurement-payments/${resource}/duty-sms`;
-  if (domain === "upward-contract-amount-revisions") return `/upward-contract-amount-revisions/${resource}/duty-sms`;
-  if (domain === "upward-receipt-matches") return `/upward-receipt-matches/${resource}/duty-sms`;
   throw new Error("短信待办业务类型无法核对");
 }
 

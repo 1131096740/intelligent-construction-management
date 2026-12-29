@@ -14,7 +14,6 @@ import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.a
 import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
 import type { ProjectUpstreamFundFactReadModel } from "../../../api/core-flow-read.api";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import CompanyBankEventSelect from "../../../components/CompanyBankEventSelect.vue";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
@@ -108,16 +107,6 @@ const emit = defineEmits<{
 
 const isCompact = useCompactViewport();
 const receiptVoucherPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
-const showBankEventSelect = ref(false);
-
-watch(
-  [() => props.projectId, () => props.receiptForm.factType],
-  () => {
-    if (!props.receiptForm.bankObservationReference) {
-      showBankEventSelect.value = false;
-    }
-  }
-);
 
 const runPickerMutation = async (task: () => Promise<void>) => {
   await task();
@@ -363,24 +352,6 @@ defineExpose({ clearReceiptVoucherPicker });
         <slot name="receipt-confirm" />
 
         <div class="receipt-form__voucher">
-          <div
-            v-if="isUpwardRemittanceSelected"
-            class="receipt-form__optional-bank"
-          >
-            <t-button
-              variant="text"
-              size="small"
-              @click="showBankEventSelect = !showBankEventSelect"
-            >
-              {{ showBankEventSelect ? "收起已核验银行流水关联" : "展开关联已核验银行流水（选填）" }}
-            </t-button>
-            <CompanyBankEventSelect
-              v-if="showBankEventSelect"
-              :model-value="receiptForm.bankObservationReference"
-              :project-id="projectId"
-              @update:model-value="emit('update:receiptBankObservationReference', $event)"
-            />
-          </div>
           <span class="jg-field-label">
             {{
               isOwnerDirectReceiptSelected

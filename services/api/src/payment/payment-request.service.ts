@@ -7,7 +7,6 @@ import { type WithdrawPaymentRemainderDto } from "./dto/withdraw-payment-remaind
 import {
   BusinessEntryTransactionService
 } from "../business-entry-definition/business-entry-transaction.service";
-import { PAYMENT_FINANCE_ENTRY_DEFINITION } from "./payment-business-entry-definition";
 import {
   BadRequestException,
   ConflictException,
@@ -27,7 +26,6 @@ import { approvalDateTime } from "../approval/approval-date";
 import { RegisteredPaymentNotificationService } from "./registered-payment-notification.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
@@ -43,7 +41,6 @@ import {
   OperatingSourceReplayService,
   type OperatingSourceAppendPort
 } from "../operating-ledger/operating-source-replay.service";
-import { moneyCentsToApi, sumDbMoneyToBigInt } from "../money/decimal-money";
 import { renderSimplePdf } from "../pdf/simple-pdf";
 import type {
   AssignPaymentApprovalDto,
@@ -52,7 +49,6 @@ import type {
 import type { AbandonPaymentRequestDto } from "./dto/abandon-payment-request.dto";
 import type { CreatePaymentRequestDto } from "./dto/create-payment-request.dto";
 import type { GeneratePaymentPdfArchiveDto } from "./dto/generate-payment-pdf-archive.dto";
-import type { RecordFinanceRecordDto } from "./dto/record-finance-record.dto";
 import type { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
 import type { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import type { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
@@ -76,9 +72,6 @@ import {
 } from "./payment-request-approval";
 import {
   formatYuan,
-  lockPaymentRequestForUpdate,
-  paymentPostResponseToApi,
-  positiveMoneyCents,
   type PaymentRequestDependencies
 } from "./payment-request-common";
 import { executePayment, registeredExecutionOptions } from "./payment-request-execution";
@@ -354,120 +347,6 @@ export class PaymentRequestService {
     return executePayment(this.dependencies, paymentId, actorUserId, input);
   }
 
-  async recordFinance(paymentId: string, actorUserId: string, input: RecordFinanceRecordDto) {
-    if (!this.prisma) {
-      throw new ServiceUnavailableException("财务入账记录服务暂不可用，请稍后重试或联系管理员");
-    }
-
-    const amountCents = positiveMoneyCents(input.amountCents, "财务入账金额必须大于 0");
-
-    if (!input.confirmationPassword?.trim()) {
-      throw new BadRequestException("财务入账需要当前登录密码确认");
-    }
-
-    if (!this.auth) {
-      throw new ServiceUnavailableException("财务入账确认服务暂不可用，请稍后重试或联系管理员");
-    }
-
-    if (
-      typeof (this.prisma as unknown as { paymentRequest?: { findFirst?: unknown } })?.paymentRequest?.findFirst === "function" &&
-      typeof (this.prisma as unknown as { financeRecord?: { findMany?: unknown } })?.financeRecord?.findMany === "function"
-    ) {
-      const prePayment = await this.prisma.paymentRequest.findFirst({
-        where: { OR: [{ id: paymentId }, { code: paymentId }] },
-        select: { id: true, projectId: true, paidAmountCents: true }
-      });
-      if (!prePayment) {
-        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
-      }
-      if (prePayment.paidAmountCents <= 0n) {
-        throw new BadRequestException("付款尚未登记实付，不能做财务入账");
-      }
-      const existingRecords = await this.prisma.financeRecord.findMany({
-        where: { paymentRequestId: prePayment.id }
-      });
-      const recordedAmountCents = sumDbMoneyToBigInt(
-        existingRecords.map((record) => record.amountCents),
-        "财务入账金额"
-      );
-      const unrecordedPaidAmountCents = prePayment.paidAmountCents - recordedAmountCents;
-      if (amountCents > unrecordedPaidAmountCents) {
-        throw new BadRequestException(
-          `财务入账金额超过未入账实付金额，当前最多可入账 ${formatYuan(unrecordedPaidAmountCents)} 元`
-        );
-      }
-    }
-
-    const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
-      this.auth,
-      actorUserId,
-      input.confirmationPassword
-    );
-
-    const financeRecord = await this.prisma.$transaction(async (tx) => {
-      const payment = await lockPaymentRequestForUpdate(tx, paymentId);
-
-      if (!payment) {
-        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
-      }
-
-      if (payment.paidAmountCents <= 0n) {
-        throw new BadRequestException("付款尚未登记实付，不能做财务入账");
-      }
-
-      const existingRecords = await tx.financeRecord.findMany({
-        where: { paymentRequestId: payment.id }
-      });
-      const recordedAmountCents = sumDbMoneyToBigInt(
-        existingRecords.map((record) => record.amountCents),
-        "财务入账金额"
-      );
-      const unrecordedPaidAmountCents = payment.paidAmountCents - recordedAmountCents;
-      if (amountCents > unrecordedPaidAmountCents) {
-        throw new BadRequestException(
-          `财务入账金额超过未入账实付金额，当前最多可入账 ${formatYuan(unrecordedPaidAmountCents)} 元`
-        );
-      }
-      await assertPasswordInTx(tx);
-
-      const financeRecord = await tx.financeRecord.create({
-        data: {
-          projectId: payment.projectId,
-          paymentRequestId: payment.id,
-          settlementId: payment.settlementId,
-          direction: "outflow",
-          amountCents,
-          occurredAt: new Date(input.occurredAt),
-          createdByUserId: actorUserId
-        }
-      });
-      const businessEntrySnapshot = await this.businessEntry.freezeSubmissionSnapshotInTransaction(tx, actorUserId, {
-        sceneKey: PAYMENT_FINANCE_ENTRY_DEFINITION.key,
-        definitionVersion: PAYMENT_FINANCE_ENTRY_DEFINITION.version,
-        target: { projectId: payment.projectId, entityType: "finance_record", entityId: financeRecord.id },
-        expectedRevision: 0,
-        values: {
-          amountYuan: `${amountCents / 100n}.${(amountCents % 100n).toString().padStart(2, "0")}`,
-          occurredAt: financeRecord.occurredAt.toISOString()
-        }
-      });
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "payment.finance.record",
-        businessType: "payment_request",
-        businessId: payment.id,
-        metadata: {
-          financeRecordId: financeRecord.id,
-          amountCents: moneyCentsToApi(amountCents),
-          direction: "outflow"
-        }
-      });
-      return { ...financeRecord, businessEntrySnapshot };
-    });
-
-    return paymentPostResponseToApi(financeRecord);
-  }
-
   async recordPdfArchive(
     paymentId: string,
     actorUserId: string,
@@ -492,16 +371,8 @@ export class PaymentRequestService {
         throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
 
-      const financeRecords = await tx.financeRecord.findMany({
-        where: { paymentRequestId: payment.id }
-      });
-      const financeRecordedAmountCents = sumDbMoneyToBigInt(
-        financeRecords.map((record) => record.amountCents),
-        "财务入账金额"
-      );
-
-      if (payment.paidAmountCents <= 0n || financeRecordedAmountCents < payment.paidAmountCents) {
-        throw new BadRequestException("财务入账尚未覆盖全部实付金额，不能登记入账凭证 PDF");
+      if (payment.paidAmountCents <= 0n) {
+        throw new BadRequestException("付款尚未登记实付金额，不能登记入账凭证 PDF");
       }
 
       const existingPdf = await tx.pdfDocument.findFirst({
@@ -588,16 +459,8 @@ export class PaymentRequestService {
         throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
 
-      const financeRecords = await tx.financeRecord.findMany({
-        where: { paymentRequestId: payment.id }
-      });
-      const financeRecordedAmountCents = sumDbMoneyToBigInt(
-        financeRecords.map((record) => record.amountCents),
-        "财务入账金额"
-      );
-
-      if (payment.paidAmountCents <= 0n || financeRecordedAmountCents < payment.paidAmountCents) {
-        throw new BadRequestException("财务入账尚未覆盖全部实付金额，不能生成付款 PDF");
+      if (payment.paidAmountCents <= 0n) {
+        throw new BadRequestException("付款尚未登记实付金额，不能生成付款 PDF");
       }
 
       const existingPdf = await tx.pdfDocument.findFirst({
@@ -612,7 +475,7 @@ export class PaymentRequestService {
         throw new ConflictException("财务入账凭证 PDF 已留存，不能重复生成");
       }
 
-      return { payment, financeRecordedAmountCents };
+      return { payment };
     });
     const buffer = renderSimplePdf([
       "财务入账凭证单",
@@ -621,7 +484,6 @@ export class PaymentRequestService {
       `申请金额：${formatYuan(source.payment.requestedAmountCents)} 元`,
       `批准金额：${formatYuan(source.payment.approvedAmountCents ?? source.payment.requestedAmountCents)} 元`,
       `已实付金额：${formatYuan(source.payment.paidAmountCents)} 元`,
-      `财务入账金额：${formatYuan(source.financeRecordedAmountCents)} 元`,
       `生成时间：${approvalDateTime(new Date())}`
     ]);
     const file = await this.files.uploadPrivateFile({

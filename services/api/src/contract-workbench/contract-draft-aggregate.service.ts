@@ -1587,18 +1587,6 @@ export class ContractDraftAggregateService {
     input: SaveContractDraftAggregateDto
   ) {
     const selection = input.negotiationDocuments;
-    if (selection.selectedNegotiationRoundId) {
-      const round = await tx.contractNegotiationRound.findFirst({
-        where: {
-          id: selection.selectedNegotiationRoundId,
-          contractVersionId
-        },
-        select: { id: true }
-      });
-      if (!round) {
-        throw new BadRequestException("所选磋商轮次不属于当前合同版本");
-      }
-    }
     if (selection.selectedOfflineRevisionId) {
       const revision = await tx.contractOfflineRevision.findFirst({
         where: {

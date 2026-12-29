@@ -110,7 +110,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   settlement_signed_archive_duty_notification: "seal_archive",
   // Settlement
   settlement: "settlement",
-  project_settlement_exception_quota: "settlement",
   signed_settlement: "settlement",
   signed_contract_settlement: "settlement",
   affiliate_settlement: "settlement",

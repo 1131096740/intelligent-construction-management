@@ -1507,28 +1507,6 @@ export class ContractService {
           where: { contractVersionId: locked.id, status: { in: ["queued", "processing"] } },
           data: { status: "stale", completedAt: now, errorMessage: null }
         });
-        const openNegotiationRounds = await tx.contractNegotiationRound.findMany({
-          where: {
-            contractVersionId: locked.id,
-            status: "open"
-          },
-          orderBy: { id: "asc" },
-          select: { id: true }
-        });
-        const negotiationRoundIds = openNegotiationRounds.map((round) => round.id);
-        const negotiationRoundsClosed = negotiationRoundIds.length
-          ? await tx.contractNegotiationRound.updateMany({
-              where: {
-                id: { in: negotiationRoundIds },
-                status: "open"
-              },
-              data: {
-                status: "closed",
-                closedByUserId: actorUserId,
-                closedAt: now
-              }
-            })
-          : { count: 0 };
         const activeOfflineRevisions = await tx.contractOfflineRevision.findMany({
           where: {
             contractVersionId: locked.id,
@@ -1553,19 +1531,11 @@ export class ContractService {
               }
             })
           : { count: 0 };
-        const comparisonScopes = [
-          ...(negotiationRoundIds.length
-            ? [{ negotiationRoundId: { in: negotiationRoundIds } }]
-            : []),
-          ...(activeOfflineRevisionIds.length
-            ? [{ offlineRevisionId: { in: activeOfflineRevisionIds } }]
-            : [])
-        ];
-        const activeComparisons = comparisonScopes.length
+        const activeComparisons = activeOfflineRevisionIds.length
           ? await tx.contractDocumentComparison.findMany({
               where: {
                 status: { in: ["queued", "processing"] },
-                OR: comparisonScopes
+                offlineRevisionId: { in: activeOfflineRevisionIds }
               },
               orderBy: { id: "asc" },
               select: { id: true }
@@ -1622,7 +1592,7 @@ export class ContractService {
               : null,
             proxyCleanup,
             editLeaseClosedCount: releasedLease.count,
-            negotiationRoundsClosedCount: negotiationRoundsClosed.count,
+            negotiationRoundsClosedCount: 0,
             offlineRevisionsStaledCount: offlineRevisionsStaled.count,
             documentComparisonsStaledCount: documentComparisonsStaled.count,
             ...(proxyCleanup ? { ownerUserId: locked.ownerUserId } : {})

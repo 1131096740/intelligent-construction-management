@@ -267,8 +267,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "项目花名册",
-        component: () => import("../pages/projects/ProjectRosterPage.vue"),
-        meta: { accessMode: "authenticated_any", title: "项目花名册" }
+        redirect: (to) => ({
+          path: "/员工管理",
+          query: { ...to.query, view: "projects" },
+          ...(to.hash ? { hash: to.hash } : {})
+        })
       },
       {
         path: "结算工作台",
@@ -1021,8 +1024,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "组织权限",
-        component: () => import("../pages/organization/OrganizationManagementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: organizationAdminRoleKeys, title: "组织权限" }
+        redirect: (to) => ({
+          path: "/员工管理",
+          query: { ...to.query, view: "people" },
+          ...(to.hash ? { hash: to.hash } : {})
+        })
       },
       {
         path: "系统配置",

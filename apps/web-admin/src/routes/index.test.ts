@@ -29,7 +29,6 @@ import {
   projectOperationsRoleKeys,
   ownerSettlementPaymentsRoleKeys,
   historicalTakeoverRoleKeys,
-  organizationAdminRoleKeys,
   companyEntityReaderRoleKeys,
   visibleAdminNavigationGroups,
   visibleAdminNavigationItems,
@@ -651,16 +650,16 @@ describe("web admin routes", () => {
       meta: childRoute("项目经营")?.meta ?? {},
       fullPath: "/项目经营"
     };
-    const orgRoute = {
-      meta: childRoute("组织权限")?.meta ?? {},
-      fullPath: "/组织权限"
+    const auditRoute = {
+      meta: childRoute("审计日志")?.meta ?? {},
+      fullPath: "/审计日志"
     };
 
     expect(
       isRouteRoleForbidden(projectRoute, { isAuthenticated: true, roleKeys: ["contract_staff"] })
     ).toBe(true);
     expect(
-      isRouteRoleForbidden(orgRoute, {
+      isRouteRoleForbidden(auditRoute, {
         isAuthenticated: true,
         roleKeys: ["super_admin"],
         globalRoleKeys: []
@@ -851,10 +850,9 @@ describe("web admin routes", () => {
     expect(String(childRoute("项目经营")?.component)).toContain("ProjectOperatingOverviewPage.vue");
   });
 
-  it("surfaces 历史经营接管 and 组织权限 into formal role-scoped sidebar navigation", () => {
+  it("surfaces 历史经营接管 into formal role-scoped sidebar navigation and redirects 组织权限/项目花名册 into 员工管理", () => {
     const ownerLedgerRoute = childRoute("业主结算与收款");
     const takeoverRoute = childRoute("历史经营接管");
-    const orgRoute = childRoute("组织权限");
 
     expect(String(ownerLedgerRoute?.component)).toContain("OwnerSettlementPaymentPage.vue");
     expect(ownerLedgerRoute?.meta).toMatchObject({
@@ -862,10 +860,18 @@ describe("web admin routes", () => {
       title: "业主结算与收款"
     });
     expect(String(takeoverRoute?.component)).toContain("ProjectOperatingTakeoverPage.vue");
-    expect(String(orgRoute?.component)).toContain("OrganizationManagementPage.vue");
+    expect(redirectOf("组织权限", {}, { tab: "roles" })).toEqual({
+      path: "/员工管理",
+      query: { tab: "roles", view: "people" }
+    });
+    expect(redirectOf("项目花名册", {}, { projectId: "p-1" })).toEqual({
+      path: "/员工管理",
+      query: { projectId: "p-1", view: "projects" }
+    });
     expect(adminNavigationItems.some((item) => item.path === "/业主结算与收款")).toBe(true);
     expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(true);
-    expect(adminNavigationItems.some((item) => item.path === "/组织权限")).toBe(true);
+    expect(adminNavigationItems.some((item) => item.path === "/员工管理")).toBe(true);
+    expect(adminNavigationItems.some((item) => item.path === "/组织权限")).toBe(false);
 
     const allowedRoles = [
       "chairman",
@@ -950,7 +956,6 @@ describe("web admin routes", () => {
       { label: "合同模板库", path: "/合同模板库" },
       { label: "资料库", path: "/资料库" },
       { label: "员工管理", path: "/员工管理" },
-      { label: "组织权限", path: "/组织权限" },
       { label: "审计日志", path: "/审计日志" },
       { label: "我方公司主体", path: "/我方公司主体" },
       { label: "合作单位档案", path: "/合作单位档案" },
@@ -1111,7 +1116,7 @@ describe("web admin routes", () => {
     expect(superAdminGroups[superAdminGroups.length - 1]?.defaultCollapsed).toBe(false);
     const superAdminPaths = superAdminGroups.flatMap((group) => group.items.map((item) => item.path));
     expect(superAdminPaths).toEqual(
-      expect.arrayContaining(["/员工管理", "/组织权限", "/审计日志", "/系统配置"])
+      expect.arrayContaining(["/员工管理", "/审计日志", "/系统配置"])
     );
     expect(superAdminPaths).not.toContain("/结算模板工作台");
     expect(superAdminPaths).not.toContain("/资料库");
@@ -1270,7 +1275,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(114);
+    expect(componentRouteCount).toBe(112);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });
@@ -1758,42 +1763,43 @@ describe("web admin routes", () => {
     });
   });
 
-  it("exposes organization governance only to the global super admin", () => {
-    const organizationRoute = childRoute("组织权限");
-    const routeAccessInput = {
-      meta: organizationRoute?.meta ?? {},
-      fullPath: "/组织权限"
-    };
+  it("consolidates organization governance into 员工管理 and redirects legacy paths", async () => {
+    const employeeRoute = childRoute("员工管理");
 
-    expect(String(organizationRoute?.component)).toContain("OrganizationManagementPage.vue");
-    expect(organizationRoute?.meta).toMatchObject({
-      title: "组织权限",
-      requiredGlobalRoleKeys: organizationAdminRoleKeys
+    expect(String(employeeRoute?.component)).toContain("EmployeeManagementPage.vue");
+    expect(employeeRoute?.meta).toMatchObject({
+      title: "员工管理"
     });
-    expect(visibleAdminNavigationItems(["super_admin"]).map((item) => item.path)).not.toContain("/组织权限");
+    expect(visibleAdminNavigationItems(["super_admin"]).map((item) => item.path)).not.toContain("/员工管理");
     expect(visibleAdminNavigationItems(["super_admin"], ["super_admin"]).map((item) => item.path)).toContain(
       "/员工管理"
     );
+    expect(visibleAdminNavigationItems(["super_admin"], ["super_admin"]).map((item) => item.path)).not.toContain(
+      "/组织权限"
+    );
     expect(visibleAdminNavigationItems(["general_manager"]).map((item) => item.path)).not.toContain("/组织权限");
     expect(visibleAdminNavigationItems(undefined).map((item) => item.path)).not.toContain("/组织权限");
-    expect(
-      resolveRouteAccess(routeAccessInput, {
-        isAuthenticated: true,
-        roleKeys: ["super_admin"],
-        globalRoleKeys: []
-      })
-    ).toEqual({ path: "/首页" });
-    expect(
-      resolveRouteAccess(routeAccessInput, {
-        isAuthenticated: true,
-        roleKeys: ["super_admin"],
-        globalRoleKeys: ["super_admin"]
-      })
-    ).toBe(true);
-    expect(resolveRouteAccess(routeAccessInput, { isAuthenticated: true, roleKeys: ["general_manager"] })).toEqual({
-      path: "/首页"
+
+    const testRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: webAdminRoutes
     });
-    expect(resolveRouteAccess(routeAccessInput, { isAuthenticated: true, roleKeys: [] })).toEqual({ path: "/首页" });
+    await testRouter.push("/组织权限?tab=roles#section");
+    expect(testRouter.currentRoute.value.path).toBe("/员工管理");
+    expect(testRouter.currentRoute.value.query).toEqual({ tab: "roles", view: "people" });
+    expect(testRouter.currentRoute.value.hash).toBe("#section");
+
+    await testRouter.push("/organization");
+    expect(testRouter.currentRoute.value.path).toBe("/员工管理");
+    expect(testRouter.currentRoute.value.query).toEqual({ view: "people" });
+
+    await testRouter.push("/项目花名册?projectId=p-1");
+    expect(testRouter.currentRoute.value.path).toBe("/员工管理");
+    expect(testRouter.currentRoute.value.query).toEqual({ projectId: "p-1", view: "projects" });
+
+    await testRouter.push("/project-roster");
+    expect(testRouter.currentRoute.value.path).toBe("/员工管理");
+    expect(testRouter.currentRoute.value.query).toEqual({ view: "projects" });
   });
 
   it("exposes the company entity ledger only to approved company-global readers", () => {

@@ -4,7 +4,6 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
-import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { fileContentDisposition } from "../file/download-content-disposition";
 import { ContractHtmlDocumentService } from "./contract-html-document.service";
 import { CONTRACT_HTML_TEMPLATE_KEYS, RICH_BODY_MAX_LENGTH, SIMPLE_CONTRACT_BUSINESS_TYPE_KEYS, type ContractHtmlTemplateKey, type SimpleContractBusinessTypeKey } from "./contract-html-document.types";
@@ -57,7 +56,6 @@ class FriendlyRichFileIdPipe implements PipeTransform<string, string> {
   }
 }
 
-@ContractCutoverSurface()
 @Controller("contract-drafts")
 export class ContractHtmlDocumentController {
   constructor(private readonly documents: ContractHtmlDocumentService) {}

@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 331 条 |
+| Controller 源码路由 | 已扫描 303 条 |
 | Web API 请求 | 已扫描 109 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1018 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 972 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,7 +18,7 @@
 | --- | ---: |
 | matched | 102 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 219 |
+| backend_without_frontend | 191 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -68,15 +68,6 @@
 | POST | `/company-entities/:param/status` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/company-entities/management` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/company-entities/management-capability` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-bank-verifications` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-bank-verifications` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-bank-verifications/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-bank-verifications/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| PATCH | `/contract-bank-verifications/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-bank-verifications/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-bank-verifications/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-bank-verifications/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-bank-verifications/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-bills/:param/excel-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-bills/:param/rows/:param/remainder-cancellation` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-business-scenarios` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -158,16 +149,6 @@
 | POST | `/contract-legacy-debt-offsets/evidence-file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-legacy-debt-offsets/options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-number-rules` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-proxy-executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-proxy-executions/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-proxy-executions/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| PATCH | `/contract-proxy-executions/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-proxy-executions/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-proxy-executions/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-proxy-executions/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-proxy-executions/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/contract-proxy-executions/bank-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-relationship-ledger` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-relationship-ledger/export` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-relationship-ledger/preflight` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -357,15 +338,6 @@
 | POST | `/temporary-contract-advances/:param/voucher-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/attachment-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/temporary-contract-advances/create-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/upward-contract-amount-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/upward-contract-amount-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/upward-contract-amount-revisions/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/upward-contract-amount-revisions/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| PATCH | `/upward-contract-amount-revisions/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/upward-contract-amount-revisions/:param/duty-sms` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/upward-contract-amount-revisions/:param/duty-sms/retry` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/upward-contract-amount-revisions/:param/resubmit` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/upward-contract-amount-revisions/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
 
 ## 复核结论
 

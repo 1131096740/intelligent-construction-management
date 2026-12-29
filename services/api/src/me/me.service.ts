@@ -550,7 +550,6 @@ const LEGACY_APPROVAL_TYPES = [
   "external_contract_application",
   "fund_execution_case",
   "project_financing_quota",
-  "project_settlement_exception_quota",
   "outbound_loan",
   "outbound_loan_write_off"
 ] as const;
@@ -4916,7 +4915,6 @@ export class MeService {
         "project_fund_plan",
         "fund_execution_case",
         "project_financing_quota",
-        "project_settlement_exception_quota",
         "outbound_loan",
         "outbound_loan_write_off"
       ];
@@ -6074,25 +6072,6 @@ export class MeService {
       );
     }
 
-    const settlementQuotaIds = uniqueIdsByType("project_settlement_exception_quota");
-    if (
-      settlementQuotaIds.length &&
-      typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function"
-    ) {
-      tasks.push(
-        this.prisma.projectSettlementExceptionQuota
-          .findMany({
-            where: { id: { in: settlementQuotaIds } },
-            select: { id: true, status: true, requestedByUserId: true }
-          })
-          .then((rows) => {
-            for (const row of rows) {
-              result.set(`project_settlement_exception_quota:${row.id}`, row);
-            }
-          })
-      );
-    }
-
     await Promise.all(tasks);
     return result;
   }
@@ -7028,13 +7007,6 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const settlementQuotaIds = [
-      ...new Set(
-        instances
-          .filter((instance) => instance.businessType === "project_settlement_exception_quota")
-          .map((instance) => instance.businessId)
-      )
-    ];
     const companyTransferIds = [
       ...new Set(
         instances
@@ -7056,7 +7028,7 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const [fundCases, financingQuotas, settlementQuotas, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
+    const [fundCases, financingQuotas, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
       fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function"
         ? this.prisma.fundExecutionCase.findMany({
             where: { caseKey: { in: fundCaseKeys } },
@@ -7080,17 +7052,6 @@ export class MeService {
               amountCents: true,
               reason: true,
               requestedByRoleKey: true
-            }
-          })
-        : Promise.resolve([]),
-      settlementQuotaIds.length && typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function"
-        ? this.prisma.projectSettlementExceptionQuota.findMany({
-            where: { id: { in: settlementQuotaIds } },
-            select: {
-              id: true,
-              projectId: true,
-              amountCents: true,
-              reason: true
             }
           })
         : Promise.resolve([]),
@@ -7144,7 +7105,6 @@ export class MeService {
     ]);
     const extraProjectIds = [
       ...financingQuotas.map((row) => row.projectId),
-      ...settlementQuotas.map((row) => row.projectId),
       ...companyTransfers.flatMap((row) => {
         const pid = row.sourceProjectId ?? row.destinationProjectId;
         return pid ? [pid] : [];
@@ -7192,16 +7152,6 @@ export class MeService {
         title: `项目融资额度审批：${row.reason || "临时融资额度申请"}`,
         amountCents: row.amountCents,
         requestedByRoleKey: row.requestedByRoleKey,
-        targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
-      });
-    }
-    for (const row of settlementQuotas) {
-      result.set(`project_settlement_exception_quota:${row.id}`, {
-        projectId: row.projectId,
-        projectName: extraProjectNames.get(row.projectId) ?? row.projectId,
-        businessCode: "超结算例外额度",
-        title: `超结算例外额度审批：${row.reason || "超结算付款例外额度"}`,
-        amountCents: row.amountCents,
         targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
       });
     }
@@ -7552,10 +7502,7 @@ export class MeService {
       if (instance.businessType === "general_procurement") counts.procurement += 1;
       if (instance.businessType === "expense_claim") counts.procurementPayment += 1;
       if (instance.businessType === "fund_execution_case") counts.fundExecution += 1;
-      if (
-        instance.businessType === "project_financing_quota" ||
-        instance.businessType === "project_settlement_exception_quota"
-      ) {
+      if (instance.businessType === "project_financing_quota") {
         counts.quota += 1;
       }
       counts.total += 1;
@@ -7755,18 +7702,6 @@ export class MeService {
       });
       for (const row of quotas) {
         ids.set(`project_financing_quota:${row.id}`, row.projectId);
-      }
-    }
-    const settlementQuotaIds = instances
-      .filter((instance) => instance.businessType === "project_settlement_exception_quota")
-      .map((instance) => instance.businessId);
-    if (settlementQuotaIds.length && typeof this.prisma.projectSettlementExceptionQuota?.findMany === "function") {
-      const quotas = await this.prisma.projectSettlementExceptionQuota.findMany({
-        where: { id: { in: settlementQuotaIds } },
-        select: { id: true, projectId: true }
-      });
-      for (const row of quotas) {
-        ids.set(`project_settlement_exception_quota:${row.id}`, row.projectId);
       }
     }
     const outboundLoanIds = instances
@@ -7993,9 +7928,6 @@ export class MeService {
         identity.representedUserId === userId &&
         !identity.viaAssignment
       );
-    }
-    if (instance.businessType === "project_settlement_exception_quota") {
-      return identity.representedUserId === userId && !identity.viaAssignment;
     }
     // 其余 ApprovalInstance：申请人仅在本人直接持岗办理时允许自审（经转审/委托或无直接岗位则会被后端 403 拦截）。
     return (

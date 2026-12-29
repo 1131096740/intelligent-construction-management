@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 72,
-    "exportedFunctionCount": 887,
-    "transportWrapperCount": 867,
+    "apiModuleCount": 68,
+    "exportedFunctionCount": 857,
+    "transportWrapperCount": 837,
     "pureExportCount": 20,
-    "mainRequestBindingCount": 945,
+    "mainRequestBindingCount": 907,
     "ticketFollowupCount": 3,
-    "requestEdgeCount": 886,
-    "productionConsumerCount": 861,
+    "requestEdgeCount": 856,
+    "productionConsumerCount": 831,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 588,
-    "reachableProductionModuleCount": 581
+    "productionModuleCount": 578,
+    "reachableProductionModuleCount": 571
   },
   "wrappers": [
     {
@@ -2930,210 +2930,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonBankVerificationDraft",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/abandon",
-          "normalizedPath": "/contract-bank-verifications/:param/abandon",
-          "normalizedKey": "POST /contract-bank-verifications/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonBankVerificationDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "decideBankVerification",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/decision",
-          "normalizedPath": "/contract-bank-verifications/:param/decision",
-          "normalizedKey": "POST /contract-bank-verifications/:param/decision",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "decideBankVerification",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchBankVerifications",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 5,
-          "method": "GET",
-          "path": "/contract-bank-verifications?:param",
-          "normalizedPath": "/contract-bank-verifications",
-          "normalizedKey": "GET /contract-bank-verifications",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchBankVerifications",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareBankVerification",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/contract-bank-verifications",
-          "normalizedPath": "/contract-bank-verifications",
-          "normalizedKey": "POST /contract-bank-verifications",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "prepareBankVerification",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resubmitBankVerificationDraft",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/resubmit",
-          "normalizedPath": "/contract-bank-verifications/:param/resubmit",
-          "normalizedKey": "POST /contract-bank-verifications/:param/resubmit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resubmitBankVerificationDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateBankVerificationDraft",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "PATCH",
-          "path": "/contract-bank-verifications/:param/draft",
-          "normalizedPath": "/contract-bank-verifications/:param/draft",
-          "normalizedKey": "PATCH /contract-bank-verifications/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateBankVerificationDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawBankVerification",
-      "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/withdraw",
-          "normalizedPath": "/contract-bank-verifications/:param/withdraw",
-          "normalizedKey": "POST /contract-bank-verifications/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawBankVerification",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "abandonSignedContractChangeDraft",
       "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
       "kind": "transport",
@@ -5232,238 +5028,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonContractProxyExecutionDraft",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/abandon",
-          "normalizedPath": "/contract-proxy-executions/:param/abandon",
-          "normalizedKey": "POST /contract-proxy-executions/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonContractProxyExecutionDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "decideContractProxyExecution",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/decision",
-          "normalizedPath": "/contract-proxy-executions/:param/decision",
-          "normalizedKey": "POST /contract-proxy-executions/:param/decision",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "decideContractProxyExecution",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchCompanyBankEvents",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 6,
-          "method": "GET",
-          "path": "/contract-proxy-executions/bank-options?:param",
-          "normalizedPath": "/contract-proxy-executions/bank-options",
-          "normalizedKey": "GET /contract-proxy-executions/bank-options",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchCompanyBankEvents",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/CompanyBankEventSelect.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractProxyExecutions",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 6,
-          "method": "GET",
-          "path": "/contract-proxy-executions?:param",
-          "normalizedPath": "/contract-proxy-executions",
-          "normalizedKey": "GET /contract-proxy-executions",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractProxyExecutions",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareContractProxyExecution",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/contract-proxy-executions",
-          "normalizedPath": "/contract-proxy-executions",
-          "normalizedKey": "POST /contract-proxy-executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "prepareContractProxyExecution",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resubmitContractProxyExecutionDraft",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/resubmit",
-          "normalizedPath": "/contract-proxy-executions/:param/resubmit",
-          "normalizedKey": "POST /contract-proxy-executions/:param/resubmit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resubmitContractProxyExecutionDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateContractProxyExecutionDraft",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "PATCH",
-          "path": "/contract-proxy-executions/:param/draft",
-          "normalizedPath": "/contract-proxy-executions/:param/draft",
-          "normalizedKey": "PATCH /contract-proxy-executions/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateContractProxyExecutionDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawContractProxyExecution",
-      "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/withdraw",
-          "normalizedPath": "/contract-proxy-executions/:param/withdraw",
-          "normalizedKey": "POST /contract-proxy-executions/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawContractProxyExecution",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "exportContractRelationshipLedger",
       "apiFile": "apps/web-admin/src/api/contract-relationship-ledger.api.ts",
       "kind": "transport",
@@ -6307,7 +5871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/approval-progress/:param/duty-sms",
           "normalizedPath": "/approval-progress/:param/duty-sms",
@@ -6321,21 +5885,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
-          "method": "GET",
-          "path": "/contract-bank-verifications/:param/duty-sms",
-          "normalizedPath": "/contract-bank-verifications/:param/duty-sms",
-          "normalizedKey": "GET /contract-bank-verifications/:param/duty-sms",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/contract-economic-reviews/:param/duty-sms",
           "normalizedPath": "/contract-economic-reviews/:param/duty-sms",
@@ -6349,21 +5899,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
-          "method": "GET",
-          "path": "/contract-proxy-executions/:param/duty-sms",
-          "normalizedPath": "/contract-proxy-executions/:param/duty-sms",
-          "normalizedKey": "GET /contract-proxy-executions/:param/duty-sms",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/expense-claims/:param/approval-duty-sms?:param",
           "normalizedPath": "/expense-claims/:param/approval-duty-sms",
@@ -6377,7 +5913,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/expense-claims/:param/duty-sms",
           "normalizedPath": "/expense-claims/:param/duty-sms",
@@ -6391,7 +5927,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/fund-account-transfers/:param/duty-sms",
           "normalizedPath": "/fund-account-transfers/:param/duty-sms",
@@ -6405,7 +5941,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/fund-accounts/principal-returns/applications/:param/duty-sms/:param",
           "normalizedPath": "/fund-accounts/principal-returns/applications/:param/duty-sms/:param",
@@ -6419,7 +5955,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review/duty-sms",
           "normalizedPath": "/fund-accounts/registrations/:param/review/duty-sms",
@@ -6433,7 +5969,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/payment-executions/:param/duty-sms",
           "normalizedPath": "/payment-executions/:param/duty-sms",
@@ -6447,7 +5983,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/payments/:param/approval/duty-sms",
           "normalizedPath": "/payments/:param/approval/duty-sms",
@@ -6461,7 +5997,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/settlements/:param/duty-sms",
           "normalizedPath": "/settlements/:param/duty-sms",
@@ -6475,39 +6011,11 @@
         },
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/spot-procurement-payments/:param/duty-sms",
           "normalizedPath": "/spot-procurement-payments/:param/duty-sms",
           "normalizedKey": "GET /spot-procurement-payments/:param/duty-sms",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 61,
-          "method": "GET",
-          "path": "/upward-contract-amount-revisions/:param/duty-sms",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/duty-sms",
-          "normalizedKey": "GET /upward-contract-amount-revisions/:param/duty-sms",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 61,
-          "method": "GET",
-          "path": "/upward-receipt-matches/:param/duty-sms",
-          "normalizedPath": "/upward-receipt-matches/:param/duty-sms",
-          "normalizedKey": "GET /upward-receipt-matches/:param/duty-sms",
           "bodyKind": "none",
           "localCallChains": [
             [
@@ -6532,7 +6040,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/approval-progress/:param/duty-sms/retry",
           "normalizedPath": "/approval-progress/:param/duty-sms/retry",
@@ -6546,21 +6054,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
-          "method": "POST",
-          "path": "/contract-bank-verifications/:param/duty-sms/retry",
-          "normalizedPath": "/contract-bank-verifications/:param/duty-sms/retry",
-          "normalizedKey": "POST /contract-bank-verifications/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "retryDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/contract-economic-reviews/:param/duty-sms/retry",
           "normalizedPath": "/contract-economic-reviews/:param/duty-sms/retry",
@@ -6574,21 +6068,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
-          "method": "POST",
-          "path": "/contract-proxy-executions/:param/duty-sms/retry",
-          "normalizedPath": "/contract-proxy-executions/:param/duty-sms/retry",
-          "normalizedKey": "POST /contract-proxy-executions/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "retryDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/expense-claims/:param/approval-duty-sms/retry?:param",
           "normalizedPath": "/expense-claims/:param/approval-duty-sms/retry",
@@ -6602,7 +6082,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/expense-claims/:param/duty-sms/retry",
           "normalizedPath": "/expense-claims/:param/duty-sms/retry",
@@ -6616,7 +6096,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/fund-account-transfers/:param/duty-sms/retry",
           "normalizedPath": "/fund-account-transfers/:param/duty-sms/retry",
@@ -6630,7 +6110,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/fund-accounts/principal-returns/applications/:param/duty-sms/:param/retry",
           "normalizedPath": "/fund-accounts/principal-returns/applications/:param/duty-sms/:param/retry",
@@ -6644,7 +6124,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/review/duty-sms/retry",
           "normalizedPath": "/fund-accounts/registrations/:param/review/duty-sms/retry",
@@ -6658,7 +6138,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/payment-executions/:param/duty-sms/retry",
           "normalizedPath": "/payment-executions/:param/duty-sms/retry",
@@ -6672,7 +6152,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/payments/:param/approval/duty-sms/retry",
           "normalizedPath": "/payments/:param/approval/duty-sms/retry",
@@ -6686,7 +6166,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/settlements/:param/duty-sms/retry",
           "normalizedPath": "/settlements/:param/duty-sms/retry",
@@ -6700,39 +6180,11 @@
         },
         {
           "kind": "main",
-          "sourceLine": 73,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/duty-sms/retry",
           "normalizedPath": "/spot-procurement-payments/:param/duty-sms/retry",
           "normalizedKey": "POST /spot-procurement-payments/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "retryDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 73,
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/duty-sms/retry",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/duty-sms/retry",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/duty-sms/retry",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "retryDutySms"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 73,
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/duty-sms/retry",
-          "normalizedPath": "/upward-receipt-matches/:param/duty-sms/retry",
-          "normalizedKey": "POST /upward-receipt-matches/:param/duty-sms/retry",
           "bodyKind": "json",
           "localCallChains": [
             [
@@ -16170,7 +15622,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/abandonment",
           "normalizedPath": "/payments/:param/abandonment",
@@ -16214,7 +15666,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments",
           "normalizedPath": "/payments",
@@ -16244,7 +15696,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/approval-delegation",
           "normalizedPath": "/payments/:param/approval-delegation",
@@ -16274,7 +15726,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 122,
+          "sourceLine": 121,
           "method": "GET",
           "path": "/payments/ledger-export?:param",
           "normalizedPath": "/payments/ledger-export",
@@ -16302,7 +15754,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/approval",
           "normalizedPath": "/payments/:param/approval",
@@ -16332,7 +15784,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/affiliate-contract-application?:param",
           "normalizedPath": "/payments/affiliate-contract-application",
@@ -16360,7 +15812,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/contract-application?contractVersionId=:param",
           "normalizedPath": "/payments/contract-application",
@@ -16390,7 +15842,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/:param/capability",
           "normalizedPath": "/payments/:param/capability",
@@ -16419,7 +15871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/contracts/payment-create-options?projectId=:param",
           "normalizedPath": "/contracts/payment-create-options",
@@ -16449,7 +15901,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/create-capability?projectId=:param",
           "normalizedPath": "/payments/create-capability",
@@ -16477,7 +15929,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -16508,7 +15960,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments",
           "normalizedPath": "/payments",
@@ -16539,7 +15991,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments?:param",
           "normalizedPath": "/payments",
@@ -16569,7 +16021,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/:param/outbound-loan-offset-options",
           "normalizedPath": "/payments/:param/outbound-loan-offset-options",
@@ -16599,7 +16051,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/pdf-generation",
           "normalizedPath": "/payments/:param/pdf-generation",
@@ -16629,7 +16081,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -16660,7 +16112,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/executions",
           "normalizedPath": "/payments/:param/executions",
@@ -16688,7 +16140,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 71,
           "method": "GET",
           "path": "/payments/:param",
           "normalizedPath": "/payments/:param",
@@ -16706,7 +16158,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 99,
           "method": "POST",
           "path": "/payments/:param/execution-voucher-file-uploads",
           "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
@@ -16723,7 +16175,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/executions",
           "normalizedPath": "/payments/:param/executions",
@@ -16748,36 +16200,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "recordPaymentFinance",
-      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 78,
-          "method": "POST",
-          "path": "/payments/:param/finance-records",
-          "normalizedPath": "/payments/:param/finance-records",
-          "normalizedKey": "POST /payments/:param/finance-records",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentFinance",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "recordPaymentPdfArchive",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -16785,7 +16207,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/pdf-archive",
           "normalizedPath": "/payments/:param/pdf-archive",
@@ -16815,7 +16237,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/revision-submission",
           "normalizedPath": "/payments/:param/revision-submission",
@@ -16844,7 +16266,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 89,
+          "sourceLine": 88,
           "method": "PATCH",
           "path": "/payments/:param/draft",
           "normalizedPath": "/payments/:param/draft",
@@ -16873,7 +16295,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/approval-transfer",
           "normalizedPath": "/payments/:param/approval-transfer",
@@ -16903,7 +16325,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 99,
           "method": "POST",
           "path": "/payments/:param/execution-voucher-file-uploads",
           "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
@@ -16929,7 +16351,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 99,
           "method": "POST",
           "path": "/payments/:param/pdf-archive-file-uploads",
           "normalizedPath": "/payments/:param/pdf-archive-file-uploads",
@@ -16957,7 +16379,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/approval-withdrawal",
           "normalizedPath": "/payments/:param/approval-withdrawal",
@@ -16987,7 +16409,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/payments/:param/remainder-withdrawal",
           "normalizedPath": "/payments/:param/remainder-withdrawal",
@@ -18282,7 +17704,6 @@
         "apps/web-admin/src/api/private-file.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
         "apps/web-admin/src/components/JgInlineFileGallery.vue",
         "apps/web-admin/src/components/MergedReimbursementNoticeCard.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
@@ -18558,9 +17979,6 @@
         "apps/web-admin/src/pages/contracts/signed-contract-changes-reset.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
@@ -26087,414 +25505,6 @@
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "abandonUpwardAmountDraft",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/abandon",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/abandon",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonUpwardAmountDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "decideUpwardAmount",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/decision",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/decision",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/decision",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "decideUpwardAmount",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchUpwardAmounts",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 5,
-          "method": "GET",
-          "path": "/upward-contract-amount-revisions?:param",
-          "normalizedPath": "/upward-contract-amount-revisions",
-          "normalizedKey": "GET /upward-contract-amount-revisions",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchUpwardAmounts",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareUpwardAmount",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions",
-          "normalizedPath": "/upward-contract-amount-revisions",
-          "normalizedKey": "POST /upward-contract-amount-revisions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "prepareUpwardAmount",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resubmitUpwardAmountDraft",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/resubmit",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/resubmit",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/resubmit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resubmitUpwardAmountDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateUpwardAmountDraft",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "PATCH",
-          "path": "/upward-contract-amount-revisions/:param/draft",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/draft",
-          "normalizedKey": "PATCH /upward-contract-amount-revisions/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateUpwardAmountDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawUpwardAmount",
-      "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-contract-amount-revisions/:param/withdraw",
-          "normalizedPath": "/upward-contract-amount-revisions/:param/withdraw",
-          "normalizedKey": "POST /upward-contract-amount-revisions/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawUpwardAmount",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "abandonReceiptMatchDraft",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/abandon",
-          "normalizedPath": "/upward-receipt-matches/:param/abandon",
-          "normalizedKey": "POST /upward-receipt-matches/:param/abandon",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonReceiptMatchDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "decideReceiptMatch",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/decision",
-          "normalizedPath": "/upward-receipt-matches/:param/decision",
-          "normalizedKey": "POST /upward-receipt-matches/:param/decision",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "decideReceiptMatch",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchReceiptMatches",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 5,
-          "method": "GET",
-          "path": "/upward-receipt-matches?:param",
-          "normalizedPath": "/upward-receipt-matches",
-          "normalizedKey": "GET /upward-receipt-matches",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchReceiptMatches",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareReceiptMatch",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-receipt-matches",
-          "normalizedPath": "/upward-receipt-matches",
-          "normalizedKey": "POST /upward-receipt-matches",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "prepareReceiptMatch",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resubmitReceiptMatchDraft",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/resubmit",
-          "normalizedPath": "/upward-receipt-matches/:param/resubmit",
-          "normalizedKey": "POST /upward-receipt-matches/:param/resubmit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resubmitReceiptMatchDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateReceiptMatchDraft",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "PATCH",
-          "path": "/upward-receipt-matches/:param/draft",
-          "normalizedPath": "/upward-receipt-matches/:param/draft",
-          "normalizedKey": "PATCH /upward-receipt-matches/:param/draft",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateReceiptMatchDraft",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawReceiptMatch",
-      "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 10,
-          "method": "POST",
-          "path": "/upward-receipt-matches/:param/withdraw",
-          "normalizedPath": "/upward-receipt-matches/:param/withdraw",
-          "normalizedKey": "POST /upward-receipt-matches/:param/withdraw",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawReceiptMatch",
-              "request"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/components/wave3-contracts-ledger-withdraw-draft.test.ts"
-      ],
       "unreachableConsumers": []
     },
     {

@@ -1550,66 +1550,6 @@ test("company transfer SMS retries only the chosen independent reconciliation du
   expect(unexpectedApi).toEqual([]);
 });
 
-test("bank verification retries only the original pending independent review", async ({ page }) => {
-  const unexpectedApi: string[] = [];
-  const retries: Array<{ id: string; body: unknown }> = [];
-  const statusReads: string[] = [];
-  const match = (path: string) => (url: URL) => url.pathname === path;
-  await page.route(url => url.pathname.startsWith("/api/"), async route => {
-    unexpectedApi.push(new URL(route.request().url()).pathname);
-    await route.fulfill({ json: {} });
-  });
-  await routeCoreDetailMocks(page);
-  await page.route(match("/api/company-transfers"), route => route.fulfill({ json: {
-    rows: [], total: 0, projects: [{ id: "bank-project", name: "合成项目" }], companies: [], canCreate: true, canUseOwnFunds: true,
-    legacyOptions: [], originalLoans: [], originalProxies: [], balances: [], notice: ""
-  } }));
-  const row = {
-    companyName: "合成公司", accountLast4: "4321", bankReference: "合成流水", direction: "outflow",
-    amountCents: "500", occurredAt: "2026-11-18T00:00:00.000Z", status: "pending_confirm", reason: "合成核验", canConfirm: true
-  };
-  await page.route(match("/api/contract-bank-verifications"), route => {
-    const id = new URL(route.request().url()).searchParams.get("projectId") || "bank-owned";
-    return route.fulfill({ json: { canReview: true, total: 3, companies: [], rows: [
-      { ...row, id },
-      { ...row, id: "bank-self", canConfirm: false },
-      { ...row, id: "bank-processed", status: "confirmed", canConfirm: false }
-    ] } });
-  });
-  await page.route(url => /^\/api\/approval-forms\/contract_bank_verification\/bank-[a-z]+\/capability$/u.test(url.pathname),
-    route => route.fulfill({ status: 404, json: {} }));
-  await page.route(url => /^\/api\/contract-bank-verifications\/bank-(?:owned|project)\/duty-sms$/u.test(url.pathname), route => {
-    const id = new URL(route.request().url()).pathname.split("/")[3];
-    statusReads.push(id);
-    return route.fulfill({ json: { notice: { attemptId: id + "-original", status: "failed", canRetry: true } } });
-  });
-  await page.route(url => /^\/api\/contract-bank-verifications\/bank-(?:owned|project)\/duty-sms\/retry$/u.test(url.pathname), route => {
-    const id = new URL(route.request().url()).pathname.split("/")[3];
-    retries.push({ id, body: route.request().postDataJSON() });
-    return route.fulfill({ status: 201, json: { attemptId: id + "-retry", status: "queued", canRetry: false } });
-  });
-
-  await mockRead(page, "/api/projects", []);
-  await loginWithMockedAuth(page, ["finance_director"], ["finance_director"]);
-  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
-  await page.goto("/公司互转台账");
-  const scope = page.getByPlaceholder("选择流水所属项目或公司自有资金");
-  const panel = page.getByRole("region", { name: "待办短信" });
-  for (const label of ["公司自有资金", "合成项目"]) {
-    await scope.click();
-    await page.getByText(label, { exact: true }).last().click();
-    await expect(panel).toHaveCount(1);
-    await panel.getByRole("button", { name: "重新发送" }).click();
-    await expect(panel).toContainText("等待发送");
-  }
-  expect(statusReads).toEqual(["bank-owned", "bank-project"]);
-  expect(retries).toEqual([
-    { id: "bank-owned", body: { attemptId: "bank-owned-original" } },
-    { id: "bank-project", body: { attemptId: "bank-project-original" } }
-  ]);
-  expect(unexpectedApi).toEqual([]);
-});
-
 test("general procurement keeps SMS retry on the current independent duty", async ({ page }) => {
   const unexpectedApi: string[] = [];
   const attempts: unknown[] = [];
@@ -1709,21 +1649,11 @@ test("independent reviews retry only their own current SMS attempt and balance r
   await respond("/api/contract-relationship-ledger", { rows: [], totals: [], companies: [], asOf: "2026-11-18", readAt: "2026-11-18T00:00:00Z" });
   await page.route(match("/api/operating-projections/project/review-project"), route => route.fulfill({ status: 404, json: {} }));
   await respond("/api/projects/review-project/operating-profile", { participatingCompanies: [], constructionEnterprise: null });
-  await respond("/api/contract-bank-verifications", { rows: [], companies: [] });
-  await respond("/api/contract-proxy-executions", {
-    canReview: true, entries: [{ id: "proxy-review", canConfirm: true, status: "pending_confirm", entryKind: "payment", amountCents: "500",
-      frozenSource: { contractRelationship: "inside", reference: "代付样例", debtor: { name: "甲" }, actualPayer: { name: "乙" }, counterparty: "丙" } }]
-  });
-  await respond("/api/upward-contract-amount-revisions", { canReview: true, contracts: [],
-    revisions: [{ id: "amount-review", canConfirm: true, status: "pending_confirm", amountCents: "500", effectiveAt: "2026-11-18", reason: "金额修订样例" }] });
   await respond("/api/contract-economic-reviews", { canReview: true, documents: [], candidates: [], pendingSettlements: [], reviews: [
     { id: "economic-review", canFinanceReview: true, status: "pending_finance_review", revision: 2, coverage: [], reason: "履约财务样例" },
     { id: "economic-contract-stage", canContractReview: true, canFinanceReview: false, revision: 1, coverage: [], reason: "合同专业样例" }
   ] });
-  await respond("/api/upward-receipt-matches", { canReview: true, receipts: [], settlements: [], matches: [
-    { id: "receipt-review", canConfirm: true, status: "pending_confirm", amountCents: "500", reason: "核销样例" }
-  ] });
-  await page.route(url => /^\/api\/approval-forms\/(contract_proxy_execution|upward_contract_amount_revision|contract_economic_review|upward_receipt_match|fund_account_balance_registration)\/[a-z-]+\/capability$/u.test(url.pathname),
+  await page.route(url => /^\/api\/approval-forms\/(contract_economic_review|fund_account_balance_registration)\/[a-z-]+\/capability$/u.test(url.pathname),
     route => route.fulfill({ status: 404, json: {} }));
 
   const registration = {
@@ -1738,10 +1668,7 @@ test("independent reviews retry only their own current SMS attempt and balance r
     }
   });
   const cases = [
-    ["/api/contract-proxy-executions/proxy-review", "代理原键"],
-    ["/api/upward-contract-amount-revisions/amount-review", "金额原键"],
     ["/api/contract-economic-reviews/economic-review", "履约原键"],
-    ["/api/upward-receipt-matches/receipt-review", "核销原键"],
     [balancePath, "余额原键"]
   ];
   for (const [path, attemptId] of cases) {
@@ -1759,13 +1686,7 @@ test("independent reviews retry only their own current SMS attempt and balance r
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/合同工作台?projectId=review-project&ledgerSection=contracts");
   const panel = page.getByRole("region", { name: "待办短信" });
-  await expect(panel).toHaveCount(3);
-  for (const i of [0, 1, 2]) {
-    await panel.nth(i).getByRole("button", { name: "重新发送" }).click();
-    await expect(panel.nth(i)).toContainText("等待发送");
-  }
-  await page.goto("/合同工作台?projectId=review-project&ledgerSection=receipts");
-  await expect(panel).toHaveCount(2);
+  await expect(panel).toHaveCount(1);
   await panel.first().getByRole("button", { name: "重新发送" }).click();
   await expect(panel.first()).toContainText("等待发送");
 

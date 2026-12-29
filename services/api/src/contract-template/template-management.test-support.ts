@@ -47,7 +47,6 @@ import { ContractController } from "../contract/contract.controller";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { ProjectController } from "../project/project.controller";
 import { ProjectService } from "../project/project.service";
-import { ContractCutoverGuard } from "../contract-cutover/contract-cutover.guard";
 import { OperationalWriteFreezeGuard } from "../operational-write-freeze/operational-write-freeze.guard";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import { AccountRateLimitGuard } from "../auth/guards/account-rate-limit.guard";
@@ -1292,7 +1291,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
   const app = module.createNestApplication({ logger: options.draftWorkbench ? ["error"] : false });
   app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
   app.useGlobalPipes(createApiValidationPipe());
-  app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, prisma), new OperationalWriteFreezeGuard(new OperationalWriteFreezeService()), new AccountRateLimitGuard(new AuthRateLimitService(prisma)), new PermissionGuard(new Reflector(), prisma), new ContractCutoverGuard(new Reflector()));
+  app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, prisma), new OperationalWriteFreezeGuard(new OperationalWriteFreezeService()), new AccountRateLimitGuard(new AuthRateLimitService(prisma)), new PermissionGuard(new Reflector(), prisma));
   await app.listen(0, "127.0.0.1");
   return { app, store, actors, password, files, layouts, documents, failNextPrivateRead: () => { failNextRead = true; }, templates: module.get(ContractTemplateService), moduleRef: module.get(ModuleRef), processor: new ContractDocumentProcessor(prisma, files, audit) };
 }

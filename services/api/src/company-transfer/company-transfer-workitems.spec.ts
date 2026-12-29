@@ -114,13 +114,5 @@ describe("companyTransferWorkItems", () => {
       canHandle: true,
       applicantName: "张三"
     });
-
-    const bankVerify = items.find((item) => item.id === "contract_bank_verification:bv-1");
-    expect(bankVerify).toMatchObject({
-      type: "approval",
-      actionGroup: "review",
-      canHandle: true,
-      applicantName: "李四"
-    });
   });
 });

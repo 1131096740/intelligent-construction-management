@@ -18,6 +18,7 @@ import { SEED_LAYOUT_FONT } from "../contract-document/seed-layout-docx-source";
 import { PrismaService } from "./prisma.service";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
+import { seedVerifiedBankObservationForTest } from "./contract-bank-observation.test-support";
 import { openSignedSettlementQualification } from "./signed-settlement-qualification.test-support";
 
 const enabled = process.env.RUN_POL114_HTTP_PG16 === "1";
@@ -543,17 +544,6 @@ if (enabled) {
           signedSettlementQualification = await openSignedSettlementQualification(prisma, process.env.DATABASE_URL!);
           signedBaseUrl = signedSettlementQualification.baseUrl;
         }
-        const upstreamActor = await loginAs(roleUsers.get("budget_staff")!);
-        const upstreamSignature = new FormData();
-        upstreamSignature.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "synthetic-upstream-signature.png");
-        const upstreamSignatureResponse = await fetch(`${baseUrl}/me/signature/canvas`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: upstreamSignature });
-        if (!upstreamSignatureResponse.ok) throw new Error(`合成上游签名上传失败：${upstreamSignatureResponse.status}`);
-        const upstreamVoucher = await upload("synthetic-upstream.pdf", "application/pdf", await pdf.save());
-        const upstream = await request<Identified>("POST", `/projects/${project.id}/upstream-settlements`, {
-          settledAt: "2026-09-17T00:00:00.000Z", reportedAmountCents: "25000", approvedAmountCents: "25000",
-          approvingPartyName: "合成业主", periodLabel: "2026-09", voucherFileId: upstreamVoucher.id
-        });
-        expect(await request("POST", `/projects/${project.id}/upstream-settlements/${upstream.id}/confirmation`, { confirmationPassword: upstreamActor.password })).toMatchObject({ status: "confirmed" });
         const signedPath = `/projects/${project.id}/signed-contract-settlements`;
         const requestSigned = <T = unknown>(method: string, path: string, body?: unknown) =>
           request<T>(method, path, body, undefined, signedBaseUrl!);
@@ -666,13 +656,8 @@ if (enabled) {
         });
       }
       const paymentDetail = await request<{
-        financeEntry?: { definition: BusinessEntrySceneDefinition };
         businessEntryHistory?: BusinessEntryFrozenSnapshot[];
       }>("GET", `/payments/${payment.id}`);
-      expect(paymentDetail.financeEntry?.definition).toMatchObject({
-        key: "payment_finance_record", entityType: "finance_record", version: 1,
-        fields: [{ key: "amountYuan", type: "money" }, { key: "occurredAt", type: "text" }]
-      });
       if (settlementFinance) expect(paymentDetail.businessEntryHistory).toEqual([payment.businessEntrySnapshot]);
       const expectedApprovedAmountCents = entryMode === "aggregate" ? "9000" : "10000";
       const expectedApprovedAmountYuan = entryMode === "aggregate" ? "90.00" : "100.00";
@@ -762,19 +747,16 @@ if (enabled) {
       for (const [index, amount] of executionAmounts.entries()) {
         const executionVoucher = index === 0 ? voucher : await upload("synthetic-second-voucher.pdf", "application/pdf", await pdf.save());
         const actualPaidAt = new Date().toISOString();
-        const bank = await request<Identified>("POST", "/contract-bank-verifications", {
+        const bankProof = await upload("synthetic-bank-proof.pdf", "application/pdf", await pdf.save());
+        await loginAs(projectFinanceUserId);
+        const holder = await upload("synthetic-holder.pdf", "application/pdf", await pdf.save());
+        const seededBank = await seedVerifiedBankObservationForTest(prisma, {
           projectId: project.id, companyEntityId: company.id, accountNumber: "6222000011111111",
           bankReference: randomUUID(), direction: "outflow", amountCents: amount.toString(), occurredAt: actualPaidAt,
-          evidenceFileId: (await upload("synthetic-bank-proof.pdf", "application/pdf", await pdf.save())).id,
-          reason: "合成实付银行回单", idempotencyKey: randomUUID(), confirmationPassword: financeIdentity.password
+          recordedByUserId: roleUsers.get("finance_staff")!, confirmedByUserId: projectFinanceUserId,
+          evidenceFileId: bankProof.id, holderEvidenceFileId: holder.id, reason: "合成实付银行回单"
         });
-        const checker = await loginAs(projectFinanceUserId);
-        const holder = await upload("synthetic-holder.pdf", "application/pdf", await pdf.save());
-        await request("POST", `/contract-bank-verifications/${bank.id}/decision`, {
-          decision: "confirm", accountNumber: "6222000011111111", holderEvidenceFileId: holder.id, confirmationPassword: checker.password
-        });
-        const verified = await prisma.contractBankVerificationRequest.findUniqueOrThrow({ where: { id: bank.id } });
-        const bankReceiptReference = (await prisma.verifiedBankTransactionObservation.findUniqueOrThrow({ where: { id: verified.observationId! } })).reference;
+        const bankReceiptReference = seededBank.reference;
         await loginAs(roleUsers.get("finance_staff")!);
 
         const executable = await request<PaymentDetailReadModel & { executionContext: { expectedPaymentUpdatedAt: string } }>("GET", `/payments/${payment.id}`);
@@ -867,24 +849,6 @@ if (enabled) {
         const funding = await prisma.projectFundingAllocation.findMany({ where: { executionId: { in: executionIds } } });
         expect(funding.reduce((sum, row) => sum + row.amountCents, 0n)).toBe(BigInt(expectedApprovedAmountCents));
       }
-      const finance = await request<{ businessEntrySnapshot?: BusinessEntryFrozenSnapshot }>("POST", `/payments/${payment.id}/finance-records`, {
-        amountCents: expectedApprovedAmountCents, occurredAt: "2026-09-17T04:34:56.000Z", confirmationPassword: financeIdentity.password
-      });
-      expect(finance.businessEntrySnapshot).toMatchObject({
-        sceneKey: "payment_finance_record", revision: 1,
-        values: { amountYuan: expectedApprovedAmountYuan, occurredAt: "2026-09-17T04:34:56.000Z" }
-      });
-      const recorded = await request<{ financeEntry: { history: BusinessEntryFrozenSnapshot[] } }>("GET", `/payments/${payment.id}`);
-      expect(recorded.financeEntry.history).toEqual([finance.businessEntrySnapshot]);
-      await expect(request("POST", `/payments/${payment.id}/finance-records`, {
-        amountCents: expectedApprovedAmountCents, occurredAt: "2026-09-17T04:34:56.000Z", confirmationPassword: financeIdentity.password
-      })).rejects.toThrow();
-      expect((await request<{ financeEntry: { history: BusinessEntryFrozenSnapshot[] } }>("GET", `/payments/${payment.id}`)).financeEntry.history).toEqual(recorded.financeEntry.history);
-      const nonFinanceIdentity = await loginAs(actorUserId);
-      await expect(request("POST", `/payments/${payment.id}/finance-records`, {
-        amountCents: "1", occurredAt: "2026-09-17T04:34:56.000Z", confirmationPassword: nonFinanceIdentity.password
-      })).rejects.toThrow("403");
-      expect((await request<{ financeEntry: { history: BusinessEntryFrozenSnapshot[] } }>("GET", `/payments/${payment.id}`)).financeEntry.history).toEqual([]);
       if (settlementFinance) {
         const reviewer = roleUsers.get("contract_director")!;
         await loginAs(reviewer);
@@ -981,7 +945,6 @@ if (enabled) {
           await loginAs(roleUsers.get("finance_staff")!);
           const originalPayment = await request<PaymentDetailReadModel>("GET", `/payments/${payment.id}`);
           expect(originalPayment.baseInfo).toContainEqual({ label: "付款约定原文", value: "验收后付款" });
-          expect(originalPayment.financeEntry?.history).toEqual(recorded.financeEntry.history);
 
           await loginAs(roleUsers.get("contract_director")!);
           const reviewed = await submitSignedRequest(`/contracts/${draft.version.id}/signed-changes/${change.id}/review`, {
@@ -998,7 +961,6 @@ if (enabled) {
           ]));
           expect(updatedPayment.baseInfo.find(item => item.label === "付款阶段"))
             .toEqual(originalPayment.baseInfo.find(item => item.label === "付款阶段"));
-          expect(updatedPayment.financeEntry?.history).toEqual(recorded.financeEntry.history);
           expect(await prisma.paymentExecution.count({ where: { paymentRequestId: payment.id } })).toBe(2);
         } finally {
           if (previousWitnessKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;

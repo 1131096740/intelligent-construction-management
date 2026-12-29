@@ -229,13 +229,7 @@ const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> =
     {
       path: "/员工管理",
       label: "员工管理",
-      description: "管理账号启用停用、岗位任命与入职审核",
-      icon: "users"
-    },
-    {
-      path: "/组织权限",
-      label: "组织权限",
-      description: "维护部门架构与岗位权限边界",
+      description: "管理账号启用停用、部门架构、岗位权限与入职审核",
       icon: "users"
     },
     {

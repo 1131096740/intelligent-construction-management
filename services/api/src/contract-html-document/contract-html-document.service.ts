@@ -202,8 +202,7 @@ export class ContractHtmlDocumentService {
       const submitted = !SIMPLE_EDITABLE_STATUSES.includes(scope.version.status) && frozen.bodySource === "rich_html_pdf";
       const document = submitted ? readRichBodyDocument(frozen.draftData) : requireDocument(scope.version);
       if (!document || submitted && !document.pdfFileId) throw new ConflictException("本轮冻结的合同正文 PDF 不可读取");
-      const cutover = process.env.CONTRACT_CUTOVER_MODE?.trim() || "release-a";
-      const persist = requireWrite || (ownerCanWrite && ["release-a", "release-b"].includes(cutover) &&
+      const persist = requireWrite || (ownerCanWrite &&
         !this.freeze.isFrozen("contract") && !this.freeze.isFrozen("files"));
       if (requireWrite) this.freeze.assertCanWrite("files");
       const draft = recordValue(submitted ? frozen.draftData : scope.version.draftData);

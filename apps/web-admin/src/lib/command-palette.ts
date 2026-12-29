@@ -118,8 +118,7 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/我方公司主体": "wfgs gongsi zhuti company 公司 主体",
   "/合作单位档案": "hzdw hezuodanwei gongyingshang counterparty 合作单位 往来单位 供应商",
   "/委托台账": "spwt weituo daili shenpi delegation 审批 委托 代理",
-  "/员工管理": "yggl yuangong employee 员工",
-  "/组织权限": "zzqx zuzhi quanxian bumen org 组织 权限 部门",
+  "/员工管理": "yggl yuangong employee zzqx zuzhi quanxian bumen org 员工 组织 权限 部门",
   "/系统配置": "xtpz xitong peizhi anquan zhanghao settings 配置 安全 账号"
 };
 

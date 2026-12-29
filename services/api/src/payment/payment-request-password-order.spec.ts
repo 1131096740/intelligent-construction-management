@@ -3,7 +3,7 @@ import { PaymentAmountService } from "./payment-amount.service";
 import { PaymentRequestService } from "./payment-request.service";
 
 describe("PaymentRequest password verification order", () => {
-  it("checks payment existence, finance role, and state before bcrypt on recordExecution and recordFinance", async () => {
+  it("checks payment existence, finance role, and state before bcrypt on recordExecution", async () => {
     const auth = {
       preparePasswordConfirmation: jest.fn(),
       assertConfirmedPasswordInTransaction: jest.fn(),
@@ -53,14 +53,6 @@ describe("PaymentRequest password verification order", () => {
         confirmationPassword: "wrong"
       } as never)
     ).rejects.toThrow(ForbiddenException);
-
-    await expect(
-      service.recordFinance("payment-1", "finance-1", {
-        amountCents: "1000",
-        occurredAt: "2026-11-01T00:00:00.000Z",
-        confirmationPassword: "wrong"
-      })
-    ).rejects.toThrow("付款尚未登记实付，不能做财务入账");
 
     expect(auth.preparePasswordConfirmation).not.toHaveBeenCalled();
     expect(auth.confirmPassword).not.toHaveBeenCalled();
