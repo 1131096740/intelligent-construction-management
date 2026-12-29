@@ -44,7 +44,7 @@ describe("Contract / Advance / Settlement-Basis / Owner-Contract inline preview 
     expect(source).toContain('import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";');
     expect(source).toContain('v-if="detail.canDownloadOriginals && row.appendixFileId"');
     expect(source).toContain(':items="changeGalleryItemsById[row.id] ?? []"');
-    expect(source).toContain('mimeType: "application/pdf"');
+    expect(source).toContain("inferContractFileMimeType(");
     expect(source).toContain('preview-reason="合同补充/变更签署原件在线预览"');
     expect(source).toContain('download-reason="合同补充/变更签署原件下载"');
     expect(source).not.toContain("下载签署原件");
