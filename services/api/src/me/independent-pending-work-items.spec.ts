@@ -574,7 +574,7 @@ describe("independentPendingWorkItems", () => {
       expect(businessTypes.has(retiredType)).toBe(false);
     }
     expect(allItems.find((i) => i.businessType === "contract_layout_template")?.targetPath).toBe(
-      "/合同模板库/版式/lt-1/维护"
+      "/合同模板库"
     );
     expect(allItems.find((i) => i.businessType === "company_history_expense_batch")?.targetPath).toBe(
       "/历史费用核实入账?recordId=cheb-1"

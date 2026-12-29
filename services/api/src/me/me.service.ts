@@ -2965,7 +2965,7 @@ export class MeService {
             root.name,
             `${root.code} v${version.versionNo}`,
             "合同业务模板草稿",
-            `/合同模板库/${encodeURIComponent(root.id)}`,
+            "/合同模板库",
             version.updatedAt
           )] : [];
         }),
@@ -2976,7 +2976,7 @@ export class MeService {
             root.name,
             `版式 v${version.versionNo}`,
             "合同版式草稿",
-            `/合同模板库/版式/${encodeURIComponent(root.id)}`,
+            "/合同模板库",
             version.updatedAt
           )] : [];
         }),
@@ -2987,7 +2987,7 @@ export class MeService {
             root.name,
             `${root.code} v${version.versionNo}`,
             "标准条款草稿",
-            "/合同模板库/标准条款",
+            "/合同模板库",
             version.updatedAt
           )] : [];
         })

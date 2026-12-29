@@ -1077,8 +1077,6 @@ export class AuditService {
       case "company_transfer":
       case "company_transfer_event":
         return `/公司互转台账?recordId=${encodeURIComponent(businessId)}`;
-      case "fund_movement":
-        return `/资金移动工作台?recordId=${encodeURIComponent(businessId)}`;
       case "history_expense":
       case "history_expense_batch":
         return `/历史费用核实入账?recordId=${encodeURIComponent(businessId)}`;
