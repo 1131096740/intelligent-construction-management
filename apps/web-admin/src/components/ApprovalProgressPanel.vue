@@ -41,6 +41,7 @@ const props = withDefaults(
     businessId?: string;
     postApprovalBusinessType?: PostApprovalBusinessType;
     postApprovalPreset?: PostApprovalPreset;
+    hideDocumentDownload?: boolean;
     refreshKey?: string;
     viewer?: boolean;
     fallbackToViewable?: boolean;
@@ -49,6 +50,7 @@ const props = withDefaults(
   }>(),
   {
     fallbackToViewable: true,
+    hideDocumentDownload: false,
     autoOpenRemind: false
   }
 );
@@ -56,6 +58,19 @@ const emit = defineEmits<{
   loaded: [flow: ApprovalProgress | null];
 }>();
 const auth = useAuthStore();
+const instanceScopedDocumentTypes = new Set([
+  "expense_claim",
+  "project_payment_plan",
+  "external_contract_application",
+  "outbound_loan",
+  "outbound_loan_write_off"
+]);
+const approvalDocumentInstanceId = (flow: ApprovalProgress): string | undefined =>
+  instanceScopedDocumentTypes.has(flow.businessType) &&
+  flow.id &&
+  !flow.id.startsWith("independent:")
+    ? flow.id
+    : undefined;
 const correctionStatuses = new Set(["rejected", "returned", "returned_to_applicant"]);
 const terminalNonApprovedStatuses = new Set([
   "rejected",
@@ -868,13 +883,15 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.postA
           <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
         </div>
         <div class="approval-progress__flow-actions">
-          <ApprovalDocumentDownload
-            v-if="flow.businessType && flow.businessId"
-            :business-type="flow.businessType"
-            :business-id="flow.businessId"
-            :approval-instance-id="flow.businessType === 'expense_claim' ? flow.id : undefined"
-            :refresh-key="`${flow.id}:${flow.status}`"
-          />
+          <template v-if="!hideDocumentDownload">
+            <ApprovalDocumentDownload
+              v-if="flow.businessType && flow.businessId"
+              :business-type="flow.businessType"
+              :business-id="flow.businessId"
+              :approval-instance-id="approvalDocumentInstanceId(flow)"
+              :refresh-key="`${flow.id}:${flow.status}`"
+            />
+          </template>
           <t-popconfirm
             v-if="!activeReminderFlowFor(flow).viewerOnly || activeReminderFlowFor(flow).canRemind"
             placement="bottom-right"

@@ -21,7 +21,6 @@
         </t-button>
       </div>
       <JgDetailHeader
-      collapsible
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
       :status="contractDetailHeaderView.status"
@@ -36,28 +35,6 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
-        <ApprovalDocumentDownload
-          v-if="contractDetail?.sealTask && !contractDetail.v2Lifecycle"
-          business-type="contract_seal"
-          :business-id="contractDetail.sealTask.id"
-          :refresh-key="contractDetail.sealTask"
-        />
-        <ApprovalDocumentDownload
-          v-if="contractDetail?.contractVersionId"
-          business-type="contract_version"
-          :business-id="contractDetail.contractVersionId"
-          :refresh-key="`${contractDetail.contractVersionId}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
-          @availability-change="headerContractApprovalDocAvailable = $event.available"
-        />
-        <t-button
-          v-if="!headerContractApprovalDocAvailable && showApprovalPdf"
-          :theme="contractDetail?.canEditInSimpleWorkbench ? 'default' : 'primary'"
-          variant="outline"
-          :loading="archiveActionBusy === 'approvalForm'"
-          @click="requestContractApprovalFormDownload"
-        >
-          下载合同审批单 PDF
-        </t-button>
         <t-button
           v-if="canInitiateContractPayment"
           :theme="contractHeaderPrimaryActionLabel ? 'default' : 'primary'"
@@ -1031,7 +1008,6 @@ import SignedContractChanges from "./SignedContractChanges.vue";
 import ContractWorkCompletionSection from "./ContractWorkCompletionSection.vue";
 import ContractSignedArchiveSection from "./ContractSignedArchiveSection.vue";
 import ContractSignedArchiveDualReviewSection from "./ContractSignedArchiveDualReviewSection.vue";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS, type ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
@@ -1069,7 +1045,6 @@ import {
   confirmMutuallySignedContract,
   downloadPrivateFileByTicket,
   delegateContractApproval,
-  downloadApprovalForm as requestApprovalFormDownload,
   executeContractApprovalWithdrawalAction,
   executeContractApprovalReviewAction,
   executeContractSigningMaterialChange,
@@ -1146,20 +1121,6 @@ import {
 
 function formatLedgerMoney(value: string | null | undefined): string {
   return formatYuanDisplay(value, { currencyPrefix: "" });
-}
-
-async function downloadContractApprovalFormWithCapability(
-  routeId: string,
-  _displayedContractId: string | undefined,
-  contractVersionId: string,
-  body: Parameters<typeof requestApprovalFormDownload>[2]
-) {
-  const capability = await fetchContractDetail(routeId, { versionId: contractVersionId });
-  const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
-  if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
-  const operationAllowed = capability.availableActionKeys.includes("download_approval_form");
-  if (!operationAllowed) throw new Error("当前用户不能下载合同审批单");
-  return requestApprovalFormDownload("contract_version", contractVersionId, body);
 }
 
 async function transferContractApprovalWithCapability(
@@ -1999,8 +1960,6 @@ const canInitiateContractPayment = computed(() =>
     !contractDetail.value?.historyReadOnly
   )
 );
-const showApprovalPdf = computed(() => isContractActionEnabled("download_approval_form"));
-const headerContractApprovalDocAvailable = ref(false);
 const billColumns = computed(() => (contractDetail.value?.notionBill?.columns ?? []).map((source, index) => ({
   colKey: `bill_${index}`, title: source.name, width: source.width || 140, source
 })));
@@ -2351,6 +2310,7 @@ const contractPostApprovalPreset = computed<"inside" | "outside" | "upward">(() 
 const showContractSealProgress = computed(() => {
   const detail = contractDetail.value;
   if (!detail?.contractVersionId || contractPostApprovalBusinessType.value) return false;
+  if (detail.sealTask && !detail.v2Lifecycle) return true;
   const status = contractDetailVersionStatus.value ?? "";
   return ["approved_pending_seal", "in_seal"].includes(status);
 });
@@ -3114,18 +3074,6 @@ async function scrollToContractApprovalPanel() {
   }
 }
 
-async function requestContractApprovalFormDownload() {
-  let targetContractVersionId: string;
-  try {
-    targetContractVersionId = currentContractVersionId();
-  } catch (error) {
-    setActionError(error, "无法下载审批单，请刷新后重试。");
-    return;
-  }
-  sensitiveAction.targetContractVersionId = targetContractVersionId;
-  await confirmContractApprovalFormDownload({});
-}
-
 function requireConfirmations(selected: readonly string[], required: readonly string[], message: string) {
   if (!required.every((key) => selected.includes(key))) throw new Error(message);
 }
@@ -3464,27 +3412,6 @@ function finishSensitiveContractAction(succeeded: boolean) {
   sensitiveAction.kind = null;
   sensitiveAction.errorCode = null;
   return true;
-}
-
-async function confirmContractApprovalFormDownload(values: { reason?: string; password?: string } = {}) {
-  const key = "approvalForm";
-  beginContractLifecycleAction(key);
-  try {
-    await downloadContractApprovalFormWithCapability(
-      routeContractId(),
-      contractDetail.value?.id,
-      sensitiveAction.targetContractVersionId || currentContractVersionId(),
-      values.password || values.reason
-        ? { confirmationPassword: values.password, downloadReason: values.reason }
-        : {}
-    );
-    toastSuccess("文件已开始下载");
-    return finishSensitiveContractAction(true);
-  } catch (error) {
-    return finishSensitiveContractAction(failContractLifecycleAction(error));
-  } finally {
-    finishContractLifecycleAction(key);
-  }
 }
 
 async function confirmContractArchiveAction(values: { password: string }) {

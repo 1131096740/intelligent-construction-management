@@ -794,7 +794,6 @@ onBeforeUnmount(() => {
       class="outbound-loan-backfill-detail"
     >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`补录已出借 · ${detail.borrowerNameSnapshot}`"
         :status="detail.statusLabel"

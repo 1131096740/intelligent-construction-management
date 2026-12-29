@@ -49,8 +49,22 @@ vi.mock("../../api/archive-bundle.api", () => ({
 vi.mock("./SignedContractChanges.vue", () => ({ default: { render: () => null } }));
 vi.mock("./EffectiveContractTaxFacts.vue", () => ({ default: { render: () => null } }));
 vi.mock("./ContractWorkCompletionSection.vue", () => ({ default: { render: () => null } }));
-vi.mock("../../components/approval/ApprovalDocumentDownload.vue", () => ({ default: { render: () => null } }));
-vi.mock("../../components/ApprovalProgressPanel.vue", () => ({ default: { render: () => null } }));
+vi.mock("../../components/ApprovalProgressPanel.vue", () => ({
+  default: defineComponent({
+    name: "ApprovalProgressPanel",
+    props: {
+      businessType: { type: String, default: "" },
+      businessId: { type: String, default: "" }
+    },
+    setup(props) {
+      return () => h("div", {
+        "data-approval-progress": "1",
+        "data-business-type": props.businessType,
+        "data-business-id": props.businessId
+      });
+    }
+  })
+}));
 vi.mock("../../components/ApprovalRejectionBanner.vue", () => ({
   default: defineComponent({
     name: "ApprovalRejectionBanner",
@@ -129,7 +143,6 @@ function detail(status = "rejected"): ContractDetailResponse {
 type PageBindings = {
   reloadContractDetail: () => Promise<boolean>;
   sensitiveAction: { kind: string | null; visible: boolean };
-  confirmContractApprovalFormDownload: (values: { reason: string; password: string }) => Promise<boolean>;
   archiveBundleDialog: Ref<boolean>;
   documentPreview: Ref<{ name: string; type: string } | null>;
   closeDocumentPreview: () => void;
@@ -260,12 +273,12 @@ describe("streamlined contract detail", () => {
     expect(html).toContain("人民币壹元整");
   });
 
-  it.each(["in_approval", "approved", "effective"])("downloads the approval PDF directly via capability check without password dialog for %s", async status => {
-    const { buttons, bindings } = await renderDetail(detail(status));
-    buttons.get("下载合同审批单 PDF")!();
-    await vi.waitFor(() => {
-      expect(runtime.approvalPdf).toHaveBeenCalledWith("contract_version", versionId, {});
-    });
+  it.each(["in_approval", "approved", "effective"])("deduplicates header approval PDF button and mounts bottom ApprovalProgressPanel for %s", async status => {
+    const { html, buttons, bindings } = await renderDetail(detail(status));
+    expect(buttons.has("下载合同审批单 PDF")).toBe(false);
+    expect(html).toContain('data-approval-progress="1"');
+    expect(html).toContain('data-business-type="contract_version"');
+    expect(html).toContain(`data-business-id="${versionId}"`);
     expect(bindings.sensitiveAction.visible).toBe(false);
   });
 

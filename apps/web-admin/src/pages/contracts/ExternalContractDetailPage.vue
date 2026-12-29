@@ -19,7 +19,6 @@ import {
   type ExternalContractPendingDuty
 } from "../../api/external-contract-application.api";
 import {
-  downloadApprovalForm,
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
@@ -37,7 +36,6 @@ import { contractTypeLabel } from "./contract-labels";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import {
@@ -590,9 +588,6 @@ async function loadDetail() {
   }
 }
 
-const downloadingApprovalPdf = ref(false);
-const headerApprovalDocAvailable = ref(false);
-
 async function handleDownloadFile(fileId: string, originalName: string) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   if (!capability.availableActions.includes("create_private_file_download_ticket")) {
@@ -634,18 +629,6 @@ function resolveExternalFileCanDownload(file: { canDownload?: boolean }): boolea
   return canReadExternalContractFiles.value;
 }
 
-const canDownloadFallbackApprovalPdf = computed(() => {
-  const row = detail.value;
-  if (!row?.approvalInstance) return false;
-  if (!["approved", "in_progress", "approval_pending"].includes(row.approvalInstance.status)) {
-    return false;
-  }
-  return (
-    row.availableActions.includes("download_approval_form") ||
-    canReadExternalContractFiles.value
-  );
-});
-
 const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   (detail.value?.draftFiles ?? []).map((file) => {
     const canDownload = resolveExternalFileCanDownload(file as { canDownload?: boolean });
@@ -677,22 +660,6 @@ const signedFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
     };
   })
 );
-
-async function handleDownloadApprovalPdf() {
-  if (!detail.value?.approvalInstance) return;
-  if (downloadingApprovalPdf.value) return;
-  downloadingApprovalPdf.value = true;
-  try {
-    await downloadApprovalForm("external_contract_application", detail.value.id, {
-      expectedApprovalInstanceId: detail.value.approvalInstance.id,
-      downloadReason: "下载表外/对上合同审批单"
-    });
-  } catch (err) {
-    toastError(formatUnknownApiError(err, "下载审批单 PDF 失败"));
-  } finally {
-    downloadingApprovalPdf.value = false;
-  }
-}
 
 async function handleSubmit() {
   if (!detail.value) return;
@@ -1156,7 +1123,6 @@ onBeforeUnmount(() => {
     >
       <JgDetailHeader
         v-if="detail"
-        collapsible
         :business-code="detail.paperContractNumber || detail.applicationCode"
         :title="detail.contractName"
         :status="statusLabel"
@@ -1200,22 +1166,6 @@ onBeforeUnmount(() => {
             @click="openAbandonDialog"
           >
             放弃申请
-          </t-button>
-          <ApprovalDocumentDownload
-            business-type="external_contract_application"
-            :business-id="detail.id"
-            :approval-instance-id="detail.approvalInstance?.id"
-            :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
-            @availability-change="headerApprovalDocAvailable = $event.available"
-          />
-          <t-button
-            v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
-            variant="outline"
-            :loading="downloadingApprovalPdf"
-            :disabled="busy"
-            @click="handleDownloadApprovalPdf"
-          >
-            下载审批单 PDF
           </t-button>
         </template>
       </JgDetailHeader>

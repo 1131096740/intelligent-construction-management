@@ -12,7 +12,8 @@ describe("historical settlement approval", () => {
   it("keeps approved evidence and archive duties in the existing detail", () => {
     expect(detail).not.toContain("<ApprovalTimeline");
     expect(detail).toContain("<ApprovalProgressPanel");
-    expect(detail).toContain("requestApprovalFormDownload");
+    expect(detail).toContain('business-type="settlement"');
+    expect(detail).not.toContain("requestApprovalFormDownload");
     expect(detail).toContain("<DutySmsStatusPanel");
     expect(detail).toContain("confirmSettlementArchiveWithCapability");
   });

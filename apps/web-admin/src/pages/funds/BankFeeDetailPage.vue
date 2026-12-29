@@ -617,7 +617,6 @@ onMounted(load);
         class="bank-fee-detail"
       >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`银行手续费与扣费 · ${detail.companyName}`"
         :status="statusDisplayLabel"

@@ -250,8 +250,10 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
       calls.sms++;
       return json({ ...notice, status: "accepted", canRetry: false }, 201);
     }
+    if (path === `/approval-forms/contract_version/${versionId}/capability` && method === "GET" && stage === "in_approval") {
+      return json({ available: true, incomplete: true });
+    }
     if (path === `/approval-forms/contract_version/${versionId}/download` && method === "POST" && stage === "in_approval") {
-      expect(request.postDataJSON()).toEqual({ confirmationPassword: password, downloadReason: "核对本轮审批记录" });
       calls.approvalPdf++;
       return pdf(approvalPdf, "合同审批单.pdf");
     }
@@ -294,7 +296,38 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
       return json({ status: "archived", requestSha256, intent: body,
         result: { archiveId, contractVersionId: versionId, status: "effective", fileIds: body.fileIds } });
     }
-    if (path === "/approval-progress") return json({ items: [], nextCursor: null });
+    if (path === "/approval-progress") {
+      if (stage === "in_approval" && new URL(request.url()).searchParams.get("businessType") === "contract_version") {
+        const reviewer = { id: "approver-1", name: "董事长审批" };
+        return json({
+          items: [{
+            id: roundId,
+            businessType: "contract_version",
+            businessId: versionId,
+            title: `${code} · ${title}`,
+            businessCode: code,
+            projectName: "滨河产业园二期",
+            applicant: { id: userId, name: "合同经办人陈工" },
+            status: "pending",
+            createdAt: signDate,
+            currentNodeIndex: 0,
+            currentNodeName: "合同审批",
+            nodes: [{ name: "合同审批", mode: "或签", status: "处理中", participants: [reviewer], pending: [reviewer], legacyRoster: false }],
+            pendingRecipients: [reviewer],
+            viewerOnly: false,
+            canHandle: false,
+            reminderToken: "a".repeat(64),
+            canRemind: false,
+            reminderUnavailableReason: "本场景不发送短信",
+            nextRemindAt: null,
+            history: [],
+            reminders: []
+          }],
+          nextCursor: null
+        });
+      }
+      return json({ items: [], nextCursor: null });
+    }
     if (method === "GET") return json([]);
     unexpectedWrites.push(`${method} ${path}`);
     return json({ message: "未配置该测试请求" }, 404);
@@ -363,18 +396,16 @@ test("合同员从在线起草办理到双方签章归档入台账", async ({ pa
     await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(detailPath);
   });
 
-  await test.step("详情显示审批中，流程办理可重试短信并下载审批单", async () => {
+  await test.step("详情显示审批中，流程办理可重试短信并从底部进度条下载审批单", async () => {
     await expect(page.getByText("审批中", { exact: true }).first()).toBeVisible();
     await page.getByRole("navigation", { name: "详情分区" }).getByText("流程办理", { exact: true }).click();
     const sms = page.getByRole("region", { name: "合同待办短信" });
     await expect(sms.getByText("发送失败", { exact: true })).toBeVisible();
     await sms.getByRole("button", { name: "重新发送提醒短信" }).click();
     await expect(sms.getByText("短信已发出，待对方接收确认", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "下载合同审批单 PDF", exact: true }).click();
-    await page.getByPlaceholder("说明本次操作原因").fill("核对本轮审批记录");
-    await page.getByPlaceholder("用于确认当前操作者身份").fill(password);
+    const progress = page.getByRole("region", { name: "完整审批进度", exact: true });
     const downloading = page.waitForEvent("download");
-    await page.getByRole("button", { name: "确认下载", exact: true }).click();
+    await progress.getByRole("button", { name: "下载当前审批单 PDF（审批中）", exact: true }).click();
     const download = await downloading;
     expect(download.suggestedFilename()).toBe("合同审批单.pdf");
     expect(await readFile((await download.path())!)).toEqual(approvalPdf);

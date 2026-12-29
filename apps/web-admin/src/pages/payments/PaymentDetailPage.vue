@@ -25,7 +25,6 @@
         class="payment-header-wrap"
       >
         <JgDetailHeader
-          collapsible
           status-variant="dot"
           :business-code="paymentDetailHeaderView.businessCode"
           :title="paymentDetailHeaderView.title"
@@ -43,21 +42,6 @@
           @primary-action="openPrimaryAction"
         >
           <template #actions>
-            <ApprovalDocumentDownload
-              v-if="paymentDetail"
-              business-type="payment_request"
-              :business-id="paymentDetail.paymentId || paymentDetail.id"
-              :refresh-key="`${paymentDetail.paymentId || paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length ?? 0}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
-              @availability-change="headerApprovalDocAvailable = $event.available"
-            />
-            <t-button
-              v-if="!headerApprovalDocAvailable && isPaymentActionEnabled('download_approval_form')"
-              variant="outline"
-              :loading="actionBusy === 'approvalForm'"
-              @click="requestApprovalFormDownload"
-            >
-              {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
-            </t-button>
             <JgActionButton
               class="payment-header-audit-btn"
               variant="text"
@@ -807,7 +791,6 @@ import {
   hasNavigationEntryAccess,
   PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE
 } from "@jiangkong/shared-domain";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -1177,7 +1160,6 @@ function handleAssignmentUsersPopup(visible: boolean) {
   if (visible) void ensureAssignmentUsersLoaded();
 }
 const actionBusy = ref("");
-const headerApprovalDocAvailable = ref(false);
 const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");
@@ -2645,16 +2627,6 @@ function confirmPaymentApprovalReturn(payload: JgInlineApprovalActionPayload) {
   });
 }
 
-async function requestApprovalFormDownload() {
-  try {
-    currentPaymentId();
-  } catch (error) {
-    setActionError(error, "无法下载审批单，请刷新后重试。");
-    return;
-  }
-  await performApprovalFormDownload({});
-}
-
 function requestPdfArchive() {
   if (!selectedPaymentPdfArchiveFile.value) {
     setActionError(new Error("财务入账凭证 PDF 不能为空"), "入账凭证文件不完整，请重试。");
@@ -2745,9 +2717,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
   let handledAsStolen = false;
   try {
     switch (actionKind) {
-      case "approvalFormDownload":
-        succeeded = await performApprovalFormDownload(values);
-        break;
       case "pdfArchive":
         succeeded = await performPdfArchive();
         break;
@@ -2884,20 +2853,6 @@ async function delegatePaymentApprovalWithCapability(
   return delegatePaymentApproval(paymentId, body);
 }
 
-async function downloadPaymentApprovalFormWithCapability(
-  paymentId: string,
-  body: { confirmationPassword?: string; downloadReason?: string } = {}
-) {
-  const capability = await fetchPaymentActionCapability(paymentId);
-  const matchesRequestedPayment = capability.paymentId === paymentId;
-  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
-  const operationAllowed = capability.availableActions.includes(
-    "download_approval_form"
-  );
-  if (!operationAllowed) throw new Error("当前用户不能下载该付款审批单");
-  return downloadApprovalFormRequest("payment_request", paymentId, body);
-}
-
 const paymentPlanSourceNoticeMessage = computed(() => {
   const detail = paymentDetail.value;
   if (!detail?.paymentPlanId) return "";
@@ -2983,17 +2938,6 @@ async function downloadPaymentPrivateFileWithCapability(
   );
   if (!operationAllowed) throw new Error("文件下载权限已变化，请刷新详情后重试");
   return createPrivateFileDownloadTicket(fileId, body);
-}
-
-function performApprovalFormDownload(values: { reason?: string; password?: string } = {}) {
-  return runPaymentAction("approvalForm", () =>
-    downloadPaymentApprovalFormWithCapability(
-      currentPaymentId(),
-      values.password || values.reason
-        ? { confirmationPassword: values.password, downloadReason: values.reason }
-        : {}
-    )
-  );
 }
 
 function performPdfArchive() {

@@ -632,7 +632,6 @@ onMounted(load);
         class="backfill-detail"
       >
       <JgDetailHeader
-        collapsible
         :business-code="detail.code"
         :title="`${detail.businessTypeLabel} · 线下补录详情`"
         :status="statusLabelDisplay"

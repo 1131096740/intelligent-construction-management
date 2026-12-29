@@ -143,10 +143,8 @@ describe("responsive layout foundation", () => {
     expect(modalDialog).toContain("padding-bottom: 0;");
     expect(modalDialog).toContain('html[data-keyboard="open"] .t-dialog__ctx.jg-modal-dialog-ctx .t-dialog.jg-modal-dialog');
 
-    // Sticky headers and rules popovers align below header + continuous approval bar and above table stickies
-    expect(takeover).toContain(
-      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar);"
-    );
+    // Page-level top headers and detail tabs stay in normal document flow (no sticky overlap)
+    expect(takeover).not.toContain("takeover-header--sticky");
     for (const page of [auditPage, companyPage]) {
       expect(page).toContain("z-index: var(--jg-z-summary-bar);");
     }
@@ -166,9 +164,7 @@ describe("responsive layout foundation", () => {
     expect(adminLayout).toContain("<JgGlobalContinuousApprovalBar");
     expect(globalContinuousBar).toContain("top: var(--jg-layout-header-height);");
     expect(globalContinuousBar).toContain("z-index: var(--jg-z-sticky-bar);");
-    expect(detailTabs).toContain(
-      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset));"
-    );
+    expect(detailTabs).not.toContain("position: sticky");
   });
 
   it("uses container-responsive shared business components", () => {

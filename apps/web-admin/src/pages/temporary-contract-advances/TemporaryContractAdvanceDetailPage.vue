@@ -37,7 +37,6 @@ import {
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
-import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -1936,7 +1935,6 @@ onBeforeUnmount(() => {
 <template>
   <div class="temp-detail-page jg-responsive-detail">
     <JgDetailHeader
-      collapsible
       :business-code="item?.code ?? String(route.params.advanceId ?? '待补合同暂付款')"
       :title="item ? `${item.payeeNameSnapshot} · 待补合同暂付款` : '待补合同暂付款详情'"
       :status="item?.statusLabel ?? (loadError ? '加载失败' : '加载中')"
@@ -1952,12 +1950,6 @@ onBeforeUnmount(() => {
       back-label="返回暂付款台账"
     >
       <template #actions>
-        <ApprovalDocumentDownload
-          v-if="item && item.status !== 'abandoned'"
-          business-type="temporary_contract_advance"
-          :business-id="item.id"
-          :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
-        />
         <t-button
           variant="outline"
           size="small"
@@ -2453,6 +2445,7 @@ onBeforeUnmount(() => {
       <ApprovalProgressPanel
         business-type="temporary_contract_advance"
         :business-id="item.id"
+        :hide-document-download="item.status === 'abandoned'"
         :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
         @loaded="mainCanReturnToPrevious = Boolean($event?.canReturnToPrevious)"
       />

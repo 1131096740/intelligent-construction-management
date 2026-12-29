@@ -526,7 +526,6 @@ onMounted(() => {
         class="detail-stack"
       >
         <JgDetailHeader
-          collapsible
           :business-code="detail.code"
           :title="`老项目旧欠抵扣核销 · ${detail.supplierName}`"
           :status="statusLabelDisplay"

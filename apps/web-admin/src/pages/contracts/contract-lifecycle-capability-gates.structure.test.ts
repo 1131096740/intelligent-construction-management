@@ -23,7 +23,6 @@ describe("contract lifecycle capability gates", () => {
   });
 
   it.each([
-    ["download_approval_form", "downloadContractApprovalFormWithCapability"],
     ["confirm_archive", "confirmContractArchiveWithCapability"],
     ["upload_final_contract", "associateContractFinalFileWithCapability"],
     ["return_final_contract", "returnContractFinalFileWithCapability"],

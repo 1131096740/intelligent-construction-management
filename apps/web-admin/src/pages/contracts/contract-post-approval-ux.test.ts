@@ -262,9 +262,10 @@ describe("contract post-approval UI layout, unified single flowchart, and audite
     expect(rows.map((r) => r.id)).toEqual(["contract-v2-archive:v1"]);
   });
 
-  it("ContractDetailPage keeps sticky primary CTA, unified single ApprovalProgressPanel, top lock/return alerts, and evidence tab V2 sections", () => {
+  it("ContractDetailPage keeps primary CTA without sticky collapsible header, unified single ApprovalProgressPanel, top lock/return alerts, and evidence tab V2 sections", () => {
     const page = readRelative("./ContractDetailPage.vue");
-    expect(page).toContain("<JgDetailHeader\n      collapsible");
+    expect(page).toContain("<JgDetailHeader");
+    expect(page).not.toMatch(/<JgDetailHeader[^>]*\bcollapsible\b/u);
     expect(page).toContain(':post-approval-business-type="contractPostApprovalBusinessType"');
     expect(page).toContain(':post-approval-preset="contractPostApprovalPreset"');
     expect(page).not.toMatch(/[^-]business-type="contract_post_approval"/);
@@ -328,7 +329,8 @@ describe("contract post-approval UI layout, unified single flowchart, and audite
 
   it("SignedContractRecordPage, OwnerContractPanel (P0-1 preview fallback), SignedContractChanges, and Workbench align upload, progress, and copy", () => {
     const signedRecord = readRelative("./SignedContractRecordPage.vue");
-    expect(signedRecord).toContain("signed-record-header--sticky");
+    expect(signedRecord).not.toContain("signed-record-header--sticky");
+    expect(signedRecord).not.toContain("position: sticky");
     expect(signedRecord).toContain("owner_contract_supplement");
     expect(signedRecord).toContain("@select-progress=\"handleSelectProgress\"");
     expect(signedRecord).toContain("activeCreateCapability");

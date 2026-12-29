@@ -215,9 +215,8 @@ describe("Wave 2 A-group 12 core detail pages continuous approval invariants", (
     expect(contract).toContain("discardChanges:");
 
     const takeover = readPage("../contracts/ContractTakeoverPage.vue");
-    expect(takeover).toContain(
-      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px));"
-    );
+    expect(takeover).not.toContain("takeover-header--sticky");
+    expect(takeover).not.toContain("position: sticky");
     expect(takeover).not.toContain("router.replace({ path: route.path, query: {} })");
     expect(takeover).toContain("delete nextQuery.takeoverId;");
 
