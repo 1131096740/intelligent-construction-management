@@ -8,7 +8,7 @@ if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(api) || !process.env.POL115_BROWSER_SESS
   throw new Error("费用浏览器测试仅允许本机合成会话");
 }
 const spec = process.env.POL115_BROWSER_SPEC;
-const webPort = spec === "pol115-fund-real.e2e.ts" ? 4216 : spec === "operating-takeover-real.e2e.ts" ? 4217 : 4215;
+const webPort = spec === "pol115-fund-real.e2e.ts" ? 4216 : 4215;
 const baseURL = `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({

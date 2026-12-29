@@ -319,18 +319,7 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "clearing_event" || businessType === "affiliate_clearing_authority") {
     return "/清分工作台";
   }
-  if (businessType === "necessary_expense_reserve") {
-    const projectId = text(facts?.projectId);
-    return projectId ? `/必要费用准备?projectId=${encodeURIComponent(projectId)}` : "/必要费用准备";
-  }
-  if (businessType === "project_fund_dispute") {
-    const projectId = text(facts?.projectId);
-    return projectId ? `/一般争议资金?projectId=${encodeURIComponent(projectId)}` : "/一般争议资金";
-  }
-  if (businessType === "operating_takeover_batch") {
-    return "/历史经营接管";
-  }
-  if (businessType === "company_history_expense_batch") {
+  if (businessType === "operating_takeover_batch" || businessType === "company_history_expense_batch") {
     return "/历史费用核实入账";
   }
   if (businessType === "contract_template") {

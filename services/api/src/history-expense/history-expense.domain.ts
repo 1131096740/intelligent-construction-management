@@ -9,7 +9,7 @@ import {
   fingerprint,
   parseAmountCents,
   parseDateOnly
-} from "../operating-takeover/operating-takeover.utils";
+} from "../common/takeover-record.utils";
 
 /**
  * 历史无合同费用批量核实入账（HIS-10 / HIS-11 / HIS-12）。

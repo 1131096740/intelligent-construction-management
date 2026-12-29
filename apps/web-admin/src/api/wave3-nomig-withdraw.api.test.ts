@@ -14,10 +14,6 @@ import {
   updateHistoryExpenseDraftRow,
   withdrawHistoryExpenseBatch
 } from "./history-expense.api";
-import {
-  submitOperatingTakeoverBatch,
-  withdrawOperatingTakeoverBatch
-} from "./operating-takeover.api";
 
 const mockApiFetch = vi.mocked(apiFetch);
 
@@ -34,7 +30,7 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
     mockApiFetch.mockImplementation(async () => okJson({ ok: true }));
   });
 
-  it("calls all 5 domain withdraw / draft-recovery endpoints with expected methods and payloads", async () => {
+  it("calls all 4 domain withdraw / draft-recovery endpoints with expected methods and payloads", async () => {
     await withdrawSimpleTakeover("takeover-1", "修改合同金额");
     await withdrawPublicCashHandover("handover-1", "重新盘点");
     await withdrawClearingEvent("event-1", { expectedRevision: 2, idempotencyKey: "k-1", reason: "修改扣款" });
@@ -42,8 +38,6 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
     await updateHistoryExpenseDraftRow({ companyEntityId: "co-1" }, "batch-1", "row-1", { expectedRevision: 1, values: { amountYuan: "800.00" } });
     await resubmitHistoryExpenseBatch({ companyEntityId: "co-1" }, "batch-1", { expectedRevision: 2 });
     await abandonHistoryExpenseBatch({ companyEntityId: "co-1" }, "batch-1", { expectedRevision: 2, reason: "放弃批次" });
-    await withdrawOperatingTakeoverBatch("proj-1", "ot-1", { expectedRevision: 1, reason: "补充附件" });
-    await submitOperatingTakeoverBatch("proj-1", "ot-1", { expectedRevision: 2 });
 
     expect(mockApiFetch.mock.calls.map(([path, init]) => [path, (init as RequestInit)?.method])).toEqual([
       ["/contract-takeovers/simple/takeover-1/withdraw", "POST"],
@@ -52,19 +46,16 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
       ["/company-entities/co-1/history-expenses/batches/batch-1/withdraw", "POST"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/draft-rows/row-1", "PATCH"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/resubmit", "POST"],
-      ["/company-entities/co-1/history-expenses/batches/batch-1/abandon", "POST"],
-      ["/projects/proj-1/operating-takeovers/ot-1/withdraw", "POST"],
-      ["/projects/proj-1/operating-takeovers/ot-1/submit", "POST"]
+      ["/company-entities/co-1/history-expenses/batches/batch-1/abandon", "POST"]
     ]);
   });
 
-  it("wires ApprovalWithdrawDialog into all 5 owned Vue pages without password prompts", () => {
+  it("wires ApprovalWithdrawDialog into all 4 owned Vue pages without password prompts", () => {
     const pages = [
       "../pages/contracts/ContractTakeoverPage.vue",
       "../pages/funds/PublicCashHandoverPanel.vue",
       "../pages/clearing/ClearingWorkbenchPage.vue",
-      "../pages/projects/HistoryExpensePage.vue",
-      "../pages/projects/ProjectOperatingTakeoverPage.vue"
+      "../pages/projects/HistoryExpensePage.vue"
     ];
     for (const rel of pages) {
       const source = readFileSync(resolve(__dirname, rel), "utf8");

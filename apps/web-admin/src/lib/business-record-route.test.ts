@@ -93,7 +93,7 @@ describe("resolveBusinessRecordRoute", () => {
     });
   });
 
-  it("resolves all 6 recordId drawer/fullscreen deep-link workbench routes", () => {
+  it("resolves all 4 recordId drawer/fullscreen deep-link workbench routes", () => {
     expect(
       resolveBusinessRecordRoute("clearing", "case-1", { projectId: "p-1" })
     ).toEqual({
@@ -107,22 +107,6 @@ describe("resolveBusinessRecordRoute", () => {
     ).toEqual({
       path: "/公司互转台账",
       query: { recordId: "tr-1", projectId: "p-1" }
-    });
-    expect(
-      resolveBusinessRecordRoute("project_fund_dispute", "disp-1", {
-        projectId: "p-1"
-      })
-    ).toEqual({
-      path: "/一般争议资金",
-      query: { recordId: "disp-1", projectId: "p-1" }
-    });
-    expect(
-      resolveBusinessRecordRoute("necessary_expense_reserve", "res-1", {
-        projectId: "p-1"
-      })
-    ).toEqual({
-      path: "/必要费用准备",
-      query: { recordId: "res-1", projectId: "p-1" }
     });
     expect(
       resolveBusinessRecordRoute("history_expense", "batch-1", {

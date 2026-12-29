@@ -20,11 +20,6 @@
       "testFile": "services/api/src/database/operating-takeover-constraints.spec.ts",
       "testName": "enforces unique source/target bridges and preserves append-only history"
     },
-    "historical_financial_takeover_isolation": {
-      "groupId": "remaining_dynamic_postgresql16",
-      "testFile": "services/api/src/operating-takeover/historical-financial-takeover.pg.spec.ts",
-      "testName": "rejects canonical read-set drift and atomically blocks conflicting duplicate groups"
-    },
     "clearing_public_v1": {
       "groupId": "clearing_reconciliation_pol275",
       "testFile": "services/api/src/database/clearing-reconciliation-concurrency.spec.ts",
@@ -84,9 +79,9 @@
   "aspectEvidenceByMainline": {
     "POL21-MAINLINE-01": {
       "amount_integrity": ["source_replay_closed"],
-      "subject_isolation": ["historical_financial_takeover_isolation"],
+      "subject_isolation": ["takeover_role_isolation"],
       "source_traceability": ["takeover_mapping_immutable"],
-      "authorization": ["historical_financial_takeover_isolation"],
+      "authorization": ["source_replay_closed"],
       "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-02": {

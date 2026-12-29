@@ -313,36 +313,6 @@ export function resolveBusinessRecordRoute(
         )
       );
 
-    case "project_fund_dispute":
-    case "fund_dispute":
-    case "一般争议资金":
-    case "争议冻结资金":
-      return withOptionalQuery(
-        "/一般争议资金",
-        mergeContextQuery(
-          {
-            recordId,
-            projectId: ctx?.projectId
-          },
-          ctx
-        )
-      );
-
-    case "necessary_expense_reserve":
-    case "expense_reserve":
-    case "必要费用准备":
-    case "收尾与质保预留金":
-      return withOptionalQuery(
-        "/必要费用准备",
-        mergeContextQuery(
-          {
-            recordId,
-            projectId: ctx?.projectId
-          },
-          ctx
-        )
-      );
-
     case "history_expense":
     case "history_expense_batch":
     case "历史费用核实入账":
@@ -550,7 +520,7 @@ export function resolveAuditBusinessRoute(row: {
     case "审批事项":
       return "/审批中心";
     case "历史经营接管批次":
-      return "/历史经营接管";
+      return "/历史费用核实入账";
     case "业主结算":
     case "经营投影":
     case "项目经营汇总":

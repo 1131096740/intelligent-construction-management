@@ -3,14 +3,12 @@ import { ForbiddenException, type Type, type INestApplication } from "@nestjs/co
 import { Test } from "@nestjs/testing";
 import { PDFDocument } from "pdf-lib";
 import { createApiValidationPipe } from "../validation/api-validation";
-import { OperatingTakeoverController } from "../operating-takeover/operating-takeover.controller";
 import { PaymentController } from "../payment/payment.controller";
 import { ProjectController } from "../project/project.controller";
 import { SettlementController } from "../settlement/settlement.controller";
 import { SpotProcurementPaymentController } from "../spot-procurement/spot-procurement-payment.controller";
 
 const cases: Array<{ controller: Type<unknown>; route: string; fields?: Record<string, string> }> = [
-  { controller: OperatingTakeoverController, route: "/projects/:projectId/operating-takeovers/files" },
   { controller: PaymentController, route: "/payments/:paymentId/execution-voucher-file-uploads" },
   { controller: PaymentController, route: "/payments/:paymentId/pdf-archive-file-uploads" },
   { controller: ProjectController, route: "/projects/:projectId/affiliate-company-contracts/file-uploads" },

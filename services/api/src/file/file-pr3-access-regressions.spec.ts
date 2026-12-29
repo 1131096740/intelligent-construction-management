@@ -1008,38 +1008,6 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
         await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
         await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
         await expect(makeService(expTx).assertCanDownloadFile(expTx as never, "file-1", "u-handler")).resolves.toMatchObject({ id: "file-1" });
-
-        // 2) necessaryExpenseReserveEvidence draft & never-submitted abandoned
-        const reserveTx = makeBaseTx({
-          ...makeRoleResolvers(roles),
-          $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
-            const sql = typeof query?.sql === "string" ? query.sql : query?.strings?.join("?") ?? "";
-            if (sql.includes("to_regclass") || sql.includes("state")) return [{ state: "absent" }];
-            if (sql.includes('FROM public."ProjectNecessaryExpenseReserveEntry"')) {
-              return [{ projectId: "proj-1", status: privStatus, preparedByUserId: "u-owner", submittedAt: null, returnedAt: null }];
-            }
-            return [];
-          })
-        });
-        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
-        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
-        await expect(makeService(reserveTx).assertCanDownloadFile(reserveTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
-
-        // 3) projectFundDisputeEvidence draft & never-submitted abandoned
-        const disputeTx = makeBaseTx({
-          ...makeRoleResolvers(roles),
-          $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
-            const sql = typeof query?.sql === "string" ? query.sql : query?.strings?.join("?") ?? "";
-            if (sql.includes("to_regclass") || sql.includes("state")) return [{ state: "absent" }];
-            if (sql.includes('FROM public."ProjectFundDisputeEntry"')) {
-              return [{ projectId: "proj-1", status: privStatus, preparedByUserId: "u-owner", submittedAt: null, returnedAt: null }];
-            }
-            return [];
-          })
-        });
-        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-pm")).rejects.toBeInstanceOf(ForbiddenException);
-        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-fd")).rejects.toBeInstanceOf(ForbiddenException);
-        await expect(makeService(disputeTx).assertCanDownloadFile(disputeTx as never, "file-1", "u-owner")).resolves.toMatchObject({ id: "file-1" });
       }
     });
 

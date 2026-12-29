@@ -113,8 +113,6 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   project_owner_contract: "review",
   project_owner_contract_supplement: "review",
   project_construction_payment_correction: "review",
-  necessary_expense_reserve: "review",
-  project_fund_dispute: "review",
   clearing_event: "review",
   affiliate_clearing_authority: "review",
   contract_tax_fact_revision: "review",

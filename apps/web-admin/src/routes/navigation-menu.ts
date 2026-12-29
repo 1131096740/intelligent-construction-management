@@ -33,7 +33,7 @@ export type RolePersonaId =
 
 /**
  * 建工智管 2.0：收敛为 6 个清晰业务域分组（消灭 14 组平铺与单条目碎片组），
- * 同时将 /历史经营接管 挂入正式导航发现点，/员工管理 统一承接组织权限与项目花名册。
+ * /员工管理 统一承接组织权限与项目花名册。
  * 可见性全部由 shared-domain 的 `access` 决定，不在本文件手写岗位列表。
  */
 export const adminNavigationGroups: AdminNavigationGroup[] = [
@@ -74,8 +74,6 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" },
       { label: "银行流水认领", path: "/资金执行案件", access: "fund_execution_cases" },
       { label: "施工企业扣款对账", path: "/清分工作台", access: "clearing_workbench", lowFrequency: true },
-      { label: "收尾与质保预留金", path: "/必要费用准备", access: "necessary_expense_reserve", lowFrequency: true },
-      { label: "争议冻结资金", path: "/一般争议资金", access: "project_fund_dispute", lowFrequency: true },
       { label: "统一财务更正", path: "/更正中心", access: "correction_center", lowFrequency: true },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣", access: "contract_legacy_debt_offset", lowFrequency: true },
       { label: "历史费用核实入账", path: "/历史费用核实入账", access: "historical_expense", lowFrequency: true }
@@ -94,8 +92,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
         path: "#external/jxc-sso",
         access: "jxc_integration",
         externalAction: "jxc_sso"
-      },
-      { label: "历史经营接管", path: "/历史经营接管", access: "historical_operating_takeover", lowFrequency: true }
+      }
     ]
   },
   {

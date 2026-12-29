@@ -7,7 +7,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { fingerprint } from "../operating-takeover/operating-takeover.utils";
+import { fingerprint } from "../common/takeover-record.utils";
 
 import {
   OperatingProjectionReadLimiter,

@@ -9,7 +9,6 @@ import { ContractSignedChangeService } from "../contract/contract-signed-change.
 import { PaymentReadService } from "../payment/payment-read.service";
 import { PaymentPlanService } from "../payment-plan/payment-plan.service";
 import { ExternalContractApplicationService } from "../external-contract-application/external-contract-application.service";
-import { OperatingTakeoverService } from "../operating-takeover/operating-takeover.service";
 import { HistoryExpenseService } from "../history-expense/history-expense.service";
 import { CompanyHistoryExpenseService } from "../history-expense/company-history-expense.service";
 import { OutboundLoanRepaymentService } from "../outbound-loan/outbound-loan-repayment.service";
@@ -19,8 +18,6 @@ import { BankFeeService } from "../fund-account/bank-fee.service";
 import { FundAccountAdvanceService } from "../fund-account/fund-account-advance.service";
 import { FundAccountTransferService } from "../fund-account/fund-account-transfer.service";
 import { FundExecutionService } from "../fund-execution/fund-execution.service";
-import { NecessaryExpenseReserveService } from "../necessary-expense-reserve/necessary-expense-reserve.service";
-import { ProjectFundDisputeService } from "../project-fund-dispute/project-fund-dispute.service";
 import { ClearingService } from "../clearing/clearing.service";
 import { independentPendingWorkItems } from "../me/independent-pending-work-items";
 import { SOURCES } from "../approval/independent-approval-progress.sources";
@@ -393,7 +390,7 @@ describe("Site-wide draft visibility isolation regressions", () => {
   });
 
   describe("Takeover, History Expense, and Outbound Loan draft isolation", () => {
-    it("hides others' draft batches in OperatingTakeoverService and HistoryExpenseService", async () => {
+    it("hides others' draft batches in HistoryExpenseService", async () => {
       const draftBatch = {
         id: "b-1",
         projectId: "p1",
@@ -408,7 +405,7 @@ describe("Site-wide draft visibility isolation regressions", () => {
         sourceFileId: null,
         sourceFileName: null,
         importFingerprint: "fp",
-        sceneKeys: ["history_expense"],
+        sceneKeys: ["historical_expense"],
         createdAt: new Date("2026-12-01T00:00:00Z"),
         updatedAt: new Date("2026-12-01T00:00:00Z"),
         activatedAt: null,
@@ -431,17 +428,6 @@ describe("Site-wide draft visibility isolation regressions", () => {
         visibleProjectIds: jest.fn().mockResolvedValue(["p1"]),
         effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"])
       };
-      const ot = new OperatingTakeoverService(
-        prisma as never,
-        {} as never,
-        visibility as never,
-        {} as never,
-        {} as never,
-        {} as never
-      );
-      expect(await ot.list("p1", "u-other")).toEqual([]);
-      await expect(ot.detail("p1", "b-1", "u-other")).rejects.toBeInstanceOf(ForbiddenException);
-
       const he = new HistoryExpenseService(
         prisma as never,
         visibility as never,
@@ -747,61 +733,7 @@ describe("Site-wide draft visibility isolation regressions", () => {
       await expect(service.getCase("u-other", "CASE-1")).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it("hides others' draft-only containers in Reserve, Dispute, and Clearing", async () => {
-      const txReserve = {
-        ...makeGlobalRoleTx("u-other", "finance_director"),
-        projectNecessaryExpenseReserve: {
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: "r-1",
-              projectId: "p1",
-              createdByUserId: "u-owner",
-              fundHolderKind: "affiliate",
-              fundHolderId: "a1",
-              entries: [{ id: "e-1", status: "draft", preparedByUserId: "u-owner", replacements: [] }]
-            }
-          ])
-        }
-      };
-      const prismaReserve = {
-        $transaction: jest.fn(async (cb: (client: typeof txReserve) => Promise<unknown>) => cb(txReserve))
-      };
-      const reserveSvc = new NecessaryExpenseReserveService(
-        prismaReserve as never,
-        {} as never,
-        {} as never
-      );
-      const reserveRes = await reserveSvc.getWorkbench({ projectId: "p1" }, { userId: "u-other" } as never);
-      expect(reserveRes.reserves).toEqual([]);
-
-      const txDispute = {
-        ...makeGlobalRoleTx("u-other", "finance_director"),
-        projectFundDispute: {
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: "d-1",
-              projectId: "p1",
-              createdByUserId: "u-owner",
-              fundHolderKind: "affiliate",
-              fundHolderId: "a1",
-              entries: [{ id: "de-1", status: "draft", preparedByUserId: "u-owner", submittedByUserId: null, replacements: [] }]
-            }
-          ])
-        }
-      };
-      const prismaDispute = {
-        $transaction: jest.fn(async (cb: (client: typeof txDispute) => Promise<unknown>) => cb(txDispute))
-      };
-      const disputeSvc = new ProjectFundDisputeService(
-        prismaDispute as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never
-      );
-      const disputeRes = await disputeSvc.getWorkbench({ projectId: "p1" }, { userId: "u-other" } as never);
-      expect(disputeRes.disputes).toEqual([]);
-
+    it("hides others' draft-only containers in Clearing", async () => {
       const prismaClearing = {
         clearingCase: {
           findUnique: jest.fn().mockResolvedValue({

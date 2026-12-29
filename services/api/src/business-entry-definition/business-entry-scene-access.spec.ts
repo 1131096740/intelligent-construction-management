@@ -1,6 +1,5 @@
 import {
   COMPANY_ENTITY_MAINTAINER_ROLES,
-  OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   type BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
 import {
@@ -91,12 +90,6 @@ describe("BusinessEntrySceneAccessRegistry", () => {
                 action: "project.upstream_fund_fact.record",
                 roleScope: "project"
               }
-          : OPERATING_TAKEOVER_SCENE_DEFINITIONS.some((item) => item.key === definition.key)
-            ? {
-              kind: "business_action",
-              action: "operating_takeover.manage",
-              roleScope: "effective"
-            }
             : definition.key === "user_self_profile"
               ? { kind: "authenticated_self", roleScope: "global" }
               : definition.key === "business_party"
@@ -123,7 +116,6 @@ describe("BusinessEntrySceneAccessRegistry", () => {
       ...SPOT_PROCUREMENT_REQUEST_V2_SCENE_KEYS,
       ...PROJECT_FUND_PLAN_SCENE_KEYS,
       "project_operating_profile",
-      ...OPERATING_TAKEOVER_SCENE_DEFINITIONS.map((definition) => definition.key),
       ...POL19P3_SCENE_KEYS
     ]);
 

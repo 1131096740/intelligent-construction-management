@@ -173,7 +173,7 @@ describe("project ledger table helpers and Batch 3 JgLedgerTable migrations", ()
     expect(source).toContain("<JgLedgerSummaryCell");
   });
 
-  it("migrates ProjectUpstreamAndExpenseTab, AffiliateBusinessLedgerPanel, HistoryExpensePage, ProjectOperatingTakeoverPage, and ProjectRosterPage to JgLedgerTable", () => {
+  it("migrates ProjectUpstreamAndExpenseTab, AffiliateBusinessLedgerPanel, HistoryExpensePage, and ProjectRosterPage to JgLedgerTable", () => {
     const upstreamTab = readLocal("./components/ProjectUpstreamAndExpenseTab.vue");
     expect(upstreamTab).not.toContain("<t-table");
     expect(upstreamTab.match(/<JgLedgerTable\b/g)?.length).toBe(1);
@@ -194,12 +194,6 @@ describe("project ledger table helpers and Batch 3 JgLedgerTable migrations", ()
     expect(history).toContain("收款方");
     expect(history).toContain("resolveDetailRowTarget");
     expect(history).toContain("查看原单");
-
-    const takeover = readLocal("./ProjectOperatingTakeoverPage.vue");
-    expect(takeover).not.toContain("<t-table");
-    expect(takeover.match(/<JgLedgerTable\b/g)?.length).toBe(4);
-    expect(takeover).toContain('pageId: "operating-takeover-batches"');
-    expect(takeover).toContain('pageId: "operating-takeover-detail-rows"');
 
     const roster = readLocal("./ProjectRosterPage.vue");
     expect(roster).not.toContain("<t-table");

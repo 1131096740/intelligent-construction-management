@@ -16,30 +16,23 @@ import { registeredPaymentInstalled } from "./registered-payment-catalog";
 import { FileService } from "../file/file.service";
 import { FundsWorkbenchService } from "../funds-workbench/funds-workbench.service";
 import { MeService } from "../me/me.service";
-import { NecessaryExpenseReserveOperatingSourceAdapter } from "../necessary-expense-reserve/necessary-expense-reserve-operating-source.adapter";
-import { NecessaryExpenseReserveService } from "../necessary-expense-reserve/necessary-expense-reserve.service";
 import {
   OperatingLedgerService,
   type AppendOperatingFactInput,
   type OperatingImpactInput,
   type OperatingSubjectReference
 } from "../operating-ledger/operating-ledger.service";
-import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
-import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { ProjectOperatingProfileService } from "../project/project-operating-profile.service";
 import {
   ProjectService,
   upstreamFundFactSnapshotQuery
 } from "../project/project.service";
-import { ProjectFundDisputeOperatingSourceAdapter } from "../project-fund-dispute/project-fund-dispute-operating-source.adapter";
-import { ProjectFundDisputeService } from "../project-fund-dispute/project-fund-dispute.service";
 
 const PROJECT_ID = "seed-project-jgxm-001";
 const WRITER_ID = "seed-user-cashier";
 const MASTER_DATA_MAINTAINER_ID = "seed-user-comprehensive-director";
 const READER_ID = "seed-user-finance-director";
-const PROJECT_MANAGER_ID = "seed-user-project-manager";
 const OCCURRED_AT = new Date("2026-09-01T08:00:00.000Z");
 const CONFIRMED_AT = new Date("2026-09-10T08:00:00.000Z");
 const CUTOFF_DATE = "2026-09-05";
@@ -86,7 +79,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
   const prisma = new PrismaClient();
   let capturedDetailFindManyQueries: unknown[] | null = null;
   let capturedReadSql: string[] | null = null;
-  let capturedWorkBudgets: Array<{ workFactCount: bigint; targetCount: bigint }> | null = null;
   prisma.$use(async (params, next) => {
     // Prisma middleware runs before raw-query serialization: tagged templates
     // arrive as [strings, ...values], Prisma.sql as [Sql], not { query }.
@@ -117,20 +109,10 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
         metric.ms += performance.now() - queryStarted;
       }
     });
-    if (capturedWorkBudgets && sql.includes('AS "workFactCount"')) {
-      capturedWorkBudgets.push(...result);
-    }
     return result;
   });
   const audit = new AuditService();
   const ledger = new OperatingLedgerService(prisma as never);
-  const reserveAdapter = new NecessaryExpenseReserveOperatingSourceAdapter();
-  const disputeAdapter = new ProjectFundDisputeOperatingSourceAdapter();
-  const registry = new OperatingSourceAdapterRegistry(
-    [reserveAdapter, disputeAdapter],
-    [reserveAdapter.sourceType, disputeAdapter.sourceType]
-  );
-  const replay = new OperatingSourceReplayService(prisma as never, ledger, registry);
   const visibility = new ProjectVisibilityService(prisma as never);
   const roles = new CompanyRoleResolverService(prisma as never);
   const clearing = new ClearingReconciliationReaderService(prisma as never, roles);
@@ -141,14 +123,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
     audit
   );
   const files = new FileService(prisma as never, audit);
-  const reserveService = new NecessaryExpenseReserveService(prisma as never, replay, audit);
-  const disputeService = new ProjectFundDisputeService(
-    prisma as never,
-    replay,
-    audit,
-    clearing,
-    files
-  );
   const exportConfirmation = {
     confirmPassword: jest.fn().mockResolvedValue(undefined)
   };
@@ -336,14 +310,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
         })
       ]
     });
-    await appendRestrictionSource({
-      sourceType: "project_necessary_expense_reserve_entry",
-      amountCents: 30n
-    });
-    await appendRestrictionSource({
-      sourceType: "project_fund_dispute_entry",
-      amountCents: 20n
-    });
     await append("operating_takeover", {
       factKind: "historical_gap",
       evidenceLevel: "C",
@@ -382,7 +348,7 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
 
     expect(view.asOf).toMatchObject({
       businessDate: CUTOFF_DATE,
-      retroactiveFactCount: 9
+      retroactiveFactCount: 7
     });
     expect(view.integrity).toMatchObject({
       statusLabel: "金额完整",
@@ -409,13 +375,13 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
       finalConfirmable: false
     });
     expect(view.distribution).toEqual({
-      cashCeilingCents: "300",
+      cashCeilingCents: "350",
       projectedProfitCeilingCents: "610",
-      currentDistributableProfitCents: "300"
+      currentDistributableProfitCents: "350"
     });
     expect(view.evidence).toEqual(expect.objectContaining({
       A: { factCount: 4, amountCents: "2000" },
-      B: { factCount: 4, amountCents: "500" },
+      B: { factCount: 2, amountCents: "450" },
       C: { factCount: 1, amountCents: "75" },
       gapFactCount: 1,
       gapAmountCents: "75"
@@ -489,52 +455,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
     });
     expect(counterpartyView.operating.confirmedCostCents).toBe("300");
     expect(counterpartyView.operating.payableCents).toBe("200");
-
-    const reserveSourceView = await projection.getProjectView(READER_ID, {
-      projectId: PROJECT_ID,
-      sourceType: "project_necessary_expense_reserve_entry"
-    });
-    expect(reserveSourceView.integrity.moneyComplete).toBe(true);
-    expect(reserveSourceView.restrictions.relationshipCompletenessLabel)
-      .not.toBe("对账或限制关系完整性冲突");
-    expect(reserveSourceView.restrictions.necessaryExpenseReserveCents).toBe("30");
-    expect(reserveSourceView.actualFunds.constructionEnterpriseFundsCents).toBe("0");
-    expect(reserveSourceView.sources).toEqual([
-      expect.objectContaining({ sourceTypeLabel: "必要费用准备" })
-    ]);
-
-    const disputeCounterpartyView = await projection.getProjectView(READER_ID, {
-      projectId: PROJECT_ID,
-      sourceType: "project_fund_dispute_entry",
-      counterpartyId: `owner-${runId}`
-    });
-    expect(disputeCounterpartyView.integrity.moneyComplete).toBe(true);
-    expect(disputeCounterpartyView.restrictions.projectDisputedFundsCents).toBe("20");
-    expect(disputeCounterpartyView.actualFunds.constructionEnterpriseFundsCents).toBe("0");
-    expect(disputeCounterpartyView.sources).toEqual([
-      expect.objectContaining({ sourceTypeLabel: "一般争议资金" })
-    ]);
-    const disputeDetails = await projection.getProjectDetailPage(READER_ID, {
-      projectId: PROJECT_ID,
-      sourceType: "project_fund_dispute_entry",
-      counterpartyId: `owner-${runId}`,
-      pageSize: 10
-    });
-    expect(disputeDetails.items).toEqual([
-      expect.objectContaining({
-        sourceTypeLabel: "一般争议资金",
-        signedImpactCents: "20"
-      })
-    ]);
-    expect(JSON.stringify(disputeDetails.items)).not.toContain("经营投影验收业主");
-    expect(JSON.stringify(disputeDetails.items)).not.toContain("sourceSnapshot");
-    const otherCounterpartyView = await projection.getProjectView(READER_ID, {
-      projectId: PROJECT_ID,
-      sourceType: "project_fund_dispute_entry",
-      counterpartyId: `other-owner-${runId}`
-    });
-    expect(otherCounterpartyView.restrictions.projectDisputedFundsCents).toBe("0");
-    expect(otherCounterpartyView.sources).toEqual([]);
 
     const costCategoryView = await projection.getProjectView(READER_ID, {
       projectId: PROJECT_ID,
@@ -862,79 +782,11 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
           costCategoryCode: "other_project_cost"
         }))
     });
-    const reserve = await prisma.projectNecessaryExpenseReserve.findFirstOrThrow({
-      where: { projectId: PROJECT_ID, businessCode: `POL108-RES-${runId.slice(0, 8)}` }
-    });
-    const reserveEntry = await prisma.projectNecessaryExpenseReserveEntry.findFirstOrThrow({
-      where: { reserveId: reserve.id, entryKind: "establish", status: "confirmed" }
-    });
-    const replacementInput = budgetFact({ projectId: PROJECT_ID, assignmentId: affiliate.assignmentId }, 1);
-    replacementInput.sourceType = "expense_claim";
-    replacementInput.factKind = "expense";
-    replacementInput.direction = "outflow";
-    replacementInput.occurredAt = new Date("2026-09-12T00:00:00Z");
-    replacementInput.subjects = { costBearingCompany: enterprise };
-    replacementInput.impacts = [impact("a19-replacement-cost", "confirmed_cost", 1n, "increase", {
-      costCategoryCode: "other_project_cost", subjectRole: "cost_bearing_company", subject: enterprise
-    })];
-    const replacementFact = await ledger.appendFromSource(replacementInput, WRITER_ID);
-    const replacementImpact = await prisma.operatingImpactEntry.findFirstOrThrow({ where: { factId: replacementFact.id } });
-    const reserveDraft = await reserveService.saveDraft({
-      projectId: PROJECT_ID, businessCode: reserve.businessCode, reserveId: reserve.id,
-      affiliateAssignmentId: affiliate.assignmentId, fundHolderKind: "construction_enterprise",
-      fundHolderId: affiliate.businessPartyVersionId, reasonKind: "mandatory_closeout",
-      title: reserve.title, basisKind: reserve.basisKind,
-      basisBusinessIdOrEvidenceSha256: reserve.basisBusinessIdOrEvidenceSha256,
-      basisSummary: reserve.basisSummary, entryKind: "release", adjustsEntryId: reserveEntry.id,
-      amountCents: "1", occurredAt: "2026-09-01", evidenceLevel: "B",
-      evidenceFileId: reserveEntry.evidenceFileId!, evidenceSha256: reserveEntry.evidenceSha256!,
-      reason: "A18 映射覆盖释放", idempotencyKey: randomUUID(),
-      replacementImpacts: [{ operatingImpactEntryId: replacementImpact.id, amountCents: "1" }]
-    }, { userId: WRITER_ID });
-    const reserveSubmitted = await reserveTransition(reserveDraft, "submit", WRITER_ID);
-    const reserveAttested = await reserveTransition(reserveSubmitted, "attest", PROJECT_MANAGER_ID);
-    await reserveTransition(reserveAttested, "confirm", READER_ID);
-    const budgets: Array<{ workFactCount: bigint; targetCount: bigint }> = [];
-    capturedWorkBudgets = budgets;
-    try {
-      const historical = await projection.getProjectView(READER_ID, { projectId: PROJECT_ID, asOf: CUTOFF_DATE });
-      const ordinaryCount = await prisma.operatingFact.count({ where: {
-        projectId: PROJECT_ID, status: "confirmed", occurredAt: { lte: new Date(`${CUTOFF_DATE}T23:59:59.999+08:00`) },
-        confirmedAt: { lte: new Date(historical.asOf.readAt) }, createdAt: { lte: new Date(historical.asOf.readAt) }
-      } });
-      expect(budgets).toEqual([expect.objectContaining({ targetCount: 1n, workFactCount: BigInt(ordinaryCount + 1) })]);
-    } finally {
-      capturedWorkBudgets = null;
-    }
-    const dispute = await prisma.projectFundDispute.findFirstOrThrow({
-      where: { projectId: PROJECT_ID, businessCode: `POL108-DIS-${runId.slice(0, 8)}` }
-    });
-    const disputeEntry = await prisma.projectFundDisputeEntry.findFirstOrThrow({
-      where: { disputeId: dispute.id, entryKind: "establish", status: "confirmed" }
-    });
-    const disputeDraft = await disputeService.saveDraft({
-      projectId: PROJECT_ID, businessCode: dispute.businessCode, disputeId: dispute.id,
-      affiliateAssignmentId: affiliate.assignmentId, fundHolderKind: "construction_enterprise",
-      fundHolderId: affiliate.businessPartyVersionId, disputeKind: "upstream",
-      counterpartyKind: "owner", counterpartyId: dispute.counterpartyId,
-      counterpartyNameSnapshot: dispute.counterpartyNameSnapshot, referenceCode: dispute.referenceCode,
-      basisKind: dispute.basisKind, basisBusinessIdOrEvidenceSha256: dispute.basisBusinessIdOrEvidenceSha256,
-      entryKind: "release", adjustsEntryId: disputeEntry.id, amountCents: "1", occurredAt: "2026-09-01",
-      evidenceLevel: "B", evidenceFileId: disputeEntry.evidenceFileId!, evidenceSha256: disputeEntry.evidenceSha256!,
-      disputeSummary: "A18 映射覆盖", resolutionBasisSummary: "有书面依据的部分释放",
-      idempotencyKey: randomUUID()
-    }, { userId: WRITER_ID });
-    const disputeSubmitted = await disputeTransition(disputeDraft, "submit", WRITER_ID);
-    const disputeAttested = await disputeTransition(disputeSubmitted, "attest", PROJECT_MANAGER_ID);
-    await disputeTransition(disputeAttested, "confirm", READER_ID);
-    let content = "";
-    for (const sourceType of ["fund_movement", "project_necessary_expense_reserve_entry", "project_fund_dispute_entry"]) {
-      const result = await projection.exportView(READER_ID, {
-        scopeKind: "project", projectId: PROJECT_ID, sourceType
-      }, "pg16-confirmation-password", "project_operating_ledger_detail");
-      content += await readUtf8Stream(result.stream);
-    }
-    for (const kind of baselineKinds) expect(content).toContain(`"${OPERATING_IMPACT_KIND_LABELS[kind]}"`);
+    const result = await projection.exportView(READER_ID, {
+      scopeKind: "project", projectId: PROJECT_ID, sourceType: "fund_movement"
+    }, "pg16-confirmation-password", "project_operating_ledger_detail");
+    const content = await readUtf8Stream(result.stream);
+    for (const kind of ordinaryKinds) expect(content).toContain(`"${OPERATING_IMPACT_KIND_LABELS[kind]}"`);
     expect(content).not.toContain(`"${OPERATING_IMPACT_KIND_LABELS[registeredCashKind]}"`);
   });
 
@@ -1790,109 +1642,6 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
       impacts: [],
       ...overrides
     }, WRITER_ID);
-  }
-
-  async function appendRestrictionSource(input: {
-    sourceType: "project_necessary_expense_reserve_entry" | "project_fund_dispute_entry";
-    amountCents: bigint;
-  }) {
-    const shortRunId = runId.slice(0, 8);
-    const isReserve = input.sourceType === "project_necessary_expense_reserve_entry";
-    const evidenceFileId = randomUUID();
-    const evidenceSha256 = createHash("sha256")
-      .update(`pol108:${input.sourceType}:${runId}`)
-      .digest("hex");
-    await prisma.fileObject.create({
-      data: {
-        id: evidenceFileId,
-        bucket: "private-local",
-        objectKey: `pol108/${evidenceFileId}.pdf`,
-        originalName: `pol108-${isReserve ? "reserve" : "dispute"}.pdf`,
-        mimeType: "application/pdf",
-        sizeBytes: 108,
-        uploadedByUserId: WRITER_ID,
-        contentSha256: evidenceSha256
-      }
-    });
-    if (isReserve) {
-      const draft = await reserveService.saveDraft({
-        projectId: PROJECT_ID,
-        businessCode: `POL108-RES-${shortRunId}`,
-        affiliateAssignmentId: affiliate.assignmentId,
-        fundHolderKind: "construction_enterprise",
-        fundHolderId: affiliate.businessPartyVersionId,
-        reasonKind: "mandatory_closeout",
-        title: "经营投影必要费用准备",
-        basisKind: "written_evidence",
-        basisBusinessIdOrEvidenceSha256: evidenceSha256,
-        basisSummary: "POL-108 经营投影动态验收",
-        entryKind: "establish",
-        amountCents: input.amountCents.toString(),
-        occurredAt: OCCURRED_AT.toISOString().slice(0, 10),
-        evidenceLevel: "B",
-        evidenceFileId,
-        evidenceSha256,
-        reason: "经营投影动态验收",
-        idempotencyKey: randomUUID()
-      }, { userId: WRITER_ID });
-      const submitted = await reserveTransition(draft, "submit", WRITER_ID);
-      const attested = await reserveTransition(submitted, "attest", PROJECT_MANAGER_ID);
-      await reserveTransition(attested, "confirm", READER_ID);
-      return;
-    }
-    const draft = await disputeService.saveDraft({
-      projectId: PROJECT_ID,
-      businessCode: `POL108-DIS-${shortRunId}`,
-      affiliateAssignmentId: affiliate.assignmentId,
-      fundHolderKind: "construction_enterprise",
-      fundHolderId: affiliate.businessPartyVersionId,
-      disputeKind: "upstream",
-      counterpartyKind: "owner",
-      counterpartyId: `owner-${runId}`,
-      counterpartyNameSnapshot: "经营投影验收业主",
-      referenceCode: `POL108-REF-${shortRunId}`,
-      basisKind: "written_evidence",
-      basisBusinessIdOrEvidenceSha256: evidenceSha256,
-      entryKind: "establish",
-      amountCents: input.amountCents.toString(),
-      occurredAt: OCCURRED_AT.toISOString().slice(0, 10),
-      evidenceLevel: "B",
-      evidenceFileId,
-      evidenceSha256,
-      disputeSummary: "POL-108 经营投影动态验收",
-      idempotencyKey: randomUUID()
-    }, { userId: WRITER_ID });
-    const submitted = await disputeTransition(draft, "submit", WRITER_ID);
-    const attested = await disputeTransition(submitted, "attest", PROJECT_MANAGER_ID);
-    await disputeTransition(attested, "confirm", READER_ID);
-  }
-
-  function reserveTransition(
-    entry: { id: string; revision: number; fingerprint: string },
-    action: "submit" | "attest" | "confirm",
-    userId: string
-  ) {
-    return reserveService.transition({
-      entryId: entry.id,
-      action,
-      expectedRevision: entry.revision,
-      expectedFingerprint: entry.fingerprint,
-      idempotencyKey: randomUUID()
-    }, { userId });
-  }
-
-  function disputeTransition(
-    entry: { id: string; revision: number; fingerprint: string },
-    action: "submit" | "attest" | "confirm",
-    userId: string
-  ) {
-    return disputeService.transition({
-      entryId: entry.id,
-      action,
-      expectedRevision: entry.revision,
-      expectedFingerprint: entry.fingerprint,
-      idempotencyKey: randomUUID()
-    }, { userId });
   }
 
   function impact(

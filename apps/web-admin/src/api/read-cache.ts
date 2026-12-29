@@ -118,11 +118,8 @@ const FUND_ACCOUNTS_INVALIDATING_PREFIXES = [
   "/principal-repayment-backfill",
   "/project-cash-return",
   "/temporary-contract-advance",
-  "/operating-takeover",
   "/financial-correction",
   "/corrections",
-  "/project-fund-dispute",
-  "/necessary-expense-reserve",
   "/owner-",
   "/upward-remittance",
   "/upward-receipt-matches",
@@ -139,7 +136,6 @@ const CONTRACT_LEDGER_INVALIDATING_PREFIXES = [
   "/payments",
   "/payment-",
   "/clearing",
-  "/operating-takeover",
   "/financial-correction",
   "/corrections",
   "/temporary-contract-advance",
@@ -217,7 +213,6 @@ function invalidationTagsForMutation(pathname: string): string[] {
   }
   if (
     pathname.startsWith("/projects") ||
-    pathname.startsWith("/operating-takeover") ||
     pathname.startsWith("/organization") ||
     pathname.startsWith("/approval-delegations") ||
     pathname.startsWith("/personnel")

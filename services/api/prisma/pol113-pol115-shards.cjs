@@ -4,7 +4,6 @@ const POL113_POL115_GROUP = "pol113_pol115_business_entries";
 const BATCH_FILES = Object.freeze({
   pol113: Object.freeze(["src/database/base-entry-http-postgres.spec.ts"]),
   pol115: Object.freeze([
-    "src/operating-takeover/operating-takeover-entry.http.pg.spec.ts",
     "src/database/approval-v6-independent-http-postgres.spec.ts",
     "src/expense-claim/expense-claim-entry.http.pg.spec.ts",
     "src/fund-execution/fund-execution-entry.http.pg.spec.ts",

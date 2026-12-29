@@ -748,7 +748,6 @@ describe("web admin routes", () => {
       "系统配置",
       "项目经营",
       "业主结算与收款",
-      "历史经营接管",
       "项目花名册"
     ]));
   });
@@ -803,12 +802,11 @@ describe("web admin routes", () => {
     expect(childRoute("合作单位档案")?.meta?.requiredGlobalRoleKeys).toBeUndefined();
     expect(redirectOf("delegations")).toBe("/委托台账");
     expect(redirectOf("审批委托")).toBe("/委托台账");
-    expect(redirectOf("项目历史经营接管")).toBe("/历史经营接管");
     expect(redirectOf("settings")).toBe("/系统配置");
     expect(redirectOf("organization")).toBe("/组织权限");
   });
 
-  it("supports encoded Chinese URL aliases for /审批委托 and /项目历史经营接管", async () => {
+  it("supports encoded Chinese URL aliases for /审批委托", async () => {
     const encodedDelegation = buildEncodedRouteRedirect({
       path: encodeURI("/审批委托"),
       query: { tab: "mine" },
@@ -821,26 +819,12 @@ describe("web admin routes", () => {
       replace: true
     });
 
-    const encodedTakeover = buildEncodedRouteRedirect({
-      path: encodeURI("/项目历史经营接管"),
-      query: { projectId: "p-1" },
-      hash: ""
-    });
-    expect(encodedTakeover).toEqual({
-      path: "/项目历史经营接管",
-      query: { projectId: "p-1" },
-      hash: "",
-      replace: true
-    });
-
     const testRouter = createRouter({
       history: createMemoryHistory(),
       routes: webAdminRoutes
     });
     await testRouter.push("/审批委托");
     expect(testRouter.currentRoute.value.path).toBe("/委托台账");
-    await testRouter.push("/项目历史经营接管");
-    expect(testRouter.currentRoute.value.path).toBe("/历史经营接管");
   }, 15_000);
 
   it("guards project operations as a business module shell", () => {
@@ -850,16 +834,17 @@ describe("web admin routes", () => {
     expect(String(childRoute("项目经营")?.component)).toContain("ProjectOperatingOverviewPage.vue");
   });
 
-  it("surfaces 历史经营接管 into formal role-scoped sidebar navigation and redirects 组织权限/项目花名册 into 员工管理", () => {
+  it("surfaces 业主结算与收款 into formal role-scoped sidebar navigation and redirects 组织权限/项目花名册 into 员工管理", () => {
     const ownerLedgerRoute = childRoute("业主结算与收款");
-    const takeoverRoute = childRoute("历史经营接管");
 
     expect(String(ownerLedgerRoute?.component)).toContain("OwnerSettlementPaymentPage.vue");
     expect(ownerLedgerRoute?.meta).toMatchObject({
       requiredRoleKeys: ownerSettlementPaymentsRoleKeys,
       title: "业主结算与收款"
     });
-    expect(String(takeoverRoute?.component)).toContain("ProjectOperatingTakeoverPage.vue");
+    expect(childRoute("历史经营接管")).toBeUndefined();
+    expect(childRoute("必要费用准备")).toBeUndefined();
+    expect(childRoute("一般争议资金")).toBeUndefined();
     expect(redirectOf("组织权限", {}, { tab: "roles" })).toEqual({
       path: "/员工管理",
       query: { tab: "roles", view: "people" }
@@ -869,7 +854,7 @@ describe("web admin routes", () => {
       query: { projectId: "p-1", view: "projects" }
     });
     expect(adminNavigationItems.some((item) => item.path === "/业主结算与收款")).toBe(true);
-    expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(true);
+    expect(adminNavigationItems.some((item) => item.path === "/历史经营接管")).toBe(false);
     expect(adminNavigationItems.some((item) => item.path === "/员工管理")).toBe(true);
     expect(adminNavigationItems.some((item) => item.path === "/组织权限")).toBe(false);
 
@@ -899,12 +884,6 @@ describe("web admin routes", () => {
         visibleAdminNavigationItems([role], [role]).map((item) => item.path),
         `${role} 不应看到业主结算与收款导航`
       ).not.toContain("/业主结算与收款");
-    }
-    for (const role of ["contract_staff", "contract_director", "finance_accountant", "finance_director", "chairman"] as const) {
-      expect(visibleAdminNavigationItems([role], [role]).map((item) => item.path)).toContain("/历史经营接管");
-    }
-    for (const denied of ["employee", "super_admin"] as const) {
-      expect(visibleAdminNavigationItems([denied], [denied]).map((item) => item.path)).not.toContain("/历史经营接管");
     }
   });
 
@@ -941,8 +920,6 @@ describe("web admin routes", () => {
       { label: "待补合同暂付款", path: "/待补合同暂付款" },
       { label: "银行流水认领", path: "/资金执行案件" },
       { label: "施工企业扣款对账", path: "/清分工作台" },
-      { label: "收尾与质保预留金", path: "/必要费用准备" },
-      { label: "争议冻结资金", path: "/一般争议资金" },
       { label: "统一财务更正", path: "/更正中心" },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
@@ -952,7 +929,6 @@ describe("web admin routes", () => {
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "零星材料采购", path: "/零星采购工作台" },
       { label: "建材进销存", path: "#external/jxc-sso" },
-      { label: "历史经营接管", path: "/历史经营接管" },
       { label: "合同模板库", path: "/合同模板库" },
       { label: "资料库", path: "/资料库" },
       { label: "员工管理", path: "/员工管理" },
@@ -996,8 +972,6 @@ describe("web admin routes", () => {
       groupByLabel("资金与财务").items.filter((item) => item.lowFrequency).map((item) => item.label)
     ).toEqual([
       "施工企业扣款对账",
-      "收尾与质保预留金",
-      "争议冻结资金",
       "统一财务更正",
       "老项目旧欠抵扣台账",
       "历史费用核实入账"
@@ -1005,12 +979,10 @@ describe("web admin routes", () => {
 
     expect(
       groupByLabel("项目与采购").items.filter((item) => item.lowFrequency).map((item) => item.label)
-    ).toEqual(["历史经营接管"]);
+    ).toEqual([]);
 
     expect(childRoute("资金执行案件")?.meta?.title).toBe("银行流水认领");
     expect(childRoute("清分工作台")?.meta?.title).toBe("施工企业扣款对账");
-    expect(childRoute("必要费用准备")?.meta?.title).toBe("收尾与质保预留金");
-    expect(childRoute("一般争议资金")?.meta?.title).toBe("争议冻结资金");
     expect(childRoute("财务报表中心")?.meta?.title).toBe("财务报表中心");
     expect(childRoute("付款管理")?.meta?.title).toBe("合同付款台账");
   });
@@ -1143,7 +1115,6 @@ describe("web admin routes", () => {
       "付款工作台",
       "公司互转台账",
       "待补合同暂付款",
-      "争议冻结资金",
       "统一财务更正",
       "老项目旧欠抵扣台账"
     ]);
@@ -1185,8 +1156,6 @@ describe("web admin routes", () => {
       "待补合同暂付款",
       "银行流水认领",
       "施工企业扣款对账",
-      "收尾与质保预留金",
-      "争议冻结资金",
       "统一财务更正",
       "老项目旧欠抵扣台账",
       "历史费用核实入账"
@@ -1275,7 +1244,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(112);
+    expect(componentRouteCount).toBe(109);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });

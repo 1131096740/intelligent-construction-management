@@ -84,11 +84,8 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/审批单留存": "spdlc shenpidan liucun archive 留存 PDF 审批单",
   "/项目经营": "xmjy xiangmu jingying project 项目 经营 看板",
   "/业主结算与收款": "yzjsysk yezhu jiesuan shoukuan owner settlement payment 业主 结算 收款 付款 经营控制",
-  "/历史经营接管": "lsjyjg lishi jingying jieguan takeover 历史 接管",
   "/历史费用核实入账": "lsfy lishi feiyong heshi ruzhang 历史 费用 入账",
   "/清分工作台": "qfgzt qingfen fenpei clearing 清分 分配",
-  "/必要费用准备": "byfyzb biyaofeiyong zhunbei 必要费用 准备",
-  "/一般争议资金": "ybzyzj zhengyi zijin 争议 资金",
   "/合同工作台": "htgzt hetong qicao qianyue contract 合同 起草 签约",
   "/合同工作台/已签补录": "yqbl yiqian bulu hetong 补录 已签合同",
   "/历史合同接管": "lshtjg lishi hetong jieguan 历史 合同 接管",
@@ -127,14 +124,14 @@ export function iconForCommandPath(path: string): JgNavIconName {
   if (path === "/全局搜索") return "search";
   if (path === "/审批中心" || path === "/委托台账") return "approval";
   if (path === "/审批单留存" || path === "/资料库") return "archive";
-  if (path.startsWith("/项目") || path === "/历史经营接管") return "project";
+  if (path.startsWith("/项目")) return "project";
   if (path.startsWith("/业主结算与收款")) return "settlement";
   if (path.startsWith("/合同") || path === "/历史合同接管") return "contract";
   if (path.startsWith("/结算")) return "settlement";
   if (path.startsWith("/零星采购") || path.startsWith("/综合采购")) return "procurement";
   if (path.startsWith("/费用与报销") || path.startsWith("/历史费用") || path.startsWith("/线下已付")) return "expense";
   if (path.startsWith("/项目资金计划") || path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
-  if (path.startsWith("/资金账户") || path.startsWith("/统一资金") || path.startsWith("/必要费用") || path.startsWith("/一般争议")) return "fund";
+  if (path.startsWith("/资金账户") || path.startsWith("/统一资金")) return "fund";
   if (path.startsWith("/财务报表中心") || path.startsWith("/资金流水") || path.startsWith("/清分")) return "flow";
   if (path.startsWith("/公司互转") || path.startsWith("/资金移动") || path.startsWith("/资金执行")) return "transfer";
   if (path.startsWith("/更正")) return "correction";

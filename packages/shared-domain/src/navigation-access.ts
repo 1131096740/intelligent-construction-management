@@ -271,16 +271,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
     kind: "positions",
     roles: OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
   },
-  historical_operating_takeover: {
-    kind: "actions",
-    actions: [
-      "operating_takeover.read",
-      "operating_takeover.manage",
-      "operating_takeover.confirm",
-      "operating_takeover.activate",
-      "operating_takeover.file.upload"
-    ]
-  },
   historical_expense: {
     kind: "actions",
     actions: [
@@ -293,8 +283,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
     ]
   },
   clearing_workbench: { kind: "actions", actions: ["clearing.read"], globalOnly: true },
-  necessary_expense_reserve: { kind: "actions", actions: ["necessary_expense_reserve.read"] },
-  project_fund_dispute: { kind: "actions", actions: ["project_fund_dispute.read"] },
   employee_management: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS, globalOnly: true },
   organization_governance: {
     kind: "positions",

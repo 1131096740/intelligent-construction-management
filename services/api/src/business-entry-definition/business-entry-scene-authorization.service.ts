@@ -2,7 +2,6 @@ import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/com
 import type { Prisma } from "@prisma/client";
 import {
   isBusinessEntryExistingTarget,
-  OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
   PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
   type BusinessEntryOperation,
@@ -18,7 +17,6 @@ import { OrganizationService } from "../organization/organization.service";
 import { ProjectOperatingProfileService } from "../project/project-operating-profile.service";
 import { ProjectService } from "../project/project.service";
 import { PrismaService } from "../database/prisma.service";
-import { OperatingTakeoverEntryAccessService } from "../operating-takeover/operating-takeover-entry-access.service";
 import type { BusinessEntryTargetScope } from "./business-entry-scene-access";
 import {
   BUSINESS_ENTRY_SCENE_DEFINITIONS,
@@ -99,8 +97,7 @@ export class BusinessEntrySceneAuthorizationService {
     layouts: LayoutTemplateService,
     projectOperatingProfiles: ProjectOperatingProfileService,
     projects: ProjectService,
-    prisma: PrismaService,
-    operatingTakeoverEntries: OperatingTakeoverEntryAccessService
+    prisma: PrismaService
   ) {
     this.registry = new BusinessEntryDomainAuthorizationRegistry(
       BUSINESS_ENTRY_SCENE_DEFINITIONS,
@@ -264,10 +261,6 @@ export class BusinessEntrySceneAuthorizationService {
             })) throw new ForbiddenException("当前项目资金计划明细不允许执行该操作");
           }
         },
-        ...OPERATING_TAKEOVER_SCENE_DEFINITIONS.map((definition) => ({
-          sceneKey: definition.key,
-          resolve: (context: BusinessEntrySceneAuthorizationContext) => operatingTakeoverEntries.assertAuthorized(context)
-        })),
         {
           sceneKey: "department",
           resolve: (context) => organization.assertCanMaintainBusinessEntryOrganization(

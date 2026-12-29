@@ -21,9 +21,7 @@ const SOURCE_TYPES_WITH_ADJUSTMENT_LOOKUP = new Set([
   "construction_enterprise_fee",
   "project_affiliate_contract_fact",
   "project_affiliate_settlement_fact",
-  "project_affiliate_payment_fact",
-  "project_necessary_expense_reserve_entry",
-  "project_fund_dispute_entry"
+  "project_affiliate_payment_fact"
 ]);
 
 type StoredOperatingFact = Prisma.OperatingFactGetPayload<{

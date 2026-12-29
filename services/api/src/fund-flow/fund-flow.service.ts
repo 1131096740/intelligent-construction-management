@@ -303,8 +303,6 @@ function resolveFundFlowTargetPath(input: {
     text(input.clearingCaseId) ??
     text(snapshot.clearingCaseId) ??
     text(snapshot.caseId);
-  const disputeId =
-    text(input.disputeId) ?? text(snapshot.disputeId);
 
   switch (input.sourceType) {
     case "payment_execution":
@@ -387,17 +385,6 @@ function resolveFundFlowTargetPath(input: {
         ? `/清分工作台?recordId=${encodeURIComponent(id)}&projectId=${encodeURIComponent(input.projectId)}`
         : null;
     }
-    case "project_fund_dispute_entry":
-    case "project_fund_dispute": {
-      const id = disputeId ?? (input.sourceType === "project_fund_dispute" ? sourceId : null);
-      return id
-        ? `/一般争议资金?recordId=${encodeURIComponent(id)}&projectId=${encodeURIComponent(input.projectId)}`
-        : null;
-    }
-    case "project_necessary_expense_reserve_entry":
-      return sourceId
-        ? `/必要费用准备?recordId=${encodeURIComponent(sourceId)}&projectId=${encodeURIComponent(input.projectId)}`
-        : null;
     case "owner_settlement":
     case "project_owner_settlement_entry":
     case "owner_receipt":
@@ -415,8 +402,6 @@ function resolveFundFlowTargetPath(input: {
         ? `/历史费用核实入账?recordId=${encodeURIComponent(batchId)}&projectId=${encodeURIComponent(input.projectId)}`
         : null;
     }
-    case "operating_takeover":
-      return `/历史经营接管?projectId=${encodeURIComponent(input.projectId)}`;
     case "outbound_loan_write_off":
       return sourceId ? `/借款总台账/坏账核销/${encodeURIComponent(sourceId)}` : null;
     default:

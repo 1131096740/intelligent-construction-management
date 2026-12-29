@@ -238,8 +238,6 @@ jobs:
           - payment_execution
           - fund_execution_v7
           - clearing_reconciliation_pol275
-          - necessary_expense_reserve_pol279
-          - project_fund_dispute_pol280
           - operating_projection_pol108
           - operating_projection_pol108_facts
           - operating_projection_pol108_impacts
@@ -499,8 +497,6 @@ jobs:
               task398_browser) lane=browser-partial ;;
               task398_browser_completion) lane=browser-completion ;;
               fund_execution_v7) lane=v7 ;;
-              necessary_expense_reserve_pol279) lane=pol279 ;;
-              project_fund_dispute_pol280) lane=pol280 ;;
               operating_projection_pol108) lane=pol108-core ;;
               operating_projection_pol108_facts) lane=pol108-facts ;;
               operating_projection_pol108_impacts) lane=pol108-impacts ;;
@@ -534,8 +530,6 @@ jobs:
               case "$DYNAMIC_GROUP" in
                 payment_execution) exec bash .github/task12-install-290/run.sh payment-execution ;;
                 fund_execution_v7) exec bash .github/task12-install-290/run.sh v7 ;;
-                necessary_expense_reserve_pol279) exec bash .github/task12-install-290/run.sh pol279 ;;
-                project_fund_dispute_pol280) exec bash .github/task12-install-290/run.sh pol280 ;;
                 project_financing_quota) exec bash .github/task12-install-290/run.sh pfq ;;
                 operating_projection_pol108) exec bash .github/task12-install-290/run.sh pol108-core ;;
                 operating_projection_pol108_facts) exec bash .github/task12-install-290/run.sh pol108-facts ;;
@@ -553,8 +547,6 @@ jobs:
             fi
             case "$DYNAMIC_GROUP" in
               fund_execution_v7) exec bash .github/task12-install-289/run.sh v7 ;;
-              necessary_expense_reserve_pol279) exec bash .github/task12-install-289/run.sh pol279 ;;
-              project_fund_dispute_pol280) exec bash .github/task12-install-289/run.sh pol280 ;;
               operating_projection_pol108) exec bash .github/task12-install-289/run.sh pol108-core ;;
               operating_projection_pol108_facts) exec bash .github/task12-install-289/run.sh pol108-facts ;;
               operating_projection_pol108_impacts) exec bash .github/task12-install-289/run.sh pol108-impacts ;;

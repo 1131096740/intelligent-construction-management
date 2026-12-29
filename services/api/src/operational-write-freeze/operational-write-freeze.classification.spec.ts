@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { OperatingTakeoverController } from "../operating-takeover/operating-takeover.controller";
 import { ProjectController } from "../project/project.controller";
 import {
   OPERATIONAL_WRITE_ALLOWED_ACTIONS,
@@ -158,22 +157,6 @@ describe("operational write freeze classification", () => {
       expect(operationalWriteModulesFor(ProjectController, handler as object)).toEqual([
         "project"
       ]);
-    }
-  });
-
-  it("maps every real OperatingTakeoverController mutation to both project and finance freezes without prototype drift", () => {
-    const takeoverMutations = mutationActions().filter(
-      ({ controller }) => controller === "OperatingTakeoverController"
-    );
-    expect(takeoverMutations.length).toBeGreaterThan(0);
-
-    const prototype = OperatingTakeoverController.prototype as unknown as Record<string, unknown>;
-    for (const { handler: methodName } of takeoverMutations) {
-      const handler = prototype[methodName];
-      expect(typeof handler).toBe("function");
-      expect(
-        operationalWriteModulesFor(OperatingTakeoverController, handler as object)
-      ).toEqual(["project", "finance"]);
     }
   });
 });

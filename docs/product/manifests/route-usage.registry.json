@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 972,
-    "classificationOverrideCount": 143,
-    "derivedProductionPageCount": 829,
-    "classificationOverrideSha256": "3705c2d44cc0b69f19e7481be092aab1a078be4c66474d99377230e168b88b00",
-    "consumerSurfaceOverrideSha256": "3bdd5c6b3a78fb77d7d8cb7190935504f9408c56ab4544f7e4e51bf9d2252a9c",
+    "routeCount": 929,
+    "classificationOverrideCount": 127,
+    "derivedProductionPageCount": 802,
+    "classificationOverrideSha256": "e3ff47a4729aaf80362d452f7e14db203fcf04791cb2f25aa18ca4aef0a26f39",
+    "consumerSurfaceOverrideSha256": "b45754dd32891551f295814ad1f754bfe64edafb81bcf2f894f91cf3fbfae36d",
     "usageCounts": {
-      "page": 848,
-      "external_takeover": 23,
+      "page": 821,
+      "external_takeover": 20,
       "exit_candidate": 13,
-      "internal_task": 88,
+      "internal_task": 75,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 859,
+      "web_api_wrapper": 830,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 86,
-      "none": 15
+      "operator_endpoint": 73,
+      "none": 14
     }
   },
   "overrides": [
@@ -356,24 +356,6 @@
       "reason": "controlled_business_entry_definition_backend_surface"
     },
     {
-      "method": "GET",
-      "path": "/projects/:projectId/operating-takeovers/scenes",
-      "usage": "external_takeover",
-      "reason": "historical_operating_takeover_external_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/projects/:projectId/operating-takeovers/:batchId/rows/:rowId",
-      "usage": "external_takeover",
-      "reason": "historical_operating_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/:batchId/attachments",
-      "usage": "external_takeover",
-      "reason": "historical_operating_takeover_external_workbench"
-    },
-    {
       "method": "POST",
       "path": "/affiliate-clearing-authorities",
       "usage": "internal_task",
@@ -402,84 +384,6 @@
       "path": "/affiliate-clearing-authorities/:authorityId/withdraw",
       "usage": "internal_task",
       "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests",
-      "usage": "internal_task",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/abandon",
-      "usage": "internal_task",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/activate",
-      "usage": "internal_task",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/apply",
-      "usage": "internal_task",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/attest",
-      "usage": "internal_task",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/compensate",
-      "usage": "internal_task",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/active-projection",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/activate",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/apply-inactive",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/attest",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/compensate",
-      "usage": "internal_task",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
     },
     {
       "method": "GET",
@@ -970,84 +874,6 @@
       "path": "/affiliate-clearing-authorities/:authorityId/withdraw",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_214_non_production_affiliate_clearing_authority_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/abandon",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/activate",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/apply",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/attest",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/authority-manifests/:manifestId/compensate",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_215_non_production_authority_takeover_operator_workflow"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/active-projection",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "GET",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/activate",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/apply-inactive",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/attest",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/compensate",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_224_non_production_historical_financial_operator_workflow"
     },
     {
       "method": "GET",

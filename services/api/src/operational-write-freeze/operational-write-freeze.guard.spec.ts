@@ -1,6 +1,5 @@
 import type { ExecutionContext } from "@nestjs/common";
 import { HttpException } from "@nestjs/common";
-import { OperatingTakeoverController } from "../operating-takeover/operating-takeover.controller";
 import { ProjectController as RealProjectController } from "../project/project.controller";
 import { SignedContractSettlementController } from "../settlement/signed-contract-settlement.controller";
 import { OperationalWriteFreezeGuard } from "./operational-write-freeze.guard";
@@ -168,61 +167,6 @@ describe("OperationalWriteFreezeGuard", () => {
         503,
         "OPERATIONAL_WRITE_FREEZE_ACTIVE"
       );
-    }
-  });
-
-  it("blocks every OperatingTakeoverController mutation during both finance and project freezes while preserving reads", () => {
-    const takeoverPrototype = OperatingTakeoverController.prototype as unknown as Record<
-      string,
-      object
-    >;
-    const mutations = [
-      "createAuthorityManifest",
-      "applyAuthorityManifest",
-      "abandonAuthorityManifest",
-      "attestAuthorityManifest",
-      "activateAuthorityManifest",
-      "compensateAuthorityManifest",
-      "deleteDraft",
-      "precheck",
-      "precheckXlsx",
-      "uploadSourceFile",
-      "create",
-      "updateRow",
-      "confirm",
-      "activate",
-      "attachments"
-    ] as const;
-    const reads = ["capability", "scenes", "workbookTemplate", "list", "detail"] as const;
-
-    for (const frozenModule of ["finance", "project"] as const) {
-      process.env.OPERATIONAL_WRITE_FREEZE_MODE = "modules";
-      process.env.OPERATIONAL_WRITE_FREEZE_MODULES = frozenModule;
-      for (const action of mutations) {
-        expectHttpFailure(
-          () =>
-            guard.canActivate(
-              contextFor({
-                controller: OperatingTakeoverController,
-                handler: takeoverPrototype[action],
-                method: action === "updateRow" ? "PATCH" : "POST"
-              })
-            ),
-          503,
-          "OPERATIONAL_WRITE_FREEZE_ACTIVE"
-        );
-      }
-      for (const readAction of reads) {
-        expect(
-          guard.canActivate(
-            contextFor({
-              controller: OperatingTakeoverController,
-              handler: takeoverPrototype[readAction],
-              method: "GET"
-            })
-          )
-        ).toBe(true);
-      }
     }
   });
 

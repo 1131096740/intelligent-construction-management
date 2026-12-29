@@ -43,14 +43,8 @@ export const companyEntityReaderRoleKeys = COMPANY_ENTITY_READER_ROLES;
 export const organizationAdminRoleKeys = ORGANIZATION_DIRECTORY_READ_ROLE_KEYS;
 export const contractMaintenanceRoleKeys =
   ACTION_REQUIRED_ROLES["contract.create"];
-export const operatingTakeoverRoleKeys =
-  ACTION_REQUIRED_ROLES["operating_takeover.read"];
 export const historyExpenseRoleKeys = navigationEntryRoleKeys("historical_expense") ?? [];
 export const clearingRoleKeys = ACTION_REQUIRED_ROLES["clearing.read"];
-export const necessaryExpenseReserveRoleKeys =
-  ACTION_REQUIRED_ROLES["necessary_expense_reserve.read"];
-export const projectFundDisputeRoleKeys =
-  ACTION_REQUIRED_ROLES["project_fund_dispute.read"];
 export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
 export type RouteAccessMode = "public" | "authenticated_any" | "role_scoped";
@@ -232,11 +226,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { accessMode: "role_scoped", requiredRoleKeys: ownerSettlementPaymentsRoleKeys, title: "业主结算与收款" }
       },
       {
-        path: "历史经营接管",
-        component: () => import("../pages/projects/ProjectOperatingTakeoverPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: operatingTakeoverRoleKeys, title: "历史经营接管" }
-      },
-      {
         path: "历史费用核实入账",
         component: () => import("../pages/projects/HistoryExpensePage.vue"),
         meta: { accessMode: "role_scoped", requiredRoleKeys: historyExpenseRoleKeys, title: "历史费用核实入账" }
@@ -247,22 +236,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { accessMode: "role_scoped",
           requiredGlobalRoleKeys: clearingRoleKeys,
           title: "施工企业扣款对账"
-        }
-      },
-      {
-        path: "必要费用准备",
-        component: () => import("../pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped",
-          requiredRoleKeys: necessaryExpenseReserveRoleKeys,
-          title: "收尾与质保预留金"
-        }
-      },
-      {
-        path: "一般争议资金",
-        component: () => import("../pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped",
-          requiredRoleKeys: projectFundDisputeRoleKeys,
-          title: "争议冻结资金"
         }
       },
       {
@@ -990,10 +963,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "审批委托",
         redirect: "/委托台账"
-      },
-      {
-        path: "项目历史经营接管",
-        redirect: "/历史经营接管"
       },
       {
         path: "委托台账",

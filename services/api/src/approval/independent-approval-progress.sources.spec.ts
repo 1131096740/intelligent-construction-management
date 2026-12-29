@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { IndependentApprovalProgressService } from "./independent-approval-progress.service";
 import type { PrismaService } from "../database/prisma.service";
 import type { ApprovalSmsService } from "./approval-sms.service";
-import { fingerprint } from "../operating-takeover/operating-takeover.utils";
+import { fingerprint } from "../common/takeover-record.utils";
 import { SOURCES, INDEPENDENT_REVIEW_LOCK_TABLES } from "./independent-approval-progress.sources";
 const at = new Date("2026-10-27T00:00:00Z");
 const row = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id: "item", projectId: "project", createdAt: at, updatedAt: at, ...extra });
@@ -40,7 +40,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(58);
+    expect(SOURCES).toHaveLength(56);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -569,37 +569,12 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(movement?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], scope: "global", status: "处理中" });
   });
 
-  it("projects 2-stage necessary_expense_reserve and project_fund_dispute with SoD exclusions", async () => {
-    const reserveEntry = row({ reserveId: "res-1", status: "submitted", preparedByUserId: "prep", submittedByUserId: "sub" });
-    const reserveData = {
-      projectNecessaryExpenseReserveEntry: [reserveEntry],
-      projectNecessaryExpenseReserve: [row({ id: "res-1", projectId: "p-1", businessCode: "NER-01" })]
-    };
-    const r0 = await load("necessary_expense_reserve", reserveData);
-    expect(r0?.currentNodeIndex).toBe(0);
-    expect(r0?.nodes[0]).toMatchObject({ roleKeys: ["project_manager"], scope: "project", excludeUserIds: ["prep"], status: "处理中" });
-    reserveEntry.status = "attested";
-    reserveEntry.attestedByUserId = "pm";
-    reserveEntry.attestedAt = at;
-    const r1 = await load("necessary_expense_reserve", reserveData);
-    expect(r1?.currentNodeIndex).toBe(1);
-    expect(r1?.nodes[1]).toMatchObject({ roleKeys: ["finance_director"], excludeUserIds: ["prep", "pm"], status: "处理中" });
-
-    const disputeEntry = row({ disputeId: "disp-1", status: "attested", preparedByUserId: "prep", submittedByUserId: "sub", attestedByUserId: "pm", attestedAt: at });
-    const d1 = await load("project_fund_dispute", {
-      projectFundDisputeEntry: [disputeEntry],
-      projectFundDispute: [row({ id: "disp-1", projectId: "p-1", businessCode: "DIS-01" })]
-    });
-    expect(d1?.currentNodeIndex).toBe(1);
-    expect(d1?.nodes[0].status).toBe("已通过");
-    expect(d1?.nodes[1]).toMatchObject({ roleKeys: ["finance_director"], excludeUserIds: ["prep", "sub", "pm"], status: "处理中" });
-  });
-
-  it("projects operating_takeover_batch and company_history_expense_batch", async () => {
+  it("projects active historical_expense operating_takeover_batch and company_history_expense_batch", async () => {
     const opBatch = await load("operating_takeover_batch", {
-      operatingTakeoverBatch: [row({ status: "under_review", createdByUserId: "creator", batchNo: "OP-B1" })]
+      operatingTakeoverBatch: [row({ status: "under_review", sceneKeys: ["historical_expense"], createdByUserId: "creator", batchNo: "OP-B1" })]
     });
-    expect(opBatch?.nodes[0]).toMatchObject({ roleKeys: ["contract_director", "finance_director"], status: "处理中" });
+    expect(opBatch?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
+    expect(opBatch?.targetPath).toBe("/历史费用核实入账?projectId=project&recordId=item");
 
     const histBatch = row({ status: "under_review", batchNo: "HE-B1", revision: 2, confirmedRevision: 1, createdByUserId: "creator", activatedAt: null });
     expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.nodes[0]).toMatchObject({
@@ -609,47 +584,36 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.status).toBe("approved");
   });
 
-  it("narrows operating_takeover_batch pending roles using current rows snapshot and requiredProfessions", async () => {
-    const ownerRow = {
+  it("keeps historical_expense pending on finance_director and hides legacy multi-scene batches from pending", async () => {
+    const expenseRow = {
       id: "row-1",
       batchId: "item",
       rowNo: 1,
-      sceneKey: "owner_settlement",
+      sceneKey: "historical_expense",
       revision: 1,
       valuesSnapshot: { businessRef: "S-1", amountYuan: "100.00" }
     };
     const snap = fingerprint({
-      rows: [{ id: ownerRow.id, revision: ownerRow.revision, values: ownerRow.valuesSnapshot }]
+      rows: [{ id: expenseRow.id, revision: expenseRow.revision, values: expenseRow.valuesSnapshot }]
     });
 
-    // After contract confirms current snapshot (even though batch revision already bumped), only finance_director remains pending.
-    const afterContract = await load("operating_takeover_batch", {
-      operatingTakeoverBatch: [row({ status: "under_review", revision: 2, createdByUserId: "creator", batchNo: "OP-B2" })],
-      operatingTakeoverRow: [ownerRow],
-      operatingTakeoverConfirmation: [
-        { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
-      ]
-    });
-    expect(afterContract?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
-    expect(afterContract?.targetPath).toBe("/历史经营接管?projectId=project&batchId=item");
-
-    // After row edit invalidating snapshot, both roles become pending again.
-    const afterEdit = await load("operating_takeover_batch", {
-      operatingTakeoverBatch: [row({ status: "under_review", revision: 3, createdByUserId: "creator", batchNo: "OP-B2" })],
-      operatingTakeoverRow: [{ ...ownerRow, revision: 2 }],
-      operatingTakeoverConfirmation: [
-        { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
-      ]
-    });
-    expect(afterEdit?.nodes[0]).toMatchObject({ roleKeys: ["contract_director", "finance_director"], status: "处理中" });
-
-    // Finance-only scene only targets finance_director.
     const financeOnly = await load("operating_takeover_batch", {
-      operatingTakeoverBatch: [row({ status: "under_review", revision: 1, createdByUserId: "creator", batchNo: "OP-B3" })],
-      operatingTakeoverRow: [{ ...ownerRow, sceneKey: "historical_expense" }],
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 1, sceneKeys: ["historical_expense"], createdByUserId: "creator", batchNo: "OP-B3" })],
+      operatingTakeoverRow: [expenseRow],
       operatingTakeoverConfirmation: []
     });
     expect(financeOnly?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
+    expect(financeOnly?.targetPath).toBe("/历史费用核实入账?projectId=project&recordId=item");
+
+    const legacyMultiScene = await load("operating_takeover_batch", {
+      operatingTakeoverBatch: [row({ status: "under_review", revision: 2, sceneKeys: ["owner_settlement"], createdByUserId: "creator", batchNo: "OP-LEGACY" })],
+      operatingTakeoverRow: [{ ...expenseRow, sceneKey: "owner_settlement" }],
+      operatingTakeoverConfirmation: [
+        { idempotencyKey: "k-1", batchId: "item", profession: "contract", revision: 1, confirmedByUserId: "u-c", confirmedAt: at, snapshot: { fingerprint: snap, rowCount: 1 } }
+      ]
+    });
+    expect(legacyMultiScene?.status).not.toBe("pending");
+    expect(legacyMultiScene?.targetPath).toBeNull();
   });
 
   it("projects all explicit Issue #917 status machines with empty AuditLog and exact timelines", async () => {

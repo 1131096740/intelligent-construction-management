@@ -207,18 +207,6 @@ const GROUPS = [
       PAYABLE_SETTLEMENT_DATABASE_URL: "databaseUrl"
     },
     pendingTests: 20
-  },
-  {
-    id: "historical_financial_takeover",
-    database: "jiangkong_historical_financial_takeover_dynamic_test",
-    files: ["src/operating-takeover/historical-financial-takeover.pg.spec.ts"],
-    flags: {
-      RUN_POL224_HISTORICAL_FINANCIAL_PG: "1",
-      POL224_HISTORICAL_FINANCIAL_DATABASE_URL: "databaseUrl",
-      DATABASE_URL: "databaseUrl"
-    },
-    pendingTests: 4,
-    requiresCandidateBaselineSha: true
   }
 ];
 

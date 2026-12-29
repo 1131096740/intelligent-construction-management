@@ -168,7 +168,7 @@ async function main() {
   if (entryProbe === "hft_original") {
     // Seed an already existing source, not a task34 create/activate command.
     // Its payment and private child voucher use the real task16 HTTP services.
-    const { fingerprint } = load("operating-takeover/operating-takeover.utils");
+    const { fingerprint } = load("common/takeover-record.utils");
     const { paymentExecutionVoucherFileId } = load("payment/payment-execution-voucher");
     const base = await app.getUrl();
     const headers = {authorization:`Bearer ${sessions.keeper.accessToken}`,"content-type":"application/json"};

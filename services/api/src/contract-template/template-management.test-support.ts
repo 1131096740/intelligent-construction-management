@@ -1280,7 +1280,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
     // Only the real template scene is exercised; unrelated domains and Excel are not invoked.
     { provide: BusinessEntryExcelService, useValue: {} },
     { provide: BusinessEntryDefinitionService, useFactory: (templates: ContractTemplateService, layouts: LayoutTemplateService, visibility: ProjectVisibilityService) => {
-      const authority = new BusinessEntrySceneAuthorizationService({} as never, {} as never, {} as never, {} as never, templates, layouts, {} as never, {} as never, prisma, {} as never);
+      const authority = new BusinessEntrySceneAuthorizationService({} as never, {} as never, {} as never, {} as never, templates, layouts, {} as never, {} as never, prisma);
       return new BusinessEntryDefinitionService(BUSINESS_ENTRY_DEFINITION_REGISTRY, BUSINESS_ENTRY_ACCESS_REGISTRY, visibility, {} as never, prisma, authority);
     }, inject: [ContractTemplateService, LayoutTemplateService, ProjectVisibilityService] }
   ] }).compile();

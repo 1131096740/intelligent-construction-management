@@ -87,16 +87,6 @@ async function login(page: Page) {
       "/api/global-invoices": [],
       "/api/invoice-evidence-repair-impacts": [],
       "/api/company-entities": [],
-      "/api/necessary-expense-reserves/workbench": { projectId, capabilities: cashCapabilities, reserves: [{
-        id: "reserve-1", businessCode: "PRE-443", title: "现场收尾必要支出", reasonKind: "mandatory_closeout",
-        basisSummary: "留存的收尾凭证", ...ownership, entries: [{ ...entry, reserveId: "reserve-1", reason: "收尾" }]
-      }] },
-      "/api/project-fund-disputes/workbench": { projectId, capabilities: cashCapabilities, disputes: [{
-        id: "dispute-1", businessCode: "DIS-443", disputeKind: "upstream", counterpartyKind: "organization",
-        counterpartyId: "counterparty-1", counterpartyNameSnapshot: "合成争议相对方", referenceCode: "BASIS-443",
-        ...ownership, entries: [{ ...entry, disputeId: "dispute-1", disputeSummary: "材料价款争议",
-          resolutionBasisSummary: null }]
-      }] },
       "/api/payment-financial/entry/capability": {
         type: "payment_request", id: "pay-443", code: "PAY-443", status: "approved_pending_payment",
         title: "付款申请 PAY-443", guidance: "按原单处理",
@@ -154,37 +144,6 @@ test("清分在原入口保留零金额、未知金额和版本核验动作", as
     await checkFrame(page, "clearing");
   }
 });
-
-for (const workflow of [
-  { route: "/必要费用准备", title: "必要费用准备工作台", item: "现场收尾必要支出", screenshot: "reserve" },
-  { route: "/一般争议资金", title: "一般争议资金工作台", item: "合成争议相对方", screenshot: "dispute" }
-]) {
-  test(`${workflow.title}展示当前持有主体、原证据和受控确认`, async ({ page }) => {
-    test.setTimeout(45_000);
-    await login(page);
-    for (const viewport of viewports) {
-      await page.setViewportSize(viewport);
-      await page.goto(workflow.route);
-      await expect(page.getByRole("heading", { name: workflow.title })).toBeVisible();
-      if (viewport.width === 390) {
-        const open = page.getByRole("button", { name: "查看事项" });
-        await expect(open).toBeVisible();
-        await checkFrame(page, workflow.screenshot);
-        await open.click();
-        await expect(page.getByText("合成施工企业", { exact: true })).toBeVisible();
-        await expect(page.getByText("原资料已留存", { exact: true })).toBeVisible();
-      }
-      await expect(page.getByText(workflow.item, { exact: true }).filter({ visible: true })).toBeVisible();
-      const confirm = page.getByRole("button", { name: "财务确认", exact: true });
-      await expect(confirm).toBeVisible();
-      await expect(page.getByRole("button", { name: "追加变化" })).toHaveCount(0);
-      await checkFrame(page, viewport.width === 390 ? `${workflow.screenshot}-detail` : workflow.screenshot);
-      await confirm.click();
-      await expect(page.getByText("确认进入正式经营账", { exact: true })).toBeVisible();
-      await expect(page.getByText(/不.*形成成本、应付或资金移动/u).last()).toBeVisible();
-    }
-  });
-}
 
 test("历史全局发票记录页保持只读展示且不再提供已停用的写入口", async ({ page }) => {
   test.setTimeout(45_000);

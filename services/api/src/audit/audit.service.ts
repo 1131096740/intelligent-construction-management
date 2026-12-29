@@ -1087,14 +1087,6 @@ export class AuditService {
       case "clearing":
       case "clearing_case":
         return `/清分工作台?recordId=${encodeURIComponent(businessId)}`;
-      case "project_fund_dispute":
-        return `/一般争议资金?recordId=${encodeURIComponent(businessId)}`;
-      case "project_fund_dispute_entry": {
-        const disputeId = stringFromMetadata(metadata, "disputeId");
-        return disputeId ? `/一般争议资金?recordId=${encodeURIComponent(disputeId)}` : null;
-      }
-      case "necessary_expense_reserve":
-        return `/必要费用准备?recordId=${encodeURIComponent(businessId)}`;
       case "history_expense":
       case "history_expense_batch":
         return `/历史费用核实入账?recordId=${encodeURIComponent(businessId)}`;

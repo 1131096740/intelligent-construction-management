@@ -250,7 +250,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
   assert.deepEqual(resolved.args.slice(1), [sha, "--historical-settlement-334", "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
   const remaining = manifest.coveredGroups.find(group => group.id === "remaining_dynamic_postgresql16");
   const resolvedRemaining = resolveGroupCommand(remaining, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(remaining.pendingTests, 141);
+  assert.equal(remaining.pendingTests, 137);
   assert.equal(resolvedRemaining.command, "bash");
   assert.match(resolvedRemaining.args[0], /contract-finance\/run-remaining[.]sh$/u);
   assert.deepEqual(resolvedRemaining.args.slice(1), [sha, "--historical-settlement-334"]);
@@ -268,7 +268,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
       [sha, lane, "--historical-settlement-334"]);
   }
   const named = manifest.coveredGroups.find(group => group.id === "pol113_pol115_business_entries");
-  assert.equal(named.pendingTests, 174);
+  assert.equal(named.pendingTests, 168);
   const pol113Pol114 = resolveGroupCommand({ ...named, pol113Pol115Shard: "pol113_pol114" }, { candidateSha: sha, migrationCount: 334 });
   assert.match(pol113Pol114.args[0], /named-pol113-pol114\/run-matrix334[.]sh$/u);
   assert.deepEqual(pol113Pol114.args.slice(1), [sha, "pol113_pol114"]);
@@ -396,12 +396,11 @@ test("334 routes the three original POL108 shards with their original case count
   }
 });
 
-test("334 routes the three retained finance adjacent groups with their original case counts", () => {
+test("334 routes the retained finance adjacent group with its original case count", () => {
   const manifest = loadManifest();
   const sha = "e".repeat(40);
   for (const [id, lane, count] of [
-    ["fund_execution_v7", "v7", 26],
-    ["necessary_expense_reserve_pol279", "pol279", 4], ["project_fund_dispute_pol280", "pol280", 5]
+    ["fund_execution_v7", "v7", 26]
   ]) {
     const group = manifest.coveredGroups.find(item => item.id === id);
     assert.equal(group.pendingTests, count);
@@ -417,8 +416,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 36, files: 95, tests: 556 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 558);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 34, files: 91, tests: 537 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 539);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -509,9 +508,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 36, files: 95, tests: 551 });
-  assert.equal(receipt.coveredFiles, 95);
-  assert.equal(receipt.coveredTests, 551);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 34, files: 91, tests: 532 });
+  assert.equal(receipt.coveredFiles, 91);
+  assert.equal(receipt.coveredTests, 532);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -727,19 +726,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 97,
-    fullyPendingSuites: 83,
+    pendingFiles: 93,
+    fullyPendingSuites: 79,
     partiallyPendingSuites: 14,
-    pendingTests: 558,
-    coveredFiles: 97,
-    coveredTests: 558,
+    pendingTests: 539,
+    coveredFiles: 93,
+    coveredTests: 539,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 556);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 537);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -778,7 +777,7 @@ test("contract-template readiness waits for the same TCP database endpoint used 
   }
 });
 
-test("canonical manifest executes all 174 entry tests including approval SMS", () => {
+test("canonical manifest executes all 168 entry tests including approval SMS", () => {
   const manifest = loadManifest();
   const group = manifest.coveredGroups.find(
     (candidate) => candidate.id === "pol113_pol115_business_entries"
@@ -786,7 +785,7 @@ test("canonical manifest executes all 174 entry tests including approval SMS", (
 
   assert.deepEqual(group, {
     id: "pol113_pol115_business_entries",
-    pendingTests: 174,
+    pendingTests: 168,
     testFiles: [
       {
         path: "services/api/src/database/base-entry-http-postgres.spec.ts",
@@ -820,7 +819,7 @@ test("canonical manifest executes all 174 entry tests including approval SMS", (
       },
       {
         path: "services/api/src/database/draft-hard-deletion.pg.spec.ts",
-        pendingTests: 57,
+        pendingTests: 54,
         suiteStatus: "fully_pending"
       },
       {
@@ -830,11 +829,6 @@ test("canonical manifest executes all 174 entry tests including approval SMS", (
       },
       {
         path: "services/api/src/database/approval-v6-independent-http-postgres.spec.ts",
-        pendingTests: 3,
-        suiteStatus: "fully_pending"
-      },
-      {
-        path: "services/api/src/operating-takeover/operating-takeover-entry.http.pg.spec.ts",
         pendingTests: 3,
         suiteStatus: "fully_pending"
       }
@@ -847,29 +841,16 @@ test("canonical manifest executes all 174 entry tests including approval SMS", (
   });
 });
 
-test("canonical manifest executes all 5 POL-280 PG16 tests", () => {
+test("retired necessary-expense-reserve and project-fund-dispute groups are removed from canonical manifest", () => {
   const manifest = loadManifest();
-  const group = manifest.coveredGroups.find(
-    (candidate) => candidate.id === "project_fund_dispute_pol280"
+  assert.equal(
+    manifest.coveredGroups.find((candidate) => candidate.id === "necessary_expense_reserve_pol279"),
+    undefined
   );
-
-  assert.deepEqual(group, {
-    id: "project_fund_dispute_pol280",
-    pendingTests: 5,
-    testFiles: [
-      {
-        path: "services/api/src/database/project-fund-dispute-postgresql.spec.ts",
-        pendingTests: 5,
-        suiteStatus: "fully_pending"
-      }
-    ],
-    runner: {
-      kind: "workspaceScript",
-      script: "verify:pol280-project-fund-dispute:local",
-      path: "services/api/prisma/run-pol280-project-fund-dispute-local.cjs"
-    },
-    state: "executable_local_runner"
-  });
+  assert.equal(
+    manifest.coveredGroups.find((candidate) => candidate.id === "project_fund_dispute_pol280"),
+    undefined
+  );
 });
 
 test("canonical manifest executes all 11 POL-275 PG16 tests", () => {
@@ -1080,7 +1061,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=558/u
+    /inventory\.coveredTests=26，派生值=539/u
   );
 });
 
@@ -1208,24 +1189,12 @@ test("retired historical wage subgroup is removed from the remaining runner inve
   );
 });
 
-test("historical financial subgroup derives the service baseline SHA without inheriting caller commit metadata", () => {
-  const group = remainingGroups.find(({ id }) => id === "historical_financial_takeover");
-  assert.ok(group);
-
-  const environment = createRemainingRuntimeEnvironment(
-    {
-      PATH: "/usr/bin",
-      DATABASE_DYNAMIC_GATE_CANDIDATE_SHA: "a".repeat(40),
-      BUILD_COMMIT_SHA: "b".repeat(40),
-      GIT_COMMIT_SHA: "c".repeat(40)
-    },
-    "/tmp/dynamic-gate",
-    "postgresql://jiangkong:jiangkong@127.0.0.1:5432/jiangkong_historical_financial_takeover_dynamic_test",
-    group
+test("retired historical financial subgroup is removed from the remaining runner inventory", () => {
+  assert.equal(remainingGroups.find(({ id }) => id === "historical_financial_takeover"), undefined);
+  assert.throws(
+    () => selectRemainingGroups(["--group", "historical_financial_takeover"]),
+    /未知剩余数据库动态门子组：historical_financial_takeover/u
   );
-
-  assert.equal(environment.GIT_COMMIT_SHA, "a".repeat(40));
-  assert.equal(environment.BUILD_COMMIT_SHA, undefined);
 });
 
 test("remaining runner rejects unknown, duplicate or malformed subgroup arguments", () => {
@@ -1529,7 +1498,7 @@ test("POL113-POL115 preparation is issued only after the selected gate preflight
 });
 
 test("POL113-POL115 exact gate emits a distinct shard receipt only after that shard returns", async () => {
-  for (const [shard, files, tests] of [["pol113_pol114", 2, 31], ["pol115_workbench", 8, 143]]) {
+  for (const [shard, files, tests] of [["pol113_pol114", 2, 31], ["pol115_workbench", 7, 137]]) {
     const result = await artifactLifecycleFixture(false, "pol113_pol115_business_entries", false, shard);
     assert.equal(result.failure, undefined);
     assert.equal(result.receipt.candidateSha, "a".repeat(40));
@@ -1551,7 +1520,6 @@ test("POL113-POL115 runners preserve all four test batches with and without prep
   const profiles = [
     ["run-pol113-http-local.cjs", [["src/database/base-entry-http-postgres.spec.ts"]]],
     ["run-pol115-entry-local.cjs", [[
-      "src/operating-takeover/operating-takeover-entry.http.pg.spec.ts",
       "src/database/approval-v6-independent-http-postgres.spec.ts",
       "src/expense-claim/expense-claim-entry.http.pg.spec.ts",
       "src/fund-execution/fund-execution-entry.http.pg.spec.ts",
@@ -1632,7 +1600,7 @@ test("POL113-POL115 runners preserve all four test batches with and without prep
   }
 });
 
-test("POL113-POL115 shard coverage partitions exactly 174 enabled cases without changing the aggregate", () => {
+test("POL113-POL115 shard coverage partitions exactly 168 enabled cases without changing the aggregate", () => {
   const { POL113_POL115_GROUP, SHARDS, projectPol113Pol115Shard } = require("./pol113-pol115-shards.cjs");
   const manifest = loadManifest();
   const group = manifest.coveredGroups.find(group => group.id === POL113_POL115_GROUP);
@@ -1643,13 +1611,13 @@ test("POL113-POL115 shard coverage partitions exactly 174 enabled cases without 
   };
   const aggregate = listing("--group", group.id);
   assert.equal(aggregate.shard, undefined);
-  assert.equal(aggregate.coveredTests, 174);
+  assert.equal(aggregate.coveredTests, 168);
   const shardNames = Object.keys(SHARDS);
   const shards = shardNames.map(shard => listing("--group", group.id, "--pol113-pol115-shard", shard));
   assert.deepEqual(shards.map(receipt => [receipt.shard, receipt.coveredFiles, receipt.coveredTests]),
-    [["pol113_pol114", 2, 31], ["pol115_workbench", 8, 143]]);
+    [["pol113_pol114", 2, 31], ["pol115_workbench", 7, 137]]);
   const allFiles = shards.flatMap(shard => shard.coveredGroups[0].testFiles);
-  assert.equal(new Set(allFiles).size, 10);
+  assert.equal(new Set(allFiles).size, 9);
   assert.deepEqual(allFiles.sort(), [...aggregate.coveredGroups[0].testFiles].sort());
   for (const shard of shardNames) assert.deepEqual(resolveGroupCommand(projectPol113Pol115Shard(group, shard)).args,
     [path.join(__dirname, "run-pol113-pol115-entry-local.cjs"), "--shard", shard]);

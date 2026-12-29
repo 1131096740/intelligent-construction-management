@@ -5,7 +5,7 @@ import { resolveBusinessRecordRoute } from "../lib/business-record-route";
 const readPage = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
 
-describe("6 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#670)", () => {
+describe("4 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#670)", () => {
   const workbenches = [
     {
       name: "ClearingWorkbenchPage",
@@ -26,20 +26,6 @@ describe("6 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#6
       file: "./fund-executions/FundExecutionWorkbenchPage.vue",
       businessType: "fund_execution_case",
       expectedPath: "/资金执行案件",
-      routeContext: { projectId: "proj-1" }
-    },
-    {
-      name: "ProjectFundDisputeWorkbenchPage",
-      file: "./project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
-      businessType: "project_fund_dispute",
-      expectedPath: "/一般争议资金",
-      routeContext: { projectId: "proj-1" }
-    },
-    {
-      name: "NecessaryExpenseReserveWorkbenchPage",
-      file: "./necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
-      businessType: "necessary_expense_reserve",
-      expectedPath: "/必要费用准备",
       routeContext: { projectId: "proj-1" }
     },
     {
@@ -80,19 +66,6 @@ describe("6 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#6
     expect(source).toContain("route.query.recordId");
     expect(source).toContain("route.query.transferId");
     expect(source).toContain('clearRouteQueryKeys(router, route, ["recordId", "transferId"])');
-  });
-
-  it("ProjectFundDisputeWorkbenchPage and NecessaryExpenseReserveWorkbenchPage open full detail via JgFullscreenActionPage, probe cross-project when projectId omitted, and clean state on project switch", () => {
-    const dispute = readPage("./project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue");
-    const reserve = readPage("./necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue");
-    expect(dispute).toContain("<JgFullscreenActionPage");
-    expect(dispute).toContain("closeEntryDetail");
-    expect(dispute).toContain("resolveDeepLinkedRecord");
-    expect(dispute).toContain('detailVisible.value = false;');
-    expect(reserve).toContain("<JgFullscreenActionPage");
-    expect(reserve).toContain("closeEntryDetail");
-    expect(reserve).toContain("resolveDeepLinkedRecord");
-    expect(reserve).toContain('detailVisible.value = false;');
   });
 
   it("ClearingWorkbenchPage syncs selectedProjectId on cross-project deep-link and HistoryExpensePage probes scopes & resets tab on project switch", () => {

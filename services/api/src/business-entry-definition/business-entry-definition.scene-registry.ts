@@ -19,7 +19,6 @@ import {
   ORGANIZATION_USER_ENTRY_DEFINITION,
   ORGANIZATION_ROLE_ENTRY_DEFINITION,
   ORGANIZATION_ENTRY_MANAGER_ROLE_KEYS,
-  OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   PROJECT_OPERATING_TAKEOVER_STATUS_LABELS,
   PROJECT_OPERATING_TAKEOVER_STATUSES,
   type BusinessEntrySceneDefinition,
@@ -707,7 +706,6 @@ export const BUSINESS_ENTRY_SCENE_DEFINITIONS: readonly BusinessEntrySceneDefini
       }
     ]
   },
-  ...OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   ORGANIZATION_DEPARTMENT_ENTRY_DEFINITION,
   ORGANIZATION_USER_ENTRY_DEFINITION,
   ORGANIZATION_ROLE_ENTRY_DEFINITION,
@@ -878,15 +876,6 @@ export const BUSINESS_ENTRY_SCENE_ACCESS_POLICIES: readonly BusinessEntrySceneAc
         roleScope: "effective"
       }
     },
-    ...OPERATING_TAKEOVER_SCENE_DEFINITIONS.map((definition) => ({
-      sceneKey: definition.key,
-      target: { scope: "project" as const, entityType: definition.entityType },
-      permission: {
-        kind: "business_action" as const,
-        action: "operating_takeover.manage" as const,
-        roleScope: "effective" as const
-      }
-    })),
     {
       sceneKey: "department",
       target: globalTarget("department", resolveDepartment),

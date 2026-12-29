@@ -4291,8 +4291,6 @@ describe("Wave D: parallel purchase notification whitelist, pending spot payment
   });
 
   it.each([
-    ["necessary_expense_reserve", { projectNecessaryExpenseReserveEntry: { findUnique: jest.fn().mockResolvedValue({ id: "ner-1", reserveId: "r-1", amountCents: 10000n, reason: "预留", status: "confirmed", preparedByUserId: "u-1" }) }, projectNecessaryExpenseReserve: { findUnique: jest.fn().mockResolvedValue({ id: "r-1", projectId: "p-1", businessCode: "NER-001", title: "测试预留", affiliateNameSnapshot: "某公司" }) } }],
-    ["project_fund_dispute", { projectFundDisputeEntry: { findUnique: jest.fn().mockResolvedValue({ id: "pfd-1", disputeId: "d-1", amountCents: 20000n, status: "confirmed", preparedByUserId: "u-1" }) }, projectFundDispute: { findUnique: jest.fn().mockResolvedValue({ id: "d-1", projectId: "p-1", businessCode: "PFD-001", referenceCode: "REF-1", counterpartyNameSnapshot: "对方", affiliateNameSnapshot: "某公司" }) } }],
     ["fund_account_balance_registration", { fundAccountBalanceRegistration: { findUnique: jest.fn().mockResolvedValue({ id: "fab-1", version: 2, asOfDate: "2026-12-21", balanceYuan: "1000.0000", evidenceReference: "EV-1", reconciliationNote: "核对", reason: "更正", status: "confirmed", createdByUserId: "u-1" }) } }],
     ["registered_principal_return", { registeredPrincipalReturnApplication: { findUnique: jest.fn().mockResolvedValue({ id: "rpr-1", projectId: "p-1", contributorName: "出资人甲", requestedYuan: "5000.0000", approvedYuan: "5000.0000", reason: "归还", status: "approved", createdByUserId: "u-1" }) } }]
   ])("exposes %s in approval form downloadAvailability", async (businessType, modelOverrides) => {

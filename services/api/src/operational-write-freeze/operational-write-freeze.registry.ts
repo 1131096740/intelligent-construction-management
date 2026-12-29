@@ -61,19 +61,15 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   CompanyTransferController: "finance",
   HistoryExpenseController: "expense",
   CompanyHistoryExpenseController: "expense",
-  HistoricalFinancialTakeoverController: "finance",
   JxcSsoController: "account",
   ClearingController: "finance",
   MeController: "account",
-  NecessaryExpenseReserveController: "finance",
-  ProjectFundDisputeController: "finance",
   OrganizationController: "organization",
   ProjectRosterManagementController: "organization",
   EmployeeOnboardingController: "organization",
   AccountSecurityController: "account",
   OperatingCostAttributionController: "finance",
   OperatingProjectionController: "finance",
-  OperatingTakeoverController: "project",
   PaymentController: "payment",
   PaymentFinancialController: "payment",
   PaymentPlanController: "payment",
@@ -90,9 +86,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
 
 export const OPERATIONAL_WRITE_CONTROLLER_EXTRA_MODULES: Readonly<
   Record<string, readonly OperationalWriteModule[]>
-> = Object.freeze({
-  OperatingTakeoverController: ["finance"]
-});
+> = Object.freeze({});
 
 /**
  * ProjectController financial/operating-ledger/fund/credit write handlers that

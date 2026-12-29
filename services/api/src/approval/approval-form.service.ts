@@ -175,8 +175,6 @@ interface FrozenApprovalRelationship {
 const ROLE_LABELS = APPROVAL_PDF_ROLE_LABELS;
 
 const EXTRA_APPROVAL_TITLES: Record<string, string> = {
-  necessary_expense_reserve: "必要费用准备审批单",
-  project_fund_dispute: "项目资金争议审批单",
   fund_account_balance_registration: "资金账户余额复核单",
   registered_principal_return: "垫资本金归还审批单",
   contract_work_completion: "履约确认审批单"
@@ -2868,67 +2866,10 @@ export class ApprovalFormService implements OnModuleDestroy {
   ): Promise<ApprovalBusinessFacts | null> {
     if (!Object.hasOwn(EXTRA_APPROVAL_TITLES, businessType)) return null;
     const title = EXTRA_APPROVAL_TITLES[businessType];
-    const money = (amount: bigint) => `${formatMoneyCentsAsYuan(amount)} 元`;
     const db = prisma as unknown as Record<
       string,
       { findUnique?: (args: Record<string, unknown>) => Promise<Record<string, unknown> | null> } | undefined
     >;
-    if (businessType === "necessary_expense_reserve") {
-      if (typeof db.projectNecessaryExpenseReserveEntry?.findUnique !== "function") return null;
-      const entry = await db.projectNecessaryExpenseReserveEntry.findUnique({ where: { id: businessId } });
-      if (!entry) throw new BadRequestException("必要费用准备记录不存在");
-      const reserve = entry.reserveId && typeof db.projectNecessaryExpenseReserve?.findUnique === "function"
-        ? await db.projectNecessaryExpenseReserve.findUnique({ where: { id: entry.reserveId } })
-        : null;
-      const projectId = typeof reserve?.projectId === "string" ? reserve.projectId : null;
-      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
-      const applicant = typeof (entry.submittedByUserId ?? entry.preparedByUserId) === "string"
-        ? await prisma.user.findUnique({ where: { id: String(entry.submittedByUserId ?? entry.preparedByUserId) }, select: { name: true } })
-        : null;
-      const amountCents = typeof entry.amountCents === "bigint" ? entry.amountCents : BigInt(String(entry.amountCents ?? 0));
-      return {
-        title,
-        code: String(reserve?.businessCode ?? businessId),
-        projectId,
-        companyName: String(reserve?.affiliateNameSnapshot ?? ""),
-        applicantName: applicant?.name,
-        summary: [
-          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
-          ...(reserve?.title ? [{ label: "准备事项", value: String(reserve.title) }] : []),
-          { label: "变动金额", value: money(amountCents) },
-          { label: "原因说明", value: String(entry.reason ?? "—") },
-          { label: "当前状态", value: String(entry.status ?? "—") }
-        ]
-      };
-    }
-    if (businessType === "project_fund_dispute") {
-      if (typeof db.projectFundDisputeEntry?.findUnique !== "function") return null;
-      const entry = await db.projectFundDisputeEntry.findUnique({ where: { id: businessId } });
-      if (!entry) throw new BadRequestException("项目资金争议记录不存在");
-      const dispute = entry.disputeId && typeof db.projectFundDispute?.findUnique === "function"
-        ? await db.projectFundDispute.findUnique({ where: { id: entry.disputeId } })
-        : null;
-      const projectId = typeof dispute?.projectId === "string" ? dispute.projectId : null;
-      const project = projectId ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
-      const applicant = typeof (entry.submittedByUserId ?? entry.preparedByUserId) === "string"
-        ? await prisma.user.findUnique({ where: { id: String(entry.submittedByUserId ?? entry.preparedByUserId) }, select: { name: true } })
-        : null;
-      const amountCents = typeof entry.amountCents === "bigint" ? entry.amountCents : BigInt(String(entry.amountCents ?? 0));
-      return {
-        title,
-        code: String(dispute?.businessCode ?? dispute?.referenceCode ?? businessId),
-        projectId,
-        companyName: String(dispute?.affiliateNameSnapshot ?? ""),
-        applicantName: applicant?.name,
-        summary: [
-          ...(project?.name ? [{ label: "所属项目", value: project.name }] : []),
-          ...(dispute?.counterpartyNameSnapshot ? [{ label: "对方单位", value: String(dispute.counterpartyNameSnapshot) }] : []),
-          ...(dispute?.referenceCode ? [{ label: "参考编号", value: String(dispute.referenceCode) }] : []),
-          { label: "争议金额", value: money(amountCents) },
-          { label: "当前状态", value: String(entry.status ?? "—") }
-        ]
-      };
-    }
     if (businessType === "fund_account_balance_registration") {
       if (typeof db.fundAccountBalanceRegistration?.findUnique !== "function") return null;
       const row = await db.fundAccountBalanceRegistration.findUnique({ where: { id: businessId } });

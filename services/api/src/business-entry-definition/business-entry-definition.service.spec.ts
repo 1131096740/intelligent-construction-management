@@ -150,10 +150,6 @@ function authorizationMock() {
 }
 
 const projectTarget = { entityType: "project", entityId: "project-1" } as const;
-const ownerSettlementTarget = {
-  entityType: "operating_takeover_row",
-  entityId: "project-1"
-} as const;
 const companyTarget = { entityType: "company_entity", entityId: "company-1" } as const;
 
 describe("BusinessEntryDefinitionService", () => {
@@ -945,54 +941,6 @@ describe("BusinessEntryDefinitionService", () => {
       "user-1",
       projectTarget
     )).rejects.toThrow(ForbiddenException);
-  });
-
-  it("allows company contract staff to use the contract takeover entry in every project", async () => {
-    const service = new BusinessEntryDefinitionService(
-      registeredDefinitions,
-      registeredAccess,
-      {
-        effectiveRoleScopes: jest.fn().mockResolvedValue({
-          globalRoleKeys: ["contract_staff"],
-          projectRoleKeys: []
-        })
-      },
-      snapshotStoreMock(),
-      projectPrisma() as never,
-      authorizationMock()
-    );
-
-    await expect(service.getSceneDefinitionForOperation(
-      "owner_settlement",
-      "project-1",
-      "user-1",
-      "import",
-      ownerSettlementTarget
-    )).resolves.toMatchObject({ defaultFactKind: "owner_settlement" });
-  });
-
-  it("allows project contract staff and canonical global contract director for takeover", async () => {
-    for (const scopes of [
-      { globalRoleKeys: [], projectRoleKeys: ["contract_staff"] },
-      { globalRoleKeys: ["contract_director"], projectRoleKeys: [] }
-    ]) {
-      const service = new BusinessEntryDefinitionService(
-        registeredDefinitions,
-        registeredAccess,
-        { effectiveRoleScopes: jest.fn().mockResolvedValue(scopes) },
-        snapshotStoreMock(),
-        projectPrisma() as never,
-        authorizationMock()
-      );
-
-      await expect(service.getSceneDefinitionForOperation(
-        "owner_settlement",
-        "project-1",
-        "user-1",
-        "import",
-        ownerSettlementTarget
-      )).resolves.toMatchObject({ key: "owner_settlement" });
-    }
   });
 
   it("serves only the code-registered project operating profile scene", () => {

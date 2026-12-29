@@ -139,7 +139,7 @@ function iconForPath(path: string): JgNavIconName {
   if (path === "/全局搜索") return "search";
   if (path === "/审批中心") return "approval";
   if (path === "/审批单留存" || path === "/资料库") return "archive";
-  if (path === "/项目经营" || path === "/历史经营接管" || path === "/项目花名册") return "project";
+  if (path === "/项目经营" || path === "/项目花名册") return "project";
   if (path === "/业主结算与收款") return "settlement";
   if (path === "/合同工作台" || path === "/合同工作台/已签补录" || path === "/历史合同接管" || path === "/合同管理/老项目旧欠抵扣") return "contract";
   if (path === "/结算工作台") return "settlement";
@@ -150,9 +150,7 @@ function iconForPath(path: string): JgNavIconName {
   if (
     path === "/资金账户" ||
     path === "/资金账户/内部银行总表" ||
-    path === "/统一资金办理工作台" ||
-    path === "/必要费用准备" ||
-    path === "/一般争议资金"
+    path === "/统一资金办理工作台"
   ) return "fund";
   if (path === "/财务报表中心" || path === "/资金流水" || path === "/清分工作台") return "flow";
   if (path === "/公司互转台账" || path === "/资金执行案件") return "transfer";

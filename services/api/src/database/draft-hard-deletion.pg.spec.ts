@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
-import { OperatingTakeoverService } from "../operating-takeover/operating-takeover.service";
 import { AuditService } from "../audit/audit.service";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import { SpotProcurementPaymentService } from "../spot-procurement/spot-procurement-payment.service";
@@ -296,20 +295,6 @@ describe.each(["UTC", "Asia/Shanghai", "America/New_York"])("未提交草稿实�
     await service.abandon(project, row.id, first.id, { expectedUpdatedAt: first.updatedAt.toISOString(), action: "delete_pristine_draft" }, actor);
     const second = await service.create(project, row.id, input, actor);
     expect(second.revisionNo).toBe(first.revisionNo + 1);
-  });
-  run("真实创建的待复核经营接管批次可由本人删除，其他岗位不能删除", async () => {
-    const service = new OperatingTakeoverService(db as never, { validateDraft: async () => ({ valid: true, definitionVersion: 1, errors: [] }), validateDraftWithRoles: async () => ({ valid: true, definitionVersion: 1, errors: [] }) } as never,
-      { effectiveRoleKeys: async (id: string) => id === actor ? ["contract_director"] : ["employee"] } as never, {} as never, {} as never, new AuditService());
-    const created = await service.createBatch(project, actor, { batchNo: randomUUID(), rows: [{ sceneKey: "historical_expense", definitionVersion: 1, values: { businessRef: randomUUID(), occurredAt: "2026-08-01", amountYuan: "100.00", counterpartyName: "合成供应商", costCategoryCode: "material", evidenceLevel: "A", sourceDescription: "合成历史依据" } }] });
-    expect(created.status).toBe("under_review");
-    expect(created.canDeleteDraft).toBe(true);
-    await expect(service.deleteDraft(project, created.id, other, created.revision)).rejects.toThrow();
-    expect(await service.deleteDraft(project, created.id, actor, created.revision)).toEqual({ id: created.id, deleted: true });
-    expect(await db.operatingTakeoverBatch.count({ where: { id: created.id } })).toBe(0);
-    const deletion = await db.auditLog.findFirstOrThrow({ where: { businessId: created.id, action: "operating_takeover.draft.delete" } });
-    expect(deletion).toMatchObject({ actorUserId: actor, businessType: "operating_takeover_batch" });
-    expect(deletion.metadata).toMatchObject({ projectId: project, revision: created.revision, previousStatus: "under_review" });
-    expect(await db.auditLog.count({ where: { businessId: created.id, action: "operating_takeover.batch.create" } })).toBe(1);
   });
   run("经营接管批次连同明细问题和附件关联删除；确认后拒绝删除", async () => {
     const batch = await db.operatingTakeoverBatch.create({ data: { projectId: project, batchNo: randomUUID(), sceneKeys: ["historical_expense"], importFingerprint: randomUUID(), createdByUserId: actor } });
