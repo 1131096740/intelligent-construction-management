@@ -1506,7 +1506,7 @@ describePg16(
           await requestJson(
             financeDirector.token,
             "GET",
-            `/operating-projections/project/${selfProject.id}`
+            `/operating-projections/project/${selfProject.id}?numericProtocolVersion=2`
           ),
           200
         );

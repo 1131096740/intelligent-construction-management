@@ -357,6 +357,7 @@ testFn(
       const compAAccount = await seedCompanyAccount(compA.company.id, "5000.0000", "2");
       const compCAccount = await seedCompanyAccount(compC.company.id, "5000.0000", "3");
       const compDAccount = await seedCompanyAccount(compD.company.id, null, "4");
+      await seedCompanyAccount(compB.company.id, "5000.0000", "5");
 
       const latestRegId = async (accountId: string) => {
         const reg = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({

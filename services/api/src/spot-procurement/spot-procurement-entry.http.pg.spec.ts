@@ -531,7 +531,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       account = await prisma.registeredFundAccount.create({
         data: { scopeKey, kind: "company", companyEntityId: payerCompanyEntityId }
       });
-      const opening = await prisma.fundAccountBalanceRegistration.create({
+      await prisma.fundAccountBalanceRegistration.create({
         data: {
           id: randomUUID(),
           accountId: account.id,
@@ -547,18 +547,19 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
           payloadFingerprint: "a".repeat(64),
           createdByUserId: actorId,
           confirmedByUserId: actorId,
-          confirmedAt: new Date("2026-09-16T00:00:00.000Z")
-        }
-      });
-      await prisma.fundAccountSourceBatch.create({
-        data: {
-          id: randomUUID(),
-          registrationId: opening.id,
-          lineNo: 1,
-          amountYuan: new Prisma.Decimal("500000.0000"),
-          sourceStatus: "known",
-          sourceName: "零采验收公司统筹资金",
-          projectStatus: "pending"
+          confirmedAt: new Date("2026-09-16T00:00:00.000Z"),
+          sources: {
+            create: [
+              {
+                id: randomUUID(),
+                lineNo: 1,
+                amountYuan: new Prisma.Decimal("500000.0000"),
+                sourceStatus: "known",
+                sourceName: "零采验收公司统筹资金",
+                projectStatus: "pending"
+              }
+            ]
+          }
         }
       });
     }
@@ -900,7 +901,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(final.body!.attachments).toEqual(revisedDraft.attachments);
     expect(final.body!.approvalTimeline.map(({ action, comment, roleName }) => ({ action, comment, roleName }))).toEqual([
       { action: "approve", comment: "项目需求确认", roleName: "项目经理" },
-      { action: "approve", comment: "物资范围已核对", roleName: "物资主管" }
+      { action: "approve", comment: "物资范围已核对", roleName: "物资部主管" }
     ]);
   }, 60_000);
 
@@ -1117,6 +1118,8 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const businessCode = detail.procurement.code;
     const first = app.get(SpotProcurementApprovalNotificationService);
     const second = new SpotProcurementApprovalNotificationService(app.get(PrismaService), smsGateway as never, app.get(SpotProcurementPilotService));
+    const previousDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+    process.env.APPROVAL_SMS_DIGEST_ENABLED = "false";
     smsGateway.enabled = true;
     try {
       await runPreparedParallelNotificationClaimPgCase({
@@ -1128,7 +1131,11 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
           return response.json() as Promise<{history: Array<{action: string; comment: string | null}>}>;
         }
       });
-    } finally { smsGateway.enabled = false; }
+    } finally {
+      smsGateway.enabled = false;
+      if (previousDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+      else process.env.APPROVAL_SMS_DIGEST_ENABLED = previousDigestEnabled;
+    }
   }, 60_000);
 
   (enabled ? it : it.skip)("PUR01新2：未知申请、保存CAS、并联通过只建采购待办及退回旧请求失效（仅准备）", async () => {
