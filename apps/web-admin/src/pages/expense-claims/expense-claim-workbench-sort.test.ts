@@ -179,7 +179,7 @@ async function flushAll() {
   }
 }
 
-describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
+describe("ExpenseClaimWorkbenchPage online server sorting & dedicated offline backfill sorting", () => {
   beforeEach(() => {
     setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
@@ -209,6 +209,7 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
+      view: Ref<string>;
       displayRows: Ref<Array<{ code: string; requestedAmountCents: string; updatedAt: string; createdAt?: string }>>;
       tableSort: Ref<PersonalTableSort | null>;
       visibleTableColumns: Ref<Array<{ colKey?: string; title?: string; ellipsis?: unknown; sorter?: unknown }>>;
@@ -223,7 +224,7 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
     return { scope, vm };
   }
 
-  it("preserves user tableSort (requestedAmount asc/desc & updatedAt asc) when merging offline backfills on page 1", async () => {
+  it("preserves user tableSort (requestedAmount asc/desc & updatedAt asc) cleanly in server tabs and dedicated offline_backfill tab", async () => {
     const onlineLow = makeOnlineRow({
       id: "claim-low",
       code: "BX-LOW",
@@ -261,39 +262,29 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
     await vm.loadWorkbench(1);
     await flushAll();
 
-    // Default (tableSort = null): updatedAt DESC
-    expect(vm.displayRows.value.map((row) => row.code)).toEqual([
-      "XXBL-MID",
-      "BX-HIGH",
-      "XXBL-TINY",
-      "BX-LOW"
-    ]);
+    // Server tab shows strictly online rows returned by server without offline splice
+    expect(vm.displayRows.value.map((row) => row.code)).toEqual(["BX-HIGH", "BX-LOW"]);
 
-    // Sort by updatedAt ASC: offline rows must not override ascending order
+    // Switch to dedicated offline_backfill tab to verify client sort order on offline rows
+    vm.view.value = "offline_backfill";
+    await flushAll();
+    expect(vm.displayRows.value.map((row) => row.code)).toEqual(["XXBL-MID", "XXBL-TINY"]);
+
+    // Sort by updatedAt ASC
     vm.onSortChange({ sortBy: "updatedAt", descending: false });
     await flushAll();
     expect(runtime.fetchLedger).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort: "updatedAt:asc" })
     );
-    expect(vm.displayRows.value.map((row) => row.code)).toEqual([
-      "BX-LOW",
-      "XXBL-TINY",
-      "BX-HIGH",
-      "XXBL-MID"
-    ]);
+    expect(vm.displayRows.value.map((row) => row.code)).toEqual(["XXBL-TINY", "XXBL-MID"]);
 
-    // Sort by requestedAmount ASC: numeric BigInt order (5000 < 10000 < 50000 < 120000)
+    // Sort by requestedAmount ASC: numeric BigInt order (5000 < 50000)
     vm.onSortChange({ sortBy: "requestedAmount", descending: false });
     await flushAll();
     expect(runtime.fetchLedger).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort: "requestedAmountCents:asc" })
     );
-    expect(vm.displayRows.value.map((row) => row.code)).toEqual([
-      "XXBL-TINY",
-      "BX-LOW",
-      "XXBL-MID",
-      "BX-HIGH"
-    ]);
+    expect(vm.displayRows.value.map((row) => row.code)).toEqual(["XXBL-TINY", "XXBL-MID"]);
 
     // Sort by requestedAmount DESC
     vm.onSortChange({ sortBy: "requestedAmount", descending: true });
@@ -301,17 +292,12 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
     expect(runtime.fetchLedger).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort: "requestedAmountCents:desc" })
     );
-    expect(vm.displayRows.value.map((row) => row.code)).toEqual([
-      "BX-HIGH",
-      "XXBL-MID",
-      "BX-LOW",
-      "XXBL-TINY"
-    ]);
+    expect(vm.displayRows.value.map((row) => row.code)).toEqual(["XXBL-MID", "XXBL-TINY"]);
 
     scope.stop();
   });
 
-  it("uses JgLedgerTable with createdAt DESC default sort, trimmed default columns, zero ellipsis, and supports createdAt merge sorting", async () => {
+  it("uses JgLedgerTable with createdAt DESC default sort, trimmed default columns, zero ellipsis, and supports createdAt sorting", async () => {
     const source = readFileSync(new URL("./ExpenseClaimWorkbenchPage.vue", import.meta.url), "utf8");
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain('pageId: "expense-claim-ledger"');
@@ -373,7 +359,6 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
     );
     expect(vm.displayRows.value.map((row) => row.code)).toEqual([
       "BX-LATE",
-      "XXBL-MID-C",
       "BX-EARLY"
     ]);
 
@@ -383,9 +368,8 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
       expect.objectContaining({ sort: "createdAt:asc" })
     );
     expect(vm.displayRows.value.map((row) => row.code)).toEqual([
-      "BX-EARLY",
-      "XXBL-MID-C",
-      "BX-LATE"
+      "BX-LATE",
+      "BX-EARLY"
     ]);
 
     // Simulate JgLedgerTable default-desc click cycle:
