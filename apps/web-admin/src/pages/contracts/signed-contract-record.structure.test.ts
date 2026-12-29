@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const signedRecordPage = readFileSync(new URL("./SignedContractRecordPage.vue", import.meta.url), "utf8");
-const hubPage = readFileSync(new URL("./components/ContractWorkbenchClassificationHub.vue", import.meta.url), "utf8");
+const fullLedgerPage = readFileSync(new URL("./components/FullContractLedgerPanel.vue", import.meta.url), "utf8");
 const listPage = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
 
 describe("signed contract record dedicated page and three-entry unification (#628)", () => {
@@ -27,18 +27,13 @@ describe("signed contract record dedicated page and three-entry unification (#62
     expect(listPage).toContain("对上历史合同接管（施工企业 ↔ 我方公司）");
   });
 
-  it("consolidates creation entries to ContractListPage header while preserving hub source badges and owner row routing to /合同工作台/已签补录", () => {
-    expect(hubPage).not.toContain("classification-hub__actions");
-    expect(listPage).toContain("表外合同补录（施工企业 ↔ 下游单位）");
-    expect(listPage).toContain("对上合同补录（施工企业 ↔ 我方公司）");
-    expect(listPage).toContain("业主主合同登记（业主单位 ↔ 施工企业）");
-    expect(hubPage).toContain("查看 / 补充协议");
-    expect(hubPage).toContain('path: \'/合同工作台/已签补录\'');
-    expect(hubPage).toContain('"新签送审"');
-    expect(hubPage).toContain('"已签补录"');
-    expect(hubPage).toContain('"历史接管"');
-    expect(hubPage).toContain("canAccessSignedContractRecord");
-    expect(hubPage).toContain("ownerContractRouteLocation");
+  it("aligns formal contract ledger source badges and owner row routing to /合同工作台/已签补录", () => {
+    expect(fullLedgerPage).toContain("查看 / 补充协议");
+    expect(fullLedgerPage).toContain("/合同工作台/已签补录?type=owner");
+    expect(fullLedgerPage).toContain('"新签送审"');
+    expect(fullLedgerPage).toContain('"已签补录"');
+    expect(fullLedgerPage).toContain('"历史接管"');
+    expect(fullLedgerPage).toContain("canAccessSignedContractRecord");
   });
 
   it("constrains .signed-record-tabs-panel grid track with minmax(0, 1fr) and overflow hidden (P0-18)", () => {

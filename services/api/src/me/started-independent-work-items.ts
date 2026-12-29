@@ -625,7 +625,7 @@ export async function startedAdditionalIndependentWorkItems(
             amountText: "详见复核依据",
             currentNode: row.status === "pending_finance" ? "待财务主管复核" : "待合同主管复核",
             nextAction: "查看复核进度",
-            targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId)}&ledgerSection=contracts`,
+            targetPath: `/合同工作台/专项核对?projectId=${encodeURIComponent(row.projectId)}&reviewId=${encodeURIComponent(row.id)}`,
             stayedAt: row.createdAt
           });
         }
@@ -659,7 +659,7 @@ export async function startedAdditionalIndependentWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "待合同主管确认",
             nextAction: "查看复核进度",
-            targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId)}&ledgerSection=contracts`,
+            targetPath: `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.createdAt
           });
         }
@@ -695,7 +695,7 @@ export async function startedAdditionalIndependentWorkItems(
             currentNode: "待财务主管核验",
             nextAction: "查看核验进度",
             targetPath: row.projectId
-              ? `/合同工作台?projectId=${encodeURIComponent(row.projectId)}&ledgerSection=payments`
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=payments`
               : "/公司互转台账",
             stayedAt: row.createdAt
           });
@@ -730,7 +730,7 @@ export async function startedAdditionalIndependentWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "待财务主管确认",
             nextAction: "查看复核进度",
-            targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId)}&ledgerSection=payments`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=payments`,
             stayedAt: row.createdAt
           });
         }
@@ -764,7 +764,7 @@ export async function startedAdditionalIndependentWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "待财务主管确认",
             nextAction: "查看复核进度",
-            targetPath: `/合同工作台?projectId=${encodeURIComponent(row.projectId)}&ledgerSection=receipts`,
+            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=receipts`,
             stayedAt: row.createdAt
           });
         }

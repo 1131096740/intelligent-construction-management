@@ -8,7 +8,10 @@ import {
 } from "../core-flow/ledger-excel";
 import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-export";
 import { AuditService } from "../audit/audit.service";
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
+  chinaDateOnly
+} from "@jiangkong/shared-domain";
 import { approvalDateTime } from "../approval/approval-date";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -38,6 +41,7 @@ export class ContractRelationshipLedgerController {
     return this.ledger.list(user.id, query);
   }
   @Get("export")
+  @RequireScopedPositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
   @ServiceScopedAuth("服务层按登录人可见项目与分项目角色严格过滤并导出全口径合同关系台账")
   async export(
     @CurrentUser() user: AuthenticatedUser,

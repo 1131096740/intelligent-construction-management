@@ -16,7 +16,7 @@ function readPage(relativePath: string): string {
 }
 
 describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
-  it("migrates ContractListPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with enum status select, reset, and 4-view server filters", () => {
+  it("migrates ContractListPage to single-table Plan B unified workbench with JgLedgerCard + JgFilterBar V2 + JgLedgerTable and 4-view server filters", () => {
     const source = readPage("./ContractListPage.vue");
     expect(source).toContain("<JgLedgerCard");
     expect(source).toContain("<JgFilterBar");
@@ -26,13 +26,13 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(source).toContain(":show-search-button=\"true\"");
     expect(source).toContain(":show-reset=\"true\"");
     expect(source).toContain("@reset=\"resetContractFilters\"");
-    expect(source).toContain("statusSelectOptions");
+    expect(source).toContain("stageSelectOptions");
     expect(source).not.toContain('placeholder="输入合同状态"');
     expect(source).not.toContain("导出可见台账");
     expect(source).toContain("导出当前筛选");
     expect(source).toContain("列设置");
     expect(source).not.toContain("filterContractLedgerRows(");
-    expect(source).toContain("fetchContractLifecycleLedger(");
+    expect(source).toContain("fetchContractWorkbenchUnified(");
     expect(source).toContain("loadFormalProjects()");
     expect(contractStatusFilterOptions.some((o) => o.value === "effective")).toBe(true);
     const codeCol = contractLedgerColumns.find((col) => col.colKey === "contractNo");
@@ -40,24 +40,20 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(Number(codeCol?.width)).toBeGreaterThanOrEqual(176);
   });
 
-  it("migrates ContractWorkbenchClassificationHub to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with clickable codes and no ellipsis", () => {
-    const source = readPage("./components/ContractWorkbenchClassificationHub.vue");
-    expect(source).toContain("<JgLedgerCard");
+  it("upgrades FullContractLedgerPanel to cross-linked formal ledger with JgFilterBar V2 + JgLedgerTable and clickable codes with no ellipsis", () => {
+    const source = readPage("./components/FullContractLedgerPanel.vue");
+    expect(source).toContain("<JgPageHeader");
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("useTablePreferences");
-    expect(source).toContain('filter-mode="client-all"');
-    expect(source).not.toContain("刷新分类数据");
+    expect(source).toContain('filter-mode="server"');
     expect(source).not.toContain("hover-shadow");
     expect(source).not.toContain("ellipsis: true");
-    expect(source).not.toContain("result.unshift(");
     expect(source).toContain('key: "reference", label: "合同编号"');
-    expect(source).toContain('key: "contractCode", label: "业主主合同编号"');
     expect(source).toContain('key: "initiatorName", label: "经办人"');
-    expect(source).toContain('key: "recordedByName", label: "经办人"');
     expect(source).toContain('key: "createdAt", label: "创建时间"');
     expect(source).toContain(':label="row.reference || \'—\'"');
-    expect(source).toContain(':label="row.contractCode || \'—\'"');
+    expect(source).toContain("fetchContractLedgerCrossCounts");
   });
 
   it("migrates PaymentListPage to JgLedgerCard + JgFilterBar V2 + JgLedgerTable with expanded core columns and date @change", () => {

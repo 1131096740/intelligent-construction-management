@@ -214,7 +214,7 @@ const NON_EMPLOYEE_BUSINESS_SIDEBAR_ROLE_KEYS = BUSINESS_SIDEBAR_ROLE_KEYS.filte
 ) as readonly RoleKey[];
 
 /** 具备合同/结算/付款台账侧栏入口的业务岗位（不含普通员工与技术管理员）。 */
-const CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS = CONTRACT_LEDGER_READ_ROLE_KEYS.filter(
+export const CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS = CONTRACT_LEDGER_READ_ROLE_KEYS.filter(
   (role) => role !== "super_admin" && role !== "employee"
 ) as readonly RoleKey[];
 

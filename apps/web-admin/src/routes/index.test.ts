@@ -1235,7 +1235,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(107);
+    expect(componentRouteCount).toBe(108);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });

@@ -3,6 +3,47 @@
     class="full-contract-ledger"
     aria-label="全口径已入账合同总台账"
   >
+    <JgPageHeader title="合同台账">
+      <template #actions>
+        <JgBusinessRecordLink
+          :to="workbenchInProgressRoute"
+          appearance="button-outline"
+          size="medium"
+          :label="workbenchInProgressButtonLabel"
+          :new-tab="false"
+          data-testid="formal-ledger-in-progress-link"
+        />
+        <t-button
+          v-if="canExportLedger"
+          variant="outline"
+          size="medium"
+          :disabled="loading || Boolean(loadError)"
+          :loading="exporting"
+          data-testid="formal-ledger-export-btn"
+          @click="exportFilteredLedger"
+        >
+          导出当前筛选
+        </t-button>
+      </template>
+    </JgPageHeader>
+
+    <div
+      class="full-contract-ledger__cross-bar"
+      role="status"
+      data-testid="formal-ledger-cross-link-bar"
+    >
+      <span class="full-contract-ledger__cross-text">
+        本台账仅统计已归档 / 已确认生效的正式合同（共 {{ effectiveTotalDisplay }} 份，不含草稿、审批中与已作废）；当前范围内另有 {{ inProgressTotalDisplay }} 份合同正在办理中
+      </span>
+      <JgBusinessRecordLink
+        :to="workbenchInProgressRoute"
+        size="small"
+        label="前往合同工作台跟进 →"
+        :new-tab="false"
+        data-testid="formal-ledger-cross-workbench-link"
+      />
+    </div>
+
     <t-alert
       v-if="isSelectedProjectSelfOperated"
       theme="info"
@@ -12,6 +53,7 @@
 
     <div
       class="full-contract-ledger__subtotals"
+      :class="{ 'full-contract-ledger__subtotals--two': isSelectedProjectSelfOperated }"
       role="group"
       aria-label="4 类合同独立分口径小计"
     >
@@ -34,14 +76,13 @@
                 class="subtotal-card__scope"
               >{{ card.titleScope }}</span>
             </span>
-            <t-tag
+            <JgStatusTag
               class="subtotal-card__tag"
+              :label="card.shortLabel"
+              :tone="card.theme"
               size="small"
-              variant="light"
-              :theme="card.theme"
-            >
-              {{ card.shortLabel }}
-            </t-tag>
+              :dot="false"
+            />
           </span>
           <strong class="subtotal-card__value">{{ card.count }} 份</strong>
           <span class="subtotal-card__meta">
@@ -56,6 +97,26 @@
         </span>
       </t-button>
     </div>
+
+    <t-alert
+      v-if="unclassifiedCount > 0"
+      theme="warning"
+      :close="false"
+      data-testid="formal-ledger-unclassified-alert"
+      :message="`另有 ${unclassifiedCount} 份「待确认分类」合同未归入上述四类，点击筛选核对`"
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="text"
+          theme="primary"
+          data-testid="formal-ledger-unclassified-btn"
+          @click="toggleUnclassifiedFilter"
+        >
+          {{ filters.relationship === "unclassified" ? "取消筛选" : "点击筛选核对" }}
+        </t-button>
+      </template>
+    </t-alert>
 
     <section
       class="jg-ledger-card"
@@ -81,7 +142,8 @@
         filter-mode="server"
         keyword-placeholder="搜索合同编号、名称、项目或甲乙方"
         keyword-aria-label="搜索合同编号、名称、项目或甲乙方"
-        :active-filter-count="activeMobileFilterCount"
+        :active-filter-count="activeAdvancedFilterCount"
+        :mobile-active-filter-count="activeMobileFilterCount"
         :has-active-filters="hasActiveFilters"
         :show-search-button="!isCompact"
         :loading="loading"
@@ -91,19 +153,6 @@
         @search="loadLedger"
         @reset="resetFilters"
       >
-        <template #actions>
-          <t-button
-            v-if="canExportLedger"
-            variant="outline"
-            size="small"
-            :disabled="loading || Boolean(loadError)"
-            :loading="exporting"
-            @click="exportFilteredLedger"
-          >
-            导出当前筛选
-          </t-button>
-        </template>
-
         <label class="filter-field filter-field--select">
           <span class="sr-only">合同分类</span>
           <t-select
@@ -136,6 +185,29 @@
           />
         </label>
         <template #advanced>
+          <label class="filter-field">
+            <span>我方公司分账</span>
+            <t-select
+              v-model="filters.companyEntityId"
+              :options="companyEntityOptions"
+              filterable
+              clearable
+              placeholder="全部我方公司"
+              aria-label="按我方公司分账筛选"
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>统计基准日（可选）</span>
+            <t-date-picker
+              v-model="filters.asOf"
+              value-type="YYYY-MM-DD"
+              placeholder="默认查全部现行有效"
+              aria-label="选择统计基准日"
+              clearable
+              @change="loadLedger"
+            />
+          </label>
           <label class="filter-field">
             <span>开始日期</span>
             <t-date-picker
@@ -199,30 +271,38 @@
             @reset-preferences="handlePreferencesReset"
           >
             <template #relationship="{ row }">
-              <t-tag
+              <JgStatusTag
+                :label="relationshipShortLabel(row.relationship)"
+                :tone="relationshipTheme(row.relationship)"
                 size="small"
-                variant="light"
-                :theme="relationshipTheme(row.relationship)"
-              >
-                {{ relationshipShortLabel(row.relationship) }}
-              </t-tag>
+                :dot="false"
+              />
             </template>
             <template #sourceMode="{ row }">
-              <t-tag
+              <JgStatusTag
+                :label="sourceModeLabel(row.sourceMode)"
+                :tone="sourceModeTheme(row.sourceMode)"
                 size="small"
-                variant="light"
-                :theme="sourceModeTheme(row.sourceMode)"
-              >
-                {{ sourceModeLabel(row.sourceMode) }}
-              </t-tag>
+                :dot="false"
+              />
             </template>
             <template #reference="{ row }">
               <JgBusinessRecordLink
+                v-if="rowDetailTarget(row)"
                 :new-tab="false"
                 :to="rowDetailTarget(row)"
                 :label="row.reference || '—'"
                 mono
               />
+              <t-link
+                v-else
+                theme="primary"
+                size="small"
+                class="jg-mono-code"
+                @click="openReadonlySummary(row)"
+              >
+                {{ row.reference || "—" }}
+              </t-link>
             </template>
             <template #initiatorName="{ row }">
               {{ row.initiatorName || "—" }}
@@ -240,20 +320,49 @@
               {{ formatBeijingDate(row.occurredAt) }}
             </template>
             <template #statusLabel="{ row }">
-              <t-tag
+              <JgStatusTag
+                :label="row.statusLabel || '已生效'"
+                tone="success"
                 size="small"
-                variant="light"
-                theme="success"
-              >
-                {{ row.statusLabel || "已生效" }}
-              </t-tag>
+              />
             </template>
             <template #operation="{ row }">
-              <JgBusinessRecordLink
-                :new-tab="false"
-                :to="rowDetailTarget(row)"
-                :label="rowOperationLabel(row)"
-              />
+              <div class="ledger-row-actions">
+                <JgBusinessRecordLink
+                  v-if="rowDetailTarget(row)"
+                  :new-tab="false"
+                  :to="rowDetailTarget(row)"
+                  size="small"
+                  :label="rowOperationLabel(row)"
+                />
+                <t-link
+                  v-else
+                  theme="primary"
+                  size="small"
+                  data-testid="formal-ledger-readonly-summary-btn"
+                  @click="openReadonlySummary(row)"
+                >
+                  查看详情
+                </t-link>
+                <JgBusinessRecordLink
+                  v-if="canInitiatePaymentRow(row)"
+                  :new-tab="false"
+                  :to="paymentWorkbenchRoute(row)"
+                  size="small"
+                  label="发起付款"
+                  data-testid="formal-ledger-initiate-payment-link"
+                />
+                <JgBusinessRecordLink
+                  v-if="canOpenSignedChangeRow(row)"
+                  business-type="contract"
+                  :record-id="resolveContractSystemId(row) ?? ''"
+                  :route-context="{ signedChange: true }"
+                  size="small"
+                  label="补充/变更"
+                  :new-tab="false"
+                  data-testid="formal-ledger-signed-change-link"
+                />
+              </div>
             </template>
           </JgLedgerTable>
 
@@ -285,10 +394,43 @@
               :amount="formatRowAmount(row)"
               :parties="mobileRowParties(row)"
               :footer-meta="mobileRowFooterMeta(row)"
-              :primary-action-label="rowOperationLabel(row)"
-              :primary-action-to="rowDetailTarget(row)"
-              primary-action-theme="primary"
-            />
+            >
+              <template #actions>
+                <JgBusinessRecordLink
+                  v-if="canInitiatePaymentRow(row)"
+                  :new-tab="false"
+                  :to="paymentWorkbenchRoute(row)"
+                  size="small"
+                  label="发起付款"
+                />
+                <JgBusinessRecordLink
+                  v-if="canOpenSignedChangeRow(row)"
+                  business-type="contract"
+                  :record-id="resolveContractSystemId(row) ?? ''"
+                  :route-context="{ signedChange: true }"
+                  size="small"
+                  label="补充/变更"
+                  :new-tab="false"
+                />
+                <JgBusinessRecordLink
+                  v-if="rowDetailTarget(row)"
+                  :new-tab="false"
+                  :to="rowDetailTarget(row)"
+                  appearance="mobile-primary"
+                  size="small"
+                  :label="rowOperationLabel(row)"
+                />
+                <t-button
+                  v-else
+                  size="small"
+                  variant="outline"
+                  theme="primary"
+                  @click="openReadonlySummary(row)"
+                >
+                  查看详情
+                </t-button>
+              </template>
+            </JgMobileRecordCard>
           </div>
           <JgResultState
             v-else-if="!loading"
@@ -298,28 +440,98 @@
         </div>
       </div>
     </section>
+
+    <t-dialog
+      v-model:visible="readonlySummaryVisible"
+      attach="body"
+      header="已入账合同只读详情"
+      :footer="false"
+      width="560px"
+      destroy-on-close
+    >
+      <dl
+        v-if="readonlySummaryRow"
+        class="readonly-summary-grid"
+      >
+        <div class="readonly-summary-item">
+          <dt>合同分类</dt>
+          <dd>{{ relationshipShortLabel(readonlySummaryRow.relationship) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>入账来源</dt>
+          <dd>{{ sourceModeLabel(readonlySummaryRow.sourceMode) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>合同编号</dt>
+          <dd class="jg-mono-code">
+            {{ readonlySummaryRow.reference || "—" }}
+          </dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>合同名称</dt>
+          <dd>{{ readonlySummaryRow.name || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>所属项目</dt>
+          <dd>{{ readonlySummaryRow.projectName || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>有效金额</dt>
+          <dd class="jg-money">
+            {{ formatRowAmount(readonlySummaryRow) }}
+          </dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>甲方</dt>
+          <dd>{{ readonlySummaryRow.signingParty || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>乙方</dt>
+          <dd>{{ resolveCounterpartyName(readonlySummaryRow) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>生效/签订日期</dt>
+          <dd>{{ formatBeijingDate(readonlySummaryRow.occurredAt) }}</dd>
+        </div>
+        <div class="readonly-summary-item">
+          <dt>经办人</dt>
+          <dd>{{ readonlySummaryRow.initiatorName || "—" }}</dd>
+        </div>
+        <div class="readonly-summary-item readonly-summary-item--full">
+          <dt>经营口径说明</dt>
+          <dd>{{ readonlySummaryRow.accountingEffect || "已确认生效的正式合同依据" }}</dd>
+        </div>
+      </dl>
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import {
+  canPerform,
   hasNavigationEntryAccess,
   type ContractRelationship,
   OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
   PROJECT_OVERVIEW_READ_ROLE_KEYS,
-  type ContractRelationshipLedger,
-  type ContractRelationshipLedgerRow
+  type ContractRelationshipLedger
 } from "@jiangkong/shared-domain";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, type RouteLocationRaw } from "vue-router";
 import { readSingleRouteQuery } from "../../../lib/new-tab-navigation";
 import {
   exportContractRelationshipLedger,
   fetchContractRelationshipLedger,
+  type ContractRelationshipLedgerRowWithContractId,
   type RelationshipLedgerSourceMode
 } from "../../../api/contract-relationship-ledger.api";
-import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
+import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
+import {
+  fetchContractLedgerCrossCounts,
+  fetchProjects,
+  saveBlob,
+  type ContractLedgerCrossCountsResponse
+} from "../../../api/core-flow-read.api";
 import {
   fetchProjectOperatingProfile,
   resolveProjectContractingMode
@@ -330,18 +542,25 @@ import type { PersonalTableSort } from "../../../app/personal-table-preferences"
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import JgMobileRecordCard, { type JgMobileRecordParties } from "../../../components/JgMobileRecordCard.vue";
+import JgPageHeader from "../../../components/JgPageHeader.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
-import { centsTextToYuanText } from "../../../lib/money";
+import { formatCentsDisplay, formatYuanDisplay } from "../../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
+import {
+  canManageContractRecords,
+  canReadHistoricalContractTakeovers
+} from "../../business-readonly-access";
 import { resolveNextDefaultDescTableSort } from "../contract-list.config";
 
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
 type MainCategory = "inside" | "outside" | "upward" | "owner";
+type FullContractLedgerRow = ContractRelationshipLedgerRowWithContractId;
 
 defineProps<{
   canExportLedger: boolean;
@@ -349,39 +568,67 @@ defineProps<{
 
 const route = useRoute();
 const auth = useAuthStore();
+const actorRoleKeys = computed(() => auth.user?.roleKeys ?? []);
+const allActorRoleKeys = computed(() => [
+  ...(auth.user?.roleKeys ?? []),
+  ...(auth.user?.globalRoleKeys ?? [])
+]);
+
 const OPERATING_PROFILE_READ_ROLES = new Set<string>([
   ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
   ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
   "contract_staff"
 ]);
-const canReadOperatingProfile = computed(() => {
-  const roles = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
-  return roles.some((role) => OPERATING_PROFILE_READ_ROLES.has(role));
-});
+const AFFILIATE_SIGNED_RECORD_READ_ROLES = new Set<string>([
+  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
+  "contract_staff"
+]);
+
+const canReadOperatingProfile = computed(() =>
+  allActorRoleKeys.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))
+);
+const canReadAffiliateSignedRecords = computed(() =>
+  canAccessSignedContractRecord.value ||
+  allActorRoleKeys.value.some((role) => AFFILIATE_SIGNED_RECORD_READ_ROLES.has(role))
+);
 const canAccessSignedContractRecord = computed(() =>
   hasNavigationEntryAccess("signed_contract_record", auth.user?.roleKeys, auth.user?.globalRoleKeys)
 );
 const canAccessProjectWorkbench = computed(() =>
   hasNavigationEntryAccess("project_workbench", auth.user?.roleKeys, auth.user?.globalRoleKeys)
 );
-const canAccessOwnerSettlementPayments = computed(() =>
-  hasNavigationEntryAccess("owner_settlement_payments", auth.user?.roleKeys, auth.user?.globalRoleKeys)
+const canReadTakeovers = computed(() =>
+  canReadHistoricalContractTakeovers(actorRoleKeys.value)
 );
+const canCreatePayment = computed(() =>
+  canPerform("payment.create", allActorRoleKeys.value)
+);
+const canManageContracts = computed(() =>
+  canManageContractRecords(actorRoleKeys.value)
+);
+
 const isCompact = useCompactViewport();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
 const showMoreFilters = ref(false);
 const ledger = ref<ContractRelationshipLedger | null>(null);
+const crossCounts = ref<ContractLedgerCrossCountsResponse | null>(null);
 const projectContractorNameByProjectId = ref<Record<string, string>>({});
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
+const fallbackCompanyEntities = ref<Array<{ id: string; name: string }>>([]);
 const isSelectedProjectSelfOperated = ref(false);
+const readonlySummaryVisible = ref(false);
+const readonlySummaryRow = ref<FullContractLedgerRow | null>(null);
 let projectProfileSeq = 0;
+let crossCountSeq = 0;
 
 const filters = reactive<{
   relationship: "" | ContractRelationship;
   sourceMode: "" | RelationshipLedgerSourceMode;
   projectId: string;
+  companyEntityId: string;
+  asOf: string;
   keyword: string;
   dateFrom: string;
   dateTo: string;
@@ -390,19 +637,69 @@ const filters = reactive<{
   relationship: "",
   sourceMode: "",
   projectId: readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project"),
+  companyEntityId: readSingleRouteQuery(route.query, "companyEntityId"),
+  asOf: readSingleRouteQuery(route.query, "asOf"),
   keyword: readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword"),
   dateFrom: "",
   dateTo: "",
   sort: ""
 });
 
-const categoryOptions = [
-  { label: "全部合同分类", value: "" },
-  { label: "表内合同（我方 ↔ 下游）", value: "inside" },
-  { label: "表外合同（施工企业 ↔ 下游）", value: "outside" },
-  { label: "对上合同（施工企业 ↔ 我方）", value: "upward" },
-  { label: "业主主合同（业主 ↔ 施工企业）", value: "owner" }
-];
+const unclassifiedCount = computed(() => {
+  const fromTotals = (ledger.value?.totals ?? []).find((item) => item.relationship === "unclassified")?.count;
+  if (typeof fromTotals === "number") return fromTotals;
+  return (ledger.value?.rows ?? []).filter((row) => row.relationship === "unclassified").length;
+});
+
+const effectiveTotalDisplay = computed(() => {
+  if (crossCounts.value) return crossCounts.value.effectiveTotal;
+  return ledger.value?.rows.length ?? 0;
+});
+
+const inProgressTotalDisplay = computed(() => crossCounts.value?.inProgressTotal ?? 0);
+
+const workbenchInProgressRoute = computed<RouteLocationRaw>(() => ({
+  path: "/合同工作台",
+  ...(filters.projectId ? { query: { projectId: filters.projectId } } : {})
+}));
+
+const workbenchInProgressButtonLabel = computed(() =>
+  crossCounts.value
+    ? `查看办理中（${crossCounts.value.inProgressTotal} 份）→`
+    : "查看办理中 →"
+);
+
+const categoryOptions = computed(() => {
+  const options: Array<{ label: string; value: "" | ContractRelationship }> = [
+    { label: "全部合同分类", value: "" },
+    { label: "表内合同（我方 ↔ 下游）", value: "inside" }
+  ];
+  if (!isSelectedProjectSelfOperated.value) {
+    options.push(
+      { label: "表外合同（施工企业 ↔ 下游）", value: "outside" },
+      { label: "对上合同（施工企业 ↔ 我方）", value: "upward" }
+    );
+  }
+  options.push({ label: "业主主合同（业主 ↔ 施工企业）", value: "owner" });
+  if (unclassifiedCount.value > 0 || filters.relationship === "unclassified") {
+    options.push({ label: "待确认分类", value: "unclassified" });
+  }
+  return options;
+});
+
+const companyEntityOptions = computed(() => {
+  const merged = new Map<string, string>();
+  for (const company of fallbackCompanyEntities.value) {
+    if (company.id && company.name) merged.set(company.id, company.name);
+  }
+  for (const company of ledger.value?.companies ?? []) {
+    if (company.id && company.name) merged.set(company.id, company.name);
+  }
+  return [
+    { label: "全部我方公司", value: "" },
+    ...Array.from(merged.entries()).map(([value, label]) => ({ label, value }))
+  ];
+});
 
 const sourceModeOptions = [
   { label: "全部入账来源", value: "" },
@@ -426,7 +723,7 @@ const sortOptions = [
   { label: "金额从低到高", value: "amount:asc" }
 ];
 
-const fullContractColumns: JgLedgerColumnDefinition<ContractRelationshipLedgerRow>[] = [
+const fullContractColumns: JgLedgerColumnDefinition<FullContractLedgerRow>[] = [
   { key: "relationship", label: "合同分类", defaultWidth: 112, minWidth: 100, cellRole: "short" },
   { key: "sourceMode", label: "入账来源", defaultWidth: 104, minWidth: 96, cellRole: "short" },
   { key: "reference", label: "合同编号", required: true, defaultWidth: 184, minWidth: 164, cellRole: "code", sortable: true },
@@ -439,12 +736,12 @@ const fullContractColumns: JgLedgerColumnDefinition<ContractRelationshipLedgerRo
   { key: "statusLabel", label: "状态", defaultWidth: 100, minWidth: 92, cellRole: "short" },
   { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
   { key: "occurredAt", label: "生效/签订日期", defaultWidth: 128, minWidth: 116, cellRole: "time", sortable: true },
-  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 136, minWidth: 124, cellRole: "actions", resizable: false }
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 220, minWidth: 196, cellRole: "actions", resizable: false }
 ];
 
-const fullContractTablePrefs = useTablePreferences<ContractRelationshipLedgerRow>({
+const fullContractTablePrefs = useTablePreferences<FullContractLedgerRow>({
   pageId: "full-contract-ledger",
-  schemaVersion: 2,
+  schemaVersion: 3,
   userId: () => auth.user?.id,
   columns: fullContractColumns,
   defaultSort: DEFAULT_SORT
@@ -519,23 +816,34 @@ function handlePreferencesReset() {
   void loadLedger();
 }
 
-const displayedRows = computed(() => {
-  const rows = ledger.value?.rows ?? [];
+const displayedRows = computed<FullContractLedgerRow[]>(() => {
+  const rows = (ledger.value?.rows ?? []) as FullContractLedgerRow[];
   if (!filters.relationship) return rows;
   return rows.filter((row) => row.relationship === filters.relationship);
 });
 
+const activeAdvancedFilterCount = computed(() =>
+  [filters.companyEntityId, filters.asOf, filters.dateFrom, filters.dateTo, filters.sort].filter(Boolean).length
+);
+
 const activeMobileFilterCount = computed(() =>
-  [filters.relationship, filters.sourceMode, filters.projectId, filters.dateFrom, filters.dateTo, filters.sort].filter(
-    Boolean
-  ).length
+  [
+    filters.relationship,
+    filters.sourceMode,
+    filters.projectId,
+    filters.companyEntityId,
+    filters.asOf,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.sort
+  ].filter(Boolean).length
 );
 
 const hasActiveFilters = computed(
   () => activeMobileFilterCount.value > 0 || Boolean(filters.keyword.trim())
 );
 
-function mobileRowSubtitle(row: ContractRelationshipLedgerRow): string {
+function mobileRowSubtitle(row: FullContractLedgerRow): string {
   return [
     row.projectName || "",
     relationshipShortLabel(row.relationship),
@@ -545,7 +853,7 @@ function mobileRowSubtitle(row: ContractRelationshipLedgerRow): string {
     .join(" · ");
 }
 
-function mobileRowParties(row: ContractRelationshipLedgerRow): JgMobileRecordParties {
+function mobileRowParties(row: FullContractLedgerRow): JgMobileRecordParties {
   return {
     payerName: row.signingParty || "—",
     payeeName: resolveCounterpartyName(row),
@@ -554,7 +862,7 @@ function mobileRowParties(row: ContractRelationshipLedgerRow): JgMobileRecordPar
   };
 }
 
-function mobileRowFooterMeta(row: ContractRelationshipLedgerRow): string {
+function mobileRowFooterMeta(row: FullContractLedgerRow): string {
   return [row.initiatorName || "", formatBeijingDate(row.occurredAt || row.createdAt)]
     .filter((item) => item && item !== "—")
     .join(" · ");
@@ -603,11 +911,15 @@ const subtotalCards = computed(() => {
       boundaryNote: "下游超额预警基准，不并入下游"
     }
   ];
-  return specs.map((spec) => {
+  const visibleSpecs = isSelectedProjectSelfOperated.value
+    ? specs.filter((spec) => spec.key === "inside" || spec.key === "owner")
+    : specs;
+
+  return visibleSpecs.map((spec) => {
     const stat = byRel.get(spec.key);
     const amountText = stat?.knownAmountYuan
-      ? `¥${stat.knownAmountYuan}`
-      : `¥${centsTextToYuanText(stat?.knownAmountCents ?? "0")}`;
+      ? formatYuanDisplay(stat.knownAmountYuan, { mode: "summary" })
+      : formatCentsDisplay(stat?.knownAmountCents ?? "0");
     const scopeStart = spec.title.indexOf("（");
     const titleMain = scopeStart > 0 ? spec.title.slice(0, scopeStart) : spec.title;
     const titleScope = scopeStart > 0 ? spec.title.slice(scopeStart) : "";
@@ -634,6 +946,7 @@ function relationshipTheme(rel: ContractRelationship): TagTone {
   if (rel === "inside") return "primary";
   if (rel === "upward") return "warning";
   if (rel === "owner") return "success";
+  if (rel === "unclassified") return "danger";
   return "default";
 }
 
@@ -650,14 +963,14 @@ function sourceModeTheme(mode?: string): TagTone {
   return "default";
 }
 
-function formatRowAmount(row: ContractRelationshipLedgerRow): string {
-  if (row.amountYuan) return `¥${row.amountYuan}`;
+function formatRowAmount(row: FullContractLedgerRow): string {
+  if (row.amountYuan) return formatYuanDisplay(row.amountYuan, { mode: "summary" });
   if (row.amountCents === null) return "无固定总价";
-  return `¥${centsTextToYuanText(row.amountCents)}`;
+  return formatCentsDisplay(row.amountCents);
 }
 
-function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
-  const extended = row as ContractRelationshipLedgerRow & {
+function resolveCounterpartyName(row: FullContractLedgerRow): string {
+  const extended = row as FullContractLedgerRow & {
     contractorPartyName?: string | null;
     generalContractorNameSnapshot?: string | null;
     affiliateNameSnapshot?: string | null;
@@ -684,9 +997,74 @@ function resolveCounterpartyName(row: ContractRelationshipLedgerRow): string {
   return "—";
 }
 
+function resolveContractSystemId(row: FullContractLedgerRow): string | null {
+  if (row.contractId?.trim()) {
+    return row.contractId.trim();
+  }
+  const match = /^\/合同管理\/([^/?#]+)/u.exec(row.detailPath?.trim() ?? "");
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+  return null;
+}
+
+function resolvePaymentContractParam(row: FullContractLedgerRow): string | null {
+  const systemContractId = resolveContractSystemId(row);
+  if (systemContractId) return systemContractId;
+  if (row.relationship === "outside" && row.id?.trim()) {
+    return row.id.trim();
+  }
+  return null;
+}
+
+function canInitiatePaymentRow(row: FullContractLedgerRow): boolean {
+  if (!canCreatePayment.value) return false;
+  if (row.relationship !== "inside" && row.relationship !== "outside") return false;
+  if (!row.projectId?.trim()) return false;
+  return Boolean(resolvePaymentContractParam(row));
+}
+
+function paymentWorkbenchRoute(row: FullContractLedgerRow): RouteLocationRaw {
+  const contractParam = resolvePaymentContractParam(row) ?? "";
+  return {
+    path: "/付款工作台",
+    query: {
+      project: row.projectId,
+      contract: contractParam
+    }
+  };
+}
+
+function canOpenSignedChangeRow(row: FullContractLedgerRow): boolean {
+  if (!canManageContracts.value) return false;
+  if (row.relationship !== "inside") return false;
+  return Boolean(resolveContractSystemId(row));
+}
+
+async function loadCrossCounts() {
+  const seq = ++crossCountSeq;
+  try {
+    const result = await fetchContractLedgerCrossCounts(
+      filters.projectId ? { projectId: filters.projectId } : undefined
+    );
+    if (seq === crossCountSeq) {
+      crossCounts.value = result;
+    }
+  } catch {
+    if (seq === crossCountSeq) {
+      crossCounts.value = null;
+    }
+  }
+}
+
 watch(
   () => filters.projectId,
   async (nextProjectId) => {
+    void loadCrossCounts();
     const seq = ++projectProfileSeq;
     if (!nextProjectId || !canReadOperatingProfile.value) {
       isSelectedProjectSelfOperated.value = false;
@@ -695,8 +1073,11 @@ watch(
     try {
       const profile = await fetchProjectOperatingProfile(nextProjectId);
       if (seq !== projectProfileSeq) return;
-      isSelectedProjectSelfOperated.value =
-        resolveProjectContractingMode(profile) === "self_operated";
+      const selfOperated = resolveProjectContractingMode(profile) === "self_operated";
+      isSelectedProjectSelfOperated.value = selfOperated;
+      if (selfOperated && (filters.relationship === "outside" || filters.relationship === "upward")) {
+        filters.relationship = "";
+      }
     } catch {
       if (seq !== projectProfileSeq) return;
       isSelectedProjectSelfOperated.value = false;
@@ -709,37 +1090,58 @@ function toggleCategoryCard(key: MainCategory) {
   filters.relationship = filters.relationship === key ? "" : key;
 }
 
-function rowOperationLabel(row: ContractRelationshipLedgerRow): string {
+function toggleUnclassifiedFilter() {
+  filters.relationship = filters.relationship === "unclassified" ? "" : "unclassified";
+}
+
+function openReadonlySummary(row: FullContractLedgerRow) {
+  readonlySummaryRow.value = row;
+  readonlySummaryVisible.value = true;
+}
+
+function rowOperationLabel(row: FullContractLedgerRow): string {
   if (row.relationship === "owner") {
     return canAccessSignedContractRecord.value ? "查看 / 补充协议" : "查看业主主合同";
   }
   return "查看详情";
 }
 
-function rowDetailTarget(row: ContractRelationshipLedgerRow): string {
-  if (canAccessSignedContractRecord.value) {
-    const fallback =
-      row.relationship === "owner"
-        ? `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`
-        : row.relationship === "outside"
-          ? `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(row.projectId)}`
-          : row.relationship === "upward"
-            ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`
-            : "/合同工作台";
-    return row.detailPath && !row.detailPath.startsWith("/项目经营") ? row.detailPath : fallback;
+function rowDetailTarget(row: FullContractLedgerRow): string | null {
+  const detailPath = row.detailPath?.trim() ?? "";
+  if (detailPath.startsWith("/合同管理/") || detailPath.startsWith("/合同工作台/表外对上/")) {
+    return detailPath;
   }
-  if (row.detailPath && !row.detailPath.startsWith("/合同工作台/已签补录")) {
-    if (!row.detailPath.startsWith("/项目经营") || canAccessProjectWorkbench.value) {
-      return row.detailPath;
+  if (detailPath.startsWith("/历史合同接管")) {
+    if (canReadTakeovers.value) return detailPath;
+    const contractId = resolveContractSystemId(row);
+    return contractId ? `/合同管理/${encodeURIComponent(contractId)}` : null;
+  }
+  if (row.relationship === "owner" && row.projectId) {
+    return `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`;
+  }
+  if (row.approvalApplicationId?.trim()) {
+    return `/合同工作台/表外对上/${encodeURIComponent(row.approvalApplicationId.trim())}`;
+  }
+  if ((row.relationship === "outside" || row.relationship === "upward") && row.projectId) {
+    if (canReadAffiliateSignedRecords.value) {
+      return `/合同工作台/已签补录?type=${row.relationship}&projectId=${encodeURIComponent(row.projectId)}`;
     }
+    if (canAccessProjectWorkbench.value) {
+      return `/项目经营?projectId=${encodeURIComponent(row.projectId)}`;
+    }
+    return null;
+  }
+  const systemContractId = resolveContractSystemId(row);
+  if (systemContractId) {
+    return `/合同管理/${encodeURIComponent(systemContractId)}`;
+  }
+  if (detailPath && !detailPath.startsWith("/项目经营") && !detailPath.startsWith("/合同工作台/已签补录")) {
+    return detailPath;
   }
   if (canAccessProjectWorkbench.value && row.projectId) {
     return `/项目经营?projectId=${encodeURIComponent(row.projectId)}`;
   }
-  if (row.relationship === "owner" && canAccessOwnerSettlementPayments.value && row.projectId) {
-    return `/业主结算与收款?projectId=${encodeURIComponent(row.projectId)}`;
-  }
-  return "/合同台账";
+  return null;
 }
 
 async function loadLedger() {
@@ -751,6 +1153,8 @@ async function loadLedger() {
       section: "contracts",
       ...(filters.projectId ? { projectId: filters.projectId } : {}),
       ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
+      ...(filters.companyEntityId ? { companyEntityId: filters.companyEntityId } : {}),
+      ...(filters.asOf ? { asOf: filters.asOf } : {}),
       ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
       ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
       ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
@@ -803,6 +1207,8 @@ async function exportFilteredLedger() {
       ...(filters.relationship ? { relationship: filters.relationship } : {}),
       ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
       ...(filters.projectId ? { projectId: filters.projectId } : {}),
+      ...(filters.companyEntityId ? { companyEntityId: filters.companyEntityId } : {}),
+      ...(filters.asOf ? { asOf: filters.asOf } : {}),
       ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
       ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
       ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
@@ -821,6 +1227,8 @@ function resetFilters() {
   filters.relationship = "";
   filters.sourceMode = "";
   filters.projectId = "";
+  filters.companyEntityId = "";
+  filters.asOf = "";
   filters.keyword = "";
   filters.dateFrom = "";
   filters.dateTo = "";
@@ -841,6 +1249,18 @@ async function loadProjectOptions() {
   }
 }
 
+async function loadCompanyEntityOptions() {
+  try {
+    const companies = await fetchActiveCompanyEntities();
+    fallbackCompanyEntities.value = companies.map((company) => ({
+      id: company.id,
+      name: company.name
+    }));
+  } catch {
+    // 由台账响应 companies 字段兜底
+  }
+}
+
 watch(
   () => [route.query.projectId, route.query.project, route.query.q, route.query.keyword] as const,
   () => {
@@ -856,6 +1276,7 @@ watch(
 
 onMounted(() => {
   void loadProjectOptions();
+  void loadCompanyEntityOptions();
   void loadLedger();
 });
 </script>
@@ -867,10 +1288,32 @@ onMounted(() => {
   min-width: 0;
 }
 
+.full-contract-ledger__cross-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  font-size: var(--jg-font-size-compact);
+  line-height: var(--jg-line-height-compact);
+}
+
+.full-contract-ledger__cross-text {
+  color: var(--jg-color-text-secondary);
+}
+
 .full-contract-ledger__subtotals {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--jg-space-sm);
+}
+
+.full-contract-ledger__subtotals--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @media (max-width: 1023px) {
@@ -926,7 +1369,7 @@ onMounted(() => {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);
-  line-height: 1.4;
+  line-height: var(--jg-line-height-compact);
 }
 
 .subtotal-card__scope {
@@ -971,6 +1414,40 @@ onMounted(() => {
 .full-contract-ledger__count {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.ledger-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.readonly-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin: 0;
+}
+
+.readonly-summary-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.readonly-summary-item--full {
+  grid-column: 1 / -1;
+}
+
+.readonly-summary-item dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.readonly-summary-item dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 
 .sr-only {
@@ -1039,6 +1516,10 @@ onMounted(() => {
 
   .subtotal-card__value {
     font-size: var(--jg-font-size-body);
+  }
+
+  .readonly-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .filter-field,

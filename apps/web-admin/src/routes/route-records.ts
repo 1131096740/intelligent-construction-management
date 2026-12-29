@@ -160,6 +160,16 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
+        path: "合同工作台/专项核对",
+        component: () => import("../pages/contracts/ContractSpecialReviewPage.vue"),
+        meta: {
+          accessMode: "role_scoped",
+          requiredRoleKeys: navigationEntryRoleKeys("contract_workbench"),
+          title: "合同专项核对",
+          activeNavigationPath: "/合同工作台"
+        }
+      },
+      {
         path: "合同工作台/:contractId",
         component: () => import("../pages/contracts/ContractWorkbenchPage.vue"),
         meta: {

@@ -442,6 +442,13 @@ export function classifyContractDraftLifecycle(
     Boolean(facts.abandonedAt) &&
     Boolean(facts.abandonedByUserId) &&
     Boolean(facts.abandonReason?.trim());
+  const hasDerivedDraftAbandonmentFacts =
+    isDerivedVersion &&
+    !isHistoricalTakeover &&
+    facts.status === "abandoned" &&
+    Boolean(facts.abandonedAt) &&
+    Boolean(facts.abandonedByUserId) &&
+    Boolean(facts.abandonReason?.trim());
   const legacyDeleteAuthorized =
     facts.status === "abandoned" &&
     !hasApprovalFacts &&
@@ -481,6 +488,7 @@ export function classifyContractDraftLifecycle(
     (facts.status === "approval_rejected" || facts.status === "abandoned") &&
     !hasApprovalFacts &&
     !hasHistoricalTakeoverAbandonmentFacts &&
+    !hasDerivedDraftAbandonmentFacts &&
     !legacyDeleteAuthorized
   ) {
     throw new ConflictException({
@@ -554,12 +562,26 @@ export function classifyContractDraftLifecycle(
     };
   }
 
-  const isReturnedEditable =
-    facts.status === "draft" && (hasApprovalFacts || isDerivedVersion);
-  if (isReturnedEditable) {
+  if (facts.status === "draft" && hasApprovalFacts) {
     return {
       contractLifecycleStage: "returned_editable",
       capabilities: { ...LIFECYCLE_CAPABILITIES.returned_editable },
+      lifecycleKind: "approval_draft",
+      blockers: contextBlockers,
+      expectedAction: "abandon_application"
+    };
+  }
+
+  if (facts.status === "draft" && isDerivedVersion) {
+    // B10：未曾提交审批的新建派生变更草稿归入 unsubmitted_draft（我的草稿），
+    // 不误判为「退回待修改」；但派生版本不可物理删除主合同，仍走 abandon_application。
+    return {
+      contractLifecycleStage: "unsubmitted_draft",
+      capabilities: {
+        ...LIFECYCLE_CAPABILITIES.unsubmitted_draft,
+        canAbandon: true,
+        canPhysicallyDelete: false
+      },
       lifecycleKind: "approval_draft",
       blockers: contextBlockers,
       expectedAction: "abandon_application"

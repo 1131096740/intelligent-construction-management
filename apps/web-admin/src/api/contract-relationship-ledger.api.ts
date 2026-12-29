@@ -2,11 +2,15 @@ import type {
   ContractLedgerSection,
   ContractRelationship,
   ContractRelationshipLedger,
+  ContractRelationshipLedgerRow,
   ContractRelationshipLedgerSourceMode
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 export type RelationshipLedgerSourceMode = ContractRelationshipLedgerSourceMode;
+export type ContractRelationshipLedgerRowWithContractId = ContractRelationshipLedgerRow & {
+  contractId?: string | null;
+};
 
 export interface RelationshipLedgerQuery {
   section: ContractLedgerSection;

@@ -142,16 +142,6 @@ export interface ProjectOwnerContractsListResponse {
   contracts: ProjectOwnerContractItemReadModel[];
 }
 
-export interface VisibleOwnerContractsLedgerResponse {
-  summary: {
-    totalCount: number;
-    effectiveCount: number;
-    pendingConfirmCount: number;
-    effectiveFixedTotalCents: string;
-  };
-  contracts: ProjectOwnerContractItemReadModel[];
-}
-
 export async function fetchProjectOwnerContracts(
   projectId: string
 ): Promise<ProjectOwnerContractsListResponse> {
@@ -170,15 +160,6 @@ export async function fetchProjectOwnerContractDetail(
     `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}`
   );
   await ensureOk(response, "读取业主主合同详情失败");
-  return response.json();
-}
-
-export async function fetchVisibleOwnerContractsLedger(
-  projectId?: string
-): Promise<VisibleOwnerContractsLedgerResponse> {
-  const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
-  const response = await apiFetch(`/projects/owner-contracts/ledger${qs}`);
-  await ensureOk(response, "读取业主主合同台账失败");
   return response.json();
 }
 

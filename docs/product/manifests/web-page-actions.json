@@ -12,12 +12,12 @@
     "registeredActionCount": 602,
     "pageActionCount": 97,
     "backgroundActionCount": 505,
-    "reachableVueFileCount": 306,
-    "routeRootCount": 107,
-    "totalVueFileCount": 310,
-    "parsedVueFileCount": 310,
-    "reachableProductionModuleCount": 555,
-    "templateEventDirectiveCount": 3029,
+    "reachableVueFileCount": 307,
+    "routeRootCount": 108,
+    "totalVueFileCount": 311,
+    "parsedVueFileCount": 311,
+    "reachableProductionModuleCount": 556,
+    "templateEventDirectiveCount": 3026,
     "propCallbackDirectiveCount": 0,
     "coveredProductionMutationConsumerCount": 603,
     "candidateProductionMutationConsumerCount": 603,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 562,
-    "reachableProductionModuleCount": 555,
-    "totalVueFileCount": 310,
-    "parsedVueFileCount": 310
+    "totalProductionModuleCount": 563,
+    "reachableProductionModuleCount": 556,
+    "totalVueFileCount": 311,
+    "parsedVueFileCount": 311
   },
   "actions": [
     {
@@ -40,8 +40,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -109,8 +107,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -6024,8 +6020,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6091,8 +6086,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6158,8 +6152,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6225,8 +6218,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6292,8 +6284,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6359,8 +6350,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -6426,8 +6416,7 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -11786,8 +11775,7 @@
         "/公司互转台账",
         "/历史合同接管",
         "/历史费用核实入账",
-        "/合同台账",
-        "/合同工作台",
+        "/合同工作台/专项核对",
         "/合同工作台/已签补录",
         "/合同工作台/表外对上/:applicationId",
         "/合同管理/:contractId",
@@ -34499,8 +34487,6 @@
         "/公司互转台账",
         "/历史合同接管",
         "/历史费用核实入账",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/合同工作台/表外对上/:applicationId",
         "/合同工作台/表外对上新建",
@@ -35363,8 +35349,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35432,8 +35416,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35501,8 +35483,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35570,8 +35550,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35639,8 +35617,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35744,8 +35720,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35813,8 +35787,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35882,8 +35854,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -35951,8 +35921,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -36020,8 +35988,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],
@@ -36089,8 +36055,6 @@
       ],
       "ownerRoutePaths": [
         "/付款管理",
-        "/合同台账",
-        "/合同工作台",
         "/合同工作台/已签补录",
         "/项目经营"
       ],

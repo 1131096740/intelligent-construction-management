@@ -7,7 +7,10 @@ export type ContractRelationshipLedgerSourceMode =
   | "signed_settlement"
   | "legacy_system_settlement";
 export interface ContractRelationshipLedgerRow {
-  id: string; projectId: string; projectName: string; section: ContractLedgerSection;
+  id: string;
+  /** 仅 Contract 体系行携带真实 Contract.id（区别于行主键 id 可能为 ContractVersion.id）。 */
+  contractId?: string | null;
+  projectId: string; projectName: string; section: ContractLedgerSection;
   relationship: ContractRelationship; relationshipLabel: string;
   reference: string; name: string; signingParty: string; counterparty: string;
   companyEntityId: string | null; involvedCompanyIds?: string[]; actualPayer: string | null;

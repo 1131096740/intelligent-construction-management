@@ -432,20 +432,24 @@ test("合同工作台直接删除服务端纯净草稿", async ({ page }) => {
       readiness: { ready: false, blockingMessages: [], warningMessages: [] }
     })
   }));
-  await page.route("**/api/contracts/workbench?*", (route) => route.fulfill({
+  await page.route("**/api/contracts/workbench-unified*", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
-      rows: [],
-      summary: { pending_action: 0, my_drafts: 0, in_approval: 0, pending_seal: 0, pending_archive: 0, effective: 0, all: 1 },
-      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 }
-    })
-  }));
-  await page.route("**/api/contracts/lifecycle-ledger?*", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({
-      rows: [],
-      summary: { formal_ledger: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
-      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 }
+      items: [],
+      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      viewCounts: { in_progress: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      stageCounts: {
+        in_approval: 0,
+        pending_seal: 0,
+        pending_archive_upload: 0,
+        pending_archive_confirm_or_confirm: 0,
+        returned_for_revision: 0
+      },
+      effectiveCrossCount: {
+        effectiveTotal: 0,
+        effectiveByCategory: { inside: 0, outside: 0, upward: 0, owner: 0 },
+        unclassifiedCount: 0
+      }
     })
   }));
 
@@ -474,42 +478,72 @@ test("合同工作台直接删除服务端纯净草稿", async ({ page }) => {
 
 test("合同已放弃记录保持只读且不开放复制", async ({ page }, testInfo) => {
   await installSession(page);
-  await page.route("**/api/contracts/workbench?*", (route) => {
-    const view = new URL(route.request().url()).searchParams.get("view") ?? "all";
-    const endedRows = view === "all" ? [{
-      id: "contract-abandoned-1",
-      contractVersionId: "contract-version-abandoned-1",
-      contractNo: "HT-END-001",
+  await page.route("**/api/contracts/workbench-unified*", (route) => {
+    const view = new URL(route.request().url()).searchParams.get("view") ?? "in_progress";
+    const endedRows = view === "ended" ? [{
+      rowKey: "contract_version:contract-version-abandoned-1",
+      recordKind: "contract_version",
+      contractId: "contract-abandoned-1",
+      entityId: "contract-version-abandoned-1",
+      relationship: "inside",
+      relationshipLabel: "表内合同",
+      sourceMode: "new_approval",
+      sourceModeLabel: "新签送审",
+      code: "HT-END-001",
       name: "已放弃材料采购合同",
-      project: "一号项目",
-      counterparty: "示例供应商",
-      amount: "¥0.00",
-      version: "v1",
-      currentNode: "流程已结束",
-      nodeTone: "default",
-      ownerDepartment: "合同部",
-      pendingOwner: "—",
-      stalledFor: "—",
-      returnReason: "—",
-      nextAction: "查看历史",
-      updatedAt: "2026-07-19",
-      lifecycleKind: "approval_draft",
+      versionNo: 1,
+      isSupplementOrChange: false,
+      projectId: "proj-1",
+      projectName: "一号项目",
+      projectContractingMode: "affiliated",
+      partyAName: "我方公司",
+      partyBName: "示例供应商",
+      amountYuan: "0.0000",
+      amountDisplay: "¥0.00",
+      status: "abandoned",
+      statusLabel: "已放弃",
+      bucket: "ended",
+      stage: "ended",
+      stageLabel: "已结束",
+      currentHandlerLabel: "",
+      isMyTurn: false,
+      returnReason: "供应计划取消",
+      ownerUserId: "u-staff",
+      ownerName: "合同经办",
+      createdAt: savedAt,
+      updatedAt: savedAt,
+      targetPath: "/合同管理/contract-abandoned-1?versionId=contract-version-abandoned-1",
+      primaryActionLabel: "查看详情",
+      canDeleteDraft: false,
       draftRevision: 3,
-      lifecycleUpdatedAt: savedAt,
-      abandonedAt: savedAt,
-      abandonReason: "供应计划取消"
+      endedAt: savedAt,
+      retentionProtected: false,
+      canToggleRetention: false,
+      canInitiatePayment: false
     }] : [];
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
-        rows: endedRows,
-        summary: { pending_action: 0, my_drafts: 0, in_approval: 0, pending_seal: 0, pending_archive: 0, effective: 0, all: 1 },
-        meta: { page: 1, pageSize: 20, total: endedRows.length, totalPages: endedRows.length ? 1 : 0 }
+        items: endedRows,
+        meta: { page: 1, pageSize: 20, total: endedRows.length, totalPages: endedRows.length ? 1 : 0 },
+        viewCounts: { in_progress: 0, my_drafts: 0, returned_for_revision: 0, ended: 1 },
+        stageCounts: {
+          in_approval: 0,
+          pending_seal: 0,
+          pending_archive_upload: 0,
+          pending_archive_confirm_or_confirm: 0,
+          returned_for_revision: 0
+        },
+        effectiveCrossCount: {
+          effectiveTotal: 0,
+          effectiveByCategory: { inside: 0, outside: 0, upward: 0, owner: 0 },
+          unclassifiedCount: 0
+        }
       })
     });
   });
   await login(page);
-  await page.goto("/合同工作台?view=all");
+  await page.goto("/合同工作台?view=ended");
   await expect(page.getByText("HT-END-001", { exact: true })).toBeVisible();
   await expect(page.getByText("供应计划取消", { exact: true })).toBeVisible();
   await expect(page.getByText("复制为新草稿", { exact: true })).toHaveCount(0);

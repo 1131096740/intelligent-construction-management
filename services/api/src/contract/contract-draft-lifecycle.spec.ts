@@ -387,6 +387,57 @@ describe("contract draft lifecycle classification", () => {
       })
     });
   });
+
+  it("B10: classifies a freshly created unsubmitted v2 change draft into unsubmitted_draft (my_drafts) while keeping abandon_application", () => {
+    const classification = classifyContractDraftLifecycle({
+      ...pristineFacts,
+      changeType: "change",
+      versionNo: 2,
+      status: "draft",
+      firstSubmittedAt: null
+    });
+    expect(classification).toMatchObject({
+      contractLifecycleStage: "unsubmitted_draft",
+      lifecycleKind: "approval_draft",
+      expectedAction: "abandon_application",
+      capabilities: expect.objectContaining({
+        canEdit: true,
+        canSubmit: true,
+        canAbandon: true,
+        canPhysicallyDelete: false
+      })
+    });
+
+    const v2 = { id: "v2-draft", status: "draft", changeType: "change" };
+    const views = projectContractDraftLifecycleViews(
+      { ownerUserId: "owner-1", voidedAt: null },
+      [v2],
+      new Map([[v2.id, classification]]),
+      "owner-1"
+    );
+    expect(views.matches).toEqual({
+      formal_ledger: false,
+      my_drafts: true,
+      returned_for_revision: false,
+      ended: false
+    });
+
+    // After abandoning an unsubmitted v2 draft, it cleanly classifies into ended_retained without 409.
+    expect(
+      classifyContractDraftLifecycle({
+        ...pristineFacts,
+        changeType: "change",
+        versionNo: 2,
+        status: "abandoned",
+        firstSubmittedAt: null,
+        abandonedAt: new Date("2026-12-20T00:00:00.000Z"),
+        abandonedByUserId: "owner-1",
+        abandonReason: "暂不发起变更"
+      })
+    ).toMatchObject({
+      contractLifecycleStage: "ended_retained"
+    });
+  });
 });
 
 describe("contract draft lifecycle fact loading", () => {

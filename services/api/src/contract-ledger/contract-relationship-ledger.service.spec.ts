@@ -912,4 +912,88 @@ describe("跨页面统一签约关系台账", () => {
     });
   });
 
+  it("B7 & B16: preserves V2 unlimited null amount (never ¥0.00), preserves V2 4-decimal precision without supplements, and exposes authoritative contractId", async () => {
+    const { service, tx } = harness();
+    tx.contract.findMany.mockResolvedValue([
+      { id: "c-v2-open", projectId: "p", code: "HT-OPEN", name: "V2敞口合同", counterparty: "乙1" },
+      { id: "c-v2-prec", projectId: "p", code: "HT-PREC", name: "V2四位小数合同", counterparty: "乙2" }
+    ]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      {
+        id: "v-open",
+        contractId: "c-v2-open",
+        versionNo: 1,
+        effectiveAt: date,
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "company",
+        companyEntityVersionId: "cv",
+        companyEntityNameSnapshot: "我方甲",
+        numericProtocolVersion: 2,
+        amountYuan: null,
+        amountCents: 0n,
+        amountLimitType: "capped"
+      },
+      {
+        id: "v-prec",
+        contractId: "c-v2-prec",
+        versionNo: 1,
+        effectiveAt: date,
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "company",
+        companyEntityVersionId: "cv",
+        companyEntityNameSnapshot: "我方甲",
+        numericProtocolVersion: 2,
+        amountYuan: "12345.6789",
+        amountCents: 1234568n,
+        amountLimitType: "capped"
+      }
+    ]);
+    tx.projectAffiliateContractFact.findMany.mockResolvedValue([]);
+    tx.projectAffiliateCompanyContract.findMany.mockResolvedValue([]);
+
+    const result = await service.list("actor", { section: "contracts", asOf: "2026-10-20" });
+    const openRow = result.rows.find((r) => r.id === "v-open");
+    const precRow = result.rows.find((r) => r.id === "v-prec");
+
+    expect(openRow).toMatchObject({
+      id: "v-open",
+      contractId: "c-v2-open",
+      amountCents: null
+    });
+    expect(openRow?.amountYuan).toBeUndefined();
+    expect(precRow).toMatchObject({
+      id: "v-prec",
+      contractId: "c-v2-prec",
+      amountCents: null,
+      amountYuan: "12345.6789"
+    });
+    expect(result.totals.find((t) => t.relationship === "inside")).toMatchObject({
+      count: 2,
+      unknownAmountCount: 1,
+      knownAmountYuan: "12345.6789"
+    });
+  });
+
+  it("B20: does not filter contractVersion by effectiveAt <= cutoff on payments/settlements section so historical asOf backdating does not degrade rows to unclassified", async () => {
+    const { service, tx } = harness();
+    tx.paymentRequest.findMany.mockResolvedValue([
+      { id: "pr-back", contractId: "c", contractVersionId: "v2", code: "FK-BACK" }
+    ]);
+    tx.paymentExecution.findMany.mockResolvedValue([
+      { id: "pe-back", paymentRequestId: "pr-back", amountCents: 50_000n, paidAt: new Date("2026-10-10T00:00:00.000Z"), paymentSubjectType: "our_company" }
+    ]);
+    const result = await service.list("actor", { section: "payments", asOf: "2026-10-15" });
+    expect(tx.contractVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          effectiveAt: { not: null }
+        })
+      })
+    );
+    expect(result.rows.find((r) => r.id === "pe-back")).toMatchObject({
+      contractId: "c",
+      relationship: "inside"
+    });
+  });
+
 });
