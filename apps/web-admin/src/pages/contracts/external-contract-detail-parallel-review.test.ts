@@ -81,12 +81,14 @@ vi.mock("../../api/external-contract-application.api", () => ({
 vi.mock("../../components/ApprovalProgressPanel.vue", () => ({
   default: defineComponent({
     name: "ApprovalProgressPanel",
-    props: ["businessType", "businessId", "refreshKey"],
+    props: ["businessType", "businessId", "postApprovalBusinessType", "postApprovalPreset", "refreshKey"],
     emits: ["loaded"],
     setup(props, { emit }) {
       return () => h("approval-progress-panel-stub", {
         businessType: props.businessType,
         businessId: props.businessId,
+        postApprovalBusinessType: props.postApprovalBusinessType,
+        postApprovalPreset: props.postApprovalPreset,
         refreshKey: props.refreshKey,
         onEmitLoaded: (flow: unknown) => emit("loaded", flow)
       });
@@ -447,13 +449,15 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     const root = mountPage();
     await flush();
 
-    // 1. Visual approval flowchart mounted with expected props
+    // 1. Visual approval flowchart mounted with expected unified 2-in-1 props
     const panel = allNodes(root).find((n) => n.tag === "approval-progress-panel-stub");
     expect(panel).toBeDefined();
     expect(panel?.props).toMatchObject({
       businessType: "external_contract_application",
       businessId: "ext-parallel-1",
-      refreshKey: "ext-parallel-1:in_approval:ai-9:1"
+      postApprovalBusinessType: "external_contract_post_approval",
+      postApprovalPreset: "outside",
+      refreshKey: "ext-parallel-1:in_approval:ai-9:1:::0"
     });
 
     // 2. Multi-duty radio group rendered inside JgInlineApprovalPanel and defaults to duty[0] (nodeIndex=1: selfReview=true, risk=false)
