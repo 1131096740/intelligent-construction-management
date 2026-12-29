@@ -1757,6 +1757,8 @@ function initPayment() {
   paymentDialogError.value = "";
   paymentDirectorProxyReason.value = pending?.directorProxyReason ?? "";
   paymentBankFeeYuan.value = pending?.bankFeeCents ? centsTextToYuanText(pending.bankFeeCents).replaceAll(",", "") : "";
+  paymentVoidRemainingAfterPay.value = Boolean(pending?.voidRemainingAfterPayment);
+  paymentVoidRemainingReason.value = pending?.voidRemainingReason ?? "";
   paymentVoucherFiles.value = [];
   fundingScopeKey.value = "";
   fundingOpeningTreatment.value = "not_included";
@@ -1903,6 +1905,21 @@ const paymentConfirmFacts = computed<SensitiveActionFact[]>(() => {
   } else if (row.payeeBankAccountSnapshot?.trim()) {
     bankDetails.push({ label: "收款银行账号", value: row.payeeBankAccountSnapshot.trim() });
   }
+  const activeVoidRemaining = Boolean(
+    frozenPayment.value?.voidRemainingAfterPayment ||
+      (paymentVoidRemainingAfterPay.value && paymentRemainingAfterEnterCents.value > 0n)
+  );
+  const activeVoidReason =
+    frozenPayment.value?.voidRemainingReason ?? paymentVoidRemainingReason.value.trim();
+  const activeVoidRemainingCents = (() => {
+    if (!activeVoidRemaining) return "0";
+    if (frozenPayment.value) {
+      const rem = claimRemainingCentsForVoid.value;
+      const entered = BigInt(frozenPayment.value.amountCents || "0");
+      return (rem > entered ? rem - entered : 0n).toString();
+    }
+    return paymentRemainingAfterEnterCents.value.toString();
+  })();
   return [
     { label: "单据编号", value: row.code },
     { label: "本次实付金额", value: activeAmount ? amount(activeAmount) : "—", emphasis: true },
@@ -1913,6 +1930,13 @@ const paymentConfirmFacts = computed<SensitiveActionFact[]>(() => {
     { label: "付款方式", value: activeMethod ? formatPaymentMethodLabel(activeMethod) : "—" },
     ...(isDirectorProxyPayment.value && (frozenPayment.value?.directorProxyReason || paymentDirectorProxyReason.value.trim())
       ? [{ label: "财务主管代办原因", value: frozenPayment.value?.directorProxyReason ?? paymentDirectorProxyReason.value.trim() }]
+      : []),
+    ...(activeVoidRemaining
+      ? [{
+          label: "结清处理",
+          value: `同步永久作废剩余未付 ${amount(activeVoidRemainingCents)}（原因：${activeVoidReason}）`,
+          emphasis: true
+        }]
       : [])
   ];
 });
@@ -1963,6 +1987,12 @@ function validatePayment(confirmationPassword?: string) {
     paymentBankFeeYuan.value,
     registeredFundingMode.value && payer.value?.kind === "company"
   );
+  const shouldVoidRemaining =
+    paymentVoidRemainingAfterPay.value && paymentRemainingAfterEnterCents.value > 0n;
+  const voidReasonText = paymentVoidRemainingReason.value.trim();
+  if (shouldVoidRemaining && (voidReasonText.length < 2 || voidReasonText.length > 500)) {
+    throw new Error("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+  }
 }
 
 async function recordPayment(confirmationPassword: string) {
@@ -2074,19 +2104,50 @@ const canVoidClaimRemaining = computed(() =>
 const claimApprovedCentsForVoid = computed(() => {
   if (!detail.value) return 0n;
   if (detail.value.claimType === "loan") return BigInt(detail.value.requestedAmountCents || "0");
-  return BigInt(detail.value.companyPayableAmountCents || "0");
+  return BigInt(computeExpenseClaimFundsSummary(detail.value).payableCents || "0");
 });
 
-const claimPaidCentsForVoid = computed(() => BigInt(detail.value?.fundedAmountCents || "0"));
+const claimPaidCentsForVoid = computed(() => {
+  if (!detail.value) return 0n;
+  return BigInt(computeExpenseClaimFundsSummary(detail.value).netPaidCents || "0");
+});
 
 const claimRemainingCentsForVoid = computed(() => {
   if (!detail.value) return 0n;
-  if (detail.value.claimType === "loan") {
-    const rem = claimApprovedCentsForVoid.value - BigInt(detail.value.voidedRemainingAmountCents || "0") - claimPaidCentsForVoid.value;
-    return rem > 0n ? rem : 0n;
+  return BigInt(computeExpenseClaimFundsSummary(detail.value).remainingPayableCents || "0");
+});
+
+const isFullVoidForClaim = computed(() => {
+  if (!detail.value) return false;
+  if (claimPaidCentsForVoid.value !== 0n) return false;
+  if (detail.value.claimType === "loan") return true;
+  return BigInt(detail.value.loanOffsetAmountCents || "0") === 0n;
+});
+
+const claimVoidedRemainingNotice = computed(() => {
+  const row = detail.value;
+  if (!row) return null;
+  let voidedCents = 0n;
+  try {
+    voidedCents = BigInt(row.voidedRemainingAmountCents || "0");
+  } catch {
+    voidedCents = 0n;
   }
-  const rem = BigInt(detail.value.paymentCapacity?.remainingPayableCents ?? (claimApprovedCentsForVoid.value > claimPaidCentsForVoid.value ? (claimApprovedCentsForVoid.value - claimPaidCentsForVoid.value).toString() : "0"));
-  return rem > 0n ? rem : 0n;
+  if (voidedCents <= 0n && !row.closedShortAt) return null;
+  const parts: string[] = [];
+  if (voidedCents > 0n) {
+    parts.push(`已作废余款 ${amount(voidedCents.toString())}`);
+  }
+  if (row.closedShortReason?.trim()) {
+    parts.push(`原因：${row.closedShortReason.trim()}`);
+  }
+  if (row.closedShortAt) {
+    parts.push(`时间：${date(row.closedShortAt)}`);
+  }
+  return {
+    title: row.status === "voided" ? "本费用申请已整单作废" : "本费用申请已按实结清（余款已作废）",
+    message: parts.join(" · ") || "已完成剩余未付金额作废处理。"
+  };
 });
 
 const paymentRemainingAfterEnterCents = computed(() => {
@@ -2098,6 +2159,14 @@ const paymentRemainingAfterEnterCents = computed(() => {
     return totalRem - entered;
   } catch {
     return 0n;
+  }
+});
+
+watch(paymentRemainingAfterEnterCents, (rem) => {
+  if (frozenPayment.value) return;
+  if (rem <= 0n) {
+    paymentVoidRemainingAfterPay.value = false;
+    paymentVoidRemainingReason.value = "";
   }
 });
 
@@ -2128,7 +2197,7 @@ async function confirmVoidClaimRemaining(payload: { reason: string; confirmation
   try {
     await voidExpenseClaimRemainingWithCapability(detail.value.id, payload);
     voidRemainingDialogVisible.value = false;
-    toastSuccess(claimPaidCentsForVoid.value === 0n ? "已整单作废该待付申请单" : "已按实结清并作废剩余未付金额");
+    toastSuccess(isFullVoidForClaim.value ? "已整单作废该待付申请单" : "已按实结清并作废剩余未付金额");
     await loadDetail();
   } catch (err) {
     voidRemainingError.value = formatUnknownApiError(err, "作废剩余未付金额失败");
@@ -2560,11 +2629,21 @@ onBeforeUnmount(() => {
   window.removeEventListener("beforeunload", handleActionBeforeUnload);
 });
 
-watch([() => route.params.claimId, () => props.actionPage, () => auth.user?.id], ([claimId, actionPage], [prevClaimId, prevActionPage]) => {
+watch([() => route.params.claimId, () => props.actionPage, () => auth.user?.id], ([claimId, actionPage, userId], [prevClaimId, prevActionPage, prevUserId]) => {
+  if (userId !== prevUserId) {
+    paymentVoidRemainingAfterPay.value = false;
+    paymentVoidRemainingReason.value = "";
+    voidRemainingDialogVisible.value = false;
+    voidRemainingError.value = null;
+  }
   if (claimId !== prevClaimId || actionPage !== prevActionPage) {
     initialActionDigest = "";
     initializedActionContextKey = "";
     bypassActionLeaveGuard = false;
+    paymentVoidRemainingAfterPay.value = false;
+    paymentVoidRemainingReason.value = "";
+    voidRemainingDialogVisible.value = false;
+    voidRemainingError.value = null;
     if (claimId !== prevClaimId) {
       loadRequestSeq += 1;
       detail.value = null;
@@ -2628,6 +2707,10 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   if (!props.workbenchAction || !route.params.claimId) return;
   detail.value = null;
   actionError.value = "";
+  paymentVoidRemainingAfterPay.value = false;
+  paymentVoidRemainingReason.value = "";
+  voidRemainingDialogVisible.value = false;
+  voidRemainingError.value = null;
   void loadDetail();
 });
 let openedWorkbenchPaymentScope = "";
@@ -3193,7 +3276,7 @@ watch(
               :disabled="submitting || voidRemainingLoading"
               @click="openVoidRemainingDialog"
             >
-              {{ claimPaidCentsForVoid === 0n ? '作废待付单' : '作废剩余未付' }}
+              {{ isFullVoidForClaim ? '作废待付单' : '作废剩余未付' }}
             </t-button>
             <ExpenseClaimLoanFundsPanel
               v-if="detail.claimType === 'loan'"
@@ -3297,7 +3380,13 @@ watch(
           :action-context="detail.claimType === 'loan' ? '登记公共现金放款' : '登记公共现金实付'"
         />
         <t-alert
-          v-if="!workbenchAction && !actionPage && (detail.status === 'voided' || detail.status === 'withdrawn')"
+          v-if="!workbenchAction && !actionPage && claimVoidedRemainingNotice"
+          theme="info"
+          :title="claimVoidedRemainingNotice.title"
+          :message="claimVoidedRemainingNotice.message"
+        />
+        <t-alert
+          v-else-if="!workbenchAction && !actionPage && (detail.status === 'voided' || detail.status === 'withdrawn')"
           theme="info"
           message="本费用申请已放弃并移出主台账，历史填写与审批记录仅作留痕查看。"
         />
@@ -3756,7 +3845,7 @@ watch(
       :approved-yuan-text="formatPlainYuanFromCentsBig(claimApprovedCentsForVoid)"
       :paid-yuan-text="formatPlainYuanFromCentsBig(claimPaidCentsForVoid)"
       :remaining-yuan-text="formatPlainYuanFromCentsBig(claimRemainingCentsForVoid)"
-      :is-zero-paid="claimPaidCentsForVoid === 0n"
+      :is-zero-paid="isFullVoidForClaim"
       :error-message="voidRemainingError"
       @confirm="confirmVoidClaimRemaining"
     />

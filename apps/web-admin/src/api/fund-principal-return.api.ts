@@ -40,6 +40,8 @@ export interface PrincipalReturnApplication {
   canReduce: boolean;
   canVoidRemaining?: boolean;
   canPay: boolean;
+  closedShortAt?: string | null;
+  closedShortReason?: string | null;
   payments: PrincipalReturnPayment[];
 }
 export interface PrincipalReturnSource {

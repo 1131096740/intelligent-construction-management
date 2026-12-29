@@ -42,6 +42,7 @@ import {
   validateDirectorProxyReason
 } from "../../lib/payment-execution-role";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
+import { formatBeijingDateTime } from "../../lib/date-display";
 import { formatYuanDisplay } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
@@ -304,18 +305,70 @@ const voidReturnTarget = ref<PrincipalReturnApplication | null>(null);
 const voidReturnLoading = ref(false);
 const voidReturnError = ref<string | null>(null);
 
+function parsePrincipalYuanUnits(raw: string | null | undefined): bigint | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = raw.replaceAll(",", "").trim();
+  if (!cleaned) return null;
+  const match = /^(\d+)(?:\.(\d{1,4}))?$/u.exec(cleaned);
+  if (!match) return null;
+  return BigInt(match[1]!) * 10_000n + BigInt((match[2] ?? "").padEnd(4, "0"));
+}
+
+function formatPrincipalUnitsToPlainYuan(units: bigint): string {
+  const abs = units < 0n ? -units : units;
+  return `${abs / 10_000n}.${(abs % 10_000n).toString().padStart(4, "0")}`;
+}
+
+function isZeroPrincipalYuan(raw: string | null | undefined): boolean {
+  const units = parsePrincipalYuanUnits(raw);
+  return units === null || units === 0n;
+}
+
+function principalReturnRemainingPlainYuan(app: PrincipalReturnApplication): string {
+  const approvedUnits = parsePrincipalYuanUnits(app.approvedYuan ?? app.requestedYuan) ?? 0n;
+  const paidUnits = parsePrincipalYuanUnits(app.paidYuan) ?? 0n;
+  const rem = approvedUnits > paidUnits ? approvedUnits - paidUnits : 0n;
+  return formatPrincipalUnitsToPlainYuan(rem);
+}
+
+function principalReturnShortClosedSummary(app: PrincipalReturnApplication): string {
+  if (!app.closedShortAt && !app.closedShortReason) return "";
+  const reqUnits = parsePrincipalYuanUnits(app.requestedYuan) ?? 0n;
+  const effUnits = parsePrincipalYuanUnits(app.approvedYuan ?? app.paidYuan) ?? 0n;
+  const voidedUnits = reqUnits > effUnits ? reqUnits - effUnits : 0n;
+  const parts: string[] = [];
+  if (voidedUnits > 0n) {
+    parts.push(`已作废余款 ${formatYuanDisplay(formatPrincipalUnitsToPlainYuan(voidedUnits))}`);
+  } else {
+    parts.push("已按实结清（余款已作废）");
+  }
+  if (app.closedShortReason?.trim()) {
+    parts.push(`原因：${app.closedShortReason.trim()}`);
+  }
+  if (app.closedShortAt) {
+    parts.push(`时间：${formatBeijingDateTime(app.closedShortAt, { seconds: true })}`);
+  }
+  return parts.join(" · ");
+}
+
 const payRemainingAfterEnterYuan = computed<string | null>(() => {
   if (selected.value?.kind !== "pay") return null;
   const app = selected.value.application;
-  const approved = Number(app.approvedYuan ?? app.requestedYuan);
-  const paid = Number(app.paidYuan);
-  const totalRem = Math.round((approved - paid) * 100);
-  if (totalRem <= 0) return null;
-  const entered = Number(form.amount.trim());
-  if (!Number.isFinite(entered) || entered <= 0) return null;
-  const enteredCents = Math.round(entered * 100);
-  if (enteredCents >= totalRem) return null;
-  return ((totalRem - enteredCents) / 100).toFixed(2);
+  const approvedUnits = parsePrincipalYuanUnits(app.approvedYuan ?? app.requestedYuan);
+  const paidUnits = parsePrincipalYuanUnits(app.paidYuan);
+  if (approvedUnits === null || paidUnits === null) return null;
+  const totalRemUnits = approvedUnits - paidUnits;
+  if (totalRemUnits <= 0n) return null;
+  const enteredUnits = parsePrincipalYuanUnits(form.amount);
+  if (enteredUnits === null || enteredUnits <= 0n || enteredUnits >= totalRemUnits) return null;
+  return formatPrincipalUnitsToPlainYuan(totalRemUnits - enteredUnits);
+});
+
+watch(payRemainingAfterEnterYuan, (val) => {
+  if (val === null) {
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
+  }
 });
 
 function openVoidPrincipalReturnDialog(app: PrincipalReturnApplication) {
@@ -334,28 +387,42 @@ async function confirmVoidPrincipalReturnRemaining(payload: {
   try {
     const scopeVersion = actorVersion;
     const isCurrent = () => scopeVersion === actorVersion;
+    const freshModel = await fetchPrincipalReturns(isCurrent);
+    if (!isCurrent()) return;
+    const freshApp = freshModel.items
+      .flatMap((source) => source.applications)
+      .find((item) => item.id === app.id);
+    if (!freshApp || !freshApp.canVoidRemaining || freshApp.revision !== app.revision) {
+      throw new Error("当前本金归还申请状态或权限已变化，请刷新页面后核对");
+    }
     await actOnPrincipalReturn(
       {
         idempotencyKey: crypto.randomUUID(),
         kind: "act",
-        applicationId: app.id,
+        applicationId: freshApp.id,
         requiresPassword: true,
         input: {
           action: "reduce",
-          expectedRevision: app.revision,
-          reducedYuan: app.paidYuan,
+          expectedRevision: freshApp.revision,
+          reducedYuan: freshApp.paidYuan,
           reason: payload.reason
         }
       },
       payload.confirmationPassword,
       isCurrent
     );
+    if (!isCurrent()) return;
     voidReturnTarget.value = null;
-    notice.value =
-      Number(app.paidYuan) === 0
-        ? "已整单作废该未付本金归还申请。"
-        : "已按实结清并作废剩余未付本金。";
+    notice.value = isZeroPrincipalYuan(freshApp.paidYuan)
+      ? "已整单作废该未付本金归还申请。"
+      : "已按实结清并作废剩余未付本金。";
     await load();
+    if (!isCurrent()) return;
+    emit("mutated", {
+      applicationId: freshApp.id,
+      kind: "act",
+      action: "reduce"
+    });
   } catch (err) {
     voidReturnError.value = formatUnknownApiError(err, "作废本金归还剩余未付失败");
   } finally {
@@ -536,7 +603,11 @@ watch(
     selected.value = null;
     form.directorProxyReason = "";
     form.bankFeeYuan = "";
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
     form.password = "";
+    voidReturnTarget.value = null;
+    voidReturnError.value = null;
     recoveryPassword.value = "";
     storageReady.value = false;
     pending.value = null;
@@ -561,7 +632,11 @@ watch(
     notice.value = "";
     form.directorProxyReason = "";
     form.bankFeeYuan = "";
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
     form.password = "";
+    voidReturnTarget.value = null;
+    voidReturnError.value = null;
     recoveryPassword.value = "";
     reverseTarget.value = null;
     reverseError.value = "";
@@ -583,6 +658,8 @@ function open(selection: Selection) {
     note: prefillDraft ? (selection.application.reason ?? "") : "",
     directorProxyReason: "",
     bankFeeYuan: "",
+    voidRemainingAfterPayment: false,
+    voidRemainingReason: "",
     password: ""
   });
   allocations.value = {};
@@ -594,6 +671,8 @@ function close() {
   selected.value = null;
   form.directorProxyReason = "";
   form.bankFeeYuan = "";
+  form.voidRemainingAfterPayment = false;
+  form.voidRemainingReason = "";
   form.password = "";
 }
 
@@ -743,6 +822,8 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
       selected.value = null;
       form.directorProxyReason = "";
       form.bankFeeYuan = "";
+      form.voidRemainingAfterPayment = false;
+      form.voidRemainingReason = "";
       form.password = "";
       notice.value =
         result.kind === "recorded"
@@ -1134,6 +1215,11 @@ async function submitReversePayment() {
                   </template>
                   · 已付 {{ formatLedgerMoney(application.paidYuan) }}
                 </p>
+                <t-alert
+                  v-if="principalReturnShortClosedSummary(application)"
+                  theme="info"
+                  :message="principalReturnShortClosedSummary(application)"
+                />
                 <ul v-if="application.payments.length">
                   <li
                     v-for="payment in application.payments"
@@ -1276,7 +1362,7 @@ async function submitReversePayment() {
                     :disabled="!storageReady || busy || !!pending || voidReturnLoading"
                     @click="openVoidPrincipalReturnDialog(application)"
                   >
-                    {{ Number(application.paidYuan) === 0 ? "作废待付单" : "作废剩余未付" }}
+                    {{ isZeroPrincipalYuan(application.paidYuan) ? "作废待付单" : "作废剩余未付" }}
                   </t-button>
                 </div>
               </div>
@@ -1381,6 +1467,11 @@ async function submitReversePayment() {
             · 批准 {{ formatYuanDisplay(application.approvedYuan) }}
           </template> · 已付 {{ formatYuanDisplay(application.paidYuan) }}
         </p>
+        <t-alert
+          v-if="principalReturnShortClosedSummary(application)"
+          theme="info"
+          :message="principalReturnShortClosedSummary(application)"
+        />
         <ul v-if="application.payments.length">
           <li
             v-for="payment in application.payments"
@@ -1515,6 +1606,15 @@ async function submitReversePayment() {
             @click="open({ kind: 'pay', application })"
           >
             {{ payRowButtonLabel }}
+          </t-button>
+          <t-button
+            v-if="application.canVoidRemaining"
+            theme="danger"
+            variant="outline"
+            :disabled="!storageReady || busy || !!pending || voidReturnLoading"
+            @click="openVoidPrincipalReturnDialog(application)"
+          >
+            {{ isZeroPrincipalYuan(application.paidYuan) ? "作废待付单" : "作废剩余未付" }}
           </t-button>
         </div>
       </div>
@@ -1713,12 +1813,12 @@ async function submitReversePayment() {
       :loading="voidReturnLoading"
       :code="voidReturnTarget.id.slice(0, 8).toUpperCase()"
       title-label="本金归还申请单"
-      :approved-yuan-text="Number(voidReturnTarget.approvedYuan ?? voidReturnTarget.requestedYuan).toFixed(2)"
-      :paid-yuan-text="Number(voidReturnTarget.paidYuan).toFixed(2)"
-      :remaining-yuan-text="Math.max(0, Number(voidReturnTarget.approvedYuan ?? voidReturnTarget.requestedYuan) - Number(voidReturnTarget.paidYuan)).toFixed(2)"
-      :is-zero-paid="Number(voidReturnTarget.paidYuan) === 0"
+      :approved-yuan-text="voidReturnTarget.approvedYuan ?? voidReturnTarget.requestedYuan"
+      :paid-yuan-text="voidReturnTarget.paidYuan"
+      :remaining-yuan-text="principalReturnRemainingPlainYuan(voidReturnTarget)"
+      :is-zero-paid="isZeroPrincipalYuan(voidReturnTarget.paidYuan)"
       :error-message="voidReturnError"
-      @update:visible="(v) => { if (!v) voidReturnTarget = null; }"
+      @update:visible="(v) => { if (!v) { voidReturnTarget = null; voidReturnError = null; } }"
       @confirm="confirmVoidPrincipalReturnRemaining"
     />
   </section>

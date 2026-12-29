@@ -117,6 +117,12 @@
         :refresh-key="`${paymentProgressBusinessType}:${paymentProgressBusinessId}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
       />
       <t-alert
+        v-if="paymentVoidedRemainingNotice"
+        theme="info"
+        :title="paymentVoidedRemainingNotice.title"
+        :message="paymentVoidedRemainingNotice.message"
+      />
+      <t-alert
         v-if="paymentDetail.paymentPlanId"
         theme="info"
         data-testid="payment-detail-plan-source-banner"
@@ -470,21 +476,28 @@
             </t-button>
           </div>
           <div
-            v-if="canVoidPaymentRemaining"
+            v-if="showVoidPaymentRemainingCta"
             class="payment-execution-cta"
           >
             <div>
               <strong>{{ paymentPaidCentsForVoid === 0n ? '作废未付申请单' : '作废剩余未付金额' }}</strong>
-              <span>如实际付款少于批准金额或本单不再付款，可直接作废剩余未付金额 ¥{{ formatPaymentVoidPlainYuan(paymentRemainingCentsForVoid) }}。</span>
+              <span>
+                {{
+                  canVoidPaymentRemaining
+                    ? `如实际付款少于批准金额或本单不再付款，可直接作废剩余未付金额 ${formatCents(paymentRemainingCentsForVoid.toString())}。`
+                    : (voidPaymentRemainingDisabledReason || '当前申请单暂不可作废剩余未付金额。')
+                }}
+              </span>
             </div>
-            <t-button
+            <JgActionButton
               theme="danger"
               variant="outline"
-              :disabled="voidPaymentRemainingLoading"
+              :disabled="!canVoidPaymentRemaining || voidPaymentRemainingLoading"
+              :disabled-reason="!canVoidPaymentRemaining ? voidPaymentRemainingDisabledReason : ''"
               @click="openVoidPaymentRemainingDialog"
             >
               {{ paymentPaidCentsForVoid === 0n ? '作废待付单' : '作废剩余未付' }}
-            </t-button>
+            </JgActionButton>
           </div>
           <JgVoidRemainingPaymentDialog
             v-if="paymentDetail"
@@ -2132,6 +2145,7 @@ const hasMainScreenActions = computed(
     isPaymentActionEnabled("abandon_application") ||
     Boolean(paymentDetail.value?.remainderWithdrawalContext && isPaymentActionEnabled("withdraw_remainder")) ||
     (canUseRegisteredExecutionEntry.value && !paymentReviewEnabled.value) ||
+    showVoidPaymentRemainingCta.value ||
     hasSecondaryActionGrid.value
 );
 const assignmentUserOptions = computed(() =>
@@ -2471,6 +2485,8 @@ function clearPaymentDetailTransientState() {
   paymentApprovalCapability.value = null;
   paymentDetail.value = null;
   detailLoading.value = false;
+  voidPaymentRemainingVisible.value = false;
+  voidPaymentRemainingError.value = null;
   paymentDetailLoadError.value = "";
   selectedTab.value = null;
   actionMessage.value = "";
@@ -3331,9 +3347,40 @@ const voidPaymentRemainingVisible = ref(false);
 const voidPaymentRemainingLoading = ref(false);
 const voidPaymentRemainingError = ref<string | null>(null);
 
-const canVoidPaymentRemaining = computed(() =>
-  Boolean(paymentDetail.value?.canVoidRemaining)
+const voidPaymentRemainingAction = computed(() =>
+  paymentActionByKey.value.get("void_remaining") ?? null
 );
+
+const showVoidPaymentRemainingCta = computed(() =>
+  Boolean(voidPaymentRemainingAction.value) || Boolean(paymentDetail.value?.canVoidRemaining)
+);
+
+const canVoidPaymentRemaining = computed(() =>
+  voidPaymentRemainingAction.value
+    ? isPaymentActionEnabled("void_remaining")
+    : Boolean(paymentDetail.value?.canVoidRemaining)
+);
+
+const voidPaymentRemainingDisabledReason = computed(() =>
+  voidPaymentRemainingAction.value?.disabledReason ?? ""
+);
+
+const paymentVoidedRemainingNotice = computed(() => {
+  const detail = paymentDetail.value;
+  if (!detail?.remainingVoidedAt) return null;
+  const amountText = detail.remainingWithdrawnCents
+    ? formatCents(detail.remainingWithdrawnCents)
+    : "—";
+  const reasonText = detail.remainingVoidReason?.trim();
+  const timeText = formatBeijingDateTime(detail.remainingVoidedAt, { seconds: true });
+  const parts = [`已作废余款 ${amountText}`];
+  if (reasonText) parts.push(`原因：${reasonText}`);
+  if (timeText && timeText !== "—") parts.push(`时间：${timeText}`);
+  return {
+    title: paymentPaidCentsForVoid.value === 0n ? "本付款申请单已整单作废" : "本付款申请单已按实结清（余款已作废）",
+    message: parts.join(" · ")
+  };
+});
 
 const paymentPaidCentsForVoid = computed(() =>
   BigInt(paymentDetail.value?.paidAmountCents ?? "0")
@@ -3370,6 +3417,7 @@ function formatPaymentVoidPlainYuan(cents: bigint): string {
 }
 
 function openVoidPaymentRemainingDialog() {
+  if (!canVoidPaymentRemaining.value) return;
   voidPaymentRemainingError.value = null;
   voidPaymentRemainingVisible.value = true;
 }
@@ -3387,7 +3435,7 @@ async function voidPaymentRequestRemainingWithCapability(
 }
 
 async function confirmVoidPaymentRemaining(payload: { reason: string; confirmationPassword: string }) {
-  const targetId = paymentDetail.value?.paymentId ?? paymentDetail.value?.id;
+  const targetId = paymentDetail.value?.id;
   if (!targetId || voidPaymentRemainingLoading.value) return;
   voidPaymentRemainingLoading.value = true;
   voidPaymentRemainingError.value = null;

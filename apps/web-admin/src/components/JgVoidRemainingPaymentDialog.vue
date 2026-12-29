@@ -66,18 +66,18 @@ function handleClose() {
 }
 
 function handleConfirm() {
+  if (props.loading) return;
   const trimmedReason = reason.value.trim();
   if (trimmedReason.length < 2 || trimmedReason.length > 500) {
     localError.value = "请填写作废原因（2-500字）";
     return;
   }
-  const pwd = confirmationPassword.value.trim();
-  if (!pwd) {
+  if (!confirmationPassword.value.trim()) {
     localError.value = "请输入本人当前登录密码进行二次确认";
     return;
   }
   localError.value = null;
-  emit("confirm", { reason: trimmedReason, confirmationPassword: pwd });
+  emit("confirm", { reason: trimmedReason, confirmationPassword: confirmationPassword.value });
 }
 </script>
 

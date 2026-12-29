@@ -2011,9 +2011,14 @@ const spotVoidDialogError = ref<string | null>(null);
 const spotRemainingCentsForVoid = computed<bigint>(() => {
   const d = detail.value;
   if (!d) return 0n;
-  const raw = d.payment.remainingCompanyPaymentAmountCents ?? d.companyPayment?.remainingAmountCents ?? "0";
+  const raw =
+    d.payment.remainingCompanyPaymentAmountCents ??
+    d.companyPayment?.remainingAmountCents ??
+    d.payment.remainingAmountCents ??
+    "0";
   try {
-    return BigInt(raw);
+    const val = BigInt(raw);
+    return val > 0n ? val : 0n;
   } catch {
     return 0n;
   }
@@ -2022,9 +2027,14 @@ const spotRemainingCentsForVoid = computed<bigint>(() => {
 const spotPaidCentsForVoid = computed<bigint>(() => {
   const d = detail.value;
   if (!d) return 0n;
-  const raw = d.payment.paidAmountCents ?? d.companyPayment?.paidAmountCents ?? "0";
+  const raw =
+    d.payment.paidAmountCents ??
+    d.companyPayment?.paidAmountCents ??
+    d.payment.actualPaidAmountCents ??
+    "0";
   try {
-    return BigInt(raw);
+    const val = BigInt(raw);
+    return val > 0n ? val : 0n;
   } catch {
     return 0n;
   }
@@ -2041,6 +2051,32 @@ const spotApprovedCentsForVoid = computed<bigint>(() => {
   }
 });
 
+const spotShortClosedNotice = computed(() => {
+  const p = payment.value;
+  if (!p) return null;
+  let canceledCents = 0n;
+  try {
+    canceledCents = BigInt(p.canceledCompanyPaymentAmountCents ?? "0");
+  } catch {
+    canceledCents = 0n;
+  }
+  if (!p.closedShortAt && canceledCents <= 0n) return null;
+  const parts: string[] = [];
+  if (canceledCents > 0n) {
+    parts.push(`已作废余款 ${formatCentsDisplay(canceledCents.toString())}`);
+  }
+  if (p.closedShortReason?.trim()) {
+    parts.push(`原因：${p.closedShortReason.trim()}`);
+  }
+  if (p.closedShortAt) {
+    parts.push(`时间：${dateTime(p.closedShortAt)}`);
+  }
+  return {
+    title: p.status === "voided" ? "本零星材料付款单已整单作废" : "本零星材料付款单已按实结清（余款已作废）",
+    message: parts.join(" · ") || "已完成剩余未付金额作废处理。"
+  };
+});
+
 function formatSpotPlainYuan(cents: bigint): string {
   const abs = cents < 0n ? -cents : cents;
   return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
@@ -2049,11 +2085,36 @@ function formatSpotPlainYuan(cents: bigint): string {
 function spotRemainingAfterEnterCents(amountYuanText: string): bigint {
   const totalRem = spotRemainingCentsForVoid.value;
   if (totalRem <= 0n) return 0n;
-  const num = Number((amountYuanText || "").trim());
-  if (!Number.isFinite(num) || num <= 0) return 0n;
-  const entered = BigInt(Math.round(num * 100));
-  if (entered <= 0n || entered >= totalRem) return 0n;
-  return totalRem - entered;
+  const trimmed = (amountYuanText || "").trim();
+  if (!trimmed) return 0n;
+  try {
+    const entered = BigInt(yuanTextToCentsText(trimmed));
+    if (entered <= 0n || entered >= totalRem) return 0n;
+    return totalRem - entered;
+  } catch {
+    return 0n;
+  }
+}
+
+function handleSpotExecutionAmountChange(amountYuanText: string) {
+  if (executionAttempt.value) return;
+  if (spotRemainingAfterEnterCents(amountYuanText) <= 0n) {
+    spotVoidRemainingAfterPay.value = false;
+    spotVoidRemainingReason.value = "";
+  }
+}
+
+function validateSpotExecutionExtra(payload: { amountYuan: string; paidAt: string }): string {
+  if (executionAttempt.value) return "";
+  const remainingAfter = spotRemainingAfterEnterCents(payload.amountYuan);
+  const shouldVoidSpotRemaining = spotVoidRemainingAfterPay.value && remainingAfter > 0n;
+  if (shouldVoidSpotRemaining) {
+    const reason = spotVoidRemainingReason.value.trim();
+    if (reason.length < 2 || reason.length > 500) {
+      return "勾选作废剩余未付金额时，请填写作废原因（2-500字）";
+    }
+  }
+  return "";
 }
 
 function openSpotVoidDialog() {
@@ -2109,6 +2170,12 @@ async function prepareExecutionAttempt(
     bankFeeYuan.value,
     Boolean(registeredFunding && registeredFunding.scopeKey !== "public_cash")
   );
+  const remainingAfter = spotRemainingAfterEnterCents(payload.amountYuan);
+  const shouldVoidSpotRemaining = spotVoidRemainingAfterPay.value && remainingAfter > 0n;
+  const spotVoidReason = spotVoidRemainingReason.value.trim();
+  if (shouldVoidSpotRemaining && (spotVoidReason.length < 2 || spotVoidReason.length > 500)) {
+    throw new Error("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
+  }
   const actualPayerName = fundingAccount.value?.name;
   const prepared = await prepareSpotExecutionWithUploads(
     {
@@ -2129,12 +2196,6 @@ async function prepareExecutionAttempt(
       ),
     payload.paymentMethod === "cash" ? "请上传商家收据" : "请上传付款成功凭证"
   );
-  const remainingAfter = spotRemainingAfterEnterCents(payload.amountYuan);
-  const shouldVoidSpotRemaining = spotVoidRemainingAfterPay.value && remainingAfter > 0n;
-  const spotVoidReason = spotVoidRemainingReason.value.trim();
-  if (shouldVoidSpotRemaining && (spotVoidReason.length < 2 || spotVoidReason.length > 500)) {
-    throw new Error("勾选作废剩余未付金额时，请填写作废原因（2-500字）");
-  }
   return { ...prepared, amountYuan: payload.amountYuan, paidAtInput: payload.paidAt,
     ...(normalizedProxyReason ? { directorProxyReason: normalizedProxyReason } : {}),
     ...(bankFeeCents ? { bankFeeCents } : {}),
@@ -2165,6 +2226,8 @@ function openExecution(trigger: HTMLElement | null = null) {
   bankFeeYuan.value = executionAttempt.value?.bankFeeCents
     ? centsTextToYuanText(executionAttempt.value.bankFeeCents).replaceAll(",", "")
     : "";
+  spotVoidRemainingAfterPay.value = Boolean(executionAttempt.value?.voidRemainingAfterPayment);
+  spotVoidRemainingReason.value = executionAttempt.value?.voidRemainingReason ?? "";
   fundingAmounts.value = {};
   fundingLoading.value = false;
   fundingError.value = "";
@@ -2482,6 +2545,10 @@ function resetExecutionEditorState() {
   clearExecutionFocusRestore();
   executionVisible.value = false;
   executionError.value = "";
+  spotVoidRemainingAfterPay.value = false;
+  spotVoidRemainingReason.value = "";
+  spotVoidDialogVisible.value = false;
+  spotVoidDialogError.value = null;
   clearExecutionCoordinates();
   resetExecutionAttempt();
 }
@@ -2587,7 +2654,12 @@ async function submitRefund() {
 function cancelConfirmation() {
   confirmationError.value = "";
 }
-function resetExecutionAttempt() { executionAttempt.value = null; executionError.value = ""; }
+function resetExecutionAttempt() {
+  executionAttempt.value = null;
+  executionError.value = "";
+  spotVoidRemainingAfterPay.value = false;
+  spotVoidRemainingReason.value = "";
+}
 function selectedUploadFiles(files: UploadFile[]) { return files.map((file) => file.raw).filter((file): file is File => file instanceof File); }
 function paymentDraftPreparationInput(
   current: SpotProcurementPaymentDetailReadModel,
@@ -2916,9 +2988,11 @@ function canInvalidateInvoiceRow(row: {
         :locked-attempt="executionLockedAttempt"
         :registered-attempt="Boolean(executionAttempt?.registeredFunding)"
         :confirm-label="executionConfirmLabel"
+        :validate-extra="validateSpotExecutionExtra"
         @close="closeExecution"
         @submit="submitExecution"
         @reset-attempt="resetExecutionAttempt"
+        @amount-change="handleSpotExecutionAmountChange"
       >
         <template #funding="{paidAt, amountYuan}">
           <template v-if="canChooseRegisteredFunding">
@@ -2982,7 +3056,7 @@ function canInvalidateInvoiceRow(row: {
             :disabled="actionBusy"
           />
         </template>
-        <template #funding-confirmation>
+        <template #funding-confirmation="{ amountYuan }">
           <p v-if="registeredFundingMode">
             原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}<br>
             实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}<br>
@@ -2990,6 +3064,9 @@ function canInvalidateInvoiceRow(row: {
           </p>
           <p v-if="isDirectorProxyExecution && (executionAttempt?.directorProxyReason || directorProxyReason.trim())">
             财务主管代办原因：{{ executionAttempt?.directorProxyReason ?? directorProxyReason.trim() }}
+          </p>
+          <p v-if="executionAttempt?.voidRemainingAfterPayment || (spotVoidRemainingAfterPay && spotRemainingAfterEnterCents(amountYuan) > 0n)">
+            结清处理：同步永久作废剩余未付 {{ formatCentsDisplay(spotRemainingAfterEnterCents(executionAttempt?.amountYuan ?? amountYuan).toString()) }}（原因：{{ executionAttempt?.voidRemainingReason ?? spotVoidRemainingReason.trim() }}）
           </p>
         </template>
       </PaymentExecutionDrawer>
@@ -3171,6 +3248,12 @@ function canInvalidateInvoiceRow(row: {
         :business-id="payment.id"
         :active="['draft', 'rejected', 'returned'].includes(payment.status)"
         :refresh-key="`${payment.id}:${payment.status}:${progressReloadNonce}`"
+      />
+      <t-alert
+        v-if="!workbenchAction && spotShortClosedNotice"
+        theme="info"
+        :title="spotShortClosedNotice.title"
+        :message="spotShortClosedNotice.message"
       />
       <JgDetailTabs
         v-if="!workbenchAction"

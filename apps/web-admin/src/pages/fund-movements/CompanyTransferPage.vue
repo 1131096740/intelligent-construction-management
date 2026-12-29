@@ -239,6 +239,10 @@ function mobileTransferFacts(row: TransferRow): JgMobileRecordFact[] {
   if (row.originalReference) {
     facts.push({ key: "orig", label: "归还原往来", value: row.originalReference, fullWidth: true });
   }
+  const shortClosedSummary = formatTransferShortClosedSummary(row);
+  if (shortClosedSummary) {
+    facts.push({ key: "shortClosed", label: "余款作废", value: shortClosedSummary, fullWidth: true });
+  }
   return facts;
 }
 const expandedApprovalIds = ref<Record<string, boolean>>({});
@@ -461,6 +465,38 @@ function formatTransferPlainYuan(cents: bigint): string {
   const abs = cents < 0n ? -cents : cents;
   return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
 }
+
+function formatTransferShortClosedSummary(row: TransferRow): string {
+  let voidedCents = 0n;
+  try {
+    voidedCents = BigInt(row.voidedRemainingAmountCents ?? "0");
+  } catch {
+    voidedCents = 0n;
+  }
+  if (voidedCents <= 0n && !row.closedShortAt) return "";
+  const parts: string[] = [];
+  if (voidedCents > 0n) {
+    parts.push(`已作废余款 ${formatCentsDisplay(voidedCents.toString())}`);
+  }
+  if (row.closedShortReason?.trim()) {
+    parts.push(`原因：${row.closedShortReason.trim()}`);
+  }
+  if (row.closedShortAt) {
+    parts.push(`时间：${formatBeijingDateTime(row.closedShortAt, { seconds: true })}`);
+  }
+  return parts.join(" · ");
+}
+
+function resetRegisteredExecVoidState() {
+  registeredExecForm.voidRemainingAfterPayment = false;
+  registeredExecForm.voidRemainingReason = "";
+}
+
+watch(registeredRemainingAfterEnterCents, (rem) => {
+  if (rem <= 0n) {
+    resetRegisteredExecVoidState();
+  }
+});
 
 function openVoidTransferDialog(row: TransferRow) {
   voidTransferError.value = null;
@@ -751,9 +787,9 @@ function fillGroupAllocation(group: CompanyTransferAvailableSourceGroup) {
   const needed = targetCents > otherSum ? targetCents - otherSum : targetCents;
   const avail = BigInt(group.availableCents);
   const fill = needed <= avail ? needed : avail;
-  if (otherSum >= targetCents && targetCents <= avail) {
+  if (otherSum >= targetCents) {
     registeredProjectAllocations.value = {
-      [group.groupKey]: centsTextToYuanText(targetCents.toString()).replaceAll(",", "")
+      [group.groupKey]: centsTextToYuanText(fill.toString()).replaceAll(",", "")
     };
     return;
   }
@@ -1339,6 +1375,7 @@ async function start(action: string, row: TransferRow | null = null, fromOrigina
   registeredVoucherFiles.value = [];
   registeredVoucherFile.value = null;
   registeredVoucherFileId.value = "";
+  resetRegisteredExecVoidState();
   form.accountRemark = "";
   key = crypto.randomUUID();
   error.value = "";
@@ -1359,6 +1396,7 @@ async function startRegisteredExecution(row: TransferRow) {
   registeredExecForm.amountYuan = remainingYuan;
   registeredExecForm.directorProxyReason = "";
   registeredExecForm.bankFeeYuan = "";
+  resetRegisteredExecVoidState();
   registeredAllocationMode.value = "project";
   registeredProjectAllocations.value = {};
   registeredAllocations.value = {};
@@ -1402,13 +1440,14 @@ watch(
   () => registeredExecForm.amountYuan,
   (amountYuan) => {
     if (mode.value !== "registered_execute") return;
+    const trimmed = amountYuan.trim();
     const groups = eligibleRegisteredSourceGroups.value;
-    if (groups.length === 1 && amountYuan.trim()) {
-      registeredProjectAllocations.value = { [groups[0].groupKey]: amountYuan.trim() };
+    if (groups.length === 1) {
+      registeredProjectAllocations.value = trimmed ? { [groups[0].groupKey]: trimmed } : {};
     }
     const sources = eligibleRegisteredSources.value;
-    if (sources.length === 1 && sources[0]?.id && amountYuan.trim()) {
-      registeredAllocations.value = { [sources[0].id]: amountYuan.trim() };
+    if (sources.length === 1 && sources[0]?.id) {
+      registeredAllocations.value = trimmed ? { [sources[0].id]: trimmed } : {};
     }
   }
 );
@@ -1549,6 +1588,20 @@ async function save() {
         isDirectorProxyExecution.value
       );
       if (proxyError) throw new Error(proxyError);
+      const shouldVoidTransferRemaining =
+        registeredExecForm.voidRemainingAfterPayment &&
+        registeredRemainingAfterEnterCents.value > 0n;
+      const transferVoidReason = registeredExecForm.voidRemainingReason.trim();
+      if (
+        shouldVoidTransferRemaining &&
+        (transferVoidReason.length < 2 || transferVoidReason.length > 500)
+      ) {
+        throw new Error("勾选作废剩余待转额度时，请填写作废原因（2-500字）");
+      }
+      const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
+        registeredExecForm.bankFeeYuan,
+        true
+      );
       if (!password.value.trim()) throw new Error("请输入当前登录密码确认实付");
       if (!registeredVoucherFileId.value && registeredVoucherFile.value) {
         const uploaded = await uploadCompanyTransferRegisteredVoucherWithCapability(
@@ -1563,20 +1616,6 @@ async function save() {
         registeredExecForm.directorProxyReason,
         isDirectorProxyExecution.value
       );
-      const bankFeeCents = parseOptionalBankFeeYuanToCentsString(
-        registeredExecForm.bankFeeYuan,
-        true
-      );
-      const shouldVoidTransferRemaining =
-        registeredExecForm.voidRemainingAfterPayment &&
-        registeredRemainingAfterEnterCents.value > 0n;
-      const transferVoidReason = registeredExecForm.voidRemainingReason.trim();
-      if (
-        shouldVoidTransferRemaining &&
-        (transferVoidReason.length < 2 || transferVoidReason.length > 500)
-      ) {
-        throw new Error("勾选作废剩余待转额度时，请填写作废原因（2-500字）");
-      }
       await executeCompanyTransferRegisteredWithCapability(row.id, {
         paidOn,
         amountCents,
@@ -1740,6 +1779,9 @@ watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], 
   abandonTarget.value = null;
   abandonReason.value = "";
   abandonError.value = "";
+  resetRegisteredExecVoidState();
+  voidTransferTarget.value = null;
+  voidTransferError.value = null;
   error.value = "";
   detailError.value = "";
   banks.value = [];
@@ -2322,6 +2364,11 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <p v-if="isV2Transfer(r)">
         申请 {{ formatCentsDisplay(r.amountCents) }} · 已实付 {{ formatCentsDisplay(r.sentCents) }} · 剩余待转 {{ formatCentsDisplay(remainingTransferCents(r).toString()) }}
       </p>
+      <t-alert
+        v-if="formatTransferShortClosedSummary(r)"
+        theme="info"
+        :message="formatTransferShortClosedSummary(r)"
+      />
       <p v-else>
         申请 {{ formatCentsDisplay(r.amountCents) }} · 已出款 {{ formatCentsDisplay(r.sentCents) }} · 已到账 {{ formatCentsDisplay(r.receivedCents) }} · 已退回 {{ formatCentsDisplay(r.returnedCents) }} · 在途 {{ formatCentsDisplay(r.inTransitCents) }}
       </p>
@@ -2569,7 +2616,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       :title="actionPageTitle"
       back-label="返回公司互转台账"
       :busy="busy"
-      @close="mode = ''; password = ''"
+      @close="mode = ''; password = ''; resetRegisteredExecVoidState()"
     >
       <section class="jg-surface-panel company-transfer-action-panel">
         <t-alert v-if="error" theme="error" :message="error" />

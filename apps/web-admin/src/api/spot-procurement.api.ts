@@ -739,6 +739,8 @@ export interface SpotProcurementPaymentDetailReadModel {
     approvedAt: string | null;
     invalidatedAt: string | null;
     invalidatedReason: string | null;
+    closedShortAt?: string | null;
+    closedShortReason?: string | null;
     draftOrigin?: string;
     sourcePaymentId?: string | null;
     createdAt: string;

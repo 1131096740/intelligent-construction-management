@@ -1271,6 +1271,43 @@ const execRemainingAfterEnterCents = computed(() => {
   }
 });
 
+const canVoidAdvanceRemainingInline = computed(() =>
+  canExecuteAdvance.value && Boolean(capabilities.value?.canVoidRemaining)
+);
+
+const advanceShortClosedNotice = computed(() => {
+  const row = item.value;
+  if (!row) return null;
+  let voidedCents = 0n;
+  try {
+    voidedCents = BigInt(row.voidedRemainingAmountCents ?? "0");
+  } catch {
+    voidedCents = 0n;
+  }
+  if (voidedCents <= 0n && !row.closedShortAt) return null;
+  const parts: string[] = [];
+  if (voidedCents > 0n) {
+    parts.push(`已作废余款 ${formatCentsDisplay(voidedCents.toString())}`);
+  }
+  if (row.closedShortReason?.trim()) {
+    parts.push(`原因：${row.closedShortReason.trim()}`);
+  }
+  if (row.closedShortAt) {
+    parts.push(`时间：${formatBeijingDateTime(row.closedShortAt, { seconds: true })}`);
+  }
+  return {
+    title: row.status === "abandoned" ? "本待补合同暂付款已整单作废" : "本待补合同暂付款已按实结清（余款已作废）",
+    message: parts.join(" · ") || "已完成剩余未付金额作废处理。"
+  };
+});
+
+watch([execRemainingAfterEnterCents, canVoidAdvanceRemainingInline], ([rem, allowed]) => {
+  if (rem <= 0n || !allowed) {
+    execVoidRemainingAfterPay.value = false;
+    execVoidRemainingReason.value = "";
+  }
+});
+
 function formatPlainYuanFromCentsBig(cents: bigint): string {
   const abs = cents < 0n ? -cents : cents;
   return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;
@@ -1338,6 +1375,7 @@ function openExecConfirmDialog() {
     return;
   }
   if (
+    canVoidAdvanceRemainingInline.value &&
     execVoidRemainingAfterPay.value &&
     execRemainingAfterEnterCents.value > 0n &&
     (execVoidRemainingReason.value.trim().length < 2 || execVoidRemainingReason.value.trim().length > 500)
@@ -1360,7 +1398,9 @@ async function confirmRecordExecution(values: { password: string }) {
       isDirectorProxyExecution.value
     );
     const shouldVoidRemaining =
-      execVoidRemainingAfterPay.value && execRemainingAfterEnterCents.value > 0n;
+      canVoidAdvanceRemainingInline.value &&
+      execVoidRemainingAfterPay.value &&
+      execRemainingAfterEnterCents.value > 0n;
     await recordTemporaryContractAdvanceExecution(item.value.id, {
       expectedUpdatedAt: item.value.updatedAt,
       idempotencyKey: crypto.randomUUID(),
@@ -1726,6 +1766,17 @@ const execDialogFacts = computed<SensitiveActionFact[]>(() => {
   if (isDirectorProxyExecution.value && execDirectorProxyReason.value.trim()) {
     facts.push({ label: "财务主管代办原因", value: execDirectorProxyReason.value.trim() });
   }
+  if (
+    canVoidAdvanceRemainingInline.value &&
+    execVoidRemainingAfterPay.value &&
+    execRemainingAfterEnterCents.value > 0n
+  ) {
+    facts.push({
+      label: "结清处理",
+      value: `同步永久作废剩余未付 ${formatCentsDisplay(execRemainingAfterEnterCents.value.toString())}（原因：${execVoidRemainingReason.value.trim()}）`,
+      emphasis: true
+    });
+  }
   return facts;
 });
 
@@ -1961,6 +2012,10 @@ function resetTemporaryAdvanceTransientState() {
   execDialogError.value = "";
   execNote.value = "";
   execDirectorProxyReason.value = "";
+  execVoidRemainingAfterPay.value = false;
+  execVoidRemainingReason.value = "";
+  voidRemainingDialogVisible.value = false;
+  voidRemainingError.value = null;
   activeClosureTab.value = "bind";
   bindContractId.value = "";
   defaultBindContractId.value = "";
@@ -2079,6 +2134,12 @@ onBeforeUnmount(() => {
             ? `本笔暂付款预计补签合同日为 ${item.expectedSignDate}，已超期 ${item.overdueDays} 天，当前未核销余额 ${formatCentsDisplay(item.openBalanceCents)}。在未通过「补签合同转挂 / 对方退款 / 转无合同费用」彻底核销前，系统将拦截本项目对「${item.payeeNameSnapshot}」的新增未签合同急付。`
             : detail.sameProjectOverdueWarning?.message
         "
+      />
+      <t-alert
+        v-if="advanceShortClosedNotice"
+        theme="info"
+        :title="advanceShortClosedNotice.title"
+        :message="advanceShortClosedNotice.message"
       />
 
       <!-- 6-Metric Financial Summary -->
@@ -2608,7 +2669,7 @@ onBeforeUnmount(() => {
             :disabled="execSubmitting"
           />
           <JgVoidRemainingAfterPayField
-            v-if="execRemainingAfterEnterCents > 0n"
+            v-if="canVoidAdvanceRemainingInline && execRemainingAfterEnterCents > 0n"
             v-model:checked="execVoidRemainingAfterPay"
             v-model:reason="execVoidRemainingReason"
             :remaining-after-pay-yuan-text="formatPlainYuanFromCentsBig(execRemainingAfterEnterCents)"
@@ -2652,6 +2713,7 @@ onBeforeUnmount(() => {
             :remaining-yuan-text="formatPlainYuanFromCentsBig(BigInt(remainingPayableCents || '0'))"
             :is-zero-paid="BigInt(item.paidAmountCents) === 0n"
             :error-message="voidRemainingError"
+            @update:visible="(v) => { if (!v) voidRemainingError = null; }"
             @confirm="confirmVoidAdvanceRemaining"
           />
         </div>

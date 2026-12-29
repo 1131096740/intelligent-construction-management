@@ -512,6 +512,13 @@ const disburseRemainingAfterEnterCents = computed(() => {
   }
 });
 
+watch(disburseRemainingAfterEnterCents, (rem) => {
+  if (rem <= 0n) {
+    disburseVoidRemainingAfterPay.value = false;
+    disburseVoidRemainingReason.value = "";
+  }
+});
+
 function formatLoanPlainYuan(cents: bigint): string {
   const abs = cents < 0n ? -cents : cents;
   return `${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`;

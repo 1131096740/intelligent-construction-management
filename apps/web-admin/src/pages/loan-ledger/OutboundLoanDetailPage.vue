@@ -738,6 +738,27 @@ const voidLoanDialogVisible = ref(false);
 const voidLoanLoading = ref(false);
 const voidLoanError = ref<string | null>(null);
 
+const loanShortClosedNotice = computed(() => {
+  const row = detail.value;
+  if (!row) return null;
+  const hasVoidedAmount = isPositiveYuan(row.voidedRemainingYuan);
+  if (!hasVoidedAmount && !row.closedShortAt) return null;
+  const parts: string[] = [];
+  if (hasVoidedAmount) {
+    parts.push(`已作废未放款额度 ${formatLoanLedgerYuan(row.voidedRemainingYuan)}`);
+  }
+  if (row.closedShortReason?.trim()) {
+    parts.push(`原因：${row.closedShortReason.trim()}`);
+  }
+  if (row.closedShortAt) {
+    parts.push(`时间：${formatTime(row.closedShortAt)}`);
+  }
+  return {
+    title: row.status === "abandoned" ? "本对外出借单已整单作废" : "本对外出借单已按实结清（余款已作废）",
+    message: parts.join(" · ") || "已完成剩余未放款额度作废处理。"
+  };
+});
+
 function openVoidLoanDialog() {
   voidLoanError.value = null;
   voidLoanDialogVisible.value = true;
@@ -799,6 +820,8 @@ function resetTransientState() {
   writeOffTarget.value = null;
   abandonDialogVisible.value = false;
   abandonReason.value = "";
+  voidLoanDialogVisible.value = false;
+  voidLoanError.value = null;
 }
 
 watch(recordId, () => {
@@ -900,12 +923,19 @@ onBeforeUnmount(() => {
         :loading="voidLoanLoading"
         :code="detail.code"
         title-label="对外出借单"
-        :approved-yuan-text="Number(detail.amountYuan).toFixed(2)"
-        :paid-yuan-text="Number(detail.disbursedYuan).toFixed(2)"
-        :remaining-yuan-text="Number(detail.remainingToDisburseYuan).toFixed(2)"
+        :approved-yuan-text="detail.amountYuan"
+        :paid-yuan-text="detail.disbursedYuan"
+        :remaining-yuan-text="detail.remainingToDisburseYuan"
         :is-zero-paid="!isPositiveYuan(detail.disbursedYuan)"
         :error-message="voidLoanError"
+        @update:visible="(v) => { if (!v) voidLoanError = null; }"
         @confirm="confirmVoidLoanRemaining"
+      />
+      <t-alert
+        v-if="loanShortClosedNotice"
+        theme="info"
+        :title="loanShortClosedNotice.title"
+        :message="loanShortClosedNotice.message"
       />
 
       <t-card :bordered="true">
@@ -928,6 +958,12 @@ onBeforeUnmount(() => {
             <dt>累计已放款 / 剩余可放款</dt>
             <dd class="jg-amount">
               {{ formatLoanLedgerYuan(detail.disbursedYuan) }} / {{ formatLoanLedgerYuan(detail.remainingToDisburseYuan) }}
+            </dd>
+          </div>
+          <div v-if="isPositiveYuan(detail.voidedRemainingYuan)">
+            <dt>已作废未放款额度</dt>
+            <dd class="jg-amount">
+              {{ formatLoanLedgerYuan(detail.voidedRemainingYuan) }}
             </dd>
           </div>
           <div>

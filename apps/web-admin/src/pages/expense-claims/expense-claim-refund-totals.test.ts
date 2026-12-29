@@ -40,6 +40,7 @@ vi.mock("../../auth/auth.store", () => ({
 }));
 
 import ExpenseClaimWorkbenchPage from "./ExpenseClaimWorkbenchPage.vue";
+import { computeExpenseClaimFundsSummary } from "./expense-claim-money";
 
 describe("ExpenseClaimWorkbenchPage 退款后已付/待付与本页合计口径", () => {
   beforeEach(() => {
@@ -106,5 +107,31 @@ describe("ExpenseClaimWorkbenchPage 退款后已付/待付与本页合计口径"
       outstandingAmount: "¥200.00"
     });
     scope.stop();
+  });
+
+  it("computeExpenseClaimFundsSummary 对已作废余款的备用金暂支单扣减 voidedRemainingAmountCents", () => {
+    const shortClosedLoan = computeExpenseClaimFundsSummary({
+      claimType: "loan",
+      requestedAmountCents: "100000",
+      companyPayableAmountCents: "0",
+      fundedAmountCents: "40000",
+      voidedRemainingAmountCents: "60000"
+    });
+    expect(shortClosedLoan).toEqual({
+      payableCents: "40000",
+      grossFundedCents: "40000",
+      refundedCents: "0",
+      netPaidCents: "40000",
+      remainingPayableCents: "0"
+    });
+
+    const fullVoidedLoan = computeExpenseClaimFundsSummary({
+      claimType: "loan",
+      requestedAmountCents: "100000",
+      companyPayableAmountCents: "0",
+      fundedAmountCents: "0",
+      voidedRemainingAmountCents: "100000"
+    });
+    expect(fullVoidedLoan.remainingPayableCents).toBe("0");
   });
 });

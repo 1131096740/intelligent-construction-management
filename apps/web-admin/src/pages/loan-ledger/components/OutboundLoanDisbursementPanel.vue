@@ -122,15 +122,24 @@ const paymentChannelRef = computed<"company" | "public_cash" | "external_channel
 );
 
 const remainingAfterDisburseYuan = computed<string | null>(() => {
-  const totalRem = Number(props.loan.remainingToDisburseYuan);
-  const entered = Number(form.amountYuan.trim());
-  if (!Number.isFinite(totalRem) || totalRem <= 0 || !Number.isFinite(entered) || entered <= 0) {
+  const totalUnits = parseYuanToTenThousandths(props.loan.remainingToDisburseYuan);
+  const cleanedInput = form.amountYuan.replaceAll(",", "").trim();
+  if (!cleanedInput || !/^\d+(?:\.\d{1,4})?$/u.test(cleanedInput)) {
     return null;
   }
-  const remCents = Math.round(totalRem * 100);
-  const entCents = Math.round(entered * 100);
-  if (entCents >= remCents) return null;
-  return ((remCents - entCents) / 100).toFixed(2);
+  const enteredUnits = parseYuanToTenThousandths(cleanedInput);
+  if (totalUnits === null || totalUnits <= 0n || enteredUnits === null || enteredUnits <= 0n) {
+    return null;
+  }
+  if (enteredUnits >= totalUnits) return null;
+  return formatTenThousandthsToDecimal(totalUnits - enteredUnits);
+});
+
+watch(remainingAfterDisburseYuan, (val) => {
+  if (val === null) {
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
+  }
 });
 
 const accountContextRef = computed<OutboundLoanDeductAccountContext | null>(() => {
@@ -258,6 +267,16 @@ watch(
     }
   },
   { immediate: true }
+);
+
+watch(
+  () => props.loan.id,
+  () => {
+    form.voidRemainingAfterPayment = false;
+    form.voidRemainingReason = "";
+    form.confirmationPassword = "";
+    errorMessage.value = "";
+  }
 );
 
 watch(
