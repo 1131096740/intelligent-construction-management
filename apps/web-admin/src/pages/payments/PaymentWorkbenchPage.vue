@@ -700,6 +700,18 @@ const canOpenPaymentLedger = computed(() => {
     authStore.user.globalRoleKeys
   );
 });
+const shouldRedirectToPaymentLedger = computed(
+  () => !canCreatePayment.value && canOpenPaymentLedger.value
+);
+watch(
+  shouldRedirectToPaymentLedger,
+  (shouldRedirect) => {
+    if (shouldRedirect) {
+      void router.replace("/付款管理");
+    }
+  },
+  { immediate: true }
+);
 const canOpenPaymentPlans = computed(() => {
   if (!authStore?.user) return false;
   return hasNavigationEntryAccess(

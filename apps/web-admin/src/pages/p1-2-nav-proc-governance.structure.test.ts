@@ -25,7 +25,9 @@ describe("PR-P1-2 navigation debt & procurement/admin governance invariants", ()
     expect(panel).not.toContain("jg-responsive-ledger");
     expect(panel).toContain("<JgFilterBar");
     expect(panel).toContain("<t-pagination");
-    expect(taskQueue).toContain('variant="outline"');
+    expect(taskQueue).toContain('variant="text"');
+    expect(taskQueue).not.toContain("当前待办任务");
+    expect(taskQueue).not.toContain("payment-task-queue__strip");
   });
 
   it("fixes ArchiveListPage single-primary header, full select options, and JgFilterBar pagination", () => {

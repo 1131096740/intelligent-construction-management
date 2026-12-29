@@ -106,23 +106,24 @@ test("home todo groups, projects and position entries hold from 320 to 1920", as
   await page.getByPlaceholder("请输入密码").fill("HomeMatrix@2026");
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "按办理动作看待办" })).toBeVisible();
+  await expect(page.getByTestId("home-action-group-chips")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "按办理动作看待办" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "我的项目" })).toBeVisible();
 
   for (const viewport of responsiveViewports) {
     await page.setViewportSize(viewport);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(page.getByRole("heading", { name: "按办理动作看待办" })).toBeVisible();
-    const approvalCard = page.locator(".home-action-group[data-action-group='approval']");
-    await expect(approvalCard).toContainText("待审批");
-    await expect(approvalCard).toContainText("付款审批：材料结算");
+    const chips = page.getByTestId("home-action-group-chips");
+    await expect(chips).toBeVisible();
+    await expect(chips.locator("[data-action-group='all']")).toContainText("全部 (1)");
+    await expect(chips.locator("[data-action-group='approval']")).toContainText("待审批 (1)");
+    await expect(chips.locator("[data-action-group='payment']")).toContainText("待付款 (3)");
 
-    const paymentCard = page.locator(".home-action-group[data-action-group='payment']");
-    await expect(paymentCard).toContainText("待付款");
-
-    await page.getByRole("button", { name: "查看全部 3 项" }).click();
+    await chips.locator("[data-action-group='payment']").click();
+    await expect(page).toHaveURL(/group=payment/);
     await expect(page.getByRole("heading", { name: "我的项目" })).toBeVisible();
-    await page.getByRole("button", { name: "重置筛选" }).click();
+    await chips.locator("[data-action-group='all']").click();
+    await expect(page).not.toHaveURL(/group=payment/);
 
     const projectCards = page.locator(".home-projects__card");
     await expect(projectCards).toHaveCount(2);
@@ -132,9 +133,15 @@ test("home todo groups, projects and position entries hold from 320 to 1920", as
     }));
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
+    if (viewport.width <= 1023) {
+      await expect(page.locator("#new-business")).toBeVisible();
+    } else {
+      await expect(page.locator("#new-business")).toHaveCount(0);
+    }
+
     if (viewport.width <= 720) {
       await expect(page.locator(".jg-desktop-record-list")).toBeHidden();
-      await expect(page.locator(".business-mobile-cards")).toBeVisible();
+      await expect(page.locator(".home-item-cards")).toBeVisible();
     } else {
       await expect(page.locator(".jg-desktop-record-list")).toBeVisible();
     }

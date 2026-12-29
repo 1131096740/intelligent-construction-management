@@ -6,10 +6,6 @@ const source = readFileSync(
   fileURLToPath(new URL("./HomePage.vue", import.meta.url)),
   "utf8"
 );
-const groups = readFileSync(
-  fileURLToPath(new URL("./HomeActionGroups.vue", import.meta.url)),
-  "utf8"
-);
 const projects = readFileSync(
   fileURLToPath(new URL("./HomeProjectSection.vue", import.meta.url)),
   "utf8"
@@ -20,19 +16,23 @@ const roleOverview = readFileSync(
 );
 
 describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
-  it("puts the personal todo list before projects and new-business entry, with action groups outside filters", () => {
+  it("puts the personal todo list with inline action-group chips before projects and drawer-only business launcher", () => {
     const workItems = source.indexOf("<JgLedgerCard");
+    const actionGroupChips = source.indexOf('data-testid="home-action-group-chips"');
+    const filterBar = source.indexOf("<JgFilterBar");
     const filterBarEnd = source.indexOf("</JgFilterBar>");
-    const actionGroups = source.indexOf("<HomeActionGroups");
     const projectSection = source.indexOf("<HomeProjectSection");
     const launcher = source.indexOf("<HomeBusinessLauncher");
     expect(workItems).toBeGreaterThan(-1);
     expect(source).toContain(":tabs=\"workItemTabs\"");
-    expect(source).toContain("<JgFilterBar");
-    expect(filterBarEnd).toBeGreaterThan(workItems);
-    expect(actionGroups).toBeGreaterThan(filterBarEnd);
-    expect(projectSection).toBeGreaterThan(actionGroups);
+    expect(actionGroupChips).toBeGreaterThan(workItems);
+    expect(filterBar).toBeGreaterThan(actionGroupChips);
+    expect(filterBarEnd).toBeGreaterThan(filterBar);
+    expect(source).not.toContain("<HomeActionGroups");
+    expect(source).not.toContain("HomeActionGroups");
+    expect(projectSection).toBeGreaterThan(filterBarEnd);
     expect(launcher).toBeGreaterThan(projectSection);
+    expect(source).toContain('v-if="isDrawerNav"');
     expect(source.indexOf("id=\"new-business\"")).toBeGreaterThan(projectSection);
   });
 
@@ -45,16 +45,13 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain('@action="loadSummary"');
   });
 
-  it("renders action groups with counts, summaries and direct links", () => {
-    expect(groups).toContain("home-action-group__count");
-    expect(groups).toContain("group.countText");
-    expect(groups).toContain("group.items");
-    expect(groups).toContain("item.targetPath");
-    expect(groups).toContain("查看全部");
-    expect(groups).toContain("前往办理");
-    expect(source).toContain(":groups=\"actionGroups\"");
-    expect(source).toContain("@view-all=\"viewGroup\"");
-    expect(source).toContain("filters.group = groupKey");
+  it("embeds action-group quick filter chips in the pending todo panel and removes duplicate advanced group select", () => {
+    expect(source).toContain('data-testid="home-action-group-chips"');
+    expect(source).toContain("buildHomeActionGroupChips");
+    expect(source).toContain("selectActionGroupChip");
+    expect(source).toContain("{{ chip.label }} ({{ chip.count }})");
+    expect(source).not.toContain('aria-label="按分组筛选"');
+    expect(source).not.toContain("按办理动作看待办");
   });
 
   it("shows the project area with a project operations entry", () => {
@@ -113,7 +110,6 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("home-item-cards--single");
     expect(source).toContain("visibleRows.length === 1");
     expect(source).toContain("@media (max-width: 1023px), (pointer: coarse)");
-    expect(groups).toContain("@media (max-width: 1023px), (pointer: coarse)");
   });
 
   it("mounts the 7-persona overview and guards project card clicks by project_workbench access", () => {
@@ -128,29 +124,31 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
   it("omits empty contract classification on mobile cards, deduplicates launcher paths, and renders role-aware empty CTA", () => {
     expect(source).toContain('v-if="row.contractRelationshipLabel && row.contractRelationshipLabel.trim()"');
     expect(source).not.toContain('{{ row.contractRelationshipLabel || "—" }}</div>');
-    expect(source).toContain(":exclude-paths=\"topQuickActionPaths\"");
+    expect(source).toContain(":exclude-paths=\"launcherExcludePaths\"");
     expect(source).toContain(":empty-actions=\"emptyStateCopy.actions\"");
-    expect(source).toContain('aria-label="按分组筛选"');
+    expect(source).not.toContain('aria-label="按分组筛选"');
     expect(source).toContain('aria-label="按状态筛选"');
     expect(source).toContain('aria-label="按排序方式筛选"');
   });
 
-  it("unifies mobile work item cards onto JgMobileRecordCard without applying mono font to Chinese labels, and upgrades HomeRoleOverview stats to 18px", () => {
+  it("unifies mobile work item cards onto JgMobileRecordCard without applying mono font to Chinese labels, and removes duplicate queue stats from HomeRoleOverview", () => {
     expect(source).toContain("<JgMobileRecordCard");
     expect(source).toContain('class="jg-mono-code home-item-code"');
     expect(source).not.toMatch(/\.home-item-meta[\s\S]{0,120}--jg-font-family-mono/);
-    expect(roleOverview).toMatch(
-      /\.home-role-stat__value\s*\{[^}]*font-size:\s*var\(--jg-font-size-summary-value\);[^}]*font-variant-numeric:\s*tabular-nums lining-nums;/s
-    );
+    expect(roleOverview).not.toContain("home-role-overview__stats");
+    expect(roleOverview).not.toContain("home-role-stat");
+    expect(roleOverview).toContain("home-role-overview__actions");
   });
 
-  it("reshapes <=767px mobile first screen with pending approval hero, top-3 preview, 3-stat strip, 4-column finance shortcuts, 4-equal queue tabs, and same-tab navigation", () => {
+  it("keeps <=767px mobile first screen deduplicated with unified pending count, 4-column shortcuts, 4-equal queue tabs, and same-tab navigation", () => {
     expect(source).toContain('data-testid="home-mobile-hero"');
     expect(source).toContain('data-testid="home-mobile-approval-card"');
+    expect(source).toContain('<span class="home-mobile-approval-card__label">待我处理</span>');
+    expect(source).not.toContain('<span class="home-mobile-approval-card__label">待我审批</span>');
     expect(source).toContain("进入连续审批 ›");
     expect(source).toContain('data-testid="home-mobile-overdue-badge"');
-    expect(source).toContain('data-testid="home-mobile-top3-list"');
-    expect(source).toContain('data-testid="home-mobile-stats-3"');
+    expect(source).not.toContain('data-testid="home-mobile-top3-list"');
+    expect(source).not.toContain('data-testid="home-mobile-stats-3"');
     expect(source).toContain('data-testid="home-mobile-finance-grid"');
     expect(source).toContain("财务报表");
     expect(source).toContain("内部银行");
@@ -161,10 +159,10 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("grid-template-columns: repeat(4, minmax(0, 1fr))");
   });
 
-  it("derives mobileHeroPreviewRows from priority-sorted pending rows and gates paymentPriority filter UI on pending queue", () => {
-    expect(source).toMatch(
-      /const mobileHeroPreviewRows = computed\(\(\) =>\s*filterAndSortHomeWorkItemRows\(/u
-    );
+  it("unifies mobilePendingCount with pending queue total and gates paymentPriority & group filter UI on pending queue", () => {
+    expect(source).toContain('queues.value.find((queue) => queue.id === "pending")?.total ?? 0');
+    expect(source).not.toContain("approvalCenterMeta?.pendingApprovalTotal");
     expect(source).toContain('activeQueue.value === "pending" && filters.paymentPriority');
+    expect(source).toContain('activeQueue.value === "pending" && filters.group');
   });
 });

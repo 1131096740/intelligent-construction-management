@@ -59,11 +59,12 @@
               {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
             </t-button>
             <JgActionButton
+              v-if="canOpenAuditLogs"
               class="payment-header-audit-btn"
               variant="text"
               :disabled="detailLoading || !paymentDetail"
               :disabled-reason="detailLoading ? '正在读取付款详情，请稍候' : !paymentDetail ? '付款详情尚未加载' : ''"
-              @click="openChainLink('/audit')"
+              @click="openChainLink(paymentAuditLogRoute)"
             >
               审计记录
             </JgActionButton>
@@ -646,9 +647,13 @@
             :message="registeredDetailRefreshWarning"
           />
           <RegisteredPaymentExecutionPanel
+            ref="registeredPanelRef"
             :key="`${routePaymentId()}:${registeredPanelRefreshKey}`"
             :payment-reference="routePaymentId()"
+            :hide-recorded-list="true"
             @recorded="refreshRegisteredPaymentDetail"
+            @voucher-supplemented="handleRegisteredVoucherSupplemented"
+            @recorded-items-change="handleRegisteredRecordedItemsChange"
           />
         </section>
 
@@ -662,7 +667,10 @@
           @correction-reviewed="handlePaymentCorrectionReviewed"
         />
 
-        <section class="content-panel table-panel">
+        <section
+          class="content-panel table-panel"
+          aria-label="实付与入账记录"
+        >
           <header class="section-heading">
             <div>
               <h2>实付与入账记录</h2>
@@ -682,7 +690,53 @@
                 :amount="row.paidAmount"
                 amount-label="实付金额"
                 :facts="mobileCoverageFacts(row)"
-              />
+              >
+                <template
+                  v-if="matchedRecordedOffset(row.id)"
+                  #extra
+                >
+                  <PaymentExecutionOffsetSummary
+                    :offset="matchedRecordedOffset(row.id)!"
+                    :intercompany="matchedRecordedIntercompany(row.id)"
+                    :downloading-evidence="Boolean(registeredRecordedState?.offsetEvidenceDownloadingId && registeredRecordedState.offsetEvidenceDownloadingId === matchedRecordedOffset(row.id)?.crossPartyEvidenceFileId)"
+                    @download-evidence="downloadRegisteredOffsetEvidence"
+                    @open-loan-ledger="openRegisteredOffsetLoanLedger"
+                  />
+                </template>
+                <template
+                  v-if="matchedRecordedItem(row.id)"
+                  #actions
+                >
+                  <t-space size="small">
+                    <t-button
+                      theme="primary"
+                      variant="text"
+                      size="small"
+                      @click="openRegisteredExecutionResult(matchedRecordedItem(row.id)!)"
+                    >
+                      查看登记结果
+                    </t-button>
+                    <t-button
+                      v-if="!isMatchedZeroCashExecution(row.id) && matchedRecordedItem(row.id)!.voucherPending"
+                      variant="outline"
+                      size="small"
+                      :disabled="Boolean(registeredRecordedState?.voucherBusy)"
+                      @click="openRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                    >
+                      补充电子凭证
+                    </t-button>
+                    <t-button
+                      v-else-if="!isMatchedZeroCashExecution(row.id)"
+                      variant="outline"
+                      size="small"
+                      :loading="registeredRecordedState?.downloadBusyId === matchedRecordedItem(row.id)!.executionId"
+                      @click="downloadRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                    >
+                      下载电子凭证
+                    </t-button>
+                  </t-space>
+                </template>
+              </JgMobileRecordCard>
             </template>
             <JgResultState
               v-else
@@ -698,7 +752,7 @@
               row-key="id"
               size="small"
               table-layout="fixed"
-              :columns="paymentExecutionCoverageColumns"
+              :columns="paymentExecutionCoverageTableColumns"
               :data="paymentExecutionCoverageRowsView"
               empty="暂无实付或入账记录"
             >
@@ -716,11 +770,81 @@
               <template #paidAmount="{ row }">
                 <span class="payment-nowrap">{{ row.paidAmount }}</span>
               </template>
+              <template #voucherName="{ row }">
+                <div>
+                  <t-space
+                    size="small"
+                    align="center"
+                    break-line
+                  >
+                    <span>{{ row.voucherName }}</span>
+                    <template v-if="matchedRecordedItem(row.id)">
+                      <JgStatusTag
+                        v-if="isMatchedZeroCashExecution(row.id)"
+                        label="全额抵扣（免银行回单）"
+                        tone="primary"
+                        size="small"
+                      />
+                      <JgStatusTag
+                        v-else
+                        :label="matchedRecordedItem(row.id)!.voucherPending ? '电子凭证待补充' : '电子凭证已补充'"
+                        :tone="matchedRecordedItem(row.id)!.voucherPending ? 'warning' : 'success'"
+                        size="small"
+                      />
+                      <span v-if="matchedRecordedItem(row.id)!.actualPayerName">
+                        实际付款资金：{{ matchedRecordedItem(row.id)!.actualPayerName }}
+                      </span>
+                    </template>
+                  </t-space>
+                  <PaymentExecutionOffsetSummary
+                    v-if="matchedRecordedOffset(row.id)"
+                    :offset="matchedRecordedOffset(row.id)!"
+                    :intercompany="matchedRecordedIntercompany(row.id)"
+                    :downloading-evidence="Boolean(registeredRecordedState?.offsetEvidenceDownloadingId && registeredRecordedState.offsetEvidenceDownloadingId === matchedRecordedOffset(row.id)?.crossPartyEvidenceFileId)"
+                    @download-evidence="downloadRegisteredOffsetEvidence"
+                    @open-loan-ledger="openRegisteredOffsetLoanLedger"
+                  />
+                </div>
+              </template>
               <template #financeRecordedAmount="{ row }">
                 <span class="payment-nowrap">{{ row.financeRecordedAmount }}</span>
               </template>
               <template #unrecordedAmount="{ row }">
                 <span class="payment-nowrap">{{ row.unrecordedAmount }}</span>
+              </template>
+              <template #actions="{ row }">
+                <t-space
+                  v-if="matchedRecordedItem(row.id)"
+                  size="small"
+                >
+                  <t-button
+                    theme="primary"
+                    variant="text"
+                    size="small"
+                    @click="openRegisteredExecutionResult(matchedRecordedItem(row.id)!)"
+                  >
+                    查看登记结果
+                  </t-button>
+                  <t-button
+                    v-if="!isMatchedZeroCashExecution(row.id) && matchedRecordedItem(row.id)!.voucherPending"
+                    variant="outline"
+                    size="small"
+                    :disabled="Boolean(registeredRecordedState?.voucherBusy)"
+                    @click="openRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                  >
+                    补充电子凭证
+                  </t-button>
+                  <t-button
+                    v-else-if="!isMatchedZeroCashExecution(row.id)"
+                    variant="outline"
+                    size="small"
+                    :loading="registeredRecordedState?.downloadBusyId === matchedRecordedItem(row.id)!.executionId"
+                    @click="downloadRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                  >
+                    下载电子凭证
+                  </t-button>
+                </t-space>
+                <span v-else>—</span>
               </template>
             </t-table>
           </div>
@@ -873,9 +997,10 @@ import type {
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
-import type { UploadFile } from "tdesign-vue-next";
+import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import {
   computed,
   nextTick,
@@ -885,7 +1010,7 @@ import {
   ref,
   watch
 } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { apiFetch } from "../../api/api-fetch";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
@@ -929,7 +1054,11 @@ import { resolveInvoiceRequirementLabel } from "../../components/JgInvoiceSlotCa
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
 import PaymentExecutionCorrectionRefundPanel from "./components/PaymentExecutionCorrectionRefundPanel.vue";
-import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
+import PaymentExecutionOffsetSummary from "./components/PaymentExecutionOffsetSummary.vue";
+import RegisteredPaymentExecutionPanel, {
+  type RegisteredRecordedItemsSnapshot
+} from "./RegisteredPaymentExecutionPanel.vue";
+import type { RecordedPaymentItem } from "../../api/registered-payment-execution.api";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
@@ -1084,17 +1213,39 @@ function coverageRowTone(status: string): "default" | "primary" | "warning" | "d
 }
 
 function mobileCoverageFacts(row: {
+  id: string;
   paidAt: string;
   voucherName: string;
   financeRecordedAmount: string;
   unrecordedAmount: string;
 }): JgMobileRecordFact[] {
-  return [
+  const recorded = matchedRecordedItem(row.id);
+  const facts: JgMobileRecordFact[] = [
     { key: "paidAt", label: "实付时间", value: row.paidAt || "—", mono: true },
     { key: "financeRecordedAmount", label: "已入账", value: row.financeRecordedAmount || "—", mono: true },
     { key: "unrecordedAmount", label: "未入账", value: row.unrecordedAmount || "—", mono: true },
     { key: "voucherName", label: "付款凭证", value: row.voucherName || "—", fullWidth: true }
   ];
+  if (recorded) {
+    facts.push({
+      key: "voucherStatus",
+      label: "电子凭证状态",
+      value: isMatchedZeroCashExecution(row.id)
+        ? "全额抵扣（免银行回单）"
+        : recorded.voucherPending
+          ? "电子凭证待补充"
+          : "电子凭证已补充"
+    });
+    if (recorded.actualPayerName) {
+      facts.push({
+        key: "actualPayerName",
+        label: "实际付款资金",
+        value: recorded.actualPayerName,
+        fullWidth: true
+      });
+    }
+  }
+  return facts;
 }
 
 function mobileAllocationFacts(row: {
@@ -1113,6 +1264,13 @@ const canOpenPaymentLedger = computed(() =>
     "ledger_payment",
     auth.user?.roleKeys,
     auth.user?.globalRoleKeys
+  )
+);
+const canOpenAuditLogs = computed(() =>
+  hasNavigationEntryAccess(
+    "audit_logs",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys ?? []
   )
 );
 const canOpenPaymentWorkbench = computed(() =>
@@ -1161,6 +1319,8 @@ const routeHighlightCorrectionId = computed(() =>
 );
 const financialPanelRefreshKey = ref(0);
 const registeredPanelRefreshKey = ref(0);
+const registeredPanelRef = ref<InstanceType<typeof RegisteredPaymentExecutionPanel> | null>(null);
+const registeredRecordedState = ref<RegisteredRecordedItemsSnapshot | null>(null);
 function isExecutionRouteQuery(tab: unknown, openPayment: unknown, correctionId: unknown) {
   return (
     tab === "execution" ||
@@ -1687,20 +1847,106 @@ const paymentExecutionAllocationRowsView = computed<PaymentExecutionAllocationRo
     amount: formatCents(allocation.amountCents)
   }))
 );
+const registeredRecordedMap = computed(() => {
+  const map = new Map<string, RecordedPaymentItem>();
+  for (const item of registeredRecordedState.value?.items ?? []) {
+    map.set(item.executionId, item);
+  }
+  return map;
+});
+
+function matchedRecordedItem(executionId: string): RecordedPaymentItem | undefined {
+  return registeredRecordedMap.value.get(executionId);
+}
+
+function matchedRecordedOffset(executionId: string) {
+  return registeredRecordedState.value?.offsetsByExecutionId[executionId] ?? null;
+}
+
+function isMatchedZeroCashExecution(executionId: string): boolean {
+  return Boolean(registeredRecordedState.value?.zeroCashByExecutionId[executionId]);
+}
+
+function matchedRecordedIntercompany(executionId: string) {
+  return registeredRecordedState.value?.intercompanyByExecutionId[executionId] ?? [];
+}
+
+const paymentExecutionCoverageTableColumns = computed<
+  PrimaryTableCol<PaymentExecutionCoverageRow>[]
+>(() => {
+  if (!canUseRegisteredExecutionEntry.value || registeredRecordedMap.value.size === 0) {
+    return paymentExecutionCoverageColumns;
+  }
+  return [
+    ...paymentExecutionCoverageColumns,
+    { colKey: "actions", title: "实付操作", width: 224 }
+  ];
+});
+
 const paymentExecutionCoverageRowsView = computed<
   Array<PaymentExecutionCoverageRow & { paidAtRaw: string }>
->(() =>
-  (paymentDetail.value?.executionCoverages ?? []).map((row) => ({
+>(() => {
+  const coverageRows = (paymentDetail.value?.executionCoverages ?? []).map((row) => ({
     ...row,
     paidAtRaw: row.paidAt,
     paidAt: formatBeijingDate(row.paidAt)
-  }))
+  }));
+  const existingIds = new Set(coverageRows.map((row) => row.id));
+  const fallbackRecordedRows = (registeredRecordedState.value?.items ?? [])
+    .filter((item) => !existingIds.has(item.executionId))
+    .map((item) => ({
+      id: item.executionId,
+      executionCode: item.code,
+      paidAtRaw: item.paidAt,
+      paidAt: formatBeijingDate(item.paidAt),
+      paidAmount: formatCents(item.amountCents),
+      voucherName: item.voucherPending ? "未上传付款凭证" : "电子凭证已补充",
+      financeRecordedAmount: "—",
+      unrecordedAmount: "—",
+      coverageStatus: "已登记"
+    }));
+  return [...fallbackRecordedRows, ...coverageRows];
+});
+
+const paymentAuditLogQuery = computed<Record<string, string>>(() => {
+  const query: Record<string, string> = {};
+  const businessCode = paymentDetailHeaderView.value.businessCode.trim();
+  const keyword =
+    businessCode && businessCode !== "-"
+      ? businessCode
+      : (paymentDetail.value?.paymentId || paymentDetail.value?.id || routePaymentId()).trim();
+  if (keyword) query.keyword = keyword;
+  const projectId =
+    paymentDetail.value?.projectId?.trim() ||
+    paymentDetail.value?.projectName?.trim() ||
+    "";
+  if (projectId) query.projectId = projectId;
+  return query;
+});
+const paymentAuditLogRoute = computed<RouteLocationRaw>(() =>
+  Object.keys(paymentAuditLogQuery.value).length
+    ? { path: "/审计日志", query: paymentAuditLogQuery.value }
+    : "/审计日志"
 );
+const paymentAuditLogHref = computed(() => {
+  const params = new URLSearchParams(paymentAuditLogQuery.value).toString();
+  return params ? `/审计日志?${params}` : "/审计日志";
+});
+function isAuditChainLinkTarget(to: string): boolean {
+  return (
+    to === "/audit" ||
+    to === "/审计日志" ||
+    to.startsWith("/audit?") ||
+    to.startsWith("/审计日志?")
+  );
+}
 const paymentDetailChainLinksView = computed(() =>
   (paymentDetail.value?.chainLinks ?? [])
     .filter((link) => !link.to.includes("/HT-OPEN-"))
+    .filter((link) => canOpenAuditLogs.value || !isAuditChainLinkTarget(link.to))
     .map((link) => ({
       ...link,
+      to: link.to === "/audit" || link.to === "/审计日志" ? paymentAuditLogHref.value : link.to,
       label: sanitizeOpeningSettlementDisplay(link.label, paymentDetail.value?.contractCode) || link.label
     }))
 );
@@ -2055,8 +2301,37 @@ function buttonVariant(key: string) {
   return paymentDetail.value?.primaryAction === key ? "base" : "outline";
 }
 
-function openChainLink(to: string) {
+function openChainLink(to: RouteLocationRaw) {
   openRouteInNewTab(router, to);
+}
+
+function handleRegisteredRecordedItemsChange(snapshot: RegisteredRecordedItemsSnapshot) {
+  registeredRecordedState.value = snapshot;
+}
+
+function openRegisteredExecutionResult(item: RecordedPaymentItem) {
+  void registeredPanelRef.value?.viewResult(item.resultKey, item.code);
+}
+
+function openRegisteredExecutionVoucher(item: RecordedPaymentItem) {
+  void registeredPanelRef.value?.openVoucher(item);
+}
+
+function downloadRegisteredExecutionVoucher(item: RecordedPaymentItem) {
+  void registeredPanelRef.value?.downloadVoucher(item);
+}
+
+function downloadRegisteredOffsetEvidence(fileId: string) {
+  void registeredPanelRef.value?.handleDownloadCrossPartyEvidence(fileId);
+}
+
+function openRegisteredOffsetLoanLedger(counterpartyKey?: string) {
+  registeredPanelRef.value?.openLoanLedger(counterpartyKey);
+}
+
+async function handleRegisteredVoucherSupplemented() {
+  await reloadPaymentDetail();
+  financialPanelRefreshKey.value += 1;
 }
 
 function goToRegisteredExecutionSection() {
@@ -2237,6 +2512,7 @@ function clearPaymentDetailTransientState() {
   selectedTab.value = null;
   actionMessage.value = "";
   registeredDetailRefreshWarning.value = "";
+  registeredRecordedState.value = null;
   paymentPdfArchiveFiles.value = [];
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;

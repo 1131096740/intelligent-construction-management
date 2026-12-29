@@ -66,14 +66,12 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
 
   it("Scenario 2: HomePage, ApprovalCenterPage, ApprovalDocumentsPage, and WorkItemNotifications open todos in new tab and refresh on return focus", () => {
     const home = readSrc("pages/home/HomePage.vue");
-    const homeGroups = readSrc("pages/home/HomeActionGroups.vue");
     const approvalCenter = readSrc("pages/approval-center/ApprovalCenterPage.vue");
     const approvalDocs = readSrc("pages/approval-center/ApprovalDocumentsPage.vue");
     const notifications = readSrc("app/WorkItemNotifications.vue");
 
     expect(home).toContain("<JgBusinessRecordLink");
     expect(home).toContain("createReturnFocusRefreshController");
-    expect(homeGroups).toContain("<JgBusinessRecordLink");
     expect(approvalCenter).toContain("<JgBusinessRecordLink");
     expect(approvalCenter).toContain("createReturnFocusRefreshController");
     expect(approvalDocs).toContain("<JgBusinessRecordLink");

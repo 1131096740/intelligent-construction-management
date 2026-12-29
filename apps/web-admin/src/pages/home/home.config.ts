@@ -56,6 +56,12 @@ export interface HomeActionGroupCard {
   items: HomeActionGroupItem[];
 }
 
+export interface HomeActionGroupChip {
+  key: "" | Exclude<WorkItemActionGroupKey, "other">;
+  label: string;
+  count: number;
+}
+
 export interface HomeWorkItemQueryState {
   queue: WorkItemQueueViewModel["id"];
   filters: HomeWorkItemFilters;
@@ -428,7 +434,64 @@ export function emptyHomeWorkItemFilters(): HomeWorkItemFilters {
   };
 }
 
-/** 后端已按职责给出动作分组；缺失时返回空数组，首页退回四队列。 */
+export const HOME_ACTION_GROUP_ORDER: readonly Exclude<WorkItemActionGroupKey, "other">[] = [
+  "approval",
+  "review",
+  "procurement",
+  "payment",
+  "supplement"
+];
+
+export function actionGroupLabel(groupKey: string | null | undefined): string {
+  if (!groupKey) return "全部";
+  return actionGroupLabels[groupKey as WorkItemActionGroupKey] ?? groupKey;
+}
+
+/** 生成「待我处理」顶部按办理动作筛选胶囊（全部 + 非空动作桶，保留已选分组）。 */
+export function buildHomeActionGroupChips(
+  workItems: WorkItemsReadModel | null | undefined,
+  pendingRows: readonly HomeWorkItemRow[],
+  selectedGroup = ""
+): HomeActionGroupChip[] {
+  const groupCountMap = new Map<Exclude<WorkItemActionGroupKey, "other">, number>();
+  const groupTitleMap = new Map<Exclude<WorkItemActionGroupKey, "other">, string>();
+
+  for (const group of workItems?.groups ?? []) {
+    if (group.count > 0) {
+      groupCountMap.set(group.key, group.count);
+      groupTitleMap.set(group.key, group.title);
+    }
+  }
+
+  if (groupCountMap.size === 0) {
+    for (const row of pendingRows) {
+      const key = row.actionGroup;
+      if (!key || key === "other") continue;
+      groupCountMap.set(key, (groupCountMap.get(key) ?? 0) + 1);
+    }
+  }
+
+  const buckets: HomeActionGroupChip[] = [];
+  for (const key of HOME_ACTION_GROUP_ORDER) {
+    const count = groupCountMap.get(key) ?? 0;
+    if (count > 0 || selectedGroup === key) {
+      buckets.push({
+        key,
+        label: groupTitleMap.get(key) ?? actionGroupLabels[key],
+        count
+      });
+    }
+  }
+
+  if (buckets.length === 0) {
+    return [];
+  }
+
+  const pendingTotal = workItems?.queueMeta?.pending?.total ?? pendingRows.length;
+  return [{ key: "", label: "全部", count: pendingTotal }, ...buckets];
+}
+
+/** @deprecated 首页动作分组卡片已收口为顶部快捷筛选胶囊，保留纯函数兼容既有调用与单测。 */
 export function toHomeActionGroups(
   workItems: WorkItemsReadModel | null | undefined
 ): HomeActionGroupCard[] {
@@ -530,6 +593,7 @@ export function filterAndSortHomeWorkItemRows(
   const effectiveQueue = queueId ?? rows[0]?.queueId ?? "pending";
   const activePaymentPriorityFilter: HomePaymentPriorityFilter =
     effectiveQueue === "pending" ? (filters.paymentPriority ?? "") : "";
+  const activeGroupFilter = effectiveQueue === "pending" ? filters.group : "";
   const keyword = filters.keyword.trim().toLocaleLowerCase();
   const filtered = rows.filter((row) => {
     const searchable = [
@@ -562,7 +626,7 @@ export function filterAndSortHomeWorkItemRows(
           : true);
 
     return (
-      (!filters.group || row.actionGroup === filters.group) &&
+      (!activeGroupFilter || row.actionGroup === activeGroupFilter) &&
       (!filters.project || row.projectName === filters.project) &&
       (!filters.businessType || row.businessTypeLabel === filters.businessType) &&
       (!filters.status || row.statusLabel === filters.status) &&
