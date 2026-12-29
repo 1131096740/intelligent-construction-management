@@ -444,14 +444,14 @@ function openRecord() {
 }
 
 watch(
-  [loading, data, affiliateCompanyContractRootActions],
+  [loading, data],
   () => {
     if (typeof emit !== "function") return;
     if (loading.value || !data.value) {
       emit("create-capability", { canCreate: false, disabledReason: "正在读取该项目对上合同补录权限，请稍候" });
       return;
     }
-    const allowed = recordActionEnabled("record_affiliate_company_contract");
+    const allowed = data.value.availableActions.includes("record_affiliate_company_contract");
     emit("create-capability", {
       canCreate: allowed,
       disabledReason: allowed ? "" : "当前角色或项目状态暂不可补录对上合同"
