@@ -793,10 +793,17 @@ import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   formatLedgerStatusToken
 } from "../../../lib/ledger-plain-text";
-import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay } from "../../../lib/money";
+import {
+  centsTextToYuanText,
+  formatCentsDisplay,
+  formatYuanDisplay,
+  yuanTextToCentsText
+} from "../../../lib/money";
 import { contractVersionStatusLabel } from "../contract-labels";
 import {
   contractPostApprovalActionLabel,
+  historicalTakeoverOperationLabel,
+  historicalTakeoverRouteForContractLedgerRow,
   resolveNextDefaultDescTableSort,
   type ContractLedgerRow
 } from "../contract-list.config";
@@ -1205,6 +1212,18 @@ function resolveInsideLifecycleStatusLabel(row: ContractLedgerRow & ContractLife
   return node || "办理中";
 }
 
+function parseRawAmountCents(raw: string | null | undefined): string | null {
+  const text = (raw ?? "").trim();
+  if (!text || text === "—" || text === "-" || text.includes("无固定总价")) return null;
+  const cleaned = text.replace(/[¥￥,\s]/gu, "").replace(/元$/u, "");
+  if (!/^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned)) return null;
+  try {
+    return yuanTextToCentsText(cleaned);
+  } catch {
+    return null;
+  }
+}
+
 const insideLedgerRows = computed<ClassifiedContractRow[]>(() => {
   const seenKeys = new Set<string>();
   const effectiveRows: ClassifiedContractRow[] = scopedLedgerRows.value
@@ -1257,6 +1276,13 @@ const insideLedgerRows = computed<ClassifiedContractRow[]>(() => {
     const statusLabel = resolveInsideLifecycleStatusLabel(row);
     const isEffective = rawStatus === "effective" || statusLabel === "已生效";
     const sourceKey: SourceKey = row.source === "historical_takeover" ? "legacy_takeover" : "approved_new_contract";
+    const takeoverRoute = historicalTakeoverRouteForContractLedgerRow(row);
+    const detailPath = takeoverRoute
+      ? `${takeoverRoute.path}?projectId=${encodeURIComponent(takeoverRoute.query.projectId)}&takeoverId=${encodeURIComponent(takeoverRoute.query.takeoverId)}`
+      : `/合同管理/${encodeURIComponent(row.id)}`;
+    const detailActionLabel = takeoverRoute
+      ? historicalTakeoverOperationLabel(row)
+      : contractPostApprovalActionLabel(row);
     pendingInsideRows.push({
       rowKey: `inside-live:${row.id}`,
       projectId: row.projectId ?? "",
@@ -1267,7 +1293,7 @@ const insideLedgerRows = computed<ClassifiedContractRow[]>(() => {
       partyB: row.partyB || row.counterparty || "—",
       initiatorName: row.initiatorName || "",
       createdAt: row.createdAt || row.updatedAt || "",
-      amountCents: null,
+      amountCents: parseRawAmountCents(row.amount),
       amountText: formatRawAmountText(row.amount),
       sourceKey,
       sourceLabel: sourceLabelOf(sourceKey),
@@ -1280,8 +1306,8 @@ const insideLedgerRows = computed<ClassifiedContractRow[]>(() => {
       myApprovalTurnState: row.myApprovalTurnState,
       nodesAheadCount: row.nodesAheadCount,
       myUpcomingNodeName: row.myUpcomingNodeName,
-      detailPath: `/合同管理/${encodeURIComponent(row.id)}`,
-      detailActionLabel: contractPostApprovalActionLabel(row),
+      detailPath,
+      detailActionLabel,
       canInitiatePayment: Boolean(row.canCreatePayment && row.projectId),
       paymentContractKey: rowContractId
     });
@@ -1762,7 +1788,11 @@ const ownerEffectiveTotalText = computed(() => {
   return formatCentsDisplay(scopedTotal.toString());
 });
 const totalVisibleCount = computed(
-  () => props.insideCount + outsideRows.value.length + upwardRows.value.length + scopedOwnerContracts.value.length
+  () =>
+    Math.max(props.insideCount, insideLedgerRows.value.length) +
+    outsideRows.value.length +
+    upwardRows.value.length +
+    scopedOwnerContracts.value.length
 );
 
 function formatOwnerAmount(row: ProjectOwnerContractItemReadModel): string {

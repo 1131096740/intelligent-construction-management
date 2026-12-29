@@ -716,7 +716,10 @@ export function filterAndSortHomeWorkItemRows(
       (!filters.group || row.actionGroup === filters.group) &&
       (!filters.project || row.projectName === filters.project) &&
       (!filters.businessType || row.businessTypeLabel === filters.businessType) &&
-      (!filters.status || row.statusLabel === filters.status) &&
+      (!filters.status ||
+        (filters.status === "待上传双签件"
+          ? Boolean(row.isSignedUpload || row.statusLabel === "待上传双签件")
+          : row.statusLabel === filters.status)) &&
       (!keyword || searchable.includes(keyword))
     );
   });
