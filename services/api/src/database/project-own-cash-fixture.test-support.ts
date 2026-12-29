@@ -88,6 +88,7 @@ export async function seedConfirmedProjectOwnCashForTest(
       amountCents: input.amountCents,
       counterpartyName: input.counterpartyName ?? "合成自有资金到账",
       basisType: "oral",
+      fundOpeningTreatment: "included_in_opening",
       affiliateAssignmentId: assignment.id,
       affiliateBusinessPartyVersionId: assignment.businessPartyVersionId,
       affiliateNameSnapshot: assignment.affiliateNameSnapshot,

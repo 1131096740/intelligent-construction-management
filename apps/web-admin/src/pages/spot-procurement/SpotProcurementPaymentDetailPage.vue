@@ -2215,8 +2215,9 @@ function openExecution(trigger: HTMLElement | null = null) {
   fundingOpeningReason.value = "";
   fundingOpeningEvidence.value = "";
   directorProxyReason.value = executionAttempt.value?.directorProxyReason ?? "";
-  bankFeeYuan.value = executionAttempt.value?.bankFeeCents
-    ? centsTextToYuanText(executionAttempt.value.bankFeeCents).replaceAll(",", "")
+  const rawBankFeeCents = executionAttempt.value?.bankFeeCents?.trim() ?? "";
+  bankFeeYuan.value = CENTS_INT_TEXT_PATTERN.test(rawBankFeeCents)
+    ? centsTextToYuanText(rawBankFeeCents).replaceAll(",", "")
     : "";
   spotVoidRemainingAfterPay.value = Boolean(executionAttempt.value?.voidRemainingAfterPayment);
   spotVoidRemainingReason.value = executionAttempt.value?.voidRemainingReason ?? "";

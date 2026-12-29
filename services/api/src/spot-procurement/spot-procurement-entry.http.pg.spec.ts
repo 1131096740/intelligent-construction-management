@@ -78,7 +78,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
   let applicant: Session;
   let director: Session;
   let secondDirector: Session;
-  let directorPhone = "";
+  let managerPhone = "";
   const smsGateway = {
     enabled: false,
     calls: [] as Array<{phone: string; businessCode: string; dutyName: string}>,
@@ -195,8 +195,8 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       const session = await response.json() as Session;
       sessions.set(role, session);
       if (role === "material_staff") applicant = session;
-      if (role === "material_director") { director = session; directorPhone = user.phone!; }
-      if (role === "project_manager") manager = session;
+      if (role === "material_director") director = session;
+      if (role === "project_manager") { manager = session; managerPhone = user.phone!; }
     }
     const secondDirectorUser = await prisma.user.create({data: {name: "并联物资主管乙", phone: `pol115-spot-director-second-${suffix}`, passwordHash: await hash(password, 4), mustChangePassword: false}});
     const materialPosition = await prisma.position.findUniqueOrThrow({where: {key: "material_director"}});
@@ -361,7 +361,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
   async function prepareApprovedPayment(projectId: string, label: string) {
     const id = await seedHistoricalDraft(projectId, `refund-${label}`);
     expectHttpStatus(`${label}申请提交`, await json(`/spot-procurements/${id}/submission`, applicant, "POST", {}), 201);
-    for (const reviewer of [director, manager]) {
+    for (const reviewer of [manager, director]) {
       const view = expectHttpStatus(`${label}申请审批坐标`, await json(`/spot-procurements/${id}`, reviewer), 200).body as Detail;
       expectHttpStatus(`${label}申请审批`, await json(`/spot-procurements/${id}/approval`, reviewer, "POST", { decision: "approve", comment: `${label}合成通过`, ...view.reviewApprovalContext! }), 201);
     }
@@ -378,7 +378,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expectHttpStatus(`${label}付款提交`, await json(`/spot-procurement-payments/${paymentId}/submission`, applicant, "POST", {}), 201);
     const executor = sessions.get("finance_staff")!;
     expectHttpStatus(`${label}付款主体`, await json(`/spot-procurement-payments/${paymentId}/payer`, executor, "PATCH", { companyEntityId: payerCompanyEntityId, paymentMethods: ["bank_transfer"] }), 200);
-    for (const role of ["material_director", "project_manager", "finance_director", "chairman"]) {
+    for (const role of ["project_manager", "material_director", "comprehensive_director", "finance_director", "chairman"]) {
       expectHttpStatus(`${label}付款审批${role}`, await json(`/spot-procurement-payments/${paymentId}/approval`, sessions.get(role)!, "POST", { decision: "approve", comment: `${label}${role}通过` }), 201);
     }
     const paymentView = expectHttpStatus(`${label}付款读取`, await json(`/spot-procurement-payments/${paymentId}`, executor), 200).body as unknown as { paymentChannels: Array<{ id: string; channelType: string }> };
@@ -398,13 +398,14 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       handlerUserId: handlerId, createdByUserId: handlerId
     };
     const image = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#4f8a5b" } }).png().toBuffer();
+    const watermarkedImage = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#3c6e47" } }).png().toBuffer();
     const photo = await app.get(FileService).uploadPrivateFile({
       originalName: `${label}历史收货.png`, mimeType: "image/png", sizeBytes: image.length,
       uploadedByUserId: handlerId, buffer: image
     });
     const watermarked = await app.get(FileService).uploadPrivateFile({
-      originalName: `${label}历史收货-水印.png`, mimeType: "image/png", sizeBytes: image.length,
-      uploadedByUserId: handlerId, buffer: image
+      originalName: `${label}历史收货-水印.png`, mimeType: "image/png", sizeBytes: watermarkedImage.length,
+      uploadedByUserId: handlerId, buffer: watermarkedImage
     });
     const reviewedAt = new Date();
     const review = await prisma.$transaction(async (tx) => {
@@ -531,7 +532,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       account = await prisma.registeredFundAccount.create({
         data: { scopeKey, kind: "company", companyEntityId: payerCompanyEntityId }
       });
-      const opening = await prisma.fundAccountBalanceRegistration.create({
+      await prisma.fundAccountBalanceRegistration.create({
         data: {
           id: randomUUID(),
           accountId: account.id,
@@ -547,18 +548,19 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
           payloadFingerprint: "a".repeat(64),
           createdByUserId: actorId,
           confirmedByUserId: actorId,
-          confirmedAt: new Date("2026-09-16T00:00:00.000Z")
-        }
-      });
-      await prisma.fundAccountSourceBatch.create({
-        data: {
-          id: randomUUID(),
-          registrationId: opening.id,
-          lineNo: 1,
-          amountYuan: new Prisma.Decimal("500000.0000"),
-          sourceStatus: "known",
-          sourceName: "零采验收公司统筹资金",
-          projectStatus: "pending"
+          confirmedAt: new Date("2026-09-16T00:00:00.000Z"),
+          sources: {
+            create: [
+              {
+                id: randomUUID(),
+                lineNo: 1,
+                amountYuan: new Prisma.Decimal("500000.0000"),
+                sourceStatus: "known",
+                sourceName: "零采验收公司统筹资金",
+                projectStatus: "pending"
+              }
+            ]
+          }
         }
       });
     }
@@ -791,19 +793,19 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(initial).toMatchObject({ currentVersion: { versionNo: 1, requestProtocolVersion: 1, status: "draft", reason: "旧版采购原因-api" }, attachments: [{ fileName: "合成报价-api.png" }] });
     const initialFacts = immutableDraftFacts(initial);
     expect((await json(`/spot-procurements/${id}/submission`, applicant, "POST", {})).status).toBe(201);
-    const firstDirectorView = (await json(`/spot-procurements/${id}`, director)).body!;
-    const frozenV1 = firstDirectorView.entrySnapshots;
+    const firstManagerView = (await json(`/spot-procurements/${id}`, manager)).body!;
+    const frozenV1 = firstManagerView.entrySnapshots;
     expect(frozenV1).toHaveLength(2);
     expect(frozenV1).toEqual(expect.arrayContaining([
       expect.objectContaining({ sceneKey: "spot_procurement.application", versionNo: 1, lineNumber: null, revision: 1, valuesSnapshot: expect.objectContaining({ reason: "旧版采购原因-api" }) }),
       expect.objectContaining({ sceneKey: "spot_procurement.application_line", versionNo: 1, lineNumber: 1, revision: 1, valuesSnapshot: expect.objectContaining({ quantity: "10" }) })
     ]));
     expect(JSON.stringify(frozenV1)).not.toContain("entityId");
-    const firstCoordinates = firstDirectorView.reviewApprovalContext!;
-    const beforeWrongManager = (await json(`/spot-procurements/${id}`, applicant)).body!;
-    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "approve", comment: "错误越级", ...firstCoordinates })).status).toBe(403);
-    expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeWrongManager));
-    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "return_to_applicant", comment: "请补充现场用途", ...firstCoordinates })).status).toBe(201);
+    const firstCoordinates = firstManagerView.reviewApprovalContext!;
+    const beforeWrongDirector = (await json(`/spot-procurements/${id}`, applicant)).body!;
+    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "错误越级", ...firstCoordinates })).status).toBe(403);
+    expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeWrongDirector));
+    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "return_to_applicant", comment: "请补充现场用途", ...firstCoordinates })).status).toBe(201);
     const returned = await json(`/spot-procurements/${id}`, applicant);
     expect(returned.body).toMatchObject({ procurement: { status: "draft" }, currentVersion: { versionNo: 2, requestProtocolVersion: 1, status: "draft" }, versions: [{ versionNo: 2 }, { versionNo: 1, reason: "旧版采购原因-api" }] });
     expect(immutableDraftFacts(returned.body!)).toEqual(initialFacts);
@@ -872,21 +874,21 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     ]));
     expect(revisedDraft.versions.find((version) => version.versionNo === 1)).toEqual(frozenV1AfterReturn);
     expect((await json(`/spot-procurements/${id}/submission`, applicant, "POST", {})).status).toBe(201);
-    const secondDirectorView = (await json(`/spot-procurements/${id}`, director)).body!;
-    const secondCoordinates = secondDirectorView.reviewApprovalContext!;
+    const secondManagerView = (await json(`/spot-procurements/${id}`, manager)).body!;
+    const secondCoordinates = secondManagerView.reviewApprovalContext!;
     const beforeStaleCoordinates = (await json(`/spot-procurements/${id}`, applicant)).body!;
-    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "旧坐标", ...firstCoordinates })).status).toBe(409);
+    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "approve", comment: "旧坐标", ...firstCoordinates })).status).toBe(409);
     expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeStaleCoordinates));
-    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "approve", comment: "错误越级", ...secondCoordinates })).status).toBe(403);
+    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "错误越级", ...secondCoordinates })).status).toBe(403);
     expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeStaleCoordinates));
-    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "物资范围已核对", ...secondCoordinates })).status).toBe(201);
-    const managerPreflight = await json(`/spot-procurements/${id}`, manager);
-    expect(managerPreflight.body).toMatchObject({ approval: { currentNodeName: "多人审批", currentRoleKeys: ["project_manager"] }, reviewApprovalContext: { expectedNodeIndex: 1 } });
-    const managerCoordinates = managerPreflight.body!.reviewApprovalContext!;
-    const beforeWrongDirector = (await json(`/spot-procurements/${id}`, applicant)).body!;
-    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "错误越级", ...managerCoordinates })).status).toBe(403);
-    expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeWrongDirector));
-    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "approve", comment: "项目需求确认", ...managerCoordinates })).status).toBe(201);
+    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "approve", comment: "项目需求确认", ...secondCoordinates })).status).toBe(201);
+    const directorPreflight = await json(`/spot-procurements/${id}`, director);
+    expect(directorPreflight.body).toMatchObject({ approval: { currentNodeName: "物资部主管审批", currentRoleKeys: ["material_director"] }, reviewApprovalContext: { expectedNodeIndex: 1 } });
+    const directorCoordinates = directorPreflight.body!.reviewApprovalContext!;
+    const beforeWrongManager = (await json(`/spot-procurements/${id}`, applicant)).body!;
+    expect((await json(`/spot-procurements/${id}/approval`, manager, "POST", { decision: "approve", comment: "错误越级", ...directorCoordinates })).status).toBe(403);
+    expect(rejectionInvariant((await json(`/spot-procurements/${id}`, applicant)).body!)).toEqual(rejectionInvariant(beforeWrongManager));
+    expect((await json(`/spot-procurements/${id}/approval`, director, "POST", { decision: "approve", comment: "物资范围已核对", ...directorCoordinates })).status).toBe(201);
     const final = await json(`/spot-procurements/${id}`, applicant);
     expect(final.body).toMatchObject({ procurement: { status: "approved_in_progress", statusLabel: "采购已批，办理中" }, currentVersion: { versionNo: 2, reason: "新版补充后采购原因" } });
     expect(final.body!.versions.find((version) => version.versionNo === 1)).toEqual(frozenV1AfterReturn);
@@ -899,22 +901,22 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(final.body!.lines).toEqual(revisedDraft.lines);
     expect(final.body!.attachments).toEqual(revisedDraft.attachments);
     expect(final.body!.approvalTimeline.map(({ action, comment, roleName }) => ({ action, comment, roleName }))).toEqual([
-      { action: "approve", comment: "物资范围已核对", roleName: "物资主管" },
-      { action: "approve", comment: "项目需求确认", roleName: "项目经理" }
+      { action: "approve", comment: "项目需求确认", roleName: "项目经理" },
+      { action: "approve", comment: "物资范围已核对", roleName: "物资部主管" }
     ]);
   }, 60_000);
 
   (enabled ? it : it.skip)("公开链登记实付和历史少货退款，拒绝新收货写入", async () => {
     const id = await seedHistoricalDraft(projectIds.api, "refund");
     expectHttpStatus("采购提交", await json(`/spot-procurements/${id}/submission`, applicant, "POST", {}), 201);
-    expectHttpStatus("物资审批", await reviewCurrent(id, director, "approve", "物资确认"), 201);
     expectHttpStatus("项目审批", await reviewCurrent(id, manager, "approve", "项目确认"), 201);
+    expectHttpStatus("物资审批", await reviewCurrent(id, director, "approve", "物资确认"), 201);
     const approved = (await json(`/spot-procurements/${id}`, applicant)).body!;
     const prisma = app.get(PrismaService);
     const applicationInstance = await prisma.approvalInstance.findFirstOrThrow({ where: { businessType: "spot_procurement_version", businessId: approved.currentVersion.id }, orderBy: { createdAt: "desc" } });
     await verifyApprovedPdf({ db: prisma, baseUrl, token: director.tokens.accessToken, password: accountPassword,
       businessType: "spot_procurement_version", businessId: applicationInstance.businessId,
-      roles: ["material_director", "project_manager"], label: "零星材料采购" });
+      roles: ["project_manager", "material_director"], label: "零星材料采购" });
     const paymentId = approved.payments[0]!.id;
     const paymentDraft = await readPaymentDraft(paymentId, "退款链付款草稿");
     expect(paymentDraft.status).toBe(200);
@@ -933,13 +935,13 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(payerCandidates.status).toBe(200);
     expect((payerCandidates.body as unknown as Array<{ id: string }>).map((candidate) => candidate.id)).toContain(payerCompanyEntityId);
     expectHttpStatus("付款主体补全", await json(`/spot-procurement-payments/${paymentId}/payer`, finance, "PATCH", { companyEntityId: payerCompanyEntityId, paymentMethods: ["bank_transfer"] }), 200);
-    for (const role of ["material_director", "project_manager", "finance_director", "chairman"]) {
+    for (const role of ["project_manager", "material_director", "comprehensive_director", "finance_director", "chairman"]) {
       const approvalResult = await json(`/spot-procurement-payments/${paymentId}/approval`, sessions.get(role)!, "POST", { decision: "approve", comment: `${role}合成通过` });
       if (approvalResult.status !== 201) throw new Error(`付款审批 ${role} 失败: ${approvalResult.status} ${safeResponseBody(approvalResult.body)}`);
     }
     await verifyApprovedPdf({ db: prisma, baseUrl, token: director.tokens.accessToken, password: accountPassword,
       businessType: "spot_procurement_payment", businessId: paymentId,
-      roles: ["material_director", "project_manager", "finance_director", "chairman"], label: "零星材料付款" });
+      roles: ["project_manager", "material_director", "comprehensive_director", "finance_director", "chairman"], label: "零星材料付款" });
     const approvedPayment = expectHttpStatus("付款审批结果读取", await json(`/spot-procurement-payments/${paymentId}`, finance), 200);
     const paymentChannels = (approvedPayment.body as unknown as { paymentChannels: Array<{ id: string; channelType: string }> }).paymentChannels;
     expect(paymentChannels).toEqual(expect.arrayContaining([expect.objectContaining({ id: expect.any(String), channelType: "bank_transfer" })]));
@@ -966,7 +968,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const historicalReviewId = await prepareHistoricalDiscrepancy(projectIds.api, approved, "公开链");
     await verifyApprovedPdf({ db: prisma, baseUrl, token: director.tokens.accessToken, password: accountPassword,
       businessType: "spot_procurement_receipt", businessId: historicalReviewId, roles: ["material_director"], label: "零星材料到货审核" });
-    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(403);
+    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(404);
     const refundVoucher = await uploadFile(`/spot-procurements/${id}/refund-voucher-file-uploads`, refundFinance, "退款凭证.png");
     if (refundVoucher.status !== 201) throw new Error(`退款凭证上传失败: ${safeResponseBody(refundVoucher)}`);
     const refundKey = randomUUID();
@@ -981,7 +983,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const afterFirstRefund = refundInvariant((await json(`/spot-procurements/${id}`, applicant)).body!);
     expect(await json(`/spot-procurements/${id}/refunds`, refundFinance, "POST", refundBody)).toEqual(refunded);
     expectHttpStatus("退款登记人历史付款回读", await json(`/spot-procurement-payments/${paymentId}`, refundFinance), 200);
-    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(403);
+    expect((await json(`/spot-procurements/${id}/receipt`, refundFinance)).status).toBe(404);
     const afterRefund = (await json(`/spot-procurements/${id}`, applicant)).body!;
     expect(refundInvariant(afterRefund)).toEqual(afterFirstRefund);
     expect(afterRefund).toMatchObject({
@@ -1040,7 +1042,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const targetUserId = (refundFinance.user as { id: string }).id;
     const mandate = expectHttpStatus("创建精确临时委托", await json("/approval-delegations", manager, "POST", {
       toUserId: targetUserId, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 60000).toISOString(),
-      actionKey: "spot_procurement.approve", resourceType: "spot_procurement_approval_duty", resourceId: `${coordinates.expectedApprovalInstanceId}:1`
+      actionKey: "spot_procurement.approve", resourceType: "spot_procurement_approval_duty", resourceId: `${coordinates.expectedApprovalInstanceId}:${coordinates.expectedNodeIndex}`
     }), 201);
     return { coordinates, mandateId: (mandate.body as unknown as { id: string }).id };
   }
@@ -1113,22 +1115,28 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const id = await http.createSubmittedApplication("parallel-notification-claim");
     const detail = expectHttpStatus("通知轮详情", await json(`/spot-procurements/${id}`, manager), 200).body!;
     const approvalId = detail.reviewApprovalContext!.expectedApprovalInstanceId;
-    const dutyName = "物资部主管审批";
+    const dutyName = "项目经理审批";
     const businessCode = detail.procurement.code;
     const first = app.get(SpotProcurementApprovalNotificationService);
     const second = new SpotProcurementApprovalNotificationService(app.get(PrismaService), smsGateway as never, app.get(SpotProcurementPilotService));
+    const previousDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+    process.env.APPROVAL_SMS_DIGEST_ENABLED = "false";
     smsGateway.enabled = true;
     try {
       await runPreparedParallelNotificationClaimPgCase({
-        firstConsumer: () => first.dispatchQueued(), secondConsumer: () => second.dispatchQueued(), dutyName, recipientName: "零采物资主管",
-        gatewayRequestCount: () => smsGateway.calls.filter(call => call.businessCode === businessCode && call.dutyName === dutyName && call.phone === directorPhone).length,
+        firstConsumer: () => first.dispatchQueued(), secondConsumer: () => second.dispatchQueued(), dutyName, recipientName: "零采项目经理",
+        gatewayRequestCount: () => smsGateway.calls.filter(call => call.businessCode === businessCode && call.dutyName === dutyName && call.phone === managerPhone).length,
         async publicProgress() {
           const response = await fetch(`${baseUrl}/approval-progress/${approvalId}`, {headers: {authorization: `Bearer ${applicant.tokens.accessToken}`}});
           expect(response.status).toBe(200);
           return response.json() as Promise<{history: Array<{action: string; comment: string | null}>}>;
         }
       });
-    } finally { smsGateway.enabled = false; }
+    } finally {
+      smsGateway.enabled = false;
+      if (previousDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+      else process.env.APPROVAL_SMS_DIGEST_ENABLED = previousDigestEnabled;
+    }
   }, 60_000);
 
   (enabled ? it : it.skip)("PUR01新2：未知申请、保存CAS、并联通过只建采购待办及退回旧请求失效（仅准备）", async () => {

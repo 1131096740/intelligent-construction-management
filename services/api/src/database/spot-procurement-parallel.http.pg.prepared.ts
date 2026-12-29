@@ -36,47 +36,58 @@ export async function runPreparedParallelPgHttpCases(http: PreparedParallelPgHtt
   };
   if (scenario === "distinct-duties") {
     const id = await http.createSubmittedApplication("parallel-distinct-duties");
-    const [materials, manager] = await Promise.all([coordinates(id, "materialsA"), coordinates(id, "manager")]);
-    assert.equal(materials.expectedNodeIndex, 0);
-    assert.equal(manager.expectedNodeIndex, 1);
-    const replies = await Promise.all([
-      http.review(id, "materialsA", { ...materials, decision: "approve" }),
-      http.review(id, "manager", { ...manager, decision: "approve" })
-    ]);
-    assert.deepEqual(replies.map(reply => reply.status), [201, 201]);
+    const manager = await coordinates(id, "manager");
+    assert.equal(manager.expectedNodeIndex, 0);
+    const prematureMaterials = await http.detail(id, "materialsA");
+    assert.equal(prematureMaterials.status, 200);
+    assert.equal(prematureMaterials.body.reviewApprovalContext, null);
+    assert.equal((await http.review(id, "manager", { ...manager, decision: "approve" })).status, 201);
+    const mid = await detail(id);
+    assert.equal(mid.procurement.status, "approval_pending");
+    assert.equal(mid.payments.length, 0);
+    const materials = await coordinates(id, "materialsA");
+    assert.equal(materials.expectedNodeIndex, 1);
+    assert.equal((await http.review(id, "materialsA", { ...materials, decision: "approve" })).status, 201);
     const after = await detail(id);
     assert.equal(after.procurement.status, "approved_in_progress");
     assert.equal(after.payments.length, 1, "业务后继唯一");
     assert.equal(after.approvalTimeline.filter(log => log.action === "approve").length, 2);
-    assert.equal((await http.review(id, "manager", { ...manager, decision: "approve" })).status, 409);
+    assert.equal((await http.review(id, "materialsA", { ...materials, decision: "approve" })).status, 409);
   }
   if (scenario === "same-duty") {
     const id = await http.createSubmittedApplication("parallel-same-duty-claim");
+    const manager = await coordinates(id, "manager");
+    assert.equal(manager.expectedNodeIndex, 0);
+    assert.equal((await http.review(id, "manager", { ...manager, decision: "approve" })).status, 201);
     const [first, second] = await Promise.all([coordinates(id, "materialsA"), coordinates(id, "materialsB")]);
+    assert.equal(first.expectedNodeIndex, 1);
+    assert.equal(second.expectedNodeIndex, 1);
     const replies = await Promise.all([
       http.review(id, "materialsA", { ...first, decision: "approve" }),
       http.review(id, "materialsB", { ...second, decision: "approve" })
     ]);
     assert.deepEqual(replies.map(reply => reply.status).sort(), [201, 409]);
     const after = await detail(id);
-    assert.equal(after.procurement.status, "approval_pending");
-    assert.equal(after.payments.length, 0);
-    assert.equal(after.approvalTimeline.filter(log => log.action === "approve").length, 1);
+    assert.equal(after.procurement.status, "approved_in_progress");
+    assert.equal(after.payments.length, 1);
+    assert.equal(after.approvalTimeline.filter(log => log.action === "approve").length, 2);
   }
   if (scenario === "last-decision") {
     const id = await http.createSubmittedApplication("parallel-last-approve-versus-reject");
-    const materials = await coordinates(id, "materialsA");
-    assert.equal((await http.review(id, "materialsA", { ...materials, decision: "approve" })).status, 201);
     const manager = await coordinates(id, "manager");
+    assert.equal(manager.expectedNodeIndex, 0);
+    assert.equal((await http.review(id, "manager", { ...manager, decision: "approve" })).status, 201);
+    const materials = await coordinates(id, "materialsA");
+    assert.equal(materials.expectedNodeIndex, 1);
     const replies = await Promise.all([
-      http.review(id, "manager", { ...manager, decision: "approve" }),
-      http.review(id, "manager", { ...manager, decision: "reject", comment: "竞争驳回，请调整需求" })
+      http.review(id, "materialsA", { ...materials, decision: "approve" }),
+      http.review(id, "materialsA", { ...materials, decision: "reject", comment: "竞争驳回，请调整需求" })
     ]);
     assert.deepEqual(replies.map(reply => reply.status).sort(), [201, 409]);
     const beforeLate = await detail(id);
     assert.ok(["draft", "approved_in_progress"].includes(beforeLate.procurement.status));
     assert.equal(beforeLate.payments.length, beforeLate.procurement.status === "draft" ? 0 : 1);
-    assert.equal((await http.review(id, "manager", { ...manager, decision: "approve" })).status, 409);
+    assert.equal((await http.review(id, "materialsA", { ...materials, decision: "approve" })).status, 409);
     assert.deepEqual(await detail(id), beforeLate, "旧轮迟到动作不得追加签字或业务后果");
   }
 }
