@@ -23,6 +23,7 @@ interface ClientMeCache {
   notices: Map<string, CacheEntry<unknown>>;
   workItems: Map<string, CacheEntry<unknown>>;
   summary: Map<string, CacheEntry<unknown>>;
+  notifications: Map<string, CacheEntry<unknown>>;
 }
 
 const cacheByClient = new WeakMap<object, ClientMeCache>();
@@ -48,7 +49,8 @@ function getClientCache(client: object): ClientMeCache {
     entry = {
       notices: new Map(),
       workItems: new Map(),
-      summary: new Map()
+      summary: new Map(),
+      notifications: new Map()
     };
     cacheByClient.set(client, entry);
   }
@@ -123,6 +125,7 @@ export function invalidateMeReadCache(options?: {
     entry.notices.delete(options.userId);
     entry.workItems.delete(options.userId);
     entry.summary.delete(options.userId);
+    entry.notifications.delete(options.userId);
     return;
   }
   if (options?.client) {

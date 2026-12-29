@@ -169,6 +169,16 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
       })
     })
   );
+  await page.route((url) => url.pathname === "/api/me/notifications", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        counts: { total: 0, reminder: 0, returned_or_voided: 0, overdue: 0, result: 0 },
+        items: []
+      })
+    })
+  );
   await page.route("**/api/contract-number-rules", (route) =>
     route.fulfill({ contentType: "application/json", body: JSON.stringify([]) })
   );
@@ -550,6 +560,16 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
           delegatedToMe: [],
           overdueReminder: []
         }
+      })
+    })
+  );
+  await page.route((url) => url.pathname === "/api/me/notifications", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        counts: { total: 0, reminder: 0, returned_or_voided: 0, overdue: 0, result: 0 },
+        items: []
       })
     })
   );
@@ -981,104 +1001,145 @@ test("temporary-password account is forced through password change when configur
   await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 });
 
-test("current work notifications stay unread-independent and open the authorized work route", async ({ page }) => {
+test("real notifications bell displays 4 alert categories, tracks unread badge, and opens target route in new tab", async ({ page }) => {
   const startsNarrow = page.viewportSize()!.width <= 720;
-  const item = {
-    id: "approval:e2e-notice", type: "approval", title: "待审采购事项", businessCode: "CG-E2E-001",
+  const ordinaryPendingTodo = {
+    id: "approval:e2e-ordinary-todo", type: "approval", title: "普通待审采购", businessCode: "CG-TODO-001",
     projectName: "合成项目", amountText: "待确定", currentNode: "项目经理审批", stayedText: "",
     nextAction: "处理审批", targetPath: "/审批中心", tone: "warning"
   };
-  let pending = [item];
-  let recentNotices = [item];
+  let notificationItems = [
+    {
+      id: "reminder:pay-e2e-1",
+      category: "reminder",
+      categoryLabel: "催办",
+      title: "工程进度款人工催办",
+      summary: "请尽快完成本次进度款审批",
+      actorName: "王经理",
+      eventAt: "2026-12-30T02:00:00.000Z",
+      targetPath: "/审批中心",
+      actionLabel: "去审批",
+      businessType: "payment",
+      businessCode: "FK-E2E-001",
+      projectName: "合成项目"
+    },
+    {
+      id: "returned:ht-e2e-2",
+      category: "returned_or_voided",
+      categoryLabel: "退回作废",
+      title: "采购合同已退回修改",
+      summary: "退回原因：请补充付款比例",
+      actorName: "张主管",
+      eventAt: "2026-12-30T01:30:00.000Z",
+      targetPath: "/审批中心",
+      actionLabel: "去修改",
+      businessType: "contract",
+      businessCode: "HT-E2E-002",
+      projectName: "合成项目"
+    },
+    {
+      id: "overdue:bx-e2e-3",
+      category: "overdue",
+      categoryLabel: "超期",
+      title: "零星费用审批已超期",
+      summary: "当前节点已停留 30 小时",
+      actorName: null,
+      eventAt: "2026-12-29T18:00:00.000Z",
+      targetPath: "/审批中心",
+      actionLabel: "去处理",
+      businessType: "expense_claim",
+      businessCode: "BX-E2E-003",
+      projectName: "合成项目"
+    },
+    {
+      id: "result:ht-e2e-4",
+      category: "result",
+      categoryLabel: "审批结果",
+      title: "零星采购申请已通过",
+      summary: "终审已通过，可继续办理采购与付款",
+      actorName: "陈总",
+      eventAt: "2026-12-29T10:00:00.000Z",
+      targetPath: "/审批中心",
+      actionLabel: "查看结果",
+      businessType: "spot_procurement",
+      businessCode: "CG-E2E-004",
+      projectName: "合成项目"
+    }
+  ];
+  const buildNotificationsJson = () => ({
+    generatedAt: "2026-12-30T02:05:00.000Z",
+    counts: {
+      total: notificationItems.length,
+      reminder: notificationItems.filter((item) => item.category === "reminder").length,
+      returned_or_voided: notificationItems.filter((item) => item.category === "returned_or_voided").length,
+      overdue: notificationItems.filter((item) => item.category === "overdue").length,
+      result: notificationItems.filter((item) => item.category === "result").length
+    },
+    items: notificationItems
+  });
   const context = page.context();
   await context.route(/^https?:\/\/[^/]+\/api\//u, route => route.fulfill({ json: {} }));
-  await context.route((url) => url.pathname === "/api/me/work-items", route => {
-    const offset = Math.min(Number(route.request().headers()["x-work-item-notices"] ?? 0),
-      Math.floor(Math.max(0, pending.length - 1) / 30) * 30);
-    const items = pending.slice(offset, offset + 30);
-    return route.fulfill({ json: {
-      queues: { pending: items, blocked: [], started: [], drafts: [] },
-      queueMeta: { pending: { total: pending.length, returned: items.length, truncated: items.length < pending.length } },
-      noticePage: { offset, size: 30 }, recentNotices,
-      approvalCenter: { pendingApproval: items, startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
-    } });
-  });
+  await context.route((url) => url.pathname === "/api/me/work-items", route =>
+    route.fulfill({ json: {
+      queues: { pending: [ordinaryPendingTodo], blocked: [], started: [], drafts: [] },
+      queueMeta: { pending: { total: 1, returned: 1, truncated: false } },
+      navBadgeCounts: { "/审批中心": 1 },
+      approvalCenter: { pendingApproval: [ordinaryPendingTodo], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
+    } })
+  );
+  await context.route((url) => url.pathname === "/api/me/notifications", route =>
+    route.fulfill({ json: buildNotificationsJson() })
+  );
   await page.clock.install();
   await page.addInitScript(() => localStorage.setItem("jiangkong-web-admin-auth", JSON.stringify({
     accessToken: "mock-notices-access", refreshToken: "mock-notices-refresh",
     user: { id: "mock-notices", name: "合成账号", phone: null, mustChangePassword: false, roleKeys: ["project_manager"], globalRoleKeys: [] }
   })));
   await page.goto("/首页");
-  const area = page.getByRole("region", { name: "待办通知" });
-  const noticePanel = page.getByRole("dialog", { name: "待办通知列表" });
-  const initialToggle = area.getByRole("button", { name: "消息，共 1 项待办，1 项新待办" });
+  const area = page.getByRole("region", { name: "消息通知" });
+  const noticePanel = page.getByRole("dialog", { name: "消息通知列表" });
+  const initialToggle = area.getByRole("button", { name: "消息通知，4 条未读" });
   await expect(initialToggle).toBeVisible();
   await expect(area).toHaveCSS("position", "relative");
   await initialToggle.click();
   await expect(noticePanel).toBeVisible();
-  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
-  await expect(noticePanel.getByRole("heading", { name: "待我处理" })).toBeVisible();
+  await expect(noticePanel.getByRole("heading", { name: "消息通知" })).toBeVisible();
+  await expect(noticePanel.getByRole("button", { name: "全部标为已读" })).toBeVisible();
+  await expect(noticePanel.getByText("CG-TODO-001")).toHaveCount(0);
+
+  // Filter by category tab (TDesign <t-tabs> renders .t-tabs__nav-item without role="tab")
+  await noticePanel.locator(".t-tabs__nav-item").filter({ hasText: "退回作废" }).click();
+  await expect(noticePanel.getByRole("link", { name: /HT-E2E-002/u })).toBeVisible();
+  await expect(noticePanel.getByRole("link", { name: /FK-E2E-001/u })).toHaveCount(0);
+  await noticePanel.locator(".t-tabs__nav-item").filter({ hasText: "全部" }).click();
+
   if (!startsNarrow) await page.setViewportSize({ width: 390, height: 844 });
   await expect(area).toHaveCSS("position", "relative");
+
+  // Click single notification -> opens in new tab and decrements unread count 4 -> 3
   const [noticeTab] = await Promise.all([
     context.waitForEvent("page"),
-    noticePanel.getByRole("link", { name: /CG-E2E-001/ }).click()
+    noticePanel.getByRole("link", { name: /FK-E2E-001/u }).click()
   ]);
   await expect(noticeTab).toHaveURL(/%E5%AE%A1%E6%89%B9%E4%B8%AD%E5%BF%83/u);
   await noticeTab.close();
-  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
-  await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
-  pending = [];
-  recentNotices = [];
-  await page.reload();
-  await expect(area.getByRole("button", { name: "消息，共 0 项待办" })).toBeVisible();
-  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect(area.getByRole("button", { name: "消息通知，3 条未读" })).toBeVisible();
 
-  pending = Array.from({ length: 102 }, (_, index) => ({ ...item, id: `approval:queued-${index}`, businessCode: `CG-QUEUE-${index}` }));
-  recentNotices = pending.slice(0, 10);
-  await page.clock.fastForward(31_000);
-  await area.getByRole("button", { name: "消息，共 102 项待办，10 项新待办" }).click();
+  // Mark all remaining read -> badge clears and survives reload
+  await area.getByRole("button", { name: "消息通知，3 条未读" }).click();
   await expect(noticePanel).toBeVisible();
-  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
-  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
-  await noticePanel.getByRole("button", { name: "下一页" }).click();
-  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
-  await expect(noticePanel.getByRole("link", { name: /CG-QUEUE-30$/ })).toBeVisible();
+  await noticePanel.getByRole("button", { name: "全部标为已读" }).click();
+  await expect(area.getByRole("button", { name: "消息通知，暂无未读" })).toBeVisible();
 
-  const latest = { ...item, id: "approval:new-while-paging", businessCode: "CG-NEW-PAGE" };
-  pending = [latest, ...pending];
-  recentNotices = pending.slice(0, 10);
-  await page.clock.fastForward(31_000);
-  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
-  await expect(noticePanel.getByRole("link", { name: /CG-NEW-PAGE$/ })).toBeVisible();
-  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
-  await expect(area.getByRole("button", { name: "消息，共 103 项待办，1 项新待办" })).toBeVisible();
-  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
-  await page.clock.fastForward(31_000);
-  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
-  pending = pending.filter(row => row.id !== latest.id);
-  recentNotices = pending.slice(0, 10);
-  await page.clock.fastForward(31_000);
-  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
-  await expect(noticePanel.getByRole("link", { name: /CG-NEW-PAGE$/ })).toHaveCount(0);
+  await page.reload();
+  await expect(area.getByRole("button", { name: "消息通知，暂无未读" })).toBeVisible();
 
-  const reviewId = "independent:no_invoice:receipt-1";
-  await context.route(url => decodeURIComponent(url.pathname) === `/api/approval-progress/${reviewId}`, route => route.fulfill({ json: {
-    id: reviewId, title: "无票据确认", businessType: "no_invoice", businessId: "receipt-1",
-    projectName: "合成项目", businessCode: "RC-1", applicant: { name: "合成经办" },
-    status: "in_progress", currentNodeName: "财务核对", createdAt: new Date().toISOString(),
-    pendingRecipients: [], nodes: [], reminders: [], history: [], canRemind: false
-  } }));
-  recentNotices = [{ ...item, id: "independent-notice:receipt-1", title: "无票据确认", businessCode: "RC-1",
-    targetPath: `/审批中心?review=${encodeURIComponent(reviewId)}` }];
+  // Empty notifications state still guides to home even when ordinary pending work items exist
+  notificationItems = [];
   await page.clock.fastForward(31_000);
-  const [reviewTab] = await Promise.all([
-    context.waitForEvent("page"),
-    noticePanel.getByRole("link", { name: /RC-1$/ }).click()
-  ]);
-  await expect(reviewTab.getByRole("region", { name: "完整审批进度" }).getByText("无票据确认", { exact: false })).toBeVisible();
-  await reviewTab.close();
-  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
+  await area.getByRole("button", { name: "消息通知，暂无未读" }).click();
+  await expect(noticePanel.getByText("暂无新消息通知")).toBeVisible();
+  await expect(noticePanel.getByRole("button", { name: "前往首页" })).toBeVisible();
 });
 
 test("settlement duty SMS shows manual retry only after an explicit failure", async ({ page }) => {
@@ -1110,40 +1171,44 @@ test("settlement duty SMS shows manual retry only after an explicit failure", as
   expect(attempts).toEqual([failed.attemptId]);
 });
 
-test("versioned work notices report bursts and old assignments across pages", async ({ page }) => {
-  const makeItem = (n: number) => ({
-    id: `approval:${n}`, noticeKey: n.toString(16).padStart(64, "0"), type: "approval",
-    title: "待审采购事项", businessCode: `CG-INDEX-${n}`, projectName: "合成项目", amountText: "待确定",
-    currentNode: "项目经理审批", stayedText: "", nextAction: "处理审批", targetPath: "/审批中心", tone: "warning"
+test("real notifications bell polls new alerts and isolates read state across accounts", async ({ page }) => {
+  const makeNotification = (n: number, category: "reminder" | "returned_or_voided" | "overdue" | "result" = "reminder") => ({
+    id: `${category}:notice-${n}`,
+    category,
+    categoryLabel: category === "reminder" ? "催办" : category === "returned_or_voided" ? "退回作废" : category === "overdue" ? "超期" : "审批结果",
+    title: `业务通知 #${n}`,
+    summary: `测试站内提醒内容 ${n}`,
+    actorName: "合成主管",
+    eventAt: "2026-12-30T02:00:00.000Z",
+    targetPath: "/审批中心",
+    actionLabel: "去查看",
+    businessType: "payment",
+    businessCode: `NT-INDEX-${n}`,
+    projectName: "合成项目"
   });
-  let pending = Array.from({ length: 102 }, (_, i) => makeItem(i + 1));
-  let version = "a".repeat(64);
-  let keyRequests = 0;
-  let detailRequests = 0;
-  let workItemsAuthorization: string | undefined;
+  let items = [makeNotification(1, "reminder")];
+  let notificationsAuthorization: string | undefined;
   await page.route(/^https?:\/\/[^/]+\/api\//u, route => route.fulfill({ json: {} }));
-  await page.route((url) => url.pathname === "/api/me/work-items", route => {
-    workItemsAuthorization = route.request().headers().authorization;
-    const offset = Number(route.request().headers()["x-work-item-notices"] ?? 0);
-    const items = pending.slice(offset, offset + 30);
+  await page.route((url) => url.pathname === "/api/me/work-items", route =>
+    route.fulfill({ json: {
+      queues: { pending: [], blocked: [], started: [], drafts: [] },
+      queueMeta: { pending: { total: 0, returned: 0, truncated: false } },
+      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
+    } })
+  );
+  await page.route((url) => url.pathname === "/api/me/notifications", route => {
+    notificationsAuthorization = route.request().headers().authorization;
     return route.fulfill({ json: {
-      noticeIndexVersion: version, recentNotices: pending.slice(0, 10), noticePage: { offset, size: 30 },
-      queues: { pending: items, blocked: [], started: [], drafts: [] },
-      queueMeta: { pending: { total: pending.length, returned: items.length, truncated: true } },
-      approvalCenter: { pendingApproval: items, startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
+      generatedAt: "2026-12-30T02:00:00.000Z",
+      counts: {
+        total: items.length,
+        reminder: items.filter((item) => item.category === "reminder").length,
+        returned_or_voided: items.filter((item) => item.category === "returned_or_voided").length,
+        overdue: items.filter((item) => item.category === "overdue").length,
+        result: items.filter((item) => item.category === "result").length
+      },
+      items
     } });
-  });
-  await page.route(url => url.pathname === "/api/me/work-item-notice-keys", route => {
-    keyRequests++;
-    const after = new URL(route.request().url()).searchParams.get("after") ?? "";
-    const remaining = pending.map(item => item.noticeKey).sort().filter(key => key > after);
-    const keys = remaining.slice(0, 100);
-    return route.fulfill({ json: { version, keys, nextCursor: remaining.length > keys.length ? keys.at(-1) : null } });
-  });
-  await page.route(url => url.pathname === "/api/me/work-item-notice-details", route => {
-    detailRequests++;
-    const key = new URL(route.request().url()).searchParams.get("keys");
-    return route.fulfill({ json: { version, items: pending.filter(item => item.noticeKey === key) } });
   });
   await page.clock.install();
   await page.addInitScript(() => {
@@ -1154,46 +1219,20 @@ test("versioned work notices report bursts and old assignments across pages", as
     }));
   });
   await page.goto("/首页");
-  const area = page.getByRole("region", { name: "待办通知" });
-  const noticePanel = page.getByRole("dialog", { name: "待办通知列表" });
-  await area.getByRole("button", { name: "消息，共 102 项待办，10 项新待办" }).click();
+  const area = page.getByRole("region", { name: "消息通知" });
+  const noticePanel = page.getByRole("dialog", { name: "消息通知列表" });
+  await area.getByRole("button", { name: "消息通知，1 条未读" }).click();
   await expect(noticePanel).toBeVisible();
-  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
-  expect(keyRequests).toBe(2);
-  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
-  await noticePanel.getByRole("button", { name: "下一页" }).click();
-  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
-  expect(keyRequests).toBe(2);
+  await expect(noticePanel.getByRole("link", { name: /NT-INDEX-1$/u })).toBeVisible();
+  await noticePanel.getByRole("button", { name: "全部标为已读" }).click();
+  await expect(area.getByRole("button", { name: "消息通知，暂无未读" })).toBeVisible();
 
-  pending = [...pending, ...Array.from({ length: 14 }, (_, i) => makeItem(103 + i))];
-  version = "b".repeat(64);
+  // Polling 30s later delivers a new notification -> only the newly arrived item counts as unread
+  items = [makeNotification(2, "result"), makeNotification(1, "reminder")];
   await page.clock.fastForward(31_000);
-  await expect(noticePanel.getByText("有 14 项新待办")).toBeVisible();
-  await expect(noticePanel.getByText("第 2 页")).toBeVisible();
-  await expect(area.getByRole("button", { name: "消息，共 116 项待办，14 项新待办" })).toBeVisible();
-  expect(detailRequests).toBe(0);
-  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
-  await page.clock.fastForward(31_000);
-  await expect(noticePanel.getByText("有 14 项新待办")).toHaveCount(0);
-  expect(keyRequests).toBe(4);
+  await expect(area.getByRole("button", { name: "消息通知，1 条未读" })).toBeVisible();
 
-  const oldAssigned = makeItem(117);
-  pending = [...pending, oldAssigned];
-  version = "c".repeat(64);
-  await page.clock.fastForward(31_000);
-  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
-  await expect(noticePanel.getByRole("link", { name: /CG-INDEX-117$/u })).toBeVisible();
-  expect(detailRequests).toBe(1);
-  pending = pending.filter(item => item !== oldAssigned);
-  version = "d".repeat(64);
-  await page.clock.fastForward(31_000);
-  await expect(area.getByRole("button", { name: "消息，共 116 项待办" })).toBeVisible();
-  await expect(noticePanel.getByRole("link", { name: /CG-INDEX-117$/u })).toHaveCount(0);
-
-  // A different account on the same browser must see an event it has not seen.
-  // The synthetic read model intentionally gives it an event already seen by A.
-  pending = [makeItem(1)];
-  version = "e".repeat(64);
+  // A different account on the same browser sees both notifications as unread independently
   const firstAccount = await page.evaluate(() => {
     const key = "jiangkong-web-admin-auth";
     const original = localStorage.getItem(key)!;
@@ -1206,24 +1245,17 @@ test("versioned work notices report bursts and old assignments across pages", as
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(area).toHaveCSS("position", "relative");
-  await expect.poll(() => workItemsAuthorization).toBe("Bearer mock-notice-second-access");
-  await area.getByRole("button", { name: "消息，共 1 项待办，1 项新待办" }).click();
+  await expect.poll(() => notificationsAuthorization).toBe("Bearer mock-notice-second-access");
+  await area.getByRole("button", { name: "消息通知，2 条未读" }).click();
   await expect(noticePanel).toBeVisible();
-  await expect(noticePanel.getByText("有 1 项新待办")).toBeVisible();
-  await expect(noticePanel.getByRole("link", { name: /CG-INDEX-1$/u })).toBeVisible();
-  await noticePanel.getByRole("button", { name: "关闭提示" }).click();
-  await page.reload();
-  await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
-  await area.getByRole("button", { name: "消息，共 1 项待办" }).click();
-  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
+  await noticePanel.getByRole("button", { name: "全部标为已读" }).click();
+  await expect(area.getByRole("button", { name: "消息通知，暂无未读" })).toBeVisible();
 
-  pending = [makeItem(1), makeItem(2)];
+  // Switching back to the first account retains its independent read state (notice-1 read, notice-2 unread)
   await page.evaluate(session => localStorage.setItem("jiangkong-web-admin-auth", session), firstAccount);
   await page.reload();
-  await expect(area.getByRole("button", { name: "消息，共 2 项待办" })).toBeVisible();
-  await expect.poll(() => workItemsAuthorization).toBe("Bearer mock-notice-index-access");
-  await area.getByRole("button", { name: "消息，共 2 项待办" }).click();
-  await expect(noticePanel.getByText("有 1 项新待办")).toHaveCount(0);
+  await expect.poll(() => notificationsAuthorization).toBe("Bearer mock-notice-index-access");
+  await expect(area.getByRole("button", { name: "消息通知，1 条未读" })).toBeVisible();
 });
 
 test("registered payment shows SMS retry only for the selected authorized failed attempt", async ({ page }) => {
@@ -1245,7 +1277,7 @@ test("registered payment shows SMS retry only for the selected authorized failed
     unexpected.push(new URL(route.request().url()).pathname);
     return route.abort();
   });
-  for (const suffix of ["/me/work-items", "/approval-delegations/user-options", "/projects", "/contract-relationship-ledger", "/operating-projections/as-of", "/payments"]) {
+  for (const suffix of ["/me/work-items", "/me/notifications", "/approval-delegations/user-options", "/projects", "/contract-relationship-ledger", "/operating-projections/as-of", "/payments"]) {
     await page.route(match("/api" + suffix), route => route.fulfill({ json: {
       items: [], rows: [], sections: [], queues: { pending: [], blocked: [], started: [], drafts: [] },
       statistics: { formalRequestedAmountCents: "0", formalPaidAmountCents: "0" }, viewCounts: {},

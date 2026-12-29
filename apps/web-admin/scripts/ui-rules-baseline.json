@@ -9,7 +9,7 @@
     "nonstandardBreakpoints": 0,
     "unsafeCurrencyConcat": 55,
     "hardcodedFontWeight": 36,
-    "hardcodedLineHeight": 24,
+    "hardcodedLineHeight": 23,
     "deprecatedWordBreak": 10,
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
@@ -141,7 +141,6 @@
       "src/pages/settings/SettingsPage.vue": 9
     },
     "hardcodedLineHeight": {
-      "src/app/WorkItemNotifications.vue": 1,
       "src/components/BusinessActionPanel.vue": 1,
       "src/components/BusinessNavigation.vue": 1,
       "src/components/ContractFinancialBalances.vue": 2,

@@ -57,6 +57,22 @@ describe("MeController", () => {
     expect(service.getWorkItemNotices).toHaveBeenLastCalledWith("user-1", 0, { fresh: true });
   });
 
+  it("passes cache bypass to MeService only when ?fresh=1 on GET /me/notifications", () => {
+    const service = {
+      getMyNotifications: jest.fn()
+    };
+    const controller = new MeController(service as never);
+
+    controller.notifications({ id: "user-1" } as never, undefined);
+    expect(service.getMyNotifications).toHaveBeenLastCalledWith("user-1");
+
+    controller.notifications({ id: "user-1" } as never, "0");
+    expect(service.getMyNotifications).toHaveBeenLastCalledWith("user-1");
+
+    controller.notifications({ id: "user-1" } as never, "1");
+    expect(service.getMyNotifications).toHaveBeenLastCalledWith("user-1", { fresh: true });
+  });
+
   it.each([
     "/me/signature/canvas",
     "/me/signature/canvas-handoffs/test-token/complete"

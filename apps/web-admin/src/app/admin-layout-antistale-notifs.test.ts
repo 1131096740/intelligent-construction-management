@@ -22,11 +22,53 @@ import * as legacyLayoutStorage from "./legacy-layout-storage";
 import * as navBadges from "./navigation-work-item-badges";
 import * as screenWatermark from "./screen-watermark";
 import * as workItemNotificationsLib from "./work-item-notifications";
-import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-read.api";
+import type {
+  MyNotificationItem,
+  MyNotificationsResponse,
+  WorkItemReadModel,
+  WorkItemsReadModel
+} from "../api/core-flow-read.api";
 
 const { useAuthStore } = authStoreModule;
 const { useWorkItemsStore } = workItemsStoreModule;
 const { resolveAdminWorkItemSnapshot } = workItemNotificationsLib;
+
+function makeNotification(id: string, category: MyNotificationItem["category"] = "reminder"): MyNotificationItem {
+  const labelMap: Record<MyNotificationItem["category"], string> = {
+    reminder: "催办",
+    returned_or_voided: "退回作废",
+    overdue: "超期",
+    result: "审批结果"
+  };
+  return {
+    id,
+    category,
+    categoryLabel: labelMap[category],
+    title: `通知 ${id}`,
+    summary: `摘要 ${id}`,
+    actorName: "王经理",
+    eventAt: "2026-12-27T08:00:00.000Z",
+    targetPath: `/付款管理/${id}`,
+    actionLabel: "去查看",
+    businessType: "payment",
+    businessCode: id,
+    projectName: "测试项目"
+  };
+}
+
+function makeNotificationsResponse(items: MyNotificationItem[]): MyNotificationsResponse {
+  return {
+    generatedAt: "2026-12-27T08:00:00.000Z",
+    counts: {
+      total: items.length,
+      reminder: items.filter((item) => item.category === "reminder").length,
+      returned_or_voided: items.filter((item) => item.category === "returned_or_voided").length,
+      overdue: items.filter((item) => item.category === "overdue").length,
+      result: items.filter((item) => item.category === "result").length
+    },
+    items
+  };
+}
 
 function makeItem(id: string): WorkItemReadModel {
   return {
@@ -286,7 +328,7 @@ describe("AdminLayout routeViewKey remount isolation & notification pagination i
     vi.unstubAllGlobals();
   });
 
-  it("remounts <router-view> across :id switches without remounting on list query changes, and keeps bell on page 2 across 30s refresh & fullData updates", async () => {
+  it("remounts <router-view> across :id switches without remounting on list query changes, keeps sidebar badges on work-items, and drives header bell from /me/notifications with read tracking", async () => {
     const reactiveRoute = reactive({
       path: "/合同工作台",
       fullPath: "/合同工作台",
@@ -296,24 +338,25 @@ describe("AdminLayout routeViewKey remount isolation & notification pagination i
       meta: { title: "合同工作台" }
     });
 
-    const fetchWorkItemsSpy = vi.fn(async (arg?: number | { noticeOffset?: number; fresh?: boolean }) => {
-      const offset = typeof arg === "number" ? arg : arg?.noticeOffset;
-      if (offset === 30) {
-        return makeWorkItems({ pendingIds: ["page2-a", "page2-b"], total: 45, offset: 30, size: 30 });
-      }
-      if (offset === 0) {
-        return makeWorkItems({ pendingIds: ["page1-a", "page1-b"], total: 45, offset: 0, size: 30 });
-      }
-      return makeWorkItems({ pendingIds: ["full-1", "full-2"], total: 45 });
-    });
+    const fetchWorkItemsSpy = vi.fn(async () => ({
+      ...makeWorkItems({ pendingIds: ["full-1", "full-2"], total: 2 }),
+      navBadgeCounts: { "/首页": 1, "/审批中心": 1 }
+    }));
+
+    const initialNotice = makeNotification("rem-1", "reminder");
+    const fetchMyNotificationsSpy = vi.fn(async () =>
+      makeNotificationsResponse([initialNotice])
+    );
 
     let latestNoticesProps: {
-      pending: WorkItemReadModel[];
-      count: number;
-      offset: number;
-      pageSize: number;
-      onPage: (offset: number) => void;
+      items: MyNotificationItem[];
+      seenIds: ReadonlySet<string>;
+      onOpen: () => void;
+      onMarkRead: (id: string) => void;
+      onMarkAllRead: () => void;
     } | null = null;
+
+    let latestNavCounts: Record<string, number> = {};
 
     let routerViewMountCount = 0;
     const RouterViewStub = defineComponent({
@@ -323,22 +366,33 @@ describe("AdminLayout routeViewKey remount isolation & notification pagination i
       }
     });
 
+    const BusinessNavigationStub = defineComponent({
+      props: {
+        counts: { type: Object, default: () => ({}) }
+      },
+      setup(props) {
+        return () => {
+          latestNavCounts = props.counts as Record<string, number>;
+          return h("nav-stub");
+        };
+      }
+    });
+
     const WorkItemNotificationsStub = defineComponent({
       props: {
-        pending: { type: Array, default: () => [] },
-        count: { type: Number, default: 0 },
-        offset: { type: Number, default: 0 },
-        pageSize: { type: Number, default: 30 }
+        items: { type: Array, default: () => [] },
+        seenIds: { type: Object, default: () => new Set() },
+        loading: { type: Boolean, default: false }
       },
-      emits: ["page", "dismiss"],
+      emits: ["open", "mark-read", "mark-all-read", "navigate"],
       setup(props, { emit }) {
         return () => {
           latestNoticesProps = {
-            pending: props.pending as WorkItemReadModel[],
-            count: props.count,
-            offset: props.offset,
-            pageSize: props.pageSize,
-            onPage: (nextOffset: number) => emit("page", nextOffset)
+            items: props.items as MyNotificationItem[],
+            seenIds: props.seenIds as ReadonlySet<string>,
+            onOpen: () => emit("open"),
+            onMarkRead: (id: string) => emit("mark-read", id),
+            onMarkAllRead: () => emit("mark-all-read")
           };
           return h("work-notices-stub");
         };
@@ -358,14 +412,13 @@ describe("AdminLayout routeViewKey remount isolation & notification pagination i
       },
       "../api/core-flow-read.api": {
         fetchWorkItems: fetchWorkItemsSpy,
-        fetchWorkItemNoticeKeys: vi.fn(async () => ({ version: "", keys: [] })),
-        fetchWorkItemNoticeDetails: vi.fn(async () => ({ version: "", items: [] }))
+        fetchMyNotifications: fetchMyNotificationsSpy
       },
       "../auth/auth.store": authStoreModule,
       "../stores/continuous-approval.store": continuousApprovalStoreModule,
       "../stores/work-items.store": workItemsStoreModule,
       "./chunk-reload-guard": chunkReloadGuard,
-      "../components/BusinessNavigation.vue": { default: passthrough("nav-stub") },
+      "../components/BusinessNavigation.vue": { default: BusinessNavigationStub },
       "../components/JgBrandMark.vue": { default: passthrough("brand-stub") },
       "../components/JgGlobalContinuousApprovalBar.vue": { default: passthrough("continuous-bar-stub") },
       "../components/JgCommandPalette.vue": { default: passthrough("command-palette-stub") },
@@ -463,49 +516,56 @@ describe("AdminLayout routeViewKey remount isolation & notification pagination i
     await flushMicrotasks();
     expect(routerViewMountCount).toBe(4);
 
-    // 2) Notification bell pagination anti-flashback verification
-    // Simulate HomePage / ApprovalCenterPage loading fullData into the shared store
-    const workItemsStore = useWorkItemsStore();
-    await workItemsStore.load("user-1", fetchWorkItemsSpy, { force: true });
-    await flushMicrotasks();
+    // 2) Sidebar badges remain backed by /me/work-items (mutually exclusive home & approval counts)
+    expect(latestNavCounts).toEqual({ "/首页": 1, "/审批中心": 1 });
 
-    // User clicks "下一页" in bell -> offset 30
+    // 3) Notification bell is backed by /me/notifications with per-user read tracking
     expect(latestNoticesProps).not.toBeNull();
-    vi.advanceTimersByTime(1_000);
-    latestNoticesProps!.onPage(30);
-    await flushMicrotasks();
-    expect(latestNoticesProps!.offset).toBe(30);
-    expect(latestNoticesProps!.pending.map((item) => item.id)).toEqual(["page2-a", "page2-b"]);
+    expect(latestNoticesProps!.items.map((item) => item.id)).toEqual(["rem-1"]);
+    expect(latestNoticesProps!.seenIds.has("rem-1")).toBe(false);
 
-    // 30s auto-refresh fires -> must stay on page 2 and NEVER be overwritten by stale fullData!
-    fetchWorkItemsSpy.mockImplementation(async (arg?: number | { noticeOffset?: number }) => {
-      const offset = typeof arg === "number" ? arg : arg?.noticeOffset;
-      if (offset === 30) {
-        return makeWorkItems({ pendingIds: ["page2-fresh-a", "page2-fresh-b"], total: 44, offset: 30, size: 30 });
-      }
-      return makeWorkItems({ pendingIds: ["full-stale-1"], total: 45 });
-    });
+    // Clicking bell triggers fresh=true refresh
+    const secondNotice = makeNotification("res-2", "result");
+    fetchMyNotificationsSpy.mockResolvedValueOnce(
+      makeNotificationsResponse([initialNotice, secondNotice])
+    );
+    latestNoticesProps!.onOpen();
+    await flushMicrotasks();
+    expect(fetchMyNotificationsSpy).toHaveBeenLastCalledWith({ fresh: true });
+    expect(latestNoticesProps!.items.map((item) => item.id)).toEqual(["rem-1", "res-2"]);
+
+    // Clicking one notification marks only that item read
+    latestNoticesProps!.onMarkRead("rem-1");
+    await flushMicrotasks();
+    expect(latestNoticesProps!.seenIds.has("rem-1")).toBe(true);
+    expect(latestNoticesProps!.seenIds.has("res-2")).toBe(false);
+
+    // Mark-all-read marks all current notifications read and persists in localStorage
+    latestNoticesProps!.onMarkAllRead();
+    await flushMicrotasks();
+    expect(latestNoticesProps!.seenIds.has("rem-1")).toBe(true);
+    expect(latestNoticesProps!.seenIds.has("res-2")).toBe(true);
+
+    // 30s auto-refresh picks up a newly arrived notification while keeping old ones read
+    const thirdNotice = makeNotification("ovd-3", "overdue");
+    fetchMyNotificationsSpy.mockResolvedValueOnce(
+      makeNotificationsResponse([initialNotice, secondNotice, thirdNotice])
+    );
     vi.advanceTimersByTime(30_000);
     await flushMicrotasks();
-    expect(latestNoticesProps!.offset).toBe(30);
-    expect(latestNoticesProps!.count).toBe(44);
-    expect(latestNoticesProps!.pending.map((item) => item.id)).toEqual([
-      "page2-fresh-a",
-      "page2-fresh-b"
-    ]);
+    expect(latestNoticesProps!.items.map((item) => item.id)).toEqual(["rem-1", "res-2", "ovd-3"]);
+    expect(latestNoticesProps!.seenIds.has("ovd-3")).toBe(false);
 
-    // ApprovalCenter refreshes fullData -> count updates, bell STILL stays on page 2!
-    fetchWorkItemsSpy.mockResolvedValueOnce(
-      makeWorkItems({ pendingIds: ["full-new-1", "full-new-2"], total: 43 })
-    );
+    // WorkItems store fullData updates sidebar badges without touching bell items
+    const workItemsStore = useWorkItemsStore();
+    fetchWorkItemsSpy.mockResolvedValueOnce({
+      ...makeWorkItems({ pendingIds: ["full-new-1"], total: 1 }),
+      navBadgeCounts: { "/首页": 0, "/审批中心": 1 }
+    });
     vi.advanceTimersByTime(1_000);
     await workItemsStore.load("user-1", fetchWorkItemsSpy, { force: true });
     await flushMicrotasks();
-    expect(latestNoticesProps!.offset).toBe(30);
-    expect(latestNoticesProps!.count).toBe(43);
-    expect(latestNoticesProps!.pending.map((item) => item.id)).toEqual([
-      "page2-fresh-a",
-      "page2-fresh-b"
-    ]);
+    expect(latestNavCounts).toEqual({ "/首页": 0, "/审批中心": 1 });
+    expect(latestNoticesProps!.items.map((item) => item.id)).toEqual(["rem-1", "res-2", "ovd-3"]);
   });
 });

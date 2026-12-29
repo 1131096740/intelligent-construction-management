@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 787,
-    "transportWrapperCount": 775,
+    "exportedFunctionCount": 786,
+    "transportWrapperCount": 774,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 837,
+    "mainRequestBindingCount": 836,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 787,
-    "productionConsumerCount": 770,
+    "requestEdgeCount": 786,
+    "productionConsumerCount": 769,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -23759,7 +23759,7 @@
       "unreachableConsumers": []
     },
     {
-      "name": "fetchWorkItemNoticeDetails",
+      "name": "fetchMyNotifications",
       "apiFile": "apps/web-admin/src/api/workbench-audit.api.ts",
       "kind": "transport",
       "returnProvenance": "transparent_main_response",
@@ -23768,41 +23768,13 @@
           "kind": "main",
           "sourceLine": 54,
           "method": "GET",
-          "path": "/me/work-item-notice-details?:param",
-          "normalizedPath": "/me/work-item-notice-details",
-          "normalizedKey": "GET /me/work-item-notice-details",
+          "path": "/me/notifications",
+          "normalizedPath": "/me/notifications",
+          "normalizedKey": "GET /me/notifications",
           "bodyKind": "none",
           "localCallChains": [
             [
-              "fetchWorkItemNoticeDetails",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/app/AdminLayout.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchWorkItemNoticeKeys",
-      "apiFile": "apps/web-admin/src/api/workbench-audit.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 54,
-          "method": "GET",
-          "path": "/me/work-item-notice-keys?:param",
-          "normalizedPath": "/me/work-item-notice-keys",
-          "normalizedKey": "GET /me/work-item-notice-keys",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchWorkItemNoticeKeys",
+              "fetchMyNotifications",
               "readJson"
             ]
           ]

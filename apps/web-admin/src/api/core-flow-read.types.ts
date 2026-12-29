@@ -1538,6 +1538,39 @@ export interface WorkItemsReadModel {
   groups?: WorkItemActionGroupReadModel[];
 }
 
+export type MyNotificationCategory =
+  | "reminder"
+  | "returned_or_voided"
+  | "overdue"
+  | "result";
+
+export interface MyNotificationItem {
+  id: string;
+  category: MyNotificationCategory;
+  categoryLabel: string;
+  title: string;
+  summary: string;
+  actorName: string | null;
+  eventAt: string;
+  targetPath: string;
+  actionLabel: string;
+  businessType: string;
+  businessCode: string | null;
+  projectName: string | null;
+}
+
+export interface MyNotificationsResponse {
+  generatedAt: string;
+  counts: {
+    total: number;
+    reminder: number;
+    returned_or_voided: number;
+    overdue: number;
+    result: number;
+  };
+  items: MyNotificationItem[];
+}
+
 export interface LedgerExportQueryParams {
   projectId?: string;
   dateFrom?: string;

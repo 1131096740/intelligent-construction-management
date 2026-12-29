@@ -103,6 +103,16 @@ export class MeController {
     return typeof value === "string" && /^[0-9a-f]{64}(?:[0-9a-f]{64})?$/u.test(value);
   }
 
+  @Get("notifications")
+  notifications(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("fresh") fresh?: string
+  ) {
+    return fresh === "1"
+      ? this.me.getMyNotifications(user.id, { fresh: true })
+      : this.me.getMyNotifications(user.id);
+  }
+
   @Get("work-items")
   workItems(
     @CurrentUser() user: AuthenticatedUser,

@@ -22,6 +22,10 @@ import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySele
 function isLegacySettlementApproval(instance: { businessType: string; flowType: string }): boolean {
   return instance.businessType === "settlement" && instance.flowType === "settlement.approve";
 }
+import {
+  buildMyNotifications,
+  type MyNotificationsResponse
+} from "./my-notifications";
 import { workItemNoticeKey, workItemNoticeSnapshot } from "./work-item-notice-snapshot";
 import { formatStayedDuration, independentPendingWorkItems } from "./independent-pending-work-items";
 import { startedAdditionalIndependentWorkItems } from "./started-independent-work-items";
@@ -1725,6 +1729,45 @@ export class MeService {
       const item = snapshot.entries.get(key);
       return item ? [{ ...item, noticeKey: key }] : [];
     }) };
+  }
+
+  async getMyNotifications(
+    userId: string,
+    options?: { fresh?: boolean }
+  ): Promise<MyNotificationsResponse> {
+    const loadEpoch = getMeReadCacheEpoch();
+    const { scopeFingerprint, evaluatedAt, scopes, pending, noticeItems } =
+      await this.readAuthorizedNotices(userId, options);
+    if (!options?.fresh) {
+      const cached = getMeCachedEntry<{
+        scopeFingerprint: string;
+        result: MyNotificationsResponse;
+      }>(this.prisma, "notifications", userId);
+      if (cached && cached.scopeFingerprint === scopeFingerprint) {
+        return cached.result;
+      }
+    }
+    const visibleProjectIds = scopes.map((scope) => scope.projectId);
+    const projectNameById = await this.projectNames(visibleProjectIds);
+    const result = await buildMyNotifications({
+      prisma: this.prisma,
+      userId,
+      evaluatedAt,
+      visibleProjectIds,
+      projectNameById,
+      pending,
+      noticeItems
+    });
+    setMeCachedEntry(
+      this.prisma,
+      "notifications",
+      userId,
+      { scopeFingerprint, result },
+      ME_READ_CACHE_TTL_MS,
+      Date.now(),
+      loadEpoch
+    );
+    return result;
   }
 
   private async collectCurrentPending(userId: string, scopes: ProjectRoleScope[], projectNameById: Map<string, string>,
@@ -4886,7 +4929,7 @@ export class MeService {
       case "temporary_contract_advance":
         return `/待补合同暂付款/${encoded}`;
       case "company_transfer":
-        return `/公司互转台账?recordId=${encoded}`;
+        return `/公司互转台账?transferId=${encoded}`;
       case "registered_principal_return":
         return `/垫资本金归还/${encoded}`;
       case "outbound_loan":
