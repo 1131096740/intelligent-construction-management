@@ -226,9 +226,21 @@ describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档�
       detail: { value: SpotProcurementDetailReadModel | null };
       closeDialogVisible: { value: boolean };
       closeDialogReason: { value: string };
-      pendingCloseFiles: { value: Array<{ id: string; file: File; idempotencyKey: string }> };
+      closeUploaderItems: {
+        value: Array<{
+          id: string;
+          fileId?: string;
+          fileName: string;
+          localFile?: File | null;
+          uploadState?: string;
+          uploadedInSession?: boolean;
+        }>;
+      };
       openConfirmation: (kind: "close") => void;
-      handleSpotCloseFilesSelect: (files: Array<{ raw?: File }>) => void;
+      uploadCloseAttachmentFile: (
+        file: File,
+        options: { idempotencyKey: string }
+      ) => Promise<{ fileId: string; fileName: string; mimeType: string; sizeBytes: number }>;
       confirmSpotClose: () => Promise<void>;
     };
     setupResult.detail.value = closable;
@@ -273,8 +285,20 @@ describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档�
     });
     setupResult.openConfirmation("close");
     const pdfFile = new File(["%PDF-1.4"], "零星收据.pdf", { type: "application/pdf" });
-    setupResult.handleSpotCloseFilesSelect([{ raw: pdfFile }]);
-    expect(setupResult.pendingCloseFiles.value).toHaveLength(1);
+    const uploaded = await setupResult.uploadCloseAttachmentFile(pdfFile, {
+      idempotencyKey: "idem-close-1"
+    });
+    setupResult.closeUploaderItems.value = [
+      {
+        id: "close-item-1",
+        fileId: uploaded.fileId,
+        fileName: uploaded.fileName,
+        localFile: pdfFile,
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
+    ];
+    expect(setupResult.closeUploaderItems.value).toHaveLength(1);
     setupResult.closeDialogReason.value = "附收据留档";
     await setupResult.confirmSpotClose();
     expect(runtime.uploadSpotProcurementCloseFile).toHaveBeenCalledTimes(1);

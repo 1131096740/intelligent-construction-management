@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import type { TableSort, UploadFile } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import type {
   BusinessEntryDraftPayload,
   BusinessEntrySceneDefinition
@@ -14,7 +14,10 @@ import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.a
 import type { FundReceiptOpeningTreatment } from "../../../api/fund-account-advance.api";
 import type { ProjectUpstreamFundFactReadModel } from "../../../api/core-flow-read.api";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
-import DurableFilePicker from "../../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../../components/JgFileUploader.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../../components/file-upload-policy.config";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
@@ -53,7 +56,11 @@ const props = withDefaults(defineProps<{
   receiptEntryErrors: Array<{ fieldKey?: string; message: string }>;
   receiptEntryOptionsByField: Record<string, Array<{ label: string; value: string }>>;
   receiptForm: ReceiptFormState;
-  receiptVoucherFiles: UploadFile[];
+  receiptVoucherFiles: JgUploaderFileItem[];
+  uploadReceiptVoucher?: (
+    file: File,
+    options: { idempotencyKey: string }
+  ) => Promise<JgFileUploadResult>;
   upwardRemittanceLoading?: boolean;
   upwardRemittanceError?: string;
   upwardRemittanceContext?: UpwardRemittanceCompanyContext | null;
@@ -104,21 +111,13 @@ const emit = defineEmits<{
   "update:receiptBankObservationReference": [value: string];
   "update:receiptEvidenceReference": [value: string];
   "update:receiptFundOpeningTreatment": [value: FundReceiptOpeningTreatment];
-  "update:receiptVoucherFiles": [files: UploadFile[]];
+  "update:receiptVoucherFiles": [files: JgUploaderFileItem[]];
   "open-upstream-fund-confirmation": [fact: ProjectUpstreamFundFactReadModel];
   "load-more-upstream-fund-facts": [];
 }>();
 
 const isCompact = useCompactViewport();
-const receiptVoucherPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
 
-const runPickerMutation = async (task: () => Promise<void>) => {
-  await task();
-};
-
-const receiptVoucherScope = computed(() =>
-  props.projectId ? `project-operating:${props.projectId}:receipt-voucher` : ""
-);
 const isOwnerDirectReceiptSelected = computed(
   () => props.isSelfOperated || props.receiptForm.factType === "owner_payment_to_company"
 );
@@ -293,13 +292,6 @@ function upstreamFundMobileFacts(row: ProjectUpstreamFundFactReadModel): JgMobil
 function handleReceiptEntryUpdate(payload: BusinessEntryDraftPayload) {
   emit("update:receiptEntryPayload", payload);
 }
-
-async function clearReceiptVoucherPicker(ids: readonly string[]) {
-  if (!ids.length) return;
-  await receiptVoucherPickerRef.value?.removeConfirmed(ids);
-}
-
-defineExpose({ clearReceiptVoucherPicker });
 </script>
 
 <template>
@@ -378,15 +370,21 @@ defineExpose({ clearReceiptVoucherPicker });
                     : "补充文件（选填）"
             }}
           </span>
-          <DurableFilePicker
-            ref="receiptVoucherPickerRef"
+          <JgFileUploader
             :model-value="receiptVoucherFiles"
-            :owner="ownerId"
-            :scope="receiptVoucherScope"
+            variant="dropzone"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
-            :disabled="receiptSubmitting"
-            :run-mutation="runPickerMutation"
+            :max-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
+            :disabled="receiptSubmitting || !projectId"
+            :disabled-reason="!projectId ? '请先选择项目' : ''"
+            :upload="uploadReceiptVoucher"
+            label="上传资金事实依据附件"
+            select-button-text="选择依据附件"
+            hint="支持 PDF、图片、Excel、Word，支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+            preview-reason="上游资金事实依据在线预览"
+            download-reason="上游资金事实依据下载"
+            pdf-preview-mode="dialog"
             @update:model-value="emit('update:receiptVoucherFiles', $event)"
           />
         </div>

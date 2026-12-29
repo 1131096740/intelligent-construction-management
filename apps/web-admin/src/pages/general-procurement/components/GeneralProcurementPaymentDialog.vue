@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { businessAmountToPaymentCents } from "@jiangkong/shared-domain";
 import {
   fetchProcurementDetail,
@@ -12,7 +11,7 @@ import {
   createExpenseClaim,
   fetchExpenseClaimActionCapability,
   submitExpenseClaim,
-  uploadExpenseClaimDraftAttachmentFile,
+  uploadExpenseClaimPreCreateDraftAttachmentFile,
   type CreateExpenseClaimPayload,
   type ExpensePaymentSubjectKind
 } from "../../../api/expense-claim.api";
@@ -20,18 +19,13 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import { formatCentsDisplay } from "../../../lib/money";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
-import { formatFileSize } from "../../../components/file-upload-summary.config";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 
 export interface PaymentSubjectOption {
   label: string;
   value: string;
-}
-
-interface PendingAttachmentItem {
-  id: string;
-  file: File;
-  uploaded: boolean;
 }
 
 const PAYMENT_METHOD_OPTIONS: Array<{ label: string; value: string }> = [
@@ -66,7 +60,11 @@ const dialogError = ref("");
 const uploadProgress = ref("");
 const paymentKey = ref("");
 const createdDraft = ref<{ id: string; code: string } | null>(null);
-const pendingAttachments = ref<PendingAttachmentItem[]>([]);
+const attachmentItems = ref<JgUploaderFileItem[]>([]);
+const boundAttachmentFileIds = ref<string[]>([]);
+const attachmentsUploading = computed(() =>
+  attachmentItems.value.some((item) => item.uploadState === "uploading")
+);
 
 const form = reactive({
   amountCents: "",
@@ -221,7 +219,9 @@ function serializeDialogForm(): string {
     payeeBankAccount: form.payeeBankAccount,
     payeeNote: form.payeeNote,
     reason: form.reason,
-    pendingAttachmentsCount: pendingAttachments.value.filter((item) => !item.uploaded).length
+    pendingAttachmentsCount: attachmentItems.value.filter(
+      (item) => !item.fileId || !boundAttachmentFileIds.value.includes(item.fileId)
+    ).length
   });
 }
 const hasUnsavedChanges = computed(
@@ -237,11 +237,26 @@ const unsavedGuard = useUnsavedChangesGuard({
   message: "综合采购付款弹窗中有未保存的填写内容，关闭后将丢失，确定要离开吗？"
 });
 
+function cleanupUncommittedAttachments() {
+  for (const item of attachmentItems.value) {
+    if (
+      item.uploadedInSession &&
+      item.fileId &&
+      !boundAttachmentFileIds.value.includes(item.fileId)
+    ) {
+      item.uploadedInSession = false;
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
 function resetForm() {
   dialogError.value = "";
   uploadProgress.value = "";
+  cleanupUncommittedAttachments();
   createdDraft.value = null;
-  pendingAttachments.value = [];
+  attachmentItems.value = [];
+  boundAttachmentFileIds.value = [];
   paymentKey.value = crypto.randomUUID();
   form.amountCents = "";
   form.paymentSubjectChoice = resolveDefaultPaymentSubjectChoice(props.detail);
@@ -258,16 +273,23 @@ function resetForm() {
 
 watch(
   () => props.visible,
-  (open) => {
+  (open, wasOpen) => {
     if (open) {
       resetForm();
     } else {
+      if (wasOpen) {
+        cleanupUncommittedAttachments();
+      }
       dialogError.value = "";
       uploadProgress.value = "";
     }
   },
   { immediate: true }
 );
+
+onBeforeUnmount(() => {
+  cleanupUncommittedAttachments();
+});
 
 function parsePaymentSubjectChoice(
   choice: string
@@ -292,38 +314,29 @@ function validatePaymentAttachmentFile(file: { name: string; size: number }): st
   return null;
 }
 
-function handleAttachmentSelect(files: UploadFile[]) {
-  const rawFiles = files
-    .map((item) => item.raw)
-    .filter((file): file is File => file instanceof File);
-  if (!rawFiles.length) return;
-
-  const invalidMessages: string[] = [];
-  for (const file of rawFiles) {
-    const message = validatePaymentAttachmentFile(file);
-    if (message) {
-      invalidMessages.push(message);
-      continue;
-    }
-    pendingAttachments.value.push({
-      id: crypto.randomUUID(),
-      file,
-      uploaded: false
-    });
+async function handlePreCreateAttachmentUpload(
+  file: File,
+  options: { idempotencyKey: string }
+) {
+  const message = validatePaymentAttachmentFile(file);
+  if (message) {
+    dialogError.value = message;
+    throw new Error(message);
   }
-
-  if (invalidMessages.length) {
-    dialogError.value = invalidMessages.join("；");
-  } else if (!createdDraft.value) {
+  if (!createdDraft.value) {
     dialogError.value = "";
   }
-}
-
-function removeAttachment(id: string) {
-  if (busy.value) return;
-  pendingAttachments.value = pendingAttachments.value.filter(
-    (item) => item.id !== id || item.uploaded
+  const uploaded = await uploadExpenseClaimPreCreateAttachmentWithCapability(
+    props.detail.id,
+    file,
+    options.idempotencyKey
   );
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName ?? file.name,
+    mimeType: uploaded.mimeType ?? file.type,
+    sizeBytes: uploaded.sizeBytes ?? file.size
+  };
 }
 
 function validateForm(): {
@@ -395,13 +408,15 @@ async function createExpenseClaimWithCapability(body: Parameters<typeof createEx
   return createExpenseClaim(body);
 }
 
-async function uploadExpenseClaimDraftAttachmentWithCapability(claimId: string, file: File) {
-  const capability = await fetchExpenseClaimActionCapability(claimId);
-  const matchesRequestedClaim = capability.claimId === claimId;
-  if (!matchesRequestedClaim) throw new Error("费用申请已变化，请刷新后重试");
-  const operationAllowed = capability.availableActions.includes("attach_expense_claim_attachment");
-  if (!operationAllowed) throw new Error("当前用户不能上传该草稿附件");
-  return uploadExpenseClaimDraftAttachmentFile(claimId, file, file.name);
+async function uploadExpenseClaimPreCreateAttachmentWithCapability(
+  procurementId: string,
+  file: File,
+  idempotencyKey?: string
+) {
+  const capability = await fetchProcurementDetail(procurementId);
+  const operationAllowed = capability.canRequestPayment;
+  if (!operationAllowed) throw new Error("当前申请不能继续请款，请刷新后重试");
+  return uploadExpenseClaimPreCreateDraftAttachmentFile(file, file.name, idempotencyKey);
 }
 
 async function attachExpenseClaimAttachmentWithCapability(
@@ -424,9 +439,10 @@ async function submitExpenseClaimWithCapability(claimId: string) {
 }
 
 async function handleClose() {
-  if (busy.value) return;
+  if (busy.value || attachmentsUploading.value) return;
   const allow = await unsavedGuard.requestClose();
   if (!allow) return;
+  cleanupUncommittedAttachments();
   dialogError.value = "";
   uploadProgress.value = "";
   emit("update:visible", false);
@@ -452,6 +468,14 @@ function openCreatedDraft() {
 
 async function savePayment(submitImmediately = false) {
   if (busy.value) return;
+  if (attachmentsUploading.value) {
+    dialogError.value = "付款依据附件正在上传，请等待上传完成后再提交";
+    return;
+  }
+  if (attachmentItems.value.some((item) => item.uploadState === "failed")) {
+    dialogError.value = "有付款依据附件上传失败，请先重试或移除失败项后再提交";
+    return;
+  }
   dialogError.value = "";
   uploadProgress.value = "";
 
@@ -480,19 +504,36 @@ async function savePayment(submitImmediately = false) {
       emit("draft-created", saved.id);
     }
 
-    const remaining = pendingAttachments.value.filter((item) => !item.uploaded);
+    const remaining = attachmentItems.value.filter(
+      (item) => !item.fileId || !boundAttachmentFileIds.value.includes(item.fileId)
+    );
     for (const [index, item] of remaining.entries()) {
-      uploadProgress.value = `正在上传并绑定付款依据附件（${index + 1}/${remaining.length}）：${item.file.name}`;
+      uploadProgress.value = `正在绑定付款依据附件（${index + 1}/${remaining.length}）：${item.fileName}`;
       try {
-        const uploaded = await uploadExpenseClaimDraftAttachmentWithCapability(draft.id, item.file);
+        let fileId = item.fileId;
+        if (!fileId && item.localFile instanceof File) {
+          const uploaded = await uploadExpenseClaimPreCreateAttachmentWithCapability(
+            props.detail.id,
+            item.localFile,
+            crypto.randomUUID()
+          );
+          fileId = uploaded.id;
+          item.fileId = fileId;
+        }
+        if (!fileId) {
+          throw new Error("附件尚未完成上传");
+        }
         await attachExpenseClaimAttachmentWithCapability(draft.id, {
-          fileId: uploaded.id,
+          fileId,
           category: "other"
         });
-        item.uploaded = true;
+        boundAttachmentFileIds.value = [...boundAttachmentFileIds.value, fileId];
+        item.uploadedInSession = false;
+        item.canRemove = false;
+        item.tags = [{ label: "已绑定", theme: "success" }];
       } catch (attachCause) {
         const reason = formatUnknownApiError(attachCause, "附件上传或绑定失败");
-        dialogError.value = `付款草稿（${draft.code}）已创建，但附件「${item.file.name}」上传或绑定失败（${reason}）${
+        dialogError.value = `付款草稿（${draft.code}）已创建，但附件「${item.fileName}」上传或绑定失败（${reason}）${
           submitImmediately ? "，已停止提交审批" : ""
         }。请重试或前往草稿单继续补传。`;
         uploadProgress.value = "";
@@ -507,7 +548,7 @@ async function savePayment(submitImmediately = false) {
       } catch (submitCause) {
         const reason = formatUnknownApiError(submitCause, "提交付款审批失败");
         dialogError.value = `付款草稿（${draft.code}）已创建${
-          pendingAttachments.value.length ? "且附件已绑定" : ""
+          attachmentItems.value.length ? "且附件已绑定" : ""
         }，但提交审批失败（${reason}）。请重试或前往草稿单继续提交。`;
         return;
       }
@@ -527,7 +568,9 @@ async function savePayment(submitImmediately = false) {
 }
 
 const hasPendingAttachments = computed(() =>
-  pendingAttachments.value.some((item) => !item.uploaded)
+  attachmentItems.value.some(
+    (item) => !item.fileId || !boundAttachmentFileIds.value.includes(item.fileId)
+  )
 );
 const draftRecoveryMessage = computed(() =>
   createdDraft.value
@@ -545,14 +588,15 @@ defineExpose({
   dialogError,
   busy,
   uploadProgress,
-  pendingAttachments,
+  attachmentItems,
+  boundAttachmentFileIds,
   createdDraft,
   hasPendingAttachments,
   draftRecoveryMessage,
   draftRecoveryActionLabel,
   isBankTransfer,
-  handleAttachmentSelect,
-  removeAttachment,
+  validatePaymentAttachmentFile,
+  handlePreCreateAttachmentUpload,
   savePayment,
   handleClose,
   openCreatedDraft
@@ -728,30 +772,11 @@ defineExpose({
       </div>
 
       <section class="gp-payment-dialog__attachments">
-        <div class="gp-payment-dialog__attachments-head">
-          <div class="gp-payment-dialog__attachments-title">
-            <span class="gp-payment-dialog__label">付款依据附件（选填）</span>
-            <span class="gp-payment-dialog__hint">
-              支持图片、PDF 或 Word/Excel 文件，可多选，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}；不传也可直接保存或提交
-            </span>
-          </div>
-          <t-upload
-            :model-value="[]"
-            theme="custom"
-            :auto-upload="false"
-            multiple
-            :disabled="busy"
-            :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-            @change="handleAttachmentSelect"
-          >
-            <t-button
-              variant="outline"
-              size="small"
-              :disabled="busy"
-            >
-              添加附件
-            </t-button>
-          </t-upload>
+        <div class="gp-payment-dialog__attachments-title">
+          <span class="gp-payment-dialog__label">付款依据附件（选填）</span>
+          <span class="gp-payment-dialog__hint">
+            支持图片、PDF 或 Word/Excel 文件，可多选，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}；不传也可直接保存或提交
+          </span>
         </div>
 
         <t-alert
@@ -760,46 +785,20 @@ defineExpose({
           :message="uploadProgress"
         />
 
-        <ul
-          v-if="pendingAttachments.length"
-          class="gp-payment-dialog__attachment-list"
-        >
-          <li
-            v-for="item in pendingAttachments"
-            :key="item.id"
-            class="gp-payment-dialog__attachment-item"
-          >
-            <div class="gp-payment-dialog__attachment-meta">
-              <span class="gp-payment-dialog__attachment-name">{{ item.file.name }}</span>
-              <span class="gp-payment-dialog__attachment-size">{{ formatFileSize(item.file.size) }}</span>
-              <t-tag
-                v-if="item.uploaded"
-                theme="success"
-                variant="light"
-                size="small"
-              >
-                已绑定
-              </t-tag>
-            </div>
-            <t-popconfirm
-              v-if="!item.uploaded"
-              theme="danger"
-              content="确认移除该附件？"
-              confirm-btn="确认移除"
-              cancel-btn="取消"
-              @confirm="removeAttachment(item.id)"
-            >
-              <t-button
-                size="small"
-                variant="text"
-                theme="danger"
-                :disabled="busy"
-              >
-                移除
-              </t-button>
-            </t-popconfirm>
-          </li>
-        </ul>
+        <JgFileUploader
+          v-model="attachmentItems"
+          variant="compact"
+          multiple
+          :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+          :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+          :validate-file="validatePaymentAttachmentFile"
+          :upload="handlePreCreateAttachmentUpload"
+          :disabled="busy"
+          select-button-text="选择或拖入付款依据附件"
+          preview-reason="核对综合采购付款依据附件"
+          download-reason="下载综合采购付款依据附件"
+          @error="(msg) => { dialogError = msg; }"
+        />
       </section>
     </div>
 
@@ -931,14 +930,6 @@ defineExpose({
   background: var(--jg-color-bg-muted);
 }
 
-.gp-payment-dialog__attachments-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-}
-
 .gp-payment-dialog__attachments-title {
   display: grid;
   gap: var(--jg-space-xs);
@@ -948,46 +939,6 @@ defineExpose({
 .gp-payment-dialog__hint {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
-}
-
-.gp-payment-dialog__attachment-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--jg-space-xs);
-}
-
-.gp-payment-dialog__attachment-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-panel);
-}
-
-.gp-payment-dialog__attachment-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.gp-payment-dialog__attachment-name {
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-primary);
-  overflow-wrap: anywhere;
-}
-
-.gp-payment-dialog__attachment-size {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
-  white-space: nowrap;
 }
 
 .gp-payment-dialog__footer {

@@ -59,6 +59,7 @@ const DEPRECATED_COMPONENTS = [
   "BusinessPageHeader",
   "BusinessStatusText",
   "BusinessTableToolbar",
+  "DurableFilePicker",
   "EmptyBusinessState",
   "JgActionBar",
   "JgApprovalTimeline",

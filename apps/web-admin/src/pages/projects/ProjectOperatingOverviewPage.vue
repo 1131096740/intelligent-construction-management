@@ -397,6 +397,7 @@
           :receipt-entry-options-by-field="receiptEntryOptionsByField"
           :receipt-form="receiptForm"
           :receipt-voucher-files="receiptVoucherFiles"
+          :upload-receipt-voucher="handleReceiptVoucherDirectUpload"
           :upward-remittance-loading="upwardRemittanceLinkage.loading.value"
           :upward-remittance-error="upwardRemittanceLinkage.loadError.value"
           :upward-remittance-context="upwardRemittanceLinkage.companyContext.value"
@@ -711,8 +712,9 @@
       v-model:visible="ownerSettlementVisible"
       header="登记业主结算"
       width="540px"
-      :confirm-btn="{ content: pendingOwnerSettlement ? '重试原登记' : '下一步：密码确认', loading: ownerSettlementSubmitting }"
+      :confirm-btn="{ content: pendingOwnerSettlement ? '重试原登记' : '下一步：密码确认', loading: ownerSettlementSubmitting, disabled: ownerSettlementUploading }"
       @confirm="openOwnerSettlementConfirm"
+      @close="closeOwnerSettlementDialog"
     >
       <form
         class="receipt-form"
@@ -747,16 +749,22 @@
         </div>
         <div class="field-item">
           <span class="jg-field-label">业主结算凭证</span>
-          <DurableFilePicker
-            ref="ownerSettlementPickerRef"
-            :model-value="ownerSettlementVoucherFiles"
-            :owner="auth.user?.id ?? 'guest'"
-            :scope="ownerSettlementProject ? `project-operating:${ownerSettlementProject}:owner-settlement` : ''"
+          <JgFileUploader
+            v-model="ownerSettlementVoucherFiles"
+            variant="dropzone"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
-            :disabled="ownerSettlementFormLocked"
-            :run-mutation="runPickerMutation"
-            @update:model-value="handleOwnerSettlementVoucherFilesChange"
+            :max-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
+            :disabled="ownerSettlementFormLocked || !ownerSettlementProject"
+            :disabled-reason="!ownerSettlementProject ? '请先选择项目' : ''"
+            :upload="handleOwnerSettlementVoucherDirectUpload"
+            label="上传业主结算凭证"
+            select-button-text="选择业主结算凭证"
+            hint="支持 PDF、图片、Excel、Word，支持拖拽或粘贴，选完即上传并可预览"
+            preview-reason="业主结算凭证在线预览"
+            download-reason="业主结算凭证下载"
+            pdf-preview-mode="dialog"
+            @remove="handleOwnerSettlementVoucherRemoved"
           />
         </div>
       </form>
@@ -903,7 +911,7 @@
 
 <script setup lang="ts">
 import { canPerform, normalizeBusinessAmount, type RoleKey } from "@jiangkong/shared-domain";
-import type { DropdownOption, UploadFile } from "tdesign-vue-next";
+import type { DropdownOption } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import {
@@ -959,7 +967,10 @@ import {
 } from "../../api/project-operating-profile.api";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
 import JgAccountingTable, {
   type JgAccountingRowEmphasis,
@@ -976,6 +987,7 @@ import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeAffiliateBusinessSubTab } from "../../lib/deep-link-focus";
 import { openRouteInNewTab, readSingleRouteQuery } from "../../lib/new-tab-navigation";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { resolveCanonicalProjectIdQuery } from "../../lib/use-url-table-query";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./components/AffiliateCompanyContractPanel.vue";
@@ -1036,9 +1048,6 @@ const ContractRelationshipLedger = defineAsyncComponent(() =>
 const auth = useAuthStore();
 const router = useRouter();
 const route = useRoute();
-const runPickerMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const canRegisterProjectAdvance = computed(
   () =>
@@ -1133,7 +1142,6 @@ usePageTitle(
 );
 
 const operationsTabRef = ref<InstanceType<typeof ProjectUpstreamAndExpenseTab> | null>(null);
-const ownerSettlementPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
 
 const receiptSubmitting = ref(false);
 const upstreamReceiptPassword = ref("");
@@ -1141,7 +1149,7 @@ const receiptMessage = ref("");
 const receiptMessageTone = ref<"success" | "danger">("success");
 const receiptOpeningRequiredError = ref(false);
 const receiptForm = ref<ReceiptFormState>(createReceiptForm());
-const receiptVoucherFiles = ref<UploadFile[]>([]);
+const receiptVoucherFiles = ref<JgUploaderFileItem[]>([]);
 const receiptEntryDefinition = ref<BusinessEntrySceneDefinition | null>(null);
 const receiptEntryDefinitionError = ref("");
 const receiptEntryForbidden = ref(false);
@@ -1965,12 +1973,18 @@ const ownerSettlementConfirmError = ref("");
 const ownerSettlementProject = ref("");
 const ownerSettlementError = ref("");
 const ownerSettlementSubmitting = ref(false);
-const ownerSettlementVoucherFiles = ref<UploadFile[]>([]);
+const ownerSettlementUploading = ref(false);
+const ownerSettlementVoucherFiles = ref<JgUploaderFileItem[]>([]);
+const ownerSettlementUploadedVoucher = ref<{
+  projectId: string;
+  voucherFileId: string;
+  idempotencyKey: string;
+  fileName: string;
+} | null>(null);
 const ownerSettlementForm = reactive({
   ownerName: "",
   settledAt: "",
-  amountYuan: "",
-  file: null as File | null
+  amountYuan: ""
 });
 const ownerSettlementAttempts = reactive(new Map<string, RecordProjectOwnerSettlementPayload>());
 const pendingOwnerSettlement = computed(() =>
@@ -2006,26 +2020,100 @@ const ownerSettlementConfirmFacts = computed<SensitiveActionFact[]>(() => {
       emphasis: true
     });
   }
-  if (ownerSettlementForm.file?.name) {
-    facts.push({ label: "结算凭证", value: ownerSettlementForm.file.name });
+  if (ownerSettlementUploadedVoucher.value?.fileName) {
+    facts.push({ label: "结算凭证", value: ownerSettlementUploadedVoucher.value.fileName });
   }
   return facts;
 });
 
-function extractUploadRequestKeys(files: readonly UploadFile[]): string[] {
-  return files
-    .map((file) => (file.raw as (File & { uploadRequestKey?: string }) | undefined)?.uploadRequestKey)
-    .filter((id): id is string => typeof id === "string" && id.length > 0);
+function discardOwnerSettlementUploadedVoucher() {
+  const staleId = ownerSettlementUploadedVoucher.value?.voucherFileId;
+  ownerSettlementUploadedVoucher.value = null;
+  ownerSettlementVoucherFiles.value = [];
+  if (staleId && !pendingOwnerSettlement.value) {
+    void discardUnlinkedPrivateFileWithCapability(staleId);
+  }
 }
 
-function handleOwnerSettlementVoucherFilesChange(files: UploadFile[]) {
-  ownerSettlementVoucherFiles.value = files;
-  ownerSettlementForm.file = files[0]?.raw instanceof File ? files[0].raw : null;
+function discardUnsubmittedReceiptVoucherFiles() {
+  if (pendingReceiptAttempt.value) return;
+  for (const item of receiptVoucherFiles.value) {
+    if (item.fileId && item.uploadedInSession) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+  receiptVoucherFiles.value = [];
 }
 
-function handleReceiptVoucherFilesChange(files: UploadFile[]) {
+function handleOwnerSettlementVoucherRemoved() {
+  ownerSettlementUploadedVoucher.value = null;
+}
+
+function closeOwnerSettlementDialog() {
+  if (!ownerSettlementConfirmVisible.value) {
+    discardOwnerSettlementUploadedVoucher();
+  }
+}
+
+async function handleOwnerSettlementVoucherDirectUpload(
+  file: File,
+  options: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
+  const projectId = ownerSettlementProject.value;
+  const actorId = auth.user?.id;
+  if (!projectId || !actorId) {
+    throw new Error("请先选择项目");
+  }
+  ownerSettlementUploading.value = true;
+  ownerSettlementError.value = "";
+  try {
+    const voucher = await uploadOwnerSettlementFileWithCapability(
+      projectId,
+      file,
+      options.idempotencyKey
+    );
+    if (actorId !== auth.user?.id || projectId !== selectedProjectId.value) {
+      void discardUnlinkedPrivateFileWithCapability(voucher.id);
+      throw new Error("当前项目已切换，请重新上传凭证");
+    }
+    ownerSettlementUploadedVoucher.value = {
+      projectId,
+      voucherFileId: voucher.id,
+      idempotencyKey: options.idempotencyKey,
+      fileName: file.name
+    };
+    return {
+      fileId: voucher.id,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
+  } finally {
+    ownerSettlementUploading.value = false;
+  }
+}
+
+function handleReceiptVoucherFilesChange(files: JgUploaderFileItem[]) {
   receiptVoucherFiles.value = files;
-  receiptForm.value.voucherFile = files[0]?.raw instanceof File ? files[0].raw : null;
+  receiptForm.value.voucherFile = files[0]?.localFile instanceof File ? files[0].localFile : null;
+}
+
+async function handleReceiptVoucherDirectUpload(file: File): Promise<JgFileUploadResult> {
+  const projectId = selectedProjectId.value;
+  if (!projectId) {
+    throw new Error("请先选择项目");
+  }
+  const uploaded = await uploadProjectUpstreamFundEvidenceWithCapability(projectId, file);
+  if (projectId !== selectedProjectId.value) {
+    void discardUnlinkedPrivateFileWithCapability(uploaded.id);
+    throw new Error("当前项目已切换，请重新上传附件");
+  }
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type || undefined,
+    sizeBytes: file.size
+  };
 }
 
 async function openOwnerSettlement() {
@@ -2035,15 +2123,16 @@ async function openOwnerSettlement() {
     const capability = await fetchProjectOwnerSettlementCapability(projectId);
     if (actorId !== auth.user?.id || projectId !== selectedProjectId.value || capability.projectId !== projectId) return;
     if (!capability.availableActions.includes("record_owner_settlement")) return;
+    discardOwnerSettlementUploadedVoucher();
     ownerSettlementProject.value = projectId;
     const pending = pendingOwnerSettlement.value;
     Object.assign(ownerSettlementForm, {
       ownerName: pending?.ownerName ?? "",
       settledAt: pending?.settledAt ?? "",
-      amountYuan: pending?.amountYuan ?? "",
-      file: null
+      amountYuan: pending?.amountYuan ?? ""
     });
     ownerSettlementVoucherFiles.value = [];
+    ownerSettlementUploadedVoucher.value = null;
     ownerSettlementError.value = pending ? "上次结果仍待核对，请重试原登记。" : "";
     ownerSettlementConfirmError.value = "";
     ownerSettlementVisible.value = true;
@@ -2053,13 +2142,17 @@ async function openOwnerSettlement() {
 }
 
 function openOwnerSettlementConfirm() {
-  if (ownerSettlementSubmitting.value) return;
+  if (ownerSettlementSubmitting.value || ownerSettlementUploading.value) return;
   ownerSettlementError.value = "";
   ownerSettlementConfirmError.value = "";
   if (!pendingOwnerSettlement.value) {
     const ownerName = ownerSettlementForm.ownerName.trim();
     const settledAt = ownerSettlementForm.settledAt;
-    const file = ownerSettlementForm.file;
+    const uploadedVoucher =
+      ownerSettlementUploadedVoucher.value &&
+      ownerSettlementUploadedVoucher.value.projectId === ownerSettlementProject.value
+        ? ownerSettlementUploadedVoucher.value
+        : null;
     let amountYuan: string | null = null;
     try {
       amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), {
@@ -2069,7 +2162,7 @@ function openOwnerSettlementConfirm() {
       ownerSettlementError.value = formatUnknownApiError(error, "请填写正确的非零结算金额。");
       return;
     }
-    if (!ownerName || !settledAt || !file || !amountYuan || amountYuan === "0.0000") {
+    if (!ownerName || !settledAt || !uploadedVoucher || !amountYuan || amountYuan === "0.0000") {
       ownerSettlementError.value = "请填写业主、结算日期和非零金额，并上传凭证。";
       return;
     }
@@ -2146,26 +2239,32 @@ async function submitOwnerSettlement() {
     if (!submission) {
       const ownerName = ownerSettlementForm.ownerName.trim();
       const settledAt = ownerSettlementForm.settledAt;
-      const file = ownerSettlementForm.file;
+      const uploadedVoucher =
+        ownerSettlementUploadedVoucher.value &&
+        ownerSettlementUploadedVoucher.value.projectId === projectId
+          ? ownerSettlementUploadedVoucher.value
+          : null;
       const amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), {
         allowNegative: true
       });
-      if (!ownerName || !settledAt || !file || !amountYuan || amountYuan === "0.0000") {
+      if (!ownerName || !settledAt || !uploadedVoucher || !amountYuan || amountYuan === "0.0000") {
         ownerSettlementError.value = "请填写业主、结算日期和非零金额，并上传凭证。";
         ownerSettlementConfirmVisible.value = false;
         return;
       }
-      const idempotencyKey = crypto.randomUUID();
-      const voucher = await uploadOwnerSettlementFileWithCapability(projectId, file, idempotencyKey);
-      if (actorId !== auth.user?.id || projectId !== selectedProjectId.value) return;
-      submission = { ownerName, settledAt, amountYuan, voucherFileId: voucher.id, idempotencyKey };
+      submission = {
+        ownerName,
+        settledAt,
+        amountYuan,
+        voucherFileId: uploadedVoucher.voucherFileId,
+        idempotencyKey: uploadedVoucher.idempotencyKey
+      };
       ownerSettlementAttempts.set(attemptKey, submission);
     }
     await recordOwnerSettlementWithCapability(projectId, submission);
     ownerSettlementAttempts.delete(attemptKey);
-    const confirmedIds = extractUploadRequestKeys(ownerSettlementVoucherFiles.value);
     ownerSettlementVoucherFiles.value = [];
-    void ownerSettlementPickerRef.value?.removeConfirmed(confirmedIds);
+    ownerSettlementUploadedVoucher.value = null;
     ownerSettlementConfirmVisible.value = false;
     ownerSettlementVisible.value = false;
     if (actorId === auth.user?.id && projectId === selectedProjectId.value) await loadOverview();
@@ -2454,6 +2553,8 @@ onBeforeUnmount(() => {
   overviewAbortController?.abort();
   overviewAbortController = null;
   overviewRequestOwner.invalidate();
+  discardOwnerSettlementUploadedVoucher();
+  discardUnsubmittedReceiptVoucherFiles();
 });
 
 async function loadProjects() {
@@ -3117,6 +3218,9 @@ async function submitReceipt() {
           : "请先修正施工企业资金事实中的填写问题"
       );
     }
+    const uploadedEvidenceFileId = receiptVoucherFiles.value.find(
+      (item) => item.uploadState === "uploaded" && Boolean(item.fileId)
+    )?.fileId;
     if (isFundLinkedReceipt) {
       if (!upwardRemittanceLinkage.canSubmit.value) {
         throw new Error(
@@ -3124,7 +3228,7 @@ async function submitReceipt() {
             "请先核对收款公司资金账户期初及到账口径后再提交"
         );
       }
-    } else if (form.basisType === "written" && !form.voucherFile) {
+    } else if (form.basisType === "written" && !uploadedEvidenceFileId) {
       throw new Error("书面依据的上游资金事实必须上传依据文件");
     }
     const occurredAt = requiredText(form.occurredAt, "发生日期");
@@ -3136,9 +3240,7 @@ async function submitReceipt() {
     const resolvedCompanyEntityId = isOwnerDirectReceipt
       ? (form.companyEntityId || generalContractorCompany.value?.companyEntityId || "")
       : form.companyEntityId;
-    const evidenceFileId = form.voucherFile
-      ? (await uploadProjectUpstreamFundEvidenceWithCapability(projectId, form.voucherFile)).id
-      : undefined;
+    const evidenceFileId = uploadedEvidenceFileId || undefined;
     const body: ReceiptSubmissionBody = {
       factType: form.factType,
       bankObservationReference:
@@ -3229,9 +3331,7 @@ function finishReceiptSubmission(
   confirmed: boolean,
   openingTreatment?: "post_opening_add" | "included_in_opening"
 ) {
-  const confirmedIds = extractUploadRequestKeys(receiptVoucherFiles.value);
   receiptVoucherFiles.value = [];
-  void operationsTabRef.value?.clearReceiptVoucherPicker(confirmedIds);
   upstreamReceiptPassword.value = "";
   const nextDefaultFactType = isSelfOperatedProject.value
     ? "owner_payment_to_company"

@@ -23,7 +23,8 @@ describe("affiliate downstream business ledger structure", () => {
   });
 
   it("keeps evidence, confirmation, void withdrawal and append-only adjustments explicit", () => {
-    expect(panel).toContain("<t-upload");
+    expect(panel).toContain("<JgFileUploader");
+    expect(panel).not.toContain("<t-upload");
     expect(panel).toContain("<SensitiveActionDialog");
     expect(panel).toContain('"correction"');
     expect(panel).toContain('"reversal"');

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../../stores/reactive-store";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type { PrimaryTableCol } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
   abandonProjectOwnerContract,
@@ -44,6 +44,10 @@ import {
 import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
 } from "../../../components/ApprovalWithdrawDialog.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../../components/JgFileUploader.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
@@ -57,6 +61,7 @@ import {
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { scrollDeepLinkTargetIntoView } from "../../../lib/deep-link-focus";
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
 const props = defineProps<{
@@ -111,7 +116,7 @@ const notice = ref("");
 const recordVisible = ref(false);
 const recordBusy = ref(false);
 const recordError = ref("");
-const uploadedFiles = ref<UploadFile[]>([]);
+const uploadedFiles = ref<JgUploaderFileItem[]>([]);
 const contractForm = ref(createContractForm());
 const editingContract = ref<ProjectOwnerContractItemReadModel | null>(null);
 const contractFormInitialSnapshot = ref(JSON.stringify(createContractForm()));
@@ -121,9 +126,39 @@ const supplementBusy = ref(false);
 const supplementError = ref("");
 const supplementTarget = ref<ProjectOwnerContractItemReadModel | null>(null);
 const editingSupplement = ref<ProjectOwnerContractSupplementReadModel | null>(null);
-const supplementFiles = ref<UploadFile[]>([]);
+const supplementFiles = ref<JgUploaderFileItem[]>([]);
 const supplementForm = ref(createSupplementForm());
 const supplementFormInitialSnapshot = ref(JSON.stringify(createSupplementForm()));
+
+function discardUnsubmittedOwnerUploadItems(items: readonly JgUploaderFileItem[]) {
+  for (const item of items) {
+    if (item.fileId && item.uploadedInSession) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
+async function uploadOwnerContractScanFileWithCapability(
+  file: File
+): Promise<JgFileUploadResult> {
+  const allowed = Boolean(
+    data.value?.availableActions.includes("record_owner_contract")
+  );
+  if (!allowed) {
+    throw new Error("当前账号暂无权上传业主主合同或补充协议扫描件");
+  }
+  const formatError = validateContractSignedScanFile(file);
+  if (formatError) {
+    throw new Error(formatError);
+  }
+  const uploaded = await uploadProjectOwnerContractFile(props.projectId, file);
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: inferContractFileMimeType(file.name, file.type) || file.type || undefined,
+    sizeBytes: file.size
+  };
+}
 
 const hasUnsavedRecordChanges = computed(
   () =>
@@ -147,6 +182,8 @@ async function closeRecordModal() {
   if (recordBusy.value) return;
   const allow = await recordUnsavedGuard.requestClose();
   if (!allow) return;
+  discardUnsubmittedOwnerUploadItems(uploadedFiles.value);
+  uploadedFiles.value = [];
   recordVisible.value = false;
   editingContract.value = null;
 }
@@ -161,6 +198,8 @@ async function closeSupplementModal() {
   if (supplementBusy.value) return;
   const allow = await recordUnsavedGuard.requestClose();
   if (!allow) return;
+  discardUnsubmittedOwnerUploadItems(supplementFiles.value);
+  supplementFiles.value = [];
   supplementVisible.value = false;
   editingSupplement.value = null;
 }
@@ -401,12 +440,18 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  discardUnsubmittedOwnerUploadItems(uploadedFiles.value);
+  discardUnsubmittedOwnerUploadItems(supplementFiles.value);
   previewCache.clear();
 });
 
 watch(
   () => props.projectId,
   () => {
+    discardUnsubmittedOwnerUploadItems(uploadedFiles.value);
+    discardUnsubmittedOwnerUploadItems(supplementFiles.value);
+    uploadedFiles.value = [];
+    supplementFiles.value = [];
     data.value = null;
     notice.value = "";
     loadError.value = "";
@@ -485,6 +530,7 @@ const withdrawDialogMeta = computed<{
 });
 
 function openRecord() {
+  discardUnsubmittedOwnerUploadItems(uploadedFiles.value);
   editingContract.value = null;
   const fresh = createContractForm();
   contractForm.value = fresh;
@@ -495,6 +541,7 @@ function openRecord() {
 }
 
 function openEditContractDraft(contract: ProjectOwnerContractItemReadModel) {
+  discardUnsubmittedOwnerUploadItems(uploadedFiles.value);
   editingContract.value = contract;
   const nextForm = {
     ownerName: contract.ownerName,
@@ -520,6 +567,7 @@ function openEditContractDraft(contract: ProjectOwnerContractItemReadModel) {
 }
 
 async function openSupplement(contract: ProjectOwnerContractItemReadModel) {
+  discardUnsubmittedOwnerUploadItems(supplementFiles.value);
   editingSupplement.value = null;
   supplementTarget.value = contract;
   const fresh = createSupplementForm();
@@ -539,6 +587,7 @@ function openEditSupplementDraft(
   contract: ProjectOwnerContractItemReadModel,
   supplement: ProjectOwnerContractSupplementReadModel
 ) {
+  discardUnsubmittedOwnerUploadItems(supplementFiles.value);
   supplementTarget.value = contract;
   editingSupplement.value = supplement;
   const nextForm = {
@@ -593,17 +642,13 @@ async function buildContractMutationPayload(requireFile: boolean): Promise<{
     recordError.value = "请完整填写业主单位名称、合同名称与合同编号";
     return null;
   }
-  const rawFile = uploadedFiles.value[0]?.raw;
-  if (requireFile && !rawFile) {
+  const uploadedItem = uploadedFiles.value.find(
+    (item) => item.uploadState === "uploaded" && Boolean(item.fileId)
+  );
+  const fileId = uploadedItem?.fileId;
+  if (requireFile && !fileId) {
     recordError.value = "请先上传已签业主主合同扫描件（PDF 或图片）";
     return null;
-  }
-  if (rawFile) {
-    const formatError = validateContractSignedScanFile(rawFile);
-    if (formatError) {
-      recordError.value = formatError;
-      return null;
-    }
   }
   const derivedAmountNature = pricingModeToAmountNature(f.pricingMethod);
   let amountCents: string | undefined;
@@ -626,11 +671,6 @@ async function buildContractMutationPayload(requireFile: boolean): Promise<{
   if (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100) {
     recordError.value = "税率须填写 0 到 100 之间的数字";
     return null;
-  }
-  let fileId: string | undefined;
-  if (rawFile) {
-    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
-    fileId = uploaded.id;
   }
   return {
     ownerName: f.ownerName.trim(),
@@ -679,6 +719,7 @@ async function submitRecord() {
           }
         : {})
     });
+    uploadedFiles.value = [];
     recordVisible.value = false;
     editingContract.value = null;
     notice.value = f.confirmImmediately
@@ -705,6 +746,7 @@ async function saveContractDraft() {
       editingContract.value.id,
       payload as UpdateProjectOwnerContractDraftPayload
     );
+    uploadedFiles.value = [];
     recordVisible.value = false;
     editingContract.value = null;
     notice.value = "业主主合同草稿已保存。";
@@ -729,6 +771,7 @@ async function submitContractResubmit() {
       editingContract.value.id,
       payload as UpdateProjectOwnerContractDraftPayload
     );
+    uploadedFiles.value = [];
     recordVisible.value = false;
     editingContract.value = null;
     notice.value = "业主主合同已重新提交，待合同部主管确认后生效。";
@@ -755,17 +798,13 @@ async function buildSupplementMutationPayload(requireFile: boolean): Promise<{
     supplementError.value = "请完整填写补充协议编号、名称与变更说明";
     return null;
   }
-  const rawFile = supplementFiles.value[0]?.raw;
-  if (requireFile && !rawFile) {
+  const uploadedItem = supplementFiles.value.find(
+    (item) => item.uploadState === "uploaded" && Boolean(item.fileId)
+  );
+  const fileId = uploadedItem?.fileId;
+  if (requireFile && !fileId) {
     supplementError.value = "请先上传已签补充协议扫描件";
     return null;
-  }
-  if (rawFile) {
-    const formatError = validateContractSignedScanFile(rawFile);
-    if (formatError) {
-      supplementError.value = formatError;
-      return null;
-    }
   }
   let amountDeltaCents: string | undefined;
   try {
@@ -776,11 +815,6 @@ async function buildSupplementMutationPayload(requireFile: boolean): Promise<{
   } catch (error) {
     supplementError.value = formatUnknownApiError(error, "请填写正确的调整金额");
     return null;
-  }
-  let fileId: string | undefined;
-  if (rawFile) {
-    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
-    fileId = uploaded.id;
   }
   return {
     supplementCode: f.supplementCode.trim(),
@@ -817,6 +851,7 @@ async function submitSupplement() {
           }
         : {})
     });
+    supplementFiles.value = [];
     supplementVisible.value = false;
     editingSupplement.value = null;
     notice.value = f.confirmImmediately
@@ -844,6 +879,7 @@ async function saveSupplementDraft() {
       editingSupplement.value.id,
       payload as UpdateProjectOwnerContractSupplementDraftPayload
     );
+    supplementFiles.value = [];
     supplementVisible.value = false;
     editingSupplement.value = null;
     notice.value = "补充协议草稿已保存。";
@@ -869,6 +905,7 @@ async function submitSupplementResubmit() {
       editingSupplement.value.id,
       payload as UpdateProjectOwnerContractSupplementDraftPayload
     );
+    supplementFiles.value = [];
     supplementVisible.value = false;
     editingSupplement.value = null;
     notice.value = "业主主合同补充协议已重新提交，待合同部主管确认后生效。";
@@ -1809,17 +1846,20 @@ defineExpose({ openRecord, reload: load });
                 : "已签业主主合同扫描件（必填，存入私有桶）"
             }}
           </p>
-          <t-upload
+          <JgFileUploader
             v-model="uploadedFiles"
-            theme="file-input"
-            :auto-upload="false"
+            variant="dropzone"
             :max="1"
             :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
-            :placeholder="
-              editingContract
-                ? '如需更换扫描件请上传新文件，留空将沿用原文件'
-                : '上传已签业主主合同 PDF 或图片（JPG / PNG / WEBP）'
-            "
+            :validate-file="validateContractSignedScanFile"
+            :upload="uploadOwnerContractScanFileWithCapability"
+            :disabled="recordBusy"
+            :label="editingContract ? '更换已签业主主合同扫描件（留空沿用原件）' : '上传已签业主主合同扫描件'"
+            select-button-text="选择扫描件"
+            hint="支持 PDF 或图片（JPG / PNG / WEBP），支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+            preview-reason="业主主合同扫描件在线预览"
+            download-reason="业主主合同扫描件下载"
+            pdf-preview-mode="dialog"
           />
         </div>
         <template v-if="!editingContract && canSelfConfirm">
@@ -1923,17 +1963,20 @@ defineExpose({ openRecord, reload: load });
                 : "已签补充协议扫描件（必填，存入私有桶）"
             }}
           </p>
-          <t-upload
+          <JgFileUploader
             v-model="supplementFiles"
-            theme="file-input"
-            :auto-upload="false"
+            variant="dropzone"
             :max="1"
             :accept="CONTRACT_SIGNED_SCAN_ACCEPT"
-            :placeholder="
-              editingSupplement
-                ? '如需更换扫描件请上传新文件，留空将沿用原文件'
-                : '上传已签补充协议 PDF 或图片（JPG / PNG / WEBP）'
-            "
+            :validate-file="validateContractSignedScanFile"
+            :upload="uploadOwnerContractScanFileWithCapability"
+            :disabled="supplementBusy"
+            :label="editingSupplement ? '更换已签补充协议扫描件（留空沿用原件）' : '上传已签补充协议扫描件'"
+            select-button-text="选择扫描件"
+            hint="支持 PDF 或图片（JPG / PNG / WEBP），支持拖拽、粘贴或移动端拍照，选完即上传并可预览"
+            preview-reason="业主补充协议扫描件在线预览"
+            download-reason="业主补充协议扫描件下载"
+            pdf-preview-mode="dialog"
           />
         </div>
         <template v-if="!editingSupplement && canSelfConfirm">

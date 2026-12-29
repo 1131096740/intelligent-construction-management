@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { createSSRApp, effectScope, h, nextTick, reactive, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { UploadFile } from "tdesign-vue-next";
 import type { ProcurementDetail } from "../../api/general-procurement.api";
+import type { JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import type { PaymentSubjectOption } from "./components/GeneralProcurementPaymentDialog.vue";
 
 vi.mock("vue", async (importOriginal) => {
@@ -18,7 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   fetchProcurementDetail: vi.fn(),
   createExpenseClaim: vi.fn(),
   fetchExpenseClaimActionCapability: vi.fn(),
-  uploadExpenseClaimDraftAttachmentFile: vi.fn(),
+  uploadExpenseClaimPreCreateDraftAttachmentFile: vi.fn(),
   attachExpenseClaimAttachment: vi.fn(),
   submitExpenseClaim: vi.fn()
 }));
@@ -37,7 +37,7 @@ vi.mock("../../api/expense-claim.api", async (importOriginal) => {
     ...original,
     createExpenseClaim: apiMocks.createExpenseClaim,
     fetchExpenseClaimActionCapability: apiMocks.fetchExpenseClaimActionCapability,
-    uploadExpenseClaimDraftAttachmentFile: apiMocks.uploadExpenseClaimDraftAttachmentFile,
+    uploadExpenseClaimPreCreateDraftAttachmentFile: apiMocks.uploadExpenseClaimPreCreateDraftAttachmentFile,
     attachExpenseClaimAttachment: apiMocks.attachExpenseClaimAttachment,
     submitExpenseClaim: apiMocks.submitExpenseClaim
   };
@@ -117,14 +117,18 @@ type DialogExposed = {
   dialogError: { value: string };
   busy: { value: boolean };
   uploadProgress: { value: string };
-  pendingAttachments: { value: Array<{ id: string; file: File; uploaded: boolean }> };
+  attachmentItems: { value: JgUploaderFileItem[] };
+  boundAttachmentFileIds: { value: string[] };
   createdDraft: { value: { id: string; code: string } | null };
   hasPendingAttachments: { value: boolean };
   draftRecoveryMessage: { value: string };
   draftRecoveryActionLabel: { value: string };
   isBankTransfer: { value: boolean };
-  handleAttachmentSelect: (files: UploadFile[]) => void;
-  removeAttachment: (id: string) => void;
+  validatePaymentAttachmentFile: (file: { name: string; size: number }) => string | null;
+  handlePreCreateAttachmentUpload: (
+    file: File,
+    options: { idempotencyKey: string }
+  ) => Promise<{ fileId: string; fileName: string; mimeType: string; sizeBytes: number }>;
   savePayment: (submitImmediately?: boolean) => Promise<void>;
   handleClose: () => void;
   openCreatedDraft: () => void;
@@ -167,16 +171,12 @@ function setupDialog(initial: {
   return { props, exposed, emitted, stop: () => scope.stop() };
 }
 
-function makeUploadFiles(files: File[]): UploadFile[] {
-  return files.map((file) => ({ name: file.name, size: file.size, raw: file }));
-}
-
 describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
   beforeEach(() => {
     apiMocks.fetchProcurementDetail.mockReset();
     apiMocks.createExpenseClaim.mockReset();
     apiMocks.fetchExpenseClaimActionCapability.mockReset();
-    apiMocks.uploadExpenseClaimDraftAttachmentFile.mockReset();
+    apiMocks.uploadExpenseClaimPreCreateDraftAttachmentFile.mockReset();
     apiMocks.attachExpenseClaimAttachment.mockReset();
     apiMocks.submitExpenseClaim.mockReset();
   });
@@ -265,8 +265,17 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     await exposed.savePayment(false);
     expect(exposed.dialogError.value).toBe("请填写大于 0 的本次付款金额");
 
-    exposed.handleAttachmentSelect(makeUploadFiles([new File(["pdf"], "quote.pdf", { type: "application/pdf" })]));
-    expect(exposed.pendingAttachments.value).toHaveLength(1);
+    exposed.attachmentItems.value = [
+      {
+        id: "tmp-quote",
+        fileId: "file-quote-1",
+        fileName: "quote.pdf",
+        localFile: new File(["pdf"], "quote.pdf", { type: "application/pdf" }),
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
+    ];
+    expect(exposed.attachmentItems.value).toHaveLength(1);
 
     // 关闭清空错误
     props.visible = false;
@@ -277,7 +286,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     props.visible = true;
     await nextTick();
     expect(exposed.dialogError.value).toBe("");
-    expect(exposed.pendingAttachments.value).toHaveLength(0);
+    expect(exposed.attachmentItems.value).toHaveLength(0);
     expect(exposed.form.paymentSubjectChoice).toBe("pending");
     stop();
   });
@@ -334,36 +343,19 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(payload).not.toHaveProperty("payeeAccountName");
     expect(payload).not.toHaveProperty("payeeBankName");
     expect(payload).not.toHaveProperty("payeeBankAccount");
-    expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).not.toHaveBeenCalled();
+    expect(apiMocks.uploadExpenseClaimPreCreateDraftAttachmentFile).not.toHaveBeenCalled();
     expect(apiMocks.submitExpenseClaim).toHaveBeenCalledWith("claim-8050");
     expect(emitted).toContainEqual({ event: "completed", args: ["claim-8050"] });
     stop();
   });
 
-  it("支持多附件校验、移除，并按「创建草稿 → 逐个校验上传绑定 → 提交审批」顺序执行", async () => {
+  it("支持预创建多附件校验即传，并按「预传附件 → 创建草稿 → 逐个绑定 → 提交审批」顺序执行", async () => {
     const v1Detail = makeDetail();
     apiMocks.fetchProcurementDetail.mockResolvedValue(v1Detail);
-    apiMocks.createExpenseClaim.mockResolvedValue({
-      id: "claim-att-1",
-      code: "BX-2026-0201",
-      status: "draft",
-      requestedAmountCents: "12000"
-    });
     apiMocks.fetchExpenseClaimActionCapability.mockResolvedValue({
       claimId: "claim-att-1",
       availableActions: ["attach_expense_claim_attachment", "submit_expense_claim"],
       removableAttachmentIds: []
-    });
-    apiMocks.uploadExpenseClaimDraftAttachmentFile
-      .mockResolvedValueOnce({ id: "file-1" })
-      .mockResolvedValueOnce({ id: "file-2" });
-    apiMocks.attachExpenseClaimAttachment
-      .mockResolvedValueOnce({ id: "att-1" })
-      .mockResolvedValueOnce({ id: "att-2" });
-    apiMocks.submitExpenseClaim.mockResolvedValue({
-      id: "claim-att-1",
-      status: "approval_pending",
-      submittedAt: "2026-12-10T06:10:00.000Z"
     });
 
     const { exposed, emitted, stop } = setupDialog({ detail: v1Detail });
@@ -372,47 +364,23 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     const badExe = new File(["bin"], "virus.exe", { type: "application/octet-stream" });
     const hugeFile = { name: "huge.pdf", size: 101 * 1024 * 1024 };
     Object.setPrototypeOf(hugeFile, File.prototype);
-    exposed.handleAttachmentSelect(makeUploadFiles([badExe, hugeFile as File]));
-    expect(exposed.pendingAttachments.value).toHaveLength(0);
-    expect(exposed.dialogError.value).toContain("文件格式不支持");
-    expect(exposed.dialogError.value).toContain("不超过");
-
-    // 选入 3 个合法文件并移除其中 1 个
-    const file1 = new File(["pdf-1"], "送货单.pdf", { type: "application/pdf" });
-    const file2 = new File(["png-2"], "收据照片.png", { type: "image/png" });
-    const file3 = new File(["jpg-3"], "误选照片.jpg", { type: "image/jpeg" });
-    exposed.handleAttachmentSelect(makeUploadFiles([file1, file2, file3]));
-    expect(exposed.dialogError.value).toBe("");
-    expect(exposed.pendingAttachments.value).toHaveLength(3);
-
-    exposed.removeAttachment(exposed.pendingAttachments.value[2]!.id);
-    expect(exposed.pendingAttachments.value).toHaveLength(2);
-
-    // 填写银行转账必填字段并直接提交
-    exposed.form.amountCents = "12000";
-    exposed.form.payeeName = "云采供应商";
-    exposed.form.paymentMethod = "bank_transfer";
-    exposed.form.payeeAccountName = "云采供应商账户";
-    exposed.form.payeeBankName = "中国银行昆明分行";
-    exposed.form.payeeBankAccount = "6216610000123456";
-    exposed.form.reason = "办公设备付款";
+    expect(exposed.validatePaymentAttachmentFile(badExe)).toContain("文件格式不支持");
+    expect(exposed.validatePaymentAttachmentFile(hugeFile as File)).toContain("不超过");
 
     const callOrder: string[] = [];
+    apiMocks.uploadExpenseClaimPreCreateDraftAttachmentFile
+      .mockImplementationOnce(async (_file, name) => {
+        callOrder.push(`preupload:${name}`);
+        return { id: "file-1", originalName: name };
+      })
+      .mockImplementationOnce(async (_file, name) => {
+        callOrder.push(`preupload:${name}`);
+        return { id: "file-2", originalName: name };
+      });
     apiMocks.createExpenseClaim.mockImplementationOnce(async () => {
       callOrder.push("create");
       return { id: "claim-att-1", code: "BX-2026-0201", status: "draft", requestedAmountCents: "12000" };
     });
-    apiMocks.uploadExpenseClaimDraftAttachmentFile.mockReset();
-    apiMocks.uploadExpenseClaimDraftAttachmentFile
-      .mockImplementationOnce(async (_id, _file, name) => {
-        callOrder.push(`upload:${name}`);
-        return { id: "file-1" };
-      })
-      .mockImplementationOnce(async (_id, _file, name) => {
-        callOrder.push(`upload:${name}`);
-        return { id: "file-2" };
-      });
-    apiMocks.attachExpenseClaimAttachment.mockReset();
     apiMocks.attachExpenseClaimAttachment
       .mockImplementationOnce(async (_id, body) => {
         callOrder.push(`attach:${body.fileId}:${body.category}`);
@@ -427,13 +395,45 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
       return { id: "claim-att-1", status: "approval_pending", submittedAt: "2026-12-10T06:10:00.000Z" };
     });
 
+    const file1 = new File(["pdf-1"], "送货单.pdf", { type: "application/pdf" });
+    const file2 = new File(["png-2"], "收据照片.png", { type: "image/png" });
+    const up1 = await exposed.handlePreCreateAttachmentUpload(file1, { idempotencyKey: "k1" });
+    const up2 = await exposed.handlePreCreateAttachmentUpload(file2, { idempotencyKey: "k2" });
+    exposed.attachmentItems.value = [
+      {
+        id: "item-1",
+        fileId: up1.fileId,
+        fileName: up1.fileName,
+        localFile: file1,
+        uploadState: "uploaded",
+        uploadedInSession: true
+      },
+      {
+        id: "item-2",
+        fileId: up2.fileId,
+        fileName: up2.fileName,
+        localFile: file2,
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
+    ];
+
+    // 填写银行转账必填字段并直接提交
+    exposed.form.amountCents = "12000";
+    exposed.form.payeeName = "云采供应商";
+    exposed.form.paymentMethod = "bank_transfer";
+    exposed.form.payeeAccountName = "云采供应商账户";
+    exposed.form.payeeBankName = "中国银行昆明分行";
+    exposed.form.payeeBankAccount = "6216610000123456";
+    exposed.form.reason = "办公设备付款";
+
     await exposed.savePayment(true);
 
     expect(callOrder).toEqual([
+      "preupload:送货单.pdf",
+      "preupload:收据照片.png",
       "create",
-      "upload:送货单.pdf",
       "attach:file-1:other",
-      "upload:收据照片.png",
       "attach:file-2:other",
       "submit"
     ]);
@@ -442,7 +442,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     stop();
   });
 
-  it("任一附件上传或绑定失败时阻断提交审批，弹窗明确提示草稿已创建，且支持不重复建单重试或跳转草稿单", async () => {
+  it("任一附件绑定失败时阻断提交审批，弹窗明确提示草稿已创建，且支持不重复建单重试或跳转草稿单", async () => {
     const v1Detail = makeDetail();
     apiMocks.fetchProcurementDetail.mockResolvedValue(v1Detail);
     apiMocks.createExpenseClaim.mockResolvedValue({
@@ -456,22 +456,31 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
       availableActions: ["attach_expense_claim_attachment", "submit_expense_claim"],
       removableAttachmentIds: []
     });
-    apiMocks.uploadExpenseClaimDraftAttachmentFile
-      .mockResolvedValueOnce({ id: "file-ok-1" })
+    apiMocks.attachExpenseClaimAttachment
+      .mockResolvedValueOnce({ id: "att-ok-1" })
       .mockRejectedValueOnce(new Error("存储服务暂时不可用"));
-    apiMocks.attachExpenseClaimAttachment.mockResolvedValueOnce({ id: "att-ok-1" });
 
     const { exposed, emitted, stop } = setupDialog({ detail: v1Detail });
     exposed.form.amountCents = "5000";
     exposed.form.payeeName = "现金收款商户";
     exposed.form.paymentMethod = "cash";
     exposed.form.reason = "零星杂物采购";
-    exposed.handleAttachmentSelect(
-      makeUploadFiles([
-        new File(["a"], "凭证1.png", { type: "image/png" }),
-        new File(["b"], "凭证2.pdf", { type: "application/pdf" })
-      ])
-    );
+    exposed.attachmentItems.value = [
+      {
+        id: "item-ok-1",
+        fileId: "file-ok-1",
+        fileName: "凭证1.png",
+        uploadState: "uploaded",
+        uploadedInSession: true
+      },
+      {
+        id: "item-ok-2",
+        fileId: "file-ok-2",
+        fileName: "凭证2.pdf",
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
+    ];
 
     await exposed.savePayment(true);
 
@@ -482,28 +491,26 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(exposed.hasPendingAttachments.value).toBe(true);
     expect(exposed.draftRecoveryActionLabel.value).toBe("前往草稿单补传附件");
     expect(exposed.draftRecoveryMessage.value).toContain("补传失败附件");
-    expect(exposed.pendingAttachments.value[0]!.uploaded).toBe(true);
-    expect(exposed.pendingAttachments.value[1]!.uploaded).toBe(false);
+    expect(exposed.boundAttachmentFileIds.value).toEqual(["file-ok-1"]);
     expect(exposed.dialogError.value).toContain("BX-2026-0209");
     expect(exposed.dialogError.value).toContain("凭证2.pdf");
     expect(exposed.dialogError.value).toContain("已停止提交审批");
     expect(emitted).toContainEqual({ event: "draft-created", args: ["claim-fail-1"] });
     expect(emitted.some((item) => item.event === "completed")).toBe(false);
 
-    // 附件全部上传成功后，若仅最终提交审批失败，恢复条文案与按钮动态切换为「前往草稿单继续处理」
-    apiMocks.uploadExpenseClaimDraftAttachmentFile.mockResolvedValueOnce({ id: "file-ok-2" });
+    // 附件全部绑定成功后，若仅最终提交审批失败，恢复条文案与按钮动态切换为「前往草稿单继续处理」
     apiMocks.attachExpenseClaimAttachment.mockResolvedValueOnce({ id: "att-ok-2" });
     apiMocks.submitExpenseClaim.mockRejectedValueOnce(new Error("审批节点暂未就绪"));
 
     await exposed.savePayment(true);
     expect(apiMocks.createExpenseClaim).toHaveBeenCalledTimes(1);
-    expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).toHaveBeenCalledTimes(3);
+    expect(apiMocks.attachExpenseClaimAttachment).toHaveBeenCalledTimes(3);
     expect(exposed.hasPendingAttachments.value).toBe(false);
     expect(exposed.draftRecoveryActionLabel.value).toBe("前往草稿单继续处理");
     expect(exposed.draftRecoveryMessage.value).toContain("基础信息与附件已保存");
     expect(exposed.dialogError.value).toContain("提交审批失败");
 
-    // 再次重试仅提交审批，不重复建草稿也不重复传附件
+    // 再次重试仅提交审批，不重复建草稿也不重复绑定附件
     apiMocks.submitExpenseClaim.mockResolvedValueOnce({
       id: "claim-fail-1",
       status: "approval_pending",
@@ -512,7 +519,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
 
     await exposed.savePayment(true);
     expect(apiMocks.createExpenseClaim).toHaveBeenCalledTimes(1);
-    expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).toHaveBeenCalledTimes(3);
+    expect(apiMocks.attachExpenseClaimAttachment).toHaveBeenCalledTimes(3);
     expect(apiMocks.submitExpenseClaim).toHaveBeenCalledTimes(2);
     expect(apiMocks.submitExpenseClaim).toHaveBeenLastCalledWith("claim-fail-1");
     expect(emitted).toContainEqual({ event: "completed", args: ["claim-fail-1"] });
@@ -538,7 +545,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
       availableActions: ["attach_expense_claim_attachment", "submit_expense_claim"],
       removableAttachmentIds: []
     });
-    apiMocks.uploadExpenseClaimDraftAttachmentFile.mockResolvedValue({ id: "file-draft-1" });
+    apiMocks.uploadExpenseClaimPreCreateDraftAttachmentFile.mockResolvedValue({ id: "file-draft-1" });
     apiMocks.attachExpenseClaimAttachment.mockResolvedValue({ id: "att-draft-1" });
 
     const { exposed, emitted, stop } = setupDialog({ detail: v1Detail });
@@ -547,7 +554,18 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     exposed.form.paymentMethod = "alipay";
     exposed.form.payeeNote = "";
     exposed.form.reason = "临时采购办公用品";
-    exposed.handleAttachmentSelect(makeUploadFiles([new File(["ok"], "receipt.jpg", { type: "image/jpeg" })]));
+    const receiptFile = new File(["ok"], "receipt.jpg", { type: "image/jpeg" });
+    const uploaded = await exposed.handlePreCreateAttachmentUpload(receiptFile, { idempotencyKey: "k-draft-1" });
+    exposed.attachmentItems.value = [
+      {
+        id: "draft-item-1",
+        fileId: uploaded.fileId,
+        fileName: uploaded.fileName,
+        localFile: receiptFile,
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
+    ];
 
     await exposed.savePayment(false);
 
@@ -557,7 +575,7 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(payload).not.toHaveProperty("payeeAccountName");
     expect(payload).not.toHaveProperty("payeeBankName");
     expect(payload).not.toHaveProperty("payeeBankAccount");
-    expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).toHaveBeenCalledTimes(1);
+    expect(apiMocks.uploadExpenseClaimPreCreateDraftAttachmentFile).toHaveBeenCalledTimes(1);
     expect(apiMocks.attachExpenseClaimAttachment).toHaveBeenCalledWith("claim-draft-only", {
       fileId: "file-draft-1",
       category: "other"
@@ -680,15 +698,15 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(html).not.toContain("还可申请");
   });
 
-  it("附件移除使用红色二次确认 popconfirm，综合采购新建弹窗支持预计金额失焦正数校验、单行删除与精简 placeholder", () => {
+  it("付款弹窗升级为统一 JgFileUploader 预传直删，综合采购新建弹窗支持预计金额失焦正数校验、单行删除与精简 placeholder", () => {
     const paymentDialogSource = readFileSync(
       new URL("./components/GeneralProcurementPaymentDialog.vue", import.meta.url),
       "utf8"
     );
-    expect(paymentDialogSource).toContain('<t-popconfirm');
-    expect(paymentDialogSource).toContain('theme="danger"');
-    expect(paymentDialogSource).toContain('content="确认移除该附件？"');
-    expect(paymentDialogSource).toContain('@confirm="removeAttachment(item.id)"');
+    expect(paymentDialogSource).toContain("<JgFileUploader");
+    expect(paymentDialogSource).toContain("uploadExpenseClaimPreCreateDraftAttachmentFile");
+    expect(paymentDialogSource).not.toContain("<t-popconfirm");
+    expect(paymentDialogSource).not.toContain("uploadExpenseClaimDraftAttachmentFile");
 
     const draftDrawerSource = readFileSync(
       new URL("./components/ProcurementDraftDrawer.vue", import.meta.url),

@@ -84,16 +84,15 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
   });
 
   it("integrates unified JgInlineFileGallery and smart image compression across shared attachment and upload components", () => {
+    expect(existsSync(new URL("../components/DurableFilePicker.vue", import.meta.url))).toBe(false);
     expect(readSrc("components/EvidenceFileCards.vue")).toContain("<JgInlineFileGallery");
-    expect(readSrc("components/DurableFilePicker.vue")).toContain("<JgInlineFileGallery");
-    expect(readSrc("components/DurableFilePicker.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("components/JgFileUploader.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("components/JgFileUploader.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgFileUploader");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgInlineFileGallery");
-    expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgImageCompressToggle");
+    expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgFileUploader");
     expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgFileUploader");
     expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgPdfPreviewDialog");
     const compressBar = readSrc("components/JgImageCompressToggle.vue");

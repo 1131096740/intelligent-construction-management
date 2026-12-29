@@ -12,6 +12,7 @@ import {
   type JgLedgerColumnDefinition
 } from "../../../app/use-table-preferences";
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
+import JgFileUploader, { type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
@@ -23,7 +24,7 @@ import {
   scrollDeepLinkTargetIntoView
 } from "../../../lib/deep-link-focus";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import type { TableSort, UploadFile } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import {
   parseSortableBigInt,
   parseSortableTimestamp,
@@ -118,7 +119,7 @@ const recordType = ref<RecordType>("contract");
 const recordMode = ref<AdjustmentMode>("original");
 const recordBusy = ref(false);
 const recordError = ref("");
-const evidenceFiles = ref<UploadFile[]>([]);
+const evidenceFiles = ref<JgUploaderFileItem[]>([]);
 const confirmTarget = ref<ConfirmTarget | null>(null);
 const confirmVisible = ref(false);
 const confirmBusy = ref(false);
@@ -132,7 +133,7 @@ const supplementVisible = ref(false);
 const supplementBusy = ref(false);
 const supplementError = ref("");
 const supplementDescription = ref("");
-const supplementFiles = ref<UploadFile[]>([]);
+const supplementFiles = ref<JgUploaderFileItem[]>([]);
 
 const counterparties=ref<Array<{value:string;label:string}>>([]);
 const counterpartyVersionId=ref("");
@@ -1290,8 +1291,8 @@ function createPaymentForm() {
   };
 }
 
-function selectedEvidenceFile(files: UploadFile[], requiredFile = false) {
-  const raw = files[0]?.raw;
+function selectedEvidenceFile(files: JgUploaderFileItem[], requiredFile = false) {
+  const raw = files[0]?.localFile;
   if (!(raw instanceof File)) {
     if (requiredFile) throw new Error("请选择外部依据文件");
     const basis =
@@ -2226,13 +2227,19 @@ function errorMessage(error: unknown, fallback: string) {
           :options="basisOptions"
           @change="setBasisType"
         />
-        <t-upload
+        <JgFileUploader
           v-model="evidenceFiles"
-          theme="file-input"
-          :auto-upload="false"
+          variant="dropzone"
           :max="1"
+          :defer-upload="true"
+          :disabled="recordBusy"
           :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
-          placeholder="选择外部合同、结算或付款依据（PDF / Office / 图片）"
+          :validate-file="validateContractDocumentFile"
+          label="上传外部合同、结算或付款依据"
+          select-button-text="选择外部依据文件"
+          hint="支持 PDF、Word、Excel 与常见图片，支持拖拽、粘贴或移动端拍照，选完即支持在线预览"
+          preview-reason="外部业务依据在线预览"
+          pdf-preview-mode="dialog"
         />
         <label class="affiliate-ledger__field">
           <span class="jg-field-label">说明</span>
@@ -2315,12 +2322,19 @@ function errorMessage(error: unknown, fallback: string) {
           theme="info"
           message="补充文件将作为独占的新证据版本追加，不修改已确认事实。"
         />
-        <t-upload
+        <JgFileUploader
           v-model="supplementFiles"
-          theme="file-input"
-          :auto-upload="false"
+          variant="dropzone"
           :max="1"
+          :defer-upload="true"
+          :disabled="supplementBusy"
           :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
+          :validate-file="validateContractDocumentFile"
+          label="上传补充外部依据文件"
+          select-button-text="选择补充依据文件"
+          hint="支持 PDF、Word、Excel 与常见图片，支持拖拽、粘贴或移动端拍照，选完即支持在线预览"
+          preview-reason="补充外部依据在线预览"
+          pdf-preview-mode="dialog"
         />
         <label class="affiliate-ledger__field">
           <span class="jg-field-label">补充依据说明</span>

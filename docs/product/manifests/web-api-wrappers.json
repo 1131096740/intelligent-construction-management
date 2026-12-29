@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 565,
-    "reachableProductionModuleCount": 558
+    "productionModuleCount": 564,
+    "reachableProductionModuleCount": 557
   },
   "wrappers": [
     {
@@ -7305,8 +7305,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
-        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -7388,7 +7387,8 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []

@@ -418,6 +418,8 @@ describe("spot procurement web pages", () => {
     expect(localDraft).toContain("SPOT_PAYMENT_LOCAL_DRAFT_TTL_MS");
     expect(localDraft).not.toMatch(/accountNumber|bankName|attachmentFiles|password/u);
     expect(stepper).toContain("paymentMethodSelectionOptions");
+    expect(stepper).toContain("canRemove: !props.busy");
+    expect(stepper).not.toMatch(/\bremovable\s*:/);
     expect(stepper).toContain("已有渠道的付款方式不可直接取消");
   });
 
@@ -547,8 +549,8 @@ describe("spot procurement web pages", () => {
     expect(drawer).toContain("修改本次付款");
     expect(drawer).toContain("spotPaymentExecutionVoucherLabel");
     expect(drawer).toContain("existingExecutions");
-    expect(drawer).toContain(':upload-button="null"');
-    expect(drawer).toContain(':cancel-upload-button="null"');
+    expect(drawer).toContain("<JgFileUploader");
+    expect(drawer).toContain(':defer-upload="true"');
     expect(drawer).toContain("凭证将在确认登记时上传并与本次实付一并登记。");
     const submitSource = drawer.slice(
       drawer.indexOf("function submit()"),
@@ -818,15 +820,11 @@ describe("spot procurement web pages", () => {
     expect(procurement).toContain(
       "spotProcurementQuotationFileError"
     );
-    expect(procurement).toContain(
-      "retainedSpotProcurementAttachments"
-    );
-    expect(procurement).toContain(
-      "file.status !== 'active'"
-    );
-    expect(procurement).toContain(
-      "spotProcurementReferencePhotoFileError"
-    );
+    expect(procurement).toContain("retainedSpotProcurementAttachments");
+    expect(procurement).toContain("file.status !== 'active'");
+    expect(procurement).toContain("canRemove: !actionBusy.value");
+    expect(procurement).not.toMatch(/\bremovable\s*:/);
+    expect(procurement).toContain("spotProcurementReferencePhotoFileError");
     expect(procurement).toContain("applicationDepartment");
     expect(procurement).toContain("requestedArrivalAt");
     expect(procurement).not.toMatch(/supplierName|unitPrice|invoiceMode/u);

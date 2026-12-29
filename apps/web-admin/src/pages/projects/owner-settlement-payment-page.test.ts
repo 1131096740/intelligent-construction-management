@@ -450,7 +450,12 @@ describe("OwnerSettlementPaymentPage", () => {
       expect(visibleRef.value).toBe(true);
 
       const file = new File(["pdf"], "第5期结算单.pdf", { type: "application/pdf" });
-      (state.handleSettlementFilesChange as (files: Array<{ raw: File }>) => void)([{ raw: file }]);
+      await (
+        state.handleSettlementVoucherDirectUpload as (
+          f: File,
+          opts: { idempotencyKey: string }
+        ) => Promise<unknown>
+      )(file, { idempotencyKey: "settlement-idem-1" });
 
       await (state.submitSettlement as () => Promise<void>)();
       expect(errorRef.value).toContain("请输入本人当前登录密码");
@@ -520,7 +525,12 @@ describe("OwnerSettlementPaymentPage", () => {
       form.periodLabel = "第5期进度款到账";
       form.amountYuan = "200000";
       const file = new File(["png"], "银行回单.png", { type: "image/png" });
-      (state.handlePaymentFilesChange as (files: Array<{ raw: File }>) => void)([{ raw: file }]);
+      await (
+        state.handlePaymentVoucherDirectUpload as (
+          f: File,
+          opts: { idempotencyKey: string }
+        ) => Promise<unknown>
+      )(file, { idempotencyKey: "payment-idem-1" });
       form.confirmationPassword = "correct-password";
 
       await (state.submitPayment as () => Promise<void>)();
@@ -653,7 +663,12 @@ describe("OwnerSettlementPaymentPage", () => {
       form.paidAt = "2026-08-01";
       form.amountYuan = "150000.00";
       const file = new File(["png"], "银行回单.png", { type: "image/png" });
-      (state.handlePaymentFilesChange as (files: Array<{ raw: File }>) => void)([{ raw: file }]);
+      await (
+        state.handlePaymentVoucherDirectUpload as (
+          f: File,
+          opts: { idempotencyKey: string }
+        ) => Promise<unknown>
+      )(file, { idempotencyKey: "payment-idem-self-1" });
       form.confirmationPassword = "secret-password";
       await nextTick();
 

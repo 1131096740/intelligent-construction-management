@@ -209,10 +209,11 @@ describe("affiliate-company offline contract panel", () => {
     expect(source).toContain("不是我方合同审批");
   });
 
-  it("uses TDesign controls and the shared sensitive action confirmation", () => {
+  it("uses TDesign controls, unified JgFileUploader and the shared sensitive action confirmation", () => {
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("<JgMobileRecordCard");
-    expect(source).toContain("<t-upload");
+    expect(source).toContain("<JgFileUploader");
+    expect(source).not.toContain("<t-upload");
     expect(source).toContain("<SensitiveActionDialog");
     expect(source).toContain("<JgFullscreenActionPage");
     expect(source).not.toContain("<t-drawer");

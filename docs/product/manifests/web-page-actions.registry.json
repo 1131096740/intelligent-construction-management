@@ -7073,8 +7073,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
+        "element": "jg-file-uploader",
+        "event": "select-files",
         "handler": "runExcelPrecheck"
       },
       "semantic": "business_write",
@@ -8682,6 +8682,31 @@
       ]
     },
     {
+      "id": "owner-contract.file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOwnerContractScanFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        }
+      ]
+    },
+    {
       "id": "owner-contract.record",
       "usage": "background",
       "routePaths": [
@@ -8700,10 +8725,6 @@
         "key": "record_owner_contract"
       },
       "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "uploadProjectOwnerContractFile"
-        },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
           "name": "recordProjectOwnerContract"
@@ -8729,10 +8750,6 @@
         "key": "record_owner_contract"
       },
       "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "uploadProjectOwnerContractFile"
-        },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
           "name": "recordProjectOwnerContractSupplement"
@@ -9048,18 +9065,17 @@
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "uploadExpenseClaimDraftAttachmentWithCapability"
+        "handler": "uploadExpenseClaimPreCreateAttachmentWithCapability"
       },
       "semantic": "business_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "attach_expense_claim_attachment"
+        "kind": "server_boolean",
+        "source": "capability.canRequestPayment"
       },
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
-          "name": "uploadExpenseClaimDraftAttachmentFile"
+          "name": "uploadExpenseClaimPreCreateDraftAttachmentFile"
         }
       ]
     },
@@ -13146,10 +13162,6 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "uploadProjectOwnerContractFile"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
           "name": "updateProjectOwnerContractDraft"
         }
       ]
@@ -13173,10 +13185,6 @@
         "key": "record_owner_contract"
       },
       "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "uploadProjectOwnerContractFile"
-        },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
           "name": "resubmitProjectOwnerContract"
@@ -13204,10 +13212,6 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "uploadProjectOwnerContractFile"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
           "name": "updateProjectOwnerContractSupplementDraft"
         }
       ]
@@ -13231,10 +13235,6 @@
         "key": "record_owner_contract"
       },
       "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "uploadProjectOwnerContractFile"
-        },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
           "name": "resubmitProjectOwnerContractSupplement"

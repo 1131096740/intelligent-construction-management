@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
-import type { TableSort, UploadFile } from "tdesign-vue-next";
+import type { TableSort } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
   useTablePreferences,
@@ -56,6 +56,7 @@ import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../compone
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -114,7 +115,7 @@ const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row
 const detail = ref<HistoryExpenseBatchReadModel | null>(null);
 const precheck = ref<HistoryExpensePrecheckResult | null>(null);
 const pasteText = ref("");
-const excelFiles = ref<UploadFile[]>([]);
+const excelFiles = ref<JgUploaderFileItem[]>([]);
 const excelPreview = ref<Awaited<ReturnType<typeof precheckHistoryExpenseExcel>> | null>(null);
 const excelError = ref("");
 const downloadingTemplate = ref(false);
@@ -582,7 +583,7 @@ async function loadProject() {
   }
 }
 
-function setExcelFiles(files: UploadFile[]) {
+function setExcelFiles(files: JgUploaderFileItem[]) {
   excelFiles.value = files;
   excelPreview.value = null;
   precheck.value = null;
@@ -706,14 +707,18 @@ async function runPrecheck() {
   }
 }
 
-async function runExcelPrecheck() {
+async function runExcelPrecheck(selectedFiles?: File[]) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.manage;
   if (!operationAllowed) {
     toastWarning("当前岗位无历史费用登记权限");
     return;
   }
-  const file = excelFiles.value[0]?.raw;
+  const file =
+    selectedFiles?.[0] ??
+    (excelFiles.value[0]?.localFile instanceof File
+      ? excelFiles.value[0].localFile
+      : undefined);
   if (!file) {
     excelError.value = "未读取到所选文件，请重新选择";
     return;
@@ -1416,15 +1421,23 @@ onMounted(loadProjects);
           </p>
           <div class="form-actions">
             <t-button variant="outline" :loading="downloadingTemplate" @click="downloadTemplate">下载 Excel 模板</t-button>
-            <t-upload
+            <JgFileUploader
               :model-value="excelFiles"
-              theme="file"
-              :multiple="false"
-              :auto-upload="false"
+              variant="compact"
+              :max="1"
               accept=".xlsx"
+              :max-bytes="10 * 1024 * 1024"
+              :defer-upload="true"
+              :compress-images="false"
+              :enable-paste="false"
+              :enable-mobile-camera="false"
               :disabled="actionLoading"
-              :size-limit="{ size: 10, unit: 'MB' }"
+              :loading="actionLoading"
+              select-button-text="选择或拖入 Excel (.xlsx)"
+              hint="支持 .xlsx（不超过 10 MB），选入或拖入后自动预检"
               @update:model-value="setExcelFiles"
+              @select-files="runExcelPrecheck"
+              @error="(msg) => { excelError = msg; }"
             />
           </div>
           <t-alert v-if="excelError" theme="error" :close="false">{{ excelError }}</t-alert>
@@ -1435,10 +1448,7 @@ onMounted(loadProjects);
             placeholder="历史费用-001	2026-08-01	临时用工	班组及人工成本	1000.00	已付款	1000.00	甲方公司	劳务队	甲方公司	原始签收单"
           />
           <div class="form-actions">
-            <t-button v-if="excelFiles.length" variant="outline" :loading="actionLoading" @click="runExcelPrecheck">
-              预检所选 Excel
-            </t-button>
-            <t-button v-else variant="outline" :loading="actionLoading" @click="runPrecheck">预检</t-button>
+            <t-button v-if="!excelFiles.length" variant="outline" :loading="actionLoading" @click="runPrecheck">预检</t-button>
             <t-button
               theme="primary"
               :loading="actionLoading"
