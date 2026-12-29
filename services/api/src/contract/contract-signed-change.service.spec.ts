@@ -496,4 +496,49 @@ describe("ContractSignedChangeService", () => {
       })
     ]);
   });
+
+  it("prepares image appendix ONCE outside SERIALIZABLE transaction retry loop (no duplicate COS wrap or orphan PDF leak)", async () => {
+    const { service, tx, row, formalFiles } = fixture();
+    const prepareOwnedSignedChangeAppendix = jest.fn().mockResolvedValue({
+      fileId: "wrapped-pdf-once",
+      sha256: "wrapped-once-sha256",
+      pageCount: 1,
+      fileSnapshot: {
+        id: "wrapped-pdf-once",
+        bucket: "private",
+        objectKey: "uploads/wrapped-pdf-once.pdf",
+        originalName: "补充协议.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 2048,
+        contentSha256: "wrapped-once-sha256"
+      },
+      createdCopyFileId: "wrapped-pdf-once"
+    });
+    const discardUnusedAppendixCopy = jest.fn().mockResolvedValue(undefined);
+    Object.assign(formalFiles, { prepareOwnedSignedChangeAppendix, discardUnusedAppendixCopy });
+
+    const serializationErr = Object.assign(new Error("could not serialize access"), {
+      code: "P2034"
+    });
+    const oldKey = process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+    process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = "a".repeat(64);
+    try {
+      tx.$queryRaw
+        .mockRejectedValueOnce(serializationErr)
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([row]);
+
+      await expect(service.submit("version", "staff", {
+        fileId: "image-retry-1",
+        summary: "并发重试测试",
+        amountDeltaYuan: "5.0000"
+      })).resolves.toMatchObject({ status: "pending_review" });
+
+      expect(prepareOwnedSignedChangeAppendix).toHaveBeenCalledTimes(1);
+      expect(discardUnusedAppendixCopy).not.toHaveBeenCalled();
+    } finally {
+      if (oldKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+      else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
+    }
+  });
 });

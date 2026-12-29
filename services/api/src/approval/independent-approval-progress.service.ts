@@ -845,11 +845,34 @@ export class IndependentApprovalProgressService {
         }
       }
     }
+    let hasDownstreamRemindEligibility = myUpcomingNodeIndex !== null;
+    if (
+      !hasDownstreamRemindEligibility &&
+      !projectBlocked &&
+      !pilotBlocked &&
+      subject.status === 'in_progress' &&
+      !isActorSuperAdmin &&
+      subject.kind !== 'employee_registration' &&
+      pendingIds.some(uid => uid !== actorId)
+    ) {
+      for (let idx = subject.currentNodeIndex + 1; idx < subject.nodes.length; idx += 1) {
+        const node = subject.nodes[idx];
+        if (!node || node.status !== '未开始') continue;
+        const eligible =
+          nodeIds[idx].includes(actorId) &&
+          !node.excludeUserIds?.includes(actorId) &&
+          (node.roleKeys.length ? roleMatches(node, actorId) : node.selectedUserIds !== undefined);
+        if (eligible) {
+          hasDownstreamRemindEligibility = true;
+          break;
+        }
+      }
+    }
     const canRemindActor = !isActorSuperAdmin && Boolean(
       (subject.applicantUserId && actorId === subject.applicantUserId) ||
       subject.handlerUserIds?.includes(actorId) ||
       isGlobalRemindLeader ||
-      myUpcomingNodeIndex !== null
+      hasDownstreamRemindEligibility
     );
     const logs = await db.auditLog.findMany({ where: { businessType: REMINDER_BUSINESS, businessId: id, action: { in: Object.values(ACTION) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const targetPath =
@@ -992,6 +1015,26 @@ export class IndependentApprovalProgressService {
     const signaturesForNode = (node: (typeof subject.nodes)[number], index: number) => {
       if (node.status !== '已通过') return [];
       if (!node.roleKeys.length && !node.selectedUserIds?.length) return [];
+      const byNodeIndex = approvalEvents.filter(event => event.nodeIndex === index);
+      if (byNodeIndex.length) {
+        return byNodeIndex.map((event, sigIdx) => ({
+          id: `${id}:sig:${index}:${sigIdx}`,
+          name: person(event.actorUserId).name,
+          role: node.roleKeys[0] ?? '',
+          signedAt: event.createdAt.toISOString()
+        }));
+      }
+      if (node.historyActions !== undefined) {
+        const byAction = node.historyActions.length
+          ? approvalEvents.filter(event => node.historyActions!.includes(event.action))
+          : [];
+        return byAction.map((event, sigIdx) => ({
+          id: `${id}:sig:${index}:${sigIdx}`,
+          name: person(event.actorUserId).name,
+          role: node.roleKeys[0] ?? '',
+          signedAt: event.createdAt.toISOString()
+        }));
+      }
       const matching = approvalEvents.filter(event => nodeIds[index]?.includes(event.actorUserId));
       const chosen = matching.length ? matching : (approvalEvents[index] ? [approvalEvents[index]] : []);
       return chosen.map((event, sigIdx) => ({

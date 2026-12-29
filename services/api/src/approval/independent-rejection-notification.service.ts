@@ -96,7 +96,7 @@ export async function loadActiveRoleHolderUserIds(
     typeof db.userPosition?.findMany === "function"
   ) {
     const adminPositions = await db.position.findMany({
-      where: { key: "super_admin" },
+      where: { key: { in: ["super_admin"] } },
       select: { id: true }
     });
     if (adminPositions.length) {

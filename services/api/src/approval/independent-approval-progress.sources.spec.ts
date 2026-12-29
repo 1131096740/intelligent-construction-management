@@ -1416,4 +1416,99 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
       "independent:external_contract_post_approval:ext-outside-upload:node:1"
     ]);
   });
+
+  it("P1-1/P1-2/P1-3: reads V2 contractArchiveFile even with contractGovernanceVersion=1, isolates node signatures across overlapping roles, and allows uploader & downstream director reminders", async () => {
+    const t0 = new Date("2026-12-28T01:00:00Z");
+    const t1 = new Date("2026-12-28T02:00:00Z");
+    const t2 = new Date("2026-12-28T03:00:00Z");
+    const data: Data = {
+      project: [row({ id: "proj-1", name: "测试项目", isActive: true })],
+      contract: [
+        row({ id: "c-direct", projectId: "proj-1", ownerUserId: "director-1", code: "HT-DIR", name: "主管直归合同" }),
+        row({ id: "c-collab", projectId: "proj-1", ownerUserId: "owner-1", code: "HT-COL", name: "协作上传合同" })
+      ],
+      contractVersion: [
+        // V2 with contractGovernanceVersion = 1 (matches real DB rows!)
+        row({ id: "v-direct", contractId: "c-direct", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "effective", updatedAt: t2 }),
+        row({ id: "v-collab-upload", contractId: "c-collab", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "seal_approved_pending_archive", updatedAt: t0 }),
+        row({ id: "v-collab-confirm", contractId: "c-collab", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "seal_approved_pending_archive", updatedAt: t1 }),
+        row({ id: "v-collab-done", contractId: "c-collab", numericProtocolVersion: 2, contractGovernanceVersion: 1, status: "effective", updatedAt: t2 })
+      ],
+      contractSealTask: [
+        row({ id: "st-direct", contractVersionId: "v-direct", status: "completed", handlerUserId: "director-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 }),
+        row({ id: "st-up", contractVersionId: "v-collab-upload", status: "completed", handlerUserId: "owner-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 }),
+        row({ id: "st-cf", contractVersionId: "v-collab-confirm", status: "completed", handlerUserId: "owner-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 }),
+        row({ id: "st-dn", contractVersionId: "v-collab-done", status: "completed", handlerUserId: "owner-1", completedByUserId: "comp-dir", completedAt: t0, updatedAt: t0 })
+      ],
+      contractV2ArchiveReview: [
+        // v-direct has NO review row (direct_self_confirm!)
+        row({ id: "rv-cf", contractVersionId: "v-collab-confirm", status: "pending_confirm", submittedByUserId: "collab-staff", createdAt: t1, updatedAt: t1 }),
+        row({ id: "rv-dn", contractVersionId: "v-collab-done", status: "confirmed", submittedByUserId: "director-uploader", createdAt: t1, reviewedByUserId: "director-1", reviewedAt: t2, updatedAt: t2 })
+      ],
+      contractArchiveFile: [
+        row({ id: "af-direct", contractVersionId: "v-direct", status: "confirmed", uploadedByUserId: "director-1", createdAt: t1, confirmedByUserId: "director-1", confirmedAt: t2 }),
+        row({ id: "af-dn", contractVersionId: "v-collab-done", status: "confirmed", uploadedByUserId: "owner-1", createdAt: t2, confirmedByUserId: "director-1", confirmedAt: t2 })
+      ],
+      contractFormalFile: [],
+      user: [
+        row({ id: "owner-1", name: "原经办", isActive: true, phone: "13800000010" }),
+        row({ id: "comp-dir", name: "杨颖", isActive: true, phone: "13800000011" }),
+        row({ id: "collab-staff", name: "张工", isActive: true, phone: "13800000012" }),
+        row({ id: "director-1", name: "陈全航", isActive: true, phone: "13800000013" }),
+        row({ id: "director-uploader", name: "副合同主管", isActive: true, phone: "13800000014" })
+      ],
+      position: [
+        { id: "p-comp", key: "comprehensive_director" },
+        { id: "p-cs", key: "contract_staff" },
+        { id: "p-cd", key: "contract_director" }
+      ],
+      userPosition: [
+        { userId: "comp-dir", positionId: "p-comp", projectId: null },
+        { userId: "collab-staff", positionId: "p-cs", projectId: null },
+        { userId: "director-1", positionId: "p-cd", projectId: null },
+        { userId: "director-uploader", positionId: "p-cd", projectId: null }
+      ],
+      projectMember: [],
+      auditLog: []
+    };
+
+    const client = db(data);
+    const delegates = client as unknown as Record<string, { findMany: jest.Mock }>;
+    for (const key of ["contractSealTask", "contractV2ArchiveReview", "contractArchiveFile", "contractFormalFile"]) {
+      delegates[key].findMany.mockImplementation(async (args: { where?: { contractVersionId?: string } }) =>
+        (data[key] ?? []).filter(r => !args?.where?.contractVersionId || r.contractVersionId === args.where.contractVersionId)
+      );
+    }
+
+    const service = new IndependentApprovalProgressService(
+      client as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+
+    // P1-1: Direct self-confirmed V2 (with contractGovernanceVersion=1) reads contractArchiveFile
+    // and populates signatures on all 3 nodes without dropping node 1 / node 2!
+    const directDetail = await service.detail("independent:contract_post_approval:v-direct", "director-1");
+    expect(directDetail.nodes[0]?.signatures?.map(s => s.name)).toEqual(["杨颖"]);
+    expect(directDetail.nodes[1]?.signatures?.map(s => s.name)).toEqual(["陈全航"]);
+    expect(directDetail.nodes[2]?.signatures?.map(s => s.name)).toEqual(["陈全航"]);
+
+    // P1-2: Director A uploaded, Director B confirmed — node 1 must show ONLY Director A, node 2 ONLY Director B!
+    const collabDoneDetail = await service.detail("independent:contract_post_approval:v-collab-done", "director-1");
+    expect(collabDoneDetail.nodes[0]?.signatures?.map(s => s.name)).toEqual(["杨颖"]);
+    expect(collabDoneDetail.nodes[1]?.signatures?.map(s => s.name)).toEqual(["副合同主管"]);
+    expect(collabDoneDetail.nodes[2]?.signatures?.map(s => s.name)).toEqual(["陈全航"]);
+
+    // P1-3a: Collaborator uploader (张工) can remind contract_director during pending_archive_confirm
+    const confirmDetailForUploader = await service.detail("independent:contract_post_approval:v-collab-confirm", "collab-staff");
+    expect(confirmDetailForUploader.canRemind).toBe(true);
+    expect(confirmDetailForUploader.remindableRecipients?.map(r => r.id)).toEqual(
+      expect.arrayContaining(["director-1", "director-uploader"])
+    );
+
+    // P1-3b: Downstream contract_director (陈全航) can remind contract_staff during pending_archive (excluding self!)
+    const uploadDetailForDirector = await service.detail("independent:contract_post_approval:v-collab-upload", "director-1");
+    expect(uploadDetailForDirector.canRemind).toBe(true);
+    expect(uploadDetailForDirector.remindableRecipients?.map(r => r.id)).toContain("collab-staff");
+    expect(uploadDetailForDirector.remindableRecipients?.map(r => r.id)).not.toContain("director-1");
+  });
 });

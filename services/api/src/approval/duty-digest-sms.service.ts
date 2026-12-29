@@ -486,10 +486,13 @@ export class DutyDigestSmsService implements OnModuleInit, OnModuleDestroy, OnAp
 
     // Independent review manual reminder lookup
     if (typeof this.prisma.auditLog?.findMany !== "function") return false;
+    const targetIds = match.alternateIndependentIds?.length
+      ? [match.independentId, ...match.alternateIndependentIds]
+      : null;
     const logs = await this.prisma.auditLog.findMany({
       where: {
         businessType: { in: [...INDEPENDENT_REMINDER_BUSINESS_TYPES] },
-        businessId: match.independentId,
+        businessId: targetIds ? { in: targetIds } : match.independentId,
         action: {
           in: [
             "approval_progress.sms_request",

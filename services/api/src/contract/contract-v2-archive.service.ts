@@ -505,7 +505,13 @@ export class ContractV2ArchiveService {
         }> = [];
         let allLoadedValid = true;
         for (const candidateId of input.fileIds) {
-          const stored = await this.files.getFileBuffer(candidateId);
+          let stored: Awaited<ReturnType<FileService["getFileBuffer"]>>;
+          try {
+            stored = await this.files.getFileBuffer(candidateId);
+          } catch {
+            allLoadedValid = false;
+            break;
+          }
           const digest = sha(stored.buffer);
           let pdfPageCount: number | null = null;
           let pdfInvalid = false;

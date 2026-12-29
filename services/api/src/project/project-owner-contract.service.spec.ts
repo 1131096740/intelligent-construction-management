@@ -784,5 +784,35 @@ describe("ProjectOwnerContractService", () => {
       expect(suppById.get("s-draft")?.availableActions).toEqual(["edit_draft", "resubmit", "abandon"]);
       expect(suppById.get("s-withdrawn")?.availableActions).toEqual(["resubmit", "abandon"]);
     });
+
+    it("hydrates fileName and fileMimeType for owner contracts and supplements from FileObject", async () => {
+      const { service, tx } = buildHarness();
+      tx.projectOwnerContract.findMany.mockResolvedValue([
+        makeOwnerContractRow({ id: "oc-img", status: "effective", fileId: "file-main-png" })
+      ]);
+      tx.projectOwnerContractSupplement.findMany.mockResolvedValue([
+        makeSupplementRow({ id: "supp-img", ownerContractId: "oc-img", status: "effective", fileId: "file-supp-jpg" })
+      ]);
+      Object.assign(tx, {
+        fileObject: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "file-main-png", originalName: "业主主合同扫描件.png", mimeType: "image/png" },
+            { id: "file-supp-jpg", originalName: "业主补充协议.jpg", mimeType: "image/jpeg" }
+          ])
+        }
+      });
+
+      const res = await service.listByProject("proj-1", "director-1");
+      expect(res.contracts[0]).toMatchObject({
+        fileId: "file-main-png",
+        fileName: "业主主合同扫描件.png",
+        fileMimeType: "image/png"
+      });
+      expect(res.contracts[0]?.supplements[0]).toMatchObject({
+        fileId: "file-supp-jpg",
+        fileName: "业主补充协议.jpg",
+        fileMimeType: "image/jpeg"
+      });
+    });
   });
 });

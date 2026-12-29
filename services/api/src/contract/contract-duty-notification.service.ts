@@ -116,11 +116,17 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
       if (data.stage === "approval" && typeof data.nodeIndex === "number") {
         manualRemindMatch = { kind: "approval_instance", approvalInstanceId: intent.businessId, nodeIndex: data.nodeIndex };
       } else if (data.stage === "seal") {
-        manualRemindMatch = { kind: "independent_review", independentId: `independent:contract_seal:${versionId}` };
+        manualRemindMatch = {
+          kind: "independent_review",
+          independentId: `independent:contract_post_approval:${versionId}`,
+          alternateIndependentIds: [`independent:contract_seal:${versionId}`],
+          nodeIndex: 0
+        };
       } else if (data.stage === "archive") {
         manualRemindMatch = {
           kind: "independent_review",
           independentId: `independent:contract_post_approval:${versionId}`,
+          alternateIndependentIds: [`independent:contract_archive:${versionId}`],
           nodeIndex: 1
         };
       }
