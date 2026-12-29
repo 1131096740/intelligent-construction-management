@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
-import { VerifiedBankTransactionObservationService } from "../fund-execution/verified-bank-transaction-observation.service";
+import { VerifiedBankTransactionObservationService } from "./verified-bank-transaction-observation.test-support";
 
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 

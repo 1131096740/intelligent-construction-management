@@ -8,10 +8,6 @@ const coreFlowApi = readFileSync(
   new URL("../../api/core-flow-read.api.ts", import.meta.url),
   "utf8"
 );
-const fundExecutionApi = readFileSync(
-  new URL("../../api/fund-execution.api.ts", import.meta.url),
-  "utf8"
-);
 
 describe("payment workbench structure", () => {
   it("keeps creation in an independent workbench and the management page as a ledger", () => {
@@ -186,7 +182,6 @@ describe("payment workbench structure", () => {
     expect(detail).not.toContain("paymentObservationSelectionRef");
     expect(detail).not.toContain("fetchFundExecutionObservationOptions");
     expect(coreFlowApi).not.toContain("observationSelectionRef");
-    expect(fundExecutionApi).not.toContain('"payment_execution"');
     expect(detail).not.toMatch(/payableRef|bankAccountReference/u);
   });
 

@@ -18,7 +18,6 @@ const SUPPORTED_BUSINESS_TYPES = [
   "spot_procurement_version",
   "spot_procurement_payment",
   "company_transfer",
-  "fund_execution_case",
   "external_contract_application",
   "temporary_contract_advance",
   "temporary_contract_advance_expense_conversion",
@@ -339,7 +338,6 @@ async function resolveUnresolvedBusinesses(
   const spotVersionIds = byType.get("spot_procurement_version") ?? [];
   const spotPaymentIds = byType.get("spot_procurement_payment") ?? [];
   const transferIds = byType.get("company_transfer") ?? [];
-  const fundCaseKeys = byType.get("fund_execution_case") ?? [];
   const externalContractIds = byType.get("external_contract_application") ?? [];
   const tempAdvanceIds = byType.get("temporary_contract_advance") ?? [];
   const tempConversionIds = byType.get("temporary_contract_advance_expense_conversion") ?? [];
@@ -359,7 +357,6 @@ async function resolveUnresolvedBusinesses(
     spotVersions,
     spotPayments,
     transfers,
-    fundCases,
     externalApps,
     tempAdvances,
     tempConversions,
@@ -516,18 +513,6 @@ async function resolveUnresolvedBusinesses(
             amountCents: true,
             frozenParties: true,
             sourceProjectId: true
-          }
-        })
-      : Promise.resolve([]),
-    fundCaseKeys.length && typeof prisma.fundExecutionCase?.findMany === "function"
-      ? prisma.fundExecutionCase.findMany({
-          where: { caseKey: { in: fundCaseKeys } },
-          orderBy: [{ revision: "desc" }],
-          select: {
-            id: true,
-            caseKey: true,
-            status: true,
-            reason: true
           }
         })
       : Promise.resolve([]),
@@ -907,26 +892,6 @@ async function resolveUnresolvedBusinesses(
       amountText: formatAmount(transfer.amountCents),
       targetPath: `/公司互转台账?transferId=${encodeURIComponent(transfer.id)}`,
       canResubmit: transfer.status !== "rejected"
-    });
-  }
-
-  const latestFundCaseByKey = new Map<string, (typeof fundCases)[number]>();
-  for (const item of fundCases) {
-    if (!latestFundCaseByKey.has(item.caseKey)) {
-      latestFundCaseByKey.set(item.caseKey, item);
-    }
-  }
-  for (const [caseKey, item] of latestFundCaseByKey.entries()) {
-    if (!["draft", "rejected", "returned", "submitted"].includes(item.status)) continue;
-    result.set(`fund_execution_case:${caseKey}`, {
-      businessId: caseKey,
-      businessCode: "资金执行申请",
-      title: `资金执行：${item.reason || "待修改资金执行申请"}`,
-      projectId: null,
-      projectName: "公司资金执行",
-      amountText: "详见资金执行单",
-      targetPath: `/资金执行案件?recordId=${encodeURIComponent(caseKey)}`,
-      canResubmit: item.status !== "rejected"
     });
   }
 

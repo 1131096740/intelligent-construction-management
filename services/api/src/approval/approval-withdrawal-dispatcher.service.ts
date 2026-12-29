@@ -16,7 +16,6 @@ import type { ExpenseClaimService } from "../expense-claim/expense-claim.service
 import type { ExternalContractApplicationService } from "../external-contract-application/external-contract-application.service";
 import type { FundAccountService } from "../fund-account/fund-account.service";
 import type { FundPrincipalReturnService } from "../fund-account/fund-principal-return.service";
-import type { FundExecutionService } from "../fund-execution/fund-execution.service";
 import type { GeneralProcurementService } from "../general-procurement/general-procurement.service";
 import type { OutboundLoanWriteOffService } from "../outbound-loan/outbound-loan-write-off.service";
 import type { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
@@ -42,7 +41,6 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
   "outbound_loan",
   "outbound_loan_write_off",
   "fund_account_balance_registration",
-  "fund_execution_case",
   "contract_work_completion",
   "temporary_contract_advance_expense_conversion",
   "project_financing_quota"
@@ -109,13 +107,6 @@ export function isEligibleWithdrawalActor(
       (typeof business?.createdByUserId === "string" && business.createdByUserId) ||
       null;
     return submitterId === actorId;
-  }
-  if (instance.businessType === "fund_execution_case") {
-    const submitterId =
-      typeof business?.submittedByUserId === "string"
-        ? business.submittedByUserId
-        : instance.applicantUserId;
-    return instance.applicantUserId === actorId && submitterId === actorId;
   }
   if (instance.businessType === "spot_procurement_payment") {
     const handlerId =
@@ -200,7 +191,6 @@ export function isBusinessStatusWithdrawable(
         (approvalInstanceId === undefined || approvalInstanceId === instanceId)
       );
     case "company_transfer":
-    case "fund_execution_case":
       return (
         (status === undefined || status === "submitted") &&
         (approvalInstanceId === undefined || approvalInstanceId === instanceId)
@@ -404,24 +394,6 @@ export class ApprovalWithdrawalDispatcherService {
           expectedApprovalInstanceId: instance.id,
           idempotencyKey: randomUUID(),
           ...(trimmedReason ? { reviewNote: trimmedReason } : {})
-        });
-      }
-      case "fund_execution_case": {
-        const latest = await this.prisma.fundExecutionCase.findFirst({
-          where: { caseKey: instance.businessId },
-          orderBy: { revision: "desc" },
-          select: { caseKey: true, revision: true }
-        });
-        if (!latest) throw new NotFoundException("资金执行案件不存在");
-        const service = this.resolveService<FundExecutionService>(
-          "FundExecutionService",
-          "资金执行案件"
-        );
-        return service.withdrawCase(actorId, {
-          caseId: latest.caseKey,
-          expectedRevision: latest.revision,
-          idempotencyKey: randomUUID(),
-          ...(trimmedReason ? { reason: trimmedReason } : {})
         });
       }
       case "contract_work_completion": {

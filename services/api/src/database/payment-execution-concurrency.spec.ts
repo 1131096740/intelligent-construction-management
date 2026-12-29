@@ -10,7 +10,7 @@ import {
   PrismaClient,
   type PrismaClient as PrismaClientType
 } from "@prisma/client";
-import { VerifiedBankTransactionObservationService } from "../fund-execution/verified-bank-transaction-observation.service";
+import { VerifiedBankTransactionObservationService } from "./verified-bank-transaction-observation.test-support";
 import { AuditService } from "../audit/audit.service";
 import { FileService } from "../file/file.service";
 import { PaymentAmountService } from "../payment/payment-amount.service";

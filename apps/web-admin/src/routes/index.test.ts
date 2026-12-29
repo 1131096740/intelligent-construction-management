@@ -918,7 +918,6 @@ describe("web admin routes", () => {
       { label: "资金流水明细账", path: "/资金流水" },
       { label: "公司互转台账", path: "/公司互转台账" },
       { label: "待补合同暂付款", path: "/待补合同暂付款" },
-      { label: "银行流水认领", path: "/资金执行案件" },
       { label: "施工企业扣款对账", path: "/清分工作台" },
       { label: "统一财务更正", path: "/更正中心" },
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
@@ -965,8 +964,7 @@ describe("web admin routes", () => {
       "统一借款总台账",
       "资金流水明细账",
       "公司互转台账",
-      "待补合同暂付款",
-      "银行流水认领"
+      "待补合同暂付款"
     ]);
     expect(
       groupByLabel("资金与财务").items.filter((item) => item.lowFrequency).map((item) => item.label)
@@ -981,7 +979,6 @@ describe("web admin routes", () => {
       groupByLabel("项目与采购").items.filter((item) => item.lowFrequency).map((item) => item.label)
     ).toEqual([]);
 
-    expect(childRoute("资金执行案件")?.meta?.title).toBe("银行流水认领");
     expect(childRoute("清分工作台")?.meta?.title).toBe("施工企业扣款对账");
     expect(childRoute("财务报表中心")?.meta?.title).toBe("财务报表中心");
     expect(childRoute("付款管理")?.meta?.title).toBe("合同付款台账");
@@ -1134,7 +1131,6 @@ describe("web admin routes", () => {
       "资金流水明细账",
       "公司互转台账",
       "待补合同暂付款",
-      "银行流水认领",
       "统一财务更正",
       "老项目旧欠抵扣台账",
       "历史费用核实入账"
@@ -1154,7 +1150,6 @@ describe("web admin routes", () => {
       "资金流水明细账",
       "公司互转台账",
       "待补合同暂付款",
-      "银行流水认领",
       "施工企业扣款对账",
       "统一财务更正",
       "老项目旧欠抵扣台账",
@@ -1244,7 +1239,7 @@ describe("web admin routes", () => {
     }
 
     checkRoutes(webAdminRoutes);
-    expect(componentRouteCount).toBe(109);
+    expect(componentRouteCount).toBe(108);
     expect(missing).toEqual([]);
     expect(mismatched).toEqual([]);
   });

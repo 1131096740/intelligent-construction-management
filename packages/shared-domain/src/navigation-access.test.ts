@@ -42,7 +42,6 @@ describe("navigation entry access matrix", () => {
       "system_settings",
       "correction_center",
       "company_transfer_ledger",
-      "fund_execution_cases",
       "ledger_contract",
       "ledger_settlement",
       "ledger_payment"
@@ -91,7 +90,6 @@ describe("navigation entry access matrix", () => {
     for (const allowed of [
       "fund_account",
       "fund_handling_workbench",
-      "fund_execution_cases",
       "correction_center",
       "project_workbench",
       "archives",
@@ -113,7 +111,6 @@ describe("navigation entry access matrix", () => {
       "clearing_workbench",
       "historical_expense",
       "fund_account",
-      "fund_execution_cases",
       "fund_flow",
       "company_transfer_ledger",
       "correction_center",
@@ -201,7 +198,6 @@ describe("navigation entry access matrix", () => {
       "contract_template_library",
       "fund_account",
       "fund_handling_workbench",
-      "fund_execution_cases",
       "correction_center"
     ] as NavigationEntryKey[]) {
       expect(chairman.has(allowed), `chairman 应可见 ${allowed}`).toBe(true);
@@ -435,7 +431,6 @@ describe("navigation entry access matrix", () => {
       "fund_account",
       "loan_ledger",
       "contract_legacy_debt_offset",
-      "fund_execution_cases",
       "audit_logs",
       "company_entity"
     ];

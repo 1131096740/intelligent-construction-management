@@ -117,14 +117,6 @@ describe("resolveBusinessRecordRoute", () => {
       path: "/历史费用核实入账",
       query: { recordId: "batch-1", projectId: "p-1", companyEntityId: "co-1" }
     });
-    expect(
-      resolveBusinessRecordRoute("fund_execution", "case-ref-1", {
-        projectId: "p-1"
-      })
-    ).toEqual({
-      path: "/资金执行案件",
-      query: { recordId: "case-ref-1", projectId: "p-1" }
-    });
   });
 
   it("supports Chinese business type labels and gracefully returns null on invalid IDs or unknown types", () => {
@@ -387,14 +379,6 @@ describe("resolveBusinessRecordRoute", () => {
         targetPath: "/费用与报销/claim-200"
       })
     ).toBe("/费用与报销/claim-200");
-    expect(
-      resolveAuditBusinessRoute({
-        action: "审批通过",
-        businessType: "资金执行",
-        businessTarget: "ZX-2026-009",
-        targetPath: "/资金执行案件?recordId=case-9"
-      })
-    ).toBe("/资金执行案件?recordId=case-9");
     expect(
       resolveAuditBusinessRoute({
         action: "审批通过",

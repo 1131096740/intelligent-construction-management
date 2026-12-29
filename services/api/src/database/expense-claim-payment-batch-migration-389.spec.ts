@@ -101,7 +101,7 @@ describe("Migration #389 ExpenseClaimPaymentBatch contract", () => {
     if (manifest.migrationBaseline.expectedDirectoryCount === 389) {
       expect(manifest.migrationBaseline.terminalMigration).toBe("20261211130000_expense_claim_payment_batches");
     }
-    expect(manifest.executionInventory.ciEligible.groups).toBe(34);
+    expect(manifest.executionInventory.ciEligible.groups).toBe(33);
 
     const zeroingPolicy = requireCjs(join(ROOT, "scripts/business-zeroing-policy.cjs")) as {
       protectedTables: Record<string, string>;

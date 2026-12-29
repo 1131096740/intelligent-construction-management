@@ -18,7 +18,6 @@ const GUARDED_FORM_PAGES = [
   "pages/business-parties/BusinessPartyEditorPage.vue",
   "pages/company-entities/CompanyEntityListPage.vue",
   "pages/fund-movements/CompanyTransferPage.vue",
-  "pages/fund-executions/FundExecutionWorkbenchPage.vue",
   "pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
   "pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
   "pages/projects/HistoryExpensePage.vue",

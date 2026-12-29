@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 93,
-    "fullyPendingSuites": 79,
+    "pendingFiles": 90,
+    "fullyPendingSuites": 76,
     "partiallyPendingSuites": 14,
-    "pendingTests": 539,
-    "coveredFiles": 93,
-    "coveredTests": 539,
+    "pendingTests": 491,
+    "coveredFiles": 90,
+    "coveredTests": 491,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -111,22 +111,6 @@
       "state": "executable_local_runner"
     },
     {
-      "id": "fund_execution_v7",
-      "pendingTests": 26,
-      "testFiles": [
-        {
-          "path": "services/api/src/fund-execution/fund-execution-service.pg.spec.ts",
-          "pendingTests": 26,
-          "suiteStatus": "fully_pending"
-        }
-      ],
-      "runner": {
-        "kind": "node",
-        "path": "services/api/prisma/verify-fund-execution-v7.cjs"
-      },
-      "state": "executable_local_runner"
-    },
-    {
       "id": "clearing_reconciliation_pol275",
       "pendingTests": 11,
       "testFiles": [
@@ -202,7 +186,7 @@
     },
     {
       "id": "pol113_pol115_business_entries",
-      "pendingTests": 168,
+      "pendingTests": 166,
       "testFiles": [
         {
           "path": "services/api/src/database/base-entry-http-postgres.spec.ts",
@@ -217,11 +201,6 @@
         {
           "path": "services/api/src/expense-claim/expense-claim-entry.http.pg.spec.ts",
           "pendingTests": 61,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/fund-execution/fund-execution-entry.http.pg.spec.ts",
-          "pendingTests": 2,
           "suiteStatus": "fully_pending"
         },
         {
@@ -258,7 +237,7 @@
     },
     {
       "id": "remaining_dynamic_postgresql16",
-      "pendingTests": 137,
+      "pendingTests": 117,
       "testFiles": [
         {
           "path": "services/api/src/database/operating-takeover-constraints.spec.ts",
@@ -403,11 +382,6 @@
         {
           "path": "services/api/src/database/project-affiliate-subject-db.spec.ts",
           "pendingTests": 2,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/payable-settlement-concurrency.spec.ts",
-          "pendingTests": 20,
           "suiteStatus": "fully_pending"
         },
         {
@@ -958,9 +932,9 @@
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 34,
-      "files": 91,
-      "tests": 537
+      "groups": 33,
+      "files": 88,
+      "tests": 489
     },
     "manualOnly": {
       "groups": 2,

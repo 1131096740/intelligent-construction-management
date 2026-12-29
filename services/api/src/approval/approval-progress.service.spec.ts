@@ -352,50 +352,6 @@ describe('短信催办', () => {
   });
 });
 
-it.each([
-  ["bank_transaction", "outflow", false],
-  ["bank_transaction", "inflow", true],
-  ["reversal", "outflow", true]
-])("only stops fresh reminders for the historical initial wage outflow (%s, %s)", async (executionKind, direction, canRemind) => {
-  const { service, db, sms, logs, instance } = fixture();
-  Object.assign(instance, { businessType: "fund_execution_case", businessId: "case-key",
-    flowType: "fund_execution_case.approve", frozenNodes: [
-      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], candidateUserIdsByRole: { finance_director: ["first"] } }
-    ] });
-  db.position.findMany.mockResolvedValue([{ id: "p1", key: "finance_director" }]);
-  Object.assign(db, { fundExecutionCase: { findFirst: jest.fn().mockResolvedValue({
-    status: "submitted", approvalInstanceId: "flow", fundExecutionId: "execution"
-  }) }, fundExecution: { findUnique: jest.fn().mockResolvedValue({ executionKind, direction }) } });
-  const detail = await service.detail("flow", "first");
-  expect(detail).toMatchObject({ canHandle: true, pendingRecipients: [{ id: "first" }] });
-  // first 在本测试被覆写为普通 finance_director，不具全局催办管理权；由申请人 owner 核对 canRemind 并发起催办。
-  const ownerDetail = await service.detail("flow", "owner");
-  expect(ownerDetail).toMatchObject({ canRemind, pendingRecipients: [{ id: "first" }] });
-  if (canRemind) {
-    await expect(service.remind("flow", "owner", requestId, ownerDetail.reminderToken)).resolves.toMatchObject({ id: "flow" });
-    expect(sms.send).toHaveBeenCalledTimes(1);
-    return;
-  }
-
-  const original = "22222222-2222-4222-8222-222222222222";
-  logs.push({
-    id: original, approvalInstanceId: "flow", actorUserId: "owner", action: "remind",
-    createdAt: new Date(0), metadata: { kind: "sms_request", currentNodeIndex: 0, recipientIds: ["first"] },
-    comment: null, approvedRoleKey: null, representedUserId: null, signatureFileIdSnapshot: null,
-    signatureSha256Snapshot: null, signatureVersionIdSnapshot: null
-  });
-  expect(detail.remindableRecipients).toEqual([]);
-  await expect(service.remind("flow", "owner", requestId, detail.reminderToken)).rejects.toMatchObject({ status: 410 });
-  await expect(service.remind("flow", "stranger", original, detail.reminderToken)).rejects.toMatchObject({ status: 404 });
-  await expect(service.remind("flow", "first", original, detail.reminderToken)).rejects.toMatchObject({ status: 409 });
-  await expect(service.remind("flow", "owner", original, "original-token", ["later"])).rejects.toMatchObject({ status: 409 });
-  await expect(service.remind("flow", "owner", original, "original-token", ["first"])).resolves
-    .toMatchObject({ reminders: [{ id: original }] });
-  expect(db.approvalActionLog.create).not.toHaveBeenCalled();
-  expect(sms.send).not.toHaveBeenCalled();
-  expect(sms.sendDutyIntent).not.toHaveBeenCalled();
-});
-
 it("retains historical settlement progress but retires live serial approval reminders", async () => {
   const { service, db, sms, instance } = fixture();
   Object.assign(instance, { businessType: "settlement", flowType: "settlement.approve", status: "in_progress" });
@@ -868,20 +824,6 @@ describe('latest-main approval identity compatibility',()=>{
     Object.assign(f.db,{companyTransfer:{findUnique:jest.fn(async()=>({code:'HZ-001',status:'submitted',approvalInstanceId:'flow'}))}});
     f.db.position.findMany.mockResolvedValue([{id:'p1',key:'chairman'},{id:'p2',key:'general_manager'}]);
     f.instance.frozenNodes=[{name:'决策审批',mode:'any',roleKeys:['chairman','general_manager'],candidateUserIdsByRole:{chairman:['first'],general_manager:['later']},roleScopesByRole:{chairman:'global',general_manager:'global'}} as FrozenApprovalNode];
-    expect((await f.service.detail('flow','first')).pendingRecipients).toEqual([]);
-  });
-  it('fund execution reads the latest case revision, keeps strict global scoped delegation and rejects obsolete approval bindings',async()=>{
-    const f=fixture();f.instance.businessType='fund_execution_case';f.instance.businessId='case-key';f.instance.applicantUserId='first';
-    const current={status:'submitted',approvalInstanceId:'flow'};const findFirst=jest.fn(async()=>current);
-    Object.assign(f.db,{fundExecutionCase:{findFirst}});
-    f.db.position.findMany.mockResolvedValue([{id:'p1',key:'finance_director'},{id:'p2',key:'project_manager'}]);
-    f.instance.frozenNodes=[{name:'财务主管',mode:'any',roleKeys:['finance_director'],candidateUserIdsByRole:{finance_director:['first']}}];
-    f.db.approvalDelegation.findMany.mockResolvedValue([{fromUserId:'first',toUserId:'stranger',actionKey:'fund_execution_case.approve',resourceType:'fund_execution_case',resourceId:'case-key'}]);
-    expect((await f.service.detail('flow','stranger')).pendingRecipients.map(p=>p.id)).toEqual(['first','stranger']);
-    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{caseKey:'case-key'},orderBy:{revision:'desc'}}));
-    f.db.approvalDelegation.findMany.mockResolvedValue([{fromUserId:'first',toUserId:'stranger',actionKey:'fund_execution_case.approve',resourceType:'fund_execution_case',resourceId:'other-case'}]);
-    await expect(f.service.detail('flow','stranger')).rejects.toThrow('无权查看');
-    current.approvalInstanceId='new-flow';
     expect((await f.service.detail('flow','first')).pendingRecipients).toEqual([]);
   });
 });

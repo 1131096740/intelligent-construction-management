@@ -10,7 +10,6 @@ import { ContractService } from "../contract/contract.service";
 import { SettlementService } from "../settlement/settlement.service";
 import { PaymentRequestService } from "../payment/payment-request.service";
 import { PaymentAmountService } from "../payment/payment-amount.service";
-import { FundExecutionService } from "../fund-execution/fund-execution.service";
 import { SpotProcurementApplicationService } from "../spot-procurement/spot-procurement-application.service";
 
 function roleLookupTables(rolesByUser: Record<string, string[]>) {
@@ -358,84 +357,7 @@ describe("issue #513 approval delegation, super_admin, self-review and legacy ar
     });
   });
 
-  describe("proxy self-review ban in fund execution and spot procurement", () => {
-    it("blocks applicant from self-reviewing a fund execution case via delegation", async () => {
-      const tx = {
-        $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[]; values?: unknown[] }) => {
-          const sql = Array.isArray(query?.strings) ? query.strings.join("?") : "";
-          if (sql.includes('FROM "FundExecutionCase"')) {
-            return [
-              {
-                id: "rev-1",
-                caseKey: "project_expense:req-1",
-                status: "submitted",
-                executionKind: "bank_transaction",
-                direction: "inflow",
-                approvalInstanceId: "inst-1",
-                createdByUserId: "staff-1",
-                submittedByUserId: "staff-1"
-              }
-            ];
-          }
-          if (sql.includes('FROM "ApprovalInstance"')) {
-            return [
-              {
-                id: "inst-1",
-                applicantUserId: "staff-1",
-                status: "in_progress",
-                currentNodeIndex: 0,
-                flowType: "fund_execution_case.approve",
-                businessType: "fund_execution_case",
-                businessId: "project_expense:req-1",
-                frozenNodes: [
-                  {
-                    name: "财务主管",
-                    mode: "any",
-                    roleKeys: ["finance_director"],
-                    candidateUserIdsByRole: { finance_director: ["fd-1"] }
-                  }
-                ]
-              }
-            ];
-          }
-          if (sql.includes('FROM "UserPosition"')) {
-            const targetUserId = query.values?.[0];
-            if (targetUserId === "fd-1") return [{ key: "finance_director" }];
-            return [{ key: "contract_staff" }];
-          }
-          return [];
-        }),
-        approvalDelegation: {
-          findMany: jest.fn().mockResolvedValue([
-            { fromUserId: "fd-1", toUserId: "staff-1", resourceId: null }
-          ])
-        },
-        user: {
-          findMany: jest.fn().mockResolvedValue([
-            { id: "staff-1", isActive: true },
-            { id: "fd-1", isActive: true }
-          ])
-        }
-      };
-      const service = new FundExecutionService(
-        { $transaction: jest.fn(async (cb) => cb(tx)) } as never,
-        { record: jest.fn() } as never,
-        undefined as never,
-        undefined as never,
-        { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
-      );
-
-      await expect(
-        service.reviewApproval("staff-1", {
-          caseId: "project_expense:req-1",
-          action: "return_to_applicant",
-          comment: "尝试借财务主管委托自审",
-          selfReviewReason: "尝试借财务主管委托自审",
-          confirmationPassword: "valid-password"
-        })
-      ).rejects.toThrow("申请人不能审批自己发起的业务");
-    });
-
+  describe("proxy self-review ban in spot procurement", () => {
     it("blocks applicant from self-reviewing a spot procurement application via delegation", async () => {
       const tx = {
         $queryRaw: jest.fn().mockImplementation(async (query: { strings?: readonly string[]; values?: unknown[] }) => {

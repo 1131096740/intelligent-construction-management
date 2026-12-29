@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
-import { FUND_ACCOUNT_READ_ROLE_KEYS, FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { REQUIRED_POSITIONS_KEY } from "./auth/decorators/require-positions.decorator";
 import { ApprovalRiskSummaryService } from "./approval-insights/approval-risk-summary.service";
 import { ArchiveService } from "./archive/archive.service";
@@ -364,8 +364,7 @@ describe("Wave 1 (2.6) — 资金口径、500/403/400止血与22岗位权限矩�
     await expect(spotRead.getProcurement("sp-1", "u-outsider")).rejects.toThrow(ForbiddenException);
   });
 
-  it("Item 8 & 9: finance_accountant 开放资金执行案件与资金账户内部调拨/交接只读，GM/DGM 可读资金账户", async () => {
-    expect(FUND_EXECUTION_READ_ROLE_KEYS).toContain("finance_accountant");
+  it("Item 8 & 9: finance_accountant 开放资金账户内部调拨/交接只读，GM/DGM 可读资金账户", async () => {
     expect(FUND_ACCOUNT_READ_ROLE_KEYS).toContain("general_manager");
     expect(FUND_ACCOUNT_READ_ROLE_KEYS).toContain("deputy_general_manager");
 

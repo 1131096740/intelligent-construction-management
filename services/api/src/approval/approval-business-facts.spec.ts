@@ -23,13 +23,6 @@ describe("formal PDF source validity", () => {
     const tx = { contractSealTask: { findUnique: jest.fn().mockResolvedValue({ status }) } };
     await expect(additionalApprovalFacts(tx as never, "contract_seal", "seal", logs)).resolves.toEqual(form);
   });
-  it("binds fund execution business data to the exact approval instance", async () => {
-    const tx = { fundExecutionCase: { findFirstOrThrow: jest.fn().mockResolvedValue({ fundExecutionId: "fund", reason: "款项归类" }) },
-      fundExecution: { findUniqueOrThrow: jest.fn().mockResolvedValue({ amountCents: 500n, direction: "inflow", occurredAt: new Date("2026-10-20") }) } };
-    await expect(additionalApprovalFacts(tx as never, "fund_execution_case", "case", [])).rejects.toThrow("审批实例证据缺失");
-    await additionalApprovalFacts(tx as never, "fund_execution_case", "case", [], "approval-current");
-    expect(tx.fundExecutionCase.findFirstOrThrow).toHaveBeenCalledWith(expect.objectContaining({ where: { caseKey: "case", approvalInstanceId: "approval-current" } }));
-  });
 });
 
 

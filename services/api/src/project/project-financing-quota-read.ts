@@ -220,7 +220,6 @@ async function resolveFinancingQuotaUsageMetadata(
     expenseClaim?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; reason: true } }) => Promise<Array<{ id: string; code: string; reason: string }>> };
     temporaryContractAdvance?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; expectedContractSummary: true; urgencyReason: true } }) => Promise<Array<{ id: string; code: string; expectedContractSummary: string; urgencyReason: string }>> };
     projectExpenseRequest?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; code: true; reason: true } }) => Promise<Array<{ id: string; code: string; reason: string }>> };
-    fundExecutionCase?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; caseKey: true; reason: true } }) => Promise<Array<{ id: string; caseKey: string; reason: string }>> };
   };
 
   const paymentIds = [...(idsByType.get("payment_request") ?? []), ...(idsByType.get("payment") ?? [])];
@@ -228,9 +227,8 @@ async function resolveFinancingQuotaUsageMetadata(
   const expenseIds = [...(idsByType.get("expense_claim") ?? [])];
   const tempAdvanceIds = [...(idsByType.get("temporary_contract_advance") ?? [])];
   const projectExpenseIds = [...(idsByType.get("project_expense") ?? []), ...(idsByType.get("project_expense_request") ?? [])];
-  const fundExecutionIds = [...(idsByType.get("fund_execution") ?? []), ...(idsByType.get("fund_execution_case") ?? [])];
 
-  const [payments, spotPayments, expenses, tempAdvances, projectExpenses, fundCases] = await Promise.all([
+  const [payments, spotPayments, expenses, tempAdvances, projectExpenses] = await Promise.all([
     paymentIds.length && typeof client.paymentRequest?.findMany === "function"
       ? client.paymentRequest.findMany({ where: { id: { in: paymentIds } }, select: { id: true, code: true, paymentMatter: true } })
       : Promise.resolve([]),
@@ -245,9 +243,6 @@ async function resolveFinancingQuotaUsageMetadata(
       : Promise.resolve([]),
     projectExpenseIds.length && typeof client.projectExpenseRequest?.findMany === "function"
       ? client.projectExpenseRequest.findMany({ where: { id: { in: projectExpenseIds } }, select: { id: true, code: true, reason: true } })
-      : Promise.resolve([]),
-    fundExecutionIds.length && typeof client.fundExecutionCase?.findMany === "function"
-      ? client.fundExecutionCase.findMany({ where: { id: { in: fundExecutionIds } }, select: { id: true, caseKey: true, reason: true } })
       : Promise.resolve([])
   ]);
 
@@ -256,7 +251,6 @@ async function resolveFinancingQuotaUsageMetadata(
   const expenseById = new Map(expenses.map((row) => [row.id, row]));
   const tempById = new Map(tempAdvances.map((row) => [row.id, row]));
   const projExpById = new Map(projectExpenses.map((row) => [row.id, row]));
-  const fundCaseById = new Map(fundCases.map((row) => [row.id, row]));
 
   for (const [bt, idSet] of idsByType.entries()) {
     for (const bid of idSet) {
@@ -301,13 +295,6 @@ async function resolveFinancingQuotaUsageMetadata(
           businessCode: null,
           summary: "项目资金移动",
           targetPath: `/资金移动工作台?recordId=${encodeURIComponent(bid)}`
-        });
-      } else if (bt === "fund_execution" || bt === "fund_execution_case") {
-        const rec = fundCaseById.get(bid);
-        result.set(key, {
-          businessCode: rec?.caseKey ?? null,
-          summary: rec?.reason?.trim() || null,
-          targetPath: rec?.caseKey ? `/资金执行案件?recordId=${encodeURIComponent(rec.caseKey)}` : "/资金执行案件"
         });
       }
     }

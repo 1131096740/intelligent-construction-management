@@ -33,7 +33,6 @@ export const fundFlowRoleKeys = navigationEntryRoleKeys("fund_flow") ?? [];
 export const fundAccountRoleKeys = navigationEntryRoleKeys("fund_account") ?? [];
 export const loanLedgerRoleKeys = navigationEntryRoleKeys("loan_ledger") ?? [];
 export const fundsWorkbenchRoleKeys = navigationEntryRoleKeys("fund_handling_workbench") ?? [];
-export const fundExecutionRoleKeys = navigationEntryRoleKeys("fund_execution_cases") ?? [];
 export const projectOperationsRoleKeys = navigationEntryRoleKeys("project_workbench") ?? [];
 export const ownerSettlementPaymentsRoleKeys =
   navigationEntryRoleKeys("owner_settlement_payments") ?? [];
@@ -742,11 +741,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "公司互转台账",
         component: () => import("../pages/fund-movements/CompanyTransferPage.vue"),
         meta: { accessMode: "role_scoped", requiredRoleKeys: ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "contract_staff", "contract_director", "comprehensive_director"], title: "公司互转台账" }
-      },
-      {
-        path: "资金执行案件",
-        component: () => import("../pages/fund-executions/FundExecutionWorkbenchPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundExecutionRoleKeys, title: "银行流水认领" }
       },
       {
         path: "项目资金计划",

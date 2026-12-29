@@ -791,7 +791,6 @@ export function workItemBusinessTypeLabel(
     affiliate_clearing_authority: "挂靠清分授权",
     company_transfer: "公司互转审批",
     company_transfer_correction: "公司互转更正",
-    fund_execution_case: "资金执行审批",
     registered_fund_transfer: "资金划转复核",
     registered_principal_return: "垫资本金归还",
     fund_account_balance_registration: "资金余额核对",

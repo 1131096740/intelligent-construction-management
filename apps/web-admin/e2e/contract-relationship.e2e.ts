@@ -35,7 +35,7 @@ async function login(page:Page,writes:Array<{path:string;body:Record<string,unkn
 }
 test("三类合同在原台账、财务和项目页使用相同分类；手机保留双方主体", async ({ page }, info) => {
   await login(page);
-  for (const path of ["/合同工作台", "/结算工作台", "/付款管理", "/统一资金办理工作台", "/资金执行案件", "/项目经营", "/清分工作台"]) {
+  for (const path of ["/合同工作台", "/结算工作台", "/付款管理", "/统一资金办理工作台", "/项目经营", "/清分工作台"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     const ledger = page.getByRole("region", { name: "签约关系分类台账" });
@@ -81,41 +81,4 @@ test("项目办理入口、经济复核提交、财务余额、待匹配到账�
  const download=page.waitForEvent("download");
  await page.getByRole("button",{name:"导出当前分类范围",exact:true}).click();
  expect((await download).suggestedFilename()).toContain(".xlsx");
-});
-
-
-test("银行流水从无候选可进入独立核验，不依靠测试后台预造流水",async({page})=>{
- const writes:Array<{path:string;body:Record<string,unknown>}>=[];await login(page,writes);
- await page.goto("/资金执行案件?projectId=p");
- await page.getByRole("button",{name:"提交银行流水核验",exact:true}).click();
- const drawer=page.locator(".jg-fullscreen-page").filter({hasText:"银行账户与交易核验"});
- await drawer.locator(".t-form__item").filter({hasText:"真实开户公司"}).locator("input").click();
- await page.locator(".t-select-option").filter({hasText:"我方建设公司"}).last().click();
- await drawer.locator(".t-form__item").filter({hasText:"完整银行账号"}).locator("input").fill("6222000012345678");
- await drawer.locator(".t-form__item").filter({hasText:"银行交易流水号"}).locator("input").fill("TEST-BANK-001");
- await drawer.locator(".t-form__item").filter({hasText:"实际金额"}).locator("input").fill("100.00");
- await drawer.locator("textarea").fill("核对银行回单，提交独立财务核验");
- await drawer.getByLabel("上传银行核验依据").setInputFiles({name:"bank.pdf",mimeType:"application/pdf",buffer:Buffer.from("synthetic-private-bank-proof")});
- await drawer.locator('input[type="password"]').fill("synthetic-password");
- await drawer.getByRole("button",{name:"提交独立核验",exact:true}).click();
- await expect.poll(()=>writes.filter(w=>w.path==='/api/contract-bank-verifications').length).toBe(1);
- expect(writes.find(w=>w.path==='/api/contract-bank-verifications')?.body).toMatchObject({projectId:"p",companyEntityId:"company",amountCents:"10000",direction:"outflow",evidenceFileId:"uploaded-bank-proof"});
-});
-
-test("独立财务可翻阅待核验事项并重新输入完整账号确认",async({page})=>{
- const writes:Array<{path:string;body:Record<string,unknown>}>=[];await login(page,writes);
- const reads:string[]=[];
- await page.route("**/api/contract-bank-verifications?**",route=>{reads.push(route.request().url());return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({canPrepare:true,canReview:true,canReadEvidence:true,page:1,pageSize:50,total:501,companies:[{value:"company",label:"我方建设公司"}],rows:[{id:"bank-check",companyName:"我方建设公司",accountLast4:"5678",bankReference:"BANK-REVIEW",direction:"outflow",amountCents:"10000",occurredAt:"2026-08-15T16:00:00Z",status:"pending_confirm",reason:"独立核验",evidenceFileId:"original-proof",canConfirm:true}]})});});
- await page.goto("/资金执行案件?projectId=p");
- const panel=page.getByRole("region",{name:"银行流水核验"});
- await expect(panel.getByText("2026/8/16",{exact:false})).toBeVisible();
- await panel.locator('.t-pagination__number').filter({hasText:/^2$/}).click();
- await expect.poll(()=>reads.some(url=>new URL(url).searchParams.get("page")==="2")).toBe(true);
- await panel.getByRole("button",{name:"核验账户及流水",exact:true}).click();
- const drawer=page.locator(".jg-fullscreen-page").filter({hasText:"银行账户与交易核验"});
- await drawer.locator(".t-form__item").filter({hasText:"重新输入完整银行账号"}).locator("input").fill("6222-0000 12345678");
- await drawer.getByLabel("上传银行核验依据").setInputFiles({name:"holder.pdf",mimeType:"application/pdf",buffer:Buffer.from("independent-holder-proof")});
- await drawer.locator('input[type="password"]').fill("synthetic-password");
- await drawer.getByRole("button",{name:"提交核验决定",exact:true}).click();
- await expect.poll(()=>writes.find(w=>w.path==='/api/contract-bank-verifications/bank-check/decision')?.body).toMatchObject({decision:"confirm",accountNumber:"6222-0000 12345678",holderEvidenceFileId:"uploaded-bank-proof"});
 });

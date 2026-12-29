@@ -40,7 +40,6 @@ import {
 } from "../core-flow/dto/ledger-query.dto";
 import { UploadExpenseClaimBatchVoucherDto } from "../expense-claim/dto/upload-expense-claim-batch-voucher.dto";
 import { FundFlowQueryDto } from "../fund-flow/dto/fund-flow-query.dto";
-import { DeleteFundExecutionDraftDto } from "../fund-execution/fund-execution.dto";
 import { CreateProjectDto } from "../project/dto/create-project.dto";
 import { UpdateProjectStatusDto } from "../project/dto/update-project-status.dto";
 import { UploadTemporaryContractAdvanceAttachmentDto } from "../temporary-contract-advance/dto/upload-temporary-contract-advance-attachment.dto";
@@ -380,10 +379,6 @@ describe("controller DTO gate compatibility with ApiValidationPipe", () => {
     await expect(
       pipe.transform({ isActive: false }, { type: "body", metatype: UpdateProjectStatusDto })
     ).resolves.toMatchObject({ isActive: false });
-
-    await expect(
-      pipe.transform({ expectedRevision: 2 }, { type: "body", metatype: DeleteFundExecutionDraftDto })
-    ).resolves.toMatchObject({ expectedRevision: 2 });
 
     await expect(
       pipe.transform({ idempotencyKey: "refund-key" }, { type: "body", metatype: UploadAttachmentIdempotencyDto })

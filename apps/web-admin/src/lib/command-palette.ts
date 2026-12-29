@@ -104,7 +104,6 @@ const PATH_KEYWORDS: Record<string, string> = {
   "/付款工作台": "fkgzt fukuan chuna payment 付款 申请 出纳",
   "/待补合同暂付款": "zfk zanfukuan fukuan hetong advance 暂付款 待补合同",
   "/统一资金办理工作台": "tyzj zijin banli fukuan 资金办理",
-  "/资金执行案件": "zjzx zijin zhixing anjian 执行 案件",
   "/公司互转台账": "gshz gongsi huzhuan transfer 互转",
   "/更正中心": "gzzx gengzheng correction 更正",
   "/合同台账": "httz hetong taizhang ledger 合同 台账",
@@ -133,7 +132,7 @@ export function iconForCommandPath(path: string): JgNavIconName {
   if (path.startsWith("/项目资金计划") || path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
   if (path.startsWith("/资金账户") || path.startsWith("/统一资金")) return "fund";
   if (path.startsWith("/财务报表中心") || path.startsWith("/资金流水") || path.startsWith("/清分")) return "flow";
-  if (path.startsWith("/公司互转") || path.startsWith("/资金移动") || path.startsWith("/资金执行")) return "transfer";
+  if (path.startsWith("/公司互转") || path.startsWith("/资金移动")) return "transfer";
   if (path.startsWith("/更正")) return "correction";
   if (path.startsWith("/审计")) return "audit";
   if (path.startsWith("/我方公司") || path.startsWith("/business-parties") || path.startsWith("/合作单位")) return "company";

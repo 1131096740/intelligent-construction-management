@@ -1,6 +1,5 @@
 import {
   ACTION_REQUIRED_ROLES,
-  FINAL_APPROVAL_ROLES,
   OWNER_SETTLEMENT_PAYMENT_RECORD_ROLES,
   type BusinessAction
 } from "./permissions";
@@ -144,14 +143,6 @@ export const FUND_HANDLING_WORKBENCH_ROLE_KEYS = [
 /** 资金办理工作台只读查阅岗位（含董事长全站只读查看）。 */
 export const FUND_HANDLING_WORKBENCH_READ_ROLE_KEYS = [
   ...FUND_HANDLING_WORKBENCH_ROLE_KEYS,
-  "chairman"
-] as const satisfies readonly RoleKey[];
-
-/** 资金执行能力（`GET /fund-executions/capabilities`）的只读岗位（含会计只读查账，保持制单复核分离）。 */
-export const FUND_EXECUTION_READ_ROLE_KEYS = [
-  "finance_staff",
-  "finance_accountant",
-  "finance_director",
   "chairman"
 ] as const satisfies readonly RoleKey[];
 
@@ -367,11 +358,6 @@ export const NAVIGATION_ENTRY_ACCESS = {
     roles: CORRECTION_CENTER_READ_ROLE_KEYS
   },
   fund_handling_workbench: { kind: "positions", roles: FUND_HANDLING_WORKBENCH_READ_ROLE_KEYS },
-  fund_execution_cases: {
-    kind: "positions",
-    roles: [...new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES, "deputy_general_manager"])],
-    globalOnly: true
-  },
   company_transfer_ledger: {
     kind: "actions",
     actions: ["fund_flow.read", "contract.create"]

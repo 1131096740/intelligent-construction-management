@@ -1079,11 +1079,6 @@ export class AuditService {
         return `/公司互转台账?recordId=${encodeURIComponent(businessId)}`;
       case "fund_movement":
         return `/资金移动工作台?recordId=${encodeURIComponent(businessId)}`;
-      case "fund_execution":
-      case "fund_execution_case": {
-        const caseKey = stringFromMetadata(metadata, "caseKey") ?? businessId;
-        return `/资金执行案件?recordId=${encodeURIComponent(caseKey)}`;
-      }
       case "clearing":
       case "clearing_case":
         return `/清分工作台?recordId=${encodeURIComponent(businessId)}`;

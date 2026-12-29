@@ -47,7 +47,7 @@ const emit = defineEmits<{
 }>();
 const auth = useAuthStore();
 const transitionSmsTypes = new Set([
-  "project_financing_quota", "fund_execution_case"
+  "project_financing_quota"
 ]);
 const correctionStatuses = new Set(["rejected", "returned", "returned_to_applicant"]);
 const progressView = () => props.viewer ? "viewable" as const : "participant" as const;

@@ -329,21 +329,6 @@ export function resolveBusinessRecordRoute(
         )
       );
 
-    case "fund_execution":
-    case "fund_execution_case":
-    case "资金执行案件":
-    case "资金执行":
-      return withOptionalQuery(
-        "/资金执行案件",
-        mergeContextQuery(
-          {
-            recordId,
-            projectId: ctx?.projectId
-          },
-          ctx
-        )
-      );
-
     default:
       return null;
   }

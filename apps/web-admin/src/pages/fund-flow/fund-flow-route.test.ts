@@ -150,7 +150,6 @@ describe("fund flow source routing", () => {
       "/费用与报销/claim-1",
       "/零星材料付款/spot-pay-1",
       "/待补合同暂付款/tca-1",
-      "/资金执行案件?recordId=case-1",
       "/公司互转台账?recordId=ct-1",
       "/资金账户/项目现金回流/cr-1",
       "/项目经营?project=proj-1"
@@ -182,9 +181,6 @@ describe("fund flow source routing", () => {
     expect(
       resolveFundFlowSourceLocation(makeRow({ sourceType: "temporary_contract_advance" }))
     ).toEqual({ path: "/待补合同暂付款", query: { project: "proj-1" } });
-    expect(
-      resolveFundFlowSourceLocation(makeRow({ sourceType: "fund_execution_case" }))
-    ).toEqual({ path: "/资金执行案件" });
 
     const pageComponent = FundFlowPage as Component & {
       setup?: NonNullable<typeof FundFlowPage.setup>;

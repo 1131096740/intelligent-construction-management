@@ -25,11 +25,6 @@
       "testFile": "services/api/src/database/clearing-reconciliation-concurrency.spec.ts",
       "testName": "confirms the public V1 workflow with one typed relation set and DecisionSeal"
     },
-    "fund_refund_cumulative": {
-      "groupId": "fund_execution_v7",
-      "testFile": "services/api/src/fund-execution/fund-execution-service.pg.spec.ts",
-      "testName": "同一原执行按 4000+6000 两次累计反向并逐轴精确切片"
-    },
     "projection_rebuild": {
       "groupId": "operating_projection_pol108",
       "testFile": "services/api/src/database/operating-projection-postgresql.spec.ts",
@@ -69,11 +64,6 @@
       "groupId": "remaining_dynamic_postgresql16",
       "testFile": "services/api/src/database/file-binding-manifest.spec.ts",
       "testName": "resolves version-owned bindings and classifies shared vs exclusive against real PostgreSQL"
-    },
-    "payable_cross_company": {
-      "groupId": "remaining_dynamic_postgresql16",
-      "testFile": "services/api/src/database/payable-settlement-concurrency.spec.ts",
-      "testName": "retains historical cross-company evidence and rejects fresh settlement commands"
     }
   },
   "aspectEvidenceByMainline": {
@@ -85,7 +75,7 @@
       "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-02": {
-      "amount_integrity": ["fund_refund_cumulative"],
+      "amount_integrity": ["clearing_public_v1"],
       "subject_isolation": ["clearing_public_v1"],
       "source_traceability": ["clearing_public_v1"],
       "authorization": ["clearing_public_v1"],
@@ -148,10 +138,10 @@
       "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-11": {
-      "amount_integrity": ["payable_cross_company"],
-      "subject_isolation": ["payable_cross_company"],
-      "source_traceability": ["payable_cross_company"],
-      "authorization": ["payable_cross_company"],
+      "amount_integrity": ["projection_rebuild"],
+      "subject_isolation": ["projection_drilldown"],
+      "source_traceability": ["source_replay_closed"],
+      "authorization": ["source_replay_closed"],
       "external_reconciliation": ["clearing_public_v1"]
     },
     "POL21-MAINLINE-12": {
@@ -195,7 +185,7 @@
       "id": "POL21-MAINLINE-02",
       "statement": "业主向施工企业付款，施工企业暂扣及最终扣费、向我方公司付款、直接支付下游并形成可勾稽余额",
       "requiredAspects": ["amount_integrity", "subject_isolation", "source_traceability", "authorization", "external_reconciliation"],
-      "dynamicGroups": ["clearing_reconciliation_pol275", "fund_execution_v7", "remaining_dynamic_postgresql16"],
+      "dynamicGroups": ["clearing_reconciliation_pol275", "remaining_dynamic_postgresql16"],
       "releaseChecks": ["exact-sha-postgresql-16"]
     },
     {

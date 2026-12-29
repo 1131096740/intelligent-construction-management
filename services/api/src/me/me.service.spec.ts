@@ -3596,14 +3596,6 @@ describe("MeService takeover handover continuation", () => {
           }
         ])
       },
-      fundExecutionCase: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "fec-row", caseKey: "fec-key-1", fundExecutionId: "fe-1", approvalInstanceId: "ap-fec", reason: "大额执行付款", status: "submitted" }
-        ])
-      },
-      fundExecution: {
-        findMany: jest.fn().mockResolvedValue([{ id: "fe-1", amountCents: 500000n }])
-      },
       projectFinancingQuota: {
         findMany: jest.fn().mockResolvedValue([
           { id: "pfq-1", projectId: "p-1", amountCents: 800000n, reason: "临时融资额度", requestedByRoleKey: "project_manager" }
@@ -3642,18 +3634,6 @@ describe("MeService takeover handover continuation", () => {
               ]
             },
             {
-              id: "ap-fec",
-              businessType: "fund_execution_case",
-              businessId: "fec-key-1",
-              flowType: "fund_execution_case.approve",
-              status: "in_progress",
-              currentNodeIndex: 0,
-              applicantUserId: "u-staff",
-              createdAt: now,
-              updatedAt: now,
-              frozenNodes: [{ name: "董事长终审", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
-            },
-            {
               id: "ap-pfq",
               businessType: "project_financing_quota",
               businessId: "pfq-1",
@@ -3679,16 +3659,12 @@ describe("MeService takeover handover continuation", () => {
     const approvalIds = workItems.approvalCenter.pendingApproval.map((i) => i.id);
     for (const expectedId of [
       "approval:ap-ec-direct",
-      "approval:ap-fec",
       "approval:ap-pfq",
       "contract-archive:cv-v1"
     ]) {
       expect(pendingIds).toContain(expectedId);
       expect(approvalIds).toContain(expectedId);
     }
-    expect(workItems.queues.pending.find((i) => i.id === "approval:ap-fec")?.targetPath).toBe(
-      "/资金执行案件?recordId=fec-key-1"
-    );
 
     const v1Seal = workItems.queues.pending.find((i) => i.id === "contract-archive:cv-v1");
     expect(v1Seal).toMatchObject({
@@ -3708,8 +3684,7 @@ describe("MeService takeover handover continuation", () => {
 
     const summary = await service.getWorkbenchSummary("u-exec");
     const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
-    expect(approvalCard?.count).toBe(3);
-    expect(approvalCard?.description).toContain("资金执行 1");
+    expect(approvalCard?.count).toBe(2);
     expect(approvalCard?.description).toContain("额度审批 1");
   });
 

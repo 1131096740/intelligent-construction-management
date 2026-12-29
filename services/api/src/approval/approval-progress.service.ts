@@ -1,4 +1,3 @@
-import { isRetiredWageOutflow } from "../fund-execution/fund-execution-wage-retirement";
 import { resolveContractOriginators } from "../contract/contract-originators";
 
 function isLegacySettlementApproval(instance: { businessType: string; flowType: string }): boolean {
@@ -125,7 +124,7 @@ const LABELS: Record<string, string> = {
   expense_claim: "费用审批",
   spot_procurement_version: "零采申请审批", spot_procurement_payment: "零采付款审批",
   project_financing_quota: "垫资额度审批",
-  general_procurement: "综合采购审批", company_transfer: "公司互转审批", fund_execution_case: "资金执行审批",
+  general_procurement: "综合采购审批", company_transfer: "公司互转审批",
   contract_work_completion: "履约确认审批",
   temporary_contract_advance: "待补合同暂付款审批",
   temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批",
@@ -1228,31 +1227,6 @@ export class ApprovalProgressService {
           } satisfies ApprovalProgressBusinessMeta
         };
       }
-      case "fund_execution_case": {
-        const row = await db.fundExecutionCase.findFirst({ where: { caseKey: id }, orderBy: { revision: "desc" }, select: {
-          status: true, approvalInstanceId: true, fundExecutionId: true, reason: true, createdByUserId: true, submittedByUserId: true, createdAt: true
-        } });
-        if (!row) return null;
-        const execution =
-          row.fundExecutionId && typeof db.fundExecution?.findUnique === "function"
-            ? await db.fundExecution.findUnique({
-                where: { id: row.fundExecutionId },
-                select: { amountCents: true }
-              })
-            : null;
-        return {
-          ...row,
-          projectId: null,
-          code: "资金执行申请",
-          _meta: {
-            summary: cleanProgressText(row.reason) ?? "资金执行申请",
-            amountCents: toOptionalBigInt(execution?.amountCents),
-            handlerUserId: cleanProgressText(row.submittedByUserId) ?? cleanProgressText(row.createdByUserId),
-            submittedAt: toProgressIso(row.createdAt),
-            targetPath: "/资金执行案件"
-          } satisfies ApprovalProgressBusinessMeta
-        };
-      }
       case "settlement": {
         const row = await db.settlement.findUnique({ where: { id }, select: {
           projectId: true, contractId: true, contractVersionId: true, code: true, periodLabel: true, amountCents: true, preparedByUserId: true, createdAt: true
@@ -1884,17 +1858,15 @@ export class ApprovalProgressService {
     const round = await db.approvalInstance.findUnique({ where: { id } });
     const flowTypes: Record<string, string[]> = {
       project_financing_quota: ["project_financing_quota.approve"],
-      fund_execution_case: ["fund_execution_case.approve"],
       external_contract_application: ["external_contract_outside", "external_contract_upward"],
       project_fund_plan: ["payment_plan.approve"]
     };
     if (!round || !Object.hasOwn(flowTypes, round.businessType) || !flowTypes[round.businessType].includes(round.flowType)) return [];
-    const fundExecution = round.businessType === "fund_execution_case";
     const externalContract = round.businessType === "external_contract_application";
     const paymentPlan = round.businessType === "project_fund_plan";
     if (externalContract) {
       if (correction ? !["returned", "returned_to_applicant", "rejected"].includes(round.status) : round.status !== "in_progress") return [];
-    } else if (round.status !== (correction ? (fundExecution ? "returned_to_applicant" : "rejected") : "in_progress")) {
+    } else if (round.status !== (correction ? "rejected" : "in_progress")) {
       return [];
     }
     const latest = await db.approvalInstance.findFirst({
@@ -1904,10 +1876,7 @@ export class ApprovalProgressService {
     if (latest?.id !== id) return [];
     const ctx = await this.context(db, id, null, false, round);
     if (ctx.retiredReminderReason || !("status" in ctx.business) || (ctx.business.projectId && !ctx.project?.isActive)) return [];
-    if (fundExecution) {
-      if (!("approvalInstanceId" in ctx.business) || ctx.business.approvalInstanceId !== id ||
-          !(correction ? ["submitted", "draft"].includes(ctx.business.status) : ctx.business.status === "submitted")) return [];
-    } else if (externalContract) {
+    if (externalContract) {
       if (!("approvalInstanceId" in ctx.business) || ctx.business.approvalInstanceId !== id ||
           !(correction ? ["returned_for_revision", "rejected"].includes(ctx.business.status) : ctx.business.status === "in_approval")) return [];
     } else if (paymentPlan) {
@@ -1917,7 +1886,7 @@ export class ApprovalProgressService {
       return [];
     }
     if (correction) {
-      const action = fundExecution || (externalContract && ["returned", "returned_to_applicant"].includes(round.status)) ? "return_to_applicant" : "reject";
+      const action = externalContract && ["returned", "returned_to_applicant"].includes(round.status) ? "return_to_applicant" : "reject";
       if (!ctx.logs.some(log => log.action === action)) return [];
       const applicant = ctx.byId.get(round.applicantUserId);
       return applicant?.isActive ? [{ duty: "correction", recipients: [applicant] }] : [];
@@ -2021,7 +1990,6 @@ export class ApprovalProgressService {
       ...(instance.businessType === "spot_procurement_version" && (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes)) ? allFrozenNodeIndexes.map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
       ...(parallelGeneral ? allFrozenNodeIndexes.map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
       ...(contractSnapshot ? allFrozenNodeIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })) : []),
-      ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : []),
       ...(instance.businessType === "fund_account_balance_registration" ? [{ actionKey: "fund_account.balance.review", resourceType: "fund_account_balance_review_duty", resourceId: `${instance.id}:0` }] : []),
       ...(instance.businessType === "registered_principal_return" ? allFrozenNodeIndexes.map(index => ({ actionKey: "fund_account.principal_return.review", resourceType: "registered_principal_return", resourceId: `${instance.id}:${index}` })) : []),
       ...(instance.businessType === "outbound_loan" ? allFrozenNodeIndexes.map(index => ({ actionKey: "outbound_loan.review", resourceType: "outbound_loan", resourceId: `${instance.id}:${index}` })) : []),
@@ -2094,7 +2062,7 @@ export class ApprovalProgressService {
     const allRoles = (userId: string) => ["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? resolveEffectiveRoleKeys(roles.get(userId)?.globalRoleKeys ?? [], roles.get(userId)?.projectRoleKeys ?? []) : [...(roles.get(userId)?.globalRoleKeys ?? []), ...(roles.get(userId)?.projectRoleKeys ?? [])];
     const legacyContractParallel = instance.businessType === "contract_version" && isLegacyContractParallelRound(instance.frozenNodes);
     const supportsGlobalDelegation = !legacyContractParallel &&
-      ["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "fund_execution_case", "contract_work_completion"].includes(instance.businessType);
+      ["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "contract_work_completion"].includes(instance.businessType);
     const parallelSpot = instance.businessType === "spot_procurement_version" &&
       (isParallelApprovalRound(instance.frozenNodes) || isSerialApprovalRound(instance.frozenNodes));
     const scopedFundBalanceReview = instance.businessType === "fund_account_balance_registration";
@@ -2112,7 +2080,7 @@ export class ApprovalProgressService {
               ? d.actionKey === "outbound_loan.review" && d.resourceType === "outbound_loan" && d.resourceId === `${instance.id}:${nodeIndex}`
               : scopedOutboundLoanWriteOff
                 ? d.actionKey === "outbound_loan_write_off.review" && d.resourceType === "outbound_loan_write_off" && d.resourceId === `${instance.id}:${nodeIndex}`
-                : ((d.actionKey == null && d.resourceType == null && d.resourceId == null) || (instance.businessType === "fund_execution_case" && d.actionKey === "fund_execution_case.approve" && d.resourceType === "fund_execution_case" && d.resourceId === instance.businessId))))
+                : (d.actionKey == null && d.resourceType == null && d.resourceId == null)))
       .map(d => ({ userId: d.fromUserId, roleKeys: allRoles(d.fromUserId), roleScopes: roles.get(d.fromUserId) })) : [];
     const hasAssignmentReceipt = (assignment: Record<string, unknown>) => logs.some(log => {
       const metadata = object(log.metadata);
@@ -2123,7 +2091,7 @@ export class ApprovalProgressService {
     const validAssignment = (node: FrozenApprovalNode, value: unknown) => {
       const assignment = object(value);
       if (legacyContractParallel || parallelExpense ||
-          !["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "expense_claim", "fund_execution_case", "contract_work_completion"].includes(instance.businessType)) return false;
+          !["contract_version", "external_contract_application", "settlement", "payment_request", "project_fund_plan", "expense_claim", "contract_work_completion"].includes(instance.businessType)) return false;
       if (typeof assignment.fromUserId !== "string" || typeof assignment.toUserId !== "string" || typeof assignment.fromRoleKey !== "string") return false;
       if (!strings(node.roleKeys).includes(assignment.fromRoleKey)) return false;
       if (!isGovernedFrozenApprovalNode(node)) return allRoles(assignment.fromUserId).includes(assignment.fromRoleKey as RoleKey) || hasAssignmentReceipt(assignment);
@@ -2428,17 +2396,12 @@ export class ApprovalProgressService {
           ...(contractSnapshot && typeof contractSnapshot.applicantUserId === "string" ? [contractSnapshot.applicantUserId] : [])
         ]
       : [];
-    const retiredWageReminder = instance.businessType === "fund_execution_case" && "fundExecutionId" in business &&
-      isRetiredWageOutflow(await db.fundExecution.findUnique({
-        where: { id: business.fundExecutionId },
-        select: { executionKind: true, direction: true }
-      }));
     const retiredApprovalReason = isLegacySettlementApproval(instance)
       ? "旧结算审批催办已停止办理"
       : null;
-    const retiredReminderReason = retiredWageReminder ? "历史工资出款审批催办已停止办理" : retiredApprovalReason;
+    const retiredReminderReason = retiredApprovalReason;
     const businessUnavailable = Boolean(retiredApprovalReason) || expenseUnavailable || (legacyContractParallel && !legacyOriginators) || (instance.businessType === "project_financing_quota" && project?.isActive !== true) || (["spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) && !this.pilot?.isEnabled(projectId)) ||
-      (["general_procurement", "company_transfer", "fund_execution_case"].includes(instance.businessType) &&
+      (["general_procurement", "company_transfer"].includes(instance.businessType) &&
         (!("status" in business) || business.status !== (instance.businessType === "general_procurement" ? "approval_pending" : "submitted") || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
       (instance.businessType === "fund_account_balance_registration" &&
         (!("status" in business) || business.status !== "pending_review" || !("approvalInstanceId" in business) || business.approvalInstanceId !== instance.id)) ||
@@ -2468,7 +2431,7 @@ export class ApprovalProgressService {
       const eligibleDuties = matchedDuties.filter(({ index, identity }) => {
         if (instance.businessType === "general_procurement" && identity.viaAssignment) return false;
         if (instance.businessType === "company_transfer" && instance.applicantUserId === user.id) return false;
-        if (instance.businessType === "fund_execution_case" || parallelSpot) return true;
+        if (parallelSpot) return true;
         const selfReview = instance.applicantUserId === user.id || legacyOriginators?.includes(user.id);
         if (!selfReview) return true;
         // Mirror each domain's existing self-review eligibility, without performing its confirmation step.
@@ -2512,7 +2475,7 @@ export class ApprovalProgressService {
         const selfReview = instance.applicantUserId === actorId || legacyOriginators?.includes(actorId);
         if (
           selfReview &&
-          !["fund_execution_case", "expense_claim", "general_procurement"].includes(instance.businessType) &&
+          !["expense_claim", "general_procurement"].includes(instance.businessType) &&
           !parallelSpot
         ) {
           const actorRoleKeys = allRoles(actorId);

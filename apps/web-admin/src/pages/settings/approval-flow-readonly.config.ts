@@ -289,22 +289,6 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       "适用于公司日常等无项目费用报销、借款与备用金，不经过项目经理与副总经理",
       "依次经综合部主管、财务主管串行审批，董事长/总经理为任一人审批终审"
     ]
-  },
-  {
-    id: "fund_execution_case",
-    title: "银行流水认领审批",
-    businessType: "资金执行",
-    status: "readonly",
-    mechanismLabel: "串行审批",
-    nodes: [
-      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
-      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
-    ],
-    guardrails: [
-      "财务主管初审通过后再推送董事长/总经理终审，全部通过后方可确认入账（在途历史并签单按原冻结流程办结）",
-      "副总经理保留查看权，不参与银行流水认领审批",
-      "董事长/总经理为任一人审批节点，任一人签批即可完成该职责"
-    ]
   }
 ];
 

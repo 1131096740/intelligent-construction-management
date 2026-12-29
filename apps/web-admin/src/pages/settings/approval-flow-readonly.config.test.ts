@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { approvalFlowRules, modeLabel, roleNames } from "./approval-flow-readonly.config";
 
 describe("approval flow readonly configuration", () => {
-  it("lists current contract, payment, procurement, expense, and fund execution approval flows without obsolete settlement approvals", () => {
+  it("lists current contract, payment, procurement, and expense approval flows without obsolete settlement approvals", () => {
     expect(approvalFlowRules.map((rule) => rule.id)).toEqual([
       "contract_material_purchase",
       "contract_equipment_rental",
@@ -17,8 +17,7 @@ describe("approval flow readonly configuration", () => {
       "spot_procurement",
       "spot_procurement_payment",
       "expense_claim_project",
-      "expense_claim_no_project",
-      "fund_execution_case"
+      "expense_claim_no_project"
     ]);
   });
 
@@ -106,7 +105,7 @@ describe("approval flow readonly configuration", () => {
     expect(JSON.stringify(change)).not.toContain("budget_director");
   });
 
-  it("distinguishes serial procurement, 5-node spot payment, expense, and fund execution routes with project_manager first", () => {
+  it("distinguishes serial procurement, 5-node spot payment, and expense routes with project_manager first", () => {
     const roles = (id: string) => approvalFlowRules.find((rule) => rule.id === id)?.nodes.map((node) => node.roleKeys);
     expect(roles("general_procurement")).toEqual([
       ["project_manager"], ["comprehensive_director"]
@@ -123,11 +122,6 @@ describe("approval flow readonly configuration", () => {
     ]);
     expect(roles("expense_claim_no_project")).toEqual([
       ["comprehensive_director"], ["finance_director"], ["chairman", "general_manager"]
-    ]);
-    const fundExecution = approvalFlowRules.find((rule) => rule.id === "fund_execution_case");
-    expect(fundExecution?.mechanismLabel).toBe("串行审批");
-    expect(fundExecution?.nodes.map((node) => node.roleKeys)).toEqual([
-      ["finance_director"], ["chairman", "general_manager"]
     ]);
   });
 

@@ -548,7 +548,6 @@ const LEGACY_APPROVAL_TYPES = [
   "temporary_contract_advance",
   "temporary_contract_advance_expense_conversion",
   "external_contract_application",
-  "fund_execution_case",
   "project_financing_quota",
   "outbound_loan",
   "outbound_loan_write_off"
@@ -565,7 +564,6 @@ const HANDLED_APPROVAL_TYPES = [
   "registered_principal_return"
 ] as const;
 const COMPANY_LEVEL_HANDLED_APPROVAL_TYPES = new Set<string>([
-  "fund_execution_case",
   "general_procurement",
   "outbound_loan",
   "outbound_loan_write_off",
@@ -1254,7 +1252,6 @@ export class MeService {
     if (approvalCounts && (hasOtherApprovalScope || approvalCounts.total)) {
       const total = approvalCounts.total + fundReviewTodos.length;
       const extraParts = [
-        approvalCounts.fundExecution ? `资金执行 ${approvalCounts.fundExecution}` : "",
         approvalCounts.quota ? `额度审批 ${approvalCounts.quota}` : ""
       ].filter(Boolean);
       cards.push({
@@ -4913,7 +4910,6 @@ export class MeService {
         "temporary_contract_advance_expense_conversion",
         "payment_request",
         "project_fund_plan",
-        "fund_execution_case",
         "project_financing_quota",
         "outbound_loan",
         "outbound_loan_write_off"
@@ -4964,7 +4960,7 @@ export class MeService {
       const allowDelegationForInstance =
         mode !== "started" &&
         supportsIndirect &&
-        (instance.applicantUserId !== userId || instance.businessType === "fund_execution_case");
+        instance.applicantUserId !== userId;
       const parallelDelegatedNode =
         detail &&
         allowDelegationForInstance &&
@@ -5015,7 +5011,7 @@ export class MeService {
       const hasDelegatedTodo = Boolean(delegatedNode) || (
         !allowDelegationForInstance || hasDirectTodo
           ? false
-          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt, delegatorCache, instance));
+          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt, delegatorCache));
       if (mode === "pending" && !hasDirectTodo && !hasDelegatedTodo) {
         continue;
       }
@@ -5951,36 +5947,6 @@ export class MeService {
           })
           .then((rows) => {
             for (const row of rows) result.set(`company_transfer:${row.id}`, row);
-          })
-      );
-    }
-
-    const fundExecutionCaseKeys = uniqueIdsByType("fund_execution_case");
-    if (
-      fundExecutionCaseKeys.length &&
-      typeof this.prisma.fundExecutionCase?.findMany === "function"
-    ) {
-      tasks.push(
-        this.prisma.fundExecutionCase
-          .findMany({
-            where: { caseKey: { in: fundExecutionCaseKeys } },
-            orderBy: { revision: "desc" },
-            select: {
-              caseKey: true,
-              revision: true,
-              status: true,
-              approvalInstanceId: true,
-              submittedByUserId: true
-            }
-          })
-          .then((rows) => {
-            const bestRevisionByCaseKey = new Map<string, number>();
-            for (const row of rows) {
-              const prev = bestRevisionByCaseKey.get(row.caseKey);
-              if (prev !== undefined && prev >= row.revision) continue;
-              bestRevisionByCaseKey.set(row.caseKey, row.revision);
-              result.set(`fund_execution_case:${row.caseKey}`, row);
-            }
           })
       );
     }
@@ -6993,13 +6959,6 @@ export class MeService {
       });
     }
 
-    const fundCaseKeys = [
-      ...new Set(
-        instances
-          .filter((instance) => instance.businessType === "fund_execution_case")
-          .map((instance) => instance.businessId)
-      )
-    ];
     const financingQuotaIds = [
       ...new Set(
         instances
@@ -7028,21 +6987,7 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const [fundCases, financingQuotas, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
-      fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function"
-        ? this.prisma.fundExecutionCase.findMany({
-            where: { caseKey: { in: fundCaseKeys } },
-            orderBy: [{ revision: "desc" }],
-            select: {
-              id: true,
-              caseKey: true,
-              fundExecutionId: true,
-              approvalInstanceId: true,
-              reason: true,
-              status: true
-            }
-          })
-        : Promise.resolve([]),
+    const [financingQuotas, companyTransfers, fundBalanceRegs, principalReturns] = await Promise.all([
       financingQuotaIds.length && typeof this.prisma.projectFinancingQuota?.findMany === "function"
         ? this.prisma.projectFinancingQuota.findMany({
             where: { id: { in: financingQuotaIds } },
@@ -7111,39 +7056,9 @@ export class MeService {
       }),
       ...principalReturns.flatMap((row) => (row.projectId ? [row.projectId] : []))
     ];
-    const [fundExecutions, extraProjectNames] = await Promise.all([
-      fundCases.length && typeof this.prisma.fundExecution?.findMany === "function"
-        ? this.prisma.fundExecution.findMany({
-            where: { id: { in: [...new Set(fundCases.map((row) => row.fundExecutionId))] } },
-            select: { id: true, amountCents: true }
-          })
-        : Promise.resolve([]),
-      extraProjectIds.length ? this.projectNames(extraProjectIds) : Promise.resolve(new Map<string, string>())
-    ]);
-    const fundExecutionById = new Map(fundExecutions.map((row) => [row.id, row]));
-    const latestFundCaseByKey = new Map<string, (typeof fundCases)[number]>();
-    for (const row of fundCases) {
-      if (!latestFundCaseByKey.has(row.caseKey)) {
-        latestFundCaseByKey.set(row.caseKey, row);
-      }
-    }
-    for (const instance of instances) {
-      if (instance.businessType !== "fund_execution_case") continue;
-      const matched =
-        fundCases.find(
-          (row) => row.caseKey === instance.businessId && row.approvalInstanceId === instance.id
-        ) ?? latestFundCaseByKey.get(instance.businessId);
-      if (!matched) continue;
-      const execution = fundExecutionById.get(matched.fundExecutionId);
-      result.set(`fund_execution_case:${instance.businessId}`, {
-        projectId: null,
-        projectName: "公司资金执行",
-        businessCode: "资金执行申请",
-        title: `资金执行审批：${matched.reason || "资金执行申请"}`,
-        amountCents: execution?.amountCents ?? null,
-        targetPath: `/资金执行案件?recordId=${encodeURIComponent(instance.businessId)}`
-      });
-    }
+    const extraProjectNames = extraProjectIds.length
+      ? await this.projectNames(extraProjectIds)
+      : new Map<string, string>();
     for (const row of financingQuotas) {
       result.set(`project_financing_quota:${row.id}`, {
         projectId: row.projectId,
@@ -7393,7 +7308,6 @@ export class MeService {
       procurementPayment: 0,
       reimbursement: 0,
       incidentalExpense: 0,
-      fundExecution: 0,
       quota: 0,
       total: 0
     };
@@ -7426,7 +7340,7 @@ export class MeService {
       const isParallelRound = isParallelApprovalRound(instance.frozenNodes);
       const allowDelegationForInstance =
         supportsIndirect &&
-        (instance.applicantUserId !== userId || instance.businessType === "fund_execution_case");
+        instance.applicantUserId !== userId;
 
       const scopedDelegateNode = await this.scopedSpotDelegateNode(instance, projectId ?? undefined, userId)
         ?? await this.scopedContractDutyNode(instance, projectId ?? undefined, userId, evaluatedAt, delegatorCache);
@@ -7476,8 +7390,7 @@ export class MeService {
               projectId ?? "",
               currentNode,
               evaluatedAt,
-              delegatorCache,
-              instance
+              delegatorCache
             )
           : false);
       if (!hasDirectTodo && !hasDelegatedTodo) {
@@ -7501,7 +7414,6 @@ export class MeService {
       if (instance.businessType === "spot_procurement_payment") counts.spotPayment += 1;
       if (instance.businessType === "general_procurement") counts.procurement += 1;
       if (instance.businessType === "expense_claim") counts.procurementPayment += 1;
-      if (instance.businessType === "fund_execution_case") counts.fundExecution += 1;
       if (instance.businessType === "project_financing_quota") {
         counts.quota += 1;
       }
@@ -7680,18 +7592,6 @@ export class MeService {
       }
     }
 
-    const fundCaseKeys = instances
-      .filter((instance) => instance.businessType === "fund_execution_case")
-      .map((instance) => instance.businessId);
-    if (fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function") {
-      const cases = await this.prisma.fundExecutionCase.findMany({
-        where: { caseKey: { in: [...new Set(fundCaseKeys)] } },
-        select: { caseKey: true }
-      });
-      for (const row of cases) {
-        ids.set(`fund_execution_case:${row.caseKey}`, null);
-      }
-    }
     const financingQuotaIds = instances
       .filter((instance) => instance.businessType === "project_financing_quota")
       .map((instance) => instance.businessId);
@@ -7833,7 +7733,7 @@ export class MeService {
     for (const index of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
       const node = instance.frozenNodes[index] as ApprovalNode | undefined;
       if (!node) continue;
-      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache, instance)) {
+      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache)) {
         return node;
       }
     }
@@ -7917,9 +7817,6 @@ export class MeService {
     if (!identity) {
       return false;
     }
-    if (instance.businessType === "fund_execution_case") {
-      return true;
-    }
     if (instance.businessType === "project_financing_quota") {
       return (
         detail?.requestedByRoleKey === "finance_director" &&
@@ -7982,34 +7879,13 @@ export class MeService {
     projectId: string,
     node: ApprovalNode,
     evaluatedAt: Date,
-    cache?: DelegatorTodoCache,
-    instance?: Pick<ApprovalInstanceForWorkItem, "businessType" | "businessId">
+    cache?: DelegatorTodoCache
   ): Promise<boolean> {
-    const globalDelegatorIds = await (
+    const delegatorIds = await (
       cache
         ? (cache.delegatorIdsPromise ??= activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt))
         : activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt)
     );
-    let scopedDelegatorIds: string[] = [];
-    if (
-      instance?.businessType === "fund_execution_case" &&
-      typeof this.prisma.approvalDelegation?.findMany === "function"
-    ) {
-      const scopedRows = await this.prisma.approvalDelegation.findMany({
-        where: {
-          toUserId: userId,
-          enabled: true,
-          actionKey: "fund_execution_case.approve",
-          resourceType: "fund_execution_case",
-          resourceId: instance.businessId,
-          startsAt: { lte: evaluatedAt },
-          endsAt: { gt: evaluatedAt }
-        },
-        select: { fromUserId: true }
-      });
-      scopedDelegatorIds = scopedRows.map((row) => row.fromUserId);
-    }
-    const delegatorIds = [...new Set([...globalDelegatorIds, ...scopedDelegatorIds])];
     if (!delegatorIds.length) return false;
     const activeDelegators = await Promise.all(delegatorIds.map(async (delegatorId) => {
       let roleKeysPromise: Promise<RoleKey[]>;
@@ -8308,7 +8184,6 @@ export class MeService {
     procurementPayment: number;
     reimbursement: number;
     incidentalExpense: number;
-    fundExecution?: number;
     quota?: number;
   }) {
     if (
@@ -8316,7 +8191,6 @@ export class MeService {
       counts.incidentalExpense > 0 ||
       counts.procurement > 0 ||
       counts.procurementPayment > 0 ||
-      (counts.fundExecution ?? 0) > 0 ||
       (counts.quota ?? 0) > 0
     ) {
       return "/审批中心";
