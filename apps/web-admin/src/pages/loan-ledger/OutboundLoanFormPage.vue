@@ -2,7 +2,6 @@
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   abandonOutboundLoanDraft,
@@ -17,9 +16,8 @@ import {
   type OutboundLoanPreferredChannel,
   type OutboundLoanPrivateFile
 } from "../../api/outbound-loan.api";
-import { useAuthStore } from "../../auth/auth.store";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -38,20 +36,11 @@ import OutboundLoanBorrowerSelector from "./components/OutboundLoanBorrowerSelec
 
 const route = useRoute();
 const router = useRouter();
-const auth = useAuthStore();
-
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `outbound-loan-form:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
 const loading = ref(true);
 const submitting = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 
@@ -68,7 +57,43 @@ const abandonReason = ref("");
 const abandonError = ref("");
 const abandoning = ref(false);
 const options = ref<OutboundLoanOptionsResponse | null>(null);
-const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const evidenceFiles = ref<JgUploaderFileItem[]>([]);
+function setEvidenceFile(
+  file: { id: string; originalName: string; mimeType?: string; sizeBytes?: number } | null
+) {
+  evidenceFiles.value = file
+    ? [
+        {
+          id: `restored-${file.id}`,
+          fileId: file.id,
+          fileName: file.originalName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          uploadState: "uploaded",
+          uploadedInSession: false,
+          canRemove: true
+        }
+      ]
+    : [];
+}
+const evidenceFile = computed<OutboundLoanPrivateFile | null>({
+  get() {
+    const item = evidenceFiles.value.find((entry) => entry.fileId && entry.uploadState !== "failed");
+    if (!item?.fileId) return null;
+    return {
+      id: item.fileId,
+      originalName: item.fileName,
+      mimeType: item.mimeType || "application/octet-stream",
+      sizeBytes: item.sizeBytes ?? 0
+    };
+  },
+  set(file) {
+    setEvidenceFile(file);
+  }
+});
+const uploading = computed(() =>
+  evidenceFiles.value.some((entry) => entry.uploadState === "uploading")
+);
 const draftRecheckWarnings = ref<string[]>([]);
 const submittedResult = ref<{
   code: string;
@@ -255,7 +280,7 @@ const formDraft = useServerFormDraft({
     form.reason = readDraftString(data, "reason");
     form.interestNote = readDraftString(data, "interestNote");
     form.note = readDraftString(data, "note");
-    evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+    setEvidenceFile(extractDraftAttachmentMeta(draft.attachments, "evidence"));
 
     await nextTick();
     draftRecheckWarnings.value = warnings;
@@ -285,8 +310,7 @@ async function resetFormForNextEntry() {
   form.interestNote = "";
   form.note = "";
   form.idempotencyKey = crypto.randomUUID();
-  evidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+  setEvidenceFile(null);
   draftRecheckWarnings.value = [];
   submitError.value = "";
   await nextTick();
@@ -419,29 +443,18 @@ async function resubmitOutboundLoanWithCapability(
   return resubmitOutboundLoan(id, payload);
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function handleEvidenceUpload(file: File, { idempotencyKey }: { idempotencyKey: string }) {
   submitError.value = "";
-  try {
-    evidenceFile.value = editId.value
-      ? await uploadResubmitOutboundLoanEvidenceWithCapability(
-          editId.value,
-          raw,
-          crypto.randomUUID()
-        )
-      : await uploadCreateOutboundLoanEvidenceWithCapability(raw, crypto.randomUUID());
-    toastSuccess(`已上传附件：${evidenceFile.value.originalName}`);
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "借款协议/借条附件上传失败，请重新选择");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
+  const uploaded = editId.value
+    ? await uploadResubmitOutboundLoanEvidenceWithCapability(editId.value, file, idempotencyKey)
+    : await uploadCreateOutboundLoanEvidenceWithCapability(file, idempotencyKey);
+  toastSuccess(`已上传附件：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 function buildValidatedBasePayload() {
@@ -627,7 +640,7 @@ async function initPage() {
       form.reason = detail.reason;
       form.interestNote = detail.interestNote ?? "";
       form.note = detail.note ?? "";
-      evidenceFile.value = detail.evidenceFile;
+      setEvidenceFile(detail.evidenceFile);
     } else {
       const queryDraftId = readSingleRouteQuery(route.query, "draftId");
       if (queryDraftId) {
@@ -892,37 +905,18 @@ onMounted(initPage);
 
         <div class="outbound-loan-form__field">
           <label class="outbound-loan-form__label">借款协议 / 借条附件（选填，支持放款后补传）</label>
-          <DurableFilePicker
-            ref="evidencePickerRef"
-            :model-value="stagedEvidenceFiles"
-            :owner="auth.user?.id || 'outbound-loan-form'"
-            :scope="evidencePickerScope"
+          <JgFileUploader
+            v-model="evidenceFiles"
+            variant="compact"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="20 * 1024 * 1024"
-            :disabled="uploading || submitting || !canSubmitForm"
-            :run-mutation="runAttachmentMutation"
-            @update:model-value="onEvidenceFilesChange"
+            :max-bytes="20 * 1024 * 1024"
+            :upload="handleEvidenceUpload"
+            :disabled="submitting || !canSubmitForm"
+            preview-reason="对外出借协议附件在线预览"
+            download-reason="对外出借协议附件下载"
+            @error="(msg) => { submitError = msg; }"
           />
-          <div
-            v-if="evidenceFile"
-            class="outbound-loan-form__file-row"
-          >
-            <span>已上传：{{ evidenceFile.originalName }}</span>
-            <t-popconfirm
-              theme="danger"
-              content="确认移除该附件？"
-              @confirm="evidenceFile = null"
-            >
-              <t-button
-                variant="text"
-                theme="danger"
-                size="small"
-                :disabled="submitting"
-              >
-                移除附件
-              </t-button>
-            </t-popconfirm>
-          </div>
         </div>
 
         <t-alert

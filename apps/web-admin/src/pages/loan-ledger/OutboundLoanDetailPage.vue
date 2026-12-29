@@ -3,9 +3,9 @@ import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, type RoleKey } from "@j
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import {
   abandonOutboundLoanDraft,
   actOutboundLoanApproval,
@@ -28,7 +28,6 @@ import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-dow
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -36,6 +35,7 @@ import JgDetailHeader, {
   type JgDetailHeaderKpiItem,
   type JgDetailHeaderPartyFact
 } from "../../components/JgDetailHeader.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -95,19 +95,71 @@ const approvalPanelRef = ref<InstanceType<typeof OutboundLoanApprovalPanel> | nu
 const approvalSectionRef = ref<HTMLElement | null>(null);
 
 const evidenceDialogVisible = ref(false);
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = ref(`outbound-loan-evidence-attach:${crypto.randomUUID()}`);
-const uploadedEvidenceFile = ref<OutboundLoanPrivateFile | null>(null);
-const uploadingEvidence = ref(false);
+const evidenceUploadFiles = ref<JgUploaderFileItem[]>([]);
+let evidenceCommitted = false;
+const uploadedEvidenceFile = computed<OutboundLoanPrivateFile | null>(() => {
+  const item = evidenceUploadFiles.value.find(
+    (entry) => entry.fileId && entry.uploadState !== "failed"
+  );
+  if (!item?.fileId) return null;
+  return {
+    id: item.fileId,
+    originalName: item.fileName,
+    mimeType: item.mimeType || "application/octet-stream",
+    sizeBytes: item.sizeBytes ?? 0
+  };
+});
+const uploadingEvidence = computed(() =>
+  evidenceUploadFiles.value.some((entry) => entry.uploadState === "uploading")
+);
 
 const voucherDialogVisible = ref(false);
 const voucherTargetDisbursement = ref<OutboundLoanDisbursementRecord | null>(null);
-const voucherPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedVoucherFiles = ref<UploadFile[]>([]);
-const voucherPickerScope = ref(`outbound-loan-voucher-attach:${crypto.randomUUID()}`);
-const uploadedVoucherFile = ref<OutboundLoanPrivateFile | null>(null);
-const uploadingVoucher = ref(false);
+const voucherUploadFiles = ref<JgUploaderFileItem[]>([]);
+let voucherCommitted = false;
+const uploadedVoucherFile = computed<OutboundLoanPrivateFile | null>(() => {
+  const item = voucherUploadFiles.value.find(
+    (entry) => entry.fileId && entry.uploadState !== "failed"
+  );
+  if (!item?.fileId) return null;
+  return {
+    id: item.fileId,
+    originalName: item.fileName,
+    mimeType: item.mimeType || "application/octet-stream",
+    sizeBytes: item.sizeBytes ?? 0
+  };
+});
+const uploadingVoucher = computed(() =>
+  voucherUploadFiles.value.some((entry) => entry.uploadState === "uploading")
+);
+
+function cleanupUncommittedFiles(list: JgUploaderFileItem[]) {
+  for (const item of list) {
+    if (item.fileId && item.uploadedInSession) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
+watch(evidenceDialogVisible, (open, wasOpen) => {
+  if (!open && wasOpen) {
+    if (!evidenceCommitted) {
+      cleanupUncommittedFiles(evidenceUploadFiles.value);
+    }
+    evidenceUploadFiles.value = [];
+    evidenceCommitted = false;
+  }
+});
+
+watch(voucherDialogVisible, (open, wasOpen) => {
+  if (!open && wasOpen) {
+    if (!voucherCommitted) {
+      cleanupUncommittedFiles(voucherUploadFiles.value);
+    }
+    voucherUploadFiles.value = [];
+    voucherCommitted = false;
+  }
+});
 
 const reverseDialogVisible = ref(false);
 const reverseTargetDisbursement = ref<OutboundLoanDisbursementRecord | null>(null);
@@ -121,10 +173,6 @@ const writeOffModalVisible = ref(false);
 const writeOffTarget = ref<OutboundLoanWriteOffTarget | null>(null);
 const abandonDialogVisible = ref(false);
 const abandonReason = ref("");
-
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const userRoleKeys = computed<RoleKey[]>(() => [
   ...(auth.user?.globalRoleKeys ?? []),
@@ -558,30 +606,25 @@ async function handleDisbursed(updatedLoan: OutboundLoanRecord) {
 
 function openEvidenceDialog() {
   actionError.value = "";
-  uploadedEvidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
-  evidencePickerScope.value = `outbound-loan-evidence-attach:${crypto.randomUUID()}`;
+  evidenceCommitted = false;
+  evidenceUploadFiles.value = [];
   evidenceDialogVisible.value = true;
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploadingEvidence.value = true;
+async function handleSupplementEvidenceUpload(
+  file: File,
+  { idempotencyKey }: { idempotencyKey: string }
+) {
   actionError.value = "";
-  try {
-    uploadedEvidenceFile.value = detail.value?.canDisburse
-      ? await uploadLoanEvidenceByDisburserWithCapability(raw, crypto.randomUUID())
-      : await uploadLoanEvidenceByApplicantWithCapability(raw, crypto.randomUUID());
-  } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "附件上传失败");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploadingEvidence.value = false;
-  }
+  const uploaded = detail.value?.canDisburse
+    ? await uploadLoanEvidenceByDisburserWithCapability(file, idempotencyKey)
+    : await uploadLoanEvidenceByApplicantWithCapability(file, idempotencyKey);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 async function submitAttachEvidence() {
@@ -601,6 +644,7 @@ async function submitAttachEvidence() {
           detail.value.id,
           uploadedEvidenceFile.value.id
         );
+    evidenceCommitted = true;
     evidenceDialogVisible.value = false;
     toastSuccess("已补传对外出借协议附件");
   } catch (failure) {
@@ -613,31 +657,26 @@ async function submitAttachEvidence() {
 function openVoucherDialog(disb: OutboundLoanDisbursementRecord) {
   actionError.value = "";
   voucherTargetDisbursement.value = disb;
-  uploadedVoucherFile.value = null;
-  stagedVoucherFiles.value = [];
-  voucherPickerScope.value = `outbound-loan-voucher-attach:${crypto.randomUUID()}`;
+  voucherCommitted = false;
+  voucherUploadFiles.value = [];
   voucherDialogVisible.value = true;
 }
 
-async function onVoucherFilesChange(files: UploadFile[]) {
-  stagedVoucherFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File) || !detail.value || !voucherTargetDisbursement.value) return;
-  const requestKey = raw.uploadRequestKey;
-  uploadingVoucher.value = true;
+async function handleSupplementVoucherUpload(
+  file: File,
+  { idempotencyKey }: { idempotencyKey: string }
+) {
   actionError.value = "";
-  try {
-    uploadedVoucherFile.value = await uploadDisbursementVoucherWithCapability(
-      raw,
-      crypto.randomUUID()
-    );
-  } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "放款回单上传失败");
-  } finally {
-    if (requestKey) await voucherPickerRef.value?.removeConfirmed([requestKey]);
-    uploadingVoucher.value = false;
+  if (!detail.value || !voucherTargetDisbursement.value) {
+    throw new Error("未找到对应的放款记录，请关闭弹窗重试");
   }
+  const uploaded = await uploadDisbursementVoucherWithCapability(file, idempotencyKey);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 async function submitAttachVoucher() {
@@ -653,6 +692,7 @@ async function submitAttachVoucher() {
       voucherTargetDisbursement.value.id,
       uploadedVoucherFile.value.id
     );
+    voucherCommitted = true;
     voucherDialogVisible.value = false;
     toastSuccess("放款回单补传成功");
   } catch (failure) {
@@ -804,12 +844,18 @@ function resetTransientState() {
   clearApprovalError();
   approvalPanelRef.value?.reset();
   evidenceDialogVisible.value = false;
-  uploadedEvidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+  if (!evidenceCommitted) {
+    cleanupUncommittedFiles(evidenceUploadFiles.value);
+  }
+  evidenceUploadFiles.value = [];
+  evidenceCommitted = false;
   voucherDialogVisible.value = false;
   voucherTargetDisbursement.value = null;
-  uploadedVoucherFile.value = null;
-  stagedVoucherFiles.value = [];
+  if (!voucherCommitted) {
+    cleanupUncommittedFiles(voucherUploadFiles.value);
+  }
+  voucherUploadFiles.value = [];
+  voucherCommitted = false;
   reverseDialogVisible.value = false;
   reverseTargetDisbursement.value = null;
   reverseForm.reason = "";
@@ -1257,7 +1303,7 @@ onBeforeUnmount(() => {
       attach="body"
       v-model:visible="evidenceDialogVisible"
       header="补传借款协议 / 借条附件"
-      :confirm-btn="{ content: '确认保存附件', loading: actionBusy, disabled: uploadingEvidence }"
+      :confirm-btn="{ content: '确认提交锁定', loading: actionBusy, disabled: uploadingEvidence || !uploadedEvidenceFile }"
       :close-on-esc-keydown="!(actionBusy || uploadingEvidence)"
       :close-on-overlay-click="false"
       destroy-on-close
@@ -1270,23 +1316,19 @@ onBeforeUnmount(() => {
           theme="error"
           :message="actionError"
         />
-        <DurableFilePicker
-          ref="evidencePickerRef"
-          :model-value="stagedEvidenceFiles"
-          :owner="auth.user?.id || 'outbound-loan-evidence'"
-          :scope="evidencePickerScope"
+        <JgFileUploader
+          v-model="evidenceUploadFiles"
+          variant="dropzone"
+          :max="1"
           accept=".pdf,.png,.jpg,.jpeg,.webp"
-          :limit-bytes="20 * 1024 * 1024"
-          :disabled="uploadingEvidence || actionBusy"
-          :run-mutation="runAttachmentMutation"
-          @update:model-value="onEvidenceFilesChange"
+          :max-bytes="20 * 1024 * 1024"
+          :upload="handleSupplementEvidenceUpload"
+          :disabled="actionBusy"
+          hint="选入、拖入或粘贴截图后将立即上传并预览；核对无误后点击「确认提交锁定」，锁定后不可删除。"
+          preview-reason="对外出借协议补传预览"
+          download-reason="对外出借协议补传下载"
+          @error="(msg) => { actionError = msg; }"
         />
-        <p
-          v-if="uploadedEvidenceFile"
-          class="outbound-loan-detail__hint"
-        >
-          已上传：{{ uploadedEvidenceFile.originalName }}
-        </p>
       </div>
     </t-dialog>
 
@@ -1294,7 +1336,7 @@ onBeforeUnmount(() => {
       attach="body"
       v-model:visible="voucherDialogVisible"
       header="补传放款回单凭证"
-      :confirm-btn="{ content: '确认补传回单', loading: actionBusy, disabled: uploadingVoucher }"
+      :confirm-btn="{ content: '确认提交锁定', loading: actionBusy, disabled: uploadingVoucher || !uploadedVoucherFile }"
       :close-on-esc-keydown="!(actionBusy || uploadingVoucher)"
       :close-on-overlay-click="false"
       destroy-on-close
@@ -1307,23 +1349,19 @@ onBeforeUnmount(() => {
           theme="error"
           :message="actionError"
         />
-        <DurableFilePicker
-          ref="voucherPickerRef"
-          :model-value="stagedVoucherFiles"
-          :owner="auth.user?.id || 'outbound-loan-voucher'"
-          :scope="voucherPickerScope"
+        <JgFileUploader
+          v-model="voucherUploadFiles"
+          variant="dropzone"
+          :max="1"
           accept=".pdf,.png,.jpg,.jpeg,.webp"
-          :limit-bytes="20 * 1024 * 1024"
-          :disabled="uploadingVoucher || actionBusy"
-          :run-mutation="runAttachmentMutation"
-          @update:model-value="onVoucherFilesChange"
+          :max-bytes="20 * 1024 * 1024"
+          :upload="handleSupplementVoucherUpload"
+          :disabled="actionBusy"
+          hint="选入、拖入或粘贴截图后将立即上传并预览；核对无误后点击「确认提交锁定」，锁定后不可删除。"
+          preview-reason="对外出借放款回单补传预览"
+          download-reason="对外出借放款回单补传下载"
+          @error="(msg) => { actionError = msg; }"
         />
-        <p
-          v-if="uploadedVoucherFile"
-          class="outbound-loan-detail__hint"
-        >
-          已上传：{{ uploadedVoucherFile.originalName }}
-        </p>
       </div>
     </t-dialog>
 

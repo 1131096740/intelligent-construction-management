@@ -37,15 +37,22 @@ interface PreviewEntry {
 const props = withDefaults(defineProps<{
   attachments: AttachmentItem[];
   canRemoveDraft?: boolean;
+  removableAttachmentIds?: readonly string[];
   busy?: boolean;
   emptyMessage?: string;
   previewReason?: string;
 }>(), {
   canRemoveDraft: false,
+  removableAttachmentIds: () => [],
   busy: false,
   emptyMessage: "暂未上传附件凭证。",
   previewReason: "费用附件查看"
 });
+
+function canRemoveAttachment(item: AttachmentItem): boolean {
+  if (props.canRemoveDraft) return true;
+  return props.removableAttachmentIds.includes(item.id);
+}
 
 const emit = defineEmits<{
   remove: [attachmentId: string];
@@ -443,21 +450,16 @@ onBeforeUnmount(() => {
             >
               {{ attachmentDownloadLabel(item) }}
             </t-button>
-            <t-popconfirm
-              v-if="canRemoveDraft"
-              content="仅移除本次草稿中的附件绑定，原文件和审计记录仍会保留。"
-              confirm-btn="确认移除"
-              @confirm="emit('remove', item.id)"
+            <t-button
+              v-if="canRemoveAttachment(item)"
+              size="small"
+              theme="danger"
+              variant="text"
+              :loading="busy"
+              @click="emit('remove', item.id)"
             >
-              <t-button
-                size="small"
-                theme="danger"
-                variant="text"
-                :loading="busy"
-              >
-                移除
-              </t-button>
-            </t-popconfirm>
+              移除
+            </t-button>
           </div>
         </header>
 
@@ -574,6 +576,7 @@ onBeforeUnmount(() => {
     <t-dialog
       v-model:visible="fullscreenVisible"
       attach="body"
+      :z-index="2550"
       mode="full-screen"
       :header="fullscreenAttachment ? `全屏查看：${fullscreenAttachment.fileName}` : '全屏查看附件'"
       :footer="false"

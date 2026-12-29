@@ -5257,7 +5257,7 @@
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "uploadPrivateFileWithCapability"
+        "handler": "uploadCompanyTransferEvidenceFileWithCapability"
       },
       "semantic": "business_write",
       "capability": {
@@ -5266,8 +5266,8 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "uploadPrivateFile"
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "name": "uploadCompanyTransferEvidenceFile"
         }
       ]
     },
@@ -14926,6 +14926,32 @@
         {
           "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
           "name": "voidOutboundLoanRemaining"
+        }
+      ]
+    },
+    {
+      "id": "private-file.discard-unbound-upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销工作台/新建",
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/lib/unlinked-file-cleanup.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "discardUnlinkedPrivateFileCoreWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "discard_unbound_private_file"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "deleteUnlinkedPrivateFile"
         }
       ]
     }

@@ -87,6 +87,9 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(readSrc("components/EvidenceFileCards.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("components/DurableFilePicker.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("components/DurableFilePicker.vue")).toContain("<JgImageCompressToggle");
+    expect(readSrc("components/JgFileUploader.vue")).toContain("<JgInlineFileGallery");
+    expect(readSrc("components/JgFileUploader.vue")).toContain("<JgImageCompressToggle");
+    expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgFileUploader");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgInlineFileGallery");

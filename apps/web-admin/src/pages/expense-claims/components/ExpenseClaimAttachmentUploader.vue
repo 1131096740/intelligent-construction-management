@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import type { UploadFile } from "tdesign-vue-next";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import JgFileUploader from "../../../components/JgFileUploader.vue";
 import JgImageCompressToggle from "../../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import {
@@ -79,12 +79,8 @@ function handleExpenseCategoryChange(value: unknown) {
   emit("update:expenseCategory", String(value ?? ""));
 }
 
-async function handleUploadChange(files: UploadFile[]) {
-  if (isBusy.value) return;
-  const selectedFiles = files
-    .map((item) => item.raw)
-    .filter((file): file is File => file instanceof File);
-  if (!selectedFiles.length) return;
+async function handleSelectedFiles(selectedFiles: File[]) {
+  if (isBusy.value || !selectedFiles.length) return;
 
   const seq = ++batchSeq;
   const snapshotClaimId = props.claimId;
@@ -141,51 +137,49 @@ async function handleUploadChange(files: UploadFile[]) {
 
 <template>
   <div class="expense-uploader">
-    <div class="expense-uploader__controls">
-      <t-select
-        :value="props.category"
-        label="资料类别"
-        :disabled="isBusy"
-        :options="[
-          { label: '发票', value: 'invoice' },
-          { label: '收据或其他凭证', value: 'receipt_or_other' },
-          { label: '其他说明', value: 'other' }
-        ]"
-        @change="handleCategoryChange"
-      />
-      <t-input
-        :value="props.expenseCategory"
-        label="关联费用类别（可选）"
-        placeholder="例如：交通费"
-        :disabled="isBusy"
-        @change="handleExpenseCategoryChange"
-      />
-      <t-upload
-        :model-value="[]"
-        theme="custom"
-        :auto-upload="false"
-        multiple
-        :disabled="isBusy"
-        :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-        @change="handleUploadChange"
-      >
-        <t-button
-          theme="primary"
-          :loading="isBusy"
-        >
-          {{ props.isDraft ? "选择文件并自动上传附件" : "选择文件并自动追加资料" }}
-        </t-button>
-      </t-upload>
-    </div>
+    <JgFileUploader
+      :model-value="[]"
+      variant="compact"
+      multiple
+      :defer-upload="true"
+      :show-gallery="false"
+      :compress-images="false"
+      :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+      :max-bytes="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitBytes"
+      :disabled="isBusy"
+      :loading="isBusy"
+      :select-button-text="props.isDraft ? '选择文件并自动上传附件' : '选择文件并自动追加资料'"
+      :hint="`选完、拖入或粘贴截图后将自动上传并直接展示在下方，无需再次确认；支持常见图片（JPG、PNG、WEBP、GIF）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。`"
+      @select-files="handleSelectedFiles"
+    >
+      <template #toolbar>
+        <div class="expense-uploader__controls">
+          <t-select
+            :value="props.category"
+            label="资料类别"
+            :disabled="isBusy"
+            :options="[
+              { label: '发票', value: 'invoice' },
+              { label: '收据或其他凭证', value: 'receipt_or_other' },
+              { label: '其他说明', value: 'other' }
+            ]"
+            @change="handleCategoryChange"
+          />
+          <t-input
+            :value="props.expenseCategory"
+            label="关联费用类别（可选）"
+            placeholder="例如：交通费"
+            :disabled="isBusy"
+            @change="handleExpenseCategoryChange"
+          />
+        </div>
+      </template>
+    </JgFileUploader>
 
     <JgImageCompressToggle
       :disabled="isBusy"
       :feedback="compressionFeedback"
     />
-
-    <p class="expense-uploader__hint">
-      选完文件将自动上传并直接展示在下方，无需再次确认；支持常见图片（JPG、PNG、WEBP、GIF）、PDF 及 Word/Excel 文档，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。
-    </p>
 
     <t-alert
       v-if="compressing"
@@ -202,6 +196,7 @@ async function handleUploadChange(files: UploadFile[]) {
       v-if="localUploadingItems.length"
       :items="localUploadingItems"
       :busy="isBusy"
+      :confirm-remove="false"
     />
 
     <div
@@ -247,9 +242,10 @@ async function handleUploadChange(files: UploadFile[]) {
 
 .expense-uploader__controls {
   display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
   gap: var(--jg-space-sm);
   align-items: center;
+  width: 100%;
 }
 
 .expense-uploader__controls :deep(.t-select__wrap),

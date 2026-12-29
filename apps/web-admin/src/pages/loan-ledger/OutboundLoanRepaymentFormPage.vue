@@ -9,7 +9,6 @@ import {
 } from "@jiangkong/shared-domain";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   cancelOutboundLoanRepayment,
@@ -30,10 +29,9 @@ import {
   type ResubmitOutboundLoanRepaymentInput,
   type SaveOutboundLoanRepaymentDraftInput
 } from "../../api/outbound-loan.api";
-import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -63,14 +61,6 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-const auth = useAuthStore();
-
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `outbound-loan-repayment:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -78,7 +68,6 @@ const isResubmit = computed(() => Boolean(editId.value));
 const loading = ref(true);
 const submitting = ref(false);
 const savingEntityDraft = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 const submittedResult = ref<{
@@ -102,7 +91,43 @@ const isEntityDraft = computed(() => isResubmit.value && editStatus.value === "d
 const returnReasonBanner = ref("");
 const lockedResubmitTreatment = ref<OutboundLoanAddOpeningTreatment | null>(null);
 const options = ref<OutboundLoanRepaymentOptionsResponse | null>(null);
-const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const evidenceFiles = ref<JgUploaderFileItem[]>([]);
+function setEvidenceFile(
+  file: { id: string; originalName: string; mimeType?: string; sizeBytes?: number } | null
+) {
+  evidenceFiles.value = file
+    ? [
+        {
+          id: `restored-${file.id}`,
+          fileId: file.id,
+          fileName: file.originalName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          uploadState: "uploaded",
+          uploadedInSession: false,
+          canRemove: true
+        }
+      ]
+    : [];
+}
+const evidenceFile = computed<OutboundLoanPrivateFile | null>({
+  get() {
+    const item = evidenceFiles.value.find((entry) => entry.fileId && entry.uploadState !== "failed");
+    if (!item?.fileId) return null;
+    return {
+      id: item.fileId,
+      originalName: item.fileName,
+      mimeType: item.mimeType || "application/octet-stream",
+      sizeBytes: item.sizeBytes ?? 0
+    };
+  },
+  set(file) {
+    setEvidenceFile(file);
+  }
+});
+const uploading = computed(() =>
+  evidenceFiles.value.some((entry) => entry.uploadState === "uploading")
+);
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
 
@@ -515,7 +540,7 @@ const formDraft = useServerFormDraft({
       form.evidenceReference = readDraftString(data, "evidenceReference");
       form.note = readDraftString(data, "note");
       form.confirmationPassword = "";
-      evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+      setEvidenceFile(extractDraftAttachmentMeta(draft.attachments, "evidence"));
 
       await nextTick();
 
@@ -592,8 +617,7 @@ async function resetFormForNextEntry() {
     form.note = "";
     form.confirmationPassword = "";
     form.idempotencyKey = crypto.randomUUID();
-    evidenceFile.value = null;
-    stagedEvidenceFiles.value = [];
+    setEvidenceFile(null);
     previewData.value = null;
     previewError.value = "";
     draftRecheckWarnings.value = [];
@@ -826,30 +850,19 @@ async function resubmitRepaymentWithCapability(
   return resubmitOutboundLoanRepayment(id, payload);
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function handleEvidenceUpload(file: File, { idempotencyKey }: { idempotencyKey: string }) {
   submitError.value = "";
-  try {
-    evidenceFile.value =
-      form.channelMode === "external"
-        ? await uploadExternalRepaymentEvidenceWithCapability(raw, crypto.randomUUID())
-        : await uploadSystemRepaymentEvidenceWithCapability(raw, crypto.randomUUID());
-    toastSuccess(`已上传回单附件：${evidenceFile.value.originalName}`);
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "回单附件上传失败，请重新选择");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
-}
-
-function clearEvidenceFile() {
-  evidenceFile.value = null;
+  const uploaded =
+    form.channelMode === "external"
+      ? await uploadExternalRepaymentEvidenceWithCapability(file, idempotencyKey)
+      : await uploadSystemRepaymentEvidenceWithCapability(file, idempotencyKey);
+  toastSuccess(`已上传回单附件：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 function buildRepaymentSubmitPayload(): Omit<
@@ -1168,7 +1181,7 @@ async function initPage() {
       form.thirdPartyPayerBasis = detail.thirdPartyPayerBasis ?? "";
       form.evidenceReference = detail.evidenceReference;
       form.note = detail.note ?? "";
-      evidenceFile.value = detail.evidenceFile;
+      setEvidenceFile(detail.evidenceFile);
       if (quickBorrowerOptions.value.some((item) => item.value === detail.counterpartyKey)) {
         selectedExistingBorrowerKey.value = detail.counterpartyKey;
       }
@@ -1713,39 +1726,18 @@ onMounted(initPage);
 
         <div class="repayment-form__field">
           <label>回单附件（选填，支持图片或 PDF，私有加密存储）</label>
-          <DurableFilePicker
-            ref="evidencePickerRef"
-            :model-value="stagedEvidenceFiles"
-            :owner="auth.user?.id || 'outbound-loan-repayment'"
-            :scope="evidencePickerScope"
+          <JgFileUploader
+            v-model="evidenceFiles"
+            variant="compact"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="20 * 1024 * 1024"
-            :disabled="uploading || submitting"
-            :run-mutation="runAttachmentMutation"
-            @update:model-value="onEvidenceFilesChange"
+            :max-bytes="20 * 1024 * 1024"
+            :upload="handleEvidenceUpload"
+            :disabled="submitting"
+            preview-reason="对外出借收回回单在线预览"
+            download-reason="对外出借收回回单下载"
+            @error="(msg) => { submitError = msg; }"
           />
-          <div
-            v-if="evidenceFile"
-            class="repayment-form__upload-row"
-          >
-            <span class="repayment-form__file-name">
-              已上传：{{ evidenceFile.originalName }}
-            </span>
-            <t-popconfirm
-              theme="danger"
-              content="确认移除该附件？"
-              @confirm="clearEvidenceFile"
-            >
-              <t-button
-                variant="text"
-                theme="danger"
-                size="small"
-                :disabled="submitting"
-              >
-                移除附件
-              </t-button>
-            </t-popconfirm>
-          </div>
         </div>
 
         <div class="repayment-form__field">

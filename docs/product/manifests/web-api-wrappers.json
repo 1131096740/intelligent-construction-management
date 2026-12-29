@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 783,
-    "transportWrapperCount": 771,
+    "exportedFunctionCount": 785,
+    "transportWrapperCount": 773,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 834,
+    "mainRequestBindingCount": 836,
     "ticketFollowupCount": 3,
-    "requestEdgeCount": 783,
-    "productionConsumerCount": 766,
+    "requestEdgeCount": 785,
+    "productionConsumerCount": 768,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 561,
-    "reachableProductionModuleCount": 554
+    "productionModuleCount": 564,
+    "reachableProductionModuleCount": 557
   },
   "wrappers": [
     {
@@ -2150,7 +2150,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 389,
+          "sourceLine": 418,
           "method": "GET",
           "path": "/company-transfers/export?:param",
           "normalizedPath": "/company-transfers/export",
@@ -2461,6 +2461,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "uploadCompanyTransferEvidenceFile",
+      "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 352,
+          "method": "POST",
+          "path": "/company-transfers/evidence-file-uploads",
+          "normalizedPath": "/company-transfers/evidence-file-uploads",
+          "normalizedKey": "POST /company-transfers/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadCompanyTransferEvidenceFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "uploadCompanyTransferRegisteredVoucher",
       "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
       "kind": "transport",
@@ -2468,7 +2495,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 353,
+          "sourceLine": 382,
           "method": "POST",
           "path": "/company-transfers/:param/registered-executions/voucher-uploads",
           "normalizedPath": "/company-transfers/:param/registered-executions/voucher-uploads",
@@ -15915,7 +15942,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 234,
+          "sourceLine": 252,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -15999,6 +16026,35 @@
       "unreachableConsumers": []
     },
     {
+      "name": "deleteUnlinkedPrivateFile",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 120,
+          "method": "DELETE",
+          "path": "/files/:param",
+          "normalizedPath": "/files/:param",
+          "normalizedKey": "DELETE /files/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "deleteUnlinkedPrivateFile"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/private-file.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/lib/unlinked-file-cleanup.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "downloadApprovalForm",
       "apiFile": "apps/web-admin/src/api/private-file.api.ts",
       "kind": "transport",
@@ -16006,7 +16062,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 272,
+          "sourceLine": 290,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -16070,7 +16126,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 170,
+          "sourceLine": 188,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -16240,6 +16296,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/MergedReimbursementNoticeCard.vue",
+        "apps/web-admin/src/lib/unlinked-file-cleanup.ts",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
@@ -16360,8 +16417,7 @@
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
-        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
-        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
       ],
       "unreachableConsumers": []
     },

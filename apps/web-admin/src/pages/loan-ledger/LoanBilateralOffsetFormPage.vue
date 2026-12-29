@@ -2,7 +2,6 @@
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   cancelLoanBilateralOffset,
@@ -20,10 +19,9 @@ import {
   type ResubmitLoanBilateralOffsetInput,
   type SaveLoanBilateralOffsetDraftInput
 } from "../../api/outbound-loan.api";
-import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, { type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -53,14 +51,6 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-const auth = useAuthStore();
-
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `loan-bilateral-offset:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -68,7 +58,6 @@ const isResubmit = computed(() => Boolean(editId.value));
 const loading = ref(true);
 const submitting = ref(false);
 const savingEntityDraft = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 const queryPreselectWarning = ref("");
@@ -93,7 +82,43 @@ const returnReasonBanner = ref("");
 const editCounterpartyName = ref("");
 const editCounterpartyFallbackCandidate = ref<LoanBilateralOffsetCandidate | null>(null);
 const initialEvidenceFileId = ref<string | null>(null);
-const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const evidenceFiles = ref<JgUploaderFileItem[]>([]);
+function setEvidenceFile(
+  file: { id: string; originalName: string; mimeType?: string; sizeBytes?: number } | null
+) {
+  evidenceFiles.value = file
+    ? [
+        {
+          id: `restored-${file.id}`,
+          fileId: file.id,
+          fileName: file.originalName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          uploadState: "uploaded",
+          uploadedInSession: false,
+          canRemove: true
+        }
+      ]
+    : [];
+}
+const evidenceFile = computed<OutboundLoanPrivateFile | null>({
+  get() {
+    const item = evidenceFiles.value.find((entry) => entry.fileId && entry.uploadState !== "failed");
+    if (!item?.fileId) return null;
+    return {
+      id: item.fileId,
+      originalName: item.fileName,
+      mimeType: item.mimeType || "application/octet-stream",
+      sizeBytes: item.sizeBytes ?? 0
+    };
+  },
+  set(file) {
+    setEvidenceFile(file);
+  }
+});
+const uploading = computed(() =>
+  evidenceFiles.value.some((entry) => entry.uploadState === "uploading")
+);
 const options = ref<LoanBilateralOffsetOptionsResponse | null>(null);
 const draftRecheckWarnings = ref<string[]>([]);
 
@@ -228,7 +253,7 @@ const formDraft = useServerFormDraft({
     form.basisText = readDraftString(data, "basisText");
     form.note = readDraftString(data, "note");
     form.confirmationPassword = "";
-    evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+    setEvidenceFile(extractDraftAttachmentMeta(draft.attachments, "evidence"));
 
     await nextTick();
 
@@ -266,8 +291,7 @@ async function resetFormForNextEntry() {
   form.note = "";
   form.confirmationPassword = "";
   form.idempotencyKey = crypto.randomUUID();
-  evidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+  setEvidenceFile(null);
   draftRecheckWarnings.value = [];
   submitError.value = refreshError;
   await nextTick();
@@ -431,29 +455,18 @@ async function resubmitBilateralOffsetWithCapability(
   return resubmitLoanBilateralOffset(id, payload);
 }
 
-async function onEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function handleEvidenceUpload(file: File, { idempotencyKey }: { idempotencyKey: string }) {
   submitError.value = "";
-  try {
-    evidenceFile.value = canDirectConfirm.value
-      ? await uploadDirectBilateralEvidenceWithCapability(raw, crypto.randomUUID())
-      : await uploadReviewBilateralEvidenceWithCapability(raw, crypto.randomUUID());
-    toastSuccess(`已上传双方确认单：${evidenceFile.value.originalName}`);
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "确认单附件上传失败，请重新选择");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
-}
-
-function clearEvidenceFile() {
-  evidenceFile.value = null;
+  const uploaded = canDirectConfirm.value
+    ? await uploadDirectBilateralEvidenceWithCapability(file, idempotencyKey)
+    : await uploadReviewBilateralEvidenceWithCapability(file, idempotencyKey);
+  toastSuccess(`已上传双方确认单：${uploaded.originalName}`);
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
 function validateBilateralFields(): { normalizedAmount: string } | null {
@@ -686,7 +699,7 @@ async function initPage() {
       form.amountYuan = detail.amountYuan;
       form.basisText = detail.basisText;
       form.note = detail.note ?? "";
-      evidenceFile.value = detail.evidenceFile;
+      setEvidenceFile(detail.evidenceFile);
       initialEvidenceFileId.value = detail.evidenceFile?.id ?? null;
     } else {
       form.offsetOn = options.value.defaultOffsetOn || chinaDateOnly();
@@ -1012,39 +1025,18 @@ onMounted(initPage);
 
         <div class="bilateral-form__field">
           <label>双方确认单附件（选填，支持图片或 PDF，私有加密存储）</label>
-          <DurableFilePicker
-            ref="evidencePickerRef"
-            :model-value="stagedEvidenceFiles"
-            :owner="auth.user?.id || 'loan-bilateral-offset'"
-            :scope="evidencePickerScope"
+          <JgFileUploader
+            v-model="evidenceFiles"
+            variant="compact"
+            :max="1"
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            :limit-bytes="20 * 1024 * 1024"
-            :disabled="uploading || submitting"
-            :run-mutation="runAttachmentMutation"
-            @update:model-value="onEvidenceFilesChange"
+            :max-bytes="20 * 1024 * 1024"
+            :upload="handleEvidenceUpload"
+            :disabled="submitting"
+            preview-reason="双向互抵确认单在线预览"
+            download-reason="双向互抵确认单下载"
+            @error="(msg) => { submitError = msg; }"
           />
-          <div
-            v-if="evidenceFile"
-            class="bilateral-form__upload-row"
-          >
-            <span class="bilateral-form__file-name">
-              已上传：{{ evidenceFile.originalName }}
-            </span>
-            <t-popconfirm
-              theme="danger"
-              content="确认移除该附件？"
-              @confirm="clearEvidenceFile"
-            >
-              <t-button
-                variant="text"
-                theme="danger"
-                size="small"
-                :disabled="submitting"
-              >
-                移除附件
-              </t-button>
-            </t-popconfirm>
-          </div>
         </div>
 
         <div class="bilateral-form__field">
