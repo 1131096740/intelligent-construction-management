@@ -1,6 +1,8 @@
 import * as ExcelJS from "exceljs";
 import { BadRequestException } from "@nestjs/common";
 import { Readable } from "node:stream";
+import { CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
 import { ContractRelationshipLedgerController } from "./contract-relationship-ledger.controller";
 import { ContractRelationshipLedgerQueryDto } from "./dto/contract-relationship-ledger.dto";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -298,5 +300,10 @@ describe("ContractRelationshipLedgerController full-scope contract ledger export
     await expect(
       pipe.transform({ unexpected: "1" }, { type: "query", metatype: ContractRelationshipLedgerQueryDto })
     ).rejects.toBeInstanceOf(BadRequestException);
+
+    // B21: /contract-relationship-ledger/export 必须受导出岗位集约束，不能放行全部读岗位。
+    expect(
+      Reflect.getMetadata(REQUIRED_POSITIONS_KEY, ContractRelationshipLedgerController.prototype.export)
+    ).toEqual(CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS);
   });
 });

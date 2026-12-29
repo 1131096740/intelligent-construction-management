@@ -18,6 +18,7 @@ import { EconomicFinanceNotificationService } from "./economic-finance-notificat
     ContractRelationshipLedgerService,
     EconomicFinanceNotificationService,
     ContractEconomicReviewService
-  ]
+  ],
+  exports: [ContractRelationshipLedgerService]
 })
 export class ContractRelationshipLedgerModule {}

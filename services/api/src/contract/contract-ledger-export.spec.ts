@@ -209,4 +209,32 @@ describe("contract ledger export", () => {
       targetLabel: "合同台账（3 行）"
     });
   });
+
+  it("B21: exports the requested lifecycleLedger view instead of falling back to listRecent when view is provided", async () => {
+    const { service } = serviceWith(rows);
+    const lifecycleSpy = jest.spyOn(service, "lifecycleLedger").mockResolvedValue({
+      rows: [rows[0]],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      summary: { formal_ledger: 1, my_drafts: 1, returned_for_revision: 0, ended: 0 },
+      filteredSummary: { formal_ledger: 1, my_drafts: 1, returned_for_revision: 0, ended: 0 }
+    });
+
+    const result = await service.exportLedger(["project-a", "project-b"], "finance-user", {
+      view: "my_drafts",
+      projectId: "project-a"
+    });
+
+    expect(lifecycleSpy).toHaveBeenCalledWith(
+      "my_drafts",
+      undefined,
+      undefined,
+      ["project-a", "project-b"],
+      "finance-user",
+      undefined,
+      expect.objectContaining({ unpaged: true })
+    );
+    expect(service.listRecent).not.toHaveBeenCalled();
+    const sheet = await workbookOf(result.buffer);
+    expect(sheet.getRow(2).getCell(1).value).toBe("HT-001");
+  });
 });

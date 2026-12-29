@@ -46,6 +46,7 @@ import {
 } from "@nestjs/common";
 import { IsNotEmpty, IsString } from "class-validator";
 import {
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
   CONTRACT_WORKBENCH_VIEWS,
   DRAFT_LEDGER_VIEWS,
@@ -65,6 +66,11 @@ import { ContractNumberingService } from "../contract-workbench/contract-numberi
 import { ContractWorkbenchService } from "../contract-workbench/contract-workbench.service";
 import { PristineDraftDeletionService } from "../contract-workbench/pristine-draft-deletion.service";
 import { ContractReadService } from "./contract-read.service";
+import { ContractWorkbenchUnifiedService } from "./contract-workbench-unified.service";
+import {
+  ContractLedgerCrossCountsQueryDto,
+  ContractWorkbenchUnifiedQueryDto
+} from "./dto/contract-workbench-unified.dto";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { ContractSignedChangeService } from "./contract-signed-change.service";
 import { ContractService } from "./contract.service";
@@ -123,7 +129,8 @@ export class ContractController {
     @Optional() private readonly effectiveTax?: ContractEffectiveTaxService,
     @Optional() private readonly workCompletion?: ContractWorkCompletionService,
     @Optional() private readonly workCompletionApproval?: ContractWorkCompletionApprovalService,
-    @Optional() private readonly workCompletionNotifications?: ContractWorkCompletionNotificationService
+    @Optional() private readonly workCompletionNotifications?: ContractWorkCompletionNotificationService,
+    @Optional() private readonly unifiedWorkbench?: ContractWorkbenchUnifiedService
   ) {}
 
   @Get(":contractVersionId/duty-sms")
@@ -415,6 +422,58 @@ export class ContractController {
       : "all";
     const args = [view, page, pageSize, await this.projectVisibility.visibleProjectIds(user.id), user.id] as const;
     return protocol === undefined ? this.contractRead.workbenchLedger(...args) : this.contractRead.workbenchLedger(...args, protocol);
+  }
+
+  @Get("workbench-unified")
+  @RequireScopedPositions(...CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目、分项目角色与草稿隐私边界严格过滤统一合同工作台")
+  async workbenchUnified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query?: ContractWorkbenchUnifiedQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一合同工作台服务尚未就绪");
+    }
+    return this.unifiedWorkbench.listUnified(user.id, query ?? {});
+  }
+
+  @Get("workbench-unified/export")
+  @RequireScopedPositions(...CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按分项目导出岗位与当前筛选条件全量导出统一合同工作台")
+  async exportWorkbenchUnified(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true })
+    response: { set: (headers: Record<string, string>) => void },
+    @Query() query?: ContractWorkbenchUnifiedQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一合同工作台服务尚未就绪");
+    }
+    const exportableProjectIds = await this.exportableProjectIds(user.id);
+    const result = await this.unifiedWorkbench.exportUnified(
+      user.id,
+      exportableProjectIds,
+      query ?? {}
+    );
+    response.set({
+      "Content-Type": XLSX_MIME,
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
+      "Content-Length": String(result.buffer.length)
+    });
+    return new StreamableFile(result.buffer);
+  }
+
+  @Get("ledger-cross-counts")
+  @RequireScopedPositions(...CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS)
+  @ServiceScopedAuth("服务层按登录人可见项目返回工作台办理中与台账已生效同源对账计数")
+  async ledgerCrossCounts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query?: ContractLedgerCrossCountsQueryDto
+  ) {
+    if (!this.unifiedWorkbench) {
+      throw new InternalServerErrorException("统一合同工作台服务尚未就绪");
+    }
+    return this.unifiedWorkbench.getLedgerCrossCounts(user.id, query?.projectId);
   }
 
   @Get("ledger-export")

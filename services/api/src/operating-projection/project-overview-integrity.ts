@@ -106,7 +106,7 @@ function parseAsOfBounds(asOf: Date | string | undefined): { date: Date; day: st
   const trimmed = asOf.trim();
   if (!trimmed) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const parsed = new Date(`${trimmed}T23:59:59.999Z`);
+    const parsed = new Date(`${trimmed}T23:59:59.999+08:00`);
     if (Number.isNaN(parsed.getTime())) return null;
     return { date: parsed, day: trimmed };
   }

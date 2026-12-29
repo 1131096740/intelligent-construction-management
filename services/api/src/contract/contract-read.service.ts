@@ -60,6 +60,7 @@ import {
   CONTRACT_INVOICE_TYPES,
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
   CONTRACT_VERSION_STATUSES,
+  DRAFT_LEDGER_VIEWS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canCreatePaymentFromSettlementStatus,
   canUseCurrentContractApprovalForm,
@@ -970,87 +971,89 @@ export class ContractReadService {
       Record<string, unknown>,
       { projectId: string; occurredAt: string | null }
     >();
-    const classified = contracts.flatMap<Record<string, unknown>>((contract) => {
-      const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
-      const visibility = this.resolveLedgerVisibility(projectRoleKeys, contract, actorUserId, participantIds);
-      if (visibility === "none") return [];
-      const all = versionsByContract.get(contract.id) ?? [];
-      const lifecycle = projectContractDraftLifecycleViews(
-        contract,
-        all,
-        lifecycleByVersion,
-        actorUserId,
-        projectRoleKeys
-      );
-      const rowVersion = lifecycle.versionByView[view];
-      if (!lifecycle.matches[view] || !rowVersion) return [];
-      if (view === "formal_ledger" && isBridgedChangeSupplementCarrier(contract, rowVersion)) return [];
-      const draftLifecycle = lifecycleByVersion.get(rowVersion.id);
-      if (!draftLifecycle) return [];
-      if (visibility === "summary") {
-        // Employee summary never leaves the protected formal ledger; the
-        // lifecycle view matcher already prevents drafts from appearing.
-        if (
-          draftLifecycle.contractLifecycleStage !== "protected_formal" ||
-          contract.voidedAt != null
-        ) {
-          return [];
-        }
-        const summaryRow = this.contractEmployeeSummaryRow(
+    const buildClassifiedForView = (targetView: DraftLedgerView) =>
+      contracts.flatMap<Record<string, unknown>>((contract) => {
+        const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
+        const visibility = this.resolveLedgerVisibility(projectRoleKeys, contract, actorUserId, participantIds);
+        if (visibility === "none") return [];
+        const all = versionsByContract.get(contract.id) ?? [];
+        const lifecycle = projectContractDraftLifecycleViews(
           contract,
-          rowVersion,
-          projectById.get(contract.projectId)
+          all,
+          lifecycleByVersion,
+          actorUserId,
+          projectRoleKeys
         );
-        filterMetaByRow.set(summaryRow, {
-          projectId: contract.projectId,
-          occurredAt: contract.updatedAt.toISOString()
-        });
-        return [summaryRow];
-      }
-      const initiatorName = contract.ownerUserId
-        ? initiatorNamesById.get(contract.ownerUserId)
-        : undefined;
-      const rowTakeover = takeoverByVersion.get(rowVersion.id);
-      const canCreatePayment =
-        view === "formal_ledger" &&
-        canPerform("payment.create", projectRoleKeys) &&
-        this.isContractPaymentReady(contract, rowVersion, rowTakeover);
-      const displayRowVersion = pendingV2ArchiveReviewIds.has(rowVersion.id)
-        ? { ...rowVersion, status: "pending_archive_confirm" }
-        : rowVersion;
-      return [this.contractLedgerRow(
-        contract,
-        displayRowVersion,
-        termsByVersion.get(rowVersion.id),
-        projectById.get(contract.projectId),
-        {
-          ...(initiatorName ? { initiatorName } : {}),
-          contractVersionId: rowVersion.id,
-          contractLifecycleStage: draftLifecycle.contractLifecycleStage,
-          contractLifecycleCapabilities: draftLifecycle.capabilities,
-          lifecycleKind: draftLifecycle.lifecycleKind,
-          lifecycleBlockers: draftLifecycle.blockers,
-          draftRevision: rowVersion.draftRevision,
-          lifecycleUpdatedAt: rowVersion.updatedAt.toISOString(),
-          abandonedAt: rowVersion.abandonedAt?.toISOString() ?? null,
-          abandonReason: rowVersion.abandonReason ?? null,
-          canCreatePayment,
-          copyAvailable: view === "ended" &&
-            draftLifecycle.contractLifecycleStage === "deleting" &&
-            rowVersion.status === "abandoned" &&
-            rowVersion.changeType === "original" && rowVersion.versionNo === 1 &&
-            contract.ownerUserId === actorUserId,
-          ...this.contractTakeoverLedgerProjection(
+        const rowVersion = lifecycle.versionByView[targetView];
+        if (!lifecycle.matches[targetView] || !rowVersion) return [];
+        if (targetView === "formal_ledger" && isBridgedChangeSupplementCarrier(contract, rowVersion)) return [];
+        const draftLifecycle = lifecycleByVersion.get(rowVersion.id);
+        if (!draftLifecycle) return [];
+        if (visibility === "summary") {
+          // Employee summary never leaves the protected formal ledger; the
+          // lifecycle view matcher already prevents drafts from appearing.
+          if (
+            draftLifecycle.contractLifecycleStage !== "protected_formal" ||
+            contract.voidedAt != null
+          ) {
+            return [];
+          }
+          const summaryRow = this.contractEmployeeSummaryRow(
             contract,
             rowVersion,
-            rowTakeover,
-            takeoverReadableProjectIds.has(contract.projectId)
-          )
-        },
-        numericProtocol,
-        effectiveChangeAmounts.get(rowVersion.id)
-      )];
-    });
+            projectById.get(contract.projectId)
+          );
+          filterMetaByRow.set(summaryRow, {
+            projectId: contract.projectId,
+            occurredAt: contract.updatedAt.toISOString()
+          });
+          return [summaryRow];
+        }
+        const initiatorName = contract.ownerUserId
+          ? initiatorNamesById.get(contract.ownerUserId)
+          : undefined;
+        const rowTakeover = takeoverByVersion.get(rowVersion.id);
+        const canCreatePayment =
+          targetView === "formal_ledger" &&
+          canPerform("payment.create", projectRoleKeys) &&
+          this.isContractPaymentReady(contract, rowVersion, rowTakeover);
+        const displayRowVersion = pendingV2ArchiveReviewIds.has(rowVersion.id)
+          ? { ...rowVersion, status: "pending_archive_confirm" }
+          : rowVersion;
+        return [this.contractLedgerRow(
+          contract,
+          displayRowVersion,
+          termsByVersion.get(rowVersion.id),
+          projectById.get(contract.projectId),
+          {
+            ...(initiatorName ? { initiatorName } : {}),
+            contractVersionId: rowVersion.id,
+            contractLifecycleStage: draftLifecycle.contractLifecycleStage,
+            contractLifecycleCapabilities: draftLifecycle.capabilities,
+            lifecycleKind: draftLifecycle.lifecycleKind,
+            lifecycleBlockers: draftLifecycle.blockers,
+            draftRevision: rowVersion.draftRevision,
+            lifecycleUpdatedAt: rowVersion.updatedAt.toISOString(),
+            abandonedAt: rowVersion.abandonedAt?.toISOString() ?? null,
+            abandonReason: rowVersion.abandonReason ?? null,
+            canCreatePayment,
+            copyAvailable: targetView === "ended" &&
+              draftLifecycle.contractLifecycleStage === "deleting" &&
+              rowVersion.status === "abandoned" &&
+              rowVersion.changeType === "original" && rowVersion.versionNo === 1 &&
+              contract.ownerUserId === actorUserId,
+            ...this.contractTakeoverLedgerProjection(
+              contract,
+              rowVersion,
+              rowTakeover,
+              takeoverReadableProjectIds.has(contract.projectId)
+            )
+          },
+          numericProtocol,
+          effectiveChangeAmounts.get(rowVersion.id)
+        )];
+      });
+    const classified = buildClassifiedForView(view);
     const summary = {
       formal_ledger: this.lifecycleCount(
         contracts,
@@ -1095,6 +1098,27 @@ export class ContractReadService {
       : sortLedgerRows(classified, "createdAt", "desc", {
           createdAt: (row) => (typeof row.createdAt === "string" ? new Date(row.createdAt) : null)
         });
+    const filteredSummary =
+      options && hasLedgerExportFilters(options.query)
+        ? {
+            formal_ledger:
+              view === "formal_ledger"
+                ? matching.length
+                : this.filterAndSortLedgerRows(buildClassifiedForView("formal_ledger"), options.query, filterMetaByRow).length,
+            my_drafts:
+              view === "my_drafts"
+                ? matching.length
+                : this.filterAndSortLedgerRows(buildClassifiedForView("my_drafts"), options.query, filterMetaByRow).length,
+            returned_for_revision:
+              view === "returned_for_revision"
+                ? matching.length
+                : this.filterAndSortLedgerRows(buildClassifiedForView("returned_for_revision"), options.query, filterMetaByRow).length,
+            ended:
+              view === "ended"
+                ? matching.length
+                : this.filterAndSortLedgerRows(buildClassifiedForView("ended"), options.query, filterMetaByRow).length
+          }
+        : { ...summary };
     const start = (page - 1) * pageSize;
     const pageRows = options?.unpaged ? matching : matching.slice(start, start + pageSize);
     if (!options?.unpaged) {
@@ -1104,7 +1128,8 @@ export class ContractReadService {
     return {
       rows: pageRows,
       meta: { page, pageSize, total: matching.length, totalPages: Math.ceil(matching.length / pageSize) },
-      summary
+      summary,
+      filteredSummary
     };
   }
 
@@ -1368,11 +1393,18 @@ export class ContractReadService {
       } else if (status === "draft") {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
-        row.currentHandlerSubtitle = "草稿待提交";
-      } else if (status === "returned" || status === "rejected" || status === "approval_rejected") {
+        row.currentHandlerSubtitle =
+          row.contractLifecycleStage === "returned_editable" ? "已退回待修改" : "草稿待提交";
+      } else if (status === "returned") {
         row.currentHandlerNames = initiatorName ? [initiatorName] : [];
         row.currentHandlerMode = "single";
         row.currentHandlerSubtitle = "已退回待修改";
+      } else if (status === "approval_rejected" || status === "rejected" || status === "abandoned" || status === "voided") {
+        // B15：永久驳回/放弃/作废属终态，不再挂经办人待办，也不错标「已退回待修改」。
+        row.currentHandlerNames = [];
+        row.currentHandlerMode = "single";
+        row.currentHandlerSubtitle =
+          status === "abandoned" ? "已放弃（已结束）" : status === "voided" ? "已作废（已结束）" : "审批已驳回（已结束）";
       } else if (versionId && status === "pending_archive_confirm") {
         const holders = roleHolders.get(versionId) ?? [];
         row.currentHandlerNames = holders;
@@ -1474,8 +1506,15 @@ export class ContractReadService {
       actorUserId
     );
     const query = normalizeLedgerExportQuery(rawQuery);
-    const sorted = rawQuery?.scope === "formal_ledger"
-      ? (await this.lifecycleLedger("formal_ledger", undefined, undefined, exportableProjectIds, actorUserId, numericProtocol, {
+    const requestedView =
+      typeof rawQuery?.view === "string" &&
+      (DRAFT_LEDGER_VIEWS as readonly string[]).includes(rawQuery.view)
+        ? (rawQuery.view as DraftLedgerView)
+        : rawQuery?.scope === "formal_ledger"
+          ? "formal_ledger"
+          : null;
+    const sorted = requestedView
+      ? (await this.lifecycleLedger(requestedView, undefined, undefined, exportableProjectIds, actorUserId, numericProtocol, {
           query,
           unpaged: true
         })).rows
