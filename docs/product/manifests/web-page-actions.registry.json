@@ -805,31 +805,6 @@
       ]
     },
     {
-      "id": "contract-approval.download-form",
-      "usage": "background",
-      "routePaths": [
-        "/合同管理/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadContractApprovalFormWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActionKeys",
-        "key": "download_approval_form"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "downloadApprovalForm"
-        }
-      ]
-    },
-    {
       "id": "contract-approval.transfer",
       "usage": "background",
       "routePaths": [
@@ -1941,13 +1916,12 @@
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "downloadPaymentApprovalFormWithCapability"
+        "handler": "downloadParentPlanApprovalPdfWithCapability"
       },
       "semantic": "business_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "download_approval_form"
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canDownloadPdf"
       },
       "wrappers": [
         {
@@ -2966,31 +2940,6 @@
         {
           "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
           "name": "uploadSpotProcurementExecutionVoucherFile"
-        }
-      ]
-    },
-    {
-      "id": "settlement-detail.approval-pdf",
-      "usage": "background",
-      "routePaths": [
-        "/结算管理/:settlementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadSettlementApprovalPdfWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "download_approval_form"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-          "name": "downloadSettlementLatestApprovalPdf"
         }
       ]
     },
@@ -8643,31 +8592,6 @@
       ]
     },
     {
-      "id": "external-contract.approval-form.download",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/表外对上/:applicationId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "handleDownloadApprovalPdf"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "detail.availableActions",
-        "key": "download_approval_form"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "downloadApprovalForm"
-        }
-      ]
-    },
-    {
       "id": "external-contract.private-file.download",
       "usage": "background",
       "routePaths": [
@@ -12432,54 +12356,6 @@
         {
           "apiFile": "apps/web-admin/src/api/payment-plan.api.ts",
           "name": "rejectPaymentPlan"
-        }
-      ]
-    },
-    {
-      "id": "payment-plan.detail.pdf-preview",
-      "usage": "background",
-      "routePaths": [
-        "/项目资金计划/:planId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "previewPaymentPlanPdfWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.availableActions.canPreviewPdf"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "downloadApprovalForm"
-        }
-      ]
-    },
-    {
-      "id": "payment-plan.detail.pdf-download",
-      "usage": "background",
-      "routePaths": [
-        "/项目资金计划/:planId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "downloadPaymentPlanPdfWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.availableActions.canDownloadPdf"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "downloadApprovalForm"
         }
       ]
     },

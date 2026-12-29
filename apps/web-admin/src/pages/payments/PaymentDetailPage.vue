@@ -2869,16 +2869,19 @@ const canReadPaymentPlan = computed(() =>
   ])
 );
 
+async function downloadParentPlanApprovalPdfWithCapability(planId: string) {
+  const capability = await fetchPaymentPlanDetail(planId);
+  const operationAllowed = capability.availableActions.canDownloadPdf;
+  if (!operationAllowed) throw new Error("当前状态或岗位无权下载父资金计划审批单 PDF");
+  return downloadApprovalFormRequest(PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE, planId, {});
+}
+
 function downloadParentPlanApprovalPdf() {
   const planId = paymentDetail.value?.paymentPlanId;
   if (!planId || !canReadPaymentPlan.value) return;
-  return runPaymentAction("parentPlanApprovalForm", async () => {
-    const capability = await fetchPaymentPlanDetail(planId);
-    if (!capability.availableActions.canDownloadPdf) {
-      throw new Error("当前状态或岗位无权下载父资金计划审批单 PDF");
-    }
-    return downloadApprovalFormRequest(PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE, planId, {});
-  });
+  return runPaymentAction("parentPlanApprovalForm", () =>
+    downloadParentPlanApprovalPdfWithCapability(planId)
+  );
 }
 
 async function generatePaymentPdfArchiveWithCapability(paymentId: string) {

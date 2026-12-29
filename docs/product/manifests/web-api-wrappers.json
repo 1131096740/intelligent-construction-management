@@ -14,7 +14,7 @@
     "mainRequestBindingCount": 826,
     "ticketFollowupCount": 3,
     "requestEdgeCount": 775,
-    "productionConsumerCount": 759,
+    "productionConsumerCount": 758,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -15855,9 +15855,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
-        "apps/web-admin/src/pages/payment-plans/PaymentPlanDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -19271,9 +19268,7 @@
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
+      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -23539,6 +23534,12 @@
       "wrapper": "uploadSpotProcurementRefundVoucherFile",
       "classification": "unreferenced",
       "reason": "Internal helper called by active uploadSpotProcurementRefundVoucherForPayment in spot-procurement.api.ts (PAY-14~16)."
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "wrapper": "downloadSettlementLatestApprovalPdf",
+      "classification": "test_only",
+      "reason": "Superseded in production UI by unified ApprovalDocumentDownload inside ApprovalProgressPanel; retained for API/E2E compatibility tests."
     }
   ],
   "authTransportExceptions": [
