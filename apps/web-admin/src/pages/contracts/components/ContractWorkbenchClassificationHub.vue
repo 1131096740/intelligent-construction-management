@@ -14,81 +14,6 @@
         :close="false"
         message="自营总包项目仅办理表内合同，无表外/对上合同"
       />
-      <div
-        class="classification-hub__subtotals"
-        role="group"
-        aria-label="分口径独立小计（对上与业主主合同不并入下游总额）"
-      >
-        <t-button
-          variant="outline"
-          class="subtotal-card"
-          :class="{ 'is-active': selectedCategory === 'inside' }"
-          :aria-pressed="selectedCategory === 'inside'"
-          data-subtotal-category="inside"
-          @click="emit('update:selectedCategory', 'inside')"
-        >
-          <span class="subtotal-card__body">
-            <span class="subtotal-card__title">表内合同（我方与下游）</span>
-            <strong class="subtotal-card__value">{{ insideCount }} 份</strong>
-            <span class="subtotal-card__meta">
-              {{ insideKnownAmountText ? `已生效固定额 ${insideKnownAmountText}` : "以正式台账为准" }}
-            </span>
-          </span>
-        </t-button>
-
-        <t-button
-          v-if="!isSelectedProjectSelfOperated"
-          variant="outline"
-          class="subtotal-card"
-          :class="{ 'is-active': selectedCategory === 'outside' }"
-          :aria-pressed="selectedCategory === 'outside'"
-          data-subtotal-category="outside"
-          @click="emit('update:selectedCategory', 'outside')"
-        >
-          <span class="subtotal-card__body">
-            <span class="subtotal-card__title">表外合同（施工企业与下游）</span>
-            <strong class="subtotal-card__value">{{ outsideRows.length }} 份</strong>
-            <span class="subtotal-card__meta">
-              {{ outsideKnownAmountText }} · 审批/归档中 {{ outsidePendingCount }} 份
-            </span>
-          </span>
-        </t-button>
-
-        <t-button
-          v-if="!isSelectedProjectSelfOperated"
-          variant="outline"
-          class="subtotal-card"
-          :class="{ 'is-active': selectedCategory === 'upward' }"
-          :aria-pressed="selectedCategory === 'upward'"
-          data-subtotal-category="upward"
-          @click="emit('update:selectedCategory', 'upward')"
-        >
-          <span class="subtotal-card__body">
-            <span class="subtotal-card__title">对上合同（施工企业与我方）</span>
-            <strong class="subtotal-card__value">{{ upwardRows.length }} 份</strong>
-            <span class="subtotal-card__meta">
-              单独小计 {{ upwardKnownAmountText }}（不并入下游总额）
-            </span>
-          </span>
-        </t-button>
-
-        <t-button
-          variant="outline"
-          class="subtotal-card"
-          :class="{ 'is-active': selectedCategory === 'owner' }"
-          :aria-pressed="selectedCategory === 'owner'"
-          data-subtotal-category="owner"
-          @click="emit('update:selectedCategory', 'owner')"
-        >
-          <span class="subtotal-card__body">
-            <span class="subtotal-card__title">业主主合同（业主与施工企业）</span>
-            <strong class="subtotal-card__value">{{ scopedOwnerContracts.length }} 份</strong>
-            <span class="subtotal-card__meta">
-              有效总包额 {{ ownerEffectiveTotalText }}（下游超额预警基准）
-            </span>
-          </span>
-        </t-button>
-      </div>
 
       <BusinessFeedback
         v-if="loadError"
@@ -106,8 +31,8 @@
         <p class="classification-hub__hint">
           {{
             isSelectedProjectSelfOperated
-              ? "当前展示该项目全部 2 类合同（表内合同、业主主合同）；下方仍可按表内合同生命周期继续筛选与办理。"
-              : "当前汇总展示全部 4 类合同（表内合同、表外合同、对上合同、业主主合同）；下方同步保留表内合同完整生命周期台账。"
+              ? `分口径小计：表内 ${insideKnownAmountText || "以正式台账为准"} · 业主有效总包额 ${ownerEffectiveTotalText}（下游超额预警基准）；切至「表内合同」可按生命周期筛查与办理。`
+              : `分口径小计：表内 ${insideKnownAmountText || "以正式台账为准"} · 表外 ${outsideKnownAmountText}（审批/归档中 ${outsidePendingCount} 份）· 对上单独小计 ${upwardKnownAmountText}（不并入下游总额）· 业主有效总包额 ${ownerEffectiveTotalText}（下游超额预警基准）。`
           }}
         </p>
       </div>
@@ -117,25 +42,8 @@
         class="classification-hub__toolbar"
       >
         <p class="classification-hub__hint">
-          表内合同为我方公司（甲方）与下游单位（乙方）签约；未签合同走新建送审，老项目已有历史结/付款合同走历史接管。
+          表内合同（我方公司与下游单位签约）：{{ insideKnownAmountText ? `已生效固定额 ${insideKnownAmountText}` : "以正式台账为准" }}；新建送审或历史接管请从页顶操作入口发起。
         </p>
-        <div
-          v-if="canManageContracts"
-          class="classification-hub__actions"
-        >
-          <JgBusinessRecordLink
-            to="/合同工作台/新建"
-            appearance="button-primary"
-            size="medium"
-            label="新建表内合同（送审）"
-          />
-          <JgBusinessRecordLink
-            :to="{ path: '/历史合同接管', query: { relationship: 'in_ledger' } }"
-            appearance="button-outline"
-            size="medium"
-            label="表内历史合同接管"
-          />
-        </div>
       </div>
 
       <div
@@ -143,32 +51,8 @@
         class="classification-hub__toolbar"
       >
         <p class="classification-hub__hint">
-          表外合同汇总了新签送审、已签补录及历史接管的施工企业对下游合同；已生效合同可直接发起施工企业付款需求。
+          表外合同（施工企业与下游签约）：{{ outsideKnownAmountText }} · 审批/归档中 {{ outsidePendingCount }} 份；已生效合同可直接发起施工企业付款需求。
         </p>
-        <div
-          v-if="canManageContracts && !isSelectedProjectSelfOperated"
-          class="classification-hub__actions"
-        >
-          <JgBusinessRecordLink
-            :to="{ path: '/合同工作台/表外对上新建', query: { type: 'outside' } }"
-            appearance="button-primary"
-            size="medium"
-            label="新建表外合同（送审）"
-          />
-          <t-button
-            size="medium"
-            variant="outline"
-            @click="emit('quick-record', 'outside')"
-          >
-            补录已签表外合同
-          </t-button>
-          <JgBusinessRecordLink
-            :to="{ path: '/历史合同接管', query: { relationship: 'affiliate' } }"
-            appearance="button-outline"
-            size="medium"
-            label="表外历史合同接管"
-          />
-        </div>
       </div>
 
       <div
@@ -176,32 +60,8 @@
         class="classification-hub__toolbar"
       >
         <p class="classification-hub__hint">
-          对上合同为施工企业（甲方）与我方参与公司（乙方）之间的内部往来依据，仅作本类单独小计，不计入项目合并下游合同额及项目成本。
+          对上合同（施工企业与我方参与公司）：单独小计 {{ upwardKnownAmountText }}（不并入项目合并下游合同额及项目成本）。
         </p>
-        <div
-          v-if="canManageContracts && !isSelectedProjectSelfOperated"
-          class="classification-hub__actions"
-        >
-          <JgBusinessRecordLink
-            :to="{ path: '/合同工作台/表外对上新建', query: { type: 'upward' } }"
-            appearance="button-primary"
-            size="medium"
-            label="新建对上合同（送审）"
-          />
-          <t-button
-            size="medium"
-            variant="outline"
-            @click="emit('quick-record', 'upward')"
-          >
-            补录已签对上合同
-          </t-button>
-          <JgBusinessRecordLink
-            :to="{ path: '/历史合同接管', query: { relationship: 'upward' } }"
-            appearance="button-outline"
-            size="medium"
-            label="对上历史合同接管"
-          />
-        </div>
       </div>
 
       <div
@@ -209,20 +69,17 @@
         class="classification-hub__toolbar"
       >
         <p class="classification-hub__hint">
-          业主主合同为业主单位（甲方）与施工企业（乙方）之间的总包主合同；确认生效后用于项目下游合同总额超额风险校核，不并入下游分包总额。
+          业主主合同（业主单位与施工企业总包主合同）：有效总包额 {{ ownerEffectiveTotalText }}（下游合同总额超额预警基准，不并入下游分包总额）。
         </p>
-        <div
-          v-if="canManageContracts"
-          class="classification-hub__actions"
-        >
-          <t-button
-            size="medium"
-            theme="primary"
-            @click="emit('quick-record', 'owner')"
-          >
-            登记业主主合同
-          </t-button>
-        </div>
+      </div>
+
+      <div
+        v-else-if="selectedCategory === 'relationship'"
+        class="classification-hub__toolbar"
+      >
+        <p class="classification-hub__hint">
+          按表内、表外、对上与业主四类签约关系独立对账，并办理经济重复与履约范围复核。
+        </p>
       </div>
     </template>
 
@@ -808,7 +665,7 @@ import {
   type ContractLedgerRow
 } from "../contract-list.config";
 
-export type ContractWorkbenchCategory = "all" | "inside" | "outside" | "upward" | "owner";
+export type ContractWorkbenchCategory = "all" | "inside" | "outside" | "upward" | "owner" | "relationship";
 
 type SourceKey = "approved_new_contract" | "post_sign_record" | "legacy_takeover";
 type TagTone = "default" | "primary" | "warning" | "danger" | "success";
@@ -843,7 +700,7 @@ interface ClassifiedContractRow {
 }
 
 interface AllCategoryContractRow extends ClassifiedContractRow {
-  categoryKey: Exclude<ContractWorkbenchCategory, "all">;
+  categoryKey: Exclude<ContractWorkbenchCategory, "all" | "relationship">;
   categoryLabel: string;
   categoryTone: TagTone;
   detailTo: string | { path: string; query?: Record<string, string | undefined> };
@@ -867,7 +724,6 @@ function toggleHubStatusQuickFilter(label: string) {
 
 const emit = defineEmits<{
   "update:selectedCategory": [value: ContractWorkbenchCategory];
-  "quick-record": [target: "outside" | "upward" | "owner"];
 }>();
 
 const auth = useAuthStore();
@@ -1408,7 +1264,10 @@ const categoryTabs = computed<JgLedgerCardTab[]>(() => {
       { value: "upward", label: "对上合同", count: upwardRows.value.length }
     );
   }
-  tabs.push({ value: "owner", label: "业主主合同", count: scopedOwnerContracts.value.length });
+  tabs.push(
+    { value: "owner", label: "业主主合同", count: scopedOwnerContracts.value.length },
+    { value: "relationship", label: "签约关系对账" }
+  );
   return tabs;
 });
 
@@ -1740,7 +1599,7 @@ const insideKnownAmountText = computed(() => {
   if (!ledgerMatchesProjectScope.value) {
     return insideLedgerRows.value.length ? sumKnownCents(insideLedgerRows.value) : "¥0.00";
   }
-  const insideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "inside");
+  const insideTotal = relationshipLedger.value?.totals?.find((item) => item.relationship === "inside");
   if (!insideTotal) return "";
   return insideTotal.knownAmountYuan
     ? formatYuanDisplay(insideTotal.knownAmountYuan)
@@ -1749,7 +1608,7 @@ const insideKnownAmountText = computed(() => {
 const outsideKnownAmountText = computed(() => {
   if (props.isSelectedProjectSelfOperated) return "已生效 ¥0.00";
   if (ledgerMatchesProjectScope.value) {
-    const outsideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "outside");
+    const outsideTotal = relationshipLedger.value?.totals?.find((item) => item.relationship === "outside");
     if (outsideTotal) {
       return `已生效 ${outsideTotal.knownAmountYuan ? formatYuanDisplay(outsideTotal.knownAmountYuan) : `¥${centsTextToYuanText(outsideTotal.knownAmountCents)}`}`;
     }
@@ -1759,7 +1618,7 @@ const outsideKnownAmountText = computed(() => {
 const upwardKnownAmountText = computed(() => {
   if (props.isSelectedProjectSelfOperated) return "¥0.00";
   if (ledgerMatchesProjectScope.value) {
-    const upwardTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "upward");
+    const upwardTotal = relationshipLedger.value?.totals?.find((item) => item.relationship === "upward");
     if (upwardTotal) {
       return upwardTotal.knownAmountYuan
         ? formatYuanDisplay(upwardTotal.knownAmountYuan)
@@ -1843,7 +1702,7 @@ async function loadAll() {
   if (seq !== loadSeq) return;
 
   if (appsRes.status === "fulfilled") {
-    externalApps.value = appsRes.value;
+    externalApps.value = Array.isArray(appsRes.value) ? appsRes.value : [];
   } else {
     errors.push("新签表外/对上审批列表读取受限");
   }
@@ -1855,8 +1714,11 @@ async function loadAll() {
   }
 
   if (ownersRes.status === "fulfilled") {
-    ownerContracts.value = ownersRes.value.contracts;
-    ownerEffectiveTotalCents.value = ownersRes.value.summary.effectiveFixedTotalCents;
+    ownerContracts.value = Array.isArray(ownersRes.value?.contracts)
+      ? ownersRes.value.contracts
+      : [];
+    ownerEffectiveTotalCents.value =
+      ownersRes.value?.summary?.effectiveFixedTotalCents ?? "0";
     const missingProjectIds = Array.from(
       new Set(
         ownerContracts.value
@@ -1934,65 +1796,6 @@ defineExpose({ refresh: loadAll });
   display: none;
 }
 
-.classification-hub__subtotals {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--jg-space-sm);
-}
-
-.subtotal-card {
-  height: auto;
-  width: 100%;
-  min-width: 0;
-  justify-content: flex-start;
-  align-items: flex-start;
-  text-align: left;
-  white-space: normal;
-  padding: var(--jg-space-md);
-  border-radius: var(--jg-radius-panel);
-  border-color: var(--jg-color-border);
-  background: var(--jg-color-bg-muted);
-  cursor: pointer;
-}
-
-.subtotal-card :deep(.t-button__text) {
-  display: block;
-  width: 100%;
-  min-width: 0;
-}
-
-.subtotal-card.is-active {
-  border-color: var(--jg-color-brand);
-  background: var(--jg-color-bg-surface);
-}
-
-.subtotal-card__body {
-  display: grid;
-  gap: var(--jg-space-xs);
-  width: 100%;
-  min-width: 0;
-  text-align: left;
-  color: var(--jg-color-text-primary);
-}
-
-.subtotal-card__title {
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-regular);
-  color: var(--jg-color-text-secondary);
-}
-
-.subtotal-card__value {
-  font-size: var(--jg-font-size-section-title);
-  font-weight: var(--jg-font-weight-semibold);
-  font-variant-numeric: tabular-nums;
-}
-
-.subtotal-card__meta {
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-regular);
-  color: var(--jg-color-text-tertiary);
-}
-
 .classification-hub__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -2007,7 +1810,6 @@ defineExpose({ refresh: loadAll });
   color: var(--jg-color-text-secondary);
 }
 
-.classification-hub__actions,
 .classification-hub__row-actions,
 .classification-hub__quick-chips {
   display: flex;
@@ -2042,37 +1844,7 @@ defineExpose({ refresh: loadAll });
   margin: 0;
 }
 
-@media (max-width: 1023px) {
-  .classification-hub__subtotals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 767px) {
-  .classification-hub__subtotals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--jg-space-xs);
-  }
-
-  .subtotal-card {
-    min-height: 52px;
-    padding: var(--jg-space-sm) var(--jg-space-sm-plus);
-  }
-
-  .subtotal-card__title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .subtotal-card__value {
-    font-size: var(--jg-font-size-body);
-  }
-
-  .subtotal-card__meta {
-    display: none;
-  }
-
   .classification-hub__filter-select,
   .classification-hub__advanced-field {
     flex: 1 1 100%;

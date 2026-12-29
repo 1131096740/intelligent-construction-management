@@ -357,7 +357,7 @@ describe("self-operated guards across contract workbenches, cash return, home co
     for (const hook of mountedHooks) await hook();
     await flush();
 
-    expect(vm.categoryTabs.value.map((t) => t.value)).toEqual(["all", "inside", "owner"]);
+    expect(vm.categoryTabs.value.map((t) => t.value)).toEqual(["all", "inside", "owner", "relationship"]);
     expect(vm.sortedOwnerContracts.value).toHaveLength(1);
     expect(vm.ownerContractorPartyName(vm.sortedOwnerContracts.value[0]!)).toBe("我方总包建设有限公司");
     scope.stop();

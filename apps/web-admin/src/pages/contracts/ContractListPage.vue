@@ -112,11 +112,10 @@
       :can-manage-contracts="canManageContracts"
       :selected-project-id="serverFilters.projectId"
       :is-selected-project-self-operated="isSelectedProjectSelfOperated"
-      @quick-record="openQuickRecordPicker"
     />
 
     <JgLedgerCard
-      v-if="!showFullFormalLedger && (formalLedgerOnly || selectedCategory === 'all' || selectedCategory === 'inside')"
+      v-if="!showFullFormalLedger && (formalLedgerOnly || selectedCategory === 'inside')"
       :active-tab="activeTab"
       class="data-section"
       :tabs="formalLedgerOnly ? undefined : workbenchTabs"
@@ -633,15 +632,10 @@
       </template>
     </JgLedgerCard>
 
-    <div
-      v-if="!formalLedgerOnly"
-      ref="relationshipLedgerAnchor"
-    >
-      <ContractRelationshipLedger
-        v-if="relationshipLedgerMounted"
-        initial-section="contracts"
-      />
-    </div>
+    <ContractRelationshipLedger
+      v-if="!formalLedgerOnly && selectedCategory === 'relationship'"
+      initial-section="contracts"
+    />
   </section>
 </template>
 
@@ -655,7 +649,7 @@ import {
   hasNavigationEntryAccess,
   type DraftLedgerView
 } from "@jiangkong/shared-domain";
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from "vue";
 const ContractRelationshipLedger = defineAsyncComponent(() =>
   import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
 );
@@ -781,7 +775,26 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
     : requested;
 }
 const activeTab = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
-const selectedCategory = ref<ContractWorkbenchCategory>("all");
+function hasRelationshipLedgerQuery(query: typeof route.query): boolean {
+  return Boolean(query.ledgerSection || query.contractHandling || query.reviewId);
+}
+function hasExplicitSingleQuery(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) {
+    return value.some((item) => typeof item === "string" && item.trim().length > 0);
+  }
+  return false;
+}
+function hasInsideLifecycleQuery(query: typeof route.query): boolean {
+  return hasExplicitSingleQuery(query.view) || hasExplicitSingleQuery(query.status);
+}
+function resolveInitialContractCategory(): ContractWorkbenchCategory {
+  if (props.formalLedgerOnly) return "inside";
+  if (hasRelationshipLedgerQuery(route.query)) return "relationship";
+  if (hasInsideLifecycleQuery(route.query)) return "inside";
+  return "all";
+}
+const selectedCategory = ref<ContractWorkbenchCategory>(resolveInitialContractCategory());
 const isSelectedProjectSelfOperated = ref(false);
 let selectedProjectProfileSeq = 0;
 
@@ -1687,12 +1700,23 @@ watch(canManageContracts, (allowed) => {
   if (allowed || activeTab.value !== "my_drafts") return;
   activeTab.value = "formal_ledger";
 });
-
-const relationshipLedgerAnchor = ref<HTMLElement | null>(null);
-const relationshipLedgerMounted = ref(
-  Boolean(route.query.ledgerSection || route.query.contractHandling)
+watch(
+  () => [route.query.ledgerSection, route.query.contractHandling, route.query.reviewId] as const,
+  ([ledgerSection, contractHandling, reviewId]) => {
+    if (!props.formalLedgerOnly && (ledgerSection || contractHandling || reviewId)) {
+      selectedCategory.value = "relationship";
+    }
+  }
 );
-let relationshipLedgerObserver: IntersectionObserver | null = null;
+watch(
+  () => [route.query.view, route.query.status] as const,
+  ([view, status]) => {
+    if (props.formalLedgerOnly || hasRelationshipLedgerQuery(route.query)) return;
+    if (hasExplicitSingleQuery(view) || hasExplicitSingleQuery(status)) {
+      selectedCategory.value = "inside";
+    }
+  }
+);
 
 const pendingLegacyDebtCount = ref(0);
 
@@ -1706,7 +1730,7 @@ onMounted(() => {
         pendingLegacyDebtCount.value = 0;
       });
   }
-  if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
+  if (!props.formalLedgerOnly && selectedCategory.value === "inside" && route.query.view !== activeTab.value) {
     contractUrlSync.flush();
   }
   if (!showFullFormalLedger.value) {
@@ -1714,25 +1738,6 @@ onMounted(() => {
     void loadHubInsideLifecycleRows();
     void loadFormalProjects();
   }
-  if (!props.formalLedgerOnly && !relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {
-    relationshipLedgerObserver = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          relationshipLedgerMounted.value = true;
-          relationshipLedgerObserver?.disconnect();
-          relationshipLedgerObserver = null;
-        }
-      },
-      { rootMargin: "240px 0px" }
-    );
-    relationshipLedgerObserver.observe(relationshipLedgerAnchor.value);
-  } else if (!props.formalLedgerOnly) {
-    relationshipLedgerMounted.value = true;
-  }
-});
-onBeforeUnmount(() => {
-  relationshipLedgerObserver?.disconnect();
-  relationshipLedgerObserver = null;
 });
 </script>
 

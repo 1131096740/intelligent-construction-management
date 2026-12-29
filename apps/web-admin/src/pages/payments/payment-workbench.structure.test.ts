@@ -104,14 +104,24 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("<SensitiveActionDialog");
   });
 
-  it("uses the server-owned payment lifecycle views and detail CAS action", () => {
+  it("uses the server-owned payment lifecycle views, unified top-level tabs, and detail CAS action", () => {
     expect(ledger).toContain("fetchPaymentLifecycleLedger");
     expect(ledger).toContain('value: "formal_ledger"');
-    expect(ledger).toContain('value: "my_drafts"');
+    expect(ledger).not.toContain('value: "my_drafts"');
     expect(ledger).toContain('value: "returned_for_revision"');
     expect(ledger).toContain('value: "ended"');
-    expect(ledger).toContain("付款申请草稿保存在系统草稿箱");
+    expect(ledger).toContain('label="付款记录"');
+    expect(ledger).toContain("实付登记与已付");
+    expect(ledger).toContain('label="签约关系对账"');
+    expect(ledger).toContain("canViewRegisteredExecutions");
+    expect(ledger).toContain("legacyDraftViewNoticeVisible");
+    expect(ledger).toContain("付款申请草稿已统一保存在付款工作台草稿箱，当前已自动切回正式台账。");
     expect(ledger).toContain("/付款工作台");
+    expect(ledger).toContain("ledgerSection");
+    expect(ledger).toContain("contractHandling");
+    expect(ledger).toContain("reviewId");
+    expect(ledger.indexOf("<BusinessStatusSummary")).toBeGreaterThan(-1);
+    expect(ledger.indexOf("<BusinessStatusSummary")).toBeLessThan(ledger.indexOf("<JgLedgerCard"));
     expect(ledger).toContain("<t-pagination");
     expect(detail).not.toContain("<BusinessDraftAction");
     expect(detail).not.toContain("<BusinessActionPanel");

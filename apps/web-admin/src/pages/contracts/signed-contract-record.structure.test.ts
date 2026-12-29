@@ -27,16 +27,11 @@ describe("signed contract record dedicated page and three-entry unification (#62
     expect(listPage).toContain("对上历史合同接管（施工企业 ↔ 我方公司）");
   });
 
-  it("aligns classification hub buttons, source badges, and owner row routing to /合同工作台/已签补录", () => {
-    expect(hubPage).toContain("新建表内合同（送审）");
-    expect(hubPage).toContain("表内历史合同接管");
-    expect(hubPage).toContain("新建表外合同（送审）");
-    expect(hubPage).toContain("补录已签表外合同");
-    expect(hubPage).toContain("表外历史合同接管");
-    expect(hubPage).toContain("新建对上合同（送审）");
-    expect(hubPage).toContain("补录已签对上合同");
-    expect(hubPage).toContain("对上历史合同接管");
-    expect(hubPage).toContain("登记业主主合同");
+  it("consolidates creation entries to ContractListPage header while preserving hub source badges and owner row routing to /合同工作台/已签补录", () => {
+    expect(hubPage).not.toContain("classification-hub__actions");
+    expect(listPage).toContain("表外合同补录（施工企业 ↔ 下游单位）");
+    expect(listPage).toContain("对上合同补录（施工企业 ↔ 我方公司）");
+    expect(listPage).toContain("业主主合同登记（业主单位 ↔ 施工企业）");
     expect(hubPage).toContain("查看 / 补充协议");
     expect(hubPage).toContain('path: \'/合同工作台/已签补录\'');
     expect(hubPage).toContain('"新签送审"');

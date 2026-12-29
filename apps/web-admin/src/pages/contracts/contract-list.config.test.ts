@@ -449,7 +449,7 @@ describe("contract ledger page configuration", () => {
     expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_review" })).toBe("主管复核");
   });
 
-  it("wires mobile-drawer, 3-second mobile cards, and 2x2 semantic button subtotal chips across ContractListPage & ClassificationHub", () => {
+  it("wires mobile-drawer, 3-second mobile cards, deduplicated single-table view and relationship tab across ContractListPage & ClassificationHub", () => {
     const listSource = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
     expect(listSource).toContain("mobile-drawer");
     expect(listSource).toContain('mobile-drawer-title="筛选合同记录"');
@@ -457,18 +457,21 @@ describe("contract ledger page configuration", () => {
     expect(listSource).toContain(':parties="mobileContractParties(row)"');
     expect(listSource).toContain(':footer-meta="mobileContractFooterMeta(row)"');
     expect(listSource).toContain('status-variant="dot"');
+    // Selecting "all" no longer stacks inside lifecycle table or relationship ledger simultaneously
+    expect(listSource).toContain("v-if=\"!showFullFormalLedger && (formalLedgerOnly || selectedCategory === 'inside')\"");
+    expect(listSource).toContain("v-if=\"!formalLedgerOnly && selectedCategory === 'relationship'\"");
+    expect(listSource).toContain("query.ledgerSection || query.contractHandling || query.reviewId");
+    expect(listSource).not.toContain("IntersectionObserver");
 
     const hubSource = readFileSync(
       new URL("./components/ContractWorkbenchClassificationHub.vue", import.meta.url),
       "utf8"
     );
     expect(hubSource).toContain("mobile-drawer");
-    expect(hubSource).not.toContain('<t-card\n          :bordered="true"\n          class="subtotal-card"');
-    expect(hubSource.match(/class="subtotal-card"/g)).toHaveLength(4);
-    expect(hubSource.match(/:aria-pressed="selectedCategory === '/g)).toHaveLength(4);
-    expect(hubSource).toMatch(
-      /@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.classification-hub__subtotals\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/u
-    );
+    expect(hubSource).not.toContain('class="subtotal-card"');
+    expect(hubSource).not.toContain("classification-hub__actions");
+    expect(hubSource).toContain('{ value: "relationship", label: "签约关系对账" }');
+    expect(hubSource).toContain("分口径小计：");
   });
 });
 

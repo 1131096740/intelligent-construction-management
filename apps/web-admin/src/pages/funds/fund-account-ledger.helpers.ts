@@ -1,3 +1,4 @@
+import type { InjectionKey, Ref } from "vue";
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import type { JgMetricStripItem } from "../../components/JgMetricStrip.vue";
@@ -8,6 +9,10 @@ import type {
   FundAccountLedgerDirection,
   FundAccountLedgerEntry
 } from "../../api/fund-account.api";
+
+export const FUND_ACCOUNTS_ACTIVE_VIEW_KEY: InjectionKey<Ref<string>> = Symbol(
+  "fund-accounts-active-view"
+);
 
 export interface FundAccountsPoolSummary {
   totalAccountCount: number;
@@ -177,15 +182,6 @@ export function buildFundAccountsPoolMetricItems(
         : hasUnallocated
           ? { warningHint: "存在已扣实付来源待核对分摊" }
           : { hint: "当前无在途转款或待分摊占用" })
-    },
-    {
-      label: "待处理 / 未确认项",
-      value: `${s.totalTodoCount} 项`,
-      tone: s.totalTodoCount > 0 ? "danger" : "muted",
-      meta: `待主管复核 ${s.pendingCount} · 已退回 ${s.returnedCount}`,
-      ...(s.totalTodoCount > 0
-        ? { warningHint: "复核通过前，余额仍按原有效登记显示" }
-        : { hint: "当前无积压待复核或退回事项" })
     }
   ];
 }
