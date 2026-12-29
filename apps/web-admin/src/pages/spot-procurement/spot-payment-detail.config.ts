@@ -51,9 +51,13 @@ export function defaultSpotPaymentExecutionDraft(input: {
   );
   const channel = methodChannels.find((item) => item.primary) ?? methodChannels[0];
   const now = input.now ?? new Date();
+  const remainingCents =
+    typeof input.remainingAmountCents === "string"
+      ? input.remainingAmountCents.trim()
+      : "";
   return {
-    amountYuan: input.remainingAmountCents
-      ? centsTextToYuanText(input.remainingAmountCents).replaceAll(",", "")
+    amountYuan: /^-?\d+$/u.test(remainingCents)
+      ? centsTextToYuanText(remainingCents).replaceAll(",", "")
       : "",
     paidAt: chinaDateTimeInput(now),
     paymentMethod: method,
