@@ -199,14 +199,14 @@
             id="workbench-header-notices"
             :key="auth.user.id"
             header
-            :pending="pendingNotifications"
-            :count="pendingNotificationCount"
-            :newest="newWorkItemNotices"
-            :newest-count="newWorkItemNoticeCount"
-            :offset="workItemNoticePage.offset"
-            :page-size="workItemNoticePage.size"
-            @page="loadWorkItemPage"
-            @dismiss="dismissWorkItemNotices"
+            :items="notificationItems"
+            :seen-ids="seenNotificationIds"
+            :loading="notificationLoading"
+            :can-view-approval-center="canViewApprovalCenter"
+            @open="refreshMyNotifications(true)"
+            @mark-read="handleMarkNotificationRead"
+            @mark-all-read="handleMarkAllNotificationsRead"
+            @navigate="handleNotificationEmptyNavigate"
           />
           <span
             class="header-divider"
@@ -586,7 +586,7 @@ import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, w
 import { type DropdownOption } from "tdesign-vue-next";
 import { toastError } from "../lib/feedback-toast";
 import { useRoute, useRouter } from "vue-router";
-import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
+import { fetchMyNotifications, fetchWorkItems, type MyNotificationItem } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import { useWorkItemsStore } from "../stores/work-items.store";
@@ -650,12 +650,10 @@ import { installWorkItemsSync } from "./work-item-sync";
 import { buildScreenWatermarkContent } from "./screen-watermark";
 import WorkItemNotifications from "./WorkItemNotifications.vue";
 import {
-  addedWorkItemNoticeKeys,
-  collectWorkItemNotices,
-  persistWorkItemNoticeIndex,
-  readWorkItemNoticeIndex,
-  resolveAdminWorkItemSnapshot,
-  type WorkItemNoticeIndex
+  markAllNotificationsRead,
+  markNotificationRead,
+  readSeenNotificationIds,
+  resolveAdminWorkItemSnapshot
 } from "./work-item-notifications";
 
 const route = useRoute();
@@ -718,6 +716,7 @@ function engageScreenLock(
   closeNavigation();
   continuousApproval.handleScreenLockOrSessionExpired();
   workItemBadgeRequestId += 1;
+  notificationsRequestId += 1;
   lockReason.value = reason;
   idleLockController.stop();
   const userId = auth.user?.id;
@@ -780,11 +779,13 @@ const navigationBadgeCounts = ref<Record<string, number>>({});
 const homeTodoCount = computed(() => navigationBadgeCounts.value["/首页"] ?? 0);
 const approvalTodoCount = computed(() => navigationBadgeCounts.value["/审批中心"] ?? 0);
 let workItemBadgeRequestId = 0;
+let notificationsRequestId = 0;
 let notificationRefreshTimer: number | undefined;
-const pendingNotifications = ref<WorkItemReadModel[]>([]);
-const pendingNotificationCount = ref(0);
-const workItemNoticePage = ref({ offset: 0, size: 30 });
-const requestedNoticeOffset = ref(0);
+const notificationItems = ref<MyNotificationItem[]>([]);
+const notificationLoading = ref(false);
+const seenNotificationIds = ref<Set<string>>(
+  auth.user?.id ? readSeenNotificationIds(safeLocalStorage(), auth.user.id) : new Set()
+);
 watch(
   () =>
     [
@@ -813,28 +814,14 @@ watch(
       noticeData: latestNotice,
       noticeDataUpdatedAt,
       noticeDataSeq,
-      currentNoticeOffset: requestedNoticeOffset.value,
-      currentPageSize: workItemNoticePage.value.size
+      currentNoticeOffset: 0,
+      currentPageSize: 30
     });
     if (resolved.summarySource) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(resolved.summarySource);
-      pendingNotificationCount.value =
-        resolved.summarySource.queueMeta?.pending?.total ??
-        resolved.summarySource.queues.pending.length;
-    }
-    if (resolved.pendingItems !== undefined) {
-      pendingNotifications.value = resolved.pendingItems;
-    }
-    if (resolved.noticePage) {
-      workItemNoticePage.value = resolved.noticePage;
     }
   }
 );
-const newWorkItemNotices = ref<WorkItemReadModel[]>([]);
-const newWorkItemNoticeCount = ref(0);
-const activeNoticeKeys = new Set<string>();
-let noticeIndex: WorkItemNoticeIndex | null = null;
-const seenNotices = new Set<string>();
 const adminNavigationGroups = computed(() => visibleAdminNavigationGroups(auth.user?.roleKeys, auth.user?.globalRoleKeys));
 const navigationResetKey = computed(() =>
   `${auth.user?.id ?? "anon"}:${resolveRolePersona(auth.user?.roleKeys, auth.user?.globalRoleKeys)}`
@@ -951,6 +938,7 @@ onBeforeUnmount(() => {
   if (recentRecordTimer) clearTimeout(recentRecordTimer);
   if (unlockRevealTimer) clearTimeout(unlockRevealTimer);
   workItemBadgeRequestId += 1;
+  notificationsRequestId += 1;
   window.cancelAnimationFrame(navigationFocusFrame ?? 0);
 });
 watch(() => auth.user?.id, (userId, previousUserId) => {
@@ -989,16 +977,15 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
     }
   }
   workItemBadgeRequestId += 1;
+  notificationsRequestId += 1;
   workItemsStore.reset();
   continuousApproval.resetSession({ clearStorage: true });
   navigationBadgeCounts.value = {};
-  workItemNoticePage.value = { offset: 0, size: 30 };
-  requestedNoticeOffset.value = 0;
-  pendingNotifications.value = [];
-  pendingNotificationCount.value = 0;
-  dismissWorkItemNotices();
-  noticeIndex = null;
-  seenNotices.clear();
+  notificationItems.value = [];
+  notificationLoading.value = false;
+  seenNotificationIds.value = userId
+    ? readSeenNotificationIds(safeLocalStorage(), userId)
+    : new Set();
 }, { flush: "sync" });
 watch(() => auth.sessionExpired, (expired) => {
   if (expired) {
@@ -1293,9 +1280,6 @@ function handleVisibilityChange() {
   refreshVisibleWorkItems(false);
 }
 function refreshVisibleWorkItems(force = false) {
-  loadWorkItemPage(workItemNoticePage.value.offset, force);
-}
-function loadWorkItemPage(offset: number, force = false) {
   const userId = auth.user?.id;
   if (
     !screenLocked.value &&
@@ -1304,93 +1288,82 @@ function loadWorkItemPage(offset: number, force = false) {
     !auth.sessionExpired &&
     (force || document.visibilityState === "visible")
   ) {
-    const normalizedOffset = Math.max(0, offset);
-    requestedNoticeOffset.value = normalizedOffset;
-    void loadNavigationBadges(++workItemBadgeRequestId, userId, normalizedOffset, force);
+    void loadNavigationBadges(++workItemBadgeRequestId, userId, force);
+    void loadMyNotifications(++notificationsRequestId, userId, force);
   }
-}
-function dismissWorkItemNotices() {
-  newWorkItemNotices.value = [];
-  newWorkItemNoticeCount.value = 0;
-  activeNoticeKeys.clear();
 }
 
-async function syncNoticeIndex(workItems: WorkItemsReadModel, requestId: number, userId: string, storage: Storage | null) {
-  const version = workItems.noticeIndexVersion;
-  if (!version) return;
-  const saved = readWorkItemNoticeIndex(storage, userId);
-  const previous = noticeIndex ?? saved;
-  if (previous?.version === version) {
-    noticeIndex = previous;
-    return;
+function refreshMyNotifications(force = false) {
+  const userId = auth.user?.id;
+  if (
+    !screenLocked.value &&
+    userId &&
+    auth.isAuthenticated &&
+    !auth.sessionExpired &&
+    (force || document.visibilityState === "visible")
+  ) {
+    void loadMyNotifications(++notificationsRequestId, userId, force);
   }
-  newWorkItemNotices.value = [];
-  newWorkItemNoticeCount.value = 0;
-  const isCurrent = () => requestId === workItemBadgeRequestId && document.visibilityState === "visible";
-  const keys: string[] = [];
-  let cursor: string | undefined;
-  while (isCurrent()) {
-    const page = await fetchWorkItemNoticeKeys(version, cursor);
-    if (!isCurrent()) return;
-    if (page.version !== version) return;
-    keys.push(...page.keys);
-    if (!page.nextCursor) break;
-    cursor = page.nextCursor;
-  }
-  if (!isCurrent()) return;
-  const next = { version, keys };
-  const currentKeys = new Set(keys);
-  const initial = previous ? [] : collectWorkItemNotices(storage, userId, seenNotices, workItems.recentNotices ?? []);
-  const added = previous ? addedWorkItemNoticeKeys(previous, next) : initial.flatMap(item => item.noticeKey ? [item.noticeKey] : []);
-  const nextActive = new Set([...activeNoticeKeys].filter(key => currentKeys.has(key)));
-  for (const key of added) nextActive.add(key);
-  const [only] = nextActive;
-  let details: WorkItemReadModel[] = [];
-  if (nextActive.size === 1) {
-    const response = await fetchWorkItemNoticeDetails(version, [only]);
-    if (!isCurrent() || response.version !== version) return;
-    details = response.items;
-  }
-  if (!isCurrent()) return;
-  noticeIndex = next;
-  persistWorkItemNoticeIndex(storage, userId, next);
-  activeNoticeKeys.clear();
-  for (const key of nextActive) activeNoticeKeys.add(key);
-  newWorkItemNoticeCount.value = nextActive.size;
-  newWorkItemNotices.value = details;
 }
 
-async function loadNavigationBadges(requestId: number, userId: string, offset: number, force = false) {
+function handleMarkNotificationRead(id: string) {
+  const userId = auth.user?.id;
+  if (!userId) return;
+  seenNotificationIds.value = markNotificationRead(
+    safeLocalStorage(),
+    userId,
+    seenNotificationIds.value,
+    id
+  );
+}
+
+function handleMarkAllNotificationsRead() {
+  const userId = auth.user?.id;
+  if (!userId) return;
+  seenNotificationIds.value = markAllNotificationsRead(
+    safeLocalStorage(),
+    userId,
+    seenNotificationIds.value,
+    notificationItems.value
+  );
+}
+
+function handleNotificationEmptyNavigate(path: string) {
+  void go(path);
+}
+
+async function loadMyNotifications(requestId: number, userId: string, fresh = false) {
+  notificationLoading.value = true;
+  try {
+    const response = await fetchMyNotifications(fresh ? { fresh: true } : undefined);
+    if (
+      requestId !== notificationsRequestId ||
+      auth.user?.id !== userId ||
+      screenLocked.value
+    ) {
+      return;
+    }
+    notificationItems.value = Array.isArray(response?.items) ? response.items : [];
+  } catch {
+    /* Keep the last successful notification snapshot during a temporary refresh failure. */
+  } finally {
+    if (requestId === notificationsRequestId) {
+      notificationLoading.value = false;
+    }
+  }
+}
+
+async function loadNavigationBadges(requestId: number, userId: string, force = false) {
   try {
     const workItems = await workItemsStore.load(userId, fetchWorkItems, {
-      noticeOffset: offset,
+      noticeOffset: 0,
       force
     });
     if (force && workItemsStore.fullData) {
       void workItemsStore.load(userId, fetchWorkItems, { force: true }).catch(() => undefined);
     }
-    if (requestId === workItemBadgeRequestId) {
+    if (requestId === workItemBadgeRequestId && auth.user?.id === userId && !screenLocked.value) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(workItems);
-      pendingNotifications.value = workItems.queues.pending;
-      pendingNotificationCount.value = workItems.queueMeta?.pending?.total ?? workItems.queues.pending.length;
-      const resolvedPage = workItems.noticePage ?? { offset, size: workItemNoticePage.value.size };
-      workItemNoticePage.value = resolvedPage;
-      requestedNoticeOffset.value = resolvedPage.offset;
-      if (document.visibilityState !== "visible") return;
-      let storage: Storage | null = null;
-      try { storage = window.localStorage; } catch { /* Storage may be unavailable. */ }
-      if (workItems.noticeIndexVersion) {
-        await syncNoticeIndex(workItems, requestId, userId, storage);
-        return;
-      }
-      const recent = workItems.recentNotices ?? pendingNotifications.value;
-      const latest = collectWorkItemNotices(storage, userId, seenNotices, recent);
-      if (latest.length) newWorkItemNotices.value = latest;
-      else {
-        const pendingIds = new Set([...recent, ...pendingNotifications.value].map(item => item.id));
-        newWorkItemNotices.value = newWorkItemNotices.value.filter(item => pendingIds.has(item.id));
-      }
-      newWorkItemNoticeCount.value = newWorkItemNotices.value.length;
     }
   } catch { /* Keep the last successful work-item snapshot during a temporary refresh failure. */ }
 }

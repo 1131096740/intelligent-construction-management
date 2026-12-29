@@ -185,8 +185,11 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
   },
   "../api/core-flow-read.api": {
     fetchWorkItems: fetchWorkItemsSpy,
-    fetchWorkItemNoticeKeys: vi.fn(async () => ({ version: "", keys: [] })),
-    fetchWorkItemNoticeDetails: vi.fn(async () => ({ version: "", items: [] }))
+    fetchMyNotifications: vi.fn(async () => ({
+      generatedAt: "",
+      counts: { total: 0, reminder: 0, returned_or_voided: 0, overdue: 0, result: 0 },
+      items: []
+    }))
   },
   "../auth/auth.store": authStoreModule,
   "../stores/continuous-approval.store": continuousApprovalStoreModule,

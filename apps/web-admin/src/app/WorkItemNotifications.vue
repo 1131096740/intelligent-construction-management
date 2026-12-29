@@ -1,44 +1,64 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { WorkItemReadModel } from "../api/core-flow-read.api";
+import { computed, ref, watch } from "vue";
+import type {
+  MyNotificationCategory,
+  MyNotificationItem
+} from "../api/core-flow-read.api";
 import type { BusinessSummaryTone } from "../components/business-status-summary.config";
-import JgAmount from "../components/JgAmount.vue";
 import JgBusinessRecordLink from "../components/JgBusinessRecordLink.vue";
-import { normalizeMobileCardAmount } from "../components/JgMobileRecordCard.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
-import JgPartyPair from "../components/JgPartyPair.vue";
 import JgStatusTag from "../components/JgStatusTag.vue";
+import {
+  formatBeijingDateTime,
+  formatBeijingNodeTimestamp
+} from "../lib/date-display";
 import { useFocusTrap } from "../lib/use-focus-trap";
 import {
-  isSingleSideApprovalBusinessType,
-  resolveApprovalPartyLabels
-} from "../lib/approval-party-labels";
-import {
-  isSignedUploadWorkItem,
-  resolveHomeWorkItemActionLabel,
-  workItemBusinessTypeLabel
-} from "../pages/home/home.config";
+  countNotificationsByCategory,
+  countUnreadNotifications,
+  filterNotificationsByCategory,
+  type MyNotificationFilterKey
+} from "./work-item-notifications";
 
-const props = defineProps<{
-  header?: boolean;
-  pending: WorkItemReadModel[];
-  count: number;
-  newest: WorkItemReadModel[];
-  newestCount: number;
-  offset: number;
-  pageSize: number;
+const CATEGORY_TABS: ReadonlyArray<{
+  key: MyNotificationFilterKey;
+  label: string;
+}> = [
+  { key: "all", label: "全部" },
+  { key: "reminder", label: "催办" },
+  { key: "returned_or_voided", label: "退回作废" },
+  { key: "overdue", label: "超期" },
+  { key: "result", label: "审批结果" }
+];
+
+const props = withDefaults(
+  defineProps<{
+    header?: boolean;
+    items: MyNotificationItem[];
+    seenIds: ReadonlySet<string>;
+    loading?: boolean;
+    canViewApprovalCenter?: boolean;
+  }>(),
+  {
+    header: true,
+    loading: false,
+    canViewApprovalCenter: true
+  }
+);
+
+const emit = defineEmits<{
+  open: [];
+  "mark-read": [id: string];
+  "mark-all-read": [];
+  navigate: [path: string];
 }>();
-const emit = defineEmits<{ dismiss: []; page: [offset: number] }>();
+
 const open = ref(false);
-const latestOutsidePage = computed(() => {
-  const [latest] = props.newest;
-  return props.newest.length === 1 && !props.pending.some((item) => item.id === latest.id)
-    ? latest
-    : undefined;
-});
+const activeCategory = ref<MyNotificationFilterKey>("all");
 const popupPanelRef = ref<HTMLElement | null>(null);
 const toggle = ref<{ $el: HTMLElement }>();
 const toggleEl = computed(() => toggle.value?.$el ?? null);
+
 const popupPopperOptions = {
   modifiers: [
     {
@@ -50,63 +70,68 @@ const popupPopperOptions = {
     }
   ]
 };
+
+watch(open, (visible) => {
+  if (visible) {
+    emit("open");
+  }
+});
+
 function close() {
   open.value = false;
 }
+
 useFocusTrap({
   active: open,
   containerRef: popupPanelRef,
   returnFocusRef: toggleEl,
   onEscape: close
 });
-function handleNoticeLinkClick() {
+
+const unreadCount = computed(() =>
+  countUnreadNotifications(props.items, props.seenIds)
+);
+const categoryCounts = computed(() =>
+  countNotificationsByCategory(props.items)
+);
+const filteredItems = computed(() =>
+  filterNotificationsByCategory(props.items, activeCategory.value)
+);
+
+const triggerAriaLabel = computed(() =>
+  unreadCount.value > 0
+    ? `消息通知，${unreadCount.value} 条未读`
+    : "消息通知，暂无未读"
+);
+
+function isUnread(id: string): boolean {
+  return Boolean(id) && !props.seenIds.has(id);
+}
+
+function categoryTabLabel(tab: { key: MyNotificationFilterKey; label: string }): string {
+  const count = categoryCounts.value[tab.key];
+  return count > 0 ? `${tab.label} ${count}` : tab.label;
+}
+
+function resolveCategoryTone(category: MyNotificationCategory): BusinessSummaryTone {
+  if (category === "reminder") return "warning";
+  if (category === "returned_or_voided") return "danger";
+  if (category === "overdue") return "danger";
+  return "success";
+}
+
+function handleItemClick(item: MyNotificationItem) {
+  emit("mark-read", item.id);
   open.value = false;
-  emit("dismiss");
 }
 
-function resolveNoticeParties(item: WorkItemReadModel) {
-  const payerName = item.payerName?.trim() || item.signingParty?.trim() || "";
-  const payeeName = item.payeeName?.trim() || "";
-  if (!payerName && !payeeName) return null;
-  const labels = resolveApprovalPartyLabels(item.businessType ?? "");
-  return {
-    payerName: payerName || null,
-    payeeName: payeeName || null,
-    payerLabel: labels.payerLabel,
-    payeeLabel: labels.payeeLabel,
-    allowSingleSide: isSingleSideApprovalBusinessType(item.businessType)
-  };
+function handleMarkAllRead() {
+  emit("mark-all-read");
 }
 
-function resolveNoticeSummary(item: WorkItemReadModel): string {
-  const summary = item.summary?.trim() || "";
-  const title = item.title?.trim() || "";
-  if (!summary || summary === title) return "";
-  return summary;
-}
-
-function resolveNoticeAmount(item: WorkItemReadModel): string | null {
-  const text = item.amountText?.trim() || "";
-  if (!text || text === "-" || text === "—") return null;
-  const normalized = normalizeMobileCardAmount(text);
-  return typeof normalized === "string" && normalized.trim() ? normalized.trim() : null;
-}
-
-function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
-  if (item.overdue || item.tone === "danger") return "danger";
-  if (isSignedUploadWorkItem(item)) return "warning";
-  if (item.tone === "warning") return "warning";
-  if (item.tone === "success") return "success";
-  if (item.tone === "primary") return "primary";
-  return "default";
-}
-
-function resolveNoticeBusinessTypeLabel(item: WorkItemReadModel): string {
-  return workItemBusinessTypeLabel(item);
-}
-
-function resolveNoticeActionLabel(item: WorkItemReadModel): string {
-  return resolveHomeWorkItemActionLabel("pending", item);
+function handleEmptyNavigate(path: string) {
+  open.value = false;
+  emit("navigate", path);
 }
 </script>
 
@@ -114,83 +139,41 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
   <section
     class="work-notices"
     :class="{ 'work-notices--header': header }"
-    aria-label="待办通知"
+    aria-label="消息通知"
     @keydown.esc="close"
   >
-    <div
-      v-if="!header"
-      aria-live="polite"
-      aria-atomic="true"
-    >
-      <div
-        v-if="newestCount"
-        class="work-notices__alert"
-      >
-        <div>
-          <strong>有 {{ newestCount }} 项新待办</strong>
-          <JgBusinessRecordLink
-            v-if="newest.length === 1"
-            :to="newest[0].targetPath"
-            :new-tab="true"
-            @click="emit('dismiss')"
-          >
-            {{ newest[0].title }} · {{ newest[0].businessCode }}
-          </JgBusinessRecordLink>
-          <span v-else>打开待办查看详情</span>
-        </div>
-        <t-button
-          size="small"
-          variant="text"
-          @click="emit('dismiss')"
-        >
-          关闭提示
-        </t-button>
-      </div>
-    </div>
-
     <t-popup
       v-model:visible="open"
       trigger="click"
       placement="bottom-right"
       attach="body"
+      :z-index="2550"
       :overlay-class-name="header ? 'work-notices__popup work-notices__popup--header' : 'work-notices__popup'"
       :overlay-inner-style="{ padding: 0 }"
       :popper-options="popupPopperOptions"
-      destroy-on-close
     >
       <t-button
         ref="toggle"
         :variant="header ? 'text' : 'outline'"
         :aria-expanded="open"
-        :aria-label="header ? `消息，共 ${count} 项待办${newestCount ? `，${newestCount} 项新待办` : ''}` : `待办通知，共 ${count} 项`"
+        :aria-label="triggerAriaLabel"
         aria-controls="work-notices-list"
       >
-        <template v-if="header">
-          <span class="work-notices__trigger">
-            <JgNavIcon
-              name="notification"
-              :size="15"
-            />
-            <span class="work-notices__label">消息</span>
-            <t-badge
-              v-if="count > 0"
-              class="work-notices__count-badge"
-              :count="count"
-              :max-count="99"
-              size="small"
-              data-testid="header-notices-badge"
-            />
-          </span>
-        </template>
-        <template v-else>
-          <span class="work-notices__trigger">
-            <JgNavIcon
-              name="notification"
-              :size="15"
-            />
-            <span>待办 {{ count }}</span>
-          </span>
-        </template>
+        <span class="work-notices__trigger">
+          <JgNavIcon
+            name="notification"
+            :size="15"
+          />
+          <span class="work-notices__label">消息</span>
+          <t-badge
+            v-if="unreadCount > 0"
+            class="work-notices__count-badge"
+            :count="unreadCount"
+            :max-count="99"
+            size="small"
+            data-testid="header-notices-badge"
+          />
+        </span>
       </t-button>
 
       <template #content>
@@ -200,151 +183,158 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
           class="work-notices__list"
           role="dialog"
           aria-modal="true"
-          aria-label="待办通知列表"
+          aria-label="消息通知列表"
           tabindex="-1"
           @keydown.esc="close"
         >
-          <h2>待我处理</h2>
-          <div
-            v-if="header && newestCount"
-            class="work-notices__alert work-notices__alert--header"
-            aria-live="polite"
-          >
-            <div>
-              <strong>有 {{ newestCount }} 项新待办</strong>
-              <template v-if="latestOutsidePage">
-                <JgBusinessRecordLink
-                  :to="latestOutsidePage.targetPath"
-                  :new-tab="true"
-                  @click="handleNoticeLinkClick"
-                >
-                  {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
-                </JgBusinessRecordLink>
-                <div class="work-notices__item-facts">
-                  <t-tag
-                    size="small"
-                    :theme="isSignedUploadWorkItem(latestOutsidePage) ? 'warning' : 'default'"
-                    variant="light"
-                  >
-                    {{ resolveNoticeBusinessTypeLabel(latestOutsidePage) }}
-                  </t-tag>
-                  <span v-if="latestOutsidePage.projectName" class="work-notices__item-project">
-                    {{ latestOutsidePage.projectName }}
-                  </span>
-                  <JgAmount
-                    v-if="resolveNoticeAmount(latestOutsidePage)"
-                    :value="resolveNoticeAmount(latestOutsidePage)"
-                    align="left"
-                  />
-                  <JgStatusTag
-                    v-if="latestOutsidePage.currentNode"
-                    :label="latestOutsidePage.currentNode"
-                    :tone="resolveNoticeTone(latestOutsidePage)"
-                    variant="dot"
-                  />
-                </div>
-              </template>
+          <header class="work-notices__header">
+            <div class="work-notices__title-group">
+              <h2>消息通知</h2>
+              <span
+                v-if="unreadCount > 0"
+                class="work-notices__unread-meta"
+              >{{ unreadCount }} 条未读</span>
             </div>
             <t-button
+              v-if="unreadCount > 0"
               size="small"
               variant="text"
-              @click="emit('dismiss')"
+              @click="handleMarkAllRead"
             >
-              关闭提示
+              全部标为已读
             </t-button>
+          </header>
+
+          <t-tabs
+            v-model="activeCategory"
+            class="work-notices__tabs"
+            size="medium"
+          >
+            <t-tab-panel
+              v-for="tab in CATEGORY_TABS"
+              :key="tab.key"
+              :value="tab.key"
+              :label="categoryTabLabel(tab)"
+            />
+          </t-tabs>
+
+          <div
+            v-if="loading && !items.length"
+            class="work-notices__empty"
+          >
+            <p class="work-notices__empty-text">
+              正在加载最新消息通知…
+            </p>
           </div>
-          <p v-if="!count">
-            当前没有待办。
-          </p>
-          <ol v-else class="work-notices__items">
+          <div
+            v-else-if="!filteredItems.length"
+            class="work-notices__empty"
+          >
+            <template v-if="activeCategory === 'all'">
+              <p class="work-notices__empty-text">
+                暂无新消息通知。日常待办与待审批单据请前往首页或审批中心办理。
+              </p>
+              <div class="work-notices__empty-actions">
+                <t-button
+                  size="small"
+                  variant="outline"
+                  @click="handleEmptyNavigate('/首页')"
+                >
+                  前往首页
+                </t-button>
+                <t-button
+                  v-if="canViewApprovalCenter"
+                  size="small"
+                  variant="outline"
+                  @click="handleEmptyNavigate('/审批中心')"
+                >
+                  前往审批中心
+                </t-button>
+              </div>
+            </template>
+            <template v-else>
+              <p class="work-notices__empty-text">
+                当前分类下暂无提醒。
+              </p>
+              <t-button
+                size="small"
+                variant="text"
+                @click="activeCategory = 'all'"
+              >
+                查看全部消息
+              </t-button>
+            </template>
+          </div>
+          <ol
+            v-else
+            class="work-notices__items"
+          >
             <li
-              v-for="item in pending"
+              v-for="item in filteredItems"
               :key="item.id"
               class="work-notices__item"
+              :class="{ 'work-notices__item--unread': isUnread(item.id) }"
             >
               <div class="work-notices__item-head">
+                <div class="work-notices__item-badges">
+                  <span
+                    v-if="isUnread(item.id)"
+                    class="work-notices__unread-dot"
+                    aria-label="未读"
+                  />
+                  <JgStatusTag
+                    :label="item.categoryLabel"
+                    :tone="resolveCategoryTone(item.category)"
+                    variant="light"
+                  />
+                </div>
+                <time
+                  class="work-notices__item-time"
+                  :datetime="item.eventAt"
+                  :title="formatBeijingDateTime(item.eventAt)"
+                >
+                  {{ formatBeijingNodeTimestamp(item.eventAt) }}
+                </time>
+              </div>
+              <div class="work-notices__item-title">
                 <JgBusinessRecordLink
                   :new-tab="true"
                   :to="item.targetPath"
-                  @click="handleNoticeLinkClick"
+                  @click="handleItemClick(item)"
                 >
-                  {{ item.title }} · {{ item.businessCode }}
+                  {{ item.title }}<template v-if="item.businessCode"> · {{ item.businessCode }}</template>
                 </JgBusinessRecordLink>
-                <JgStatusTag
-                  v-if="item.currentNode"
-                  :label="item.currentNode"
-                  :tone="resolveNoticeTone(item)"
-                  variant="dot"
-                />
               </div>
-              <div class="work-notices__item-facts">
-                <t-tag
-                  size="small"
-                  :theme="isSignedUploadWorkItem(item) ? 'warning' : 'default'"
-                  variant="light"
-                >
-                  {{ resolveNoticeBusinessTypeLabel(item) }}
-                </t-tag>
+              <div
+                v-if="item.projectName || item.actorName"
+                class="work-notices__item-meta"
+              >
                 <span
                   v-if="item.projectName"
                   class="work-notices__item-project"
                 >{{ item.projectName }}</span>
-                <JgAmount
-                  v-if="resolveNoticeAmount(item)"
-                  :value="resolveNoticeAmount(item)"
-                  align="left"
-                />
+                <span
+                  v-if="item.actorName"
+                  class="work-notices__item-actor"
+                >操作人：{{ item.actorName }}</span>
               </div>
-              <JgPartyPair
-                v-if="resolveNoticeParties(item)"
-                :payer-name="resolveNoticeParties(item)?.payerName"
-                :payee-name="resolveNoticeParties(item)?.payeeName"
-                :payer-label="resolveNoticeParties(item)?.payerLabel"
-                :payee-label="resolveNoticeParties(item)?.payeeLabel"
-                :allow-single-side="resolveNoticeParties(item)?.allowSingleSide"
-                layout="inline"
-                class="work-notices__item-parties"
-              />
               <p
-                v-if="resolveNoticeSummary(item)"
+                v-if="item.summary"
                 class="work-notices__item-summary"
               >
-                {{ resolveNoticeSummary(item) }}
+                {{ item.summary }}
               </p>
               <div class="work-notices__item-actions">
                 <JgBusinessRecordLink
                   :new-tab="true"
                   :to="item.targetPath"
                   size="small"
-                  :label="resolveNoticeActionLabel(item)"
-                  @click="handleNoticeLinkClick"
+                  :label="item.actionLabel || '查看详情'"
+                  @click="handleItemClick(item)"
                 />
               </div>
             </li>
           </ol>
-          <div
-            v-if="count > pageSize"
-            class="work-notices__pages"
-            aria-label="待办分页"
-          >
-            <t-button
-              size="small"
-              variant="outline"
-              :disabled="offset === 0"
-              @click="emit('page', offset - pageSize)"
-            >
-              上一页
-            </t-button>
-            <span>第 {{ Math.floor(offset / pageSize) + 1 }} 页</span>
-            <t-button
-              size="small"
-              variant="outline"
-              :disabled="offset + pageSize >= count"
-              @click="emit('page', offset + pageSize)"
-            >
-              下一页
-            </t-button>
-          </div>
         </div>
       </template>
     </t-popup>
@@ -361,64 +351,102 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
   justify-items: end;
   gap: var(--jg-space-xs);
 }
-.work-notices__alert,
 .work-notices__list {
   box-sizing: border-box;
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: 60dvh;
+  overflow-y: auto;
   background: var(--jg-color-bg-surface);
-  border-radius: var(--jg-radius-control);
+  border-radius: var(--jg-radius-overlay);
   padding: var(--jg-space-sm) var(--jg-space-md);
   overflow-wrap: anywhere;
 }
-.work-notices__alert {
+.work-notices__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--jg-space-sm);
-  max-width: min(26rem, calc(100vw - 2rem));
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  margin-bottom: var(--jg-space-xs);
 }
-.work-notices__alert a,
-.work-notices__alert span,
-.work-notices__list li span {
-  display: block;
-}
-.work-notices__list {
-  width: min(24rem, calc(100vw - 2rem));
-  max-height: 55dvh;
-  overflow-y: auto;
+.work-notices__title-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+  min-width: 0;
 }
 .work-notices__list h2 {
   margin: 0;
   font-size: var(--jg-font-size-section-title);
+  color: var(--jg-color-text-primary);
 }
-.work-notices__list ol {
-  margin: var(--jg-space-xs) 0;
-  padding-inline-start: var(--jg-space-lg);
+.work-notices__unread-meta {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
-.work-notices__list li {
-  margin-block: var(--jg-space-sm);
+.work-notices__tabs {
+  margin-bottom: var(--jg-space-xs);
+}
+.work-notices__items {
+  list-style: none;
+  margin: var(--jg-space-xs) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--jg-space-sm);
 }
 .work-notices__item {
   display: grid;
   gap: var(--jg-space-xs);
-  padding-bottom: var(--jg-space-sm);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  padding: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
 }
-.work-notices__item:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
+.work-notices__item--unread {
+  background: var(--jg-color-bg-muted);
+  border-color: var(--jg-color-border);
 }
-.work-notices__item-head,
-.work-notices__item-facts {
+.work-notices__item-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-xs) var(--jg-space-sm);
   min-width: 0;
 }
-.work-notices__item-project {
+.work-notices__item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+.work-notices__unread-dot {
+  width: var(--jg-space-xs);
+  height: var(--jg-space-xs);
+  border-radius: var(--jg-radius-pill);
+  background: var(--jg-color-danger);
+  flex: 0 0 auto;
+}
+.work-notices__item-time {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.work-notices__item-title {
+  min-width: 0;
+  line-height: var(--jg-line-height-compact);
+}
+.work-notices__item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+.work-notices__item-project,
+.work-notices__item-actor {
+  min-width: 0;
 }
 .work-notices__item-summary {
   margin: 0;
@@ -431,10 +459,24 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
   display: flex;
   justify-content: flex-end;
 }
-.work-notices__pages {
-  display: flex;
-  align-items: center;
+.work-notices__empty {
+  display: grid;
+  justify-items: center;
   gap: var(--jg-space-sm);
+  padding: var(--jg-space-lg) var(--jg-space-sm);
+  text-align: center;
+}
+.work-notices__empty-text {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
+}
+.work-notices__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--jg-space-xs);
 }
 .work-notices--header {
   position: relative;
@@ -445,17 +487,12 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
   min-height: 40px;
   padding-inline: var(--jg-space-xs);
 }
-.work-notices__alert--header {
-  justify-content: space-between;
-  padding-inline: 0;
-  border: 0;
-}
 .work-notices__trigger {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--jg-space-xs);
-  line-height: 1;
+  line-height: var(--jg-line-height-none);
 }
 .work-notices__count-badge {
   flex: 0 0 auto;
@@ -474,10 +511,6 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
     inset: auto;
     justify-items: stretch;
     padding: var(--jg-space-xs) var(--jg-space-md);
-  }
-  .work-notices__alert {
-    max-width: none;
-    justify-content: space-between;
   }
   .work-notices--header {
     padding: 0;
@@ -517,7 +550,7 @@ function resolveNoticeActionLabel(item: WorkItemReadModel): string {
   :global(.work-notices__popup--header .work-notices__list) {
     width: calc(100vw - 24px);
     max-width: 100%;
-    max-height: min(55dvh, calc(var(--jg-visible-height, 100dvh) - var(--jg-layout-header-height) - var(--jg-space-xl)));
+    max-height: min(60dvh, calc(var(--jg-visible-height, 100dvh) - var(--jg-layout-header-height) - var(--jg-space-xl)));
   }
 }
 </style>

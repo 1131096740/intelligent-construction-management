@@ -10,7 +10,7 @@ import type {
   ArchiveListReadModel,
   AuditLogListReadModel,
   FileDownloadAuditListReadModel,
-  WorkItemReadModel,
+  MyNotificationsResponse,
   WorkItemsReadModel
 } from "./core-flow-read.types";
 
@@ -78,14 +78,17 @@ export function fetchWorkItems(noticeOffsetOrOptions?: number | FetchWorkItemsOp
   );
 }
 
-export function fetchWorkItemNoticeKeys(version: string, after?: string) {
-  const query = new URLSearchParams({ version, ...(after ? { after } : {}) });
-  return readJson<{ version: string; keys: string[]; nextCursor: string | null }>(`/me/work-item-notice-keys?${query}`);
+export interface FetchMyNotificationsOptions {
+  fresh?: boolean;
 }
 
-export function fetchWorkItemNoticeDetails(version: string, keys: string[]) {
-  const query = new URLSearchParams({ version, keys: keys.join(",") });
-  return readJson<{ version: string; items: WorkItemReadModel[] }>(`/me/work-item-notice-details?${query}`);
+export function fetchMyNotifications(options?: FetchMyNotificationsOptions) {
+  const path = options?.fresh ? "/me/notifications?fresh=1" : "/me/notifications";
+  return readJson<MyNotificationsResponse>(
+    path,
+    undefined,
+    options?.fresh ? { cache: "no-store" } : undefined
+  );
 }
 
 export interface DraftRetentionPreviewReadModel {

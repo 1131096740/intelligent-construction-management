@@ -1,69 +1,150 @@
-interface WorkItemNotice {
-  id: string;
-  currentNode: string;
-  reminderId?: string;
+import type {
+  MyNotificationCategory,
+  MyNotificationItem
+} from "../api/core-flow-read.types";
+
+export type MyNotificationFilterKey = "all" | MyNotificationCategory;
+
+export const MAX_SEEN_NOTIFICATION_IDS = 500;
+
+export function myNotificationsSeenStorageKey(userId: string): string {
+  return `jg:my-notifications-seen:${userId}`;
 }
 
-const MAX_SEEN_NOTICES = 300;
-
-export function collectWorkItemNotices<T extends WorkItemNotice>(
-  storage: Pick<Storage, "getItem" | "setItem"> | null,
-  userId: string,
-  seen: Set<string>,
-  pending: T[]
-): T[] {
-  if (!pending.length) return [];
-  const key = `jg:work-item-notices:${userId}`;
-  try {
-    const saved: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
-    if (Array.isArray(saved)) {
-      for (const item of saved.slice(-MAX_SEEN_NOTICES)) {
-        if (typeof item === "string") seen.add(item);
-      }
-    }
-  } catch { /* An unavailable store still permits page-session deduplication. */ }
-  const newNotices = pending.filter(item => {
-    const base = JSON.stringify([item.id, item.currentNode]);
-    const notice = item.reminderId ? JSON.stringify([item.id, item.currentNode, item.reminderId]) : base;
-    const isNew = !seen.has(notice);
-    seen.add(base);
-    seen.add(notice);
-    return isNew;
-  });
-  if (newNotices.length) {
-    try { storage?.setItem(key, JSON.stringify([...seen].slice(-MAX_SEEN_NOTICES))); }
-    catch { /* Keep the in-memory set if storage is unavailable. */ }
+function normalizeSeenIdList(ids: Iterable<string>): string[] {
+  const deduped: string[] = [];
+  const visited = new Set<string>();
+  const raw = Array.from(ids);
+  for (let index = raw.length - 1; index >= 0; index -= 1) {
+    const id = raw[index]?.trim();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    deduped.push(id);
+    if (deduped.length >= MAX_SEEN_NOTIFICATION_IDS) break;
   }
-  return newNotices;
+  deduped.reverse();
+  return deduped;
 }
 
-export interface WorkItemNoticeIndex {
-  version: string;
-  keys: string[];
-}
-
-const indexStorageKey = (userId: string) => `jg:work-item-notice-index:${userId}`;
-const validVersion = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
-const validNoticeKey = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}(?:[0-9a-f]{64})?$/u.test(value);
-
-export function readWorkItemNoticeIndex(storage: Pick<Storage, "getItem"> | null, userId: string): WorkItemNoticeIndex | null {
+export function readSeenNotificationIds(
+  storage: Pick<Storage, "getItem"> | null,
+  userId: string
+): Set<string> {
+  if (!userId.trim()) return new Set();
   try {
-    const saved = JSON.parse(storage?.getItem(indexStorageKey(userId)) ?? "null") as WorkItemNoticeIndex | null;
-    return saved && validVersion(saved.version) && Array.isArray(saved.keys) && saved.keys.every(validNoticeKey) ? saved : null;
-  } catch { return null; }
+    const saved: unknown = JSON.parse(
+      storage?.getItem(myNotificationsSeenStorageKey(userId)) ?? "[]"
+    );
+    if (!Array.isArray(saved)) return new Set();
+    const valid = saved.filter((entry): entry is string => typeof entry === "string");
+    return new Set(normalizeSeenIdList(valid));
+  } catch {
+    return new Set();
+  }
 }
 
-export function persistWorkItemNoticeIndex(storage: Pick<Storage, "setItem"> | null, userId: string, index: WorkItemNoticeIndex) {
-  try { storage?.setItem(indexStorageKey(userId), JSON.stringify(index)); }
-  catch { /* The current page still retains its exact index. */ }
+export function persistSeenNotificationIds(
+  storage: Pick<Storage, "setItem"> | null,
+  userId: string,
+  seenIds: Iterable<string>
+): string[] {
+  const normalized = normalizeSeenIdList(seenIds);
+  if (!userId.trim()) return normalized;
+  try {
+    storage?.setItem(
+      myNotificationsSeenStorageKey(userId),
+      JSON.stringify(normalized)
+    );
+  } catch {
+    // Keep the in-memory seen set if localStorage is unavailable or full.
+  }
+  return normalized;
 }
 
-export function addedWorkItemNoticeKeys(previous: WorkItemNoticeIndex, next: WorkItemNoticeIndex) {
-  const existing = new Map(previous.keys.map(key => [key.slice(0, 64), key]));
-  return next.keys.filter(key => {
-    const prior = existing.get(key.slice(0, 64));
-    return prior === undefined || (key.length > 64 && prior !== key);
-  });
+export function markNotificationRead(
+  storage: Pick<Storage, "setItem"> | null,
+  userId: string,
+  seenIds: ReadonlySet<string>,
+  notificationId: string
+): Set<string> {
+  const trimmed = notificationId.trim();
+  if (!trimmed) return new Set(seenIds);
+  const next = new Set(seenIds);
+  next.delete(trimmed);
+  next.add(trimmed);
+  return new Set(persistSeenNotificationIds(storage, userId, next));
+}
+
+export function markAllNotificationsRead(
+  storage: Pick<Storage, "setItem"> | null,
+  userId: string,
+  seenIds: ReadonlySet<string>,
+  items: ReadonlyArray<Pick<MyNotificationItem, "id">>
+): Set<string> {
+  if (!items.length) return new Set(seenIds);
+  const next = new Set(seenIds);
+  for (const item of items) {
+    const trimmed = item.id?.trim();
+    if (!trimmed) continue;
+    next.delete(trimmed);
+    next.add(trimmed);
+  }
+  return new Set(persistSeenNotificationIds(storage, userId, next));
+}
+
+export function countUnreadNotifications(
+  items: ReadonlyArray<Pick<MyNotificationItem, "id">>,
+  seenIds: ReadonlySet<string>
+): number {
+  let unread = 0;
+  for (const item of items) {
+    if (item.id && !seenIds.has(item.id)) {
+      unread += 1;
+    }
+  }
+  return unread;
+}
+
+export function countUnreadNotificationsByCategory(
+  items: ReadonlyArray<Pick<MyNotificationItem, "id" | "category">>,
+  seenIds: ReadonlySet<string>
+): Record<MyNotificationFilterKey, number> {
+  const counts: Record<MyNotificationFilterKey, number> = {
+    all: 0,
+    reminder: 0,
+    returned_or_voided: 0,
+    overdue: 0,
+    result: 0
+  };
+  for (const item of items) {
+    if (!item.id || seenIds.has(item.id)) continue;
+    counts.all += 1;
+    counts[item.category] += 1;
+  }
+  return counts;
+}
+
+export function countNotificationsByCategory(
+  items: ReadonlyArray<Pick<MyNotificationItem, "category">>
+): Record<MyNotificationFilterKey, number> {
+  const counts: Record<MyNotificationFilterKey, number> = {
+    all: items.length,
+    reminder: 0,
+    returned_or_voided: 0,
+    overdue: 0,
+    result: 0
+  };
+  for (const item of items) {
+    counts[item.category] += 1;
+  }
+  return counts;
+}
+
+export function filterNotificationsByCategory<
+  T extends Pick<MyNotificationItem, "category">
+>(items: readonly T[], filter: MyNotificationFilterKey): T[] {
+  if (filter === "all") return [...items];
+  return items.filter((item) => item.category === filter);
 }
 
 export interface WorkItemsSyncLike<TItem = unknown> {
@@ -142,9 +223,8 @@ function pickFresherWorkItemsSource<TWorkItems extends WorkItemsSyncLike>(
 
 /**
  * Separates full-list refreshes (`HomePage` / `ApprovalCenterPage`) from
- * paginated notification-bell snapshots (`x-work-item-notices`), preventing
- * stale or page-1 `fullData` from pulling page 2/3 of the bell back to page 1
- * or overriding fresher 30-second auto-refresh snapshots.
+ * shell badge snapshots (`x-work-item-notices`), keeping navigation badge
+ * counts anchored to the freshest server snapshot.
  */
 export function resolveAdminWorkItemSnapshot<
   TWorkItems extends WorkItemsSyncLike<TItem>,
