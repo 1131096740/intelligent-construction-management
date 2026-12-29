@@ -1,11 +1,13 @@
 import { companyRepaymentCorrectionDelta, originalSourceKey, readLegacyTransferDebt } from "./company-transfer-legacy";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma, type CompanyTransfer } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { AuditService } from "../audit/audit.service";
+import { FileService } from "../file/file.service";
+import { uploadMultipartPrivateFile, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import { ledgerApprovalFacts } from "../approval/ledger-approval-facts";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
@@ -36,7 +38,49 @@ const hash = (s: unknown) => createHash("sha256").update(JSON.stringify(s)).dige
 export class CompanyTransferService {
   constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService, private readonly auth: AuthService, private readonly audit: AuditService, private readonly replay: OperatingSourceReplayService,
     @Optional() private readonly notifications?: CompanyTransferNotificationService,
-    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { }
+    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService,
+    @Optional() private readonly files?: FileService) { }
+
+  async uploadEvidenceFile(
+    actor: string,
+    file: DiskOrMemoryUploadedFile | undefined,
+    idempotencyKey?: string
+  ) {
+    if (!file) throw new BadRequestException("请选择要上传的互转申请依据文件");
+    if (!this.files) throw new ServiceUnavailableException("文件服务暂不可用，请稍后重试");
+
+    await this.prisma.$transaction(async (tx) => {
+      const globalRoles = await companyTransferRoles(tx, actor);
+      if (globalRoles.some((role) => role === "finance_staff" || role === "finance_director")) {
+        return;
+      }
+      const visibleProjectIds = await this.visibility.visibleProjectIdsInTransaction(tx, actor);
+      if (globalRoles.includes("comprehensive_director") && visibleProjectIds.length > 0) {
+        return;
+      }
+      if (visibleProjectIds.length > 0) {
+        const scopes = await this.visibility.effectiveRoleKeysByProjectInTransaction(
+          tx,
+          actor,
+          visibleProjectIds
+        );
+        const hasProjectFinance = visibleProjectIds.some((projectId) =>
+          (scopes.get(projectId) ?? []).some(
+            (role) => role === "finance_staff" || role === "finance_director"
+          )
+        );
+        if (hasProjectFinance) {
+          return;
+        }
+      }
+      throw new ForbiddenException("当前账号无权上传公司互转申请依据");
+    });
+
+    return uploadMultipartPrivateFile(this.files, file, {
+      uploadedByUserId: actor,
+      ...(idempotencyKey ? { idempotencyKey } : {})
+    });
+  }
   private async access(tx: Prisma.TransactionClient, actor: string, projects: Array<string | null>, write = false) {
     const roles = await companyTransferRoles(tx, actor);
     if (write) {

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -225,6 +226,15 @@ export class FileController {
     @Query("delegatorUserId") delegatorUserId?: string
   ) {
     return this.files.getDownloadTicketCapability(fileId, user.id, delegatorUserId);
+  }
+
+  @Delete(":fileId")
+  @ServiceScopedAuth("服务层按上传人本人、active 状态与全库零业务/草稿绑定校验后软标 discarded 并清理物理对象")
+  discardUnboundUpload(
+    @Param("fileId") fileId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.files.discardUnboundUploadedFile(fileId, user.id);
   }
 
   // 下载走短时效一次性票据（expiresAt + jti + token），用于可直接打开的链接，因此不强制 Bearer。

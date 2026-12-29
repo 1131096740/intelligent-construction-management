@@ -443,7 +443,7 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/attachments/:attachmentId/removal")
-  @ServiceScopedAuth("服务层校验申请人/经办人身份后允许移除草稿附件")
+  @ServiceScopedAuth("服务层校验草稿经办人或审后追加人/财务主管身份后允许软删对应阶段费用附件")
   removeAttachment(
     @Param("claimId") claimId: string,
     @Param("attachmentId") attachmentId: string,

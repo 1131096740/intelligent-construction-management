@@ -2307,11 +2307,42 @@ export class ExpenseClaimService {
     if (detail.canEditReturnedDraft) availableActions.push("edit_returned_expense_claim");
     if (detail.canWithdrawApproval) availableActions.push("withdraw_expense_claim");
 
+    const detailAttachments = detail.attachments ?? [];
+    const activeAppendedAttachments = !["draft", "rejected", "voided"].includes(detail.status)
+      ? detailAttachments.filter(
+          (attachment) => !attachment.removedAt && attachment.stage === "post_submit_append"
+        )
+      : [];
+    const needsFinanceDirectorCheck = activeAppendedAttachments.some(
+      (attachment) => attachment.attachedByUserId !== actorUserId
+    );
+    const isFinanceDirectorForAppendRemoval = needsFinanceDirectorCheck
+      ? (await this.loadRoleKeys(this.prisma, actorUserId, detail.projectId ?? undefined)).includes(
+          "finance_director"
+        )
+      : false;
+    const removableAttachmentIds =
+      detail.status === "draft" && isHandler
+        ? detailAttachments
+            .filter(
+              (attachment) =>
+                !attachment.removedAt &&
+                attachment.stage !== "approval_frozen" &&
+                attachment.stage !== "post_submit_append"
+            )
+            .map((attachment) => attachment.id)
+        : activeAppendedAttachments
+            .filter(
+              (attachment) =>
+                attachment.attachedByUserId === actorUserId || isFinanceDirectorForAppendRemoval
+            )
+            .map((attachment) => attachment.id);
+
     if (detail.status === "draft" && isHandler) {
       availableActions.push("submit_expense_claim", "attach_expense_claim_attachment");
-      if (detail.attachments.some((attachment) => !attachment.removedAt)) {
-        availableActions.push("remove_expense_claim_attachment");
-      }
+    }
+    if (removableAttachmentIds.length > 0) {
+      availableActions.push("remove_expense_claim_attachment");
     }
     if (detail.approval?.canReview) {
       availableActions.push("review_expense_claim");
@@ -2361,12 +2392,7 @@ export class ExpenseClaimService {
     return {
       claimId: detail.id,
       availableActions,
-      removableAttachmentIds:
-        detail.status === "draft" && isHandler
-          ? detail.attachments
-              .filter((attachment) => !attachment.removedAt)
-              .map((attachment) => attachment.id)
-          : []
+      removableAttachmentIds
     };
   }
 
@@ -2704,24 +2730,64 @@ export class ExpenseClaimService {
 
   async removeAttachment(claimId: string, attachmentId: string, actorUserId: string, input: RemoveExpenseClaimAttachmentDto) {
     return this.prisma.$transaction(async (tx) => {
-      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; handledByUserId: string }>>(
-        Prisma.sql`SELECT "id", "claimType", "status", "handledByUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`
+      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; projectId: string | null; handledByUserId: string }>>(
+        Prisma.sql`SELECT "id", "claimType", "status", "projectId", "handledByUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`
       );
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
-      if (claim.status !== "draft") throw new BadRequestException("费用申请提交后不能移除已冻结附件");
-      if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以维护草稿费用附件");
       const attachments = await (tx as unknown as {
         expenseClaimAttachment: {
-          findFirst(args: { where: { id: string; expenseClaimId: string; removedAt: null }; select: { id: true; fileId: true } }): Promise<{ id: string; fileId: string } | null>;
+          findFirst(args: {
+            where: { id: string; expenseClaimId: string; removedAt: null };
+            select: { id: true; fileId: true; stage: true; attachedByUserId: true };
+          }): Promise<{ id: string; fileId: string; stage: string; attachedByUserId: string } | null>;
           update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<{ id: string; removedAt: Date | null }>;
         };
       }).expenseClaimAttachment;
+      if (claim.status === "draft") {
+        if (claim.handledByUserId !== actorUserId) {
+          throw new ForbiddenException("只有经办人可以维护草稿费用附件");
+        }
+        const attachment = await attachments.findFirst({
+          where: { id: attachmentId, expenseClaimId: claim.id, removedAt: null },
+          select: { id: true, fileId: true, stage: true, attachedByUserId: true }
+        });
+        if (!attachment) throw new NotFoundException("费用附件不存在或已经移除");
+        if (attachment.stage && attachment.stage !== "draft") {
+          throw new BadRequestException("费用申请提交后不能移除已冻结附件");
+        }
+        const removed = await attachments.update({
+          where: { id: attachment.id },
+          data: { removedAt: new Date(), removedByUserId: actorUserId, removalReason: optionalText(input.reason) }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "expense_claim.attachment.remove",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          metadata: { attachmentId: attachment.id, fileId: attachment.fileId, stage: attachment.stage ?? "draft", reason: optionalText(input.reason) }
+        });
+        return removed;
+      }
+
       const attachment = await attachments.findFirst({
         where: { id: attachmentId, expenseClaimId: claim.id, removedAt: null },
-        select: { id: true, fileId: true }
+        select: { id: true, fileId: true, stage: true, attachedByUserId: true }
       });
       if (!attachment) throw new NotFoundException("费用附件不存在或已经移除");
+      if (attachment.stage !== "appended") {
+        throw new BadRequestException("费用申请提交后不能移除已冻结附件");
+      }
+      if (claim.status === "rejected" || claim.status === "voided") {
+        throw new BadRequestException("当前费用申请状态不允许移除审后追加附件");
+      }
+      if (attachment.attachedByUserId !== actorUserId) {
+        const roleKeys = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+        if (!roleKeys.includes("finance_director")) {
+          throw new ForbiddenException("只有原追加人或财务主管可以移除审后追加的费用附件");
+        }
+      }
+
       const removed = await attachments.update({
         where: { id: attachment.id },
         data: { removedAt: new Date(), removedByUserId: actorUserId, removalReason: optionalText(input.reason) }
@@ -2731,7 +2797,7 @@ export class ExpenseClaimService {
         action: "expense_claim.attachment.remove",
         businessType: "expense_claim",
         businessId: claim.id,
-        metadata: { attachmentId: attachment.id, fileId: attachment.fileId, reason: optionalText(input.reason) }
+        metadata: { attachmentId: attachment.id, fileId: attachment.fileId, stage: attachment.stage, reason: optionalText(input.reason) }
       });
       return removed;
     });
