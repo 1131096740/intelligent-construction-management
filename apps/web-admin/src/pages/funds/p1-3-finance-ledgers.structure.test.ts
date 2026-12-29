@@ -73,21 +73,96 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     }
   });
 
-  it("财务域非巨页 7 个表单/弹窗全部移除原生 <input type=\"file\"> 并统一迁入 DurableFilePicker", () => {
-    const pickerFiles = [
-      "pages/fund-movements/CompanyTransferPage.vue",
+  it("财务域非巨页 7 个表单/弹窗全部移除原生 <input type=\"file\"> 并统一迁入 JgFileUploader / DurableFilePicker", () => {
+    const unifiedUploaderFiles = [
       "pages/funds/FundAdvanceFormPage.vue",
       "pages/funds/FundCashReturnFormPage.vue",
       "pages/funds/NonOperatingIncomeFormPage.vue",
-      "pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "pages/funds/OfflinePaidBackfillCreatePage.vue"
+    ];
+    const pendingMigrationFiles = [
+      "pages/fund-movements/CompanyTransferPage.vue",
       "pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue",
       "pages/projects/components/ConstructionEnterprisePaymentDialog.vue"
     ];
 
-    for (const file of pickerFiles) {
+    for (const file of unifiedUploaderFiles) {
       const source = readSrc(file);
       expect(source, `${file} must not contain native file input`).not.toMatch(/type="file"/i);
-      expect(source, `${file} must use DurableFilePicker`).toContain("<DurableFilePicker");
+      expect(source, `${file} must use JgFileUploader`).toContain("<JgFileUploader");
+      expect(source, `${file} must remove legacy DurableFilePicker`).not.toContain("<DurableFilePicker");
+    }
+
+    for (const file of pendingMigrationFiles) {
+      const source = readSrc(file);
+      expect(source, `${file} must not contain native file input`).not.toMatch(/type="file"/i);
+      expect(source, `${file} must use DurableFilePicker or JgFileUploader`).toMatch(
+        /<(?:DurableFilePicker|JgFileUploader)\b/
+      );
+    }
+  });
+
+  it("PR 3 资金域 7 页与老项目旧欠抵扣 1 页均迁入 JgFileUploader compact 模式、移除自毁预览并保留前置门控", () => {
+    const migratedPages = [
+      {
+        file: "pages/funds/BankFeeFormPage.vue",
+        slots: 1,
+        disabledReason: "请先选择扣费公司对公户后再上传凭证附件"
+      },
+      {
+        file: "pages/funds/CompanyPoolReceiptFormPage.vue",
+        slots: 1,
+        disabledReason: null
+      },
+      {
+        file: "pages/funds/FundAdvanceFormPage.vue",
+        slots: 1,
+        disabledReason: "请先选择收款资金账户后再上传凭证附件"
+      },
+      {
+        file: "pages/funds/FundCashReturnFormPage.vue",
+        slots: 1,
+        disabledReason: "请先选择所属项目后再上传凭证附件"
+      },
+      {
+        file: "pages/funds/NonOperatingIncomeFormPage.vue",
+        slots: 1,
+        disabledReason: "请先选择收款资金账户后再上传凭证附件"
+      },
+      {
+        file: "pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+        slots: 1,
+        disabledReason: "请先选择付款资金账户或切换为外部付款渠道后再上传凭证附件"
+      },
+      {
+        file: "pages/funds/OfflinePaidBackfillCreatePage.vue",
+        slots: 4,
+        disabledReason: null
+      },
+      {
+        file: "pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+        slots: 1,
+        disabledReason: null
+      }
+    ] as const;
+
+    for (const entry of migratedPages) {
+      const source = readSrc(entry.file);
+      const template = source.slice(source.indexOf("<template>"));
+      expect(source.match(/<JgFileUploader\b/g) ?? [], `${entry.file} uploader count`).toHaveLength(entry.slots);
+      expect(source, `${entry.file} compact variant`).toContain('variant="compact"');
+      expect(source, `${entry.file} max=1`).toContain(':max="1"');
+      expect(source, `${entry.file} accept`).toContain('accept=".pdf,.png,.jpg,.jpeg,.webp"');
+      expect(source, `${entry.file} maxBytes`).toContain(':max-bytes="20 * 1024 * 1024"');
+      expect(source, `${entry.file} no DurableFilePicker`).not.toContain("DurableFilePicker");
+      expect(source, `${entry.file} no removeConfirmed`).not.toContain("removeConfirmed");
+      expect(source, `${entry.file} no stagedEvidenceFiles`).not.toContain("stagedEvidenceFiles");
+      expect(template, `${entry.file} no 已上传： fallback`).not.toContain("已上传：");
+      expect(template, `${entry.file} no popconfirm removal`).not.toContain("<t-popconfirm");
+      expect(source, `${entry.file} draft restore meta`).toContain("extractDraftAttachmentMeta");
+      if (entry.disabledReason) {
+        expect(source, `${entry.file} disabled-reason gate`).toContain(entry.disabledReason);
+      }
     }
   });
 });

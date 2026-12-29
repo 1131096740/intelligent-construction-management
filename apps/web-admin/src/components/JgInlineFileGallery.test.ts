@@ -148,6 +148,26 @@ function compileGallery(deps: {
         })
       };
     }
+    if (name === "./files/JgPdfPreviewDialog.vue") {
+      return {
+        __esModule: true,
+        default: defineComponent({
+          name: "JgPdfPreviewDialog",
+          props: ["visible", "title", "url", "blob", "loading", "error"],
+          emits: ["update:visible", "close", "retry", "download"],
+          render() {
+            return this.visible
+              ? h("div", {
+                  class: "jg-pdf-preview-dialog-stub",
+                  "data-title": this.title,
+                  "data-url": this.url,
+                  "data-loading": String(Boolean(this.loading))
+                })
+              : null;
+          }
+        })
+      };
+    }
     throw new Error(`Unexpected dependency: ${name}`);
   }, exports);
   return exports.default;
@@ -220,10 +240,23 @@ describe("JgInlineFileGallery", () => {
     app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", { class: "t-alert" }, String(this.message ?? "")); } }));
     app.component("t-tag", defineComponent({ render() { return h("span", { class: "t-tag" }, this.$slots.default?.()); } }));
     app.component("t-loading", defineComponent({ props: ["text"], render() { return h("div", { class: "t-loading" }, String(this.text ?? "")); } }));
-    app.component("t-popconfirm", defineComponent({ render() { return h("div", this.$slots.default?.()); } }));
+    app.component("t-popconfirm", defineComponent({
+      emits: ["confirm"],
+      render() {
+        return h("div", { class: "t-popconfirm-stub" }, this.$slots.default?.());
+      }
+    }));
     app.component("t-button", defineComponent({
+      props: ["disabled"],
       emits: ["click"],
-      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+      render() {
+        return h("button", {
+          disabled: Boolean(this.disabled),
+          onClick: () => {
+            if (!this.disabled) this.$emit("click");
+          }
+        }, this.$slots.default?.());
+      }
     }));
     app.component("t-image", defineComponent({
       props: ["src", "alt"],
@@ -808,6 +841,79 @@ describe("JgInlineFileGallery", () => {
       .map((node) => textOf(node).trim());
     expect(buttons).toContain("大图查看");
     expect(buttons).not.toContain("新标签页查看");
+
+    app.unmount();
+  });
+
+  it("supports confirmRemove=false (direct click remove without popconfirm), sortable move emits, and pdfPreviewMode=dialog on-demand preview", async () => {
+    downloadMock.mockResolvedValue({
+      blob: new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+      fileName: "归档合同.pdf",
+      mimeType: "application/pdf"
+    });
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+    const onRemove = vi.fn();
+    const onMove = vi.fn();
+    const localPhoto1 = new File([new Uint8Array(32)], "照片1.jpg", { type: "image/jpeg" });
+    const localPhoto2 = new File([new Uint8Array(32)], "照片2.jpg", { type: "image/jpeg" });
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Gallery, {
+            items: [
+              { id: "img-1", fileName: "照片1.jpg", mimeType: "image/jpeg", localFile: localPhoto1, canRemove: true },
+              { id: "img-2", fileName: "照片2.jpg", mimeType: "image/jpeg", localFile: localPhoto2, canRemove: true },
+              { id: "doc-1", fileId: "f-pdf-1", fileName: "归档合同.pdf", mimeType: "application/pdf", canRemove: true }
+            ],
+            confirmRemove: false,
+            sortable: true,
+            pdfPreviewMode: "dialog",
+            onRemove,
+            onMove
+          })
+      })
+    );
+    registerStubs(app);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    app.mount(root);
+    await flush();
+
+    // 1. Zero t-popconfirm when confirmRemove=false; direct click emits remove immediately
+    expect(walk(root).filter((n) => n.props.class === "t-popconfirm-stub")).toHaveLength(0);
+    const removeButtons = walk(root).filter((n) => n.tag === "button" && textOf(n).trim() === "移除");
+    expect(removeButtons).toHaveLength(3);
+    (removeButtons[0].props.onClick as () => void)();
+    expect(onRemove).toHaveBeenCalledWith("img-1");
+
+    // 2. Sortable buttons on images emit move(-1 / 1) and respect boundaries
+    const moveUpBtns = walk(root).filter((n) => n.tag === "button" && textOf(n).trim() === "上移");
+    const moveDownBtns = walk(root).filter((n) => n.tag === "button" && textOf(n).trim() === "下移");
+    expect(moveUpBtns).toHaveLength(2);
+    expect(moveUpBtns[0].props.disabled).toBe(true);
+    expect(moveDownBtns[1].props.disabled).toBe(true);
+    (moveUpBtns[1].props.onClick as () => void)();
+    (moveDownBtns[0].props.onClick as () => void)();
+    expect(onMove).toHaveBeenNthCalledWith(1, "img-2", -1);
+    expect(onMove).toHaveBeenNthCalledWith(2, "img-1", 1);
+
+    // 3. pdfPreviewMode="dialog" does not render inline ContinuousPdfPreview or auto-download remote PDF
+    expect(walk(root).filter((n) => n.props.class === "continuous-pdf-stub")).toHaveLength(0);
+    expect(downloadMock).not.toHaveBeenCalled();
+
+    const previewBtn = walk(root).find((n) => n.tag === "button" && textOf(n).trim() === "在线预览")!;
+    expect(previewBtn).toBeDefined();
+    (previewBtn.props.onClick as () => void)();
+    await flush();
+
+    expect(downloadMock).toHaveBeenCalledTimes(1);
+    const dialogStub = walk(root).find((n) => n.props.class === "jg-pdf-preview-dialog-stub");
+    expect(dialogStub).toBeDefined();
+    expect(dialogStub?.props["data-title"]).toBe("归档合同.pdf");
 
     app.unmount();
   });

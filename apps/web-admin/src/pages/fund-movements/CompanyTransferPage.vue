@@ -58,6 +58,7 @@ import {
   resubmitCompanyTransfer,
   reverseCompanyTransferRegisteredExecution,
   saveCompanyTransferDraft,
+  uploadCompanyTransferEvidenceFile,
   uploadCompanyTransferRegisteredVoucher,
   type CompanyTransferAvailableSourceBatch,
   type CompanyTransferAvailableSourceGroup,
@@ -68,7 +69,7 @@ import {
   type TransferEvent,
   type TransferRow
 } from "../../api/company-transfer.api";
-import { downloadPrivateFileByTicket, uploadPrivateFile } from "../../api/core-flow-read.api";
+import { downloadPrivateFileByTicket } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -1317,7 +1318,7 @@ async function buildDraftOrResubmitPayload() {
     throw new Error("请填写互转用途和依据");
   }
   if (file.value && !fileId.value) {
-    fileId.value = (await uploadPrivateFileWithCapability(file.value, file.value.name, originalSource)).id;
+    fileId.value = (await uploadCompanyTransferEvidenceFileWithCapability(file.value, file.value.name, originalSource)).id;
   }
   return {
     kind: draft.kind,
@@ -1480,7 +1481,7 @@ async function save() {
       const confirmationPassword = password.value;
       const idempotencyKey = key;
       if (file.value && !fileId.value) {
-        fileId.value = (await uploadPrivateFileWithCapability(file.value, file.value.name, originalSource)).id;
+        fileId.value = (await uploadCompanyTransferEvidenceFileWithCapability(file.value, file.value.name, originalSource)).id;
       }
       await createCompanyTransferWithCapability(
         {
@@ -1903,11 +1904,15 @@ async function reverseCompanyTransferRegisteredExecutionWithCapability(
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return reverseCompanyTransferRegisteredExecution(arg0, arg1, arg2);
 }
-async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPrivateFile>[0], arg1: Parameters<typeof uploadPrivateFile>[1], originalSource: string) {
+async function uploadCompanyTransferEvidenceFileWithCapability(
+  arg0: Parameters<typeof uploadCompanyTransferEvidenceFile>[0],
+  arg1: Parameters<typeof uploadCompanyTransferEvidenceFile>[1],
+  originalSource: string
+) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value, originalSource);
   const operationAllowed = capability.canCreate;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
-  return uploadPrivateFile(arg0, arg1);
+  return uploadCompanyTransferEvidenceFile(arg0, arg1);
 }
 async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof downloadPrivateFileByTicket>[0], arg1: Parameters<typeof downloadPrivateFileByTicket>[1]) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);

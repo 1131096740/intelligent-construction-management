@@ -2,7 +2,6 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import {
   COMPANY_POOL_RECEIPT_CATEGORY_OPTIONS,
   fetchCompanyPoolReceiptDetail,
@@ -22,8 +21,11 @@ import type {
 } from "../../api/fund-account-advance.api";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
-import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -48,12 +50,6 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
-const stagedEvidenceFiles = ref<UploadFile[]>([]);
-const evidencePickerScope = `company-pool-receipt:${crypto.randomUUID()}`;
-const runAttachmentMutation = async (task: () => Promise<void>) => {
-  await task();
-};
 
 const editId = computed(() =>
   typeof route.params.id === "string" ? route.params.id : null
@@ -61,7 +57,6 @@ const editId = computed(() =>
 const isResubmit = computed(() => Boolean(editId.value));
 const loading = ref(true);
 const submitting = ref(false);
-const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 
@@ -96,6 +91,36 @@ const pageTitle = computed(() => {
 const returnReasonBanner = ref("");
 const options = ref<CompanyPoolReceiptOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+const evidenceUploaderItems = ref<JgUploaderFileItem[]>([]);
+const uploading = computed(() =>
+  evidenceUploaderItems.value.some((item) => item.uploadState === "uploading")
+);
+
+function toEvidenceUploaderItem(file: FundReceiptEvidenceFile): JgUploaderFileItem {
+  return {
+    id: file.id,
+    fileId: file.id,
+    fileName: file.originalName,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    uploadState: "uploaded"
+  };
+}
+
+watch(
+  evidenceFile,
+  (next) => {
+    if (!next) {
+      if (evidenceUploaderItems.value.some((item) => Boolean(item.fileId))) {
+        evidenceUploaderItems.value = [];
+      }
+      return;
+    }
+    if (evidenceUploaderItems.value.some((item) => item.fileId === next.id)) return;
+    evidenceUploaderItems.value = [toEvidenceUploaderItem(next)];
+  },
+  { immediate: true }
+);
 const draftRecheckWarnings = ref<string[]>([]);
 const submittedResult = ref<{
   code: string;
@@ -403,7 +428,7 @@ async function resetFormForNextEntry() {
   form.confirmationPassword = "";
   form.idempotencyKey = crypto.randomUUID();
   evidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+  evidenceUploaderItems.value = [];
   draftRecheckWarnings.value = [];
   submitError.value = refreshError;
   await nextTick();
@@ -456,31 +481,37 @@ async function resubmitCompanyPoolReceiptWithCapability(
   return resubmitCompanyPoolReceipt(id, payload);
 }
 
-async function handleEvidenceFilesChange(files: UploadFile[]) {
-  stagedEvidenceFiles.value = files;
-  const latest = files[files.length - 1];
-  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
-  if (!(raw instanceof File)) return;
-  const requestKey = raw.uploadRequestKey;
-  uploading.value = true;
+async function uploadCompanyPoolEvidenceForUploader(
+  file: File,
+  context: { idempotencyKey: string }
+): Promise<JgFileUploadResult> {
   submitError.value = "";
-  try {
-    evidenceFile.value = await uploadCompanyPoolReceiptEvidenceWithCapability(
-      raw,
-      crypto.randomUUID()
-    );
-    toastSuccess("凭证附件上传成功");
-  } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "凭证附件上传失败");
-  } finally {
-    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
-    uploading.value = false;
-  }
+  const uploaded = await uploadCompanyPoolReceiptEvidenceWithCapability(
+    file,
+    context.idempotencyKey
+  );
+  toastSuccess("凭证附件上传成功");
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.originalName,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes
+  };
 }
 
-function clearEvidenceFile() {
-  evidenceFile.value = null;
-  stagedEvidenceFiles.value = [];
+function handleEvidenceUploaderChange(items: JgUploaderFileItem[]) {
+  evidenceUploaderItems.value = items;
+  const uploaded = items.find((item) => item.fileId && item.uploadState !== "failed");
+  if (uploaded?.fileId) {
+    evidenceFile.value = {
+      id: uploaded.fileId,
+      originalName: uploaded.fileName,
+      mimeType: uploaded.mimeType ?? "application/octet-stream",
+      sizeBytes: uploaded.sizeBytes ?? 0
+    };
+  } else {
+    evidenceFile.value = null;
+  }
 }
 
 function formatCentsToPlainYuan(amountCents: string, fallbackYuan: string): string {
@@ -949,29 +980,17 @@ watch(
           </t-form-item>
 
           <t-form-item label="凭证附件（选传，私有加密存储）">
-            <div v-if="evidenceFile" class="attached-file-row">
-              <span>{{ evidenceFile.originalName }}</span>
-              <t-popconfirm
-                theme="danger"
-                content="确认移除该附件？"
-                @confirm="clearEvidenceFile"
-              >
-                <t-button size="small" variant="text" theme="danger">
-                  移除
-                </t-button>
-              </t-popconfirm>
-            </div>
-            <DurableFilePicker
-              v-else
-              ref="evidencePickerRef"
-              :model-value="stagedEvidenceFiles"
-              :owner="auth.user?.id || 'company-pool-receipt'"
-              :scope="evidencePickerScope"
+            <JgFileUploader
+              :model-value="evidenceUploaderItems"
+              variant="compact"
+              :max="1"
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              :limit-bytes="20 * 1024 * 1024"
-              :disabled="uploading || submitting"
-              :run-mutation="runAttachmentMutation"
-              @update:model-value="handleEvidenceFilesChange"
+              :max-bytes="20 * 1024 * 1024"
+              :disabled="submitting"
+              :upload="uploadCompanyPoolEvidenceForUploader"
+              preview-reason="统筹资金入账凭证附件在线预览"
+              download-reason="统筹资金入账凭证附件下载"
+              @update:model-value="handleEvidenceUploaderChange"
             />
           </t-form-item>
 
@@ -1045,10 +1064,5 @@ watch(
   margin-top: var(--jg-space-xs);
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-}
-.attached-file-row {
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
 }
 </style>

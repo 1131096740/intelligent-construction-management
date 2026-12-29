@@ -38,6 +38,9 @@ import {
 const ContinuousPdfPreview = defineAsyncComponent(
   () => import("./files/ContinuousPdfPreview.vue")
 );
+const JgPdfPreviewDialog = defineAsyncComponent(
+  () => import("./files/JgPdfPreviewDialog.vue")
+);
 
 interface PreviewEntry {
   status: "idle" | "loading" | "ready" | "error";
@@ -64,6 +67,12 @@ const props = withDefaults(defineProps<{
   maxConcurrency?: number;
   /** 是否允许移除项 */
   busy?: boolean;
+  /** 移除前是否弹出二次确认（默认 true 保持存量页面兼容；JgFileUploader 传 false 实现一键直接移除） */
+  confirmRemove?: boolean;
+  /** 是否显示顺序调整按钮（上移/下移） */
+  sortable?: boolean;
+  /** PDF / 文档预览模式：inline（页内展开）或 dialog（弹窗全屏预览） */
+  pdfPreviewMode?: "inline" | "dialog";
   /** 下载时向父组件派发 download 事件（供页面级显式能力门控复用） */
   useDownloadEvent?: boolean;
 }>(), {
@@ -74,6 +83,9 @@ const props = withDefaults(defineProps<{
   pdfAutoExpandMaxPages: PDF_AUTO_EXPAND_MAX_PAGES,
   maxConcurrency: INLINE_GALLERY_DEFAULT_CONCURRENCY,
   busy: false,
+  confirmRemove: true,
+  sortable: false,
+  pdfPreviewMode: "inline",
   useDownloadEvent: false
 });
 
@@ -81,6 +93,7 @@ const emit = defineEmits<{
   remove: [itemId: string];
   retry: [itemId: string];
   download: [itemId: string];
+  move: [itemId: string, delta: -1 | 1];
 }>();
 
 const previews = reactive<Record<string, PreviewEntry>>({});
@@ -90,6 +103,7 @@ const downloadingId = ref("");
 const actionError = ref("");
 const viewerVisible = ref(false);
 const viewerIndex = ref(0);
+const activeDocPreviewId = ref("");
 const viewportWidth = ref<number | undefined>(readPdfPreviewViewportWidth());
 const hideNewTabBlobButton = computed(() =>
   isMobileOrWeChatPdfFallback(undefined, viewportWidth.value)
@@ -192,6 +206,32 @@ const viewerImageTitles = computed(() =>
   readyViewerImages.value.map((entry) => entry.title)
 );
 
+const activeDocPreviewEntry = computed(() =>
+  activeDocPreviewId.value
+    ? classifiedItems.value.find((entry) => entry.item.id === activeDocPreviewId.value) ?? null
+    : null
+);
+
+const activeDocPreviewState = computed(() =>
+  activeDocPreviewEntry.value ? previews[activeDocPreviewEntry.value.item.id] ?? null : null
+);
+
+function shouldAutoFetchRemotePreview(entry: ClassifiedItem): boolean {
+  if (props.pdfPreviewMode === "dialog" && entry.isDocPreviewKind && !entry.hasLocalVisual) {
+    return activeDocPreviewId.value === entry.item.id;
+  }
+  return true;
+}
+
+watch(classifiedItems, (list) => {
+  if (
+    activeDocPreviewId.value &&
+    !list.some((entry) => entry.item.id === activeDocPreviewId.value)
+  ) {
+    activeDocPreviewId.value = "";
+  }
+});
+
 watch(readyViewerImages, (list) => {
   if (list.length === 0) {
     viewerVisible.value = false;
@@ -284,7 +324,7 @@ function ensureObserver(): IntersectionObserver | null {
           visibleItemIds[itemId] = true;
           observer?.unobserve(entry.target);
           const matched = classifiedItems.value.find((candidate) => candidate.item.id === itemId);
-          if (matched) {
+          if (matched && shouldAutoFetchRemotePreview(matched)) {
             void ensureItemPreview(matched);
           }
         }
@@ -305,7 +345,7 @@ function bindCardElement(itemId: string, el: unknown) {
     elementMap.set(itemId, el);
     if (visibleItemIds[itemId]) return;
     const matched = classifiedItems.value.find((candidate) => candidate.item.id === itemId);
-    if (!matched || !matched.previewable || matched.hasLocalVisual) return;
+    if (!matched || !matched.previewable || matched.hasLocalVisual || !shouldAutoFetchRemotePreview(matched)) return;
     const obs = ensureObserver();
     if (obs) {
       obs.observe(el);
@@ -458,6 +498,17 @@ function isDocCollapsed(itemId: string): boolean {
   return Boolean(collapsedItemIds[itemId]);
 }
 
+function openDocPreviewDialog(entry: ClassifiedItem) {
+  if (!entry.previewable) return;
+  activeDocPreviewId.value = entry.item.id;
+  visibleItemIds[entry.item.id] = true;
+  void ensureItemPreview(entry);
+}
+
+function closeDocPreviewDialog() {
+  activeDocPreviewId.value = "";
+}
+
 function toggleDocCollapsed(entry: ClassifiedItem) {
   const nextCollapsed = !collapsedItemIds[entry.item.id];
   collapsedItemIds[entry.item.id] = nextCollapsed;
@@ -519,6 +570,8 @@ function syncItems() {
     if (entry.hasLocalVisual) {
       visibleItemIds[id] = true;
       attachLocalPreview(entry);
+    } else if (!shouldAutoFetchRemotePreview(entry)) {
+      continue;
     } else if (visibleItemIds[id] || typeof IntersectionObserver === "undefined") {
       visibleItemIds[id] = true;
       void ensureItemPreview(entry);
@@ -652,7 +705,7 @@ onBeforeUnmount(() => {
         :class="{ 'jg-inline-gallery__image-grid--stacked': imageLayout === 'stacked' }"
       >
         <article
-          v-for="entry in imageItems"
+          v-for="(entry, imageIndex) in imageItems"
           :key="entry.item.id"
           :ref="(el) => bindCardElement(entry.item.id, el)"
           :data-jg-file-id="entry.item.id"
@@ -795,8 +848,26 @@ onBeforeUnmount(() => {
               >
                 重试上传
               </t-button>
+              <t-button
+                v-if="sortable && imageItems.length > 1"
+                size="small"
+                variant="text"
+                :disabled="busy || imageIndex === 0"
+                @click="emit('move', entry.item.id, -1)"
+              >
+                上移
+              </t-button>
+              <t-button
+                v-if="sortable && imageItems.length > 1"
+                size="small"
+                variant="text"
+                :disabled="busy || imageIndex === imageItems.length - 1"
+                @click="emit('move', entry.item.id, 1)"
+              >
+                下移
+              </t-button>
               <t-popconfirm
-                v-if="entry.item.canRemove"
+                v-if="entry.item.canRemove && confirmRemove"
                 content="确认移除这份附件？"
                 confirm-btn="确认移除"
                 @confirm="emit('remove', entry.item.id)"
@@ -810,6 +881,16 @@ onBeforeUnmount(() => {
                   移除
                 </t-button>
               </t-popconfirm>
+              <t-button
+                v-else-if="entry.item.canRemove"
+                size="small"
+                variant="text"
+                theme="danger"
+                :disabled="busy"
+                @click="emit('remove', entry.item.id)"
+              >
+                移除
+              </t-button>
             </div>
           </div>
         </article>
@@ -821,7 +902,7 @@ onBeforeUnmount(() => {
         class="jg-inline-gallery__doc-list"
       >
         <article
-          v-for="entry in nonImageItems"
+          v-for="(entry, docIndex) in nonImageItems"
           :key="entry.item.id"
           :ref="(el) => bindCardElement(entry.item.id, el)"
           :data-jg-file-id="entry.item.id"
@@ -908,13 +989,22 @@ onBeforeUnmount(() => {
 
             <div class="jg-inline-gallery__actions">
               <t-button
-                v-if="entry.isDocPreviewKind && entry.previewable"
+                v-if="pdfPreviewMode === 'inline' && entry.isDocPreviewKind && entry.previewable"
                 size="small"
                 variant="outline"
                 :aria-expanded="!isDocCollapsed(entry.item.id)"
                 @click="toggleDocCollapsed(entry)"
               >
                 {{ isDocCollapsed(entry.item.id) ? "展开预览" : "收起预览" }}
+              </t-button>
+              <t-button
+                v-else-if="pdfPreviewMode === 'dialog' && entry.isDocPreviewKind && entry.previewable"
+                size="small"
+                variant="outline"
+                theme="primary"
+                @click="openDocPreviewDialog(entry)"
+              >
+                在线预览
               </t-button>
               <t-button
                 v-if="canOfferDownload(entry) && (entry.item.fileId || entry.item.onDownload || entry.item.localFile)"
@@ -942,8 +1032,26 @@ onBeforeUnmount(() => {
               >
                 重试上传
               </t-button>
+              <t-button
+                v-if="sortable && nonImageItems.length > 1"
+                size="small"
+                variant="text"
+                :disabled="busy || docIndex === 0"
+                @click="emit('move', entry.item.id, -1)"
+              >
+                上移
+              </t-button>
+              <t-button
+                v-if="sortable && nonImageItems.length > 1"
+                size="small"
+                variant="text"
+                :disabled="busy || docIndex === nonImageItems.length - 1"
+                @click="emit('move', entry.item.id, 1)"
+              >
+                下移
+              </t-button>
               <t-popconfirm
-                v-if="entry.item.canRemove"
+                v-if="entry.item.canRemove && confirmRemove"
                 content="确认移除这份附件？"
                 confirm-btn="确认移除"
                 @confirm="emit('remove', entry.item.id)"
@@ -957,12 +1065,22 @@ onBeforeUnmount(() => {
                   移除
                 </t-button>
               </t-popconfirm>
+              <t-button
+                v-else-if="entry.item.canRemove"
+                size="small"
+                variant="text"
+                theme="danger"
+                :disabled="busy"
+                @click="emit('remove', entry.item.id)"
+              >
+                移除
+              </t-button>
             </div>
           </header>
 
           <!-- PDF / Word / Excel 内联渲染区 -->
           <div
-            v-if="entry.isDocPreviewKind && !isDocCollapsed(entry.item.id)"
+            v-if="pdfPreviewMode === 'inline' && entry.isDocPreviewKind && !isDocCollapsed(entry.item.id)"
             class="jg-inline-gallery__doc-body"
           >
             <template v-if="!entry.previewable">
@@ -1032,6 +1150,26 @@ onBeforeUnmount(() => {
       :titles="viewerImageTitles"
       :z-index="2550"
       close-on-esc-keydown
+    />
+
+    <JgPdfPreviewDialog
+      v-if="pdfPreviewMode === 'dialog' && activeDocPreviewEntry"
+      :visible="Boolean(activeDocPreviewEntry)"
+      :title="activeDocPreviewEntry.item.fileName"
+      :url="activeDocPreviewState?.objectUrl ?? ''"
+      :blob="activeDocPreviewState?.blob ?? null"
+      :context-label="activeDocPreviewEntry.item.fileName"
+      :loading="!activeDocPreviewState || activeDocPreviewState.status === 'loading'"
+      :loading-text="docLoadingText(activeDocPreviewEntry)"
+      :error="activeDocPreviewState?.status === 'error' ? activeDocPreviewState.error : ''"
+      :show-retry="Boolean(activeDocPreviewState?.status === 'error' && !isPreviewDownloadBlocked(activeDocPreviewEntry.item.id))"
+      :show-download="canOfferDownload(activeDocPreviewEntry)"
+      :download-label="activeDocPreviewEntry.downloadLabel"
+      :downloading="downloadingId === activeDocPreviewEntry.item.id"
+      @update:visible="(val) => { if (!val) closeDocPreviewDialog(); }"
+      @close="closeDocPreviewDialog"
+      @retry="retryItemPreview(activeDocPreviewEntry)"
+      @download="handleDownload(activeDocPreviewEntry.item)"
     />
   </section>
 </template>

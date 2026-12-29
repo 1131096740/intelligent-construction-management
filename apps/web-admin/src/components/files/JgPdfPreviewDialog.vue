@@ -130,6 +130,7 @@ function handleDownload() {
     :visible="visible"
     mode="full-screen"
     attach="body"
+    :z-index="2550"
     class="jg-pdf-preview-dialog"
     dialog-class-name="jg-pdf-preview-viewer"
     :header="false"

@@ -28,7 +28,8 @@ describe("Channel 1: ContractLegacyDebtOffset pages, contract detail strip, and 
     expect(code).toContain("remainingOffsettableYuan");
     expect(code).toContain("directConfirmRequiresPassword");
     expect(code).toContain("legacy-offset-password-input");
-    expect(code).toContain("DurableFilePicker");
+    expect(code).toContain("JgFileUploader");
+    expect(code).not.toContain("DurableFilePicker");
     expect(code).toContain("unsavedGuard.markSubmitted()");
   });
 

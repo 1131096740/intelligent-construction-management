@@ -18,7 +18,8 @@ describe("Channel 2 (CompanyPoolReceipt) & Channel 3 (Multi-project Cash Return 
     expect(code).toContain("included_in_opening");
     expect(code).toContain("legacy_project_collection");
     expect(code).toContain("requiresPasswordNow");
-    expect(code).toContain("DurableFilePicker");
+    expect(code).toContain("JgFileUploader");
+    expect(code).not.toContain("DurableFilePicker");
     expect(code).toContain("绝不产生外部借款待还本金");
   });
 
