@@ -6203,6 +6203,31 @@
       ]
     },
     {
+      "id": "registered-payment.upload-voucher",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理",
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadRegisteredPaymentVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canSupplementVoucher"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
+          "name": "uploadRegisteredPaymentVoucher"
+        }
+      ]
+    },
+    {
       "id": "registered-payment.supplement-voucher",
       "usage": "page_action",
       "routePaths": [
@@ -6223,7 +6248,7 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
-          "name": "supplementRegisteredPaymentVoucher"
+          "name": "attachRegisteredPaymentVoucher"
         }
       ]
     },
@@ -6280,6 +6305,30 @@
       ]
     },
     {
+      "id": "contract-generated-archive.upload-file",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadDualArchiveFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canSubmitArchive"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "uploadPrivateFile"
+        }
+      ]
+    },
+    {
       "id": "contract-generated-archive.submit-for-director",
       "usage": "page_action",
       "routePaths": [
@@ -6300,10 +6349,6 @@
         {
           "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "submitSignedContractArchiveV2"
-        },
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "uploadPrivateFile"
         }
       ]
     },
@@ -6500,6 +6545,30 @@
       ]
     },
     {
+      "id": "contract-signed-change.upload-file",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSignedChangeFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "detail.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "uploadPrivateFile"
+        }
+      ]
+    },
+    {
       "id": "contract-signed-change.submit",
       "usage": "page_action",
       "routePaths": [
@@ -6517,10 +6586,6 @@
         "source": "detail.canSubmit"
       },
       "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
-          "name": "uploadPrivateFile"
-        },
         {
           "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "submitSignedContractChange"
@@ -6683,8 +6748,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
       "trigger": {
-        "element": "input",
-        "event": "change",
+        "element": "jg-file-uploader",
+        "event": "select-files",
         "handler": "addFiles"
       },
       "semantic": "business_write",

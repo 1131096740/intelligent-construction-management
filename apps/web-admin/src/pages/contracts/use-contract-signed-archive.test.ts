@@ -413,4 +413,64 @@ describe("useContractSignedArchive error recovery (P1-9)", () => {
     expect(storage.size).toBe(0);
     expect(refresh).toHaveBeenCalledWith({ actor: ACTOR, versionId: VERSION_ID, kind: "archive" });
   });
+
+  it("supports immediate scan upload via uploadScanFile + syncUploadedFiles without re-uploading during confirmArchive", async () => {
+    const detail = buildDetail();
+    const refresh = vi.fn();
+    mocks.fetchContractDetail.mockResolvedValue(detail);
+    mocks.uploadPrivateFile.mockResolvedValueOnce({ id: FILE_ID });
+    mocks.archiveSignedContractV2.mockResolvedValueOnce({});
+    mocks.fetchSignedContractArchiveV2Result.mockImplementationOnce(async (_versionId, idempotencyKey) => {
+      const saved = JSON.parse([...storage.values()][0]) as {
+        requestSha256: string;
+        body: { idempotencyKey: string; fileIds: string[] };
+      };
+      expect(idempotencyKey).toBe(saved.body.idempotencyKey);
+      return {
+        status: "archived",
+        requestSha256: saved.requestSha256,
+        intent: saved.body,
+        result: {
+          archiveId: "55555555-5555-4555-8555-555555555555",
+          contractVersionId: VERSION_ID,
+          status: "effective",
+          fileIds: [FILE_ID]
+        }
+      };
+    });
+
+    const scope = effectScope();
+    unmount = () => scope.stop();
+    const state = scope.run(() => useContractSignedArchive({
+      detail: ref(detail),
+      actor: ref(ACTOR),
+      routeContractId: ref("c1"),
+      externalBusy: ref(false),
+      refresh
+    }))!;
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
+    const pdfFile = {
+      name: "signed-immediate.pdf",
+      type: "application/pdf",
+      size: pdfBytes.byteLength,
+      arrayBuffer: async () => pdfBytes.buffer
+    } as unknown as File;
+
+    const uploaded = await state.uploadScanFile(pdfFile, { idempotencyKey: "k-immediate-1" });
+    expect(uploaded.fileId).toBe(FILE_ID);
+    expect(mocks.uploadPrivateFile).toHaveBeenCalledTimes(1);
+
+    state.syncUploadedFiles([{ localId: "u-1", name: uploaded.fileName, file: pdfFile, fileId: uploaded.fileId }]);
+    expect(state.canArchive.value).toBe(true);
+
+    // Reject duplicate same-name + same-content file
+    await expect(state.uploadScanFile(pdfFile, { idempotencyKey: "k-immediate-2" })).rejects.toThrow("请勿重复选择");
+
+    // confirmArchive must reuse uploaded fileId without calling uploadPrivateFile again
+    await expect(state.confirmArchive()).resolves.toBe(true);
+    expect(mocks.uploadPrivateFile).toHaveBeenCalledTimes(1);
+    expect(mocks.archiveSignedContractV2).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ actor: ACTOR, versionId: VERSION_ID, kind: "archive" });
+  });
 });

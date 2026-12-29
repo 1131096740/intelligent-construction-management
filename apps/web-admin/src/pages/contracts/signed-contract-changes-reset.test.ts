@@ -74,6 +74,26 @@ function compileClientSignedChanges(): Vue.Component {
       })
     },
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/JgFileUploader.vue": {
+      default: defineComponent({
+        props: {
+          modelValue: { type: Array, default: () => [] },
+          upload: { type: Function, default: undefined }
+        },
+        emits: ["update:modelValue", "error"],
+        setup(props, { emit }) {
+          return () =>
+            h("upload", {
+              modelValue: props.modelValue,
+              upload: props.upload,
+              "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v)
+            });
+        }
+      })
+    },
+    "../../lib/unlinked-file-cleanup": {
+      discardUnlinkedPrivateFileWithCapability: vi.fn().mockResolvedValue(null)
+    },
     "../../components/JgMoneyInput.vue": {
       default: defineComponent({
         props: {
@@ -235,10 +255,24 @@ describe("SignedContractChanges submit reset (P0-23)", () => {
     (openBtn.props.onClick as () => void)();
     await flush();
 
-    // Populate upload, summary, delta, and agreement
+    // Populate upload (immediate upload via JgFileUploader), summary, delta, and agreement
     const uploadNode = walk(root).find((n) => n.tag === "upload")!;
+    const sampleFile = new File(["%PDF-1.4"], "supplement.pdf", { type: "application/pdf" });
+    const uploaded = await (
+      uploadNode.props.upload as (
+        file: File,
+        options: { idempotencyKey: string }
+      ) => Promise<{ fileId: string; fileName: string }>
+    )(sampleFile, { idempotencyKey: "k-1" });
     (uploadNode.props["onUpdate:modelValue"] as (v: unknown) => void)([
-      { raw: new File(["%PDF-1.4"], "supplement.pdf", { type: "application/pdf" }), name: "supplement.pdf" }
+      {
+        id: "u-1",
+        fileId: uploaded.fileId,
+        fileName: uploaded.fileName,
+        localFile: sampleFile,
+        uploadState: "uploaded",
+        uploadedInSession: true
+      }
     ]);
     const textareas = walk(root).filter((n) => n.tag === "textarea");
     (textareas[0]!.props["onUpdate:modelValue"] as (v: string) => void)("增加钢材工程量");

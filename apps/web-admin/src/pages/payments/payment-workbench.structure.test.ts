@@ -132,9 +132,11 @@ describe("payment workbench structure", () => {
     expect(detail).not.toContain("window.prompt");
   });
 
-  it("uses TDesign uploads and separates detail navigation from registered execution submission", () => {
-    expect(detail.match(/<t-upload/g)).toHaveLength(1);
+  it("uses unified JgFileUploader and separates detail navigation from registered execution submission", () => {
+    expect(detail.match(/<JgFileUploader/g)).toHaveLength(1);
+    expect(detail).not.toContain("<t-upload");
     expect(detail).not.toContain('type="file"');
+    expect(detail).toContain("确认登记入账凭证");
     expect(detail).toContain("前往实付登记");
     expect(detail).toContain("<RegisteredPaymentExecutionPanel");
     expect(detail).toContain("<PaymentExecutionCorrectionRefundPanel");

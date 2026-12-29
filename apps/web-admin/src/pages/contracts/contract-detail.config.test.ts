@@ -86,7 +86,7 @@ describe("contract detail page configuration", () => {
     expect(overviewSection).not.toContain("<input");
     expect(source).toContain("<BusinessFeedback");
     expect(source).toContain("<SensitiveActionDialog");
-    expect(source).toContain("<t-upload");
+    expect(source).toContain("<JgFileUploader");
     expect(source).not.toContain("<input");
     expect(source).not.toContain("confirmSensitiveAction");
     expect(source).not.toContain("promptSensitiveActionReason");
@@ -337,10 +337,10 @@ describe("contract detail page configuration", () => {
     expect(detailPage).not.toContain('openRouteInNewTab(router, { path: "/合同工作台/新建"');
     expect(signedChanges).toContain("formatYuanDisplay");
     expect(signedChanges).toContain("<template #footer>");
-    expect(archiveSection).toContain('<t-popconfirm');
-    expect(archiveSection).toContain('content="确认移除该附件？"');
-    expect(dualReview).toContain('<t-popconfirm');
-    expect(dualReview).toContain('content="确认移除该附件？"');
+    expect(archiveSection).toContain("<JgFileUploader");
+    expect(archiveSection).not.toContain("<t-popconfirm");
+    expect(dualReview).toContain("<JgFileUploader");
+    expect(dualReview).not.toContain("<t-popconfirm");
     expect(workbench).toContain("isUnavailableEditTarget");
     expect(listPage).toContain("formatContractRowAmount");
     expect(listPage).toContain("resolveContractRowRelationshipLabel");
@@ -398,5 +398,33 @@ describe("contract detail page configuration", () => {
     expect(overviewSource).toContain("jg-readable-prose");
     expect(overviewSource).toContain("alignedBillColumns");
     expect(overviewSource).toContain('column.source.type === "number" ? ("right" as const) : ("left" as const)');
+  });
+
+  it("PR4 Stream A: simplifies V1 contract archive UX (1-click auto-upload, 1 checkbox, gallery confirm, no popconfirm on remove, watermark-safe z-index)", () => {
+    const detailPage = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+    expect(detailPage).not.toContain("submitContractArchiveUpload");
+    expect(detailPage).not.toMatch(/>\s*提交归档件\s*<\/t-button>/u);
+    expect(detailPage).toContain("finalUploadConfirmedAll");
+    expect(detailPage).toContain("finalArchiveConfirmedAll");
+    expect(detailPage).not.toContain("<t-checkbox-group");
+    expect(detailPage).toContain(':items="confirmArchiveGalleryItems"');
+    expect(detailPage).toContain('v-if="contractArchiveRecordOptions.length > 1"');
+
+    const extCreate = readFileSync(new URL("./ExternalContractCreatePage.vue", import.meta.url), "utf8");
+    expect(extCreate).toContain("<JgFileUploader");
+    expect(extCreate).not.toContain("<t-popconfirm");
+
+    const extDetail = readFileSync(new URL("./ExternalContractDetailPage.vue", import.meta.url), "utf8");
+    expect(extDetail).toContain("<JgFileUploader");
+    expect(extDetail).not.toContain('"上传并立即归档生效"');
+    expect(extDetail).toContain('"确认归档并生效"');
+
+    const simpleAttachments = readFileSync(
+      new URL("./workbench/SimpleContractAttachments.vue", import.meta.url),
+      "utf8"
+    );
+    expect(simpleAttachments).not.toContain("<t-popconfirm");
+    expect(simpleAttachments).toContain("registerPasteUploader");
+    expect(simpleAttachments).toContain(':z-index="2550"');
   });
 });

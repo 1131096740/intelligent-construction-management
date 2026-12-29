@@ -43,7 +43,9 @@ vi.mock("../../api/registered-payment-execution.api", () => ({
   recordRegisteredPayment: vi.fn(),
   fetchRegisteredPaymentResult: vi.fn(),
   verifyRegisteredPaymentRecovery: vi.fn(),
-  supplementRegisteredPaymentVoucher: vi.fn(),
+  uploadRegisteredPaymentVoucher: vi.fn(),
+  attachRegisteredPaymentVoucher: vi.fn(),
+  fetchRegisteredPaymentVoucherPreviewBlob: vi.fn(),
   downloadRegisteredPaymentVoucher: vi.fn(),
   RegisteredPaymentApiError: class extends Error {}
 }));

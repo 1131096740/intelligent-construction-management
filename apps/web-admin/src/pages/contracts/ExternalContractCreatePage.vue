@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { UploadFile } from "tdesign-vue-next";
 import { isDirectPaymentContract, normalizeContractTypeKey } from "@jiangkong/shared-domain";
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
@@ -38,9 +37,11 @@ import {
   validateContractDocumentFile
 } from "../../components/file-upload-policy.config";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgSubmitResult, { resolveApprovalSmsTimingHint } from "../../components/JgSubmitResult.vue";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
@@ -89,9 +90,36 @@ interface UploadedDraftFile {
   originalName: string;
   sizeBytes: number;
 }
-const draftFiles = ref<UploadedDraftFile[]>([]);
-const pendingUploadFiles = ref<UploadFile[]>([]);
-const uploadingFile = ref(false);
+const draftUploaderItems = ref<JgUploaderFileItem[]>([]);
+const draftFiles = computed<UploadedDraftFile[]>(() =>
+  draftUploaderItems.value
+    .filter((item): item is JgUploaderFileItem & { fileId: string } =>
+      Boolean(item.fileId) && item.uploadState !== "uploading" && item.uploadState !== "failed"
+    )
+    .map((item) => ({
+      id: item.fileId,
+      originalName: item.fileName,
+      sizeBytes: item.sizeBytes ?? 0
+    }))
+);
+const uploadingFile = computed(() =>
+  draftUploaderItems.value.some((item) => item.uploadState === "uploading")
+);
+const hasFailedDraftUploads = computed(() =>
+  draftUploaderItems.value.some((item) => item.uploadState === "failed")
+);
+
+function cleanupUncommittedDraftUploads() {
+  for (const item of draftUploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
+onBeforeUnmount(() => {
+  cleanupUncommittedDraftUploads();
+});
 
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companyEntities = ref<CompanyEntityModel[]>([]);
@@ -246,8 +274,8 @@ function resetFormFieldsForCreateMode() {
   advanceAllowed.value = false;
   advanceLimitYuan.value = "";
   advanceTermsSummary.value = "";
-  draftFiles.value = [];
-  pendingUploadFiles.value = [];
+  cleanupUncommittedDraftUploads();
+  draftUploaderItems.value = [];
   counterpartyBankAutoFillHint.value = "";
   errorText.value = "";
 }
@@ -301,10 +329,15 @@ async function loadInitialData() {
         ? centsTextToInputYuanText(detail.advanceLimitCents)
         : "";
       advanceTermsSummary.value = detail.advanceTermsSummary ?? "";
-      draftFiles.value = detail.draftFiles.map((f) => ({
+      cleanupUncommittedDraftUploads();
+      draftUploaderItems.value = detail.draftFiles.map((f) => ({
         id: f.fileId,
-        originalName: f.originalName,
-        sizeBytes: f.sizeBytes
+        fileId: f.fileId,
+        fileName: f.originalName,
+        mimeType: f.mimeType || undefined,
+        sizeBytes: f.sizeBytes,
+        uploadState: "uploaded",
+        uploadedInSession: false
       }));
       constructionEnterpriseName.value = detail.affiliateNameSnapshot;
       counterpartyBankAutoFillHint.value = "";
@@ -380,40 +413,31 @@ async function handleCounterpartyPick(name: string) {
   }
 }
 
-async function handleUploadFilesChange(files: UploadFile[]) {
-  const rawFiles = files
-    .map((item) => item.raw)
-    .filter((raw): raw is File => raw instanceof File);
-  pendingUploadFiles.value = [];
-  if (!rawFiles.length) return;
-  for (const file of rawFiles) {
-    const formatError = validateContractDocumentFile(file);
-    if (formatError) {
-      errorText.value = formatError;
-      return;
-    }
+async function handleUploadFilesChange(file: File): Promise<JgFileUploadResult> {
+  const formatError = validateContractDocumentFile(file);
+  if (formatError) {
+    errorText.value = formatError;
+    throw new Error(formatError);
   }
-  uploadingFile.value = true;
   errorText.value = "";
   try {
-    for (const file of rawFiles) {
-      const uploaded = await uploadExternalContractApplicationFile(file);
-      draftFiles.value.push({
-        id: uploaded.id,
-        originalName: uploaded.originalName,
-        sizeBytes: uploaded.sizeBytes
-      });
-    }
-    toastSuccess(`已上传 ${rawFiles.length} 份待审合同文档`);
+    const uploaded = await uploadExternalContractApplicationFile(file);
+    return {
+      fileId: uploaded.id,
+      fileName: uploaded.originalName,
+      mimeType: file.type || undefined,
+      sizeBytes: uploaded.sizeBytes
+    };
   } catch (err) {
     errorText.value = formatUnknownApiError(err, "上传待审合同文档失败");
-  } finally {
-    uploadingFile.value = false;
+    throw err;
   }
 }
 
-function removeDraftFile(fileId: string) {
-  draftFiles.value = draftFiles.value.filter((f) => f.id !== fileId);
+function handleDraftUploaderError(errMessage: string) {
+  if (errMessage) {
+    errorText.value = errMessage;
+  }
 }
 
 function buildPayload() {
@@ -616,8 +640,7 @@ function handleCreateAnother() {
   advanceAllowed.value = false;
   advanceLimitYuan.value = "";
   advanceTermsSummary.value = "";
-  draftFiles.value = [];
-  pendingUploadFiles.value = [];
+  draftUploaderItems.value = [];
   errorText.value = "";
   initialFormSignature.value = currentFormSignature.value;
   leaveGuard.resetSubmitted();
@@ -625,6 +648,14 @@ function handleCreateAnother() {
 
 async function handleSave(andSubmit: boolean) {
   errorText.value = "";
+  if (uploadingFile.value) {
+    errorText.value = "待审合同文档正在上传，请等待上传完成";
+    return;
+  }
+  if (hasFailedDraftUploads.value) {
+    errorText.value = "存在上传失败的待审合同文档，请点击重试或移除后再提交";
+    return;
+  }
   if (andSubmit && !draftFiles.value.length) {
     errorText.value = "送审前请至少上传 1 份待审合同草稿文档（PDF、Word、Excel 或图片）";
     return;
@@ -642,6 +673,10 @@ async function handleSave(andSubmit: boolean) {
       appId = created.id;
       applicationCode = created.applicationCode;
     }
+    draftUploaderItems.value = draftUploaderItems.value.map((item) => ({
+      ...item,
+      uploadedInSession: false
+    }));
 
     if (andSubmit) {
       const submitted = await submitExternalContractApplication(appId);
@@ -988,40 +1023,21 @@ onMounted(() => {
 
         <div class="ext-subsection">
           <div class="ext-subsection-title">待审合同文档附件（送审必填，支持上传未签草稿 PDF / Word / Excel 表格 / 图片，可多份上传）</div>
-          <div class="ext-upload-row">
-            <t-upload
-              v-model="pendingUploadFiles"
-              theme="file-input"
-              :auto-upload="false"
-              multiple
-              :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
-              :disabled="uploadingFile || saving"
-              :placeholder="uploadingFile ? '正在上传...' : '选择并上传待审合同文档或单独清单/单价表（PDF / Word / Excel / 图片）'"
-              tips="支持同时或分次上传合同正文与单独的工程量清单、单价表（.xls / .xlsx）；如 WPS 表格保存为 .et 格式，请先另存为 .xlsx 或 .xls 后上传。"
-              @change="handleUploadFilesChange"
-            />
-          </div>
-          <div v-if="draftFiles.length" class="ext-file-list">
-            <div v-for="file in draftFiles" :key="file.id" class="ext-file-item">
-              <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
-              <t-popconfirm
-                content="确定移除该待审合同文档吗？"
-                confirm-btn="确认移除"
-                cancel-btn="取消"
-                theme="danger"
-                @confirm="removeDraftFile(file.id)"
-              >
-                <t-button
-                  size="small"
-                  variant="text"
-                  theme="danger"
-                  :disabled="saving || uploadingFile"
-                >
-                  移除
-                </t-button>
-              </t-popconfirm>
-            </div>
-          </div>
+          <JgFileUploader
+            v-model="draftUploaderItems"
+            variant="dropzone"
+            multiple
+            :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
+            :validate-file="validateContractDocumentFile"
+            :upload="handleUploadFilesChange"
+            :disabled="saving || uploadingFile"
+            :loading="uploadingFile"
+            select-button-text="选择待审合同文档"
+            hint="支持同时或分次上传合同正文与单独的工程量清单、单价表（PDF / Word / Excel / 图片），支持拖拽或粘贴自动上传；如 WPS 表格保存为 .et 格式，请先另存为 .xlsx 或 .xls 后上传。"
+            preview-reason="在线预览表外/对上合同待审草稿文档"
+            download-reason="查阅表外/对上合同待审草稿文档"
+            @error="handleDraftUploaderError"
+          />
         </div>
 
       </t-form>
@@ -1136,40 +1152,6 @@ onMounted(() => {
 }
 .ext-mt {
   margin-top: var(--jg-space-sm);
-}
-.ext-upload-trigger {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--jg-space-xs) var(--jg-space-md);
-  border: 1px dashed var(--td-brand-color);
-  border-radius: 4px;
-  color: var(--td-brand-color);
-  cursor: pointer;
-}
-.ext-file-input {
-  display: none;
-}
-.ext-file-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-  margin-top: var(--jg-space-sm);
-}
-.ext-file-item {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  background: var(--td-bg-color-container);
-  border: 1px solid var(--jg-color-border);
-  border-radius: 4px;
-}
-.ext-file-item > span {
-  flex: 1 1 160px;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 @media (max-width: 767px) {
   .ext-grid-2,

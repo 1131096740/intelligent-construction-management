@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   review: vi.fn(),
   fetchBlob: vi.fn(),
+  discardUnlinked: vi.fn(),
   msgSuccess: vi.fn()
 }));
 
@@ -34,6 +35,10 @@ vi.mock("../../api/simple-contract-takeover.api", async (original) => ({
   submitSimpleTakeoverOpeningPaidCorrection: mocks.submit,
   reviewSimpleTakeoverOpeningPaidCorrection: mocks.review,
   fetchSimpleTakeoverOpeningPaidCorrectionAttachmentBlob: mocks.fetchBlob
+}));
+
+vi.mock("../../lib/unlinked-file-cleanup", () => ({
+  discardUnlinkedPrivateFileWithCapability: mocks.discardUnlinked
 }));
 
 function sampleState(
@@ -240,5 +245,33 @@ describe("SimpleTakeoverOpeningPaidCorrectionPanel", () => {
     expect(pageSource).toContain("await openRecord(queryTakeoverId)");
     expect(panelSource).toContain("不影响当前系统银行账户余额");
     expect(panelSource).toContain("SensitiveActionDialog");
+    expect(panelSource).toContain("<JgFileUploader");
+    expect(panelSource).toContain(':z-index="2550"');
+  });
+
+  it("关闭未提交弹窗时自动清理未绑定附件，已提交后关闭不误删", async () => {
+    mocks.fetchList.mockResolvedValue(sampleState({ canSubmit: true }));
+    mocks.uploadFile.mockResolvedValueOnce({
+      fileId: "file-orphan-1",
+      originalName: "未提交流水.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 128,
+      createdAt: "2026-10-10T10:00:00.000Z"
+    });
+    const { scope, bindings } = setupPanel({ takeoverId: "tk-1", isUpward: false });
+    await flushMicrotasks();
+
+    bindings.openSubmitDialog();
+    await bindings.handleAttachmentUpload({
+      raw: new File(["%PDF-1.4"], "未提交流水.pdf", { type: "application/pdf" })
+    });
+    expect(bindings.uploadedFileId.value).toBe("file-orphan-1");
+
+    // Close dialog without submitting -> cleans up uncommitted file
+    bindings.submitDialogVisible.value = false;
+    await flushMicrotasks();
+    expect(mocks.discardUnlinked).toHaveBeenCalledWith("file-orphan-1");
+    expect(bindings.uploadedFileId.value).toBe("");
+    scope.stop();
   });
 });

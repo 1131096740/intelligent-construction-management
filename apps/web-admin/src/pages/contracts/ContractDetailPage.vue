@@ -642,39 +642,35 @@
             >
               <div class="action-title">
                 <strong>{{ displayContractActionLabel('upload_final_contract') }}</strong>
-                <span>上传线下签署盖章后的最终原件（PDF、DOCX 或图片扫描件）</span>
+                <span>选择、拖拽或粘贴线下签署盖章后的最终原件（PDF、DOCX 或图片扫描件），自动暂存并预览</span>
               </div>
-              <label class="action-field action-field--wide">
+              <div class="action-field action-field--wide">
                 <span>双方最终版原件 <b aria-hidden="true">*</b></span>
-                <t-upload
-                  v-model="contractFinalUploadFiles"
-                  theme="file-input"
-                  :auto-upload="false"
+                <JgFileUploader
+                  v-model="contractFinalUploaderItems"
+                  variant="dropzone"
                   :max="1"
                   :accept="FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-                  :size-limit="finalContractArchiveUploadSizeLimit"
+                  :max-bytes="FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitBytes"
+                  :upload="uploadFinalContractScanFile"
                   :disabled="archiveActionBusy === 'finalUpload'"
-                  placeholder="选择双方最终版原件"
+                  :loading="archiveActionBusy === 'finalUpload'"
+                  select-button-text="选择双方最终版原件"
+                  :hint="`支持 ${FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.acceptText}，${FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitText}；拖入或粘贴后自动上传预览`"
+                  preview-reason="双方最终版合同原件在线预览"
+                  download-reason="双方最终版合同原件下载"
+                  @remove="handleFinalContractUploaderRemove"
                 />
-                <small>{{ contractFinalFileSummary }}</small>
-              </label>
-              <t-checkbox-group
-                v-model="finalUploadConfirmations"
-                class="confirmation-list"
-              >
-                <t-checkbox
-                  v-for="item in finalConfirmationOptions"
-                  :key="item.value"
-                  :value="item.value"
-                >
-                  {{ item.label }}
-                </t-checkbox>
-              </t-checkbox-group>
+              </div>
+              <t-checkbox v-model="finalUploadConfirmedAll">
+                我已核对双方签字盖章、骑缝章、签署日期完整，正文与附件页序无误，且与审批定稿一致
+              </t-checkbox>
               <div class="action-buttons action-buttons--end">
                 <t-button
                   :theme="buttonTheme('upload_final_contract')"
                   :variant="buttonVariant('upload_final_contract')"
                   :loading="archiveActionBusy === 'finalUpload'"
+                  :disabled="hasPendingFinalContractUpload"
                   @click="requestFinalContractUpload"
                 >
                   {{ displayContractActionLabel('upload_final_contract') }}
@@ -690,19 +686,12 @@
                 <strong>双方最终版复核</strong>
                 <span>归档确认与资料补正分开记录</span>
               </div>
-              <t-checkbox-group
+              <t-checkbox
                 v-if="isContractActionEnabled('confirm_final_contract')"
-                v-model="finalArchiveConfirmations"
-                class="confirmation-list"
+                v-model="finalArchiveConfirmedAll"
               >
-                <t-checkbox
-                  v-for="item in finalConfirmationOptions"
-                  :key="item.value"
-                  :value="item.value"
-                >
-                  {{ item.label }}
-                </t-checkbox>
-              </t-checkbox-group>
+                我已核对双方最终版签章、骑缝章、签署日期及页序完整，确认归档后合同版本正式生效
+              </t-checkbox>
               <div class="action-buttons action-buttons--end">
                 <t-button
                   v-if="isContractActionEnabled('return_final_contract')"
@@ -731,31 +720,25 @@
             >
               <div class="action-title">
                 <strong>上传盖章合同</strong>
-                <span>由具备权限的合同部成员提交</span>
+                <span>选择、拖拽或粘贴盖章合同扫描件后将自动上传并生成待确认归档件</span>
               </div>
-              <label class="action-field action-field--wide">
+              <div class="action-field action-field--wide">
                 <span>盖章合同文件 <b aria-hidden="true">*</b></span>
-                <t-upload
-                  v-model="contractArchiveUploadFiles"
-                  theme="file-input"
-                  :auto-upload="false"
+                <JgFileUploader
+                  v-model="contractArchiveUploaderItems"
+                  variant="compact"
                   :max="1"
                   :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-                  :size-limit="coreArchiveUploadSizeLimit"
+                  :max-bytes="CORE_ARCHIVE_UPLOAD_POLICY.limitBytes"
+                  :upload="uploadAndAssociateContractArchiveFile"
                   :disabled="archiveActionBusy === 'upload'"
-                  placeholder="选择盖章合同文件"
-                />
-                <small>{{ contractArchiveFileSummary }}</small>
-              </label>
-              <div class="action-buttons action-buttons--end">
-                <t-button
-                  :theme="buttonTheme('upload_archive')"
-                  :variant="buttonVariant('upload_archive')"
                   :loading="archiveActionBusy === 'upload'"
-                  @click="submitContractArchiveUpload"
-                >
-                  提交归档件
-                </t-button>
+                  :cleanup-unlinked-on-remove="false"
+                  select-button-text="选择盖章合同文件"
+                  :hint="`支持 ${CORE_ARCHIVE_UPLOAD_POLICY.acceptText}，${CORE_ARCHIVE_UPLOAD_POLICY.limitText}；拖入或粘贴即自动提交归档件`"
+                  preview-reason="合同盖章归档件在线预览"
+                  download-reason="合同盖章归档件下载"
+                />
               </div>
             </div>
 
@@ -779,14 +762,23 @@
                   <span>历史结算和付款继续引用原合同版本，不会被改写。</span>
                 </div>
               </t-alert>
-              <label class="action-field action-field--wide">
+              <div class="action-field action-field--wide">
                 <span>待确认归档件 <b aria-hidden="true">*</b></span>
+                <JgInlineFileGallery
+                  v-if="confirmArchiveGalleryItems.length"
+                  :items="confirmArchiveGalleryItems"
+                  pdf-preview-mode="dialog"
+                  preview-reason="合同归档确认在线预览归档件"
+                  download-reason="合同归档确认下载归档件"
+                />
                 <t-select
+                  v-if="contractArchiveRecordOptions.length > 1"
                   v-model="contractArchiveForm.archiveFileId"
                   :options="contractArchiveRecordOptions"
-                  placeholder="选择待确认归档件"
+                  size="small"
+                  placeholder="存在多份待确认归档件，可切换核对"
                 />
-              </label>
+              </div>
               <div class="action-buttons action-buttons--end">
                 <t-button
                   :theme="buttonTheme('confirm_archive')"
@@ -1083,13 +1075,14 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../components/JgFileUploader.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import {
   CORE_ARCHIVE_UPLOAD_POLICY,
   FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY
 } from "../../components/file-upload-policy.config";
-import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
 import {
   buildContractDetailHeader,
@@ -1675,7 +1668,9 @@ const contractFileDownloadTargetId = ref("");
 let contractFileDownloadCapabilityRequestId = 0;
 const contractNotice = ref("");
 const contractArchiveUploadFiles = ref<UploadFile[]>([]);
+const contractArchiveUploaderItems = ref<JgUploaderFileItem[]>([]);
 const contractFinalUploadFiles = ref<UploadFile[]>([]);
+const contractFinalUploaderItems = ref<JgUploaderFileItem[]>([]);
 type StagedFinalAssociation = {
   fileId: string;
   contractVersionId: string;
@@ -1746,6 +1741,18 @@ const stagedFinalAssociation = computed(() => {
 });
 const finalUploadConfirmations = ref<string[]>([]);
 const finalArchiveConfirmations = ref<string[]>([]);
+const finalUploadConfirmedAll = computed<boolean>({
+  get: () => finalConfirmationKeys.every((key) => finalUploadConfirmations.value.includes(key)),
+  set: (checked) => {
+    finalUploadConfirmations.value = checked ? [...finalConfirmationKeys] : [];
+  }
+});
+const finalArchiveConfirmedAll = computed<boolean>({
+  get: () => finalConfirmationKeys.every((key) => finalArchiveConfirmations.value.includes(key)),
+  set: (checked) => {
+    finalArchiveConfirmations.value = checked ? [...finalConfirmationKeys] : [];
+  }
+});
 const sensitiveAction = reactive<SensitiveActionState>({
   visible: false,
   kind: null,
@@ -2090,6 +2097,39 @@ const contractArchiveRecordOptions = computed(() =>
     label: `${file.fileName}（${file.statusLabel}）`, value: file.archiveRecordId
   }))
 );
+const activeConfirmArchiveFile = computed(() => {
+  const files = [
+    ...new Map(
+      (contractDetail.value?.archiveFiles ?? [])
+        .filter((file) => file.archiveProtocolVersion !== 2)
+        .map((file) => [file.archiveRecordId, file])
+    ).values()
+  ];
+  if (files.length === 0) return null;
+  return (
+    files.find((file) => file.archiveRecordId === contractArchiveForm.archiveFileId) ??
+    files[0]
+  );
+});
+const confirmArchiveGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = activeConfirmArchiveFile.value;
+  if (!file) return [];
+  return [
+    {
+      id: `confirm-archive-${file.archiveRecordId}`,
+      fileId: file.fileId,
+      fileName: file.fileName,
+      mimeType: file.mimeType || undefined,
+      sizeBytes: file.sizeBytes,
+      canDownload: file.canDownload,
+      disabledReason: file.disabledReason,
+      metaItems: [
+        file.statusLabel,
+        file.uploadedByName ? `上传人：${file.uploadedByName}` : ""
+      ].filter(Boolean)
+    }
+  ];
+});
 const contractEvidenceFilesView = computed(() =>
   (contractDetail.value?.archiveFiles ?? []).map((file) => ({
     recordId: file.archiveProtocolVersion === 2 ? file.evidenceId ?? file.fileId : file.archiveRecordId,
@@ -2346,30 +2386,17 @@ const showContractEvidenceActions = computed(
 const assignmentUserOptions = computed(() =>
   assignmentUsers.value.map((user) => ({ label: user.name, value: user.id }))
 );
-const selectedContractArchiveFile = computed(() => selectedUploadFile(contractArchiveUploadFiles.value));
-const selectedContractFinalFile = computed(() => selectedUploadFile(contractFinalUploadFiles.value));
-const coreArchiveUploadSizeLimit = {
-  size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${CORE_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
-const contractArchiveFileSummary = computed(() => buildFileUploadSummary(
-  selectedContractArchiveFile.value,
-  archiveActionBusy.value === "upload",
-  CORE_ARCHIVE_UPLOAD_POLICY.acceptText,
-  CORE_ARCHIVE_UPLOAD_POLICY.limitText
-));
-const finalContractArchiveUploadSizeLimit = {
-  size: FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
-const contractFinalFileSummary = computed(() => buildFileUploadSummary(
-  selectedContractFinalFile.value,
-  archiveActionBusy.value === "finalUpload",
-  FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.acceptText,
-  FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitText
-));
+const selectedContractFinalFile = computed(() => {
+  const legacyFile = selectedUploadFile(contractFinalUploadFiles.value);
+  if (legacyFile) return legacyFile;
+  const uploaderLocal = contractFinalUploaderItems.value[0]?.localFile;
+  return uploaderLocal instanceof File ? uploaderLocal : null;
+});
+const hasPendingFinalContractUpload = computed(() =>
+  contractFinalUploaderItems.value.some(
+    (item) => item.uploadState === "uploading" || item.uploadState === "failed"
+  )
+);
 function documentPreviewType(mimeType: string): ContractDocument["previewType"] {
   if (
     mimeType === "application/pdf" ||
@@ -2834,7 +2861,16 @@ async function openSupplementWorkbench() {
   }
 }
 
+function cleanupUncommittedContractFinalUploads() {
+  for (const item of contractFinalUploaderItems.value) {
+    if (item.uploadedInSession && item.fileId) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+}
+
 function clearContractActionTransientState() {
+  cleanupUncommittedContractFinalUploads();
   signingMaterialChangeSubmissionToken += 1;
   contractReviewSubmissionToken += 1;
   contractReviewDialogGeneration += 1;
@@ -2857,6 +2893,7 @@ function clearContractActionTransientState() {
   contractArchiveForm.selfReviewPassword = "";
   inlineApprovalPanelRef.value?.reset();
   contractArchiveUploadFiles.value = [];
+  contractArchiveUploaderItems.value = [];
   signingMaterialChangeDialogContext.value = null;
   signingMaterialChangeDialogVisible.value = false;
   signingMaterialChangeDialogError.value = "";
@@ -2869,6 +2906,8 @@ function clearContractActionTransientState() {
   contractFileDownloadTargetId.value = "";
   archiveActionBusy.value = "";
   contractFinalUploadFiles.value = [];
+  contractFinalUploaderItems.value = [];
+  stagedFinalAssociations.value = {};
   finalUploadConfirmations.value = [];
   finalArchiveConfirmations.value = [];
 }
@@ -2941,14 +2980,12 @@ function openSensitiveAction(
   });
 }
 
-async function submitContractArchiveUpload() {
+async function uploadAndAssociateContractArchiveFile(file: File): Promise<JgFileUploadResult> {
   const key = "upload";
   const contractId = routeContractId();
   const contractVersionId = currentContractVersionId();
   beginContractLifecycleAction(key);
   try {
-    const file = selectedContractArchiveFile.value;
-    if (!file) throw new Error("盖章合同文件不能为空");
     const uploadedFile = await uploadContractArchivePrivateFileWithCapability(
       contractId,
       contractVersionId,
@@ -2963,10 +3000,63 @@ async function submitContractArchiveUpload() {
     contractArchiveForm.archiveFileId = returnedId(result);
     contractArchiveUploadFiles.value = [];
     await completeContractLifecycleAction();
+    return {
+      fileId: uploadedFile.id,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
   } catch (error) {
     failContractLifecycleAction(error);
+    throw error;
   } finally {
     finishContractLifecycleAction(key);
+  }
+}
+
+async function uploadFinalContractScanFile(file: File): Promise<JgFileUploadResult> {
+  const contractId = routeContractId();
+  const contractVersionId = currentContractVersionId();
+  const approvalOriginal = activeApprovalOriginal.value;
+  const currentContent = documentContentCoordinates(contractDetail.value);
+  if (!approvalOriginal || !sameDocumentContent(
+    formalDocumentContentCoordinates(approvalOriginal),
+    currentContent
+  )) {
+    throw new Error("未找到当前文书内容对应的审批前乙方签章原件");
+  }
+  const uploaded = await uploadContractFinalPrivateFileWithCapability(
+    contractId,
+    contractVersionId,
+    file,
+    file.name,
+    currentContent
+  );
+  stagedFinalAssociations.value = {
+    ...stagedFinalAssociations.value,
+    [contractVersionId]: {
+      fileId: uploaded.id,
+      contractVersionId,
+      ...currentContent,
+      declaration: finalDeclarationPayload([...finalConfirmationKeys])
+    }
+  };
+  return {
+    fileId: uploaded.id,
+    fileName: file.name,
+    mimeType: file.type || undefined,
+    sizeBytes: file.size
+  };
+}
+
+function handleFinalContractUploaderRemove(item: JgUploaderFileItem) {
+  const contractVersionId = contractDetail.value?.contractVersionId;
+  if (!contractVersionId) return;
+  const existing = stagedFinalAssociations.value[contractVersionId];
+  if (existing && (!item.fileId || existing.fileId === item.fileId)) {
+    const next = { ...stagedFinalAssociations.value };
+    delete next[contractVersionId];
+    stagedFinalAssociations.value = next;
   }
 }
 
@@ -3146,6 +3236,10 @@ function requestFinalContractUpload() {
     )) {
       throw new Error("未找到当前文书内容对应的审批前乙方签章原件");
     }
+    if (hasPendingFinalContractUpload.value) {
+      throw new Error("双方最终版原件正在上传或上传失败，请等待完成或重试");
+    }
+    finalDeclarationPayload(finalUploadConfirmations.value);
     const staged = stagedFinalAssociation.value;
     if (staged) {
       if (staged.contractVersionId !== currentContractVersionId() ||
@@ -3154,15 +3248,14 @@ function requestFinalContractUpload() {
       }
     } else {
       if (!selectedContractFinalFile.value) throw new Error("双方最终版原件不能为空");
-      finalDeclarationPayload(finalUploadConfirmations.value);
     }
   } catch (error) {
     setActionError(error, "请补全双方最终版资料后重试。");
     return;
   }
-    openSensitiveAction("finalUpload", {
+  openSensitiveAction("finalUpload", {
     title: "确认上传双方最终版？",
-    description: "系统会先将原件上传至私有文件库，再关联到当前合同版本；关联失败时会保留已选文件供重试。",
+    description: "系统将核对已上传的双方最终版原件并关联到当前合同版本；关联失败时会保留已上传文件供重试。",
     confirmText: "确认上传",
     targetContractVersionId: contractVersionId
   });
@@ -3472,7 +3565,7 @@ async function confirmFinalContractUpload() {
       throw new Error("未找到当前文书内容对应的审批前乙方签章原件");
     }
     let staged = stagedFinalAssociations.value[contractVersionId] ?? null;
-    const declaration = staged?.declaration ?? finalDeclarationPayload([
+    const declaration = finalDeclarationPayload([
       ...finalUploadConfirmations.value
     ]);
     if (!staged) {
@@ -3497,6 +3590,11 @@ async function confirmFinalContractUpload() {
       if (!isCurrentSensitiveContractTarget(contractVersionId, sensitiveAction.targetRouteContractId)) {
         throw new Error("合同已切换，已停止关联暂存文件");
       }
+    } else {
+      staged = {
+        ...staged,
+        declaration
+      };
     }
     if (
       staged.contractVersionId !== contractVersionId ||
@@ -3513,6 +3611,7 @@ async function confirmFinalContractUpload() {
     delete remainingStaged[contractVersionId];
     stagedFinalAssociations.value = remainingStaged;
     contractFinalUploadFiles.value = [];
+    contractFinalUploaderItems.value = [];
     finalUploadConfirmations.value = [];
     return finishSensitiveContractAction(await completeContractLifecycleAction());
   } catch (error) {
@@ -4335,18 +4434,23 @@ useUnsavedChangesGuard({
       contractArchiveForm.ownerContractRiskConfirmed ||
       contractArchiveUploadFiles.value.length ||
       contractFinalUploadFiles.value.length ||
+      contractFinalUploaderItems.value.length ||
       finalUploadConfirmations.value.length ||
       finalArchiveConfirmations.value.length
     )
   ),
   discardChanges: () => {
+    cleanupUncommittedContractFinalUploads();
     contractArchiveForm.approvalComment = "";
     contractArchiveForm.selfReviewReason = "";
     contractArchiveForm.selfReviewPassword = "";
     contractArchiveForm.ownerContractRiskConfirmed = false;
     confirmedOwnerContractRiskSnapshot.value = null;
     contractArchiveUploadFiles.value = [];
+    contractArchiveUploaderItems.value = [];
     contractFinalUploadFiles.value = [];
+    contractFinalUploaderItems.value = [];
+    stagedFinalAssociations.value = {};
     finalUploadConfirmations.value = [];
     finalArchiveConfirmations.value = [];
   },

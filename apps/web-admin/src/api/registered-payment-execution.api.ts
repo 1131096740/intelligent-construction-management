@@ -105,17 +105,29 @@ export async function fetchRegisteredPaymentResult(key: string) { return read<Re
 export async function verifyRegisteredPaymentRecovery(paymentId:string, input:Omit<RegisteredPaymentCommand,"confirmationPassword">) {
  return read<{status:"matched";executionId:string}|{status:"unconfirmed"}>(await apiFetch(`/payment-executions/${encodeURIComponent(paymentId)}/recovery-proof`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)}));
 }
-async function uploadRegisteredPaymentVoucher(executionId: string, file: File, idempotencyKey: string) {
+export async function uploadRegisteredPaymentVoucher(executionId: string, file: File, idempotencyKey: string) {
  const form = new FormData(); form.append("file",file,file.name); form.append("idempotencyKey",idempotencyKey);
- return read<{id:string}>(await apiFetch(`/payment-executions/${encodeURIComponent(executionId)}/voucher-file-uploads`,{method:"POST",body:form}),"电子凭证上传结果暂未确认，请保留所选文件后重试");
+ return read<{id:string;originalName?:string;mimeType?:string;sizeBytes?:number}>(await apiFetch(`/payment-executions/${encodeURIComponent(executionId)}/voucher-file-uploads`,{method:"POST",body:form}),"电子凭证上传结果暂未确认，请保留所选文件后重试");
 }
-async function attachRegisteredPaymentVoucher(executionId: string, fileId: string) { return read<{voucherPending:false}>(await apiFetch(`/payment-executions/${encodeURIComponent(executionId)}/voucher`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileId})}),"电子凭证关联结果暂未确认，请保留所选文件后重试"); }
-// This coordinator keeps upload progress before attachment starts. Original
-// API errors propagate unchanged so unknown outcomes retain their retry input.
-export async function supplementRegisteredPaymentVoucher(executionId:string,file:File,uploadKey:string,uploadedFileId:string|null,onUploaded:(fileId:string)=>void) {
- const fileId = uploadedFileId || (await uploadRegisteredPaymentVoucher(executionId,file,uploadKey)).id;
- onUploaded(fileId);
- return attachRegisteredPaymentVoucher(executionId,fileId);
+export async function attachRegisteredPaymentVoucher(executionId: string, fileId: string) { return read<{voucherPending:false}>(await apiFetch(`/payment-executions/${encodeURIComponent(executionId)}/voucher`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileId})}),"电子凭证关联结果暂未确认，请保留所选文件后重试"); }
+export async function fetchRegisteredPaymentVoucherPreviewBlob(
+ executionId: string,
+ signal?: AbortSignal
+): Promise<{ blob: Blob; fileName: string; mimeType?: string }> {
+ const ticket = await read<{downloadUrl:string;expiresAt:string;fileName:string;mimeType?:string}>(
+  await apiFetch(`/payment-executions/${encodeURIComponent(executionId)}/voucher-ticket?accessMode=preview`, { signal })
+ );
+ if (!/^\/files\/[^/?#]+\/download\?/.test(ticket.downloadUrl) || ticket.downloadUrl.includes("\\") || !Number.isFinite(Date.parse(ticket.expiresAt)) || Date.parse(ticket.expiresAt) <= Date.now()) {
+  throw new Error("付款凭证预览授权已失效，请重新点击预览");
+ }
+ const response = await apiFetch(ticket.downloadUrl, { signal });
+ if (!response.ok) await read<never>(response);
+ const blob = await response.blob();
+ return {
+  blob,
+  fileName: ticket.fileName || "实际付款凭证",
+  mimeType: blob.type || ticket.mimeType || undefined
+ };
 }
 export async function downloadRegisteredPaymentVoucher(executionId: string) {
  const ticket = await read<{downloadUrl:string;expiresAt:string;fileName:string}>(await apiFetch(`/payment-executions/${encodeURIComponent(executionId)}/voucher-ticket`));

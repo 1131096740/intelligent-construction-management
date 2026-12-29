@@ -508,30 +508,35 @@
             >
               <div class="action-title">
                 <strong>入账凭证</strong>
-                <span>上传或生成财务入账凭证</span>
+                <span>上传并核对财务入账凭证 PDF，或一键生成</span>
               </div>
               <div class="action-field">
                 <span>财务入账凭证 PDF</span>
-                <t-upload
-                  v-model="paymentPdfArchiveFiles"
-                  theme="file-input"
-                  :auto-upload="false"
+                <JgFileUploader
+                  v-model="paymentPdfArchiveItems"
+                  variant="compact"
                   :max="1"
                   :accept="PDF_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-                  :size-limit="pdfArchiveUploadSizeLimit"
+                  :max-bytes="PDF_ARCHIVE_UPLOAD_POLICY.limitBytes"
                   :disabled="actionBusy === 'pdfArchive'"
-                  placeholder="选择财务入账凭证 PDF"
+                  :upload="handlePaymentPdfArchiveUpload"
+                  :compress-images="false"
+                  select-button-text="选择财务入账凭证 PDF"
+                  hint="选完、拖拽或粘贴 PDF 后立即上传并可在线预览；核对无误后点击下方按钮一步登记"
+                  preview-reason="财务入账凭证在线预览"
+                  download-reason="财务入账凭证下载"
+                  pdf-preview-mode="dialog"
                 />
-                <small>{{ paymentPdfArchiveFileSummary }}</small>
               </div>
               <div class="action-buttons">
                 <t-button
                   :theme="buttonTheme('archive_pdf')"
                   :variant="buttonVariant('archive_pdf')"
                   :loading="actionBusy === 'pdfArchive'"
+                  :disabled="!uploadedPaymentPdfArchiveFileId"
                   @click="requestPdfArchive"
                 >
-                  登记入账凭证
+                  确认登记入账凭证
                 </t-button>
                 <t-button
                   variant="outline"
@@ -709,15 +714,24 @@
                     >
                       补充电子凭证
                     </t-button>
-                    <t-button
-                      v-else-if="!isMatchedZeroCashExecution(row.id)"
-                      variant="outline"
-                      size="small"
-                      :loading="registeredRecordedState?.downloadBusyId === matchedRecordedItem(row.id)!.executionId"
-                      @click="downloadRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
-                    >
-                      下载电子凭证
-                    </t-button>
+                    <template v-else-if="!isMatchedZeroCashExecution(row.id)">
+                      <t-button
+                        variant="outline"
+                        size="small"
+                        :loading="registeredRecordedState?.previewBusyId === matchedRecordedItem(row.id)!.executionId"
+                        @click="previewRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                      >
+                        在线预览
+                      </t-button>
+                      <t-button
+                        variant="outline"
+                        size="small"
+                        :loading="registeredRecordedState?.downloadBusyId === matchedRecordedItem(row.id)!.executionId"
+                        @click="downloadRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                      >
+                        下载电子凭证
+                      </t-button>
+                    </template>
                   </t-space>
                 </template>
               </JgMobileRecordCard>
@@ -818,15 +832,24 @@
                   >
                     补充电子凭证
                   </t-button>
-                  <t-button
-                    v-else-if="!isMatchedZeroCashExecution(row.id)"
-                    variant="outline"
-                    size="small"
-                    :loading="registeredRecordedState?.downloadBusyId === matchedRecordedItem(row.id)!.executionId"
-                    @click="downloadRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
-                  >
-                    下载电子凭证
-                  </t-button>
+                  <template v-else-if="!isMatchedZeroCashExecution(row.id)">
+                    <t-button
+                      variant="outline"
+                      size="small"
+                      :loading="registeredRecordedState?.previewBusyId === matchedRecordedItem(row.id)!.executionId"
+                      @click="previewRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                    >
+                      在线预览
+                    </t-button>
+                    <t-button
+                      variant="outline"
+                      size="small"
+                      :loading="registeredRecordedState?.downloadBusyId === matchedRecordedItem(row.id)!.executionId"
+                      @click="downloadRegisteredExecutionVoucher(matchedRecordedItem(row.id)!)"
+                    >
+                      下载电子凭证
+                    </t-button>
+                  </template>
                 </t-space>
                 <span v-else>—</span>
               </template>
@@ -983,7 +1006,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useElementInViewport } from "../../composables/useElementInViewport";
-import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
   computed,
   nextTick,
@@ -1025,6 +1048,7 @@ import {
   type PaymentLifecycleDetailReadModel,
   type PreparePaymentApprovalReviewActionResult
 } from "../../api/core-flow-read.api";
+import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
 import JgDetailHeader, {
   type JgDetailHeaderKpiItem,
   type JgDetailHeaderPartyFact
@@ -1033,6 +1057,10 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import { useAuthStore } from "../../auth/auth.store";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
+import JgFileUploader, {
+  type JgFileUploadResult,
+  type JgUploaderFileItem
+} from "../../components/JgFileUploader.vue";
 import { resolveInvoiceRequirementLabel } from "../../components/JgInvoiceSlotCard.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
@@ -1047,7 +1075,6 @@ import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import { PDF_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
-import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import {
   centsTextToInputYuanText,
   formatCentsDisplay,
@@ -1367,7 +1394,7 @@ const actionBusy = ref("");
 const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");
-const paymentPdfArchiveFiles = ref<UploadFile[]>([]);
+const paymentPdfArchiveItems = ref<JgUploaderFileItem[]>([]);
 let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
 let paymentDetailEpoch = 0;
@@ -1971,19 +1998,11 @@ const paymentEvidenceFilesView = computed(() =>
     businessRef: paymentDetail.value?.id ?? "当前付款"
   }))
 );
-const selectedPaymentPdfArchiveFile = computed(() => selectedUploadFile(paymentPdfArchiveFiles.value));
-const pdfArchiveUploadSizeLimit = {
-  size: PDF_ARCHIVE_UPLOAD_POLICY.limitBytes,
-  unit: "B" as const,
-  message: `文件大小不能超过 ${PDF_ARCHIVE_UPLOAD_POLICY.limitText.replace("不超过 ", "")}`
-};
-const paymentPdfArchiveFileSummary = computed(() =>
-  buildFileUploadSummary(
-    selectedPaymentPdfArchiveFile.value,
-    actionBusy.value === "pdfArchive",
-    PDF_ARCHIVE_UPLOAD_POLICY.acceptText,
-    PDF_ARCHIVE_UPLOAD_POLICY.limitText
-  )
+const uploadedPaymentPdfArchiveFileId = computed(
+  () =>
+    paymentPdfArchiveItems.value.find(
+      (item) => item.uploadState === "uploaded" && Boolean(item.fileId)
+    )?.fileId ?? ""
 );
 const paymentActionByKey = computed(
   () => new Map((paymentDetail.value?.availableActions ?? []).map((action) => [action.key, action]))
@@ -2298,6 +2317,10 @@ function openRegisteredExecutionVoucher(item: RecordedPaymentItem) {
   void registeredPanelRef.value?.openVoucher(item);
 }
 
+function previewRegisteredExecutionVoucher(item: RecordedPaymentItem) {
+  void registeredPanelRef.value?.previewVoucher(item);
+}
+
 function downloadRegisteredExecutionVoucher(item: RecordedPaymentItem) {
   void registeredPanelRef.value?.downloadVoucher(item);
 }
@@ -2494,7 +2517,12 @@ function clearPaymentDetailTransientState() {
   actionMessage.value = "";
   registeredDetailRefreshWarning.value = "";
   registeredRecordedState.value = null;
-  paymentPdfArchiveFiles.value = [];
+  for (const item of paymentPdfArchiveItems.value) {
+    if (item.fileId && item.uploadedInSession) {
+      void discardUnlinkedPrivateFileWithCapability(item.fileId);
+    }
+  }
+  paymentPdfArchiveItems.value = [];
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
   sensitiveAction.withdrawal = undefined;
@@ -2538,11 +2566,6 @@ function requiredText(raw: string, label: string) {
 
 function currentPaymentId() {
   return requiredText(paymentDetail.value?.id ?? "", "付款编号");
-}
-
-function selectedUploadFile(files: UploadFile[]) {
-  const rawFile = files[0]?.raw;
-  return rawFile instanceof File ? rawFile : null;
 }
 
 function setActionError(error: unknown, fallback: string) {
@@ -2951,15 +2974,11 @@ function confirmPaymentApprovalReturn(payload: JgInlineApprovalActionPayload) {
 }
 
 function requestPdfArchive() {
-  if (!selectedPaymentPdfArchiveFile.value) {
-    setActionError(new Error("财务入账凭证 PDF 不能为空"), "入账凭证文件不完整，请重试。");
+  if (!uploadedPaymentPdfArchiveFileId.value) {
+    setActionError(new Error("财务入账凭证 PDF 不能为空"), "请先上传财务入账凭证 PDF，核对无误后再确认登记。");
     return;
   }
-  openSensitiveAction("pdfArchive", {
-    title: "确认登记财务入账凭证？",
-    description: "系统将上传所选 PDF 并把文件关联到当前付款记录。",
-    confirmText: "确认登记入账凭证"
-  });
+  void performPdfArchive();
 }
 
 function requestGeneratedPdfArchive() {
@@ -3323,19 +3342,48 @@ async function generatePaymentPdfArchiveWithCapability(paymentId: string) {
   return generatePaymentPdfArchive(paymentId);
 }
 
-async function recordPaymentPdfArchiveWithCapability(
+async function uploadPaymentPdfArchiveFileWithCapability(
   paymentId: string,
   file: File
+): Promise<JgFileUploadResult> {
+  const capability = await fetchPaymentActionCapability(paymentId);
+  const matchesRequestedPayment = capability.paymentId === paymentId;
+  if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
+  const operationAllowed = capability.availableActions.includes("archive_pdf");
+  if (!operationAllowed) throw new Error("当前用户不能上传该付款财务入账凭证");
+  const uploadedFile = await uploadPaymentPdfArchivePrivateFile(
+    paymentId,
+    file,
+    file.name
+  );
+  return {
+    fileId: uploadedFile.id,
+    fileName: file.name,
+    mimeType: file.type || "application/pdf",
+    sizeBytes: file.size
+  };
+}
+
+async function handlePaymentPdfArchiveUpload(file: File): Promise<JgFileUploadResult> {
+  return uploadPaymentPdfArchiveFileWithCapability(currentPaymentId(), file);
+}
+
+async function recordPaymentPdfArchiveWithCapability(
+  paymentId: string,
+  fileOrFileId: File | string
 ) {
   const capability = await fetchPaymentActionCapability(paymentId);
   const matchesRequestedPayment = capability.paymentId === paymentId;
   if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
   const operationAllowed = capability.availableActions.includes("archive_pdf");
   if (!operationAllowed) throw new Error("当前用户不能登记该付款财务入账凭证");
+  if (typeof fileOrFileId === "string") {
+    return recordPaymentPdfArchive(paymentId, { fileId: fileOrFileId });
+  }
   const uploadedFile = await uploadPaymentPdfArchivePrivateFile(
     paymentId,
-    file,
-    file.name
+    fileOrFileId,
+    fileOrFileId.name
   );
   return recordPaymentPdfArchive(paymentId, { fileId: uploadedFile.id });
 }
@@ -3374,11 +3422,11 @@ async function downloadPaymentPrivateFileWithCapability(
 }
 
 function performPdfArchive() {
-  const file = selectedPaymentPdfArchiveFile.value;
-  if (!file) throw new Error("财务入账凭证 PDF 不能为空");
+  const fileId = uploadedPaymentPdfArchiveFileId.value;
+  if (!fileId) throw new Error("财务入账凭证 PDF 不能为空");
   return runPaymentAction("pdfArchive", async () => {
-    const result = await recordPaymentPdfArchiveWithCapability(currentPaymentId(), file);
-    paymentPdfArchiveFiles.value = [];
+    const result = await recordPaymentPdfArchiveWithCapability(currentPaymentId(), fileId);
+    paymentPdfArchiveItems.value = [];
     return result;
   });
 }

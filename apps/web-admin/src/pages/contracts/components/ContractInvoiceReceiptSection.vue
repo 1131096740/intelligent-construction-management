@@ -545,13 +545,19 @@
         </t-form-item>
 
         <t-form-item label="发票附件（选填，PDF/JPG/PNG/WebP）">
-          <t-upload
+          <JgFileUploader
             :key="attachmentUploadKey"
             v-model="attachmentFiles"
-            :auto-upload="true"
+            variant="compact"
             :max="1"
             accept=".pdf,.jpg,.jpeg,.png,.webp"
-            :request-method="handleAttachmentUpload"
+            :upload="uploadInvoiceAttachment"
+            :disabled="submittingCreate"
+            :enable-paste="createDialogVisible"
+            select-button-text="选择发票附件"
+            hint="支持 PDF / JPG / PNG / WebP，支持拖拽或粘贴截图自动上传预览"
+            preview-reason="合同收票附件在线预览"
+            download-reason="合同收票附件下载"
             @remove="handleAttachmentRemove"
           />
         </t-form-item>
@@ -632,8 +638,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { MessagePlugin } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
@@ -655,9 +661,11 @@ import {
   formatCentsDisplay,
   yuanTextToCentsText
 } from "../../../lib/money";
+import JgFileUploader, { type JgFileUploadResult, type JgUploaderFileItem } from "../../../components/JgFileUploader.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../../components/sensitive-action-dialog.config";
+import { discardUnlinkedPrivateFileWithCapability } from "../../../lib/unlinked-file-cleanup";
 
 const props = withDefaults(
   defineProps<{
@@ -852,7 +860,7 @@ function dismissWarning(code: ContractInvoiceReceiptWarning["code"]) {
 const createDialogVisible = ref(false);
 const submittingCreate = ref(false);
 const createError = ref("");
-const attachmentFiles = ref<UploadFile[]>([]);
+const attachmentFiles = ref<JgUploaderFileItem[]>([]);
 const attachmentUploadKey = ref(0);
 const createForm = reactive<{
   entryKind: ContractInvoiceReceiptEntryKind;
@@ -880,7 +888,13 @@ const createForm = reactive<{
   attachmentFileId: ""
 });
 
-function resetCreateAttachmentPicker() {
+function resetCreateAttachmentPicker(options?: { discardUncommitted?: boolean }) {
+  if (options?.discardUncommitted !== false) {
+    const uncommittedId = createForm.attachmentFileId.trim();
+    if (uncommittedId) {
+      void discardUnlinkedPrivateFileWithCapability(uncommittedId);
+    }
+  }
   attachmentFiles.value = [];
   createForm.attachmentFileId = "";
   attachmentUploadKey.value += 1;
@@ -901,6 +915,10 @@ watch(createDialogVisible, (visible) => {
   if (!visible) {
     resetCreateAttachmentPicker();
   }
+});
+
+onBeforeUnmount(() => {
+  resetCreateAttachmentPicker();
 });
 
 function openCreateDialog(
@@ -971,24 +989,40 @@ async function updateHistoricalInvoicedWithCapability(
   return updateSimpleTakeoverHistoricalInvoiced(takeoverId, payload);
 }
 
-async function handleAttachmentUpload(file: { raw?: File }) {
-  if (!file.raw) {
-    return { status: "fail", error: "未读取到待上传文件" };
-  }
+async function uploadInvoiceAttachment(file: File): Promise<JgFileUploadResult> {
   const targetContractId = props.contractId;
   const uploadSessionKey = attachmentUploadKey.value;
   try {
-    const uploaded = await uploadInvoiceReceiptFileWithCapability(targetContractId, file.raw);
+    const uploaded = await uploadInvoiceReceiptFileWithCapability(targetContractId, file);
     if (props.contractId !== targetContractId || attachmentUploadKey.value !== uploadSessionKey) {
-      return { status: "fail", error: "收票弹窗已关闭或切换合同" };
+      void discardUnlinkedPrivateFileWithCapability(uploaded.fileId);
+      throw new Error("收票弹窗已关闭或切换合同");
     }
     createForm.attachmentFileId = uploaded.fileId;
-    return { status: "success", response: { url: uploaded.fileId } };
+    return {
+      fileId: uploaded.fileId,
+      fileName: uploaded.originalName || file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
   } catch (error) {
     const msg = extractErrorText(error, "上传发票附件失败");
     if (props.contractId === targetContractId && attachmentUploadKey.value === uploadSessionKey) {
       createError.value = msg;
     }
+    throw error;
+  }
+}
+
+async function handleAttachmentUpload(file: { raw?: File }) {
+  if (!file.raw) {
+    return { status: "fail", error: "未读取到待上传文件" };
+  }
+  try {
+    const uploaded = await uploadInvoiceAttachment(file.raw);
+    return { status: "success", response: { url: uploaded.fileId } };
+  } catch (error) {
+    const msg = extractErrorText(error, "上传发票附件失败");
     return { status: "fail", error: msg };
   }
 }
@@ -1061,6 +1095,7 @@ async function handleSubmitCreate() {
         : {}),
       ...(createForm.attachmentFileId ? { attachmentFileId: createForm.attachmentFileId } : {})
     });
+    resetCreateAttachmentPicker({ discardUncommitted: false });
     createDialogVisible.value = false;
     recentWarnings.value = result.warnings;
     MessagePlugin.success(

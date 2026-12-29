@@ -8,17 +8,17 @@
   },
   "summary": {
     "apiModuleCount": 63,
-    "exportedFunctionCount": 785,
-    "transportWrapperCount": 773,
+    "exportedFunctionCount": 787,
+    "transportWrapperCount": 775,
     "pureExportCount": 12,
-    "mainRequestBindingCount": 836,
-    "ticketFollowupCount": 3,
-    "requestEdgeCount": 785,
-    "productionConsumerCount": 768,
+    "mainRequestBindingCount": 837,
+    "ticketFollowupCount": 4,
+    "requestEdgeCount": 787,
+    "productionConsumerCount": 770,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
-    "duplicateNormalizedRouteGroupCount": 13,
+    "duplicateNormalizedRouteGroupCount": 14,
     "authTransportExceptionCount": 8
   },
   "evidence": {
@@ -19131,6 +19131,35 @@
       "unreachableConsumers": []
     },
     {
+      "name": "attachRegisteredPaymentVoucher",
+      "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 112,
+          "method": "POST",
+          "path": "/payment-executions/:param/voucher",
+          "normalizedPath": "/payment-executions/:param/voucher",
+          "normalizedKey": "POST /payment-executions/:param/voucher",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "attachRegisteredPaymentVoucher"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/registered-payment-execution.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "downloadRegisteredPaymentVoucher",
       "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
       "kind": "transport",
@@ -19138,7 +19167,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 121,
+          "sourceLine": 133,
           "method": "GET",
           "path": "/payment-executions/:param/voucher-ticket",
           "normalizedPath": "/payment-executions/:param/voucher-ticket",
@@ -19152,7 +19181,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 123,
+          "sourceLine": 135,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -19251,6 +19280,47 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchRegisteredPaymentVoucherPreviewBlob",
+      "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 118,
+          "method": "GET",
+          "path": "/payment-executions/:param/voucher-ticket?accessMode=preview",
+          "normalizedPath": "/payment-executions/:param/voucher-ticket",
+          "normalizedKey": "GET /payment-executions/:param/voucher-ticket",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchRegisteredPaymentVoucherPreviewBlob"
+            ]
+          ]
+        },
+        {
+          "kind": "ticket_followup",
+          "sourceLine": 123,
+          "method": "GET",
+          "ticketField": "downloadUrl",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchRegisteredPaymentVoucherPreviewBlob"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/registered-payment-execution.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchRegisteredPaymentWorkItems",
       "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
       "kind": "transport",
@@ -19307,26 +19377,11 @@
       "unreachableConsumers": []
     },
     {
-      "name": "supplementRegisteredPaymentVoucher",
+      "name": "uploadRegisteredPaymentVoucher",
       "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
       "kind": "transport",
-      "returnProvenance": "unverified",
+      "returnProvenance": "transparent_main_response",
       "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 112,
-          "method": "POST",
-          "path": "/payment-executions/:param/voucher",
-          "normalizedPath": "/payment-executions/:param/voucher",
-          "normalizedKey": "POST /payment-executions/:param/voucher",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "supplementRegisteredPaymentVoucher",
-              "attachRegisteredPaymentVoucher"
-            ]
-          ]
-        },
         {
           "kind": "main",
           "sourceLine": 110,
@@ -19337,16 +19392,17 @@
           "bodyKind": "form_data",
           "localCallChains": [
             [
-              "supplementRegisteredPaymentVoucher",
               "uploadRegisteredPaymentVoucher"
             ]
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/registered-payment-execution.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -24046,6 +24102,19 @@
         {
           "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "wrapper": "fetchProjectSetOperatingProjection"
+        }
+      ]
+    },
+    {
+      "normalizedKey": "GET /payment-executions/:param/voucher-ticket",
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
+          "wrapper": "downloadRegisteredPaymentVoucher"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
+          "wrapper": "fetchRegisteredPaymentVoucherPreviewBlob"
         }
       ]
     },

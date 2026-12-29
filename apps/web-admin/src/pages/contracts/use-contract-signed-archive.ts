@@ -103,6 +103,7 @@ export function useContractSignedArchive(input: {
   const busy = ref(false), hydrating = ref(false), storageBlocked = ref(false), message = ref("");
   const archiveResettable = ref(false);
   const sealIntent = ref<SealIntent | null>(null), archiveIntent = ref<ArchiveIntent | null>(null), files = ref<SignedFile[]>([]);
+  const uploadedContentHashes = new Map<string, string>();
   const scope = computed(() => `${input.actor.value ?? ""}:${input.detail.value?.contractVersionId ?? ""}`);
   const context = computed(() => readyContext(input.detail.value, input.actor.value));
   const signedScanPolicy = computed(() => resolveSignedScanUploadPolicy(context.value?.signedFilePolicy));
@@ -115,7 +116,7 @@ export function useContractSignedArchive(input: {
     scopeEpoch++;
     const sequence = ++hydrateSequence, started = captureScope();
     busy.value = false;
-    sealIntent.value = null; archiveIntent.value = null; files.value = []; message.value = ""; storageBlocked.value = false; archiveResettable.value = false; hydrating.value = true;
+    sealIntent.value = null; archiveIntent.value = null; files.value = []; uploadedContentHashes.clear(); message.value = ""; storageBlocked.value = false; archiveResettable.value = false; hydrating.value = true;
     try {
       if (!input.actor.value || !input.detail.value) return;
       const storage = resolveBrowserStorage("local");
@@ -316,6 +317,68 @@ export function useContractSignedArchive(input: {
     if (!canSelectFiles.value || index + delta < 0 || index + delta >= files.value.length) return;
     const [item] = files.value.splice(index, 1); files.value.splice(index + delta, 0, item);
   }
+  async function uploadScanFile(
+    file: File,
+    options: { idempotencyKey: string }
+  ): Promise<{ fileId: string; fileName: string; mimeType?: string; sizeBytes: number }> {
+    if (!canSelectFiles.value || !context.value) {
+      throw new Error("当前不可上传双方签章原件，请刷新后核对");
+    }
+    const policy = signedScanPolicy.value;
+    const formatError = validateContractSignedScanFile(file, { allowsImages: policy.allowsImages });
+    if (formatError) {
+      throw new Error(formatError);
+    }
+    const started = captureScope();
+    const bytes = await file.arrayBuffer();
+    if (!current(started)) {
+      throw new Error("当前合同已切换，上传已取消");
+    }
+    const contentSha256 = await sha256(bytes);
+    if (!current(started)) {
+      throw new Error("当前合同已切换，上传已取消");
+    }
+    const duplicated = files.value.some((item) => {
+      const existingHash = item.contentSha256 || (item.fileId ? uploadedContentHashes.get(item.fileId) : "");
+      return item.name === file.name && existingHash === contentSha256;
+    });
+    if (duplicated) {
+      throw new Error("请勿重复选择同一份双方签章原件");
+    }
+    const uploaded = await uploadPrivateFile(
+      file,
+      file.name,
+      options.idempotencyKey,
+      () => current(started)
+    );
+    if (!current(started)) {
+      throw new Error("当前合同已切换，上传已取消");
+    }
+    if (!uploaded || !uuid.test(uploaded.id)) {
+      throw new Error("上传未完成，请点击重试");
+    }
+    uploadedContentHashes.set(uploaded.id, contentSha256);
+    message.value = "";
+    return {
+      fileId: uploaded.id,
+      fileName: file.name,
+      mimeType: file.type || undefined,
+      sizeBytes: file.size
+    };
+  }
+  function syncUploadedFiles(
+    entries: Array<{ localId: string; name: string; file?: File; fileId: string }>
+  ) {
+    if (!canSelectFiles.value) return;
+    files.value = entries.map((entry) => ({
+      localId: entry.localId,
+      name: entry.name,
+      file: entry.file,
+      fileId: entry.fileId,
+      contentSha256: uploadedContentHashes.get(entry.fileId) ?? "",
+      error: ""
+    }));
+  }
   async function readArchive(intent: ArchiveIntent, started: OperationScope) {
     const result = await fetchSignedContractArchiveV2Result(intent.versionId, intent.body.idempotencyKey);
     if (!current(started)) return "stale";
@@ -430,5 +493,5 @@ export function useContractSignedArchive(input: {
     finally { if (current(started)) busy.value = false; }
   }
   return { context, signedScanPolicy, busy, storageBlocked, message, sealIntent, archiveIntent, files, canSeal, canSelectFiles, canArchive, canContinueSeal, canContinueArchive, canClearArchiveIntent, locked,
-    confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, confirmArchive, queryArchive, continueArchive, clearArchiveIntent };
+    confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, uploadScanFile, syncUploadedFiles, confirmArchive, queryArchive, continueArchive, clearArchiveIntent };
 }
