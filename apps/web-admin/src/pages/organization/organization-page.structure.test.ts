@@ -34,4 +34,10 @@ describe("组织管理入口", () => {
     expect(pageSource).toContain('v-if="isZeroDepartmentState && capabilities?.canManageDepartments"');
     expect(pageSource).toContain('@click="loadDirectory"');
   });
+  it("deduplicates repeated headcount and department summary indicators (PR 6B)", () => {
+    expect(pageSource).toContain("`人员目录 ${filteredUsers.length}`");
+    expect(pageSource).toContain("`部门与岗位 ${directory.summary.departments}`");
+    expect(pageSource).not.toContain('{ label: "部门数"');
+    expect(pageSource).not.toContain("共 {{ sortedUsers.length }} 人");
+  });
 });

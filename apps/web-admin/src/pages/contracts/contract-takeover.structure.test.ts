@@ -141,4 +141,13 @@ describe("historical takeover two-step workbench structure", () => {
     const actionLabelOccurrences = page.match(/row\.canCashierFill \? "去填期初已付" : row\.canFinanceReview \? "去财务复核" : \(row\.canContractReview \|\| row\.canReview\) \? "去复核归档"/g) ?? [];
     expect(actionLabelOccurrences).toHaveLength(2);
   });
+
+  it("removes duplicate top status select and exposes full status filters through quickViewTabs (PR 6B)", () => {
+    expect(page).not.toContain('aria-label="按接管状态筛选"');
+    expect(page).toContain('{ label: "草稿", value: "draft" }');
+    expect(page).toContain('{ label: "待出纳填期初", value: "pending_cashier" }');
+    expect(page).toContain('{ label: "待财务复核", value: "pending_finance_review" }');
+    expect(page).toContain('{ label: "待主管复核", value: "pending_review" }');
+    expect(page).toContain('{ label: "已归档生效", value: "confirmed" }');
+  });
 });

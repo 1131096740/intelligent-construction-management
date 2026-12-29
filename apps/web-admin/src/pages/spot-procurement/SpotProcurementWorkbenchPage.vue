@@ -1466,9 +1466,6 @@ onMounted(() => {
             @sort-change="onSortChange"
             @reset-preferences="onResetPreferences"
           >
-            <template #toolbar-left>
-              <span class="spot-table-count">共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} / {{ listMeta.totalPages || 1 }} 页</span>
-            </template>
             <template #selection="{ row }">
               <t-checkbox
                 :checked="selectedMap.has(row.id)"
@@ -1949,12 +1946,6 @@ onMounted(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-}
-
-.spot-table-count {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
 }
 
 .spot-procurement-feedback {

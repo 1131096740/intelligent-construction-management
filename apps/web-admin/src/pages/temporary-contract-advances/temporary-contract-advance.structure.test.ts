@@ -172,4 +172,12 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain("mainCanReturnToPrevious.value = false;");
     expect(detailPage).toContain("expenseCanReturnToPreviousById.value = {};");
   });
+
+  it("merges status counts into viewTabs, makes KPI cards interactive switchers, and removes duplicate overdue t-alert banner (PR 6B)", () => {
+    expect(listPage).not.toContain('title="超期未补签红警提醒"');
+    expect(listPage).toContain("selectKpiView('open_unsettled')");
+    expect(listPage).toContain("selectKpiView('overdue')");
+    expect(listPage).toContain("`全部 ${s.totalCount}`");
+    expect(listPage).toContain("`超期红警催办 ${s.overdueCount}`");
+  });
 });
