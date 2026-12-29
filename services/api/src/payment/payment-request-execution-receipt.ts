@@ -11,7 +11,7 @@ import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
   fundExecutionSelectionRefFingerprint
-} from "../fund-execution/fund-execution-selection-ref.service";
+} from "./fund-execution-selection-ref.service";
 import { postgresSqlState } from "../project/project-operating-constraint";
 import { assertCurrentProjectFinanceStaff } from "./payment-request-access";
 import { type PaymentRequestDependencies } from "./payment-request-common";

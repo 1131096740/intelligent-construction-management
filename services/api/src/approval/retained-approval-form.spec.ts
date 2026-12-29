@@ -278,8 +278,6 @@ describe("ApprovalFormService.readRetainedForm & retainedApprovalSummary", () =>
       .resolves.toBe("/合同管理/ct-1");
     await expect(resolveRetainedApprovalTargetPath(prisma as never, "spot_procurement_receipt", "rev-1", null))
       .resolves.toBe("/零星采购收货/sp-2");
-    await expect(resolveRetainedApprovalTargetPath(prisma as never, "fund_execution_case", "case-1", null))
-      .resolves.toBe("/资金执行案件");
   });
 
   it("batch-merges retained forms in order, stamps every page once, and preserves audit records", async () => {

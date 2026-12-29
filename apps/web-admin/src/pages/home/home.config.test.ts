@@ -651,7 +651,6 @@ describe("untruncated pending queue display, truncation titles, and business typ
 
   it("provides clean Chinese labels for all newly wired business types", () => {
     const newBusinessTypes = [
-      "fund_execution_case",
       "project_financing_quota",
       "contract_work_completion",
       "temporary_contract_advance",

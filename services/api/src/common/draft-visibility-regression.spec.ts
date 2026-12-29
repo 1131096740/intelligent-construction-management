@@ -17,7 +17,6 @@ import { OfflinePaidBackfillService } from "../fund-account/offline-paid-backfil
 import { BankFeeService } from "../fund-account/bank-fee.service";
 import { FundAccountAdvanceService } from "../fund-account/fund-account-advance.service";
 import { FundAccountTransferService } from "../fund-account/fund-account-transfer.service";
-import { FundExecutionService } from "../fund-execution/fund-execution.service";
 import { ClearingService } from "../clearing/clearing.service";
 import { independentPendingWorkItems } from "../me/independent-pending-work-items";
 import { SOURCES } from "../approval/independent-approval-progress.sources";
@@ -684,53 +683,6 @@ describe("Site-wide draft visibility isolation regressions", () => {
       const tr = new FundAccountTransferService(prisma as never, {} as never);
       const trList = await tr.list("u-other");
       expect("transfers" in trList ? trList.transfers : []).toEqual([]);
-    });
-
-    it("blocks non-creator from FundExecutionService.getCase on draft case", async () => {
-      const tx = {
-        user: { findUnique: jest.fn().mockResolvedValue({ id: "u-other", isActive: true }) },
-        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "p-fd", projectId: null }]) },
-        position: { findMany: jest.fn().mockResolvedValue([{ id: "p-fd", key: "finance_director" }]) },
-        approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
-        $queryRaw: jest.fn().mockResolvedValue([
-          {
-            internalCaseId: "fec-1",
-            caseId: "CASE-1",
-            status: "draft",
-            auditAction: "create",
-            revision: 1,
-            reason: "草稿",
-            executionKind: "payment",
-            direction: "outflow",
-            amountCents: 100n,
-            currencyCode: "CNY",
-            occurredAt: new Date(),
-            approvalStatus: null,
-            approvalInstanceId: null,
-            approvalApplicantUserId: null,
-            approvalCurrentNodeIndex: null,
-            approvalFrozenNodes: null,
-            classificationLineCount: 0,
-            createdByUserId: "u-owner",
-            submittedByUserId: null,
-            returnReason: null,
-            createdAt: new Date()
-          }
-        ])
-      };
-      const prisma = {
-        $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
-      };
-      const roles = {
-        resolveActiveRoleScopesInTransaction: jest.fn().mockResolvedValue(["finance_director"])
-      };
-      const service = new FundExecutionService(
-        prisma as never,
-        roles as never,
-        {} as never,
-        {} as never
-      );
-      await expect(service.getCase("u-other", "CASE-1")).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it("hides others' draft-only containers in Clearing", async () => {

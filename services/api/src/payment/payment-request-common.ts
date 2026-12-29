@@ -14,7 +14,7 @@ import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import {
   PaymentExecutionSharedAllocationService
-} from "../fund-execution/payment-execution-shared-allocation.service";
+} from "./payment-execution-shared-allocation.service";
 import {
   ProjectFundingAvailabilityService
 } from "../project-funding/project-funding-availability.service";

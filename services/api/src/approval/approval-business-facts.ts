@@ -16,7 +16,6 @@ export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   general_procurement: "综合采购申请单",
   project_settlement_exception_quota: "结算例外额度审批单",
   project_financing_quota: "融资额度审批单",
-  fund_execution_case: "资金执行审批单",
   contract_seal: "用章审批单",
   employee_registration: "员工入职审批单",
   contract_takeover_correction: "历史承接更正审批单",
@@ -46,8 +45,7 @@ export async function additionalApprovalFacts(
   tx: Prisma.TransactionClient,
   businessType: string,
   businessId: string,
-  logs: readonly { metadata?: unknown }[],
-  approvalInstanceId?: string
+  logs: readonly { metadata?: unknown }[]
 ): Promise<ApprovalBusinessFacts | null> {
   if (!ADDITIONAL_APPROVAL_TITLES[businessType]) return null;
   const ledgerSource = businessType === "company_transfer" ? await tx.companyTransfer.findUnique({ where: { id: businessId } })
@@ -120,13 +118,6 @@ export async function additionalApprovalFacts(
     projectId = row.projectId;
     summary.push({ label: "申请事由", value: row.reason }, { label: "批准额度", value: money(row.amountCents) },
       { label: "有效期至", value: row.validUntil ? approvalDate(row.validUntil) : "未设置" });
-  } else if (businessType === "fund_execution_case") {
-    if (!approvalInstanceId) throw new BadRequestException("资金执行审批实例证据缺失");
-    const row = await tx.fundExecutionCase.findFirstOrThrow({ where: { caseKey: businessId, approvalInstanceId }, orderBy: { revision: "desc" } });
-    const execution = await tx.fundExecution.findUniqueOrThrow({ where: { id: row.fundExecutionId } });
-    summary.push({ label: "执行事由", value: row.reason }, { label: "金额", value: money(execution.amountCents) },
-      { label: "资金方向", value: execution.direction === "inflow" ? "收入" : "支出" },
-      { label: "发生时间", value: approvalDate(execution.occurredAt) });
   } else if (businessType === "temporary_contract_advance") {
     const row = await tx.temporaryContractAdvance.findUniqueOrThrow({ where: { id: businessId } });
     const applicant = await tx.user.findUnique({ where: { id: row.applicantUserId }, select: { name: true } });

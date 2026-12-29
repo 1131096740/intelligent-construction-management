@@ -241,7 +241,6 @@ export const approvalBusinessTypeLabels: Record<string, string> = {
   project_financing_quota: "垫资额度审批",
   general_procurement: "综合采购审批",
   company_transfer: "公司互转审批",
-  fund_execution_case: "资金执行审批",
   contract_work_completion: "履约确认审批",
   temporary_contract_advance: "待补合同暂付款",
   temporary_contract_advance_expense_conversion: "暂付款转费用",

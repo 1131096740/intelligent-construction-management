@@ -2,7 +2,7 @@ import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "./prisma.service";
-import { VerifiedBankTransactionObservationService } from "../fund-execution/verified-bank-transaction-observation.service";
+import { VerifiedBankTransactionObservationService } from "./verified-bank-transaction-observation.test-support";
 import type { Task01EntryContext } from "./enterprise-task01-entry.test-support";
 
 // Test setup only; no module-level connection, execution entry or resource creation.

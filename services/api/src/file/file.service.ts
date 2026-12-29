@@ -4402,7 +4402,7 @@ export class FileService {
         throw new ForbiddenException("当前账号无权下载该本金归还审批单");
       }
       const facts = ADDITIONAL_APPROVAL_TITLES[businessType]
-        ? await additionalApprovalFacts(tx, businessType, businessId, evidence ?? [], instance.id)
+        ? await additionalApprovalFacts(tx, businessType, businessId, evidence ?? [])
         : null;
       const projectId = facts?.projectId ?? preResolvedProjectId;
       if (!projectId && await this.hasGlobalRole(tx, actorUserId, APPROVAL_FORM_GLOBAL_FALLBACK_ROLES)) return;
@@ -7424,7 +7424,6 @@ export class FileService {
     const isScopedPrincipalReturn = businessType === "registered_principal_return";
     const isScopedOutboundLoan = businessType === "outbound_loan";
     const isScopedOutboundLoanWriteOff = businessType === "outbound_loan_write_off";
-    const isFundExecutionCase = businessType === "fund_execution_case";
     const supportsGlobalDelegation =
       !isLegacyContractCutover &&
       !isV2ContractRound &&
@@ -7434,7 +7433,6 @@ export class FileService {
         "settlement",
         "payment_request",
         "project_fund_plan",
-        "fund_execution_case",
         "contract_work_completion"
       ].includes(businessType);
 
@@ -7492,13 +7490,6 @@ export class FileService {
           resourceId: `${instance.id}:${nodeIndex}`
         };
       }
-      if (isFundExecutionCase && instance.businessId) {
-        return {
-          actionKey: "fund_execution_case.approve",
-          resourceType: "fund_execution_case",
-          resourceId: instance.businessId
-        };
-      }
       return null;
     };
 
@@ -7512,8 +7503,7 @@ export class FileService {
       isScopedFundBalanceReview ||
       isScopedPrincipalReturn ||
       isScopedOutboundLoan ||
-      isScopedOutboundLoanWriteOff ||
-      (isFundExecutionCase && Boolean(instance.businessId));
+      isScopedOutboundLoanWriteOff;
 
     const now = new Date();
     const delegationClient = (tx as unknown as {
@@ -7688,7 +7678,6 @@ export class FileService {
       "payment_request",
       "project_fund_plan",
       "expense_claim",
-      "fund_execution_case",
       "contract_work_completion"
     ]);
     let assignmentLogsPromise: Promise<Array<{
@@ -8064,15 +8053,6 @@ export class FileService {
         return hasActor(row, ["handlerUserId", "createdByUserId"]);
       }
       return hasActor(row, ["handlerUserId", "createdByUserId"]);
-    }
-    if (businessType === "fund_execution_case" && typeof db.fundExecutionCase?.findFirst === "function") {
-      const row = await db.fundExecutionCase.findFirst({
-        where: { caseKey: businessId },
-        orderBy: { revision: "desc" },
-        select: { status: true, createdByUserId: true, submittedByUserId: true, confirmedByUserId: true }
-      });
-      if (row?.status === "draft" || row?.status === "abandoned") return hasActor(row, ["createdByUserId", "submittedByUserId"]);
-      return hasActor(row, ["createdByUserId", "submittedByUserId", "confirmedByUserId"]);
     }
     if (businessType === "general_procurement" && typeof db.generalProcurement?.findUnique === "function") {
       const row = await db.generalProcurement.findUnique({ where: { id: businessId }, select: { applicantUserId: true } });

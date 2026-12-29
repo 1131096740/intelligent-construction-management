@@ -25,7 +25,6 @@ describe("Issue #487 P1 full-screen action pages replace core business drawers",
 
   it("removes all business <t-drawer> usages across fullscreen action pages and migrated JgSlideDrawer components", () => {
     const fullscreenFiles = [
-      "pages/fund-executions/FundExecutionWorkbenchPage.vue",
       "pages/fund-movements/CompanyTransferPage.vue",
       "pages/fund-movements/CompanyTransferOriginalDebtCorrections.vue",
       "components/ContractRelationshipLedger.vue",

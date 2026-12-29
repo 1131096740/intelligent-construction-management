@@ -1,7 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Injectable, Optional } from "@nestjs/common";
 
-import type { ExecutionAllocationAxis } from "./fund-execution.domain";
+export type ExecutionAllocationAxis =
+  | "payable"
+  | "project_fund"
+  | "relationship"
+  | "operating";
 
 const SELECTION_TTL_MILLISECONDS = 5 * 60 * 1_000;
 const BANK_OBSERVATION_PREFIX = "fobs1";

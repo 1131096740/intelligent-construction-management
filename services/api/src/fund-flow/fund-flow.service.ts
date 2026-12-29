@@ -295,10 +295,6 @@ function resolveFundFlowTargetPath(input: {
     text(snapshot.temporaryAdvanceId) ??
     text(snapshot.temporaryContractAdvanceId) ??
     text(snapshot.advanceId);
-  const fundExecutionCaseKey =
-    text(input.fundExecutionCaseKey) ??
-    text(snapshot.caseKey) ??
-    text(snapshot.caseId);
   const clearingCaseId =
     text(input.clearingCaseId) ??
     text(snapshot.clearingCaseId) ??
@@ -350,11 +346,6 @@ function resolveFundFlowTargetPath(input: {
         : null;
     case "offline_paid_backfill":
       return sourceId ? `/线下已付补录/${encodeURIComponent(sourceId)}` : null;
-    case "fund_execution":
-    case "fund_execution_case":
-      return fundExecutionCaseKey
-        ? `/资金执行案件?recordId=${encodeURIComponent(fundExecutionCaseKey)}`
-        : "/资金执行案件";
     case "company_transfer_event":
     case "company_transfer": {
       const eventId = text(snapshot.eventId) ?? text(snapshot.transferId) ?? sourceId;

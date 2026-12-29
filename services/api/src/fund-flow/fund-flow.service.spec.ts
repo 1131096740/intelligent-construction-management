@@ -1305,7 +1305,7 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
       "fe-1": "/费用与报销/claim-real-1",
       "fe-2": "/零星材料付款/spot-pay-real-1",
       "fe-3": "/待补合同暂付款/tca-real-1",
-      "fe-4": "/资金执行案件?recordId=case-key-1",
+      "fe-4": null,
       "fe-5": "/项目经营?projectId=p1&tab=upstream"
     });
     expect(sqlAll.rows.find((r) => r.factId === "fe-1")).toMatchObject({

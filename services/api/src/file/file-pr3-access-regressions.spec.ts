@@ -459,8 +459,7 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
         projectSettlementExceptionQuota: { findUnique: jest.fn().mockResolvedValue({ status: "approval_pending", requestedByUserId: "u-pseq", approvedByUserId: null }) },
         spotProcurementVersion: { findUnique: jest.fn().mockResolvedValue({ status: "approval_pending", procurementId: "sp-1", handlerUserId: "u-spv", createdByUserId: "u-other" }) },
         spotProcurement: { findUnique: jest.fn().mockResolvedValue({ status: "approval_pending", applicantUserId: "u-sp-app", handlerUserId: "u-other" }) },
-        spotProcurementPayment: { findUnique: jest.fn().mockResolvedValue({ status: "approval_pending", handlerUserId: "u-spp", createdByUserId: "u-other" }) },
-        fundExecutionCase: { findFirst: jest.fn().mockResolvedValue({ status: "submitted", createdByUserId: "u-fec", submittedByUserId: "u-fec", confirmedByUserId: null }) }
+        spotProcurementPayment: { findUnique: jest.fn().mockResolvedValue({ status: "approval_pending", handlerUserId: "u-spp", createdByUserId: "u-other" }) }
       });
       const svc = makeService(tx) as unknown as {
         isBusinessRecordStakeholder(client: unknown, businessType: string, businessId: string, actorId: string): Promise<boolean>;
@@ -471,7 +470,6 @@ describe("PR 3 Phase 3b: FileService ACL, serial expense scope, full-chain downs
       expect(await svc.isBusinessRecordStakeholder(tx, "spot_procurement_version", "id-1", "u-spv")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "spot_procurement_version", "id-1", "u-sp-app")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "spot_procurement_payment", "id-1", "u-spp")).toBe(true);
-      expect(await svc.isBusinessRecordStakeholder(tx, "fund_execution_case", "case-1", "u-fec")).toBe(true);
       expect(await svc.isBusinessRecordStakeholder(tx, "project_financing_quota", "id-1", "stranger")).toBe(false);
     });
   });

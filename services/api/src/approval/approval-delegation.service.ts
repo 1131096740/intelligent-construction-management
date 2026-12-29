@@ -356,13 +356,6 @@ export class ApprovalDelegationService {
           .map((d) => d.resourceId!)
       )
     ];
-    const fundExecutionKeys = [
-      ...new Set(
-        delegations
-          .filter((d) => (d.resourceType === "fund_execution" || d.resourceType === "fund_execution_case") && d.resourceId)
-          .map((d) => d.resourceId!)
-      )
-    ];
 
     const prismaOpt = this.prisma as unknown as {
       approvalInstance?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; businessType: true; businessId: true } }) => Promise<Array<{ id: string; businessType: string; businessId: string }>> };
@@ -372,11 +365,10 @@ export class ApprovalDelegationService {
       registeredPrincipalReturnApplication?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; projectId: true; contributorName: true; reason: true } }) => Promise<Array<{ id: string; projectId: string | null; contributorName: string; reason: string }>> };
       fundAccountBalanceRegistration?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; accountId: true; asOfDate: true } }) => Promise<Array<{ id: string; accountId: string; asOfDate: string }>> };
       clearingEvent?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; clearingCaseId: true; kind: true; clearingCase: { select: { projectId: true; governedSubjectKey: true } } } }) => Promise<Array<{ id: string; clearingCaseId: string; kind: string; clearingCase?: { projectId: string; governedSubjectKey: string } | null }>> };
-      fundExecutionCase?: { findMany?: (args: { where: { caseKey: { in: string[] } }; orderBy: Array<{ revision: "desc" }>; select: { caseKey: true; reason: true } }) => Promise<Array<{ caseKey: string; reason: string }>> };
       project?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
     };
 
-    const [rounds, clearingEvents, fundExecutionCases] = await Promise.all([
+    const [rounds, clearingEvents] = await Promise.all([
       roundIds.length && typeof prismaOpt.approvalInstance?.findMany === "function"
         ? prismaOpt.approvalInstance.findMany({
             where: { id: { in: roundIds } },
@@ -392,13 +384,6 @@ export class ApprovalDelegationService {
               kind: true,
               clearingCase: { select: { projectId: true, governedSubjectKey: true } }
             }
-          })
-        : Promise.resolve([]),
-      fundExecutionKeys.length && typeof prismaOpt.fundExecutionCase?.findMany === "function"
-        ? prismaOpt.fundExecutionCase.findMany({
-            where: { caseKey: { in: fundExecutionKeys } },
-            orderBy: [{ revision: "desc" }],
-            select: { caseKey: true, reason: true }
           })
         : Promise.resolve([])
     ]);
@@ -479,12 +464,6 @@ export class ApprovalDelegationService {
     const principalReturnById = new Map(principalReturns.map((p) => [p.id, p]));
     const fundBalanceById = new Map(fundBalances.map((f) => [f.id, f]));
     const clearingEventById = new Map(clearingEvents.map((e) => [e.id, e]));
-    const fundCaseReasonByKey = new Map<string, string>();
-    for (const row of fundExecutionCases) {
-      if (!fundCaseReasonByKey.has(row.caseKey)) {
-        fundCaseReasonByKey.set(row.caseKey, row.reason);
-      }
-    }
 
     for (const delegation of delegations) {
       const rt = delegation.resourceType;
@@ -551,13 +530,6 @@ export class ApprovalDelegationService {
           summary: "项目清分工作台",
           businessCode: null,
           targetPath: `/清分工作台?projectId=${encodeURIComponent(rid)}`
-        });
-      } else if (rt === "fund_execution" || rt === "fund_execution_case") {
-        result.set(delegation.id, {
-          projectName: null,
-          summary: fundCaseReasonByKey.get(rid) ?? "资金执行案件",
-          businessCode: null,
-          targetPath: `/资金执行案件?recordId=${encodeURIComponent(rid)}`
         });
       } else if (rt === "contract") {
         result.set(delegation.id, { projectName: null, summary: null, businessCode: null, targetPath: `/合同管理/${encodeURIComponent(rid)}` });

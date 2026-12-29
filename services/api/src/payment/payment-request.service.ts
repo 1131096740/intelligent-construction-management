@@ -31,7 +31,7 @@ import { FileService } from "../file/file.service";
 import { assertCanBindPrivateFileInTransaction } from "../file/file-business-binding";
 import {
   PaymentExecutionSharedAllocationService
-} from "../fund-execution/payment-execution-shared-allocation.service";
+} from "./payment-execution-shared-allocation.service";
 import {
   ProjectFundingAvailabilityService
 } from "../project-funding/project-funding-availability.service";

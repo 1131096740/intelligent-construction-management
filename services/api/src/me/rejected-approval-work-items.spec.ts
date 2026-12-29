@@ -493,7 +493,7 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
     );
   });
 
-  it("retains approval_rejected contract/settlement/payment, submitted fund_execution_case on returned_to_applicant, and sets canResubmit=false for rejected outbound_loan_write_off (true only for draft)", async () => {
+  it("retains approval_rejected contract/settlement/payment and sets canResubmit=false for rejected outbound_loan_write_off (true only for draft)", async () => {
     const mkRound = (
       id: string,
       businessType: string,
@@ -517,7 +517,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       mkRound("r-cv-ar", "contract_version", "cv-ar-1", "rejected", 10),
       mkRound("r-st-ar", "settlement", "st-ar-1", "rejected", 20),
       mkRound("r-pr-ar", "payment_request", "pr-ar-1", "rejected", 30),
-      mkRound("r-fec-sub", "fund_execution_case", "fec-key-1", "returned_to_applicant", 40),
       mkRound("r-wo-rej", "outbound_loan_write_off", "wo-rej-1", "rejected", 50),
       mkRound("r-wo-draft", "outbound_loan_write_off", "wo-draft-1", "returned", 60)
     ];
@@ -595,16 +594,6 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
           }
         ])
       },
-      fundExecutionCase: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "fec-row-1",
-            caseKey: "fec-key-1",
-            status: "submitted",
-            reason: "待退回修改资金执行"
-          }
-        ])
-      },
       outboundLoanWriteOff: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -660,14 +649,12 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
       "contract_version",
       "settlement",
       "payment_request",
-      "fund_execution_case",
       "outbound_loan_write_off",
       "outbound_loan_write_off"
     ]);
     expect(items.find((i) => i.businessType === "contract_version")?.nextAction).toBe("查看驳回意见");
     expect(items.find((i) => i.businessType === "settlement")?.nextAction).toBe("查看驳回意见");
     expect(items.find((i) => i.businessType === "payment_request")?.nextAction).toBe("查看驳回意见并修改重提");
-    expect(items.find((i) => i.businessType === "fund_execution_case")?.nextAction).toBe("查看驳回意见并修改重提");
     expect(items.find((i) => i.businessId === "wo-rej-1")?.nextAction).toBe("查看驳回意见");
     expect(items.find((i) => i.businessId === "wo-draft-1")?.nextAction).toBe("查看驳回意见并修改重提");
   });

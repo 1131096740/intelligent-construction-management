@@ -22,13 +22,6 @@ describe("4 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#6
       routeContext: { projectId: "proj-1" }
     },
     {
-      name: "FundExecutionWorkbenchPage",
-      file: "./fund-executions/FundExecutionWorkbenchPage.vue",
-      businessType: "fund_execution_case",
-      expectedPath: "/资金执行案件",
-      routeContext: { projectId: "proj-1" }
-    },
-    {
       name: "HistoryExpensePage",
       file: "./projects/HistoryExpensePage.vue",
       businessType: "history_expense_batch",

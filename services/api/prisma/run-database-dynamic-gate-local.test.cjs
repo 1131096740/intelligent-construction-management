@@ -26,10 +26,6 @@ const {
   selectGroups: selectRemainingGroups
 } = require("./run-database-dynamic-remaining-local.cjs");
 const {
-  probePostgresReady,
-  psql: runFundPsql
-} = require("./verify-fund-execution-v7.cjs");
-const {
   waitForLocalTcpReady
 } = require("./wait-for-local-tcp-ready.cjs");
 const {
@@ -250,7 +246,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
   assert.deepEqual(resolved.args.slice(1), [sha, "--historical-settlement-334", "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
   const remaining = manifest.coveredGroups.find(group => group.id === "remaining_dynamic_postgresql16");
   const resolvedRemaining = resolveGroupCommand(remaining, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(remaining.pendingTests, 137);
+  assert.equal(remaining.pendingTests, 117);
   assert.equal(resolvedRemaining.command, "bash");
   assert.match(resolvedRemaining.args[0], /contract-finance\/run-remaining[.]sh$/u);
   assert.deepEqual(resolvedRemaining.args.slice(1), [sha, "--historical-settlement-334"]);
@@ -268,7 +264,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
       [sha, lane, "--historical-settlement-334"]);
   }
   const named = manifest.coveredGroups.find(group => group.id === "pol113_pol115_business_entries");
-  assert.equal(named.pendingTests, 168);
+  assert.equal(named.pendingTests, 166);
   const pol113Pol114 = resolveGroupCommand({ ...named, pol113Pol115Shard: "pol113_pol114" }, { candidateSha: sha, migrationCount: 334 });
   assert.match(pol113Pol114.args[0], /named-pol113-pol114\/run-matrix334[.]sh$/u);
   assert.deepEqual(pol113Pol114.args.slice(1), [sha, "pol113_pol114"]);
@@ -396,28 +392,13 @@ test("334 routes the three original POL108 shards with their original case count
   }
 });
 
-test("334 routes the retained finance adjacent group with its original case count", () => {
-  const manifest = loadManifest();
-  const sha = "e".repeat(40);
-  for (const [id, lane, count] of [
-    ["fund_execution_v7", "v7", 26]
-  ]) {
-    const group = manifest.coveredGroups.find(item => item.id === id);
-    assert.equal(group.pendingTests, count);
-    const resolved = resolveGroupCommand(group, { candidateSha: sha, migrationCount: 334 });
-    assert.equal(resolved.command, "bash");
-    assert.match(resolved.args[0], /run-contract-adjacent-ci[.]sh$/u);
-    assert.deepEqual(resolved.args.slice(1), [sha, lane, "--historical-settlement-334"]);
-  }
-});
-
 test("public inventory distinguishes CI eligible tests from the explicitly manual operator", () => {
   const result = spawnSync(process.execPath, [runnerPath, "--validate-manifest"], { encoding: "utf8", env: { PATH: "", NODE_ENV: "test" } });
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 34, files: 91, tests: 537 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 539);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 33, files: 88, tests: 489 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 491);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -508,9 +489,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 34, files: 91, tests: 532 });
-  assert.equal(receipt.coveredFiles, 91);
-  assert.equal(receipt.coveredTests, 532);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 33, files: 88, tests: 484 });
+  assert.equal(receipt.coveredFiles, 88);
+  assert.equal(receipt.coveredTests, 484);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -557,58 +538,6 @@ test("task01 dispatch handles real child stdout without interpreting inherited o
   assert.equal(result.driverReceiptPath, "/private/tmp/new-task01-artifacts/task01-receipt.json");
 });
 
-test("fund verifier SQL completes without depending on Docker interactive stdin EOF", () => {
-  const sql = readFileSync(path.join(__dirname, "migrations/20260814120000_operating_ledger_runtime_write_guard/migration.sql"), "utf8");
-  let localFile; let containerFile; let calls = 0;
-  const result = runFundPsql("fund-synthetic", sql, (_exe, args, options) => {
-    calls += 1;
-    if (args.includes("--interactive")) throw new Error("Docker stdin EOF held open after SQL completed");
-    assert.equal(options.timeout, 180_000);
-    assert.equal(options.input, undefined);
-    if (args[0] === "cp") {
-      localFile = args[1]; containerFile = args[2].split(":").slice(1).join(":");
-      assert.equal(readFileSync(localFile, "utf8"), sql, "execute the exact original migration bytes");
-      assert.equal(statSync(localFile).mode & 0o777, 0o600);
-      assert.equal(statSync(path.dirname(localFile)).mode & 0o777, 0o700);
-      return { status: 0, stdout: "", stderr: "" };
-    }
-    assert.deepEqual(args.slice(0, 3), ["exec", "fund-synthetic", "psql"]);
-    assert.ok(args.includes("ON_ERROR_STOP=1"));
-    assert.equal(args[args.indexOf("--file") + 1], containerFile);
-    return { status: 0, stdout: "EXACT_SQL_COMPLETED", stderr: "" };
-  });
-  assert.equal(result.stdout, "EXACT_SQL_COMPLETED");
-  assert.equal(calls, 2);
-  assert.equal(existsSync(path.dirname(localFile)), false);
-});
-
-test("fund verifier preserves SQL failure and removes only its private input", () => {
-  let localFile; const failure = new Error("controlled SQL failure");
-  assert.throws(() => runFundPsql("fund-synthetic", "SELECT 1;", (_exe, args) => {
-    if (args[0] === "cp") { localFile = args[1]; return {}; }
-    throw failure;
-  }), error => error === failure);
-  assert.equal(existsSync(path.dirname(localFile)), false);
-});
-
-test("fund verifier fails closed on copy failure without executing SQL", () => {
-  let localFile; let calls = 0; const failure = new Error("controlled copy failure");
-  assert.throws(() => runFundPsql("fund-synthetic", "SELECT 1;", (_exe, args) => {
-    calls += 1; assert.equal(args[0], "cp"); localFile = args[1]; throw failure;
-  }), error => error === failure);
-  assert.equal(calls, 1);
-  assert.equal(existsSync(path.dirname(localFile)), false);
-});
-
-test("fund verifier preserves transport timeout instead of counting it as success", () => {
-  let localFile; const timeout = Object.assign(new Error("controlled transport timeout"), { code: "ETIMEDOUT" });
-  assert.throws(() => runFundPsql("fund-synthetic", "SELECT 1;", (_exe, args) => {
-    if (args[0] === "cp") { localFile = args[1]; return {}; }
-    throw timeout;
-  }), error => error === timeout);
-  assert.equal(existsSync(path.dirname(localFile)), false);
-});
-
 test("POL113 readiness cannot finish on the bootstrap socket-only server", () => {
   const source = readFileSync(path.join(__dirname, "run-pol113-pol115-entry-local.cjs"), "utf8");
   const readiness = source.match(/`(until pg_isready [^`]+)`/u)?.[1];
@@ -633,31 +562,6 @@ test("POL113 readiness cannot finish on the bootstrap socket-only server", () =>
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /FINAL_TCP_READY/u);
   assert.doesNotMatch(result.stdout, /BOOTSTRAP_SOCKET_READY/u);
-});
-
-test("fund execution verifier waits for the final postgres PID 1", () => {
-  const bootstrapCalls = [];
-  const bootstrapSpawn = (_command, args) => {
-    bootstrapCalls.push(args);
-    return {
-      status: 0,
-      stdout: "docker-entrypoint.sh\n"
-    };
-  };
-  assert.equal(probePostgresReady("fund-v7", bootstrapSpawn), false);
-  assert.equal(bootstrapCalls.length, 1);
-  assert.deepEqual(bootstrapCalls[0].slice(-2), ["cat", "/proc/1/comm"]);
-
-  const finalCalls = [];
-  const finalSpawn = (_command, args) => {
-    finalCalls.push(args);
-    return args.includes("pg_isready")
-      ? { status: 0, stdout: "accepting connections\n" }
-      : { status: 0, stdout: "postgres\n" };
-  };
-  assert.equal(probePostgresReady("fund-v7", finalSpawn), true);
-  assert.equal(finalCalls.length, 2);
-  assert.equal(finalCalls[1].includes("pg_isready"), true);
 });
 
 test("POL-115 host-port readiness retries until the published loopback port accepts", async () => {
@@ -726,19 +630,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 93,
-    fullyPendingSuites: 79,
+    pendingFiles: 90,
+    fullyPendingSuites: 76,
     partiallyPendingSuites: 14,
-    pendingTests: 539,
-    coveredFiles: 93,
-    coveredTests: 539,
+    pendingTests: 491,
+    coveredFiles: 90,
+    coveredTests: 491,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 537);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 489);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -777,7 +681,7 @@ test("contract-template readiness waits for the same TCP database endpoint used 
   }
 });
 
-test("canonical manifest executes all 168 entry tests including approval SMS", () => {
+test("canonical manifest executes all 166 entry tests including approval SMS", () => {
   const manifest = loadManifest();
   const group = manifest.coveredGroups.find(
     (candidate) => candidate.id === "pol113_pol115_business_entries"
@@ -785,7 +689,7 @@ test("canonical manifest executes all 168 entry tests including approval SMS", (
 
   assert.deepEqual(group, {
     id: "pol113_pol115_business_entries",
-    pendingTests: 168,
+    pendingTests: 166,
     testFiles: [
       {
         path: "services/api/src/database/base-entry-http-postgres.spec.ts",
@@ -800,11 +704,6 @@ test("canonical manifest executes all 168 entry tests including approval SMS", (
       {
         path: "services/api/src/expense-claim/expense-claim-entry.http.pg.spec.ts",
         pendingTests: 61,
-        suiteStatus: "fully_pending"
-      },
-      {
-        path: "services/api/src/fund-execution/fund-execution-entry.http.pg.spec.ts",
-        pendingTests: 2,
         suiteStatus: "fully_pending"
       },
       {
@@ -1031,44 +930,20 @@ test("POL-275 runner reports only bounded PostgreSQL error diagnostics", () => {
   );
 });
 
-test("canonical manifest executes all 26 fund execution v7 PG tests", () => {
-  const manifest = loadManifest();
-  const group = manifest.coveredGroups.find(
-    (candidate) => candidate.id === "fund_execution_v7"
-  );
-
-  assert.deepEqual(group, {
-    id: "fund_execution_v7",
-    pendingTests: 26,
-    testFiles: [
-      {
-        path: "services/api/src/fund-execution/fund-execution-service.pg.spec.ts",
-        pendingTests: 26,
-        suiteStatus: "fully_pending"
-      }
-    ],
-    runner: {
-      kind: "node",
-      path: "services/api/prisma/verify-fund-execution-v7.cjs"
-    },
-    state: "executable_local_runner"
-  });
-});
-
 test("manifest validation fails closed when inventory totals drift", () => {
   const manifest = structuredClone(loadManifest());
   manifest.inventory.coveredTests = 26;
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=539/u
+    /inventory\.coveredTests=26，派生值=491/u
   );
 });
 
 test("manifest validation fails closed when any RUN_* gated PG spec is unregistered", () => {
   const manifest = structuredClone(loadManifest());
   const groupIndex = manifest.coveredGroups.findIndex(
-    (group) => group.id === "fund_execution_v7"
+    (group) => group.id === "payment_execution"
   );
   assert.notEqual(groupIndex, -1);
   const [removed] = manifest.coveredGroups.splice(groupIndex, 1);
@@ -1085,7 +960,7 @@ test("manifest validation fails closed when any RUN_* gated PG spec is unregiste
 
   assert.throws(
     () => validateManifest(manifest),
-    /RUN_\* gated PG spec 未登记：services\/api\/src\/fund-execution\/fund-execution-service\.pg\.spec\.ts/u
+    /RUN_\* gated PG spec 未登记：services\/api\/src\/database\/payment-execution-concurrency\.spec\.ts/u
   );
 });
 
@@ -1498,7 +1373,7 @@ test("POL113-POL115 preparation is issued only after the selected gate preflight
 });
 
 test("POL113-POL115 exact gate emits a distinct shard receipt only after that shard returns", async () => {
-  for (const [shard, files, tests] of [["pol113_pol114", 2, 31], ["pol115_workbench", 7, 137]]) {
+  for (const [shard, files, tests] of [["pol113_pol114", 2, 31], ["pol115_workbench", 6, 135]]) {
     const result = await artifactLifecycleFixture(false, "pol113_pol115_business_entries", false, shard);
     assert.equal(result.failure, undefined);
     assert.equal(result.receipt.candidateSha, "a".repeat(40));
@@ -1522,7 +1397,6 @@ test("POL113-POL115 runners preserve all four test batches with and without prep
     ["run-pol115-entry-local.cjs", [[
       "src/database/approval-v6-independent-http-postgres.spec.ts",
       "src/expense-claim/expense-claim-entry.http.pg.spec.ts",
-      "src/fund-execution/fund-execution-entry.http.pg.spec.ts",
       "src/approval/issue430-notification.pg.spec.ts",
       "src/database/draft-hard-deletion.pg.spec.ts",
       "src/database/draft-deletion-numbering.pg.spec.ts"
@@ -1600,7 +1474,7 @@ test("POL113-POL115 runners preserve all four test batches with and without prep
   }
 });
 
-test("POL113-POL115 shard coverage partitions exactly 168 enabled cases without changing the aggregate", () => {
+test("POL113-POL115 shard coverage partitions exactly 166 enabled cases without changing the aggregate", () => {
   const { POL113_POL115_GROUP, SHARDS, projectPol113Pol115Shard } = require("./pol113-pol115-shards.cjs");
   const manifest = loadManifest();
   const group = manifest.coveredGroups.find(group => group.id === POL113_POL115_GROUP);
@@ -1611,13 +1485,13 @@ test("POL113-POL115 shard coverage partitions exactly 168 enabled cases without 
   };
   const aggregate = listing("--group", group.id);
   assert.equal(aggregate.shard, undefined);
-  assert.equal(aggregate.coveredTests, 168);
+  assert.equal(aggregate.coveredTests, 166);
   const shardNames = Object.keys(SHARDS);
   const shards = shardNames.map(shard => listing("--group", group.id, "--pol113-pol115-shard", shard));
   assert.deepEqual(shards.map(receipt => [receipt.shard, receipt.coveredFiles, receipt.coveredTests]),
-    [["pol113_pol114", 2, 31], ["pol115_workbench", 7, 137]]);
+    [["pol113_pol114", 2, 31], ["pol115_workbench", 6, 135]]);
   const allFiles = shards.flatMap(shard => shard.coveredGroups[0].testFiles);
-  assert.equal(new Set(allFiles).size, 9);
+  assert.equal(new Set(allFiles).size, 8);
   assert.deepEqual(allFiles.sort(), [...aggregate.coveredGroups[0].testFiles].sort());
   for (const shard of shardNames) assert.deepEqual(resolveGroupCommand(projectPol113Pol115Shard(group, shard)).args,
     [path.join(__dirname, "run-pol113-pol115-entry-local.cjs"), "--shard", shard]);

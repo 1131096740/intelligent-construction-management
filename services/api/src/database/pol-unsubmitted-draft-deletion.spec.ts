@@ -6,7 +6,6 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { ClearingService } from "../clearing/clearing.service";
-import { FundExecutionService } from "../fund-execution/fund-execution.service";
 
 describe("POL-4 unsubmitted pristine draft deletion (#357/#358)", () => {
   const migrationsRoot = path.resolve(__dirname, "../../prisma/migrations");
@@ -46,34 +45,6 @@ describe("POL-4 unsubmitted pristine draft deletion (#357/#358)", () => {
     expect(sql.match(/SET search_path = public, pg_temp/gu)?.length).toBeGreaterThanOrEqual(4);
     expect(sql.match(/INSERT INTO public\."AuditLog"/gu)?.length).toBe(4);
     expect(sql.match(/set_config\('app\.jg_pristine_draft_delete', '0', true\)/gu)?.length).toBeGreaterThanOrEqual(8);
-  });
-
-  it("FundExecutionService.deleteDraft validates revision and maps SQL boolean result", async () => {
-    const queryRaw = jest.fn();
-    const prisma = {
-      $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) =>
-        work({ $queryRaw: queryRaw })
-      )
-    };
-    const service = new FundExecutionService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never
-    );
-
-    await expect(service.deleteDraft("u1", "case-1", 0)).rejects.toBeInstanceOf(BadRequestException);
-
-    queryRaw.mockResolvedValueOnce([{ deleted: false }]);
-    await expect(service.deleteDraft("u1", "case-1", 1)).rejects.toBeInstanceOf(ConflictException);
-
-    queryRaw.mockResolvedValueOnce([{ deleted: true }]);
-    await expect(service.deleteDraft("u1", "case-1", 1)).resolves.toEqual({
-      id: "case-1",
-      deleted: true
-    });
   });
 
   it("ClearingService.deleteEventDraft enforces revision, existence, authority, and SQL delete", async () => {

@@ -217,9 +217,6 @@ export async function resolveRetainedApprovalTargetPath(
   if (businessType === "loan_repayment") {
     return "/费用与报销工作台";
   }
-  if (businessType === "fund_execution_case") {
-    return "/资金执行案件";
-  }
   if (
     businessType === "project_financing_quota" ||
     businessType === "operating_cost_attribution" ||

@@ -6,7 +6,6 @@ import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { FileModule } from "../file/file.module";
 import { FundAccountModule } from "../fund-account/fund-account.module";
-import { FundExecutionModule } from "../fund-execution/fund-execution.module";
 import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { ContractTakeoverModule } from "../contract-takeover/contract-takeover.module";
 import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.module";
@@ -20,6 +19,8 @@ import { RegisteredPaymentNotificationService } from "./registered-payment-notif
 import { PaymentRefundService } from "./payment-refund.service";
 import { PaymentCorrectionService } from "./payment-correction.service";
 import { FinancialCorrectionEntryService } from "./financial-correction-entry.service";
+import { FundExecutionSelectionRefService } from "./fund-execution-selection-ref.service";
+import { PaymentExecutionSharedAllocationService } from "./payment-execution-shared-allocation.service";
 import { PaymentFinancialController } from "./payment-financial.controller";
 
 @Module({
@@ -31,12 +32,11 @@ import { PaymentFinancialController } from "./payment-financial.controller";
     ContractTakeoverModule,
     FileModule,
     FundAccountModule,
-    FundExecutionModule,
     OperatingLedgerModule,
     ProjectFundingModule
   ],
   controllers: [PaymentController, RegisteredPaymentExecutionController, PaymentFinancialController],
-  providers: [PaymentAmountService, PaymentRequestService, PaymentReadService, RegisteredPaymentExecutionService, RegisteredPaymentNotificationService, PaymentApprovalNotificationService, PaymentRefundService, PaymentCorrectionService, FinancialCorrectionEntryService],
-  exports: [PaymentAmountService, PaymentRequestService, PaymentReadService, PaymentRefundService, PaymentCorrectionService, RegisteredPaymentNotificationService]
+  providers: [PaymentAmountService, PaymentRequestService, PaymentReadService, RegisteredPaymentExecutionService, RegisteredPaymentNotificationService, PaymentApprovalNotificationService, PaymentRefundService, PaymentCorrectionService, FinancialCorrectionEntryService, FundExecutionSelectionRefService, PaymentExecutionSharedAllocationService],
+  exports: [PaymentAmountService, PaymentRequestService, PaymentReadService, PaymentRefundService, PaymentCorrectionService, RegisteredPaymentNotificationService, PaymentExecutionSharedAllocationService]
 })
 export class PaymentModule {}

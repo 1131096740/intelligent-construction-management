@@ -35,7 +35,6 @@ import { FundAccountModule } from "./fund-account/fund-account.module";
 import { OutboundLoanModule } from "./outbound-loan/outbound-loan.module";
 import { LoanLedgerModule } from "./loan-ledger/loan-ledger.module";
 import { FundsWorkbenchModule } from "./funds-workbench/funds-workbench.module";
-import { FundExecutionModule } from "./fund-execution/fund-execution.module";
 import { HistoryExpenseModule } from "./history-expense/history-expense.module";
 import { ApiShutdownStateService } from "./api-shutdown";
 import { HealthController } from "./health.controller";
@@ -93,7 +92,6 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     OutboundLoanModule,
     LoanLedgerModule,
     CompanyTransferModule,
-    FundExecutionModule,
     HistoryExpenseModule,
     SpotProcurementModule,
     ApprovalModule,

@@ -57,11 +57,6 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
           label="查看公司互转、在途及往来台账"
           :new-tab="true"
         />
-        <JgBusinessRecordLink
-          :new-tab="true"
-          :to="{ path: '/资金执行案件', query: { projectId } }"
-          label="收付款匹配与核销"
-        />
       </div>
     </div>
 

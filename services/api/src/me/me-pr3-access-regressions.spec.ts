@@ -401,7 +401,7 @@ describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () =
     }
   });
 
-  it("loads withdraw business snapshots with schema-valid selects for contract_version, spot_procurement_version, fund_execution_case (by caseKey/highest revision) and blocks external_contract_archive seal_approved_pending_archive progressId", async () => {
+  it("loads withdraw business snapshots with schema-valid selects for contract_version, spot_procurement_version and blocks external_contract_archive seal_approved_pending_archive progressId", async () => {
     const contractVersionFindMany = jest.fn().mockResolvedValue([
       { id: "cv-ok", status: "in_approval", contractId: "c-active" },
       { id: "cv-voided", status: "in_approval", contractId: "c-voided" }
@@ -418,24 +418,18 @@ describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () =
       { id: "sp-pending", status: "approval_pending" },
       { id: "sp-ended", status: "abandoned" }
     ]);
-    const fundCaseFindMany = jest.fn().mockResolvedValue([
-      { caseKey: "case-key-1", revision: 1, status: "returned", approvalInstanceId: "inst-fec-old", submittedByUserId: "u-init" },
-      { caseKey: "case-key-1", revision: 2, status: "submitted", approvalInstanceId: "inst-fec-1", submittedByUserId: "u-init" }
-    ]);
 
     const prisma = makeBasePrisma({
       contractVersion: { findMany: contractVersionFindMany },
       contract: { findMany: contractFindMany },
       spotProcurementVersion: { findMany: spotVersionFindMany },
       spotProcurement: { findMany: spotFindMany },
-      fundExecutionCase: { findMany: fundCaseFindMany },
       approvalInstance: {
         findMany: jest.fn().mockResolvedValue([
           { id: "inst-cv-ok", businessType: "contract_version", businessId: "cv-ok", flowType: "contract.approve", status: "in_progress", currentNodeIndex: 0, applicantUserId: "u-init", frozenNodes: [] },
           { id: "inst-cv-voided", businessType: "contract_version", businessId: "cv-voided", flowType: "contract.approve", status: "in_progress", currentNodeIndex: 0, applicantUserId: "u-init", frozenNodes: [] },
           { id: "inst-spv-ok", businessType: "spot_procurement_version", businessId: "spv-ok", flowType: "spot_procurement.approve", status: "in_progress", currentNodeIndex: 0, applicantUserId: "u-init", frozenNodes: [] },
-          { id: "inst-spv-closed", businessType: "spot_procurement_version", businessId: "spv-closed", flowType: "spot_procurement.approve", status: "in_progress", currentNodeIndex: 0, applicantUserId: "u-init", frozenNodes: [] },
-          { id: "inst-fec-1", businessType: "fund_execution_case", businessId: "case-key-1", flowType: "fund_execution_case.approve", status: "in_progress", currentNodeIndex: 0, applicantUserId: "u-init", frozenNodes: [] }
+          { id: "inst-spv-closed", businessType: "spot_procurement_version", businessId: "spv-closed", flowType: "spot_procurement.approve", status: "in_progress", currentNodeIndex: 0, applicantUserId: "u-init", frozenNodes: [] }
         ])
       }
     });
@@ -448,7 +442,6 @@ describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () =
       { id: "approval:inst-cv-voided", businessType: "contract_version", businessId: "cv-voided", currentNode: "项目经理" },
       { id: "approval:inst-spv-ok", businessType: "spot_procurement_version", businessId: "spv-ok", currentNode: "材料主管" },
       { id: "approval:inst-spv-closed", businessType: "spot_procurement_version", businessId: "spv-closed", currentNode: "材料主管" },
-      { id: "approval:inst-fec-1", businessType: "fund_execution_case", businessId: "case-key-1", currentNode: "财务主管" },
       {
         id: "external-contract-archive-upload:ext-1",
         businessType: "external_contract_application",
@@ -469,25 +462,13 @@ describe("PR 3 Phase 3b: MeService handledApprovalWorkItems & startedByMe", () =
       where: { id: { in: ["spv-ok", "spv-closed"] } },
       select: { id: true, status: true, procurementId: true }
     });
-    expect(fundCaseFindMany).toHaveBeenCalledWith({
-      where: { caseKey: { in: ["case-key-1"] } },
-      orderBy: { revision: "desc" },
-      select: {
-        caseKey: true,
-        revision: true,
-        status: true,
-        approvalInstanceId: true,
-        submittedByUserId: true
-      }
-    });
 
     expect(startedItems[0]?.canWithdraw).toBe(true);
     expect(startedItems[1]?.canWithdraw).toBe(false);
     expect(startedItems[2]?.canWithdraw).toBe(true);
     expect(startedItems[3]?.canWithdraw).toBe(false);
-    expect(startedItems[4]?.canWithdraw).toBe(true);
     // P2-4: external_contract_archive in seal_approved_pending_archive MUST NOT synthesize 404 progressInstanceId
-    expect(startedItems[5]?.canWithdraw).toBe(false);
-    expect(startedItems[5]?.progressInstanceId).toBeUndefined();
+    expect(startedItems[4]?.canWithdraw).toBe(false);
+    expect(startedItems[4]?.progressInstanceId).toBeUndefined();
   });
 });

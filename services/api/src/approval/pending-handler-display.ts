@@ -577,9 +577,6 @@ export async function resolvePendingHandlersForInstances(
     if (!applicantId || applicantId !== userId) return false;
     const businessType = entry.instance.businessType;
     if (businessType === "company_transfer") return true;
-    if (businessType === "fund_execution_case") {
-      return false;
-    }
 
     const directFrozen = frozenCandidateUserIds(node);
     const inDirectFrozen = directFrozen.includes(userId);

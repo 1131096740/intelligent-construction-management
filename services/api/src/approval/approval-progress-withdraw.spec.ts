@@ -7,7 +7,6 @@ import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
 import { ExternalContractApplicationService } from "../external-contract-application/external-contract-application.service";
 import { FundAccountService } from "../fund-account/fund-account.service";
 import { FundPrincipalReturnService } from "../fund-account/fund-principal-return.service";
-import { FundExecutionService } from "../fund-execution/fund-execution.service";
 import { GeneralProcurementService } from "../general-procurement/general-procurement.service";
 import { OutboundLoanWriteOffService } from "../outbound-loan/outbound-loan-write-off.service";
 import { OutboundLoanService } from "../outbound-loan/outbound-loan.service";
@@ -371,7 +370,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       [OutboundLoanService, { actApproval: jest.fn().mockResolvedValue({ ok: "outbound_loan" }) }],
       [OutboundLoanWriteOffService, { actApproval: jest.fn().mockResolvedValue({ ok: "outbound_loan_write_off" }) }],
       [FundAccountService, { withdrawCorrection: jest.fn().mockResolvedValue({ ok: "fund_account_balance_registration" }) }],
-      [FundExecutionService, { withdrawCase: jest.fn().mockResolvedValue({ ok: "fund_execution_case" }) }],
       [
         ContractWorkCompletionApprovalService,
         { withdrawByCompletionId: jest.fn().mockResolvedValue({ ok: "contract_work_completion" }) }
@@ -392,8 +390,7 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       generalProcurement: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", revision: 3 }) },
       registeredPrincipalReturnApplication: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", revision: 2 }) },
       outboundLoan: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", revision: 4 }) },
-      fundAccountBalanceRegistration: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", version: 5 }) },
-      fundExecutionCase: { findFirst: jest.fn().mockResolvedValue({ caseKey: "biz-1", revision: 2 }) }
+      fundAccountBalanceRegistration: { findUnique: jest.fn().mockResolvedValue({ id: "biz-1", version: 5 }) }
     };
     const providers = new Map<unknown, { name: string; metatype: unknown; instance: Record<string, jest.Mock> }>();
     for (const [token, instance] of mocks.entries()) {
@@ -421,7 +418,6 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       ["outbound_loan", OutboundLoanService, "actApproval"],
       ["outbound_loan_write_off", OutboundLoanWriteOffService, "actApproval"],
       ["fund_account_balance_registration", FundAccountService, "withdrawCorrection"],
-      ["fund_execution_case", FundExecutionService, "withdrawCase"],
       ["contract_work_completion", ContractWorkCompletionApprovalService, "withdrawByCompletionId"],
       [
         "temporary_contract_advance_expense_conversion",
@@ -431,8 +427,8 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
       ["project_financing_quota", ProjectService, "withdrawProjectFinancingQuotaById"]
     ];
 
-    expect(cases).toHaveLength(18);
-    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(18);
+    expect(cases).toHaveLength(17);
+    expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.size).toBe(17);
 
     for (const [businessType, token, method] of cases) {
       expect(SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(businessType)).toBe(true);

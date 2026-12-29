@@ -1,5 +1,4 @@
 import { NOTION_BILL_KEY, SIMPLE_FORM_KEY, normalizeNotionBill, simpleContractPdfName, simpleText } from "../contract-html-document/contract-simple-workbench.types";
-import { isRetiredWageOutflow } from "../fund-execution/fund-execution-wage-retirement";
 import {
   evaluateContractAdvanceWarning,
   loadContractAdvanceCapacitySnapshot,
@@ -90,7 +89,6 @@ import {
 
 const APPROVAL_FORM_TEMPLATE_KEY = "approval_form";
 const VOIDED_TEMPORARY_ADVANCE_PDF_MARKER = "建工智管审批单V6-已作废";
-const RETIRED_WAGE_OUTFLOW_ARCHIVE = "历史工资出款缺少归档审批单，已停止补生成";
 const SPOT_PROCUREMENT_APPROVAL_TYPES = new Set([
   "spot_procurement_version",
   "spot_procurement_payment"
@@ -958,7 +956,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       const logs = await this.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
       const incomplete = pendingContract || pendingActiveRound || pendingSpotRound;
       approvalFormEvidence(instance, incomplete ? "approval_pending" : instance.status, logs);
-      await additionalApprovalFacts(this.prisma, businessType, businessId, logs, instance.id);
+      await additionalApprovalFacts(this.prisma, businessType, businessId, logs);
       if (Object.hasOwn(EXTRA_APPROVAL_TITLES, businessType)) {
         await this.loadExtraApprovalFacts(this.prisma, businessType, businessId);
       }
@@ -1066,7 +1064,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         let facts: ApprovalBusinessFacts | null = null;
         try {
           approvalFormEvidence(instance, instance.status, logs);
-          facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id)
+          facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs)
             ?? await this.loadExtraApprovalFacts(this.prisma, instance.businessType, instance.businessId);
           code = facts?.code ?? await this.resolveBusinessCode(this.prisma, instance.businessType, instance.businessId);
         } catch (error) {
@@ -1716,25 +1714,12 @@ export class ApprovalFormService implements OnModuleDestroy {
     };
   }
 
-  private async retiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {
-    if (instance.businessType === "fund_execution_case") {
-      const row = await client.fundExecutionCase.findFirst({
-        where: { caseKey: instance.businessId, approvalInstanceId: instance.id },
-        orderBy: { revision: "desc" },
-        select: { fundExecutionId: true }
-      });
-      if (!row) return null;
-      const execution = await client.fundExecution.findUnique({
-        where: { id: row.fundExecutionId },
-        select: { executionKind: true, direction: true }
-      });
-      return isRetiredWageOutflow(execution) ? RETIRED_WAGE_OUTFLOW_ARCHIVE : null;
-    }
+  private async retiredArchiveReason(): Promise<string | null> {
     return null;
   }
 
   private async missingRetiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {
-    const reason = await this.retiredArchiveReason(client, instance);
+    const reason = await this.retiredArchiveReason();
     if (!reason) return null;
     const existing = await client.pdfDocument.findFirst({
       where: { approvalInstanceId: instance.id }, select: { id: true }
@@ -1828,7 +1813,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       });
       if (existing) return { kind: "existing" as const, document: existing };
 
-      const retiredArchiveReason = await this.retiredArchiveReason(tx, instance);
+      const retiredArchiveReason = await this.retiredArchiveReason();
       if (retiredArchiveReason) throw new GoneException(retiredArchiveReason);
 
       await tx.$queryRaw(Prisma.sql`
@@ -2692,7 +2677,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
       approvalActionSetHash = settlementApprovalActionSetHash([submission, ...logs]);
     }
-    const facts = await additionalApprovalFacts(prisma, instance.businessType, instance.businessId, logs, instance.id)
+    const facts = await additionalApprovalFacts(prisma, instance.businessType, instance.businessId, logs)
       ?? await this.loadExtraApprovalFacts(prisma, instance.businessType, instance.businessId);
     const submittedContract = instance.businessType === "contract_version" && instance.status === "approved"
       ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;

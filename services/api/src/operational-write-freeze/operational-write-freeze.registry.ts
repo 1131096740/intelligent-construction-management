@@ -57,7 +57,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   LoanBilateralOffsetController: "finance",
   PrincipalRepaymentBackfillController: "finance",
   PublicCashHandoverController: "finance",
-  FundExecutionController: "finance",
   CompanyTransferController: "finance",
   HistoryExpenseController: "expense",
   CompanyHistoryExpenseController: "expense",

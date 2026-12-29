@@ -10,10 +10,9 @@ function readSrc(relativePath: string): string {
 }
 
 describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上传组件收口", () => {
-  it("5 个财务资金主台账均已迁入 JgLedgerCard + JgFilterBar V2 并具备关键词筛选与重置能力", () => {
+  it("4 个财务资金主台账均已迁入 JgLedgerCard + JgFilterBar V2 并具备关键词筛选与重置能力", () => {
     const ledgerPages = [
       "pages/funds/FundsWorkbenchPage.vue",
-      "pages/fund-executions/FundExecutionWorkbenchPage.vue",
       "pages/fund-flow/FundFlowPage.vue",
       "pages/clearing/ClearingWorkbenchPage.vue",
       "pages/projects/ProjectRosterPage.vue"
@@ -43,18 +42,6 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     expect(source).toContain('{ key: "code", label: "业务编号", defaultVisible: false, defaultWidth: 160, cellRole: "code" }');
     expect(source).not.toContain("<BusinessMobileCards");
     expect(source).not.toContain("<t-tag");
-    expect(source).not.toContain("ContractRelationshipLedger");
-  });
-
-  it("FundExecutionWorkbenchPage 将顶部静态计数升级为可点击状态 Tab，接入 JgLedgerTable 并拆出独立右对齐金额列", () => {
-    const source = readSrc("pages/fund-executions/FundExecutionWorkbenchPage.vue");
-    expect(source).toContain('v-model:active-tab="activeStatusTab"');
-    expect(source).toContain(':tabs="statusTabs"');
-    expect(source).toContain("<JgLedgerTable");
-    expect(source).toContain("useTablePreferences");
-    expect(source).toContain('{ key: "amountCents", label: "金额（元）", defaultWidth: 150, cellRole: "money", align: "right", sortable: true }');
-    expect(source).toContain("jg-money--inflow");
-    expect(source).toContain("jg-money--outflow");
     expect(source).not.toContain("ContractRelationshipLedger");
   });
 

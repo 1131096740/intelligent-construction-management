@@ -48,8 +48,8 @@ test("财务申请→领导终审→财务出款与独立到账→项目负责�
   await login(page, "project_manager"); await expect(page.getByRole("button", { name: "发起公司互转", exact: true })).toHaveCount(0); await expect(page.getByText(/借款应收/).first()).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); await page.screenshot({ path: info.outputPath("project-transfer-balances.png"), fullPage: true });
 });
 
-test("合同、财务及经营七个页面在同一项目读取一致的三类金额", async ({ page }, info) => {
-  const pages = [['/合同工作台', 'contract_staff'], ['/结算工作台', 'contract_staff'], ['/付款管理', 'finance_staff'], ['/统一资金办理工作台', 'finance_staff'], ['/资金执行案件', 'finance_director'], ['/项目经营', 'project_manager'], ['/清分工作台', 'finance_director']];
+test("合同、财务及经营六个页面在同一项目读取一致的三类金额", async ({ page }, info) => {
+  const pages = [['/合同工作台', 'contract_staff'], ['/结算工作台', 'contract_staff'], ['/付款管理', 'finance_staff'], ['/统一资金办理工作台', 'finance_staff'], ['/项目经营', 'project_manager'], ['/清分工作台', 'finance_director']];
   for (const [index, [path, role]] of pages.entries()) {
     await login(page, role);
     const response = page.waitForResponse(res => {

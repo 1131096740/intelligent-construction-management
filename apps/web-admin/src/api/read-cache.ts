@@ -97,7 +97,6 @@ const FUND_ACCOUNTS_INVALIDATING_PREFIXES = [
   "/public-cash-handovers",
   "/company-transfers",
   "/project-fund-plans",
-  "/fund-executions",
   "/funds-workbench",
   "/payments",
   "/payment-",

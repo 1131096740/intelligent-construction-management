@@ -144,7 +144,6 @@ const BUSINESS_TYPE_DOMAIN_MAP: Record<string, ApprovalSmsDomain> = {
   loan_repayment: "expense",
   expense_claim_approval_duty_notification: "expense",
   // Fund & Ledger
-  fund_execution_case: "fund_ledger",
   company_transfer: "fund_ledger",
   company_transfer_final_review_duty_notification: "fund_ledger",
   company_transfer_cash_duty_notification: "fund_ledger",

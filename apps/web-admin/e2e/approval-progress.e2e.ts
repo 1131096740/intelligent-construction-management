@@ -370,12 +370,12 @@ test("并联待办短信按本人、职责和轮次分别显示，退回后只�
   await expectNoDocumentHorizontalOverflow(page);
 });
 
-test("资金执行待办短信从审批轮次读取，查看人没有本人通知时不显示", async ({ page }) => {
+test("项目融资额度待办短信从审批轮次读取，查看人没有本人通知时不显示", async ({ page }) => {
   const holder = { id: "later", name: "项目经理" };
   let reads = 0;
   const state = await setup(page, route => route.abort(), {
     configure({ flow }) {
-      flow.businessType = "fund_execution_case";
+      flow.businessType = "project_financing_quota";
       flow.nodes[0].pending = [holder];
       flow.pendingRecipients = [holder];
     },

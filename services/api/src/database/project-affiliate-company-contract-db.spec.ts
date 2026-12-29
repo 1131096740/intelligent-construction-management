@@ -1,11 +1,7 @@
 import { requireLegacyOperatingCents } from "../operating-ledger/operating-money-protocol";
 import {assertContractBankProject,contractBankProjectWhere} from "../contract-ledger/contract-bank-project";
 import {ContractEconomicReviewOperatingSourceAdapter} from "../contract-ledger/contract-economic-review-operating-source.adapter";
-import { VerifiedBankTransactionObservationService } from "../fund-execution/verified-bank-transaction-observation.service";
-import { FundExecutionService } from "../fund-execution/fund-execution.service";
-import { FundExecutionSelectionOptionsService } from "../fund-execution/fund-execution-selection-options.service";
-import { FundExecutionSelectionRefService } from "../fund-execution/fund-execution-selection-ref.service";
-import { FundExecutionCanonicalAdapterService } from "../fund-execution/fund-execution-canonical-adapter.service";
+import { VerifiedBankTransactionObservationService } from "./verified-bank-transaction-observation.test-support";
 import { ContractRelationshipLedgerService } from "../contract-ledger/contract-relationship-ledger.service";
 import { ProjectService } from "../project/project.service";
 import { ProjectUpstreamFundBusinessEntryService } from "../project/project-upstream-fund-business-entry.service";
@@ -285,28 +281,6 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       return seeded.observationId;
     };
       await bankObservation("50000","outflow","2026-08-15");
-      // 尚无对上合同/结算时，银行到账先走原资金办理完整审批与确认。
-      const chairman=randomUUID(),cashConfirmer=randomUUID();
-      await prisma.user.createMany({data:[{id:chairman,name:"合成最终审批人",isActive:true},{id:cashConfirmer,name:"合成到账确认人",isActive:true}]});
-      for(const [userId,roleKey] of [[cashConfirmer,"finance_director"],[chairman,"chairman"]]){
-        const position=await prisma.position.upsert({where:{key:roleKey},create:{key:roleKey,name:roleKey},update:{}});await prisma.userPosition.create({data:{userId,positionId:position.id}});
-      }
-      for(const userId of [chairman,cashConfirmer]){const fileId=await newFile(userId);await prisma.handwrittenSignatureVersion.create({data:{userId,fileId,contentSha256:"e".repeat(64),source:"canvas"}});}
-      const incoming=await bankObservation("20000","inflow","2026-08-05");
-      const refs=new FundExecutionSelectionRefService({bankObservationSecret:randomUUID(),axisBusinessSecret:randomUUID()});
-      const funding=new ProjectFundingAvailabilityService(),options=new FundExecutionSelectionOptionsService(prisma as never,refs);
-      const fundService=new FundExecutionService(prisma as never,audit,options,new FundExecutionCanonicalAdapterService(funding,ledger));
-      const candidates=await options.listObservationCandidates(f.recorderId);
-      const candidate=candidates.find(c=>c.summary.includes("200.00")&&c.summary.includes("我方建设有限公司"));expect(candidate).toBeDefined();
-      const draft=await fundService.createCase(f.recorderId,{observationSelectionRef:candidate!.selectionRef,reason:"对上资料尚未齐全，保留银行真实到账",idempotencyKey:randomUUID()});
-      const plans=await options.listCasePlans(draft.caseId,f.recorderId);
-      const classified=await fundService.updateCase(f.recorderId,{caseId:draft.caseId,expectedRevision:draft.revision,reason:"归入本项目公司账户待核对",selectionRefs:plans[0].lines.flatMap(l=>l.axes.map(a=>a.selectionRef)),idempotencyKey:randomUUID()});
-      const submitted=await fundService.submitCase(f.recorderId,{caseId:draft.caseId,expectedRevision:classified.revision,idempotencyKey:randomUUID()});
-      await fundService.reviewApproval(f.directorId,{caseId:draft.caseId,action:"approve",comment:"已核验真实银行到账"});
-      await fundService.reviewApproval(chairman,{caseId:draft.caseId,action:"approve",comment:"同意归入项目"});
-      await fundService.confirmCase(cashConfirmer,{caseId:draft.caseId,expectedRevision:submitted.revision,idempotencyKey:randomUUID()});
-      expect(await prisma.bankTransactionClaim.count({where:{observationId:incoming}})).toBe(1);
-      const cashBefore=(await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId,impactKind:{in:["company_project_funds_increase","company_project_funds_decrease"]}}})).reduce((n,i)=>n+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
       // 对上合同未定额 -> 对上结算 -> 真实拨款，收入成本均不得复制。
       const upperService=new ProjectAffiliateCompanyContractService(prisma as never,audit,auth as never);
       const upper=await upperService.record(f.projectId,f.recorderId,{contractReference:`UP-${randomUUID()}`,contractName:"合成对上合同",companyEntityId:f.companyId,signedAt:"2026-08-01",rightsObligationsSummary:"合成上游履约往来",amountNature:"uncapped",fileId:f.contractFileId,idempotencyKey:randomUUID()});
@@ -360,18 +334,6 @@ describeDatabase("project affiliate-company contract PostgreSQL constraints", ()
       const view=await relationshipService.list(f.directorId,{projectId:f.projectId,relationship:"upward",asOf:"2026-08-31"});
       expect(view.totals[0].unknownAmountCount).toBe(1);
       const cashView=await relationshipService.list(f.directorId,{projectId:f.projectId,section:"receipts",relationship:"upward",asOf:"2026-08-31"});expect(cashView.totals[0].knownAmountCents).toBe("30000");
-
-      // 走真实反向银行事件冲回原现金双方视角。
-      await bankObservation("20000","outflow","2026-08-27");
-      const target=(await options.listReversalTargets(f.recorderId))[0];
-      const reverseObservation=(await options.listObservationCandidates(f.recorderId,new Date(),"fund_execution_reversal")).find(c=>c.summary.includes("200.00"));expect(reverseObservation).toBeDefined();
-      const reverse=await fundService.createReversalCase(f.recorderId,{targetSelectionRef:target.targetSelectionRef,observationSelectionRef:reverseObservation!.selectionRef,reason:"原待匹配款真实退回",idempotencyKey:randomUUID()});
-      const reverseSubmitted=await fundService.submitCase(f.recorderId,{caseId:reverse.caseId,expectedRevision:reverse.revision,idempotencyKey:randomUUID()});
-      await fundService.reviewApproval(f.directorId,{caseId:reverse.caseId,action:"approve",comment:"已核对退款流水"});await fundService.reviewApproval(chairman,{caseId:reverse.caseId,action:"approve",comment:"同意退回"});
-      await fundService.confirmCase(cashConfirmer,{caseId:reverse.caseId,expectedRevision:reverseSubmitted.revision,idempotencyKey:randomUUID()});
-      const reversed=await prisma.operatingImpactEntry.findMany({where:{projectId:f.projectId}}),net=(k:string[])=>reversed.filter(i=>k.includes(i.impactKind)).reduce((n,i)=>n+(i.direction==="decrease"?-requireLegacyOperatingCents(i):requireLegacyOperatingCents(i)),0n);
-      expect(net(["receivable_increase","receivable_decrease"])).toBe(30000n);expect(net(["company_project_funds_increase","company_project_funds_decrease"])).toBe(cashBefore+10000n);
-      expect(net(["confirmed_cost"])).toBe(100000n);
 
       const verifiedReceiptId = await bankObservation("1000", "inflow", "2026-08-28");
       const verifiedReceipt = await prisma.verifiedBankTransactionObservation.findUniqueOrThrow({
