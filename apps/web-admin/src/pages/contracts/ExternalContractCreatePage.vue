@@ -33,6 +33,10 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToInputYuanText, yuanTextToCentsText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
+import {
+  CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT,
+  validateContractDocumentFile
+} from "../../components/file-upload-policy.config";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -382,6 +386,13 @@ async function handleUploadFilesChange(files: UploadFile[]) {
     .filter((raw): raw is File => raw instanceof File);
   pendingUploadFiles.value = [];
   if (!rawFiles.length) return;
+  for (const file of rawFiles) {
+    const formatError = validateContractDocumentFile(file);
+    if (formatError) {
+      errorText.value = formatError;
+      return;
+    }
+  }
   uploadingFile.value = true;
   errorText.value = "";
   try {
@@ -983,7 +994,7 @@ onMounted(() => {
               theme="file-input"
               :auto-upload="false"
               multiple
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+              :accept="CONTRACT_DOCUMENT_WITH_OFFICE_ACCEPT"
               :disabled="uploadingFile || saving"
               :placeholder="uploadingFile ? '正在上传...' : '选择并上传待审合同文档或单独清单/单价表（PDF / Word / Excel / 图片）'"
               tips="支持同时或分次上传合同正文与单独的工程量清单、单价表（.xls / .xlsx）；如 WPS 表格保存为 .et 格式，请先另存为 .xlsx 或 .xls 后上传。"
