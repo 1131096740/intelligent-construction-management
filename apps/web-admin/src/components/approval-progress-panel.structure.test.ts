@@ -131,6 +131,9 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(panel).toMatch(/li\[data-status="已退回"\]\s*\{[^}]*border-color:\s*var\(--jg-color-warning\);/s);
     expect(panel).toMatch(/\[data-status="已退回"\]\s+\.approval-progress__node-status\s*\{[^}]*color:/s);
     expect(panel).toMatch(/li\[data-status="已退回"\]\s+\.approval-progress__node-status\s*\{[^}]*background:\s*var\(--jg-color-bg-warning-soft\);/s);
+    // 已跳过节点使用柔和中性虚线边框与次要灰态胶囊，不误判为待配置或驳回
+    expect(panel).toMatch(/li\[data-status="已跳过"\]\s*\{[^}]*border-style:\s*dashed;[^}]*background:\s*var\(--jg-color-bg-muted\);/s);
+    expect(panel).toMatch(/li\[data-status="已跳过"\]\s+\.approval-progress__node-status/);
 
     const smsPanel = readSrc("components/DutySmsStatusPanel.vue");
     expect(smsPanel).toContain("onlyOnError?: boolean");

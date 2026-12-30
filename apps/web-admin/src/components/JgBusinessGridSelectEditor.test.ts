@@ -97,7 +97,7 @@ describe("JgBusinessGrid searchable select editor", () => {
       businessSelectMultiple: true,
       businessSelectOptions: [
         { label: "施工员", value: "engineering_foreman" },
-        { label: "技术负责人", value: "engineering_tech" },
+        { label: "项目技术总工", value: "engineering_director" },
         { label: "项目经理", value: "project_manager" }
       ]
     };
@@ -154,8 +154,8 @@ describe("JgBusinessGrid searchable select editor", () => {
     expect(save).toHaveBeenLastCalledWith(["engineering_foreman"]);
     expect(close).not.toHaveBeenCalled();
 
-    controls[0]!.update(["engineering_foreman", "engineering_tech"]);
-    expect(save).toHaveBeenLastCalledWith(["engineering_foreman", "engineering_tech"]);
+    controls[0]!.update(["engineering_foreman", "engineering_director"]);
+    expect(save).toHaveBeenLastCalledWith(["engineering_foreman", "engineering_director"]);
     expect(close).not.toHaveBeenCalled();
 
     controls[0]!.enter();
@@ -176,7 +176,7 @@ describe("JgBusinessGrid searchable select editor", () => {
       businessSelectMultiple: true,
       businessSelectOptions: [
         { label: "施工员", value: "engineering_foreman" },
-        { label: "技术负责人", value: "engineering_tech" }
+        { label: "项目技术总工", value: "engineering_director" }
       ]
     };
     const app = createSSRApp(JgBusinessGridSelectEditor, {
@@ -222,7 +222,7 @@ describe("JgBusinessGrid searchable select editor", () => {
 
     await renderToString(app);
 
-    controls[0]!.update(["engineering_foreman", "engineering_tech"]);
+    controls[0]!.update(["engineering_foreman", "engineering_director"]);
     expect(close).not.toHaveBeenCalled();
     controls[0]!.blur();
     expect(close).toHaveBeenCalledTimes(1);

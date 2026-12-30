@@ -662,7 +662,7 @@ function resolveExternalFileCanDownload(file: { canDownload?: boolean }): boolea
 
 const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   (detail.value?.draftFiles ?? []).map((file) => {
-    const canDownload = resolveExternalFileCanDownload(file as { canDownload?: boolean });
+    const canDownload = resolveExternalFileCanDownload(file);
     return {
       id: file.id || file.fileId,
       fileId: file.fileId,
@@ -678,7 +678,7 @@ const draftFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
 
 const signedFileGalleryItems = computed<InlineFileGalleryItem[]>(() =>
   (detail.value?.signedFiles ?? []).map((file) => {
-    const canDownload = resolveExternalFileCanDownload(file as { canDownload?: boolean });
+    const canDownload = resolveExternalFileCanDownload(file);
     return {
       id: file.id || file.fileId,
       fileId: file.fileId,

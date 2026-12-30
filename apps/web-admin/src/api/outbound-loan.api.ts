@@ -73,6 +73,7 @@ export interface OutboundLoanPrivateFile {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
+  canDownload?: boolean;
 }
 
 export interface OutboundLoanActorRef {

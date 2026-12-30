@@ -387,4 +387,106 @@ describe("external contract application API normalizers", () => {
       })
     ).rejects.toThrow("提交内容格式不正确，请检查后重试：主管自确认说明必须是文字");
   });
+
+  it("preserves server-supplied canDownload flags on draftFiles and signedFiles during normalization", () => {
+    const normalized = normalizeExternalContractDetail({
+      id: "app-delegate-1",
+      applicationCode: "BW-2026-099",
+      paperContractNumber: null,
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "钢材购销表外合同",
+      affiliateAssignmentId: "aff-1",
+      affiliateNameSnapshot: "华筑建工",
+      affiliateCreditCodeSnapshot: null,
+      counterpartyName: "钢材供应公司",
+      counterpartyVersionId: null,
+      counterpartyContactName: null,
+      counterpartyContactPhone: null,
+      counterpartyBankName: null,
+      counterpartyBankAccountName: null,
+      counterpartyBankAccountNo: null,
+      companyEntityId: null,
+      companyEntityNameSnapshot: null,
+      companyEntityCreditCodeSnapshot: null,
+      amountNature: "fixed",
+      amountCents: "100000",
+      taxRateBps: 1300,
+      summary: "",
+      paymentTermsSummary: null,
+      advanceAllowed: false,
+      advanceLimitCents: null,
+      advanceTermsSummary: null,
+      status: "in_approval",
+      applicantUserId: "u-init",
+      applicantName: "合同员",
+      applicantRoleKey: "contract_staff",
+      submittedAt: null,
+      approvedAt: null,
+      sealConfirmedByUserId: null,
+      sealConfirmedByName: null,
+      sealConfirmedAt: null,
+      sealComment: null,
+      signedAt: null,
+      archiveUploadedByUserId: null,
+      archiveUploadedByName: null,
+      archiveUploadedAt: null,
+      archiveConfirmedByUserId: null,
+      archiveConfirmedByName: null,
+      archiveConfirmedAt: null,
+      archiveSelfConfirmed: false,
+      archiveSelfConfirmReason: null,
+      materializedAffiliateFactId: null,
+      materializedAffiliateCompanyContractId: null,
+      project: { id: "p-1", name: "测试项目", code: "XM-1", isActive: true },
+      draftFiles: [
+        {
+          id: "df-1",
+          fileId: "file-draft-1",
+          fileRole: "draft_document",
+          displayOrder: 1,
+          originalName: "待审合同.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          uploadedAt: "2026-12-30T00:00:00Z",
+          canDownload: true
+        }
+      ],
+      signedFiles: [
+        {
+          id: "sf-1",
+          fileId: "file-signed-1",
+          fileRole: "signed_archive",
+          displayOrder: 1,
+          originalName: "签章件.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 2048,
+          uploadedAt: "2026-12-30T00:00:00Z",
+          canDownload: false
+        }
+      ],
+      approvalInstance: null,
+      ownerContractRisk: {
+        status: "clear",
+        ownerContractAmountCents: "0",
+        downstreamContractAmountCents: "0",
+        excessAmountCents: "0",
+        requiresExplicitConfirmation: false,
+        message: ""
+      },
+      reviewContext: {
+        canReview: false,
+        isLastApprovalNode: false,
+        isSelfReview: false,
+        isParallel: false,
+        pendingDuties: []
+      },
+      availableActions: [],
+      createdAt: "2026-12-30T00:00:00Z",
+      updatedAt: "2026-12-30T00:00:00Z"
+    });
+
+    expect(normalized.draftFiles[0]?.canDownload).toBe(true);
+    expect(normalized.signedFiles[0]?.canDownload).toBe(false);
+  });
 });

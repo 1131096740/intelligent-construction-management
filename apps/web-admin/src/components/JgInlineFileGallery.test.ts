@@ -917,4 +917,42 @@ describe("JgInlineFileGallery", () => {
 
     app.unmount();
   });
+
+  it("renders disabledReason only once in the card header without duplicating an empty doc body when canDownload is false", async () => {
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+
+    const reason = "当前岗位无权预览或下载该合同文件";
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Gallery, {
+            items: [
+              {
+                id: "body-denied",
+                fileName: "钢材购销合同.pdf",
+                mimeType: "application/pdf",
+                canDownload: false,
+                disabledReason: reason
+              }
+            ]
+          })
+      })
+    );
+    registerStubs(app);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    app.mount(root);
+    await flush();
+
+    const fullText = textOf(root);
+    const occurrences = fullText.split(reason).length - 1;
+    expect(occurrences).toBe(1);
+    expect(walk(root).filter((node) => node.props.class === "jg-inline-gallery__doc-body")).toHaveLength(0);
+    expect(downloadMock).not.toHaveBeenCalled();
+
+    app.unmount();
+  });
 });

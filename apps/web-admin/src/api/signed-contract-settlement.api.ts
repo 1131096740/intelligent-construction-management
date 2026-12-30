@@ -189,6 +189,7 @@ export function fetchSignedSettlementPaymentBasis(projectId: string, contractId:
     confirmedHistory: ConfirmedPaymentSettlement[];
     contractAttachmentIds: string[];
     canReadSignedAttachments: boolean;
+    canReadContractAttachments?: boolean;
     confirmedYuan: string;
     retentionWithheldYuan?: string;
     payableYuan?: string;

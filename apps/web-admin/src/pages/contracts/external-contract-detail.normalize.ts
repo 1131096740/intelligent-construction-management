@@ -83,7 +83,8 @@ function normalizeFileItem(
     originalName: raw.originalName ?? "",
     mimeType: raw.mimeType ?? "",
     sizeBytes: raw.sizeBytes ?? 0,
-    uploadedAt: raw.uploadedAt ?? raw.createdAt ?? ""
+    uploadedAt: raw.uploadedAt ?? raw.createdAt ?? "",
+    ...(typeof raw.canDownload === "boolean" ? { canDownload: raw.canDownload } : {})
   };
 }
 

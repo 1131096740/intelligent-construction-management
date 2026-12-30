@@ -73,6 +73,7 @@ export interface ExternalContractApplicationFileItem {
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
+  canDownload?: boolean;
 }
 
 export interface ExternalContractPendingDuty {

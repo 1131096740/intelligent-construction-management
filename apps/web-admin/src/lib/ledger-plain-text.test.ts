@@ -1,4 +1,4 @@
-import { ROLE_KEYS, ROLE_LABELS } from "@jiangkong/shared-domain";
+import { RETIRED_ROLE_KEYS, RETIRED_ROLE_LABELS, ROLE_KEYS, ROLE_LABELS } from "@jiangkong/shared-domain";
 import { describe, expect, it } from "vitest";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
@@ -19,11 +19,14 @@ describe("ledger-plain-text", () => {
       expect(formatLedgerRoleLabel(roleKey)).toBe(label);
     }
     expect(LEDGER_ROLE_LABELS).toEqual(ROLE_LABELS);
-    expect(LEDGER_ROLE_LABELS.engineering_director).toBe("技术总工");
+    expect(LEDGER_ROLE_LABELS.engineering_director).toBe("项目技术总工");
     expect(LEDGER_ROLE_LABELS.engineering_department_director).toBe("工程技术部主管");
     expect(LEDGER_ROLE_LABELS.engineering_department_member).toBe("工程技术部成员");
     expect(LEDGER_ROLE_LABELS.engineering_foreman).toBe("施工员");
-    expect(LEDGER_ROLE_LABELS.engineering_tech).toBe("技术负责人");
+    for (const retiredRole of RETIRED_ROLE_KEYS) {
+      expect(retiredRole in LEDGER_ROLE_LABELS).toBe(false);
+      expect(formatLedgerRoleLabel(retiredRole)).toBe(RETIRED_ROLE_LABELS[retiredRole]);
+    }
     expect(LEDGER_ROLE_LABELS.engineering_director).not.toBe(
       LEDGER_ROLE_LABELS.engineering_department_director
     );
@@ -36,11 +39,16 @@ describe("ledger-plain-text", () => {
       sanitizeLedgerDisplayText("engineering_department_director、comprehensive_director")
     ).toBe("工程技术部主管、综合部主管");
     expect(sanitizeLedgerDisplayText("engineering_director / engineering_department_member")).toBe(
-      "技术总工 / 工程技术部成员"
+      "项目技术总工 / 工程技术部成员"
     );
-    expect(sanitizeLedgerDisplayText("engineering_foreman / engineering_tech")).toBe(
-      "施工员 / 技术负责人"
+    expect(sanitizeLedgerDisplayText("engineering_foreman / engineering_director")).toBe(
+      "施工员 / 项目技术总工"
     );
+    for (const retiredRole of RETIRED_ROLE_KEYS) {
+      expect(sanitizeLedgerDisplayText(`engineering_foreman / ${retiredRole}`)).toBe(
+        `施工员 / ${RETIRED_ROLE_LABELS[retiredRole]}`
+      );
+    }
     expect(sanitizeLedgerDisplayText("budget_staff / material_staff / finance_accountant")).toBe(
       "预算员 / 物资员 / 会计"
     );

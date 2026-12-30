@@ -26,7 +26,7 @@ watch(() => props.projectId, async (projectId) => {
 
 <template>
   <t-card title="项目人员">
-    <p>查看当前项目经理、总工、合同员、物资员等岗位。人员调整统一在员工管理办理。</p>
+    <p>查看当前项目经理、项目技术总工、合同员、物资员等岗位。人员调整统一在员工管理办理。</p>
     <p
       v-if="loading"
       role="status"

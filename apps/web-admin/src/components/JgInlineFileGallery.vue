@@ -282,6 +282,15 @@ function canOfferDownload(entry: ClassifiedItem): boolean {
   return !isPreviewDownloadBlocked(entry.item.id);
 }
 
+function showsHeaderDisabledReason(entry: ClassifiedItem): boolean {
+  return (
+    !entry.item.uploadError &&
+    !entry.isLocalUnsavedOffice &&
+    entry.item.canDownload === false &&
+    Boolean(entry.item.disabledReason)
+  );
+}
+
 function bumpItemToken(itemId: string): number {
   const next = (itemLoadTokens.get(itemId) ?? 0) + 1;
   itemLoadTokens.set(itemId, next);
@@ -1080,7 +1089,12 @@ onBeforeUnmount(() => {
 
           <!-- PDF / Word / Excel 内联渲染区 -->
           <div
-            v-if="pdfPreviewMode === 'inline' && entry.isDocPreviewKind && !isDocCollapsed(entry.item.id)"
+            v-if="
+              pdfPreviewMode === 'inline' &&
+              entry.isDocPreviewKind &&
+              !isDocCollapsed(entry.item.id) &&
+              (entry.previewable || !showsHeaderDisabledReason(entry))
+            "
             class="jg-inline-gallery__doc-body"
           >
             <template v-if="!entry.previewable">

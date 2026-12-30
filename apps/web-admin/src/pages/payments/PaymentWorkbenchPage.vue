@@ -396,6 +396,7 @@
         v-if="selectedContract && !isAffiliateContractFact && createForm.projectId && contractPaymentRoute === 'settlement_required'"
         :project-id="createForm.projectId"
         :contract-id="selectedContract.contractId"
+        :contract-type-key="selectedContract.contractTypeKey ?? undefined"
       />
 
       <div

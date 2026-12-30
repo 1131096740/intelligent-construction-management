@@ -466,6 +466,8 @@ const pendingGalleryItems = computed<InlineFileGalleryItem[]>(() =>
     fileId: file.fileId,
     fileName: file.fileName,
     mimeType: inferContractFileMimeType(file.fileName) ?? "application/pdf",
+    canDownload: Boolean(file.canDownload),
+    disabledReason: file.canDownload ? undefined : "当前账号无权预览或下载该待确认归档件",
     metaItems: [`第 ${index + 1} 份`, "待合同部主管核对确认"],
     onDownload: file.canDownload
       ? async () => {
