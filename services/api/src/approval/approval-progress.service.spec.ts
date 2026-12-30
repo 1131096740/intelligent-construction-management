@@ -3654,9 +3654,10 @@ describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b
       })
     ).rejects.toThrow('开始日期不能晚于结束日期');
 
-    // Independent docType alias (no_invoice_confirmation -> no_invoice) routes to independent.listForMerge with filters
+    // Independent docType aliases (no_invoice_confirmation -> no_invoice, contract_company_correction -> takeover_correction)
+    // route to independent.listForMerge with filters instead of falling through to empty ApprovalInstance queries
     const independentMock = {
-      supports: jest.fn((kind: string) => kind === 'no_invoice'),
+      supports: jest.fn((kind: string) => kind === 'no_invoice' || kind === 'takeover_correction'),
       listForMerge: jest.fn().mockResolvedValue({ items: [], hasMore: false, scanWatermark: null })
     };
     const serviceWithIndependent = new ApprovalProgressService(
@@ -3675,6 +3676,21 @@ describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b
         statusScope: 'ended',
         outcome: 'approved',
         filters: expect.objectContaining({ keyword: '无票' })
+      })
+    );
+
+    independentMock.listForMerge.mockClear();
+    await serviceWithIndependent.list('owner', undefined, 'contract_company_correction', undefined, 'ended', {
+      outcome: 'approved',
+      keyword: '主体更正'
+    });
+    expect(independentMock.listForMerge).toHaveBeenCalledWith(
+      'owner',
+      expect.objectContaining({
+        kind: 'takeover_correction',
+        statusScope: 'ended',
+        outcome: 'approved',
+        filters: expect.objectContaining({ keyword: '主体更正' })
       })
     );
   });

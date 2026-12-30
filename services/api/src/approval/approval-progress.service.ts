@@ -153,6 +153,7 @@ const INDEPENDENT_DOC_TYPE_ALIASES: Readonly<Record<string, string>> = {
   no_invoice_confirmation: "no_invoice",
   invoice_exception_confirmation: "invoice_exception",
   contract_takeover_correction: "takeover_correction",
+  contract_company_correction: "takeover_correction",
   contract_tax_fact_revision: "tax_fact_review",
   contract_takeover_batch: "takeover_batch_review"
 };
@@ -1117,13 +1118,7 @@ export class ApprovalProgressService {
   private async independentEvidenceId(id: string) {
     const instance = await this.prisma.approvalInstance.findUnique({ where: { id } });
     if (!instance || instance.flowType !== "formal_approval_evidence") return null;
-    const aliases: Record<string,string> = {
-      contract_tax_fact_revision: "tax_fact_review", contract_takeover_correction: "takeover_correction",
-      contract_company_correction: "takeover_correction", contract_takeover_batch: "takeover_batch_review",
-      no_invoice_confirmation: "no_invoice", invoice_exception_confirmation: "invoice_exception",
-      spot_procurement_receipt: "receipt_review"
-    };
-    const kind = aliases[instance.businessType] ?? instance.businessType;
+    const kind = INDEPENDENT_DOC_TYPE_ALIASES[instance.businessType] ?? instance.businessType;
     if (!this.independent?.supports(kind)) throw new NotFoundException("审批流程不存在或无权查看");
     let businessId = instance.businessId;
     if (instance.businessType === "contract_seal") {
