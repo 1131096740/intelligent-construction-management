@@ -76,4 +76,12 @@ describe("expense claim stage D capability gates", () => {
   it("does not use the generic authenticated-only upload wrapper", () => {
     expect(detailPage).not.toContain("uploadPrivateFile");
   });
+
+  it("gates the header create button by canCreateExpenseClaim and removes dead offline cache-key state", () => {
+    expect(workbenchPage).toMatch(
+      /<JgBusinessRecordLink\s+v-if="canCreateExpenseClaim"\s+:to="createClaimLocation"[\s\S]*?label="新建费用申请"/
+    );
+    expect(workbenchPage).not.toContain("offlineLoadedCacheKey");
+    expect(workbenchPage).not.toContain("buildOfflineFetchCacheKey");
+  });
 });

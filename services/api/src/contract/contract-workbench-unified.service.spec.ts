@@ -1356,9 +1356,9 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       view: "my_drafts",
       sort: "amount:desc"
     });
+    // R2 P1-2: contract_director supervises ONLY ordinary Contract drafts ("v-own", "v-other"),
+    // NOT other users' ExternalContractApplication ("ext-other-draft") or ProjectOwnerContract ("ow-other-draft") drafts.
     expect(dirDrafts.items.map((r) => r.entityId)).toEqual([
-      "ow-other-draft",
-      "ext-other-draft",
       "v-own",
       "v-other"
     ]);
@@ -1508,6 +1508,18 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       ],
       signedChanges: [
         {
+          id: "sc-draft-other",
+          contractId: "c-uncls",
+          baseVersionId: "v-uncls-1",
+          sequenceNo: 2,
+          amountDeltaYuan: "300.0000",
+          status: "draft",
+          submittedByUserId: "u-other",
+          reviewReason: null,
+          reviewedAt: null,
+          createdAt: t1
+        },
+        {
           id: "sc-cancelled",
           contractId: "c-uncls",
           baseVersionId: "v-uncls-1",
@@ -1522,7 +1534,7 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       ]
     };
 
-    // Ordinary non-owner (engineering_foreman) MUST NOT see any of u-other's draft/returned rows across ②/⑤A/⑤B/④B
+    // Ordinary non-owner (engineering_foreman) MUST NOT see any of u-other's draft/returned rows across ②/⑤A/⑤B/④B/⑥
     const foremanHarness = buildHarness({
       ...fixture,
       actorRolesByProject: new Map([["p-aff", ["engineering_foreman"]]])
@@ -1542,7 +1554,9 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       "uprev-cancelled"
     ]);
 
-    // contract_director CAN supervise u-other's drafts & returned rows across all sources
+    // R2 P1-2: contract_director only supervises ordinary Contract drafts; non-Contract drafts/returned rows
+    // (ExternalContractApplication, ProjectOwnerContract, ProjectOwnerContractSupplement, UpwardContractAmountRevision, ContractSignedChange)
+    // remain strictly private to the creator/applicant so workbench rows never lead to 403 detail views.
     const dirHarness = buildHarness({
       ...fixture,
       actorRolesByProject: new Map([["p-aff", ["contract_director"]]])
@@ -1550,14 +1564,29 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
     const dirReturned = await dirHarness.service.listUnified("u-dir", {
       view: "returned_for_revision"
     });
-    expect(dirReturned.items.map((r) => r.entityId).sort()).toEqual([
+    expect(dirReturned.items).toHaveLength(0);
+    const dirDrafts = await dirHarness.service.listUnified("u-dir", { view: "my_drafts" });
+    expect(dirDrafts.items).toHaveLength(0);
+
+    // Owner u-other CAN see all of their own draft & returned rows across ②/⑤A/⑤B/④B/⑥
+    const ownerHarness = buildHarness({
+      ...fixture,
+      actorRolesByProject: new Map([["p-aff", ["contract_staff"]]])
+    });
+    const ownerReturned = await ownerHarness.service.listUnified("u-other", {
+      view: "returned_for_revision"
+    });
+    expect(ownerReturned.items.map((r) => r.entityId).sort()).toEqual([
       "ext-ret-other",
       "ow-ret-other",
       "ows-ret-other",
       "uprev-ret-other"
     ]);
-    const dirDrafts = await dirHarness.service.listUnified("u-dir", { view: "my_drafts" });
-    expect(dirDrafts.items.map((r) => r.entityId)).toEqual(["uprev-draft-other"]);
+    const ownerDrafts = await ownerHarness.service.listUnified("u-other", { view: "my_drafts" });
+    expect(ownerDrafts.items.map((r) => r.entityId).sort()).toEqual([
+      "sc-draft-other",
+      "uprev-draft-other"
+    ]);
 
     // P1-9: getLedgerCrossCounts includes inProgressUnclassifiedCount conserving inProgressTotal
     const cross = await dirHarness.service.getLedgerCrossCounts("u-dir", "p-aff");

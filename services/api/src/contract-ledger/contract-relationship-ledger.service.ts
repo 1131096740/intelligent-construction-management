@@ -811,6 +811,7 @@ export class ContractRelationshipLedgerService {
                   status: "confirmed",
                   confirmedAt: { lte: cutoff }
                 },
+                orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                 select: {
                   id: true,
                   paymentExecutionId: true,
@@ -833,7 +834,11 @@ export class ContractRelationshipLedgerService {
           typeof (tx as unknown as { paymentExecutionOutboundLoanOffset?: { findMany?: unknown } })
             .paymentExecutionOutboundLoanOffset?.findMany === "function"
             ? tx.paymentExecutionOutboundLoanOffset.findMany({
-                where: { paymentExecutionId: { in: executionIds } },
+                where: {
+                  paymentExecutionId: { in: executionIds },
+                  status: "confirmed",
+                  reversedAt: null
+                },
                 select: { paymentExecutionId: true, cashPaidCents: true }
               })
             : Promise.resolve([])

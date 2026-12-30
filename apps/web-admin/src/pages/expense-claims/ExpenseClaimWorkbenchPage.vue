@@ -186,7 +186,6 @@ const loadError = ref("");
 const offlineLoadError = ref("");
 const rows = ref<ExpenseClaimLedgerRow[]>([]);
 const offlineBackfillItems = ref<OfflineBackfillListItem[]>([]);
-const offlineLoadedCacheKey = ref<string | null>(null);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const total = ref(0);
 const currentPage = ref(returnQuery?.page ?? 1);
@@ -195,16 +194,6 @@ const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, compl
 const activeLoadError = computed(() =>
   isOfflineBackfillTab.value ? offlineLoadError.value : loadError.value
 );
-
-function buildOfflineFetchCacheKey(
-  targetProjectId: string | undefined,
-  targetKeyword: string | undefined
-): string {
-  return JSON.stringify({
-    projectId: (targetProjectId ?? "").trim(),
-    keyword: (targetKeyword ?? "").trim()
-  });
-}
 
 function isOfflineEnded(item: OfflineBackfillListItem): boolean {
   return item.status === "reversed" || item.status === "cancelled";
@@ -884,13 +873,9 @@ async function loadWorkbench(page = 1) {
 
     if (offlineSettled.status === "fulfilled") {
       offlineBackfillItems.value = offlineSettled.value.items;
-      offlineLoadedCacheKey.value = canViewOfflineBackfills.value
-        ? buildOfflineFetchCacheKey(query.projectId, query.keyword)
-        : null;
       offlineLoadError.value = "";
     } else {
       offlineBackfillItems.value = [];
-      offlineLoadedCacheKey.value = null;
       offlineLoadError.value = formatUnknownApiError(
         offlineSettled.reason,
         "线下已付补录记录读取失败"
@@ -1015,7 +1000,6 @@ watch(view, (nextView) => {
 watch(canViewOfflineBackfills, (allowed) => {
   if (!allowed) {
     offlineBackfillItems.value = [];
-    offlineLoadedCacheKey.value = null;
     offlineLoadError.value = "";
     if (view.value === "offline_backfill") {
       view.value = "all";
@@ -1077,6 +1061,7 @@ onMounted(async () => {
         label="补录线下已付单据"
       />
       <JgBusinessRecordLink
+        v-if="canCreateExpenseClaim"
         :to="createClaimLocation"
         appearance="button-primary"
         size="small"

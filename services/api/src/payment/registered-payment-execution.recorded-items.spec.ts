@@ -643,5 +643,18 @@ describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (
       voucherPending: false,
       canSupplementVoucher: false
     });
+    expect(tx.paymentExecutionOutboundLoanOffset.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: "confirmed",
+          reversedAt: null
+        })
+      })
+    );
+    expect(tx.paymentExecutionCorrection.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+      })
+    );
   });
 });

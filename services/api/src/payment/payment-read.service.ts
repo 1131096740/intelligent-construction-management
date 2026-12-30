@@ -1826,13 +1826,30 @@ export class PaymentReadService {
     if (!payment) {
       throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
     }
+    const parentPlan =
+      payment.paymentPlanId && typeof this.prisma.paymentPlan?.findUnique === "function"
+        ? await this.prisma.paymentPlan.findUnique({
+            where: { id: payment.paymentPlanId },
+            select: {
+              id: true,
+              code: true,
+              title: true,
+              createdByUserId: true,
+              submittedByUserId: true
+            }
+          })
+        : null;
     if (actorUserId && payment.status === "draft") {
       const latestDraftApproval = await this.latestPaymentApproval(payment.id);
       if (
         !canReadDraftRecord({
           status: payment.status,
           actorUserId,
-          ownerUserIds: [latestDraftApproval?.applicantUserId]
+          ownerUserIds: [
+            latestDraftApproval?.applicantUserId,
+            parentPlan?.createdByUserId,
+            parentPlan?.submittedByUserId
+          ]
         })
       ) {
         throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
@@ -1846,8 +1863,31 @@ export class PaymentReadService {
       roleKeys,
       actorUserId
     );
+    const planPreparedByUserId =
+      actorUserId &&
+      parentPlan &&
+      (parentPlan.createdByUserId === actorUserId ||
+        parentPlan.submittedByUserId === actorUserId)
+        ? actorUserId
+        : null;
     const chainReadAllowed = actorUserId
-      ? await sensitiveBusinessReadAllowed(this.prisma, "payment_request", payment.id, actorUserId, roleKeys)
+      ? (await sensitiveBusinessReadAllowed(
+          this.prisma,
+          "payment_request",
+          payment.id,
+          actorUserId,
+          roleKeys
+        )) ||
+        (payment.paymentPlanId
+          ? await sensitiveBusinessReadAllowed(
+              this.prisma,
+              "project_fund_plan",
+              payment.paymentPlanId,
+              actorUserId,
+              roleKeys,
+              planPreparedByUserId
+            )
+          : false)
       : false;
     if (actorUserId && !currentApprovalReview.access.canAct && !chainReadAllowed) {
       throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
@@ -2177,7 +2217,7 @@ export class PaymentReadService {
       financeRecords.map((record) => record.amountCents),
       "财务入账金额"
     );
-    const [evidenceFiles, approvalTimeline, latestApproval, parentPlan, parentPlanItem] = await Promise.all([
+    const [evidenceFiles, approvalTimeline, latestApproval, parentPlanItem] = await Promise.all([
       this.paymentEvidenceFiles(payment, executions),
       payment.paymentPlanId
         ? approvalTimelineForBusiness(this.prisma, "project_fund_plan", payment.paymentPlanId)
@@ -2192,12 +2232,6 @@ export class PaymentReadService {
             orderBy: [{ createdAt: "desc" }, { id: "desc" }]
           })
         : this.latestPaymentApproval(payment.id),
-      payment.paymentPlanId && typeof this.prisma.paymentPlan?.findUnique === "function"
-        ? this.prisma.paymentPlan.findUnique({
-            where: { id: payment.paymentPlanId },
-            select: { id: true, code: true, title: true }
-          })
-        : Promise.resolve(null),
       payment.paymentPlanId && typeof this.prisma.paymentPlanItem?.findFirst === "function"
         ? this.prisma.paymentPlanItem.findFirst({
             where: { paymentRequestId: payment.id },

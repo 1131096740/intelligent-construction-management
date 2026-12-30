@@ -1,4 +1,5 @@
 jest.mock("../contract-ledger/contract-proxy-capacity", () => ({ contractProxyPaid: jest.fn().mockResolvedValue(0n), contractProxyPaidForContract: jest.fn().mockResolvedValue(0n) }));
+import { NotFoundException } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
 import { Prisma } from "@prisma/client";
 import { PaymentReadService } from "./payment-read.service";
@@ -5842,5 +5843,195 @@ describe("PaymentReadService", () => {
     expect(voidAction?.enabled).toBe(false);
     expect(voidAction?.disabledReason).toContain("待确认的实付记录");
     expect(prisma.projectAffiliatePaymentFact.findFirst).toHaveBeenCalled();
+  });
+
+  describe("R2 P1-1: PaymentPlan child payment detail visibility", () => {
+    function buildPlanChildPrisma(options: {
+      paymentStatus: string;
+      planCreatedByUserId: string;
+      planSubmittedByUserId?: string | null;
+      queryRawMock?: jest.Mock;
+    }) {
+      const now = new Date("2026-12-30T01:00:00.000Z");
+      return {
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([]),
+          findFirst: jest.fn().mockResolvedValue({
+            id: "pay-plan-child-1",
+            code: "FK-PLAN-CHILD-1",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            paymentPlanId: "plan-1",
+            affiliateContractFactId: null,
+            affiliateSettlementFactId: null,
+            settlementId: null,
+            signedSettlementId: null,
+            paymentTermsVersionId: "ptv-1",
+            paymentTermsStageId: null,
+            sourceType: "contract_due",
+            paymentSubjectType: "our_company",
+            status: options.paymentStatus,
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: options.paymentStatus === "draft" ? null : 100_000n,
+            paidAmountCents: options.paymentStatus === "paid" ? 100_000n : 0n,
+            remainingWithdrawnCents: null,
+            remainingVoidedAt: null,
+            paymentMatter: "资金计划子付款单",
+            createdAt: now,
+            updatedAt: now
+          })
+        },
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-1",
+            code: "ZJJH-2026-001",
+            title: "12月资金计划",
+            createdByUserId: options.planCreatedByUserId,
+            submittedByUserId: options.planSubmittedByUserId ?? null
+          })
+        },
+        paymentPlanItem: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        paymentTermsVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "ptv-1",
+            contractVersionId: "cv-1",
+            versionNo: 1,
+            originalText: "按进度付款",
+            stages: []
+          })
+        },
+        paymentTermsStage: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c-1",
+            code: "HT-1",
+            name: "测试合同",
+            counterparty: "供应商甲",
+            companyEntityName: "我方建工"
+          })
+        },
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cv-1",
+            contractId: "c-1",
+            versionNo: 1,
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "我方建工"
+          })
+        },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionOutboundLoanOffset: { findMany: jest.fn().mockResolvedValue([]) },
+        pdfDocument: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+        fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "合同员甲" }]) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: options.queryRawMock ?? jest.fn().mockResolvedValue([])
+      };
+    }
+
+    it("allows contract_staff who created/submitted the PaymentPlan to read both paid and draft child payments", async () => {
+      for (const paymentStatus of ["paid", "draft"] as const) {
+        const prisma = buildPlanChildPrisma({
+          paymentStatus,
+          planCreatedByUserId: "u-staff",
+          planSubmittedByUserId: "u-staff"
+        });
+        const service = new PaymentReadService(
+          withSignedAgreementLookup(prisma),
+          {
+            effectiveRoleKeys: async () => ["contract_staff"],
+            effectiveRoleKeysByProject: async () => new Map([["proj-1", ["contract_staff"]]])
+          } as never
+        );
+        const detail = await service.getDetail("FK-PLAN-CHILD-1", ["proj-1"], "u-staff");
+        expect(detail.id).toBe("FK-PLAN-CHILD-1");
+        expect(detail.paymentId).toBe("pay-plan-child-1");
+        expect((detail as { paymentPlanId?: string }).paymentPlanId).toBe("plan-1");
+      }
+    });
+
+    it("blocks unrelated contract_staff on paid/draft child payments and blocks non-owner privileged roles on draft child payments", async () => {
+      const paidPrisma = buildPlanChildPrisma({
+        paymentStatus: "paid",
+        planCreatedByUserId: "u-staff",
+        planSubmittedByUserId: "u-staff"
+      });
+      const unrelatedStaffService = new PaymentReadService(
+        withSignedAgreementLookup(paidPrisma),
+        {
+          effectiveRoleKeys: async () => ["contract_staff"],
+          effectiveRoleKeysByProject: async () => new Map([["proj-1", ["contract_staff"]]])
+        } as never
+      );
+      await expect(
+        unrelatedStaffService.getDetail("FK-PLAN-CHILD-1", ["proj-1"], "u-other-staff")
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      for (const roleKey of ["finance_director", "contract_director", "super_admin"] as const) {
+        const draftPrisma = buildPlanChildPrisma({
+          paymentStatus: "draft",
+          planCreatedByUserId: "u-staff",
+          planSubmittedByUserId: "u-staff"
+        });
+        const otherService = new PaymentReadService(
+          withSignedAgreementLookup(draftPrisma),
+          {
+            effectiveRoleKeys: async () => [roleKey],
+            effectiveRoleKeysByProject: async () => new Map([["proj-1", [roleKey]]])
+          } as never
+        );
+        await expect(
+          otherService.getDetail("FK-PLAN-CHILD-1", ["proj-1"], `u-${roleKey}`)
+        ).rejects.toBeInstanceOf(NotFoundException);
+      }
+    });
+
+    it("allows a non-sensitive PaymentPlan approver (e.g. material_director) via project_fund_plan approval chain", async () => {
+      const queryRawMock = jest.fn().mockImplementation(async (sql: { values?: unknown[] }) => {
+        const values = Array.isArray(sql?.values) ? sql.values : [];
+        return values.includes("project_fund_plan") ? [{ id: "inst-plan-1" }] : [];
+      });
+      const prisma = buildPlanChildPrisma({
+        paymentStatus: "paid",
+        planCreatedByUserId: "u-staff",
+        planSubmittedByUserId: "u-staff",
+        queryRawMock
+      });
+      const service = new PaymentReadService(
+        withSignedAgreementLookup(prisma),
+        {
+          effectiveRoleKeys: async () => ["material_director"],
+          effectiveRoleKeysByProject: async () => new Map([["proj-1", ["material_director"]]])
+        } as never
+      );
+      const detail = await service.getDetail("FK-PLAN-CHILD-1", ["proj-1"], "u-mat-dir");
+      expect(detail.id).toBe("FK-PLAN-CHILD-1");
+      expect(detail.paymentId).toBe("pay-plan-child-1");
+      expect((detail as { paymentPlanId?: string }).paymentPlanId).toBe("plan-1");
+      expect(
+        queryRawMock.mock.calls.some(
+          ([sql]: [{ values?: unknown[] }]) =>
+            Array.isArray(sql?.values) && sql.values.includes("project_fund_plan")
+        )
+      ).toBe(true);
+    });
   });
 });

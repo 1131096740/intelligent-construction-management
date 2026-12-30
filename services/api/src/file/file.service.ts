@@ -31,6 +31,7 @@ import { companyRepaymentApprovals } from "../company-transfer/company-transfer-
 import { activeApprovalNodeIndexes, isApprovalDutyComplete, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { frozenCandidateUserIds, isGovernedFrozenApprovalNode, resolveApprovalReviewIdentity, type ApprovalActorRoleScopes, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { EXPENSE_CURRENT_ROLE_SCOPE, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../expense-claim/expense-claim-parallel-approval";
+import { isDraftStatus } from "../common/draft-visibility";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { canReadGeneralProcurement, generalProcurementActor } from "../general-procurement/general-procurement-access";
 import {
@@ -5485,22 +5486,34 @@ export class FileService {
       }
       throw new ForbiddenException("当前账号无权下载该历史接管更正依据");
     }
+    const ownerContractPrivateDraftStatuses = ["draft", "returned", "withdrawn"] as const;
     const projectOwnerContractClient = (tx as unknown as {
       projectOwnerContract?: {
         findFirst: (args: {
           where: { fileId: string; voidedAt?: null | { not: null } };
-          select: { id?: true; projectId?: true };
-        }) => Promise<{ id?: string; projectId?: string } | null>;
+          select: { id?: true; projectId?: true; status?: true; recordedByUserId?: true };
+        }) => Promise<{
+          id?: string;
+          projectId?: string;
+          status?: string;
+          recordedByUserId?: string;
+        } | null>;
       };
     }).projectOwnerContract;
     const projectOwnerContract = projectOwnerContractClient
       ? await projectOwnerContractClient.findFirst({
           where: { fileId: file.id, voidedAt: null },
-          select: { projectId: true }
+          select: { projectId: true, status: true, recordedByUserId: true }
         })
       : null;
 
     if (projectOwnerContract) {
+      if (isDraftStatus(projectOwnerContract.status, ownerContractPrivateDraftStatuses)) {
+        if (projectOwnerContract.recordedByUserId === actorUserId) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该资料");
+      }
       if (
         projectOwnerContract.projectId &&
         (await this.hasProjectRole(
@@ -5530,17 +5543,28 @@ export class FileService {
       projectOwnerContractSupplement?: {
         findFirst: (args: {
           where: { fileId: string; voidedAt?: null | { not: null } };
-          select: { id?: true; projectId?: true };
-        }) => Promise<{ id?: string; projectId?: string } | null>;
+          select: { id?: true; projectId?: true; status?: true; recordedByUserId?: true };
+        }) => Promise<{
+          id?: string;
+          projectId?: string;
+          status?: string;
+          recordedByUserId?: string;
+        } | null>;
       };
     }).projectOwnerContractSupplement;
     const ownerSupplement = ownerSupplementClient
       ? await ownerSupplementClient.findFirst({
           where: { fileId: file.id, voidedAt: null },
-          select: { projectId: true }
+          select: { projectId: true, status: true, recordedByUserId: true }
         })
       : null;
     if (ownerSupplement) {
+      if (isDraftStatus(ownerSupplement.status, ownerContractPrivateDraftStatuses)) {
+        if (ownerSupplement.recordedByUserId === actorUserId) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该资料");
+      }
       if (
         ownerSupplement.projectId &&
         (await this.hasProjectRole(
@@ -5613,6 +5637,7 @@ export class FileService {
       const appMeta = externalAppFile.application;
       if (
         appMeta.status === "draft" ||
+        appMeta.status === "returned_for_revision" ||
         (appMeta.status === "abandoned" && !appMeta.submittedAt && !appMeta.approvalInstanceId)
       ) {
         if (appMeta.applicantUserId === actorUserId) return;

@@ -106,8 +106,9 @@ const UPWARD_CONTRACT_TYPES = new Set<string>([
 ]);
 
 const EDITABLE_STATUSES = new Set(["draft", "returned_for_revision"]);
+const EXTERNAL_CONTRACT_DRAFT_VISIBILITY_STATUSES = ["draft", "returned_for_revision"] as const;
 const FULL_CONTRACT_READ_ROLES = new Set<RoleKey>([
-  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.filter((role) => role !== "super_admin"),
   ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
 ]);
 const SUMMARY_CONTRACT_READ_ROLES = new Set<RoleKey>(CONTRACT_SUMMARY_VIEW_ROLE_KEYS);
@@ -221,7 +222,10 @@ export class ExternalContractApplicationService {
       where: withDraftOwnerOnlyWhere(
         where as Record<string, unknown>,
         actorUserId,
-        { ownerFields: ["applicantUserId"] }
+        {
+          ownerFields: ["applicantUserId"],
+          draftStatuses: EXTERNAL_CONTRACT_DRAFT_VISIBILITY_STATUSES
+        }
       ) as Prisma.ExternalContractApplicationWhereInput,
       include: { files: { select: { fileRole: true } } },
       orderBy: [{ createdAt: "desc" }]
@@ -257,6 +261,7 @@ export class ExternalContractApplicationService {
       if (
         !canReadDraftRecord({
           status: row.status,
+          draftStatuses: EXTERNAL_CONTRACT_DRAFT_VISIBILITY_STATUSES,
           actorUserId,
           ownerUserIds: [row.applicantUserId]
         })
@@ -454,6 +459,7 @@ export class ExternalContractApplicationService {
     if (
       !canReadDraftRecord({
         status: app.status,
+        draftStatuses: EXTERNAL_CONTRACT_DRAFT_VISIBILITY_STATUSES,
         actorUserId,
         ownerUserIds: [app.applicantUserId]
       })

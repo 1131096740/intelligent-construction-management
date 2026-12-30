@@ -1455,6 +1455,7 @@ onMounted(() => {
 .readonly-summary-item {
   display: grid;
   gap: var(--jg-space-xs);
+  min-width: 0;
 }
 
 .readonly-summary-item--full {
@@ -1470,6 +1471,11 @@ onMounted(() => {
   margin: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
+}
+
+.readonly-summary-item dd.jg-mono-code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sr-only {

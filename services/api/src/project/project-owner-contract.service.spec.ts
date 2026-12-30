@@ -840,5 +840,92 @@ describe("ProjectOwnerContractService", () => {
       expect(res.contracts[0]?.availableActions).toEqual(["record_supplement", "void"]);
       expect(res.contracts[0]?.supplements[0]?.availableActions).toEqual(["void"]);
     });
+
+    it("R2 P1-2(c): hides another user's returned/withdrawn owner contracts and supplements in listByProject, listVisibleLedger, and getDetail", async () => {
+      const { service, tx } = buildHarness();
+      const ownEffective = makeOwnerContractRow({
+        id: "oc-eff",
+        status: "effective",
+        recordedByUserId: "staff-1"
+      });
+      const otherReturned = makeOwnerContractRow({
+        id: "oc-other-ret",
+        status: "returned",
+        recordedByUserId: "staff-1"
+      });
+      const otherWithdrawn = makeOwnerContractRow({
+        id: "oc-other-wd",
+        status: "withdrawn",
+        recordedByUserId: "staff-1"
+      });
+      const otherSuppReturned = makeSupplementRow({
+        id: "supp-other-ret",
+        ownerContractId: "oc-eff",
+        status: "returned",
+        recordedByUserId: "staff-1"
+      });
+      const otherSuppWithdrawn = makeSupplementRow({
+        id: "supp-other-wd",
+        ownerContractId: "oc-eff",
+        status: "withdrawn",
+        recordedByUserId: "staff-1"
+      });
+      tx.projectOwnerContract.findMany.mockResolvedValue([
+        ownEffective,
+        otherReturned,
+        otherWithdrawn
+      ]);
+      tx.projectOwnerContractSupplement.findMany.mockResolvedValue([
+        otherSuppReturned,
+        otherSuppWithdrawn
+      ]);
+      (tx as Record<string, unknown>).project = {
+        ...tx.project,
+        findMany: jest.fn().mockResolvedValue([
+          { id: "proj-1", name: "测试总包项目", code: "PRJ-001", isActive: true, contractingMode: "external_construction_enterprise" }
+        ])
+      };
+
+      // contract_director MUST NOT see staff-1's returned/withdrawn owner contracts or supplements
+      const dirProjectList = await service.listByProject("proj-1", "director-1");
+      expect(dirProjectList.contracts.map((c) => c.id)).toEqual(["oc-eff"]);
+      expect(dirProjectList.contracts[0]?.supplements).toEqual([]);
+
+      const ledgerService = new ProjectOwnerContractService(tx as never);
+      const dirVisibleLedger = await ledgerService.listVisibleLedger("director-1", "proj-1");
+      expect(dirVisibleLedger.contracts.map((c) => c.id)).toEqual(["oc-eff"]);
+      expect(dirVisibleLedger.contracts[0]?.supplements).toEqual([]);
+
+      tx.projectOwnerContract.findFirst.mockResolvedValueOnce(otherReturned);
+      await expect(
+        service.getDetail("proj-1", "oc-other-ret", "director-1")
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      tx.projectOwnerContract.findFirst.mockResolvedValueOnce(otherWithdrawn);
+      await expect(
+        service.getDetail("proj-1", "oc-other-wd", "director-1")
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      tx.projectOwnerContract.findFirst.mockResolvedValueOnce(ownEffective);
+      const dirEffDetail = await service.getDetail("proj-1", "oc-eff", "director-1");
+      expect(dirEffDetail.contract.supplements).toEqual([]);
+
+      // Original recorder staff-1 CAN see their own returned/withdrawn contracts & supplements
+      tx.position.findMany.mockResolvedValue([{ id: "pos-staff", key: "contract_staff" }]);
+      tx.userPosition.findMany.mockResolvedValue([{ positionId: "pos-staff" }]);
+      const staffProjectList = await service.listByProject("proj-1", "staff-1");
+      expect(staffProjectList.contracts.map((c) => c.id).sort()).toEqual([
+        "oc-eff",
+        "oc-other-ret",
+        "oc-other-wd"
+      ]);
+      expect(
+        staffProjectList.contracts.find((c) => c.id === "oc-eff")?.supplements.map((s) => s.id).sort()
+      ).toEqual(["supp-other-ret", "supp-other-wd"]);
+
+      tx.projectOwnerContract.findFirst.mockResolvedValueOnce(otherReturned);
+      const staffRetDetail = await service.getDetail("proj-1", "oc-other-ret", "staff-1");
+      expect(staffRetDetail.contract.id).toBe("oc-other-ret");
+    });
   });
 });

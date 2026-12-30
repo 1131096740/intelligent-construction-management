@@ -354,7 +354,7 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
     expect(inProgress.viewCounts).toEqual({
       in_progress: 5,
       my_drafts: 1,
-      returned_for_revision: 1,
+      returned_for_revision: 0,
       ended: 2
     });
     expect(inProgress.stageCounts).toEqual({
@@ -362,7 +362,7 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
       approved_pending_payment: 1, // FK-PAUSED (paid=0) maps cleanly so sum = 5!
       partially_paid: 1, // FK-PARTIAL
       pending_confirm: 3, // apf-1 + proxy-1 + corr-1
-      returned_for_revision: 1 // FK-PLAN-RET
+      returned_for_revision: 0 // FK-PLAN-RET 属于 u-staff，严格隐私隔离
     });
     expect(inProgress.paidLedgerCrossCount).toEqual({
       canReadLedger: true,
@@ -405,9 +405,15 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
       paymentProgressSummary: "0 实付 · 整单作废 ¥500,000.00"
     });
 
-    const returned = await service.listUnified("u-fin", { view: "returned_for_revision" });
-    expect(returned.items).toHaveLength(1);
-    expect(returned.items[0]).toMatchObject({
+    // R2 P1-4: returned/withdrawn draft payment requests are strictly private to the applicant /
+    // PaymentPlan creator/submitter (u-fin cannot see u-staff's returned FK-PLAN-RET).
+    const returnedForFin = await service.listUnified("u-fin", { view: "returned_for_revision" });
+    expect(returnedForFin.items).toHaveLength(0);
+
+    // The PaymentPlan creator/submitter (u-staff) CAN see FK-PLAN-RET in returned_for_revision
+    const returnedForOwner = await service.listUnified("u-staff", { view: "returned_for_revision" });
+    expect(returnedForOwner.items).toHaveLength(1);
+    expect(returnedForOwner.items[0]).toMatchObject({
       code: "FK-PLAN-RET",
       sourceMode: "fund_plan_payment",
       paymentPlanId: "plan-1",
@@ -721,22 +727,10 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
     ]);
 
     // 1. 综合部主管（非申请人）查看 returned_for_revision：
-    // - 资金计划驳回子单（plan.status=rejected + approval.status=rejected）可见、落入 returned_for_revision、带真实 comment 且跳资金计划
-    // - 独立退回单对非申请人不给 /付款管理/:id（防 404），返回 /付款工作台 + 查看摘要 + 真实 comment
+    // R2 P1-4 退回/撤回草稿严守隐私边界，非申请人（含敏感台账岗位）均不可见他人退回的资金计划子单或独立付款草稿
     const returnedByDirector = await service.listUnified("u-fin", { view: "returned_for_revision" });
-    expect(returnedByDirector.items).toHaveLength(2);
-    expect(returnedByDirector.items.find((r) => r.code === "FK-PLAN-REJ")).toMatchObject({
-      bucket: "returned_for_revision",
-      targetPath: "/项目资金计划/plan-rej-1",
-      primaryActionLabel: "查看计划",
-      returnReason: "请补充工程量核对表"
-    });
-    expect(returnedByDirector.items.find((r) => r.code === "FK-IND-RET")).toMatchObject({
-      bucket: "returned_for_revision",
-      targetPath: "/付款工作台",
-      primaryActionLabel: "查看摘要",
-      returnReason: "收款账号与合同不一致"
-    });
+    expect(returnedByDirector.items).toHaveLength(0);
+    expect(returnedByDirector.viewCounts.returned_for_revision).toBe(0);
 
     // 2. 综合部主管查看办理中待付单：支持一键 ?openPayment=1 登记实付
     const inProgressByDirector = await service.listUnified("u-fin", { view: "in_progress" });
@@ -911,5 +905,52 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
     const finEnded = await wave3Harness.service.listUnified("u-fin", { view: "ended" });
     expect(finEnded.items.map((r) => r.entityId).sort()).toEqual(["corr-rejected", "proxy-cancelled"]);
     expect(finEnded.items.find((r) => r.entityId === "corr-rejected")?.returnReason).toBe("凭证不符");
+  });
+
+  it("R2 P1-4: strictly isolates standalone returned/withdrawn PaymentRequest drafts to the applicant", async () => {
+    const h = makeHarness({
+      rolesByProject: new Map<string, RoleKey[]>([["proj-1", ["finance_director"]]])
+    });
+    h.prisma.paymentRequest.findMany.mockResolvedValue([
+      {
+        id: "pr-standalone-ret",
+        code: "FK-RET-001",
+        projectId: "proj-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        paymentPlanId: null,
+        status: "draft",
+        requestedAmountCents: 120_000n,
+        approvedAmountCents: null,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        paymentMatter: "退回普通付款单",
+        paymentSubjectType: "our_company",
+        createdAt: T1,
+        updatedAt: T2
+      }
+    ]);
+    h.prisma.approvalInstance.findMany.mockResolvedValue([
+      {
+        id: "ai-ret-1",
+        businessType: "payment_request",
+        businessId: "pr-standalone-ret",
+        status: "returned",
+        applicantUserId: "u-staff",
+        currentNodeIndex: 0,
+        createdAt: T1,
+        updatedAt: T2
+      }
+    ]);
+
+    // finance_director (u-fin) MUST NOT see u-staff's returned draft payment
+    const finReturned = await h.service.listUnified("u-fin", { view: "returned_for_revision" });
+    expect(finReturned.items).toHaveLength(0);
+    expect(finReturned.viewCounts.returned_for_revision).toBe(0);
+
+    // Applicant u-staff CAN see their own returned draft payment
+    const ownerReturned = await h.service.listUnified("u-staff", { view: "returned_for_revision" });
+    expect(ownerReturned.items.map((row) => row.code)).toEqual(["FK-RET-001"]);
+    expect(ownerReturned.viewCounts.returned_for_revision).toBe(1);
   });
 });
