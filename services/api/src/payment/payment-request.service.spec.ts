@@ -8752,6 +8752,93 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     });
   });
 
+  it("P1-B: transitions Settlement.status to paid when direct settlement payment plus proxy/contract_due coverage reaches payableAmountCents", async () => {
+    const auth = {
+      confirmPassword: jest.fn().mockResolvedValue(undefined)
+    };
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          paymentExecutionRow({
+            status: "approved_pending_payment",
+            requestedAmountCents: 60_000n,
+            approvedAmountCents: 60_000n,
+            paidAmountCents: 0n
+          })
+        ])
+        .mockResolvedValueOnce([{ id: "settlement-1" }]),
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "payment-1",
+          code: "FK-2026-012",
+          settlementId: "settlement-1",
+          status: "approved_pending_payment",
+          approvedAmountCents: 60_000n,
+          paidAmountCents: 0n
+        }),
+        update: jest.fn().mockResolvedValue({
+          id: "payment-1",
+          status: "paid",
+          paidAmountCents: 60_000n
+        }),
+        findUnique: jest.fn().mockResolvedValue({
+          requestedAmountCents: 60_000n,
+          approvedAmountCents: 60_000n,
+          paidAmountCents: 60_000n
+        })
+      },
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "settlement-1",
+          status: "partially_paid",
+          payableAmountCents: 100_000n,
+          paidAmountCents: 0n
+        }),
+        update: jest.fn()
+      },
+      projectProxyPayment: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 25_000n }])
+      },
+      paymentExecutionAllocation: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 15_000n }])
+      },
+      paymentExecution: {
+        create: jest.fn().mockResolvedValue({ id: "execution-settle-paid-1" })
+      },
+      auditLog: {
+        create: jest.fn()
+      },
+      ...financingUsageUpdates()
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback) => callback(paymentExecutionGuardTx(tx)))
+    };
+    const paymentService = paymentExecutionService(
+      new PaymentAmountService(),
+      prisma as never,
+      undefined,
+      undefined,
+      auth as never
+    );
+
+    await paymentService.recordRegisteredExecution("FK-2026-012", "cashier-1", {
+      ...paymentExecutionCoordinates,
+      amountCents: "60000",
+      paidAt: "2026-06-22T00:00:00.000Z",
+      confirmationPassword: "current-password"
+    });
+
+    // directPaid(60k) + proxyPaid(25k) + contractDueAllocated(15k) = 100k === payableAmountCents -> status = "paid"!
+    expect(tx.settlement.update).toHaveBeenCalledWith({
+      where: { id: "settlement-1" },
+      data: {
+        paidAmountCents: 60_000n,
+        status: "paid"
+      }
+    });
+  });
+
   it("rejects actual payment execution before payment approval passes", async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([

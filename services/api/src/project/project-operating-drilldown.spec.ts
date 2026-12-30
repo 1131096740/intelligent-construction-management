@@ -682,4 +682,80 @@ describe("#668 全量在履约合同钻取 (includeAllEffectiveContracts: true)"
       counterpartyName: "云南建工总公司"
     });
   });
+
+  it("P1-A (#1009): 短结清/余款作废及短结后退款的付款申请不虚增合同钻取的已批待付金额", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [
+        { contractKey: "c-1", settledCents: "500000", paidCents: "100000", unpaidCents: "400000" }
+      ],
+      contracts: [
+        {
+          id: "c-1",
+          code: "HT-1009",
+          name: "测试合同",
+          counterparty: "测试供应商",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "我方公司",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 500000n,
+            amountYuan: "5000.0000"
+          }
+        }
+      ],
+      affiliateContracts: [],
+      companyContracts: [],
+      paymentRequests: [
+        // 正常部分实付单：100k - 40k = 60k 待付
+        {
+          contractId: "c-1",
+          status: "partially_paid",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 40_000n,
+          remainingWithdrawnCents: null,
+          remainingVoidedAt: null
+        },
+        // 余款撤回单（短结清后再发生 10k 退款，paid 从 60k 降到 50k，仍不得重计待付）
+        {
+          contractId: "c-1",
+          status: "partially_paid",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 50_000n,
+          remainingWithdrawnCents: 40_000n,
+          remainingVoidedAt: null
+        },
+        // 整单作废未付单
+        {
+          contractId: "c-1",
+          status: "approved_pending_payment",
+          requestedAmountCents: 80_000n,
+          approvedAmountCents: 80_000n,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: 80_000n,
+          remainingVoidedAt: new Date("2026-12-25T00:00:00.000Z")
+        },
+        // 审批中重提新单
+        {
+          contractId: "c-1",
+          status: "in_approval",
+          requestedAmountCents: 30_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null,
+          remainingVoidedAt: null
+        }
+      ]
+    });
+
+    expect(rows[0]).toMatchObject({
+      contractKey: "c-1",
+      approvalPendingRequestCents: "30000",
+      approvedPendingPaymentCents: "60000"
+    });
+  });
 });

@@ -548,7 +548,9 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
                 status: true,
                 requestedAmountCents: true,
                 approvedAmountCents: true,
-                paidAmountCents: true
+                paidAmountCents: true,
+                remainingWithdrawnCents: true,
+                remainingVoidedAt: true
               }
             })
           ]);
@@ -1118,14 +1120,19 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
   let approvalPendingOccupancyCents = 0n;
   let approvedPendingPaymentCents = 0n;
   for (const req of contractDrilldownPaymentRequests) {
-    if (req.status === "approval_pending") {
+    if (req.status === "approval_pending" || req.status === "in_approval") {
       approvalPendingOccupancyCents += req.requestedAmountCents;
     } else if (
       req.status === "approved_pending_payment" ||
       req.status === "partially_paid"
     ) {
+      const isRemainderClosed =
+        req.remainingVoidedAt != null ||
+        (req.remainingWithdrawnCents != null && req.remainingWithdrawnCents > 0n);
+      if (isRemainderClosed) continue;
       const approved = req.approvedAmountCents ?? req.requestedAmountCents;
-      const remaining = approved - req.paidAmountCents;
+      const remaining =
+        approved - req.paidAmountCents - (req.remainingWithdrawnCents ?? 0n);
       if (remaining > 0n) approvedPendingPaymentCents += remaining;
     }
   }
@@ -1184,9 +1191,11 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
       nonOperatingIncomeYuan: projection.operating.nonOperatingIncomeYuan,
       affiliateDownstreamPaymentCents:
         constructionEnterprisePaidSummary.downstreamCents,
-      // OPS-12 成对口径：施工企业已付与项目对外支付定义不同，禁止相加。
+      // OPS-12 成对口径：施工企业已付与项目对外支付定义不同，禁止相加；
+      // 统一取 constructionEnterprisePaidSummary.paidCents（含表外实付、对上转我方、项目代付及历史挂靠期初已付），
+      // 消除同接口 constructionEnterprisePaid.paidCents 与 business.constructionEnterprisePaidCents 双口径冲突。
       constructionEnterprisePaidCents:
-        projection.actualFunds.constructionEnterprisePaidCents,
+        constructionEnterprisePaidSummary.paidCents,
       projectExternalPaidCents: projection.actualFunds.projectExternalPaidCents,
       operatingCostCents: projection.operating.confirmedCostCents,
       operatingCostYuan: projection.operating.confirmedCostYuan,

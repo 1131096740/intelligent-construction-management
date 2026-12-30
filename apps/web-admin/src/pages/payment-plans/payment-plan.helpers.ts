@@ -16,6 +16,7 @@ import {
   type PaymentPlanItemDetail,
   type PaymentPlanItemInput,
   type PaymentPlanOurCompanyCandidate,
+  type PaymentPlanOurCompanySourceType,
   type PaymentPlanPayerAccountOption,
   type PaymentPlanPeriodType,
   type PaymentPlanSourceType,
@@ -61,6 +62,7 @@ export interface PaymentPlanEditableLine {
   paidAmountCents: string | null;
   inTransitAmountCents: string | null;
   maxPayableCents: string | null;
+  maxPayableBySourceType?: Partial<Record<PaymentPlanOurCompanySourceType, string | null>>;
   originalMaxPayableCents: string | null;
   advance30PercentLimitCents: string | null;
   paymentAgreementText: string | null;
@@ -98,6 +100,8 @@ export interface PaymentPlanAccountBalanceRow {
   kind: "company" | "public_cash";
   itemCount: number;
   plannedAmountCents: string;
+  /** 实际参与扣减实时余额的本期尚待付额（已通过部分/全部实付或已作废计划避免二次扣减） */
+  remainingPlannedAmountCents?: string;
   balanceStatus: "known" | "unknown";
   hasPendingReview: boolean;
   asOfDate: string | null;
@@ -116,6 +120,7 @@ export interface PaymentPlanAccountBalanceRow {
 export interface PaymentPlanAffiliateOverviewMetrics {
   constructionEnterpriseName: string | null;
   plannedAmountCents: string;
+  remainingPlannedAmountCents?: string;
   itemCount: number;
   retainedFundsCents: string | null;
   frozenFundsCents: string;
@@ -463,17 +468,203 @@ export function sumSubjectAmountCents(
   return sum.toString();
 }
 
+const TERMINAL_CHILD_PAYMENT_STATUSES = new Set([
+  "paid",
+  "approval_rejected",
+  "rejected",
+  "withdrawn",
+  "voided",
+  "abandoned"
+]);
+
+/**
+ * 判断资金计划明细关联子付款单是否已结清、短结清或终态关闭（不再继续实付）。
+ */
+export function isPaymentPlanChildItemClosed(item: {
+  paymentRequestStatus?: string | null;
+  remainingWithdrawnCents?: string | null;
+  remainingVoidedAt?: string | null;
+}): boolean {
+  const status = item.paymentRequestStatus ?? null;
+  if (status && TERMINAL_CHILD_PAYMENT_STATUSES.has(status)) {
+    return true;
+  }
+  if (item.remainingVoidedAt) {
+    return true;
+  }
+  if (safeBigInt(item.remainingWithdrawnCents) > 0n) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 计算资金计划单行尚未实付的剩余计划额（已付清/短结清/终态子单返回 0n）。
+ */
+export function computePaymentPlanItemRemainingUnpaidCents(item: {
+  requestedAmountCents: string;
+  paidAmountCents?: string | null;
+  paymentRequestStatus?: string | null;
+  remainingWithdrawnCents?: string | null;
+  remainingVoidedAt?: string | null;
+}): bigint {
+  if (isPaymentPlanChildItemClosed(item)) {
+    return 0n;
+  }
+  const requested = safeBigInt(item.requestedAmountCents);
+  const paid = safeBigInt(item.paidAmountCents);
+  return requested > paid ? requested - paid : 0n;
+}
+
+/**
+ * 资金计划详情页（桌面/移动端）超限风险判定：
+ * - 已作废计划、已结清/短结清/终态子单不再误标红「超限」；
+ * - 部分实付行按「尚未实付余量（requested - paid）」对照实时 maxPayableCents。
+ */
+export function isPaymentPlanDetailItemOverMax(
+  item: PaymentPlanItemDetail,
+  planStatus?: PaymentPlanStatus | string | null
+): boolean {
+  if (planStatus === "voided") return false;
+  if (item.maxPayableCents === null || item.maxPayableCents === undefined) return false;
+  if (isPaymentPlanChildItemClosed(item)) return false;
+  const remainingToPay = computePaymentPlanItemRemainingUnpaidCents(item);
+  if (remainingToPay <= 0n) return false;
+  return remainingToPay > safeBigInt(item.maxPayableCents);
+}
+
+/**
+ * 统一格式化批后子付款单状态文案（覆盖全量状态 + #1009 余款作废/撤回短结清态）。
+ */
+export function formatPaymentPlanChildStatusLabel(item: {
+  paymentRequestId?: string | null;
+  paymentRequestStatus?: string | null;
+  paidAmountCents?: string | null;
+  remainingWithdrawnCents?: string | null;
+  remainingVoidedAt?: string | null;
+}): string {
+  const status = item.paymentRequestStatus ?? null;
+  const hasVoidedAt = Boolean(item.remainingVoidedAt);
+  const withdrawnCents = safeBigInt(item.remainingWithdrawnCents);
+  const paidCents = safeBigInt(item.paidAmountCents);
+
+  if (
+    (status === "approved_pending_payment" || status === "partially_paid") &&
+    (hasVoidedAt || withdrawnCents > 0n)
+  ) {
+    if (hasVoidedAt) {
+      return paidCents === 0n ? "已整单作废（未付）" : "已按实结清（余款已作废）";
+    }
+    return paidCents === 0n ? "已整单撤回（未付）" : "余款已撤回";
+  }
+
+  switch (status) {
+    case "draft":
+      return "草稿待提交";
+    case "approval_pending":
+    case "in_approval":
+      return "审批中";
+    case "approved_pending_payment":
+      return "已批待付";
+    case "partially_paid":
+      return "部分实付";
+    case "paid":
+      return "已付清";
+    case "approval_rejected":
+    case "rejected":
+      return "已驳回";
+    case "withdrawn":
+      return "已撤回";
+    case "voided":
+      return "已作废";
+    case "abandoned":
+      return "已放弃";
+    default:
+      return item.paymentRequestId ? "状态待核对" : "未生成";
+  }
+}
+
+/**
+ * 编制/编辑页按所选付款来源解析表内合同的实时最大可付上限，
+ * 切换「结算 ↔ 合同预付款」时即时刷新。
+ */
+export function resolveOurCompanyLineMaxPayableCents(
+  source:
+    | {
+        defaultSourceType?: PaymentPlanOurCompanySourceType;
+        maxPayableCents?: string | null;
+        maxPayableBySourceType?: Partial<Record<PaymentPlanOurCompanySourceType, string | null>>;
+        contractAmountCents?: string | null;
+        payableAmountCents?: string | null;
+        settledAmountCents?: string | null;
+        paidAmountCents?: string | null;
+        inTransitAmountCents?: string | null;
+        isUncapped?: boolean;
+      }
+    | null
+    | undefined,
+  sourceType: PaymentPlanSourceType
+): string | null {
+  if (!source) return null;
+  const bySource = source.maxPayableBySourceType;
+  if (bySource && Object.prototype.hasOwnProperty.call(bySource, sourceType)) {
+    return bySource[sourceType as PaymentPlanOurCompanySourceType] ?? null;
+  }
+  if (source.defaultSourceType && sourceType === source.defaultSourceType) {
+    return source.maxPayableCents ?? null;
+  }
+  const paid = safeBigInt(source.paidAmountCents);
+  const inTransit = safeBigInt(source.inTransitAmountCents);
+  if (sourceType === "contract_advance" || sourceType === "contract_due") {
+    if (source.isUncapped) {
+      return sourceType === "contract_due" ? "0" : null;
+    }
+    if (source.contractAmountCents !== null && source.contractAmountCents !== undefined) {
+      const rem = safeBigInt(source.contractAmountCents) - paid - inTransit;
+      return (rem > 0n ? rem : 0n).toString();
+    }
+  }
+  if (sourceType === "signed_settlement" || sourceType === "settlement") {
+    const base = source.payableAmountCents ?? source.settledAmountCents;
+    if (base !== null && base !== undefined) {
+      const rem = safeBigInt(base) - paid - inTransit;
+      return (rem > 0n ? rem : 0n).toString();
+    }
+  }
+  return source.maxPayableCents ?? null;
+}
+
 /**
  * 严格按 balanceVisibility === "full" 计算双口径账户余额测算。
  * - 若 balanceVisibility !== "full" 或 accountBalances 为 null，返回空数组（前端绝不虚构余额）。
  * - 若账户 balanceStatus === "unknown"，余额与两个预计剩余均为 null（绝不当作 0 参与减法）。
+ * - 已作废计划不再扣减实时余额；已通过计划仅扣尚未实付的余量，避免已打款金额二次扣减。
  */
 export function computeAccountBalanceRows(
   balancePreview: PaymentPlanBalancePreview | null | undefined,
-  subtotals: readonly PaymentPlanAccountSubtotal[]
+  subtotals: readonly PaymentPlanAccountSubtotal[],
+  options?: {
+    planStatus?: PaymentPlanStatus | string | null;
+    ourCompanyItems?: readonly PaymentPlanItemDetail[];
+  }
 ): PaymentPlanAccountBalanceRow[] {
   if (!balancePreview || balancePreview.balanceVisibility !== "full" || !balancePreview.accountBalances) {
     return [];
+  }
+
+  const planStatus = options?.planStatus ?? null;
+  const isVoidedPlan = planStatus === "voided";
+  const isApprovedWithItems =
+    planStatus === "approved" && Array.isArray(options?.ourCompanyItems);
+
+  const remainingByScope = new Map<string, bigint>();
+  if (isApprovedWithItems) {
+    for (const item of options!.ourCompanyItems!) {
+      if (item.paymentSubjectType !== "our_company") continue;
+      const scopeKey = item.plannedPayerAccountScopeKey?.trim() || "__unassigned__";
+      const rem = computePaymentPlanItemRemainingUnpaidCents(item);
+      remainingByScope.set(scopeKey, (remainingByScope.get(scopeKey) ?? 0n) + rem);
+    }
   }
 
   const balanceByScope = new Map<string, PaymentPlanAccountBalanceItem>();
@@ -493,6 +684,11 @@ export function computeAccountBalanceRows(
     const account = balanceByScope.get(scopeKey);
     const subtotal = subtotalByScope.get(scopeKey);
     const planned = safeBigInt(subtotal?.plannedAmountCents ?? "0");
+    const effectiveDeduct = isVoidedPlan
+      ? 0n
+      : isApprovedWithItems
+        ? (remainingByScope.get(scopeKey) ?? 0n)
+        : planned;
     const itemCount = subtotal?.itemCount ?? 0;
 
     if (!account) {
@@ -502,6 +698,7 @@ export function computeAccountBalanceRows(
         kind: scopeKey === "public_cash" ? "public_cash" : "company",
         itemCount,
         plannedAmountCents: planned.toString(),
+        remainingPlannedAmountCents: effectiveDeduct.toString(),
         balanceStatus: "unknown",
         hasPendingReview: false,
         asOfDate: null,
@@ -525,6 +722,7 @@ export function computeAccountBalanceRows(
         kind: account.kind,
         itemCount,
         plannedAmountCents: planned.toString(),
+        remainingPlannedAmountCents: effectiveDeduct.toString(),
         balanceStatus: "unknown",
         hasPendingReview: account.hasPendingReview,
         asOfDate: account.asOfDate,
@@ -543,8 +741,12 @@ export function computeAccountBalanceRows(
     const currentBalance = safeBigInt(account.currentBalanceCents);
     const existingApproved = safeBigInt(account.existingApprovedPendingCents);
     const otherInApproval = safeBigInt(account.otherInApprovalPlansCents);
-    const afterCurrent = currentBalance - planned;
-    const comprehensiveNet = currentBalance - planned - existingApproved - otherInApproval;
+    const afterCurrent = isVoidedPlan ? null : currentBalance - effectiveDeduct;
+    const comprehensiveNet = isVoidedPlan
+      ? null
+      : currentBalance - effectiveDeduct - existingApproved - otherInApproval;
+    const shouldFlagInsufficient =
+      !isVoidedPlan && (!isApprovedWithItems || effectiveDeduct > 0n);
 
     rows.push({
       scopeKey: account.scopeKey,
@@ -552,16 +754,19 @@ export function computeAccountBalanceRows(
       kind: account.kind,
       itemCount,
       plannedAmountCents: planned.toString(),
+      remainingPlannedAmountCents: effectiveDeduct.toString(),
       balanceStatus: "known",
       hasPendingReview: account.hasPendingReview,
       asOfDate: account.asOfDate,
       currentBalanceCents: currentBalance.toString(),
       existingApprovedPendingCents: existingApproved.toString(),
       otherInApprovalPlansCents: otherInApproval.toString(),
-      afterCurrentPlanCents: afterCurrent.toString(),
-      comprehensiveNetCents: comprehensiveNet.toString(),
-      afterCurrentInsufficient: afterCurrent < 0n,
-      comprehensiveInsufficient: comprehensiveNet < 0n,
+      afterCurrentPlanCents: afterCurrent !== null ? afterCurrent.toString() : null,
+      comprehensiveNetCents: comprehensiveNet !== null ? comprehensiveNet.toString() : null,
+      afterCurrentInsufficient:
+        shouldFlagInsufficient && afterCurrent !== null && afterCurrent < 0n,
+      comprehensiveInsufficient:
+        shouldFlagInsufficient && comprehensiveNet !== null && comprehensiveNet < 0n,
       caliberNote: account.caliberNote
     });
   }
@@ -573,28 +778,50 @@ export function computeAffiliateOverviewMetrics(
   balancePreview: PaymentPlanBalancePreview | null | undefined,
   hideAffiliateSection: boolean,
   affiliateTotalCents: string,
-  affiliateItemCount: number
+  affiliateItemCount: number,
+  options?: {
+    planStatus?: PaymentPlanStatus | string | null;
+    affiliateItems?: readonly PaymentPlanItemDetail[];
+  }
 ): PaymentPlanAffiliateOverviewMetrics | null {
   if (hideAffiliateSection) return null;
   if (!balancePreview || balancePreview.balanceVisibility === "hidden") return null;
   const funds: PaymentPlanAffiliateFundsPreview | null = balancePreview.affiliateFunds;
   if (!funds) return null;
 
+  const planStatus = options?.planStatus ?? null;
+  const isVoidedPlan = planStatus === "voided";
+  const isApprovedWithItems =
+    planStatus === "approved" && Array.isArray(options?.affiliateItems);
+
   const planned = safeBigInt(affiliateTotalCents);
+  const effectiveDeduct = isVoidedPlan
+    ? 0n
+    : isApprovedWithItems
+      ? options!.affiliateItems!.reduce(
+          (sum, item) => sum + computePaymentPlanItemRemainingUnpaidCents(item),
+          0n
+        )
+      : planned;
   const retained = funds.retainedFundsCents !== null ? safeBigInt(funds.retainedFundsCents) : null;
   const frozen = safeBigInt(funds.frozenFundsCents);
   const reserve = safeBigInt(funds.necessaryExpenseReserveCents);
   const disputed = safeBigInt(funds.disputedFundsCents);
   const existingApproved = safeBigInt(funds.existingApprovedPendingCents);
   const otherInApproval = safeBigInt(funds.otherInApprovalPlansCents);
-  const afterCurrent = retained !== null ? retained - planned : null;
+  const afterCurrent = isVoidedPlan || retained === null ? null : retained - effectiveDeduct;
   const comprehensiveAvailable =
-    retained !== null ? retained - planned - frozen - existingApproved - otherInApproval : null;
+    isVoidedPlan || retained === null
+      ? null
+      : retained - effectiveDeduct - frozen - existingApproved - otherInApproval;
+  const shouldFlagInsufficient =
+    !isVoidedPlan && (!isApprovedWithItems || effectiveDeduct > 0n);
   const projectLockedFunds = reserve + disputed;
 
   return {
     constructionEnterpriseName: funds.constructionEnterpriseName,
     plannedAmountCents: planned.toString(),
+    remainingPlannedAmountCents: effectiveDeduct.toString(),
     itemCount: affiliateItemCount,
     retainedFundsCents: funds.retainedFundsCents,
     frozenFundsCents: funds.frozenFundsCents,
@@ -603,10 +830,14 @@ export function computeAffiliateOverviewMetrics(
     existingApprovedPendingCents: funds.existingApprovedPendingCents,
     otherInApprovalPlansCents: funds.otherInApprovalPlansCents,
     afterCurrentPlanCents: afterCurrent !== null ? afterCurrent.toString() : null,
-    afterCurrentInsufficient: afterCurrent !== null && afterCurrent < 0n,
+    afterCurrentInsufficient:
+      shouldFlagInsufficient && afterCurrent !== null && afterCurrent < 0n,
     comprehensiveAvailableCents:
       comprehensiveAvailable !== null ? comprehensiveAvailable.toString() : null,
-    comprehensiveInsufficient: comprehensiveAvailable !== null && comprehensiveAvailable < 0n,
+    comprehensiveInsufficient:
+      shouldFlagInsufficient &&
+      comprehensiveAvailable !== null &&
+      comprehensiveAvailable < 0n,
     projectLockedFundsCents: projectLockedFunds.toString(),
     isDataIncomplete: funds.isDataIncomplete,
     incompleteNotice: funds.incompleteNotice
@@ -649,6 +880,9 @@ export function createEditableLineFromOurCompanyCandidate(
     paidAmountCents: candidate.paidAmountCents,
     inTransitAmountCents: candidate.inTransitAmountCents,
     maxPayableCents: candidate.maxPayableCents,
+    maxPayableBySourceType: candidate.maxPayableBySourceType
+      ? { ...candidate.maxPayableBySourceType }
+      : undefined,
     originalMaxPayableCents: candidate.maxPayableCents,
     advance30PercentLimitCents: candidate.advance30PercentLimitCents,
     paymentAgreementText: candidate.paymentAgreementText,
@@ -728,7 +962,9 @@ export function createEditableLineFromDetailItem(
 
   const liveMaxPayable =
     item.paymentSubjectType === "our_company"
-      ? (ourCandidate?.maxPayableCents ?? item.maxPayableCents)
+      ? (ourCandidate
+          ? resolveOurCompanyLineMaxPayableCents(ourCandidate, item.sourceType)
+          : item.maxPayableCents)
       : (affiliateCandidate?.maxPayableCents ?? item.maxPayableCents);
 
   const allowedSourceTypes: PaymentPlanSourceType[] =
@@ -787,6 +1023,9 @@ export function createEditableLineFromDetailItem(
     inTransitAmountCents:
       ourCandidate?.inTransitAmountCents ?? affiliateCandidate?.inTransitAmountCents ?? null,
     maxPayableCents: liveMaxPayable,
+    maxPayableBySourceType: ourCandidate?.maxPayableBySourceType
+      ? { ...ourCandidate.maxPayableBySourceType }
+      : undefined,
     originalMaxPayableCents: item.maxPayableCents,
     advance30PercentLimitCents: ourCandidate?.advance30PercentLimitCents ?? null,
     paymentAgreementText:

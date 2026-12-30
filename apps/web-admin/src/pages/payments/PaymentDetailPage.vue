@@ -1672,11 +1672,22 @@ const paymentHeaderKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
   }
 
   const remainderCentsStr = detail.remainderWithdrawalContext?.remainingAmountCents;
-  const hasWithdrawnRemainder = Boolean(findPaymentBaseInfoValue(["已撤回余款"]));
-  const isEndedWithoutPayment = /^(?:已作废|已放弃|已驳回|已退回)/u.test(
+  const hasWithdrawnRemainder = Boolean(
+    detail.remainingVoidedAt ||
+      (detail.remainingWithdrawnCents &&
+        /^-?\d+$/u.test(String(detail.remainingWithdrawnCents).trim()) &&
+        BigInt(String(detail.remainingWithdrawnCents).trim()) > 0n) ||
+      findPaymentBaseInfoValue(["已撤回余款", "已作废余款"])
+  );
+  const isEndedWithoutPayment = /^(?:已作废|已整单作废|已按实结清|余款已撤回|已放弃|已驳回|已退回)/u.test(
     paymentDetailHeaderView.value.status.trim()
   );
-  if (remainderCentsStr && /^-?\d+$/u.test(remainderCentsStr)) {
+  if (
+    !hasWithdrawnRemainder &&
+    !isEndedWithoutPayment &&
+    remainderCentsStr &&
+    /^-?\d+$/u.test(remainderCentsStr)
+  ) {
     items.push({
       label: "待付余额",
       cents: remainderCentsStr

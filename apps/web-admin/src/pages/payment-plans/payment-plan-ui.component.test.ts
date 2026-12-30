@@ -582,6 +582,103 @@ describe("PaymentPlanBalanceOverview tiered masking & 375px accordion", () => {
     expect(cardText).not.toContain("¥0.00 / ¥0.00 / ¥0.00");
     unmount();
   });
+
+  it("P1-B: does not double-deduct live balance or emit red risk alerts for approved fully-settled or voided plans", () => {
+    const settledOurItem: PaymentPlanItemDetail = {
+      id: "item-paid-1",
+      lineNo: 1,
+      paymentSubjectType: "our_company",
+      sourceType: "signed_settlement",
+      contractId: "c-1",
+      contractVersionId: "cv-1",
+      affiliateContractLedgerId: null,
+      affiliateContractFactId: null,
+      settlementId: null,
+      signedSettlementId: "ss-1",
+      affiliateSettlementFactId: null,
+      contractTypeKeySnapshot: "material_purchase",
+      contractNameSnapshot: "合同A",
+      payeeNameSnapshot: "甲供应商",
+      plannedPayerAccountScopeKey: "company:co-1",
+      plannedPayerAccountNameSnapshot: "建工总公司基本户",
+      requestedAmountCents: "50000",
+      paymentMatter: null,
+      amountCalculationExplanation: null,
+      remark: null,
+      paymentRequestId: "pr-1",
+      paymentRequestCode: "FK-1",
+      paymentRequestStatus: "paid",
+      paidAmountCents: "50000",
+      remainingWithdrawnCents: null,
+      remainingVoidedAt: null,
+      lastPaymentRequestId: "pr-1",
+      maxPayableCents: "0"
+    };
+    const settledAffItem: PaymentPlanItemDetail = {
+      ...settledOurItem,
+      id: "item-aff-paid-1",
+      paymentSubjectType: "affiliate",
+      plannedPayerAccountScopeKey: null,
+      plannedPayerAccountNameSnapshot: null,
+      requestedAmountCents: "25000",
+      paidAmountCents: "25000"
+    };
+
+    const settledMount = mountComponent(PaymentPlanBalanceOverviewClient, {
+      balancePreview: {
+        ...fullBalancePreview,
+        accountBalances: [
+          {
+            ...fullBalancePreview.accountBalances![0],
+            hasPendingReview: false,
+            currentBalanceCents: "20000",
+            existingApprovedPendingCents: "0",
+            otherInApprovalPlansCents: "0"
+          }
+        ]
+      },
+      accountSubtotals: [sampleSubtotals[0]],
+      ourCompanyTotalCents: "50000",
+      ourCompanyItemCount: 1,
+      affiliateTotalCents: "25000",
+      affiliateItemCount: 1,
+      planStatus: "approved",
+      ourCompanyItems: [settledOurItem],
+      affiliateItems: [settledAffItem],
+      hideAffiliateSection: false
+    });
+    expect(findByTestId(settledMount.container, "plan-balance-risk-banner")).toBeUndefined();
+    expect(textOf(findByTestId(settledMount.container, "plan-balance-settled-note")!)).toContain(
+      "已全部实付或结清"
+    );
+    expect(textOf(settledMount.container)).not.toContain("-¥300.00");
+    settledMount.unmount();
+
+    const voidedMount = mountComponent(PaymentPlanBalanceOverviewClient, {
+      balancePreview: {
+        ...fullBalancePreview,
+        accountBalances: [
+          {
+            ...fullBalancePreview.accountBalances![0],
+            hasPendingReview: false,
+            currentBalanceCents: "20000",
+            existingApprovedPendingCents: "0",
+            otherInApprovalPlansCents: "0"
+          }
+        ]
+      },
+      accountSubtotals: [sampleSubtotals[0]],
+      ourCompanyTotalCents: "50000",
+      ourCompanyItemCount: 1,
+      affiliateTotalCents: "25000",
+      affiliateItemCount: 1,
+      planStatus: "voided",
+      hideAffiliateSection: false
+    });
+    expect(findByTestId(voidedMount.container, "plan-balance-risk-banner")).toBeUndefined();
+    expect(textOf(voidedMount.container)).toContain("已作废不扣减");
+    voidedMount.unmount();
+  });
 });
 
 describe("PaymentPlanCandidateDialog batch picker", () => {
@@ -861,6 +958,48 @@ describe("PaymentPlanMobileItemCards compact 3-layer mobile experience", () => {
     expect(textOf(container)).toContain("本次申请金额高于当前实时可付余额");
     unmount();
   });
+
+  it("P1-A & P1-B: does not flag paid or #1009 short-closed mobile item cards as risk and renders full child payment status labels", () => {
+    const settledItems: PaymentPlanItemDetail[] = [
+      {
+        ...sampleItem,
+        id: "item-paid",
+        paymentRequestStatus: "paid",
+        paidAmountCents: "120000",
+        maxPayableCents: "0"
+      },
+      {
+        ...sampleItem,
+        id: "item-short-closed",
+        paymentRequestStatus: "partially_paid",
+        paidAmountCents: "80000",
+        remainingWithdrawnCents: "40000",
+        remainingVoidedAt: "2026-12-28T00:00:00.000Z",
+        maxPayableCents: "0"
+      },
+      {
+        ...sampleItem,
+        id: "item-abandoned",
+        paymentRequestStatus: "abandoned",
+        paidAmountCents: "0",
+        maxPayableCents: "0"
+      }
+    ];
+    const { container, unmount } = mountComponent(PaymentPlanMobileItemCardsClient, {
+      items: settledItems,
+      subjectType: "our_company",
+      projectId: "proj-1",
+      planStatus: "approved"
+    });
+
+    const fullText = textOf(container);
+    expect(walk(container).some((n) => hasClass(n, "jg-mobile-record-card--risk"))).toBe(false);
+    expect(fullText).not.toContain("本次申请金额高于当前实时可付余额");
+    expect(fullText).toContain("已付清");
+    expect(fullText).toContain("已按实结清（余款已作废）");
+    expect(fullText).toContain("已放弃");
+    unmount();
+  });
 });
 
 describe("Project fund plan routes, navigation, approval center, and cashier source tags", () => {
@@ -950,5 +1089,14 @@ describe("Project fund plan routes, navigation, approval center, and cashier sou
     expect(formSrc).toContain("projectId: projectId.value");
     expect(detailSrc).toContain('data-testid="plan-detail-withdraw-dialog"');
     expect(detailSrc).toContain("原因选填，免密码");
+
+    // P1-B: gate edit links & edit page on availableActions.canEdit and refresh maxPayable on sourceType switch
+    expect(listSrc).toContain("canEditPlanRow(row)");
+    expect(listSrc).toContain("row.availableActions?.canEdit");
+    expect(formSrc).toContain("!detail.availableActions?.canEdit");
+    expect(formSrc).toContain("resolveOurCompanyLineMaxPayableCents(matched ?? line, nextSource)");
+    expect(detailSrc).toContain(':plan-status="plan.status"');
+    expect(detailSrc).toContain(':our-company-items="detail.ourCompanyItems"');
+    expect(detailSrc).toContain(':affiliate-items="detail.affiliateItems"');
   });
 });

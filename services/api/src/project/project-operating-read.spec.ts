@@ -337,4 +337,266 @@ describe("project-operating-read contract takeover drilldown seam", () => {
     expect(overview.upstreamFunds.affiliateDeductionCents).toBe("300000");
     expect(overview.projectionIntegrity.moneyComplete).toBe(true);
   });
+
+  it("P1-A & P1-B: excludes #1009 short-closed/voided payment requests from approvedPendingPaymentCents and unifies constructionEnterprisePaid with historical affiliate opening paid + ProjectProxyPayment", async () => {
+    const paymentRequestFindMany = jest.fn().mockResolvedValue([
+      // Normal approved pending request: 100k approved - 40k paid = 60k pending
+      {
+        contractId: "c-aff-1",
+        affiliateContractLedgerId: null,
+        status: "partially_paid",
+        requestedAmountCents: 100_000n,
+        approvedAmountCents: 100_000n,
+        paidAmountCents: 40_000n,
+        remainingWithdrawnCents: null,
+        remainingVoidedAt: null
+      },
+      // Short-closed (voided remainder) request, even after refund lowered paidAmountCents: MUST contribute 0
+      {
+        contractId: "c-aff-1",
+        affiliateContractLedgerId: null,
+        status: "partially_paid",
+        requestedAmountCents: 200_000n,
+        approvedAmountCents: 200_000n,
+        paidAmountCents: 50_000n,
+        remainingWithdrawnCents: 120_000n,
+        remainingVoidedAt: new Date("2026-12-20T00:00:00.000Z")
+      },
+      // Full-voided (0 paid) request: MUST contribute 0
+      {
+        contractId: "c-aff-1",
+        affiliateContractLedgerId: null,
+        status: "approved_pending_payment",
+        requestedAmountCents: 80_000n,
+        approvedAmountCents: 80_000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: 80_000n,
+        remainingVoidedAt: new Date("2026-12-21T00:00:00.000Z")
+      }
+    ]);
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "project-jgxm-001",
+          code: "JGXM-001",
+          name: "挂靠项目",
+          contractingMode: "external_construction_enterprise",
+          generalContractorCompanyEntityId: null,
+          generalContractorCompanyEntityVersionId: null,
+          constructionEnterpriseLockedAt: new Date("2026-08-01T00:00:00.000Z"),
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectUpstreamFundFact: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "proxy-1",
+            paidTargetName: "下游钢材商",
+            paidAt: new Date("2026-11-01T00:00:00.000Z"),
+            amountCents: 50_000n,
+            paymentType: "material"
+          }
+        ])
+      },
+      contract: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-aff-1",
+            code: "BW-001",
+            name: "表外劳务合同",
+            counterparty: "劳务分包队",
+            source: "historical_takeover",
+            contractTypeKey: "labor_subcontract"
+          },
+          {
+            id: "c-up-1",
+            code: "DS-001",
+            name: "对上分包协议",
+            counterparty: "我方总公司",
+            source: "historical_takeover",
+            contractTypeKey: "professional_subcontract"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-aff-1",
+            contractId: "c-aff-1",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "settlement_required",
+            signingSubjectType: "affiliate",
+            companyEntityNameSnapshot: null,
+            affiliateNameSnapshot: "挂靠施工企业",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: "3000.0000",
+            draftData: { simpleTakeover: { entry: "simple_takeover" } }
+          },
+          {
+            id: "cv-up-1",
+            contractId: "c-up-1",
+            versionNo: 1,
+            status: "effective",
+            settlementMode: "settlement_required",
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "我方总公司",
+            affiliateNameSnapshot: "挂靠施工企业",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: "1000.0000",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              simpleTakeover: { entry: "simple_takeover" },
+              historicalUpwardAuthority: {
+                contractRelationship: "upward",
+                affiliate: { assignmentId: "as-1", businessPartyVersionId: "bpv-1", name: "挂靠施工企业" },
+                companyEntityId: "co-1",
+                companyEntityVersionId: "cov-1"
+              }
+            }
+          }
+        ])
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-aff-1",
+            contractId: "c-aff-1",
+            contractVersionId: "cv-aff-1",
+            takeoverLevel: "A",
+            activatedAt: new Date("2026-08-10T00:00:00.000Z"),
+            confirmedAt: new Date("2026-08-10T00:00:00.000Z"),
+            historicalSettledCents: 200_000n,
+            historicalPaidCents: 200_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 30_000n,
+            historicalAdvanceDeductedCents: 0n
+          },
+          {
+            id: "tk-up-1",
+            contractId: "c-up-1",
+            contractVersionId: "cv-up-1",
+            takeoverLevel: "A",
+            activatedAt: new Date("2026-08-11T00:00:00.000Z"),
+            confirmedAt: new Date("2026-08-11T00:00:00.000Z"),
+            historicalSettledCents: 70_000n,
+            historicalPaidCents: 70_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n
+          }
+        ])
+      },
+      settlement: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      paymentRequest: {
+        count: jest.fn().mockResolvedValue(3),
+        findMany: paymentRequestFindMany
+      }
+    };
+
+    const operatingProjection = {
+      readProjectCompatibilitySnapshot: jest.fn(
+        async (
+          _actor: string,
+          _filter: unknown,
+          reader: (
+            client: unknown,
+            ids: string[],
+            ctx: { moneyComplete: boolean; cutoffAt: Date; readAt: Date }
+          ) => Promise<unknown>
+        ) => {
+          const additional = await reader(tx, ["project-jgxm-001"], {
+            moneyComplete: true,
+            cutoffAt: new Date("2026-12-27T00:00:00.000Z"),
+            readAt: new Date("2026-12-27T00:00:00.000Z")
+          });
+          return {
+            projection: {
+              asOf: "2026-12-27T00:00:00.000Z",
+              integrity: { statusLabel: "完整", moneyComplete: true, notices: [] },
+              commitments: {},
+              distribution: { cashCeilingCents: "0" },
+              actualFunds: {
+                confirmedProjectInflowsCents: "0",
+                confirmedProjectOutflowsCents: "0",
+                constructionEnterprisePaidCents: "50000", // stale projection missing opening paid
+                projectExternalPaidCents: "0"
+              },
+              operating: {
+                confirmedIncomeCents: "0",
+                confirmedIncomeYuan: "0.0000",
+                nonOperatingIncomeCents: "0",
+                nonOperatingIncomeYuan: "0.0000",
+                confirmedCostCents: "0",
+                confirmedCostYuan: "0.0000",
+                payableCents: "0"
+              },
+              profitAndLoss: {
+                currentOperatingProfitCents: "0",
+                currentOperatingProfitYuan: "0.0000"
+              },
+              restrictions: { openUncoveredReconciliationCents: "0" },
+              evidence: { gapFactCount: 0 },
+              contractDrilldown: []
+            },
+            additional,
+            canExportDetail: true
+          };
+        }
+      )
+    };
+
+    const overview = await getOperatingFundsOverview(
+      { operatingProjection: operatingProjection as never },
+      "project-jgxm-001",
+      "actor-1"
+    );
+
+    expect(paymentRequestFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          remainingWithdrawnCents: true,
+          remainingVoidedAt: true
+        })
+      })
+    );
+    // Only the normal request's remaining 60_000n is pending; short-closed & voided requests contribute 0!
+    expect(overview.cash.approvedPendingPaymentCents).toBe("60000");
+    expect(
+      overview.contractDrilldown.find((r) => r.contractKey === "c-aff-1")
+        ?.approvedPendingPaymentCents
+    ).toBe("60000");
+
+    // Construction enterprise paid = proxy(50k) + affiliate opening(200k+30k) + upward opening(70k) = 350k
+    expect(overview.constructionEnterprisePaid).toMatchObject({
+      downstreamCents: "280000",
+      remittanceCents: "70000",
+      paidCents: "350000"
+    });
+    // Unified in business.constructionEnterprisePaidCents — zero conflict!
+    expect(overview.business.constructionEnterprisePaidCents).toBe("350000");
+    expect(overview.business.constructionEnterprisePaidCents).toBe(
+      overview.constructionEnterprisePaid.paidCents
+    );
+  });
 });

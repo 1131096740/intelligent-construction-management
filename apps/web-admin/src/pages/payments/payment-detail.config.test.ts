@@ -239,4 +239,34 @@ describe("payment detail page configuration", () => {
     const styleBlock = detailPage.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
     expect(styleBlock).not.toContain("--jg-color-brand");
   });
+
+  it("P1-A (#1009): treats short-closed and full-voided statuses as terminal in header and suppresses fake pending balance KPI on PaymentDetailPage", () => {
+    for (const terminalLabel of [
+      "已整单作废（未付）",
+      "已按实结清（余款已作废）",
+      "余款已撤回"
+    ]) {
+      const header = buildPaymentDetailHeader(
+        "FK-2026-1009",
+        "FK-2026-1009 · 钢材结算付款",
+        [
+          { label: "审批状态", value: "已通过", tone: "success" },
+          { label: "实付状态", value: terminalLabel, tone: "default" },
+          { label: "责任部门", value: "财务部" },
+          { label: "下一步动作", value: "已办结", tone: "default" }
+        ],
+        [
+          { label: "已批待付", status: "当前状态", owner: "财务部", tone: "warning" },
+          { label: "付款完成", status: "已完成", owner: "系统", tone: "success" }
+        ]
+      );
+      expect(header.status).toBe(terminalLabel);
+      expect(header.currentNode).toBe("付款完成");
+    }
+
+    const detailPage = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
+    expect(detailPage).toContain("detail.remainingVoidedAt");
+    expect(detailPage).toContain('findPaymentBaseInfoValue(["已撤回余款", "已作废余款"])');
+    expect(detailPage).toContain("已整单作废|已按实结清|余款已撤回");
+  });
 });

@@ -242,4 +242,125 @@ describe("computePaymentPlanDetailMaxPayableMap (R1 Audit Item 8)", () => {
     // Max payable = 900,000 - 330,000 - 60,000 = 510,000
     expect(result.get("item-signed-v2")).toBe("510000");
   });
+
+  it("P1-A & P1-B: deducts advanceOutsidePaidTotalCents + historicalProxyPaidCents when opening takeover has no signed settlements and zeroes short-closed requests after refund", async () => {
+    const prisma = {
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-lao-1",
+            contractId: "c-lao-005",
+            versionNo: 1,
+            signingSubjectType: "our_company",
+            amountCents: 0n,
+            amountYuan: new Prisma.Decimal("500000.0000"),
+            amountLimitType: "capped",
+            draftData: { simpleTakeover: { entry: "simple_takeover" } }
+          }
+        ])
+      },
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "s-lao-open",
+            code: "HT-OPEN-lao-005",
+            contractId: "c-lao-005",
+            status: "partially_paid",
+            amountCents: 20_000_000n,
+            payableAmountCents: 20_000_000n,
+            paidAmountCents: 15_000_000n,
+            sourceType: "historical_takeover",
+            sourceTakeoverId: "tk-lao-005",
+            updatedAt: now
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          // Short-closed request on another plan after refund: approved 100k, withdrawn 60k, refunded to 20k -> MUST occupy 0n!
+          {
+            id: "pr-short-refunded",
+            paymentPlanId: "other-plan",
+            contractId: "c-lao-005",
+            settlementId: null,
+            paymentSubjectType: "our_company",
+            status: "partially_paid",
+            sourceType: "contract_advance",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 20_000n,
+            remainingWithdrawnCents: 60_000n,
+            remainingVoidedAt: now
+          }
+        ])
+      },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contractId: "c-lao-005",
+            contractVersionId: "cv-lao-1",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            historicalBalanceConfirmedAt: now,
+            historicalSettledCents: 20_000_000n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 15_000_000n,
+            historicalProxyPaidCents: 2_000_000n,
+            historicalAdvancePaidCents: 5_274_015n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          }
+        ])
+      },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const result = await computePaymentPlanDetailMaxPayableMap(
+      prisma as never,
+      {
+        id: planId,
+        projectId,
+        items: [
+          {
+            id: "item-advance",
+            paymentSubjectType: "our_company",
+            sourceType: "contract_advance",
+            contractId: "c-lao-005",
+            contractVersionId: "cv-lao-1",
+            affiliateContractLedgerId: null,
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateSettlementFactId: null,
+            paymentRequestId: null
+          },
+          {
+            id: "item-settlement",
+            paymentSubjectType: "our_company",
+            sourceType: "settlement",
+            contractId: "c-lao-005",
+            contractVersionId: "cv-lao-1",
+            affiliateContractLedgerId: null,
+            settlementId: "s-lao-open",
+            signedSettlementId: null,
+            affiliateSettlementFactId: null,
+            paymentRequestId: null
+          }
+        ]
+      },
+      new Set()
+    );
+
+    // contract_advance max = 50,000,000 - (15,000,000 + 20,000 + 2,000,000 + 5,274,015) - 0 = 27,705,985
+    expect(result.get("item-advance")).toBe("27705985");
+    // opening settlement remaining = 20,000,000 - 15,000,000 - 2,000,000 (historicalProxyPaid) = 3,000,000
+    expect(result.get("item-settlement")).toBe("3000000");
+  });
 });

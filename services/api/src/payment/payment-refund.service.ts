@@ -18,6 +18,10 @@ import {
   settlementStatusForNetPaid
 } from "./payment-financial-facts";
 import {
+  sumContractDueAllocatedCentsForSettlement,
+  sumProjectProxyPaymentCents
+} from "./payment-request-capacity";
+import {
   appendPaymentFinancialFunding,
   applyExecutionLinkedLiabilityReduction,
   inspectBlockingFundAccountCorrection,
@@ -625,11 +629,19 @@ export class PaymentRefundService {
         });
         if (settlement) {
           const newSettlementPaid = settlement.paidAmountCents - amountCents;
+          const [proxyPaidCents, contractDueAllocatedCents] = await Promise.all([
+            sumProjectProxyPaymentCents(tx, settlement.id),
+            sumContractDueAllocatedCentsForSettlement(tx, settlement.id)
+          ]);
           await tx.settlement.update({
             where: { id: settlement.id },
             data: {
               paidAmountCents: newSettlementPaid,
-              status: settlementStatusForNetPaid(newSettlementPaid, settlement.payableAmountCents)
+              status: settlementStatusForNetPaid(
+                newSettlementPaid,
+                settlement.payableAmountCents,
+                proxyPaidCents + contractDueAllocatedCents
+              )
             }
           });
         }

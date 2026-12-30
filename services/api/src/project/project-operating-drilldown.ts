@@ -22,6 +22,8 @@ export interface ContractDrilldownRequestRow {
   requestedAmountCents: bigint;
   approvedAmountCents: bigint | null;
   paidAmountCents: bigint;
+  remainingWithdrawnCents?: bigint | null;
+  remainingVoidedAt?: Date | string | null;
 }
 
 export interface ContractDrilldownContractInput {
@@ -259,14 +261,20 @@ export function mergeContractDrilldown(input: {
       approvalPendingRequestCents: 0n,
       approvedPendingPaymentCents: 0n
     };
-    if (request.status === "approval_pending") {
+    if (request.status === "approval_pending" || request.status === "in_approval") {
       current.approvalPendingRequestCents += request.requestedAmountCents;
     }
     if (request.status === "approved_pending_payment" || request.status === "partially_paid") {
-      const approved =
-        request.approvedAmountCents ?? request.requestedAmountCents;
-      const remaining = approved - request.paidAmountCents;
-      if (remaining > 0n) current.approvedPendingPaymentCents += remaining;
+      const isRemainderClosed =
+        request.remainingVoidedAt != null ||
+        (request.remainingWithdrawnCents != null && request.remainingWithdrawnCents > 0n);
+      if (!isRemainderClosed) {
+        const approved =
+          request.approvedAmountCents ?? request.requestedAmountCents;
+        const remaining =
+          approved - request.paidAmountCents - (request.remainingWithdrawnCents ?? 0n);
+        if (remaining > 0n) current.approvedPendingPaymentCents += remaining;
+      }
     }
     requestByContract.set(targetContractKey, current);
   }

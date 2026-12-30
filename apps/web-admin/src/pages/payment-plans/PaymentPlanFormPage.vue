@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import {
   PAYMENT_PLAN_PERIOD_TYPE_LABELS,
   PAYMENT_PLAN_PERIOD_TYPES,
+  isPaymentPlanEditableStatus,
   type PaymentPlanAffiliateCandidate,
   type PaymentPlanDetailResponse,
   type PaymentPlanOurCompanyCandidate,
@@ -56,6 +57,7 @@ import {
   paymentPlanStatusTone,
   requiresMatterAndExplanationForSource,
   resolveAffiliateCandidateKey,
+  resolveOurCompanyLineMaxPayableCents,
   safeBigInt,
   sumSubjectAmountCents,
   toPaymentPlanItemInput,
@@ -426,7 +428,10 @@ async function loadCandidatesForProject(targetProjectId: string) {
           return matched
             ? {
                 ...line,
-                maxPayableCents: matched.maxPayableCents,
+                maxPayableBySourceType: matched.maxPayableBySourceType
+                  ? { ...matched.maxPayableBySourceType }
+                  : line.maxPayableBySourceType,
+                maxPayableCents: resolveOurCompanyLineMaxPayableCents(matched, line.sourceType),
                 ineligibleReason: matched.ineligibleReason
               }
             : {
@@ -574,6 +579,9 @@ function handleSourceTypeChange(line: PaymentPlanEditableLine, nextSource: Payme
       nextSource === "signed_settlement"
         ? (matched?.latestSettlementSummary?.id ?? line.signedSettlementId)
         : null;
+    const nextMaxPayable = resolveOurCompanyLineMaxPayableCents(matched ?? line, nextSource);
+    line.maxPayableCents = nextMaxPayable;
+    line.originalMaxPayableCents = nextMaxPayable;
   } else if (line.paymentSubjectType === "affiliate") {
     const affKey = resolveAffiliateCandidateKey(line);
     const matched = candidates.value?.affiliateCandidates.find(
@@ -765,6 +773,12 @@ async function initializePage() {
     if (isEditMode.value) {
       const detail = await fetchPaymentPlanDetail(planId.value);
       existingDetail.value = detail;
+      if (!detail.availableActions?.canEdit) {
+        blockedCreateReason.value = isPaymentPlanEditableStatus(detail.plan.status)
+          ? "当前账号无权编辑该项目资金计划"
+          : `当前资金计划处于「${paymentPlanStatusLabel(detail.plan.status)}」状态，不可继续编辑`;
+        return;
+      }
       const cand = await fetchPaymentPlanProjectCandidates(detail.plan.projectId, detail.plan.id);
       candidates.value = cand;
       const ourByContractId = new Map(cand.ourCompanyCandidates.map((c) => [c.contractId, c]));
@@ -873,7 +887,7 @@ onMounted(() => {
     <t-alert
       v-if="blockedCreateReason"
       theme="error"
-      title="暂无编制权限"
+      :title="isEditMode ? '当前不可编辑该资金计划' : '暂无编制权限'"
       :message="blockedCreateReason"
     />
 
