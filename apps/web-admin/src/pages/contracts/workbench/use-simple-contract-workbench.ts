@@ -10,7 +10,8 @@ import {
   type SimpleContractFormContractTypeKey, type SimpleContractSave,
   type SimpleContractTypeKey, type SimpleContractWorkbench, type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
-import { fetchContractDetail, saveBlob } from "../../../api/core-flow-read.api";
+import { fetchContractDetail, fetchSignedContractChanges, saveBlob } from "../../../api/core-flow-read.api";
+import { parseYuanToTenThousandthsBigInt } from "../../../lib/rmb-uppercase";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { fetchContractCreateCapabilities } from "../../../api/contract-workbench.api";
@@ -179,6 +180,84 @@ function computeSignedDeltaYuan(form: SimpleContractForm): string | null {
   return `${direction === "decrease" && cents > 0 ? "-" : ""}${whole}.${frac}00`;
 }
 
+function normalizeYuan4(raw: string | number | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = String(raw).trim().replaceAll(",", "");
+  if (!cleaned) return null;
+  const units = parseYuanToTenThousandthsBigInt(cleaned);
+  if (units === null || units < 0n) return null;
+  const whole = units / 10_000n;
+  const frac = String(units % 10_000n).padStart(4, "0");
+  return `${whole}.${frac}`;
+}
+
+function parseBaseInfoContractAmountYuan(
+  baseInfo?: ReadonlyArray<{ label: string; value: string }>
+): { isUnlimited: boolean; amountYuan: string | null } {
+  const row = baseInfo?.find((item) => item.label === "合同金额");
+  const raw = row?.value?.trim() ?? "";
+  if (!raw) return { isUnlimited: false, amountYuan: null };
+  if (raw.includes("无固定总价")) return { isUnlimited: true, amountYuan: null };
+  if (raw.includes("待确定")) return { isUnlimited: false, amountYuan: null };
+  const numeric = raw
+    .replace(/^控制金额\s*/u, "")
+    .replace(/^¥\s*/u, "")
+    .replace(/元$/u, "")
+    .replaceAll(",", "")
+    .trim();
+  return { isUnlimited: false, amountYuan: normalizeYuan4(numeric) };
+}
+
+export function resolveOriginalContractAmountSummary(
+  detail: {
+    baseInfo?: ReadonlyArray<{ label: string; value: string }>;
+    amountCents?: string | number | null;
+    amountYuan?: string | number | null;
+    effectiveAmountYuan?: string | number | null;
+    amountLimitType?: string | null;
+  },
+  parent: Pick<SimpleContractWorkbench, "form">,
+  signedChanges?: {
+    originalAmountYuan?: string | null;
+    effectiveAmountYuan?: string | null;
+  } | null
+): { isUnlimited: boolean; currentEffectiveAmountYuan: string | null } {
+  const baseInfoParsed = parseBaseInfoContractAmountYuan(detail.baseInfo);
+  const isUnlimited =
+    parent.form.amountNature === "uncapped" ||
+    detail.amountLimitType === "unlimited" ||
+    detail.amountLimitType === "uncapped" ||
+    baseInfoParsed.isUnlimited;
+  if (isUnlimited) {
+    return { isUnlimited: true, currentEffectiveAmountYuan: null };
+  }
+  const fromSignedChanges = normalizeYuan4(signedChanges?.effectiveAmountYuan);
+  if (fromSignedChanges !== null) {
+    return { isUnlimited: false, currentEffectiveAmountYuan: fromSignedChanges };
+  }
+  const fromDetailDirect = normalizeYuan4(detail.effectiveAmountYuan ?? detail.amountYuan);
+  if (fromDetailDirect !== null) {
+    return { isUnlimited: false, currentEffectiveAmountYuan: fromDetailDirect };
+  }
+  if (baseInfoParsed.amountYuan !== null) {
+    return { isUnlimited: false, currentEffectiveAmountYuan: baseInfoParsed.amountYuan };
+  }
+  if (detail.amountCents !== undefined && detail.amountCents !== null) {
+    const centsText = String(detail.amountCents).trim();
+    if (/^\d+$/u.test(centsText)) {
+      const cents = BigInt(centsText);
+      const yuan4 = `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}00`;
+      return { isUnlimited: false, currentEffectiveAmountYuan: yuan4 };
+    }
+  }
+  const fromSignedOriginal = normalizeYuan4(signedChanges?.originalAmountYuan);
+  if (fromSignedOriginal !== null) {
+    return { isUnlimited: false, currentEffectiveAmountYuan: fromSignedOriginal };
+  }
+  const fromParentForm = normalizeYuan4(parent.form.amountYuan);
+  return { isUnlimited: false, currentEffectiveAmountYuan: fromParentForm };
+}
+
 export function useSimpleContractWorkbench() {
   const route = useRoute();
   const router = useRouter();
@@ -225,10 +304,12 @@ export function useSimpleContractWorkbench() {
     if (form.value.contractTypeKey !== "change_supplement" || form.value.changeDirection !== "decrease") return false;
     const orig = originalContractInfo.value;
     if (!orig || orig.isUnlimited || orig.currentEffectiveAmountYuan === null) return false;
-    const origAmount = Number(orig.currentEffectiveAmountYuan);
     const amount = form.value.amountYuan;
-    if (!Number.isFinite(origAmount) || amount === null || !Number.isFinite(amount)) return false;
-    return Math.round((origAmount - amount) * 10000) < 0;
+    if (amount === null || !Number.isFinite(amount)) return false;
+    const origUnits = parseYuanToTenThousandthsBigInt(orig.currentEffectiveAmountYuan);
+    const amountUnits = parseYuanToTenThousandthsBigInt(amount.toFixed(4));
+    if (origUnits === null || amountUnits === null) return false;
+    return origUnits - amountUnits < 0n;
   });
   const hasCoreAmount = computed(() => {
     if (form.value.contractTypeKey === "change_supplement") {
@@ -398,30 +479,27 @@ export function useSimpleContractWorkbench() {
         void loadProjects();
         if (original) {
           const detail = await fetchContractDetail(original);
-          const parent = await fetchSimpleContractWorkbench(detail.contractVersionId);
+          const [parent, signedChanges] = await Promise.all([
+            fetchSimpleContractWorkbench(detail.contractVersionId),
+            fetchSignedContractChanges(detail.contractVersionId).catch(() => null)
+          ]);
           if (sequence !== loadSequence) return;
           projectId.value ||= parent.contract.projectId;
           form.value.contractRelationship = parent.form.contractRelationship;
           form.value.partyA = { ...parent.form.partyA };
           form.value.partyB = { ...parent.form.partyB };
           const detailRecord = detail as unknown as {
+            baseInfo?: ReadonlyArray<{ label: string; value: string }>;
             amountCents?: string | number | null;
             amountYuan?: string | number | null;
             effectiveAmountYuan?: string | number | null;
             amountLimitType?: string | null;
           };
-          const isUnlimited = detailRecord.amountLimitType === "unlimited" || detailRecord.amountLimitType === "uncapped";
-          const effectiveRaw = detailRecord.effectiveAmountYuan ?? detailRecord.amountYuan;
-          let currentEffectiveAmountYuan: string | null = null;
-          if (!isUnlimited) {
-            if (effectiveRaw !== undefined && effectiveRaw !== null && Number.isFinite(Number(effectiveRaw))) {
-              currentEffectiveAmountYuan = Number(effectiveRaw).toFixed(4);
-            } else if (detailRecord.amountCents !== undefined && detailRecord.amountCents !== null && Number.isFinite(Number(detailRecord.amountCents))) {
-              currentEffectiveAmountYuan = (Number(detailRecord.amountCents) / 100).toFixed(4);
-            } else if (parent.form.amountYuan !== null && Number.isFinite(parent.form.amountYuan)) {
-              currentEffectiveAmountYuan = parent.form.amountYuan.toFixed(4);
-            }
-          }
+          const { isUnlimited, currentEffectiveAmountYuan } = resolveOriginalContractAmountSummary(
+            detailRecord,
+            parent,
+            signedChanges
+          );
           originalContractInfo.value = {
             id: original,
             versionId: detail.contractVersionId,

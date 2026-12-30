@@ -234,7 +234,7 @@
 | POST | `/contracts/:param/signed-archive-submissions/:param/confirm` | confirmSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-archive-submissions/:param/return` | returnSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-archive-submissions/:param/withdraw` | withdrawSignedContractArchiveV2Review | apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue | matched | 保留 | 否 | — |
-| GET | `/contracts/:param/signed-changes` | fetchSignedContractChanges | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
+| GET | `/contracts/:param/signed-changes` | fetchSignedContractChanges | apps/web-admin/src/pages/contracts/SignedContractChanges.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-changes` | submitSignedContractChange | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/signed-changes/:param/abandon` | abandonSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |
 | PATCH | `/contracts/:param/signed-changes/:param/draft` | updateSignedContractChangeDraft | apps/web-admin/src/pages/contracts/SignedContractChanges.vue | matched | 保留 | 否 | — |

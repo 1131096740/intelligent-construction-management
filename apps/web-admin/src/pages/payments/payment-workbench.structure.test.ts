@@ -271,4 +271,13 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("canViewSelectedContractDetail");
     expect(workbench).toContain("contract.contractSourceKind === \"affiliate_contract_fact\"");
   });
+
+  it("P1-E: surfaces proxyPaidCents and confirmedSignedRetentionWithheldCents across affiliate basis strips and confirmation modal", () => {
+    expect(workbench).toContain("confirmedSignedRetentionWithheldCents");
+    expect(workbench).toContain("扣留质保金");
+    expect(workbench).toContain("formatAffiliateTotalPaid");
+    // Proxy paid appears in all 3 affiliate basis strips (settlement fact, direct payment, signed settlement) + confirmation modal
+    expect((workbench.match(/affiliatePaymentPreview\.proxyPaidCents/gu) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect((workbench.match(/confirmedSignedRetentionWithheldCents/gu) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
 });

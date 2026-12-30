@@ -29,7 +29,10 @@ describe("contract balance warning", () => {
       where: { paymentRequestId: { in: ["payment"] } }
     }));
     expect(tx.projectProxyPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { settlementId: { in: ["settlement"] }, voidedAt: null }
+      where: {
+        voidedAt: null,
+        OR: [{ contractId: "contract" }, { settlementId: { in: ["settlement"] } }]
+      }
     }));
   });
 
@@ -60,8 +63,11 @@ describe("contract balance warning", () => {
     });
     expect(tx.projectProxyPayment.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
-        settlementId: { in: ["open-1", "open-code-only", "sys-1", "open-init-extra"] },
-        voidedAt: null
+        voidedAt: null,
+        OR: [
+          { contractId: "contract" },
+          { settlementId: { in: ["open-1", "open-code-only", "sys-1", "open-init-extra"] } }
+        ]
       }
     }));
 
@@ -194,5 +200,52 @@ describe("contract balance warning", () => {
     ]);
     const netZero = await readContractBalancePosition(tx as never, "contract-red");
     expect(netZero.totalEffectiveSettlementCents).toBe(0n);
+  });
+
+  it("P1-E: includes contract-level ProjectProxyPayment (when settlements are empty) and ContractProxyExecution via contractProxyPaidForContract", async () => {
+    const tx = {
+      settlement: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ id: "set-proxy-1" }])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "scs-1", number: "YSJS-01", amountYuan: "1000.0000" }
+        ])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 25_000n }])
+      },
+      contractProxyExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            entryKind: "payment",
+            amountCents: 15_000n,
+            sourceRef: "settlement:set-proxy-1",
+            frozenSource: {}
+          }
+        ])
+      },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+
+    const position = await readContractBalancePosition(tx as never, "contract-proxy");
+    expect(position).toEqual({
+      totalEffectiveSettlementCents: 100_000n,
+      settledPaidCents: 40_000n,
+      historicalAdvancePaidCents: 0n,
+      cumulativePaidCents: 40_000n
+    });
+    expect(tx.projectProxyPayment.findMany).toHaveBeenCalledWith({
+      where: {
+        voidedAt: null,
+        OR: [{ contractId: "contract-proxy" }]
+      },
+      select: { amountCents: true }
+    });
   });
 });

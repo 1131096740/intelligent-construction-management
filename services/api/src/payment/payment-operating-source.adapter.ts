@@ -307,23 +307,36 @@ export class PaymentExecutionOperatingSourceAdapter
     }
     const usesManualCounterpartySnapshot = !counterparty.businessPartyVersionId?.trim();
     const textAgreement = request.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
-    const netExecutionBasis = textAgreement || request.sourceType === "signed_settlement";
     const approvedAmountCents = request.approvedAmountCents ?? request.requestedAmountCents;
     let executionTotalCents = executionTotal._sum.amountCents ?? 0n;
-    if (netExecutionBasis) {
-      const [refunds, corrections] = await Promise.all([
-        tx.paymentExecutionRefund.aggregate({
-          where: { paymentRequestId: request.id, executionType: "payment_execution" },
-          _sum: { amountCents: true }
-        }),
-        tx.paymentExecutionCorrection.aggregate({
-          where: { paymentRequestId: request.id, status: "confirmed" },
-          _sum: { amountDeltaCents: true }
-        })
-      ]);
-      executionTotalCents += (corrections._sum.amountDeltaCents ?? 0n) - (refunds._sum.amountCents ?? 0n);
-    }
-    if (executionTotalCents > approvedAmountCents || (netExecutionBasis && executionTotalCents < 0n) ||
+    const refundClient = (tx as unknown as {
+      paymentExecutionRefund?: {
+        aggregate?: Prisma.TransactionClient["paymentExecutionRefund"]["aggregate"];
+      };
+    }).paymentExecutionRefund;
+    const correctionClient = (tx as unknown as {
+      paymentExecutionCorrection?: {
+        aggregate?: Prisma.TransactionClient["paymentExecutionCorrection"]["aggregate"];
+      };
+    }).paymentExecutionCorrection;
+    // 全类型付款（含 contract_advance / 旧 settlement / 结构化 contract_due / text_agreement / signed_settlement）
+    // 均按扣减退款与已确认金额更正后的净实付校验批复上限，避免退款或调减更正后再补付抛 400 或破坏重放。
+    const [refunds, corrections] = await Promise.all([
+      typeof refundClient?.aggregate === "function"
+        ? refundClient.aggregate({
+            where: { paymentRequestId: request.id, executionType: "payment_execution" },
+            _sum: { amountCents: true }
+          })
+        : Promise.resolve({ _sum: { amountCents: null } }),
+      typeof correctionClient?.aggregate === "function"
+        ? correctionClient.aggregate({
+            where: { paymentRequestId: request.id, status: "confirmed" },
+            _sum: { amountDeltaCents: true }
+          })
+        : Promise.resolve({ _sum: { amountDeltaCents: null } })
+    ]);
+    executionTotalCents += (corrections._sum.amountDeltaCents ?? 0n) - (refunds._sum.amountCents ?? 0n);
+    if (executionTotalCents > approvedAmountCents || executionTotalCents < 0n ||
         (textAgreement && request.approvedAmountCents === null)) {
       throw new BadRequestException("付款执行累计金额超过付款申请批复金额");
     }

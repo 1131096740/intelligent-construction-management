@@ -2852,4 +2852,126 @@ describe("simple takeover historical paid capacity combinations (P0-6)", () => {
     expect(dueCap.occupiedCents).toBe(100_000n);
     expect(dueCap.remainingCents).toBe(400_000n);
   });
+
+  it("P1-E: prevents double-deducting takeoverLevel='NONE' historical advance under scheduled deduction stage, and deducts unscheduled #559 system contract_advance payments", () => {
+    // (1) takeoverLevel='NONE' with scheduled advance deduction stage:
+    // paidCents=500,000 already includes advancePaidCents=300,000; MUST NOT deduct 300,000 a second time via advanceDeductionCents!
+    const noneLevelCap = settlementPaymentCapacity.calculateContractDuePaymentCapacityBigInt({
+      asOf: new Date("2026-07-01T00:00:00.000Z"),
+      contractAmountCents: 1_000_000n,
+      settlements: [
+        {
+          id: "s-open",
+          status: "effective",
+          amountCents: 600_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-1"
+        }
+      ],
+      paymentTermsStages: [
+        {
+          paymentTermsVersionId: "terms-1",
+          stageType: "progress",
+          basis: "current_settlement",
+          ratioBps: 10000,
+          fixedAmountCents: null,
+          triggerAnchor: "settlement_effective",
+          dueDays: 0
+        },
+        {
+          paymentTermsVersionId: "terms-1",
+          stageType: "advance",
+          basis: "contract_amount",
+          ratioBps: 3000,
+          fixedAmountCents: null,
+          triggerAnchor: "contract_effective",
+          dueDays: 0,
+          advanceDeductionMode: "per_settlement_ratio",
+          advanceDeductionRatioBps: 2000
+        }
+      ],
+      settlementArchiveFiles: [
+        { settlementId: "s-open", confirmedAt: new Date("2026-06-15T00:00:00.000Z") }
+      ],
+      paymentRequests: [],
+      advancePaymentRequests: [],
+      historicalBalance: {
+        paymentTermsVersionId: "terms-1",
+        takeoverLevel: "NONE",
+        balanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z"),
+        settledCents: 200_000n,
+        paidCents: 500_000n,
+        advancePaidCents: 300_000n,
+        advanceDeductedCents: 0n
+      }
+    });
+    expect(noneLevelCap).toEqual({
+      duePayableCents: 600_000n,
+      occupiedCents: 500_000n,
+      remainingCents: 100_000n,
+      advanceDeductionCents: 0n
+    });
+
+    // (2) Unscheduled #559 system contract_advance (no scheduled advance deduction stage):
+    // paid ¥200,000 + approved_pending_payment ¥100,000 MUST reduce remaining from ¥600,000 to ¥300,000!
+    const unscheduled559Cap = settlementPaymentCapacity.calculateContractDuePaymentCapacityBigInt({
+      asOf: new Date("2026-07-01T00:00:00.000Z"),
+      contractAmountCents: 1_000_000n,
+      settlements: [
+        {
+          id: "s-559",
+          status: "effective",
+          amountCents: 600_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-559"
+        }
+      ],
+      paymentTermsStages: [
+        {
+          paymentTermsVersionId: "terms-559",
+          stageType: "progress",
+          basis: "current_settlement",
+          ratioBps: 10000,
+          fixedAmountCents: null,
+          triggerAnchor: "settlement_effective",
+          dueDays: 0
+        }
+      ],
+      settlementArchiveFiles: [
+        { settlementId: "s-559", confirmedAt: new Date("2026-06-15T00:00:00.000Z") }
+      ],
+      paymentRequests: [],
+      advancePaymentRequests: [
+        {
+          paymentTermsVersionId: "terms-559",
+          status: "paid",
+          requestedAmountCents: 200_000n,
+          approvedAmountCents: 200_000n,
+          paidAmountCents: 200_000n
+        },
+        {
+          paymentTermsVersionId: null,
+          status: "approved_pending_payment",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 0n
+        },
+        {
+          // Short-closed advance (approved 150,000, paid 50,000, remaining withdrawn 100,000) => occupies only 50,000!
+          paymentTermsVersionId: "terms-559",
+          status: "partially_paid",
+          requestedAmountCents: 150_000n,
+          approvedAmountCents: 150_000n,
+          paidAmountCents: 50_000n,
+          remainingWithdrawnCents: 100_000n
+        }
+      ]
+    });
+    expect(unscheduled559Cap).toEqual({
+      duePayableCents: 600_000n,
+      occupiedCents: 350_000n,
+      remainingCents: 250_000n,
+      advanceDeductionCents: 0n
+    });
+  });
 });

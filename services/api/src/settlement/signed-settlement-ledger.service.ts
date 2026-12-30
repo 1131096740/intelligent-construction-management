@@ -232,7 +232,11 @@ export class SignedSettlementLedgerService {
     if (projectScopes.length === 0) return [];
 
     const settlements = await this.prisma.signedContractSettlement.findMany({
-      where: { projectId: { in: projectScopes }, state: "confirmed" },
+      where: {
+        projectId: { in: projectScopes },
+        state: "confirmed",
+        contractKind: { not: "upward" }
+      },
       orderBy: [{ reviewedAt: "desc" }, { createdAt: "desc" }]
     });
     if (settlements.length === 0) return [];
@@ -262,11 +266,14 @@ export class SignedSettlementLedgerService {
     const userNameById = new Map(users.map((user) => [user.id, user.name]));
 
     const visibleRows = settlements
-      .filter((settlement) =>
-        (roleKeysByProject.get(settlement.projectId) ?? []).some((role) =>
+      .filter((settlement) => {
+        if (settlement.contractKind === "upward") return false;
+        const source = asRecord(settlement.confirmedContractSource);
+        if (source.relationship === "upward") return false;
+        return (roleKeysByProject.get(settlement.projectId) ?? []).some((role) =>
           READ_ROLE_SET.has(role)
-        )
-      )
+        );
+      })
       .map((settlement) =>
         toLedgerRow(
           settlement,
