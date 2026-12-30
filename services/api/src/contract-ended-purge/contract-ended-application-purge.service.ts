@@ -159,9 +159,12 @@ export class ContractEndedApplicationPurgeService {
       select: { contractVersionId: true }
     });
     const resumableIds = [...new Set(resumableReceipts.map((receipt) => receipt.contractVersionId))];
+    const resumableIdSet = new Set(resumableIds);
     // Keep at least half of each batch available for fresh terminal candidates so stuck retryable receipts cannot starve new eligible rows.
     const initialResumableBudget =
-      resumableIds.length > 0 && limit > 1 ? Math.floor(limit / 2) : resumableIds.length;
+      resumableIds.length > 0 && limit > 1
+        ? Math.min(resumableIds.length, Math.floor(limit / 2))
+        : resumableIds.length;
     const processedIds = new Set<string>();
     const results: Array<"completed" | "retryable" | "skipped"> = [];
     let actionableCount = 0;
@@ -182,33 +185,27 @@ export class ContractEndedApplicationPurgeService {
       await runIds(resumableIds.slice(0, initialResumableBudget));
     }
 
-    let terminalCursorId: string | undefined;
     let terminalScanned = 0;
     while (actionableCount < limit && terminalScanned < maxTerminalScan) {
       const batchTake = Math.min(pageSize, maxTerminalScan - terminalScanned);
+      const excludedIds = [...new Set([...processedIds, ...resumableIdSet])];
       const terminalCandidates = await this.prisma.contractVersion.findMany({
         where: {
           status: { in: TERMINAL_STATUSES },
-          changeType: "original",
-          versionNo: 1,
-          baseVersionId: null,
-          supersedesVersionId: null,
-          copiedFromContractVersionId: null,
-          effectiveAt: null,
-          OR: [{ endedAt: { not: null } }, { firstSubmittedAt: { not: null } }]
+          OR: [{ endedAt: { not: null } }, { firstSubmittedAt: { not: null } }],
+          ...(excludedIds.length > 0 ? { NOT: { id: { in: excludedIds } } } : {})
         },
         orderBy: [{ endedAt: "asc" }, { id: "asc" }],
         take: batchTake,
-        ...(terminalCursorId ? { cursor: { id: terminalCursorId }, skip: 1 } : {}),
         select: { id: true }
       });
       if (!terminalCandidates.length) break;
       terminalScanned += terminalCandidates.length;
-      terminalCursorId = terminalCandidates.at(-1)?.id;
 
       const freshIds = terminalCandidates
         .map((candidate) => candidate.id)
-        .filter((id) => !processedIds.has(id));
+        .filter((id) => !processedIds.has(id) && !resumableIdSet.has(id));
+      if (!freshIds.length) break;
       for (const candidateId of freshIds) {
         if (actionableCount >= limit) break;
         await runIds([candidateId]);
