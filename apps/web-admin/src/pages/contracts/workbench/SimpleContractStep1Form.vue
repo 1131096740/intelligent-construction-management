@@ -35,6 +35,7 @@
             :relationship="pickerRelationship"
             :disabled="disabled || Boolean(contractTypeLocked)"
             :allow-change-supplement="mode !== 'takeover' && form.contractTypeKey === 'change_supplement'"
+            :reset-key="contractTypeResetKey"
             test-id-prefix="simple-contract-type-picker"
             @update:model-value="onContractTypeChange"
           />
@@ -488,6 +489,7 @@ const props = defineProps<{
   disabled?: boolean;
   projectLocked?: boolean;
   contractTypeLocked?: boolean;
+  contractTypeResetKey?: string | number;
   billExportDisabled?: boolean;
   partyAOptions?: Array<{ companyId: string; name: string; creditCode?: string | null }>;
   originalContract?: SimpleOriginalContractSummary | null;

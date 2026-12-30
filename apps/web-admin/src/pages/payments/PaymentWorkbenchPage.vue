@@ -205,10 +205,13 @@
           :message="settlementBlockedMessage"
           data-testid="payment-settlement-blocked-alert"
         >
-          <template #operation>
+          <template
+            v-if="showSettlementBlockedActions"
+            #operation
+          >
             <t-space size="small" break-line>
               <t-button
-                v-if="!isAffiliateContractFact"
+                v-if="!isAffiliateContractFact && canOpenSignedSettlementRegistration"
                 size="small"
                 variant="outline"
                 data-testid="payment-go-settlement-register-btn"
@@ -217,7 +220,7 @@
                 前往结算工作台登记结算
               </t-button>
               <t-button
-                v-else-if="canOpenProjectWorkbench"
+                v-else-if="isAffiliateContractFact && canOpenAffiliateSettlementRegistration"
                 size="small"
                 variant="outline"
                 data-testid="payment-go-project-workbench-btn"
@@ -785,13 +788,31 @@ const canOpenPaymentPlans = computed(() => {
     authStore.user.globalRoleKeys
   );
 });
+const SIGNED_SETTLEMENT_REGISTRATION_ROLE_SET = new Set<string>([
+  "contract_staff",
+  "contract_director"
+]);
+const canOpenSignedSettlementRegistration = computed(() => {
+  if (!authStore?.user) return false;
+  return [
+    ...(authStore.user.roleKeys ?? []),
+    ...(authStore.user.globalRoleKeys ?? [])
+  ].some((role) => SIGNED_SETTLEMENT_REGISTRATION_ROLE_SET.has(role));
+});
 const canOpenProjectWorkbench = computed(() => {
-  if (!authStore?.user) return true;
+  if (!authStore?.user) return false;
   return hasNavigationEntryAccess(
     "project_workbench",
     authStore.user.roleKeys,
     authStore.user.globalRoleKeys
   );
+});
+const canOpenAffiliateSettlementRegistration = computed(() => {
+  if (!authStore?.user || !canOpenProjectWorkbench.value) return false;
+  return canPerform("project.affiliate_settlement_fact.record", [
+    ...(authStore.user.roleKeys ?? []),
+    ...(authStore.user.globalRoleKeys ?? [])
+  ]);
 });
 const canCreatePaymentPlan = computed(() => {
   if (!authStore?.user) return false;
@@ -1057,6 +1078,13 @@ const canViewSelectedContractDetail = computed(() =>
       selectedContract.value.contractId
   )
 );
+const showSettlementBlockedActions = computed(() =>
+  Boolean(
+    (!isAffiliateContractFact.value && canOpenSignedSettlementRegistration.value) ||
+      (isAffiliateContractFact.value && canOpenAffiliateSettlementRegistration.value) ||
+      canViewSelectedContractDetail.value
+  )
+);
 const showSettlementBlockedGuidance = computed(() => {
   if (!selectedContract.value || contractPaymentRoute.value !== "settlement_required") {
     return false;
@@ -1093,6 +1121,18 @@ const settlementBlockedTitle = computed(() => {
   return `当前合同为${categoryLabel}（需先结算后付款），暂不可直接付款`;
 });
 const settlementBlockedMessage = computed(() => {
+  if (isAffiliateContractFact.value) {
+    if (canOpenAffiliateSettlementRegistration.value) {
+      return "当前暂无可用的已确认表外结算，请先在项目工作台登记并确认表外结算；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+    }
+    return "当前暂无可用的已确认表外结算，请联系合同部在项目工作台补录并确认表外结算；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+  }
+  if (!canOpenSignedSettlementRegistration.value) {
+    if (canSwitchToContractAdvance.value) {
+      return "当前暂无可用的已确认结算，请联系合同员或合同部主管在结算工作台补录已签结算。如需先款后货可切换上方「合同预付款」；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+    }
+    return "当前暂无可用的已确认结算，请联系合同员或合同部主管在结算工作台补录已签结算；若本协议无需结算、属建档误选，请联系合同部主管核对。";
+  }
   if (canSwitchToContractAdvance.value) {
     return "当前暂无可用的已确认结算。如需先款后货可切换上方「合同预付款」；若本协议无需结算、属建档误选，请联系合同部主管核对。";
   }
@@ -2449,7 +2489,7 @@ function goToTemporaryContractAdvances() {
 
 function goToSignedSettlementRegistration() {
   if (isAffiliateContractFact.value) {
-    if (!canOpenProjectWorkbench.value) return;
+    if (!canOpenAffiliateSettlementRegistration.value) return;
     void router.push(
       createForm.projectId
         ? { path: "/项目经营", query: { projectId: createForm.projectId } }
@@ -2457,9 +2497,18 @@ function goToSignedSettlementRegistration() {
     );
     return;
   }
+  if (!canOpenSignedSettlementRegistration.value) return;
+  const query: Record<string, string> = {};
+  if (createForm.projectId) {
+    query.projectId = createForm.projectId;
+  }
+  const contractId = selectedContract.value?.contractId?.trim();
+  if (contractId) {
+    query.contractId = contractId;
+  }
   void router.push(
-    createForm.projectId
-      ? { path: "/结算工作台/已签登记", query: { projectId: createForm.projectId } }
+    Object.keys(query).length > 0
+      ? { path: "/结算工作台/已签登记", query }
       : "/结算工作台/已签登记"
   );
 }

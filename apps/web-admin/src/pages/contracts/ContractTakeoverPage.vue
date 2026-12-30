@@ -636,6 +636,7 @@
           :version-id="snapshot?.version.id ?? ''"
           :project-locked="Boolean(snapshot && snapshot.version.versionNo > 1)"
           :contract-type-locked="false"
+          :contract-type-reset-key="contractTypeResetKey"
           :bill-export-disabled="false"
           :party-a-options="partyAOptions"
           :is-self-operated-project="isSelfOperatedProject"
@@ -1460,7 +1461,7 @@ function emptyTakeoverForm(): SimpleContractForm {
   return {
     contractName: "",
     contractNo: "",
-    contractTypeKey: "material_purchase",
+    contractTypeKey: "",
     contractRelationship: "in_ledger",
     partyA: { name: "" },
     partyB: { name: "" },
@@ -1701,6 +1702,7 @@ const takeoverId = ref("");
 const projectId = ref("");
 const snapshot = ref<SimpleTakeoverSnapshot | null>(null);
 const form = ref<SimpleContractForm>(emptyTakeoverForm());
+const contractTypeResetKey = ref(0);
 const notionBill = ref<NotionBillDocument>(emptyNotionBill());
 const signedScans = ref<SimpleContractFile[]>([]);
 const pendingScans = ref<Array<{ id: string; file: File }>>([]);
@@ -2446,6 +2448,7 @@ function startCreate(initialRelationship?: SimpleContractForm["contractRelations
   takeoverId.value = "";
   projectId.value = filterProjectId.value || (projects.value.length === 1 ? projects.value[0].value : "");
   form.value = emptyTakeoverForm();
+  contractTypeResetKey.value += 1;
   if (initialRelationship === "in_ledger" || initialRelationship === "affiliate" || initialRelationship === "upward") {
     form.value.contractRelationship = initialRelationship;
   }

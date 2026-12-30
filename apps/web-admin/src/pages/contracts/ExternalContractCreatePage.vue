@@ -68,7 +68,11 @@ const applicationType = ref<ExternalContractApplicationType>(
 );
 const projectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
 const contractTypeKey = ref<ExternalContractTypeKey | "">("");
-const contractTypePickerRef = ref<{ primaryCategory: ContractPrimaryCategoryKey | "" } | null>(null);
+const contractTypePickerResetKey = ref(0);
+const contractTypePickerRef = ref<{
+  primaryCategory: ContractPrimaryCategoryKey | "";
+  reset?: () => void;
+} | null>(null);
 const contractName = ref("");
 const paperContractNumber = ref("");
 const counterpartyName = ref("");
@@ -246,6 +250,7 @@ function resetFormFieldsForCreateMode() {
   applicationType.value = route.query.type === "upward" ? "upward" : "outside";
   projectId.value = typeof route.query.projectId === "string" ? route.query.projectId : "";
   contractTypeKey.value = "";
+  contractTypePickerResetKey.value += 1;
   contractName.value = "";
   paperContractNumber.value = "";
   counterpartyName.value = "";
@@ -624,6 +629,7 @@ const actionBarAmountCents = computed(() => {
 function handleCreateAnother() {
   submittedResult.value = null;
   contractTypeKey.value = "";
+  contractTypePickerResetKey.value += 1;
   contractName.value = "";
   paperContractNumber.value = "";
   counterpartyName.value = "";
@@ -900,6 +906,7 @@ onMounted(() => {
             :model-value="contractTypeKey"
             :relationship="applicationType === 'upward' ? 'upward' : 'outside'"
             :disabled="loading || saving"
+            :reset-key="contractTypePickerResetKey"
             test-id-prefix="ext-contract-type-picker"
             @update:model-value="onContractTypeChange"
           />

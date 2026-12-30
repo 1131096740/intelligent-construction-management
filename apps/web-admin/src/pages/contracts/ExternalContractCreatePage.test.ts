@@ -73,6 +73,7 @@ type CreateBindings = {
   applicationType: Ref<"outside" | "upward">;
   projectId: Ref<string>;
   contractTypeKey: Ref<string>;
+  contractTypePickerResetKey: Ref<number>;
   contractName: Ref<string>;
   counterpartyName: Ref<string>;
   amountYuan: Ref<string>;
@@ -82,6 +83,7 @@ type CreateBindings = {
   advanceLimitYuan: Ref<string>;
   advanceTermsSummary: Ref<string>;
   buildPayload: () => unknown;
+  handleCreateAnother: () => void;
   loadInitialData: () => Promise<void>;
 };
 
@@ -310,12 +312,20 @@ describe("ExternalContractCreatePage contract type options and legacy hydration"
       });
       expect(mocks.getDetail).toHaveBeenCalledWith("app-B");
 
-      // Switch from ?editId=app-B back to create mode (no editId)
+      // Switch from ?editId=app-B back to create mode (no editId) -> increments picker resetKey
+      const resetKeyBeforeClear = bindings.contractTypePickerResetKey.value;
       routeState.query = {};
       await vi.waitFor(() => {
         expect(bindings.contractName.value).toBe("");
         expect(bindings.contractTypeKey.value).toBe("");
       });
+      expect(bindings.contractTypePickerResetKey.value).toBeGreaterThan(resetKeyBeforeClear);
+
+      // Clicking "继续新建下一份" also clears contractTypeKey and increments picker resetKey
+      const resetKeyBeforeAnother = bindings.contractTypePickerResetKey.value;
+      bindings.handleCreateAnother();
+      expect(bindings.contractTypeKey.value).toBe("");
+      expect(bindings.contractTypePickerResetKey.value).toBe(resetKeyBeforeAnother + 1);
     } finally {
       scope.stop();
     }

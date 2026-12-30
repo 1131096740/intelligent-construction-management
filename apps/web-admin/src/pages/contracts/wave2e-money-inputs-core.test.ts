@@ -46,6 +46,10 @@ interface TakeoverSetupBindings {
     amountYuan: number | null;
     amountNature?: string;
   }>;
+  contractTypeResetKey: Ref<number>;
+  hasContractType: Ref<boolean>;
+  canSave: Ref<boolean>;
+  hasCore: Ref<boolean>;
   signedScans: Ref<Array<{ id: string }>>;
   historicalSettledYuan: Ref<number>;
   historicalSettledYuanText: Ref<string>;
@@ -58,6 +62,8 @@ interface TakeoverSetupBindings {
   financeConfirmVisible: Ref<boolean>;
   canSubmitReview: Ref<boolean>;
   checks: Ref<Array<{ label: string; ready: boolean }>>;
+  startCreate: (initialRelationship?: "in_ledger" | "affiliate" | "upward") => void;
+  ensureSavedDraft: () => Promise<string | null>;
   handleHistoricalSettledInput: (value: string) => void;
   handleHistoricalPaidInput: (value: string) => void;
   openSubmitConfirmDialog: () => void;
@@ -171,7 +177,9 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
     const { scope, bindings } = setupTakeoverPage();
 
     // Prepare core fields and scans so only settled amount validity decides readiness
+    expect(bindings.form.value.contractTypeKey).toBe("");
     bindings.projectId.value = "proj-1";
+    bindings.form.value.contractTypeKey = "material_purchase";
     bindings.form.value.contractName = "测试历史合同";
     bindings.form.value.partyA.name = "甲方";
     bindings.form.value.partyB.name = "乙方";
@@ -239,5 +247,42 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
     expect(bindings.historicalSettledYuan.value).toBe(12000.25);
 
     scope.stop();
+  });
+
+  it("Handfeel B: keeps takeover empty form contractTypeKey blank, blocks draft save/submit until selected, and bumps resetKey on startCreate", async () => {
+    const { scope, bindings } = setupTakeoverPage();
+    try {
+      expect(bindings.form.value.contractTypeKey).toBe("");
+      expect(bindings.hasContractType.value).toBe(false);
+
+      const initialResetKey = bindings.contractTypeResetKey.value;
+      bindings.startCreate();
+      expect(bindings.form.value.contractTypeKey).toBe("");
+      expect(bindings.contractTypeResetKey.value).toBe(initialResetKey + 1);
+
+      bindings.projectId.value = "proj-1";
+      bindings.form.value.contractName = "未选类型历史合同";
+      bindings.form.value.partyA.name = "甲方";
+      bindings.form.value.partyB.name = "乙方";
+      bindings.form.value.amountYuan = 80000;
+      bindings.signedScans.value = [{ id: "scan-1" }];
+
+      expect(bindings.hasContractType.value).toBe(false);
+      expect(bindings.canSave.value).toBe(false);
+      expect(bindings.hasCore.value).toBe(false);
+      expect(bindings.canSubmitReview.value).toBe(false);
+
+      const savedId = await bindings.ensureSavedDraft();
+      expect(savedId).toBeNull();
+      expect(bindings.error.value).toContain("请先选择合同类型");
+
+      bindings.form.value.contractTypeKey = "other";
+      expect(bindings.hasContractType.value).toBe(true);
+      expect(bindings.canSave.value).toBe(true);
+      expect(bindings.hasCore.value).toBe(true);
+      expect(bindings.canSubmitReview.value).toBe(true);
+    } finally {
+      scope.stop();
+    }
   });
 });

@@ -163,6 +163,8 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain('data-testid="takeover-checklist-contract-type"');
     expect(page).toContain('data-testid="takeover-summary-contract-type"');
     expect(page).toContain("合同类型与结算口径");
+    expect(page).toContain('contractTypeKey: ""');
+    expect(page).toContain(':contract-type-reset-key="contractTypeResetKey"');
     expect(page).toContain("if (!hasContractType.value)");
     expect(page).toContain('if (effectiveRelationship === "upward" && isDirectPaymentContract(form.value.contractTypeKey))');
   });

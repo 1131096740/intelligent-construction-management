@@ -181,7 +181,11 @@ const voidDialogFacts = computed(() => {
   ];
 });
 const contractForm = ref(createContractForm());
-const contractTypePickerRef = ref<{ primaryCategory: ContractPrimaryCategoryKey | "" } | null>(null);
+const contractTypePickerResetKey = ref(0);
+const contractTypePickerRef = ref<{
+  primaryCategory: ContractPrimaryCategoryKey | "";
+  reset?: () => void;
+} | null>(null);
 const settlementForm = ref(createSettlementForm());
 const settlementRelationship = ref<"outside" | "upward">("outside");
 const paymentForm = ref(createPaymentForm());
@@ -562,7 +566,10 @@ function openRecord(type: RecordType) {
   recordMode.value = "original";
   recordError.value = "";
   evidenceFiles.value = [];
-  if (type === "contract") contractForm.value = createContractForm();
+  if (type === "contract") {
+    contractForm.value = createContractForm();
+    contractTypePickerResetKey.value += 1;
+  }
   if (type === "settlement") { settlementForm.value = createSettlementForm(); settlementRelationship.value = "outside"; }
   if (type === "payment") paymentForm.value = createPaymentForm();
   recordVisible.value = true;
@@ -2044,6 +2051,7 @@ function errorMessage(error: unknown, fallback: string) {
               :model-value="contractForm.contractType"
               relationship="outside"
               :disabled="recordMode !== 'original'"
+              :reset-key="contractTypePickerResetKey"
               test-id-prefix="affiliate-contract-type-picker"
               @update:model-value="onContractTypeChange"
             />

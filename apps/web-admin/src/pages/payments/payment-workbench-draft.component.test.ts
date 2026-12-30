@@ -1,6 +1,10 @@
-import { effectScope, nextTick, reactive } from "vue";
+import type { RoleKey } from "@jiangkong/shared-domain";
+import { createSSRApp, defineComponent, effectScope, h, nextTick, reactive } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserFormDraftDetail } from "../../api/user-form-draft.api";
+import { useAuthStore } from "../../auth/auth.store";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 
 const runtime = vi.hoisted(() => ({
   route: {
@@ -99,8 +103,12 @@ interface WorkbenchBindings {
   selectedContractAmountText: { value: string };
   selectedContractAllowedMethodsSummary: { value: string };
   showSettlementBlockedGuidance: { value: boolean };
+  showSettlementBlockedActions: { value: boolean };
   settlementBlockedTitle: { value: string };
   settlementBlockedMessage: { value: string };
+  canOpenSignedSettlementRegistration: { value: boolean };
+  canOpenProjectWorkbench: { value: boolean };
+  canOpenAffiliateSettlementRegistration: { value: boolean };
   canViewSelectedContractDetail: { value: boolean };
   payableContractCount: { value: number };
   showNoPayableContractsNotice: { value: boolean };
@@ -132,7 +140,25 @@ interface WorkbenchBindings {
   submitCreatePayment: () => Promise<void>;
 }
 
-function setupWorkbench() {
+function setAuthenticatedRoles(roleKeys: RoleKey[], globalRoleKeys: RoleKey[] = []) {
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
+  const authStore = useAuthStore();
+  authStore.user = {
+    id: "user-1",
+    name: "测试人员",
+    phone: "13800138000",
+    mustChangePassword: false,
+    roleKeys,
+    globalRoleKeys
+  };
+  return storeRegistry;
+}
+
+function setupWorkbench(roleKeys?: RoleKey[], globalRoleKeys: RoleKey[] = []) {
+  if (roleKeys) {
+    setAuthenticatedRoles(roleKeys, globalRoleKeys);
+  }
   const scope = effectScope();
   const bindings = scope.run(() =>
     (
@@ -145,8 +171,109 @@ function setupWorkbench() {
   return { bindings, scope };
 }
 
+function passthroughStub(name: string, tag = "div") {
+  return defineComponent({
+    name,
+    inheritAttrs: false,
+    setup(_props, { attrs, slots }) {
+      return () =>
+        h(tag, { "data-stub": name, ...attrs }, [
+          slots.default?.(),
+          slots.header?.(),
+          slots.actions?.(),
+          slots.operation?.()
+        ]);
+    }
+  });
+}
+
+async function renderBlockedAlertHtml(options: {
+  roleKeys: RoleKey[];
+  globalRoleKeys?: RoleKey[];
+  contractOptionValue: string;
+}) {
+  const storeRegistry = setAuthenticatedRoles(options.roleKeys, options.globalRoleKeys ?? []);
+  let captured: WorkbenchBindings | undefined;
+  const sfc = PaymentWorkbenchPage as unknown as {
+    setup: (props: object, ctx: { expose: () => void; emit: () => void }) => WorkbenchBindings;
+    render?: (...args: unknown[]) => unknown;
+    ssrRender?: (...args: unknown[]) => unknown;
+  };
+  const Wrapped = defineComponent({
+    ...sfc,
+    setup(props, ctx) {
+      const result = sfc.setup(props, ctx as unknown as { expose: () => void; emit: () => void });
+      captured = result;
+      return result;
+    }
+  });
+  const app = createSSRApp({
+    render: () => h(Wrapped)
+  });
+  app.use(storeRegistry);
+  for (const name of [
+    "TAlert",
+    "TButton",
+    "TDialog",
+    "TInput",
+    "TInputNumber",
+    "TRadio",
+    "TRadioGroup",
+    "TSelect",
+    "TSpace",
+    "TTag",
+    "TTextarea"
+  ]) {
+    app.component(name, passthroughStub(name, name === "TButton" ? "button" : "div"));
+  }
+  // Prime setup once, trigger onMounted + select contract, then render snapshot
+  const preScope = effectScope();
+  await renderToString(app);
+  if (!captured) {
+    preScope.stop();
+    throw new Error("PaymentWorkbenchPage setup did not run");
+  }
+  for (const hook of runtime.mounted) {
+    await hook();
+  }
+  captured.createForm.contractOptionValue = options.contractOptionValue;
+  captured.clearContractSelectionState(true);
+  await nextTick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const secondApp = createSSRApp({
+    render: () =>
+      h(
+        defineComponent({
+          setup: () => captured!,
+          render: sfc.render,
+          ssrRender: sfc.ssrRender
+        })
+      )
+  });
+  secondApp.use(storeRegistry);
+  for (const name of [
+    "TAlert",
+    "TButton",
+    "TDialog",
+    "TInput",
+    "TInputNumber",
+    "TRadio",
+    "TRadioGroup",
+    "TSelect",
+    "TSpace",
+    "TTag",
+    "TTextarea"
+  ]) {
+    secondApp.component(name, passthroughStub(name, name === "TButton" ? "button" : "div"));
+  }
+  const html = await renderToString(secondApp);
+  preScope.stop();
+  return { html, bindings: captured };
+}
+
 describe("PaymentWorkbenchPage unified draft integration", () => {
   beforeEach(() => {
+    setActiveStoreRegistry(undefined);
     runtime.route = reactive({
       path: "/付款工作台",
       query: {},
@@ -641,7 +768,7 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
       downstreamCapacity: null
     });
 
-    const { bindings, scope } = setupWorkbench();
+    const { bindings, scope } = setupWorkbench(["contract_staff"]);
     for (const hook of runtime.mounted) {
       await hook();
     }
@@ -664,6 +791,7 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     expect(bindings.selectedContractAmountText.value).toBe("¥120,000.00");
     expect(bindings.selectedContractAllowedMethodsSummary.value).toContain("合同预付款");
     expect(bindings.showSettlementBlockedGuidance.value).toBe(true);
+    expect(bindings.canOpenSignedSettlementRegistration.value).toBe(true);
     expect(bindings.settlementBlockedTitle.value).toBe(
       "当前合同为其他合同（需先结算后付款），暂不可直接付款"
     );
@@ -674,7 +802,7 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     bindings.goToSignedSettlementRegistration();
     expect(runtime.routerPush).toHaveBeenLastCalledWith({
       path: "/结算工作台/已签登记",
-      query: { projectId: "proj-1" }
+      query: { projectId: "proj-1", contractId: "con-other-1" }
     });
 
     bindings.goToSelectedContractDetail();
@@ -742,7 +870,7 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
       latestConfirmedSignedSettlement: null
     });
 
-    const { bindings, scope } = setupWorkbench();
+    const { bindings, scope } = setupWorkbench(["contract_director"]);
     for (const hook of runtime.mounted) {
       await hook();
     }
@@ -756,6 +884,7 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(bindings.showSettlementBlockedGuidance.value).toBe(true);
+    expect(bindings.canOpenAffiliateSettlementRegistration.value).toBe(true);
     expect(bindings.canViewSelectedContractDetail.value).toBe(false);
 
     bindings.goToSelectedContractDetail();
@@ -768,5 +897,162 @@ describe("PaymentWorkbenchPage unified draft integration", () => {
     });
 
     scope.stop();
+  });
+
+  it("hides 403-prone signed settlement button for comprehensive_staff and non-contract roles, while allowing contract_staff/contract_director with projectId + contractId", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "con-other-99",
+        contractVersionId: "cv-other-99",
+        contractNo: "HT-2026-QT99",
+        contractName: "办公物业服务合同",
+        counterparty: "物业服务公司",
+        contractTypeKey: "other",
+        amountCents: "9000000",
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: true,
+        canApplyContractDirectPayment: false,
+        settlements: []
+      }
+    ]);
+    runtime.fetchSignedSettlementPaymentBasis.mockResolvedValue({
+      confirmedYuan: "0.00",
+      latestConfirmed: null,
+      downstreamCapacity: null
+    });
+
+    // 1. comprehensive_staff (综合员路雪娟): must NOT see settlement registration button and gets plain guidance.
+    const staffRender = await renderBlockedAlertHtml({
+      roleKeys: ["comprehensive_staff"],
+      contractOptionValue: "cv-other-99"
+    });
+    expect(staffRender.bindings.showSettlementBlockedGuidance.value).toBe(true);
+    expect(staffRender.bindings.canOpenSignedSettlementRegistration.value).toBe(false);
+    expect(staffRender.bindings.settlementBlockedMessage.value).toContain(
+      "请联系合同员或合同部主管在结算工作台补录已签结算"
+    );
+    expect(staffRender.html).not.toContain("payment-go-settlement-register-btn");
+    expect(staffRender.html).toContain("payment-view-contract-detail-btn");
+    staffRender.bindings.goToSignedSettlementRegistration();
+    expect(runtime.routerPush).not.toHaveBeenCalled();
+
+    // Other non-contract payment creators also cannot open signed settlement registration.
+    for (const deniedRole of [
+      "comprehensive_director",
+      "material_staff",
+      "material_director",
+      "engineering_director",
+      "project_manager"
+    ] as RoleKey[]) {
+      runtime.mounted.length = 0;
+      const { bindings, scope } = setupWorkbench([deniedRole]);
+      expect(bindings.canOpenSignedSettlementRegistration.value, deniedRole).toBe(false);
+      bindings.goToSignedSettlementRegistration();
+      expect(runtime.routerPush).not.toHaveBeenCalled();
+      scope.stop();
+    }
+
+    // 2. contract_staff: sees button and passes BOTH projectId and contractId.
+    runtime.mounted.length = 0;
+    const contractStaffRender = await renderBlockedAlertHtml({
+      roleKeys: ["contract_staff"],
+      contractOptionValue: "cv-other-99"
+    });
+    expect(contractStaffRender.bindings.canOpenSignedSettlementRegistration.value).toBe(true);
+    expect(contractStaffRender.html).toContain("payment-go-settlement-register-btn");
+    contractStaffRender.bindings.goToSignedSettlementRegistration();
+    expect(runtime.routerPush).toHaveBeenLastCalledWith({
+      path: "/结算工作台/已签登记",
+      query: { projectId: "proj-1", contractId: "con-other-99" }
+    });
+
+    // 3. contract_director: also allowed and passes BOTH projectId and contractId.
+    runtime.mounted.length = 0;
+    const { bindings: directorBindings, scope: directorScope } = setupWorkbench(["contract_director"]);
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+    directorBindings.createForm.contractOptionValue = "cv-other-99";
+    directorBindings.clearContractSelectionState(true);
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(directorBindings.canOpenSignedSettlementRegistration.value).toBe(true);
+    directorBindings.goToSignedSettlementRegistration();
+    expect(runtime.routerPush).toHaveBeenLastCalledWith({
+      path: "/结算工作台/已签登记",
+      query: { projectId: "proj-1", contractId: "con-other-99" }
+    });
+    directorScope.stop();
+  });
+
+  it("shows off-book affiliate settlement jump button only for roles with both /项目经营 access and project.affiliate_settlement_fact.record", async () => {
+    runtime.fetchPaymentContractOptions.mockResolvedValue([
+      {
+        contractId: "aff-ledger-2",
+        contractVersionId: null,
+        contractSourceKind: "affiliate_contract_fact",
+        affiliateContractFactId: "aff-fact-2",
+        affiliateContractLedgerId: "aff-ledger-2",
+        paymentSubjectType: "affiliate",
+        contractNo: "BW-2026-QT2",
+        contractName: "表外围挡协议",
+        counterparty: "围挡工程公司",
+        contractTypeKey: "other",
+        amountCents: "5000000",
+        contractStatus: "effective",
+        contractStatusLabel: "已生效",
+        canCreatePayment: true,
+        settlements: []
+      }
+    ]);
+    runtime.fetchAffiliateContractPaymentApplication.mockResolvedValue({
+      externalContractReference: "BW-2026-QT2",
+      affiliateNameSnapshot: "华筑建工",
+      isDirectPaymentContract: false,
+      amountNature: "fixed",
+      effectiveContractAmountCents: "5000000",
+      totalConfirmedSettledCents: "0",
+      actualPaidCents: "0",
+      proxyPaidCents: "0",
+      outstandingPaymentRequestCents: "0",
+      remainingSettlementPayableCents: "0",
+      remainingDirectPaymentCents: null,
+      settlementFacts: [],
+      latestConfirmedSignedSettlement: null
+    });
+
+    // contract_director has both /项目经营 access and project.affiliate_settlement_fact.record -> button visible.
+    const directorRender = await renderBlockedAlertHtml({
+      roleKeys: ["contract_director"],
+      contractOptionValue: "aff-fact-2"
+    });
+    expect(directorRender.bindings.canOpenAffiliateSettlementRegistration.value).toBe(true);
+    expect(directorRender.bindings.showSettlementBlockedActions.value).toBe(true);
+    expect(directorRender.html).toContain("payment-go-project-workbench-btn");
+
+    // Roles with only read-only /项目经营 (project_manager, comprehensive_director, material_director),
+    // only record perm without /项目经营 (contract_staff), or neither (comprehensive_staff) -> button hidden.
+    for (const deniedRole of [
+      "project_manager",
+      "comprehensive_director",
+      "material_director",
+      "contract_staff",
+      "comprehensive_staff",
+      "material_staff"
+    ] as RoleKey[]) {
+      runtime.mounted.length = 0;
+      runtime.routerPush.mockReset();
+      const render = await renderBlockedAlertHtml({
+        roleKeys: [deniedRole],
+        contractOptionValue: "aff-fact-2"
+      });
+      expect(render.bindings.canOpenAffiliateSettlementRegistration.value, deniedRole).toBe(false);
+      expect(render.bindings.showSettlementBlockedActions.value, deniedRole).toBe(false);
+      expect(render.bindings.settlementBlockedMessage.value, deniedRole).toContain("请联系合同部");
+      expect(render.html, deniedRole).not.toContain("payment-go-project-workbench-btn");
+      render.bindings.goToSignedSettlementRegistration();
+      expect(runtime.routerPush, deniedRole).not.toHaveBeenCalled();
+    }
   });
 });

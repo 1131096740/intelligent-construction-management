@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
   placeholder?: string;
   selectAriaLabel?: string;
   testIdPrefix?: string;
+  resetKey?: string | number;
 }>(), {
   relationship: "inside",
   disabled: false,
@@ -27,7 +28,8 @@ const props = withDefaults(defineProps<{
   shortLabels: false,
   placeholder: "请选择合同类型",
   selectAriaLabel: "合同类型",
-  testIdPrefix: "contract-type-picker"
+  testIdPrefix: "contract-type-picker",
+  resetKey: 0
 });
 
 const emit = defineEmits<{
@@ -38,7 +40,7 @@ const emit = defineEmits<{
 const initial = resolvePickerStateFromModel(props.modelValue, props.relationship);
 const primaryCategory = ref<ContractPrimaryCategoryKey | "">(initial.primaryCategory);
 const otherSettlementMode = ref<OtherContractSettlementChoiceValue | "">(initial.otherMode);
-const awaitingOtherChoice = ref(false);
+const ignoringNextEmptyEcho = ref(false);
 
 const categoryOptions = computed(() =>
   getContractPrimaryCategoryOptions({
@@ -66,23 +68,44 @@ const standardCategoryHint = computed(() => {
   return "需先结算后付款 · 合同主管 1 岗复核已签结算后自动计入项目成本，支持合同预付款";
 });
 
+function reset() {
+  primaryCategory.value = "";
+  otherSettlementMode.value = "";
+  ignoringNextEmptyEcho.value = false;
+}
+
 watch(
-  () => props.modelValue,
-  (nextValue) => {
-    const clean = typeof nextValue === "string" ? nextValue.trim() : "";
+  () => props.resetKey,
+  () => {
+    const clean = typeof props.modelValue === "string" ? props.modelValue.trim() : "";
     if (!clean) {
-      if (awaitingOtherChoice.value && primaryCategory.value === "other" && !isUpward.value) {
-        return;
-      }
-      primaryCategory.value = "";
-      otherSettlementMode.value = "";
-      awaitingOtherChoice.value = false;
+      reset();
       return;
     }
     const resolved = resolvePickerStateFromModel(clean, props.relationship);
     primaryCategory.value = resolved.primaryCategory;
     otherSettlementMode.value = resolved.otherMode;
-    awaitingOtherChoice.value = false;
+    ignoringNextEmptyEcho.value = false;
+  }
+);
+
+watch(
+  () => props.modelValue,
+  (nextValue) => {
+    const clean = typeof nextValue === "string" ? nextValue.trim() : "";
+    if (!clean) {
+      if (ignoringNextEmptyEcho.value) {
+        ignoringNextEmptyEcho.value = false;
+        return;
+      }
+      primaryCategory.value = "";
+      otherSettlementMode.value = "";
+      return;
+    }
+    const resolved = resolvePickerStateFromModel(clean, props.relationship);
+    primaryCategory.value = resolved.primaryCategory;
+    otherSettlementMode.value = resolved.otherMode;
+    ignoringNextEmptyEcho.value = false;
   }
 );
 
@@ -90,7 +113,7 @@ watch(
   () => props.relationship,
   (nextRel) => {
     if (nextRel === "upward" && primaryCategory.value === "other") {
-      awaitingOtherChoice.value = false;
+      ignoringNextEmptyEcho.value = false;
       otherSettlementMode.value = "other";
       if (props.modelValue !== "other") {
         emit("update:modelValue", "other");
@@ -108,8 +131,13 @@ function onPrimaryCategoryChange(rawValue: unknown) {
   const next = resolvePickerEmissionOnCategoryChange(nextCategory, props.relationship);
   primaryCategory.value = next.primaryCategory;
   otherSettlementMode.value = next.otherMode;
-  awaitingOtherChoice.value = next.primaryCategory === "other" && !isUpward.value;
-  if (props.modelValue !== next.emittedValue) {
+  const willEmitValue = props.modelValue !== next.emittedValue;
+  ignoringNextEmptyEcho.value =
+    next.primaryCategory === "other" &&
+    !isUpward.value &&
+    next.emittedValue === "" &&
+    willEmitValue;
+  if (willEmitValue) {
     emit("update:modelValue", next.emittedValue);
     emit("change", next.emittedValue);
   }
@@ -120,7 +148,7 @@ function onOtherSettlementChange(rawValue: unknown) {
   const choice = typeof rawValue === "string" ? rawValue.trim() : "";
   if (choice !== "other" && choice !== "general_direct_payment") return;
   otherSettlementMode.value = choice;
-  awaitingOtherChoice.value = false;
+  ignoringNextEmptyEcho.value = false;
   if (props.modelValue !== choice) {
     emit("update:modelValue", choice);
     emit("change", choice);
@@ -132,6 +160,7 @@ defineExpose({
   otherSettlementMode,
   showOtherSettlementChoices,
   showOtherPendingWarning,
+  reset,
   onPrimaryCategoryChange,
   onOtherSettlementChange
 });
