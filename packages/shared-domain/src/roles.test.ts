@@ -121,11 +121,11 @@ describe("role constants", () => {
     expect([...CONTRACT_DRAFT_PRIVATE_READ_ROLES].some((role) => summary.has(role))).toBe(false);
   });
 
-  it("keeps the draft-private read set to the exact global draft roles", () => {
+  it("keeps the draft-private read set to contract_director only (excludes super_admin and employee)", () => {
     expect([...CONTRACT_DRAFT_PRIVATE_READ_ROLES].sort()).toEqual([
-      "contract_director",
-      "super_admin"
+      "contract_director"
     ]);
+    expect(CONTRACT_DRAFT_PRIVATE_READ_ROLES).not.toContain("super_admin");
     expect(CONTRACT_DRAFT_PRIVATE_READ_ROLES).not.toContain("employee");
   });
 

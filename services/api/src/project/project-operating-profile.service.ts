@@ -9,6 +9,8 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  ACTION_REQUIRED_ROLES,
+  CONTRACT_LEDGER_READ_ROLE_KEYS,
   PROJECT_OPERATING_TAKEOVER_STATUSES,
   PROJECT_OPERATING_TAKEOVER_STATUS_LABELS,
   type ProjectContractingMode,
@@ -102,7 +104,22 @@ export class ProjectOperatingProfileService {
   }
 
   async listParticipatingCompanyOptions(projectId: string, actorUserId: string) {
-    await this.assertCanMaintainBusinessEntry(projectId, actorUserId);
+    const user = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { id: true, isActive: true }
+    });
+    if (!user?.isActive) {
+      throw new ForbiddenException("当前账号已停用或不存在，无权查看项目参与公司选项");
+    }
+    const allowed = await this.hasParticipatingCompanyOptionsReadRole(actorUserId, projectId);
+    if (!allowed) {
+      throw new ForbiddenException("当前账号缺少查看该项目参与公司选项的岗位权限");
+    }
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId, isActive: true },
+      select: { id: true }
+    });
+    if (!project) throw new NotFoundException("项目不存在或已停用，请刷新后重试");
     return this.prisma.companyEntity.findMany({
       where: { isActive: true, dataStatus: "complete" },
       select: { id: true, name: true, unifiedSocialCreditCode: true },
@@ -831,6 +848,37 @@ export class ProjectOperatingProfileService {
     client: Prisma.TransactionClient | PrismaService = this.prisma
   ) {
     const allowed = new Set<string>(PROJECT_OVERVIEW_READ_POSITION_KEYS);
+    const [scopedPositions, projectMembers] = await Promise.all([
+      client.userPosition.findMany({
+        where: { userId: actorUserId, OR: [{ projectId: null }, { projectId }] },
+        select: { positionId: true }
+      }),
+      client.projectMember.findMany({
+        where: { userId: actorUserId, projectId },
+        select: { positionKey: true }
+      })
+    ]);
+    if (projectMembers.some((row) => allowed.has(row.positionKey))) {
+      return true;
+    }
+    const positionIds = [...new Set(scopedPositions.map((row) => row.positionId))];
+    if (!positionIds.length) return false;
+    const positions = await client.position.findMany({
+      where: { id: { in: positionIds } },
+      select: { key: true }
+    });
+    return positions.some((row) => allowed.has(row.key));
+  }
+
+  private async hasParticipatingCompanyOptionsReadRole(
+    actorUserId: string,
+    projectId: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma
+  ) {
+    const allowed = new Set<string>([
+      ...ACTION_REQUIRED_ROLES["fund_flow.read"],
+      ...CONTRACT_LEDGER_READ_ROLE_KEYS
+    ]);
     const [scopedPositions, projectMembers] = await Promise.all([
       client.userPosition.findMany({
         where: { userId: actorUserId, OR: [{ projectId: null }, { projectId }] },

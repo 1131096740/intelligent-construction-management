@@ -85,7 +85,7 @@ describe("跨页面统一签约关系台账", () => {
     expect(result.totals.map((r) => [r.relationship, r.knownAmountCents])).toEqual([["inside", "400000000"], ["upward", "600000000"], ["owner", "900000000"]]);
     expect(result.rows.find((r) => r.id === "s2")?.accountingEffect).toContain("不计收入或成本");
   });
-  it("确认的新结算保留四位精度，原整数分台账字段不被四舍五入覆盖", async () => {
+  it("确认的新结算保留四位精度，明细不舍入且汇总 knownAmountCents 按精确总和对齐不归零", async () => {
     const { service, tx } = harness();
     tx.settlement.findMany.mockResolvedValue([{ id: "legacy", contractId: "c", contractVersionId: "v2", code: "JS1", amountCents: 1000n, createdAt: date }]);
     tx.$queryRaw.mockResolvedValueOnce([{ database: "local", role: "application", xid: "1", backend: "2", expires: "1234567890" }]);
@@ -98,7 +98,7 @@ describe("跨页面统一签约关系台账", () => {
       }, amountYuan: "-8.0001" }] }]);
     const result = await service.list("actor", { section: "settlements" });
     expect(result.rows.find(r => r.id === "signed")).toMatchObject({ amountYuan: "-8.0001", amountCents: null, reference: "纸质编号", name: "确认时合同名", signingParty: "历史付款主体", counterparty: "历史供应商" });
-    expect(result.totals).toEqual([expect.objectContaining({ knownAmountCents: "1000", knownAmountYuan: "1.9999", count: 2, unknownAmountCount: 0 })]);
+    expect(result.totals).toEqual([expect.objectContaining({ knownAmountCents: "200", knownAmountYuan: "1.9999", count: 2, unknownAmountCount: 0 })]);
   });
   it("当精确4位元合计恰为整分时同步更新 knownAmountCents，消除同 JSON 34000000 vs 355000.0000 矛盾", async () => {
     const { service, tx } = harness();
@@ -1328,6 +1328,181 @@ describe("跨页面统一签约关系台账", () => {
       })
     );
     expect(contractsRes.rows.find((r) => r.id === "oc-b11")?.amountCents).toBe("12000000");
+  });
+
+  it("P0 RBAC: requireExportRole enforces per-project export permissions for dual-project users and blocks super_admin on contracts/receipts", async () => {
+    const { service, tx, visibility } = harness();
+    visibility.visibleProjectIdsInTransaction.mockResolvedValue(["pA", "pB"]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([
+        ["pA", ["contract_staff"]],
+        ["pB", ["project_manager"]]
+      ])
+    );
+    tx.project.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+      [
+        { id: "pA", name: "项目A" },
+        { id: "pB", name: "项目B" }
+      ].filter((p) => where.id.in.includes(p.id))
+    );
+    tx.contract.findMany.mockImplementation(async ({ where }: { where: { projectId: { in: string[] } } }) =>
+      [
+        { id: "cA", projectId: "pA", code: "HT-A", name: "项目A合同", counterparty: "供应商A" },
+        { id: "cB", projectId: "pB", code: "HT-B", name: "项目B合同", counterparty: "供应商B" }
+      ].filter((c) => where.projectId.in.includes(c.projectId))
+    );
+    tx.contractVersion.findMany.mockResolvedValue([
+      { id: "vA", contractId: "cA", versionNo: 1, signingSubjectType: "our_company", companyEntityIdSnapshot: "co1", companyEntityNameSnapshot: "甲公司", amountCents: 10000n, effectiveAt: date },
+      { id: "vB", contractId: "cB", versionNo: 1, signingSubjectType: "our_company", companyEntityIdSnapshot: "co1", companyEntityNameSnapshot: "甲公司", amountCents: 20000n, effectiveAt: date }
+    ]);
+    tx.projectAffiliateContractFact.findMany.mockResolvedValue([]);
+    tx.projectAffiliateCompanyContract.findMany.mockResolvedValue([]);
+
+    // 1. Explicit export of non-exportable project B MUST be rejected with 403
+    await expect(
+      service.list("dual-user", { section: "contracts", projectId: "pB" }, { requireExportRole: true })
+    ).rejects.toThrow("缺少导出所选项目台账的岗位权限");
+
+    // 2. Global export without projectId exports ONLY exportable project A (never project B!)
+    const exportedAll = await service.list("dual-user", { section: "contracts" }, { requireExportRole: true });
+    expect(exportedAll.rows.map((r) => r.projectId)).toEqual(["pA"]);
+
+    // 3. Payment export where pA lacks payment read (contract_staff) and pB lacks export role (project_manager) MUST reject
+    await expect(
+      service.list("dual-user", { section: "payments" }, { requireExportRole: true })
+    ).rejects.toThrow("缺少导出所选项目台账的岗位权限");
+
+    // 4. super_admin MUST be rejected on contracts and receipts (with and without projectId)
+    visibility.visibleProjectIdsInTransaction.mockResolvedValue(["pA"]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["pA", ["super_admin"]]]));
+    await expect(service.list("admin", { section: "contracts" })).rejects.toThrow("系统管理员仅限技术运维");
+    await expect(service.list("admin", { section: "contracts", projectId: "pA" })).rejects.toThrow("系统管理员仅限技术运维");
+    await expect(service.list("admin", { section: "receipts" })).rejects.toThrow("无权读取收款");
+    await expect(service.list("admin", { section: "receipts", projectId: "pA" })).rejects.toThrow("无权读取收款");
+  });
+
+  it("P1-5/P1-8/P1-9: enforces role-safe detailPaths, 4-decimal non-zero summary + economic review documentAmount preservation, and skips upward in payments", async () => {
+    const { service, tx, visibility } = harness();
+
+    // P1-5: contracts outside/upward detailPath -> empty for non-overview non-contract_staff (e.g. budget_staff), populated for contract_staff
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["budget_staff"]]]));
+    const budgetContracts = await service.list("u-budget", { section: "contracts" });
+    expect(budgetContracts.rows.find((r) => r.id === "e")?.detailPath).toBe("");
+    expect(budgetContracts.rows.find((r) => r.id === "u")?.detailPath).toBe("");
+
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["contract_staff"]]]));
+    const staffContracts = await service.list("u-staff", { section: "contracts" });
+    expect(staffContracts.rows.find((r) => r.id === "e")?.detailPath).toBe("/合同工作台/已签补录?type=outside&projectId=p");
+    expect(staffContracts.rows.find((r) => r.id === "u")?.detailPath).toBe("/合同工作台/已签补录?type=upward&projectId=p");
+
+    // P1-5: payments historical takeover & affiliate/proxy detailPath safety
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["comprehensive_staff"]]]));
+    tx.projectProxyPayment.findMany.mockResolvedValue([
+      { id: "pp-1", projectId: "p", contractId: "c", paidAt: date, amountCents: 1000n, affiliateNameSnapshot: "施企", paidTargetName: "班组" }
+    ]);
+    tx.projectAffiliatePaymentFact.findMany.mockResolvedValue([
+      { id: "apf-1", projectId: "p", contractLedgerId: "e", paymentRequestId: null, paidAt: date, amountCents: 2000n, effectDirection: "increase", affiliateNameSnapshot: "施企", counterpartyName: "班组" }
+    ]);
+    tx.contractProxyExecution.findMany.mockResolvedValue([
+      {
+        id: "cpe-1", projectId: "p", paymentRequestId: null, entryKind: "payment", amountCents: 3000n, occurredAt: date, status: "confirmed",
+        frozenSource: { contractRelationship: "inside", reference: "HT-1", counterparty: "乙", companyEntityId: "co1", debtor: { kind: "participating_company", id: "co1", name: "甲" }, actualPayer: { kind: "participating_company", id: "co2", name: "丙" }, payee: { kind: "counterparty", id: "cp1", name: "乙" } }
+      }
+    ]);
+    tx.contractTakeover.findMany.mockResolvedValue([
+      { id: "tk-up", contractId: "c-up", contractVersionId: "v-up", takeoverStatus: "confirmed", activatedAt: date, historicalPaidCents: 5000n },
+      { id: "tk-in", contractId: "c", contractVersionId: "v2", takeoverStatus: "confirmed", activatedAt: date, historicalPaidCents: 4000n }
+    ]);
+    tx.contractTakeoverHistoricalPayment.findMany.mockResolvedValue([
+      { id: "hp-up", takeoverId: "tk-up", amountCents: 5000n, paidAt: date, payerName: "施企" },
+      { id: "hp-in", takeoverId: "tk-in", amountCents: 4000n, paidAt: date, payerName: "甲公司" }
+    ]);
+    tx.contract.findMany.mockResolvedValue([
+      { id: "c", projectId: "p", code: "HT1", name: "钢筋", counterparty: "供应商" },
+      { id: "c-up", projectId: "p", code: "UP1", name: "对上合同", counterparty: "甲公司" }
+    ]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      { id: "v2", contractId: "c", versionNo: 2, signingSubjectType: "our_company", companyEntityIdSnapshot: "c1", companyEntityNameSnapshot: "我方甲", amountCents: 500000000n, effectiveAt: date, documentContentRevision: 1 },
+      {
+        id: "v-up",
+        contractId: "c-up",
+        versionNo: 1,
+        signingSubjectType: "upward",
+        affiliateAssignmentId: "aa-1",
+        affiliateBusinessPartyVersionId: "bpv-1",
+        affiliateNameSnapshot: "施企",
+        companyEntityIdSnapshot: "c1",
+        companyEntityNameSnapshot: "我方甲",
+        amountCents: 100000n,
+        effectiveAt: date,
+        documentContentRevision: 1
+      }
+    ]);
+    tx.paymentRequest.findMany.mockResolvedValue([
+      { id: "pr-up", contractId: "c-up", contractVersionId: "v-up", code: "FK-UP" }
+    ]);
+    tx.paymentExecution.findMany.mockResolvedValue([
+      { id: "pe-up", paymentRequestId: "pr-up", amountCents: 6000n, paidAt: date, paymentSubjectType: "our_company", companyEntityNameSnapshot: "我方甲" }
+    ]);
+
+    const compPayments = await service.list("u-comp-staff", { section: "payments" });
+    // comprehensive_staff lacks PROJECT_OVERVIEW_READ_ROLE_KEYS and HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS
+    expect(compPayments.rows.find((r) => r.id === "pp-1")?.detailPath).toBe("");
+    expect(compPayments.rows.find((r) => r.id === "apf-1")?.detailPath).toBe("");
+    expect(compPayments.rows.find((r) => r.id === "cpe-1")?.detailPath).toBe("");
+    expect(compPayments.rows.find((r) => r.id === "hp-in")?.detailPath).toBe("");
+    // P1-9: upward rows are skipped across ALL payment sources!
+    expect(compPayments.rows.find((r) => r.id === "hp-up")).toBeUndefined();
+    expect(compPayments.rows.find((r) => r.id === "pe-up")).toBeUndefined();
+    expect(compPayments.rows.every((r) => r.relationship !== "upward")).toBe(true);
+
+    // P1-8: 4-decimal-only summary never zeroes knownAmountCents, and economic review preserves documentAmountYuan/Cents
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([["p", ["contract_director"]]]));
+    tx.contract.findMany.mockResolvedValue([{ id: "c4", projectId: "p", code: "HT-4DEC", name: "四位小数合同", counterparty: "供应商" }]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      {
+        id: "v4", contractId: "c4", versionNo: 1, signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "c1", companyEntityNameSnapshot: "我方甲",
+        numericProtocolVersion: 2, amountCents: 10001n, amountYuan: "100.0050",
+        effectiveAt: date, documentContentRevision: 1
+      }
+    ]);
+    tx.projectAffiliateContractFact.findMany.mockResolvedValue([]);
+    tx.projectAffiliateCompanyContract.findMany.mockResolvedValue([]);
+    tx.projectOwnerContract.findMany.mockResolvedValue([]);
+    tx.contractEconomicReview.findMany.mockResolvedValue([
+      {
+        id: "rev-4", projectId: "p", status: "confirmed", confirmedAt: date, updatedAt: date,
+        leftSourceRef: "contract:c4",
+        rightSourceRef: "affiliate:other-ledger",
+        frozenSources: [{ ref: "contract:c4", version: "v4:1" }],
+        coverage: [
+          {
+            numericProtocolVersion: 2,
+            scope: "重叠范围",
+            leftAmountCents: null,
+            rightAmountCents: null,
+            leftAmountYuan: "10.0000",
+            rightAmountYuan: "10.0000",
+            owner: "right"
+          }
+        ]
+      }
+    ]);
+    const preciseReviewed = await service.list("u-dir", { section: "contracts" });
+    expect(preciseReviewed.rows[0]).toMatchObject({
+      id: "v4",
+      documentAmountYuan: "100.0050",
+      documentAmountCents: "10001",
+      amountYuan: "90.0050",
+      amountCents: null
+    });
+    expect(preciseReviewed.totals[0]).toMatchObject({
+      relationship: "inside",
+      knownAmountYuan: "90.0050",
+      knownAmountCents: "9001",
+      count: 1
+    });
   });
 
 });

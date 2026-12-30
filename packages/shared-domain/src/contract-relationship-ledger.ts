@@ -22,6 +22,8 @@ export interface ContractRelationshipLedgerRow {
   reference: string; name: string; signingParty: string; counterparty: string;
   companyEntityId: string | null; involvedCompanyIds?: string[]; actualPayer: string | null;
   documentAmountCents?: string;
+  /** Exact four-place original document amount when a 4-decimal contract row is adjusted or reviewed. */
+  documentAmountYuan?: string;
   /** Exact four-place amount when this fact uses the new settlement protocol. */
   amountYuan?: string;
   amountCents: string | null; amountLabel: string; occurredAt: string;

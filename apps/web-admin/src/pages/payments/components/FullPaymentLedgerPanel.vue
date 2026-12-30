@@ -530,9 +530,8 @@
 
 <script setup lang="ts">
 import {
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
   hasNavigationEntryAccess,
-  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  PROJECT_OVERVIEW_READ_ROLE_KEYS,
   type ContractRelationship,
   type ContractRelationshipLedger
 } from "@jiangkong/shared-domain";
@@ -598,11 +597,7 @@ const allActorRoleKeys = computed(() => [
   ...(auth.user?.globalRoleKeys ?? [])
 ]);
 
-const OPERATING_PROFILE_READ_ROLES = new Set<string>([
-  ...PROJECT_OVERVIEW_READ_ROLE_KEYS,
-  ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-  "contract_staff"
-]);
+const OPERATING_PROFILE_READ_ROLES = new Set<string>(CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS);
 
 const canReadOperatingProfile = computed(() =>
   allActorRoleKeys.value.some((role) => OPERATING_PROFILE_READ_ROLES.has(role))
@@ -634,6 +629,27 @@ const readonlySummaryVisible = ref(false);
 const readonlySummaryRow = ref<FullPaymentLedgerRow | null>(null);
 let projectProfileSeq = 0;
 let crossCountSeq = 0;
+let ledgerRequestSeq = 0;
+
+const appliedFilters = ref<{
+  sourceMode: "" | PaymentLedgerSourceMode;
+  projectId: string;
+  companyEntityId: string;
+  asOf: string;
+  keyword: string;
+  dateFrom: string;
+  dateTo: string;
+  sort: string;
+}>({
+  sourceMode: "",
+  projectId: "",
+  companyEntityId: "",
+  asOf: "",
+  keyword: "",
+  dateFrom: "",
+  dateTo: "",
+  sort: "occurredAt:desc"
+});
 
 function resolveInitialKeyword(): string {
   return (
@@ -700,14 +716,21 @@ const categoryOptions = computed(() => {
   return options;
 });
 
-const sourceModeOptions: ReadonlyArray<{ label: string; value: "" | PaymentLedgerSourceMode }> = [
-  { label: "全部实付来源", value: "" },
-  { label: "我方实付", value: "company_execution" },
-  { label: "历史接管期初", value: "legacy_takeover" },
-  { label: "表外施工企业实付", value: "affiliate_payment" },
-  { label: "跨主体代付", value: "proxy_execution" },
-  { label: "暂付款转挂", value: "temp_advance_conversion" }
-];
+const sourceModeOptions = computed<ReadonlyArray<{ label: string; value: "" | PaymentLedgerSourceMode }>>(() => {
+  const options: Array<{ label: string; value: "" | PaymentLedgerSourceMode }> = [
+    { label: "全部实付来源", value: "" },
+    { label: "我方实付", value: "company_execution" },
+    { label: "历史接管期初", value: "legacy_takeover" }
+  ];
+  if (!isSelectedProjectSelfOperated.value) {
+    options.push({ label: "表外施工企业实付", value: "affiliate_payment" });
+  }
+  options.push(
+    { label: "跨主体代付", value: "proxy_execution" },
+    { label: "暂付款转挂", value: "temp_advance_conversion" }
+  );
+  return options;
+});
 
 const companyEntityOptions = computed(() => {
   const merged = new Map<string, string>();
@@ -1118,8 +1141,14 @@ watch(
       if (seq !== projectProfileSeq) return;
       const selfOperated = resolveProjectContractingMode(profile) === "self_operated";
       isSelectedProjectSelfOperated.value = selfOperated;
-      if (selfOperated && filters.relationship === "outside") {
-        filters.relationship = "";
+      if (selfOperated) {
+        if (filters.relationship === "outside") {
+          filters.relationship = "";
+        }
+        if (filters.sourceMode === "affiliate_payment") {
+          filters.sourceMode = "";
+          void loadLedger();
+        }
       }
     } catch {
       if (seq !== projectProfileSeq) return;
@@ -1130,43 +1159,59 @@ watch(
 );
 
 async function loadLedger() {
+  const reqSeq = ++ledgerRequestSeq;
   loading.value = true;
   loadError.value = "";
+  const querySnapshot = {
+    sourceMode: filters.sourceMode,
+    projectId: filters.projectId,
+    companyEntityId: filters.companyEntityId,
+    asOf: filters.asOf,
+    keyword: filters.keyword.trim(),
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
+    sort: filters.sort || "occurredAt:desc"
+  };
+  appliedFilters.value = querySnapshot;
   try {
-    const activeSort = filters.sort || "occurredAt:desc";
-    ledger.value = await fetchContractRelationshipLedger({
+    const nextLedger = await fetchContractRelationshipLedger({
       section: "payments",
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
-      ...(filters.companyEntityId ? { companyEntityId: filters.companyEntityId } : {}),
-      ...(filters.asOf ? { asOf: filters.asOf } : {}),
-      ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      sort: activeSort
+      ...(querySnapshot.projectId ? { projectId: querySnapshot.projectId } : {}),
+      ...(querySnapshot.sourceMode ? { sourceMode: querySnapshot.sourceMode } : {}),
+      ...(querySnapshot.companyEntityId ? { companyEntityId: querySnapshot.companyEntityId } : {}),
+      ...(querySnapshot.asOf ? { asOf: querySnapshot.asOf } : {}),
+      ...(querySnapshot.keyword ? { keyword: querySnapshot.keyword } : {}),
+      ...(querySnapshot.dateFrom ? { dateFrom: querySnapshot.dateFrom } : {}),
+      ...(querySnapshot.dateTo ? { dateTo: querySnapshot.dateTo } : {}),
+      sort: querySnapshot.sort
     });
+    if (reqSeq !== ledgerRequestSeq) return;
+    ledger.value = nextLedger;
   } catch (failure) {
+    if (reqSeq !== ledgerRequestSeq) return;
     loadError.value = formatUnknownApiError(failure, "读取合同付款台账失败，请稍后重试");
   } finally {
-    loading.value = false;
+    if (reqSeq === ledgerRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
 async function exportFilteredLedger() {
   exporting.value = true;
+  const query = appliedFilters.value;
   try {
-    const activeSort = filters.sort || "occurredAt:desc";
     const blob = await exportContractRelationshipLedger({
       section: "payments",
       ...(filters.relationship ? { relationship: filters.relationship } : {}),
-      ...(filters.sourceMode ? { sourceMode: filters.sourceMode } : {}),
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.companyEntityId ? { companyEntityId: filters.companyEntityId } : {}),
-      ...(filters.asOf ? { asOf: filters.asOf } : {}),
-      ...(filters.keyword.trim() ? { keyword: filters.keyword.trim() } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      sort: activeSort
+      ...(query.sourceMode ? { sourceMode: query.sourceMode } : {}),
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.companyEntityId ? { companyEntityId: query.companyEntityId } : {}),
+      ...(query.asOf ? { asOf: query.asOf } : {}),
+      ...(query.keyword ? { keyword: query.keyword } : {}),
+      ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
+      ...(query.dateTo ? { dateTo: query.dateTo } : {}),
+      sort: query.sort || "occurredAt:desc"
     });
     saveBlob(blob, "合同付款台账.xlsx");
     toastSuccess("合同付款台账已按当前筛选导出，内容仅包含当前账号可见范围。");

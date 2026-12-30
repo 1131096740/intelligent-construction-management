@@ -1,6 +1,11 @@
 import "reflect-metadata";
 import { BadRequestException } from "@nestjs/common";
-import { OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import {
+  ACTION_REQUIRED_ROLES,
+  CONTRACT_LEDGER_READ_ROLE_KEYS,
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
+  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
@@ -438,7 +443,19 @@ describe("ProjectController authorization wiring", () => {
     ).toEqual([
       ...new Set([
         ...PROJECT_OVERVIEW_READ_POSITION_KEYS,
-        ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
+        ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+        ...CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS
+      ])
+    ]);
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_POSITIONS_KEY,
+        ProjectController.prototype.participatingCompanyOptions
+      )
+    ).toEqual([
+      ...new Set([
+        ...ACTION_REQUIRED_ROLES["fund_flow.read"],
+        ...CONTRACT_LEDGER_READ_ROLE_KEYS
       ])
     ]);
     expect(

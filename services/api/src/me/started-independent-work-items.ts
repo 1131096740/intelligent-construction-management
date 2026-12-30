@@ -11,6 +11,7 @@ export interface StartedAdditionalIndependentInput {
   projectNameById: ReadonlyMap<string, string>;
   evaluatedAt: Date;
   spotPilot?: SpotProcurementPilotService;
+  projectOverviewProjectSet?: ReadonlySet<string>;
 }
 
 function hasFindMany(prisma: PrismaService, modelName: string): boolean {
@@ -71,8 +72,10 @@ function resolveContractPartyA(
 export async function startedAdditionalIndependentWorkItems(
   input: StartedAdditionalIndependentInput
 ): Promise<WorkItem[]> {
-  const { prisma, userId, projectNameById, evaluatedAt, spotPilot } = input;
+  const { prisma, userId, projectNameById, evaluatedAt, spotPilot, projectOverviewProjectSet } = input;
   const items: WorkItem[] = [];
+  const canOpenProjectOverview = (projectId: string | null | undefined) =>
+    Boolean(projectId && (!projectOverviewProjectSet || projectOverviewProjectSet.has(projectId)));
   const projectName = (projectId: string | null | undefined, fallback = "公司日常") =>
     projectId ? (projectNameById.get(projectId) ?? "所属项目") : fallback;
 
@@ -695,7 +698,9 @@ export async function startedAdditionalIndependentWorkItems(
             currentNode: "待财务主管核验",
             nextAction: "查看核验进度",
             targetPath: row.projectId
-              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=payments`
+              ? canOpenProjectOverview(row.projectId)
+                ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=payments`
+                : `/付款工作台?projectId=${encodeURIComponent(row.projectId)}`
               : "/公司互转台账",
             stayedAt: row.createdAt
           });
@@ -730,7 +735,9 @@ export async function startedAdditionalIndependentWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "待财务主管确认",
             nextAction: "查看复核进度",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=payments`,
+            targetPath: canOpenProjectOverview(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=payments`
+              : `/付款工作台?projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.createdAt
           });
         }
@@ -764,7 +771,9 @@ export async function startedAdditionalIndependentWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: "待财务主管确认",
             nextAction: "查看复核进度",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=receipts`,
+            targetPath: canOpenProjectOverview(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=relationship-ledger&ledgerSection=receipts`
+              : `/合同工作台?projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.createdAt
           });
         }

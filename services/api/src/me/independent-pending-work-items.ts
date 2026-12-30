@@ -720,7 +720,9 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对合同信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=contract&recordId=${encodeURIComponent(row.id)}`,
+            targetPath: projectOverviewProjectSet.has(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=contract&recordId=${encodeURIComponent(row.id)}`
+              : `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -836,7 +838,9 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents),
             currentNode: requiresDirector ? "财务主管确认" : "财务确认",
             nextAction: mode === "started" ? "等待财务确认" : "核对付款信息依据并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=payment&recordId=${encodeURIComponent(row.id)}`,
+            targetPath: projectOverviewProjectSet.has(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&subTab=payment&recordId=${encodeURIComponent(row.id)}`
+              : `/付款工作台?projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -888,7 +892,9 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对挂靠公司合同并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&recordId=${encodeURIComponent(row.id)}`,
+            targetPath: projectOverviewProjectSet.has(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=affiliate-business&recordId=${encodeURIComponent(row.id)}`
+              : `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -994,7 +1000,9 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountCents, "无固定总价"),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对业主主合同并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=contracts&recordId=${encodeURIComponent(row.id)}`,
+            targetPath: projectOverviewProjectSet.has(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=contracts&recordId=${encodeURIComponent(row.id)}`
+              : `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId
@@ -1043,7 +1051,9 @@ export async function independentPendingWorkItems(
             amountText: formatCents(row.amountDeltaCents),
             currentNode: "合同主管确认",
             nextAction: mode === "started" ? "等待合同主管确认" : "核对业主补充协议并确认",
-            targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=contracts&recordId=${encodeURIComponent(row.id)}`,
+            targetPath: projectOverviewProjectSet.has(row.projectId)
+              ? `/项目经营?projectId=${encodeURIComponent(row.projectId)}&tab=contracts&recordId=${encodeURIComponent(row.id)}`
+              : `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`,
             stayedAt: row.updatedAt ?? row.createdAt
           },
           row.recordedByUserId

@@ -2539,6 +2539,8 @@ async function countFundsViewsInTransaction(
           THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
           WHEN claim."claimType" = 'loan' AND claim."loanFundingChannel" = 'public_cash'
           THEN GREATEST(claim."requestedAmountCents" - claim."voidedRemainingAmountCents" - claim."fundedAmountCents", 0)
+          WHEN (CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - COALESCE(claim."voidedRemainingAmountCents", 0) ELSE claim."companyPayableAmountCents" END) <= 0
+          THEN 0::bigint
           WHEN ${moneyComplete} AND claim."projectId" IS NOT NULL
           THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - claim."voidedRemainingAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL END AS remaining,

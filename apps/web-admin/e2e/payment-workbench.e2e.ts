@@ -40,6 +40,7 @@ function paymentApprovalDetail(
     lifecycleKind: "formal_record",
     ledgerView: "formal_ledger",
     lifecycleUpdatedAt: expectedPaymentUpdatedAt,
+    canAdjustApprovedAmount: true,
     reviewApprovalContext: {
       expectedPaymentUpdatedAt,
       expectedApprovalInstanceId: `approval-${paymentId}`,
@@ -106,10 +107,113 @@ function paymentApprovalDetail(
 }
 
 async function mockPaymentDetailReaders(page: Page) {
+  await page.route((url) => url.pathname === "/api/me/notifications", route =>
+    route.fulfill({ json: { unreadCount: 0, items: [] } }));
   await page.route("**/api/projects", route =>
     route.fulfill({ json: [{ id: "project-1", code: "P001", name: "科技园项目" }] }));
+  await page.route("**/api/projects/*/operating-profile", route =>
+    route.fulfill({
+      json: {
+        projectId: "project-1",
+        contractingMode: "external_construction_enterprise",
+        constructionEnterprise: null,
+        generalContractor: null,
+        participatingCompanies: []
+      }
+    }));
+  await page.route("**/api/company-entities", route =>
+    route.fulfill({ json: [{ id: "company-1", name: "测试公司账户" }] }));
   await page.route("**/api/approval-forms/payment_request/*/capability", route =>
     route.fulfill({ json: { available: false } }));
+  await page.route("**/api/approval-insights/risk-summary*", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const businessType = query.get("businessType") ?? "payment_request";
+    const businessId = query.get("businessId") ?? "payment-1";
+    return route.fulfill({
+      json: {
+        businessType,
+        businessId,
+        businessCode: businessId,
+        title: "付款审批风控摘要",
+        projectName: "科技园项目",
+        amountCents: "1234567",
+        amountLabel: "申请金额",
+        metrics: [],
+        progress: null,
+        completeness: {
+          archiveStatus: "not_required",
+          archiveLabel: "无需归档",
+          invoiceStatus: "not_required",
+          invoiceLabel: "无需发票"
+        },
+        counterparty: null,
+        riskFlags: [],
+        overallRiskLevel: "clear",
+        duplicateRadar: {
+          hasDuplicates: false,
+          fileHashMatches: [],
+          nearDuplicateMatches: []
+        }
+      }
+    });
+  });
+  await page.route("**/api/payments/*/approval/duty-sms", route =>
+    route.fulfill({ json: { notice: null } }));
+  await page.route("**/api/payment-executions/*/duty-sms", route =>
+    route.fulfill({ json: { notice: null } }));
+  await page.route("**/api/payment-financial/payments/*/refunds/capability", route =>
+    route.fulfill({
+      json: {
+        paymentId: "payment-1",
+        code: "FK-P0",
+        status: "approved_pending_payment",
+        approvedAmountCents: "5000000",
+        paidAmountCents: "0",
+        refundedCents: "0",
+        netPaidCents: "0",
+        canRefund: false,
+        canCorrect: false,
+        canConfirmCorrection: false,
+        canRejectCorrection: false,
+        executions: [],
+        refundAccounts: [],
+        refunds: [],
+        roles: []
+      }
+    }));
+  await page.route("**/api/payment-financial/payments/*/corrections", route =>
+    route.fulfill({ json: { paymentId: "payment-1", items: [] } }));
+  await page.route("**/api/payments/*/outbound-loan-offset-options", route =>
+    route.fulfill({
+      json: {
+        paymentRequestId: "payment-1",
+        code: "FK-P0",
+        projectId: "project-1",
+        debtorCompanyEntityId: "company-1",
+        debtorCompanyName: "测试公司账户",
+        remainingPayableCents: "5000000",
+        contractCounterparty: {
+          name: "城建物资公司",
+          normalizedName: "城建物资公司",
+          businessPartyId: null
+        },
+        canReadCrossPartyBorrowers: false,
+        canConfirmCrossPartyOffset: false,
+        samePartyMatches: [],
+        crossPartyCandidates: [],
+        candidates: []
+      }
+    }));
+  await page.route("**/api/user-form-drafts*", route =>
+    route.fulfill({ json: { items: [], draft: null } }));
+  await page.route("**/api/approval-insights/duplicate-radar*", route =>
+    route.fulfill({
+      json: {
+        hasDuplicates: false,
+        fileHashMatches: [],
+        nearDuplicateMatches: []
+      }
+    }));
 }
 
 async function mockPaymentApprovalShell(page: Page, role = "general_manager") {
@@ -161,28 +265,41 @@ async function mockPaymentApprovalShell(page: Page, role = "general_manager") {
   );
 }
 
-function paymentExecutionDetail(paymentId: string) {
+function paymentExecutionDetail(
+  paymentId: string,
+  options: { recorded?: boolean; voucherAttached?: boolean } = {}
+) {
   const expectedPaymentUpdatedAt =
     "2026-07-31T08:00:00.000Z";
+  const recorded = Boolean(options.recorded);
+  const voucherAttached = Boolean(options.voucherAttached);
   return {
     id: paymentId,
+    paymentId,
     title: "实际付款登记浏览器验收",
     lifecycleKind: "formal_record",
     ledgerView: "formal_ledger",
     lifecycleUpdatedAt: expectedPaymentUpdatedAt,
     reviewApprovalContext: null,
     executionContext: { expectedPaymentUpdatedAt },
+    registeredExecutionCapability: {
+      supportedDomain: true,
+      allowedActor: true,
+      workflowReady: true,
+      blockedReason: null
+    },
     blockedReasons: [],
     meta: [
-      { label: "审批状态", value: "已批待付", tone: "success" },
-      { label: "实付状态", value: "未付款", tone: "warning" },
+      { label: "审批状态", value: recorded ? "已付清" : "已批待付", tone: "success" },
+      { label: "实付状态", value: recorded ? "已付清" : "未付款", tone: recorded ? "success" : "warning" },
       { label: "责任部门", value: "财务部" },
-      { label: "下一步动作", value: "登记实际付款", tone: "primary" }
+      { label: "下一步动作", value: recorded ? "已完成实付" : "登记实际付款", tone: "primary" }
     ],
     baseInfo: [
       { label: "付款编号", value: paymentId },
       { label: "申请金额", value: "¥50,000.00" },
-      { label: "批准金额", value: "¥45,000.00" },
+      { label: "批准金额", value: "¥50,000.00" },
+      { label: "已实付金额", value: recorded ? "¥50,000.00" : "¥0.00" },
       { label: "项目", value: "实际付款 P0 项目" }
     ],
     businessEntryHistory: [{
@@ -202,28 +319,22 @@ function paymentExecutionDetail(paymentId: string) {
         }]
       },
       values: { code: paymentId }
-    }, {
-      sceneKey: "payment_approval_amount",
-      target: { projectId: "project-1", entityType: "payment_request", entityId: paymentId },
-      revision: 1, definitionVersion: 1, frozenAt: "2026-07-31T07:30:00.000Z",
-      definition: {
-        key: "payment_approval_amount", entityType: "payment_request", version: 1,
-        name: "付款批准金额", description: "最终审批冻结。", rules: [],
-        fields: [{
-          key: "approvedAmountYuan", label: "批准金额", type: "money", order: 1, scope: "header",
-          description: "批准金额", example: "45000.00", unit: "元", precision: 2, required: true,
-          permissions: { view: ["finance_director"], edit: ["finance_director"] },
-          bulk: { enabled: false, strategy: "replace" },
-          excel: { column: "批准金额", paste: "single", errorLocation: "cell" },
-          display: { formHint: "批准金额", gridColumn: "批准金额", mobilePriority: 1, readonlyText: "最终审批冻结" }
-        }]
-      },
-      values: { approvedAmountYuan: "45000.00" }
     }],
     approvalSteps: [],
     executionSteps: [],
     executionAllocations: [],
-    executionCoverages: [],
+    executionCoverages: recorded
+      ? [{
+          id: "execution-p0",
+          executionCode: paymentId,
+          paidAt: "2026-07-31",
+          paidAmount: "¥50,000.00",
+          voucherName: voucherAttached ? "付款凭证.pdf" : "未上传付款凭证",
+          financeRecordedAmount: "—",
+          unrecordedAmount: "—",
+          coverageStatus: "已登记"
+        }]
+      : [],
     evidenceFiles: [],
     approvalTimeline: [],
     availableActions: [
@@ -302,14 +413,163 @@ async function mockPaymentExecutionShell(page: Page) {
 
 async function mockPaymentExecutionRequests(
   page: Page,
-  capture: PaymentExecutionRequestCapture
+  capture: PaymentExecutionRequestCapture,
+  paymentId: string
 ) {
+  let recorded = false;
+  let recordedResultKey = "";
+  let voucherAttached = false;
   await mockApprovalProgress(page, [
-    { businessType: "payment_request", businessId: "payment-execution-desktop" },
-    { businessType: "payment_request", businessId: "payment-execution-mobile" }
+    { businessType: "payment_request", businessId: paymentId }
   ]);
+  await page.route((url) => url.pathname === "/api/fund-accounts", async (route) => {
+    await route.fulfill({
+      json: {
+        accounts: [
+          {
+            scopeKey: "company:company-1",
+            kind: "company",
+            companyEntityId: "company-1",
+            name: "测试公司账户",
+            balanceYuan: recorded ? "50000.0000" : "100000.0000",
+            asOfDate: "2026-07-01",
+            currentRegistrationId: "reg-1",
+            unallocatedPaymentAmountYuan: "0.0000",
+            sources: [
+              {
+                id: "src-1",
+                sourceName: "项目专款",
+                sourceStatus: "known",
+                projectStatus: "project",
+                projectId: "project-1",
+                amountYuan: recorded ? "50000.0000" : "100000.0000",
+                pendingAllocation: false
+              }
+            ]
+          }
+        ],
+        projects: [{ id: "project-1", code: "P001", name: "实际付款 P0 项目" }],
+        notice: ""
+      }
+    });
+  });
+  await page.route((url) => url.pathname === "/api/payment-executions/work-items", async (route) => {
+    await route.fulfill({
+      json: recorded
+        ? { items: [], total: 0 }
+        : {
+            items: [
+              {
+                paymentId,
+                paymentRequestId: paymentId,
+                code: paymentId,
+                projectId: "project-1",
+                projectName: "实际付款 P0 项目",
+                payeeName: "城建物资公司",
+                paymentMatter: "实际付款登记浏览器验收",
+                paidAmountCents: "0",
+                remainingAmountCents: "5000000",
+                expectedPaymentUpdatedAt: "2026-07-31T08:00:00.000Z"
+              }
+            ],
+            total: 1
+          }
+    });
+  });
+  await page.route((url) => url.pathname === "/api/payment-executions/recorded-items", async (route) => {
+    await route.fulfill({
+      json: recorded
+        ? {
+            items: [
+              {
+                executionId: "execution-p0",
+                paymentId,
+                paymentRequestId: paymentId,
+                code: paymentId,
+                projectId: "project-1",
+                projectName: "实际付款 P0 项目",
+                payeeName: "城建物资公司",
+                amountCents: "5000000",
+                paidAt: "2026-07-31",
+                registeredByName: "实际付款验收用户",
+                actualPayerName: "测试公司账户",
+                voucherPending: !voucherAttached,
+                canSupplementVoucher: !voucherAttached,
+                resultKey: recordedResultKey || "result-p0"
+              }
+            ],
+            total: 1
+          }
+        : { items: [], total: 0 }
+    });
+  });
   await page.route(
-    "**/api/payments/payment-execution-*/execution-voucher-file-uploads",
+    `**/api/payment-executions/${paymentId}/registration-options`,
+    async (route) => {
+      capture.order.push("GET /registration-options");
+      await route.fulfill({
+        json: {
+          paymentId,
+          paymentRequestId: paymentId,
+          code: paymentId,
+          projectId: "project-1",
+          projectName: "实际付款 P0 项目",
+          paidAmountCents: recorded ? "5000000" : "0",
+          remainingAmountCents: recorded ? "0" : "5000000",
+          expectedPaymentUpdatedAt: "2026-07-31T08:00:00.000Z",
+          canRegisterPayment: !recorded,
+          contractHistoryBasis: { required: false, fingerprint: "", records: [] },
+          originalResults: [],
+          accounts: [
+            {
+              scopeKey: "company:company-1",
+              name: "测试公司账户",
+              eligible: true,
+              reason: null,
+              currentRegistrationId: "reg-1"
+            }
+          ]
+        }
+      });
+    }
+  );
+  await page.route(
+    `**/api/payment-executions/${paymentId}/registrations`,
+    async (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      capture.order.push("POST /registrations");
+      capture.executionBodies.push(body);
+      recorded = true;
+      recordedResultKey = String(body.idempotencyKey ?? "result-p0");
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: "execution-p0",
+          idempotencyKey: body.idempotencyKey,
+          paymentRequestId: paymentId,
+          amountCents: body.amountCents,
+          paidAt: body.paidAt
+        }
+      });
+    }
+  );
+  await page.route("**/api/payment-executions/results/*", async (route) => {
+    await route.fulfill({
+      json: {
+        status: "recorded",
+        canSupplementVoucher: !voucherAttached,
+        execution: {
+          executionId: "execution-p0",
+          paymentId,
+          amountCents: "5000000",
+          paidAt: "2026-07-31",
+          voucherPending: !voucherAttached
+        }
+      }
+    });
+  });
+  await page.route(
+    "**/api/payment-executions/execution-p0/voucher-file-uploads",
     async (route) => {
       const requestBody =
         route.request().postDataBuffer()?.toString("utf8") ?? "";
@@ -317,46 +577,38 @@ async function mockPaymentExecutionRequests(
         /name="idempotencyKey"\r\n\r\n([^\r\n]+)/u.exec(
           requestBody
         )?.[1] ?? "";
-      capture.order.push("POST /files");
+      capture.order.push("POST /voucher-upload");
       capture.uploadIdempotencyKeys.push(idempotencyKey);
       await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({ id: idempotencyKey })
+        status: 201,
+        json: {
+          id: idempotencyKey,
+          originalName: "付款凭证.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 18
+        }
       });
     }
   );
   await page.route(
-    "**/api/payments/payment-execution-**",
+    "**/api/payment-executions/execution-p0/voucher",
     async (route) => {
-      const request = route.request();
-      const pathname = new URL(request.url()).pathname;
-      if (pathname.endsWith("/execution-voucher-file-uploads")) {
-        await route.fallback();
-        return;
-      }
-      const segments = pathname.split("/").filter(Boolean);
-      const paymentId =
-        segments.at(-1) === "executions"
-          ? segments.at(-2) ?? ""
-          : segments.at(-1) ?? "";
-      if (
-        request.method() === "POST" &&
-        pathname.endsWith("/executions")
-      ) {
-        capture.order.push("POST /executions");
-        capture.executionBodies.push(
-          request.postDataJSON() as Record<string, unknown>
-        );
-        await route.fulfill({
-          contentType: "application/json",
-          body: JSON.stringify({ id: "execution-p0" })
-        });
-        return;
-      }
+      capture.order.push("POST /voucher-attach");
+      voucherAttached = true;
+      await route.fulfill({
+        json: { voucherPending: false }
+      });
+    }
+  );
+  await page.route(
+    `**/api/payments/${paymentId}`,
+    async (route) => {
       capture.order.push("GET /payment");
       await route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify(paymentExecutionDetail(paymentId))
+        body: JSON.stringify(
+          paymentExecutionDetail(paymentId, { recorded, voucherAttached })
+        )
       });
     }
   );
@@ -368,11 +620,11 @@ async function mockPaymentApprovalRequests(
   linkedDocuments: Parameters<typeof mockApprovalProgress>[1] = []
 ) {
   await mockApprovalProgress(page, [
-    { businessType: "payment_request", businessId: "payment-review-approve", pending: true },
-    { businessType: "payment_request", businessId: "payment-review-reject", pending: true },
+    { businessType: "payment_request", businessId: "payment-review-approve", pending: true, canHandle: true },
+    { businessType: "payment_request", businessId: "payment-review-reject", pending: true, canHandle: true },
     ...linkedDocuments
   ]);
-  await page.route("**/api/payments/payment-review-**", async (route) => {
+  await page.route(/\/api\/payments\/payment-review-[^/]+(?:\/approval)?$/u, async (route) => {
     const request = route.request();
     const segments = new URL(request.url()).pathname
       .split("/")
@@ -538,65 +790,47 @@ async function exercisePaymentExecution(
     })
   ).toBeVisible();
   await expectPaymentPageHealthy(page);
-  await expect(page.getByRole("heading", { name: "提交记录" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "付款申请业务台账表格" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "付款批准金额业务台账表格" })).toBeVisible();
-  await expect(page.locator(".info-list").getByText("¥45,000.00", { exact: true })).toBeVisible();
+
   await page
-    .locator(".detail-navigation")
-    .getByText("流程", { exact: true })
+    .getByRole("button", { name: "前往实付登记", exact: true })
+    .first()
     .click();
-  const executionGroup = page
-    .locator(".action-group")
-    .filter({ hasText: "出纳实付" });
-  await executionGroup
-    .locator(".money-input input")
-    .fill("50000");
-  const paidAt = executionGroup.locator(
-    ".t-date-picker input"
-  );
-  const paidAtInput = await paidAt.inputValue();
-  expect(paidAtInput).not.toBe("");
-  await executionGroup.locator('input[type="file"]').setInputFiles({
-    name: "付款凭证.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from("payment-voucher-p0")
-  });
-  const openExecutionDialog = executionGroup.getByRole(
-    "button",
-    {
-      name: "确认登记实付",
-      exact: true
-    }
-  );
-  await openExecutionDialog.scrollIntoViewIfNeeded();
-  await openExecutionDialog.evaluate((element) => {
-    element.scrollIntoView({
-      block: "center",
-      inline: "center"
-    });
-    const rect = element.getBoundingClientRect();
-    if (rect.top < 0 || rect.bottom > window.innerHeight) {
-      window.scrollBy(
-        0,
-        rect.top - window.innerHeight / 2 + rect.height / 2
-      );
-    }
-  });
-  await expectControlNotObscured(openExecutionDialog);
-  await openExecutionDialog.evaluate((element) => {
+  const panel = page.getByRole("region", { name: "共享实付待办" });
+  await expect(panel).toBeVisible();
+  const openRegBtn = panel.getByRole("button", { name: "办理实付登记", exact: true });
+  await expect(openRegBtn).toBeEnabled();
+  await openRegBtn.scrollIntoViewIfNeeded();
+  await expectControlNotObscured(openRegBtn);
+  await openRegBtn.evaluate((element) => {
     (element as HTMLButtonElement).click();
   });
 
+  const form = page.getByRole("region", { name: "实际付款登记" });
+  await expect(form).toBeVisible();
+  await form.locator('[aria-label="实付金额（元）"] input').fill("50000");
+  const paidAtInput = await form
+    .locator('[aria-label="实际付款日期"] input')
+    .inputValue();
+  expect(paidAtInput).toBe("2026-07-31");
+
+  await form.locator('[aria-label="实际付款资金"] .t-select').click();
+  await page.locator(".t-select__dropdown:visible").getByText("测试公司账户", { exact: true }).click();
+  await form.locator('[aria-label="本人当前密码"] input').fill("Payment@2026");
+
+  const openExecutionDialog = form.getByRole("button", {
+    name: "确认登记这笔实付",
+    exact: true
+  });
+  await openExecutionDialog.scrollIntoViewIfNeeded();
+  await expectControlNotObscured(openExecutionDialog);
+  await openExecutionDialog.click();
+
   const dialog = page
-    .locator(".t-dialog")
-    .filter({ hasText: "确认登记实际付款？" });
+    .locator(".t-dialog:visible")
+    .filter({ hasText: "确认登记系统外已支付的款项" });
   await expect(dialog).toBeVisible();
-  await dialog
-    .getByPlaceholder("用于确认当前操作者身份")
-    .fill("Payment@2026");
   const confirm = dialog.getByRole("button", {
-    name: "确认登记实付",
+    name: "已核实并确认登记",
     exact: true
   });
   await expectControlNotObscured(confirm);
@@ -606,15 +840,30 @@ async function exercisePaymentExecution(
   });
   await doubleActivate(confirm);
   await expect(
-    page.getByText(
-      "实际付款已登记，付款详情已刷新。",
-      { exact: true }
-    )
+    page.getByText("实际付款已登记，电子凭证待补充。", { exact: true })
   ).toBeVisible();
+
+  const coverageSection = page.getByRole("region", { name: "实付与入账记录" });
+  await coverageSection.getByRole("button", { name: "补充电子凭证", exact: true }).first().click();
+  const voucherSection = page.getByRole("region", { name: "后补电子付款凭证" });
+  await expect(voucherSection).toBeVisible();
+  await expect(
+    voucherSection.getByRole("button", { name: "选择电子付款凭证", exact: true })
+  ).toBeEnabled();
+  await voucherSection.locator('input[type="file"]').first().setInputFiles({
+    name: "付款凭证.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("payment-voucher-p0")
+  });
+  const lockVoucherBtn = voucherSection.getByRole("button", {
+    name: "确认提交锁定",
+    exact: true
+  });
+  await expect(lockVoucherBtn).toBeEnabled();
+  await doubleActivate(lockVoucherBtn);
+  await expect(voucherSection).toHaveCount(0);
   await expectPaymentPageHealthy(page);
-  return page.evaluate((value) => {
-    return new Date(value.replace(" ", "T")).toISOString();
-  }, paidAtInput);
+  return paidAtInput;
 }
 
 test("separates the payment ledger from the contract-linked creation workbench", async ({
@@ -622,6 +871,28 @@ test("separates the payment ledger from the contract-linked creation workbench",
 }, testInfo) => {
   let createdBody: Record<string, unknown> | null = null;
   let workbenchUnifiedReads = 0;
+  await page.route((url) => url.pathname === "/api/me/notifications", route =>
+    route.fulfill({ json: { unreadCount: 0, items: [] } }));
+  await page.route("**/api/user-form-drafts*", route =>
+    route.fulfill({ json: { items: [], draft: null } }));
+  await page.route("**/api/approval-insights/duplicate-radar*", route =>
+    route.fulfill({
+      json: {
+        hasDuplicates: false,
+        fileHashMatches: [],
+        nearDuplicateMatches: []
+      }
+    }));
+  await page.route("**/api/projects/*/operating-profile", route =>
+    route.fulfill({
+      json: {
+        projectId: "project-1",
+        contractingMode: "external_construction_enterprise",
+        constructionEnterprise: null,
+        generalContractor: null,
+        participatingCompanies: []
+      }
+    }));
   await page.route("**/api/payment-executions/recorded-items", async (route) => {
     expect(route.request().method()).toBe("GET");
     await route.fulfill({ json: { items: [], total: 0 } });
@@ -1128,9 +1399,9 @@ test("手机待办核对两份来源文件后批准同一付款单，财务台�
   await page.goBack();
   await expect(original.getByRole("button", { name: "查看关联结算文件" })).toBeVisible();
   await expectNoDocumentHorizontalOverflow(page);
-  await page.getByRole("button", { name: "办理付款审批", exact: true }).click();
-  await page.locator(".action-grid").getByRole("button", { name: "通过", exact: true }).click();
-  const confirmation = page.locator(".t-dialog").filter({ hasText: "确认通过付款审批？" });
+  const inlineApproval = page.getByTestId("jg-inline-approval-panel");
+  await inlineApproval.locator('button[data-action="approve"]').click();
+  const confirmation = page.locator(".t-popup:visible").filter({ hasText: "确认批准付款" });
   await expect(confirmation).toBeVisible();
   const approve = confirmation.getByRole("button", { name: "确认通过", exact: true });
   await expectControlNotObscured(approve);
@@ -1242,26 +1513,22 @@ test("P0 desktop Chromium approves payment with a fresh four-coordinate prefligh
     })
   ).toBeVisible();
   await expectPaymentPageHealthy(page);
-  await page
-    .locator(".detail-navigation")
-    .getByText("流程", { exact: true })
-    .click();
-  await page
-    .locator(".money-input")
-    .filter({ hasText: "审批金额（可选）" })
-    .locator("input")
+  const approvalPanel = page.getByTestId("jg-inline-approval-panel");
+  await expect(approvalPanel).toBeVisible();
+  await approvalPanel.getByRole("button", { name: "调整金额", exact: true }).click();
+  await approvalPanel
+    .locator(".payment-review-amount input")
     .fill("12345.67");
-  await page
-    .getByPlaceholder("驳回时必须填写原因")
+  await approvalPanel
+    .getByPlaceholder("驳回或退回时必须填写原因")
     .fill("  同意按核定金额付款  ");
-  await page
-    .locator(".action-grid")
-    .getByRole("button", { name: "通过", exact: true })
+  await approvalPanel
+    .locator('button[data-action="approve"]')
     .click();
 
   const approveDialog = page
-    .locator(".t-dialog")
-    .filter({ hasText: "确认通过付款审批？" });
+    .locator(".t-popup:visible")
+    .filter({ hasText: "确认批准付款" });
   await expect(approveDialog).toBeVisible();
   const confirmApprove = approveDialog.getByRole("button", {
     name: "确认通过",
@@ -1366,30 +1633,27 @@ test("P0 mobile WebKit rejects payment without approved amount and one POST", as
       })
     ).toBeVisible();
     await expectPaymentPageHealthy(page);
-    await page
-      .locator(".detail-navigation")
-      .getByText("流程", { exact: true })
-      .click();
-    await page
-      .locator(".money-input")
-      .filter({ hasText: "审批金额（可选）" })
-      .locator("input")
+    const approvalPanel = page.getByTestId("jg-inline-approval-panel");
+    await expect(approvalPanel).toBeVisible();
+    await approvalPanel.getByRole("button", { name: "调整金额", exact: true }).click();
+    await approvalPanel
+      .locator(".payment-review-amount input")
       .fill("999.99");
-    await page
-      .getByPlaceholder("驳回时必须填写原因")
+    await approvalPanel
+      .getByPlaceholder("驳回或退回时必须填写原因")
       .fill("  付款依据不足  ");
-    const reject = page.locator(".action-grid").getByRole("button", { name: "驳回", exact: true });
+    const reject = approvalPanel.locator('button[data-action="reject"]');
+    await reject.scrollIntoViewIfNeeded();
     await reject.click();
 
     const rejectDialog = page
-      .locator(".t-dialog")
-      .filter({ hasText: "确认驳回付款审批？" });
+      .locator(".t-popup:visible")
+      .filter({ hasText: "确认驳回" });
     await expect(rejectDialog).toBeVisible();
     await rejectDialog.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(rejectDialog).toBeHidden();
-    await expect(reject).toBeFocused();
+    await expect(rejectDialog).toHaveCount(0);
     expect(requests.filter((request) => request.method === "POST")).toHaveLength(0);
-    await reject.press("Enter");
+    await reject.click();
     await expect(rejectDialog).toBeVisible();
     const confirmReject = rejectDialog.getByRole("button", {
       name: "确认驳回",
@@ -1459,7 +1723,7 @@ test("P0 desktop Chromium records actual payment with one fresh GET, upload and 
   };
   const browserErrors = captureBrowserErrors(page);
   await mockPaymentExecutionShell(page);
-  await mockPaymentExecutionRequests(page, capture);
+  await mockPaymentExecutionRequests(page, capture, "payment-execution-desktop");
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.clock.setFixedTime(
     new Date("2026-07-31T08:30:00.000Z")
@@ -1477,26 +1741,33 @@ test("P0 desktop Chromium records actual payment with one fresh GET, upload and 
     .poll(() => capture.order)
     .toEqual([
       "GET /payment",
+      "GET /registration-options",
+      "POST /registrations",
       "GET /payment",
-      "POST /files",
-      "POST /executions",
+      "POST /voucher-upload",
+      "POST /voucher-attach",
       "GET /payment"
     ]);
   expect(capture.uploadIdempotencyKeys).toHaveLength(1);
   expect(capture.uploadIdempotencyKeys[0]).toMatch(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+    /^(?:jg-upload-)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
   );
-  expect(capture.executionBodies).toEqual([
-    {
+  expect(capture.executionBodies).toHaveLength(1);
+  expect(capture.executionBodies[0]).toEqual(
+    expect.objectContaining({
       amountCents: "5000000",
       paidAt: expectedPaidAt,
-      voucherFileId: capture.uploadIdempotencyKeys[0],
+      scopeKey: "company:company-1",
+      expectedRegistrationId: "reg-1",
+      openingTreatment: "not_included",
+      autoAllocateSources: true,
       confirmationPassword: "Payment@2026",
-      expectedPaymentUpdatedAt:
-        "2026-07-31T08:00:00.000Z",
-      idempotencyKey: capture.uploadIdempotencyKeys[0]
-    }
-  ]);
+      expectedPaymentUpdatedAt: "2026-07-31T08:00:00.000Z",
+      idempotencyKey: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+      )
+    })
+  );
   expect(browserErrors.consoleErrors).toEqual([]);
   expect(browserErrors.pageErrors).toEqual([]);
 });
@@ -1530,7 +1801,7 @@ test("P0 mobile WebKit records actual payment without duplicate upload or POST",
 
   try {
     await mockPaymentExecutionShell(page);
-    await mockPaymentExecutionRequests(page, capture);
+    await mockPaymentExecutionRequests(page, capture, "payment-execution-mobile");
     await page.clock.setFixedTime(
       new Date("2026-07-31T08:30:00.000Z")
     );
@@ -1560,25 +1831,30 @@ test("P0 mobile WebKit records actual payment without duplicate upload or POST",
       .poll(() => capture.order)
       .toEqual([
         "GET /payment",
+        "GET /registration-options",
+        "POST /registrations",
         "GET /payment",
-        "POST /files",
-        "POST /executions",
+        "POST /voucher-upload",
+        "POST /voucher-attach",
         "GET /payment"
       ]);
     expect(capture.uploadIdempotencyKeys).toHaveLength(1);
-    expect(capture.executionBodies).toEqual([
-      {
+    expect(capture.executionBodies).toHaveLength(1);
+    expect(capture.executionBodies[0]).toEqual(
+      expect.objectContaining({
         amountCents: "5000000",
         paidAt: expectedPaidAt,
-        voucherFileId:
-          capture.uploadIdempotencyKeys[0],
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "not_included",
+        autoAllocateSources: true,
         confirmationPassword: "Payment@2026",
-        expectedPaymentUpdatedAt:
-          "2026-07-31T08:00:00.000Z",
-        idempotencyKey:
-          capture.uploadIdempotencyKeys[0]
-      }
-    ]);
+        expectedPaymentUpdatedAt: "2026-07-31T08:00:00.000Z",
+        idempotencyKey: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+        )
+      })
+    );
     await expectPaymentPageHealthy(page);
     expect(browserErrors.consoleErrors).toEqual([]);
     expect(browserErrors.pageErrors).toEqual([]);

@@ -9,7 +9,7 @@
 // migration replay), runs the guarded PG/HTTP checks and removes the container.
 const { randomUUID, randomBytes } = require("node:crypto");
 const { spawnSync } = require("node:child_process");
-const { mkdtempSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 
@@ -17,9 +17,14 @@ const root = path.resolve(__dirname, "../../..");
 const image = "postgres:16";
 const database = "jiangkong_issue423_navigation";
 const checkFile = "prisma/issue423-navigation-http.test.cjs";
+const refundEffectiveSqlFile =
+  "services/api/prisma/migrations/20261129022000_payment_refund_effective_execution/migration.sql";
+const signedSettlementLedgerSqlFile =
+  "services/api/prisma/migrations/20261224020000_wave2_invoice_receipt_and_signed_settlement_retention/migration.sql";
 const runId = randomUUID();
 const containerName = `jiangkong-issue423-navigation-${runId}`;
 const password = randomUUID();
+const signedSettlementWitnessKey = randomBytes(32).toString("hex");
 const temporaryRoot = mkdtempSync(path.join(tmpdir(), "issue423-navigation-"));
 const storageRoot = path.join(temporaryRoot, "private-storage");
 let containerId;
@@ -99,7 +104,8 @@ async function main() {
       APPROVAL_SMS_ENABLED: "false",
       SMS_ENABLED: "false",
       JWT_ACCESS_SECRET: randomBytes(32).toString("hex"),
-      JWT_REFRESH_SECRET: randomBytes(32).toString("hex")
+      JWT_REFRESH_SECRET: randomBytes(32).toString("hex"),
+      SIGNED_SETTLEMENT_ATTACHMENT_WITNESS_KEY: signedSettlementWitnessKey
     };
     await phase("api-build", () => command(pnpm(), ["--filter", "@jiangkong/api", "build"], env, {
       quiet: true,
@@ -110,6 +116,39 @@ async function main() {
       ["--filter", "@jiangkong/api", "exec", "prisma", "db", "push", "--skip-generate"],
       { ...env, CHECKPOINT_DISABLE: "1" },
       { quiet: true }
+    ));
+    // db push cannot create the payment-projection correction RPCs from migration
+    // 20261129022000 or the signed-settlement relationship-ledger RPC from migration
+    // 20261224020000; install both so /operating-funds-overview and
+    // /contract-relationship-ledger match production read behavior.
+    const signedSettlementMigrationSql = readFileSync(
+      path.join(root, signedSettlementLedgerSqlFile),
+      "utf8"
+    );
+    const signedLedgerFnMatch =
+      /CREATE OR REPLACE FUNCTION public\.jg_read_signed_settlement_relationship_ledger_v1\([\s\S]*?\$ledger\$;/u.exec(
+        signedSettlementMigrationSql
+      );
+    if (!signedLedgerFnMatch) {
+      throw new Error("未找到 jg_read_signed_settlement_relationship_ledger_v1 生产迁移定义");
+    }
+    await phase("production-read-rpcs", () => docker(
+      ["exec", "-i", containerId, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "jiangkong", "-d", database],
+      {
+        quiet: true,
+        input: [
+          "CREATE EXTENSION IF NOT EXISTS pgcrypto;",
+          readFileSync(path.join(root, refundEffectiveSqlFile), "utf8"),
+          `CREATE TABLE IF NOT EXISTS public.jg_signed_settlement_attachment_witness_key (
+            singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+            "key" bytea NOT NULL CHECK (pg_catalog.octet_length("key") = 32)
+          );`,
+          `INSERT INTO public.jg_signed_settlement_attachment_witness_key (singleton, "key")
+            VALUES (true, decode('${signedSettlementWitnessKey}', 'hex'))
+            ON CONFLICT (singleton) DO UPDATE SET "key" = EXCLUDED."key";`,
+          signedLedgerFnMatch[0]
+        ].join("\n")
+      }
     ));
     const tables = docker([
       "exec", containerId, "psql", "-X", "-A", "-t", "-U", "jiangkong", "-d", database, "-c",

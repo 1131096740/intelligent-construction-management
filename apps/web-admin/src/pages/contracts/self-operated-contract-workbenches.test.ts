@@ -296,6 +296,99 @@ describe("self-operated guards across contract workbenches, cash return, home co
     scope.stop();
   });
 
+  it("SignedContractRecordPage hides outside/upward tabs for unauthorized non-overview roles and locks activeType to owner", async () => {
+    mocks.fetchProjectOperatingProfile.mockResolvedValue({
+      projectId: "proj-ext-1",
+      contractingMode: "external_construction_enterprise",
+      constructionEnterprise: { name: "外部施工企业" },
+      generalContractorCompany: null,
+      participatingCompanies: []
+    });
+
+    for (const nonAffiliateRole of ["budget_staff", "comprehensive_staff", "material_staff", "engineering_tech"] as const) {
+      useAuthStore().user = {
+        id: `u-${nonAffiliateRole}`,
+        name: nonAffiliateRole,
+        phone: null,
+        mustChangePassword: false,
+        roleKeys: [nonAffiliateRole],
+        globalRoleKeys: []
+      };
+      route.query = { type: "outside", projectId: "proj-ext-1" };
+      const { scope, vm } = runSetup<{
+        activeType: Ref<string>;
+        showAffiliateTabs: Ref<boolean>;
+        canAccessAffiliateTabs: Ref<boolean>;
+        handleTypeChange: (v: string) => void;
+      }>(SignedContractRecordPage);
+
+      for (const hook of mountedHooks) await hook();
+      await flush();
+
+      expect(vm.canAccessAffiliateTabs.value, `${nonAffiliateRole} 不应看到表外/对上页签`).toBe(false);
+      expect(vm.showAffiliateTabs.value).toBe(false);
+      expect(vm.activeType.value).toBe("owner");
+      vm.handleTypeChange("upward");
+      expect(vm.activeType.value).toBe("owner");
+      scope.stop();
+      mountedHooks.length = 0;
+    }
+
+    for (const allowedRole of ["contract_staff", "contract_director", "project_manager"] as const) {
+      useAuthStore().user = {
+        id: `u-${allowedRole}`,
+        name: allowedRole,
+        phone: null,
+        mustChangePassword: false,
+        roleKeys: [allowedRole],
+        globalRoleKeys: allowedRole === "contract_director" ? [allowedRole] : []
+      };
+      route.query = { type: "outside", projectId: "proj-ext-1" };
+      const { scope, vm } = runSetup<{
+        activeType: Ref<string>;
+        showAffiliateTabs: Ref<boolean>;
+        canAccessAffiliateTabs: Ref<boolean>;
+      }>(SignedContractRecordPage);
+
+      for (const hook of mountedHooks) await hook();
+      await flush();
+
+      expect(vm.canAccessAffiliateTabs.value, `${allowedRole} 应可见表外/对上页签`).toBe(true);
+      expect(vm.showAffiliateTabs.value).toBe(true);
+      expect(vm.activeType.value).toBe("outside");
+      scope.stop();
+      mountedHooks.length = 0;
+    }
+  });
+
+  it("FullContractLedgerPanel detects self_operated project for budget_staff, comprehensive_staff, and non-overview roles (all 20 business roles)", async () => {
+    for (const role of ["budget_staff", "comprehensive_staff", "material_staff", "engineering_director", "engineering_tech"] as const) {
+      useAuthStore().user = {
+        id: `u-self-${role}`,
+        name: role,
+        phone: null,
+        mustChangePassword: false,
+        roleKeys: [role],
+        globalRoleKeys: []
+      };
+      route.query = { projectId: "proj-self-1" };
+      const { scope, vm } = runSetup<{
+        isSelectedProjectSelfOperated: Ref<boolean>;
+        subtotalCards: Ref<Array<{ key: string }>>;
+        categoryOptions: Ref<Array<{ value: string }>>;
+      }>(FullContractLedgerPanel, { canExportLedger: false });
+
+      for (const hook of mountedHooks) await hook();
+      await flush();
+
+      expect(vm.isSelectedProjectSelfOperated.value, `${role} 应识别自营总包项目`).toBe(true);
+      expect(vm.subtotalCards.value.map((c) => c.key)).toEqual(["inside", "owner"]);
+      expect(vm.categoryOptions.value.map((o) => o.value)).toEqual(["", "inside", "owner"]);
+      scope.stop();
+      mountedHooks.length = 0;
+    }
+  });
+
   it("FullContractLedgerPanel hides outside/upward subtotal cards and category options for self_operated and resolves general contractor name", async () => {
     useAuthStore().user = {
       id: "u-self-1",

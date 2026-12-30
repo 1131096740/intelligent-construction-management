@@ -1,5 +1,10 @@
 import "reflect-metadata";
+import {
+  ACTION_REQUIRED_ROLES,
+  CONTRACT_LEDGER_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
+import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
 import { ProjectController } from "./project.controller";
 
 describe("project stage D capability controller wiring", () => {
@@ -23,7 +28,6 @@ describe("project stage D capability controller wiring", () => {
       "project.affiliate_business_fact.evidence_supplement"
     ],
     ["updateOperatingProfile", "project.operating_profile.manage"],
-    ["participatingCompanyOptions", "project.master_data.manage"],
     ["constructionEnterpriseOptions", "project.master_data.manage"],
     ["assignConstructionEnterprise", "project.master_data.manage"],
     ["adjustConstructionEnterpriseEffectiveDate", "project.master_data.manage"],
@@ -34,6 +38,18 @@ describe("project stage D capability controller wiring", () => {
   ])("guards %s with %s", (method, action) => {
     const handler = (ProjectController.prototype as unknown as Record<string, object>)[method];
     expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBe(action);
+  });
+
+  it("guards participatingCompanyOptions with scoped fund-flow and contract-ledger read roles", () => {
+    const handler = ProjectController.prototype.participatingCompanyOptions;
+    expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBeUndefined();
+    const scoped = Reflect.getMetadata(REQUIRED_POSITIONS_KEY, handler) as string[];
+    expect(scoped).toEqual(
+      expect.arrayContaining([
+        ...ACTION_REQUIRED_ROLES["fund_flow.read"],
+        ...CONTRACT_LEDGER_READ_ROLE_KEYS
+      ])
+    );
   });
 
   it("keeps operating-profile input DTOs as runtime validation metatypes", () => {

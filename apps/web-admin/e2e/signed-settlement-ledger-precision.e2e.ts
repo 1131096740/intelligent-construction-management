@@ -45,12 +45,12 @@ for (const [label, viewport] of [
 ] as const) {
   test(`${label}全口径结算台账显示负数四位金额并按查询条件导出`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
-    await signedSettlementFixture(page, "confirmed");
-    const pageErrors: string[] = [];
-    page.on("pageerror", error => pageErrors.push(error.message));
     await page.route(url => url.pathname === "/api/me/notifications", route => route.fulfill({
       json: { unreadCount: 0, items: [] }
     }));
+    await signedSettlementFixture(page, "confirmed");
+    const pageErrors: string[] = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
     await page.route(url => url.pathname === "/api/settlements/ledger-cross-counts", route => route.fulfill({
       json: {
         effectiveTotal: rows.length,
@@ -94,8 +94,13 @@ for (const [label, viewport] of [
     await expect(page.getByRole("heading", { name: "结算台账", exact: true })).toBeVisible();
     const search = page.getByPlaceholder("搜索结算编号、合同、项目或甲乙方");
     await search.fill(keyword);
-    await page.getByRole("button", { name: /更多筛选/u }).click();
-    await page.locator("label").filter({ hasText: "排序" }).locator(".t-select").click();
+    if (label === "手机") {
+      await page.getByTestId("jg-filter-bar-mobile-trigger").click();
+      await page.locator(".jg-filter-bar__drawer-body label").filter({ hasText: "排序" }).locator(".t-select").click();
+    } else {
+      await page.getByRole("button", { name: /更多筛选/u }).click();
+      await page.locator("label").filter({ hasText: "排序" }).locator(".t-select").click();
+    }
     const listRequest = page.waitForRequest(request => {
       const url = new URL(request.url());
       return url.pathname === "/api/contract-relationship-ledger" && url.searchParams.has("keyword");
@@ -103,12 +108,15 @@ for (const [label, viewport] of [
     await page.getByText("确认日期从早到晚", { exact: true }).click();
     const listQuery = new URL((await listRequest).url()).searchParams;
     expect(Object.fromEntries(listQuery)).toEqual({ section: "settlements", keyword, sort });
+    if (label === "手机") {
+      await page.getByTestId("jg-filter-bar-mobile-confirm").click();
+    }
 
     const offsetRow = page.getByRole("row").filter({ hasText: "JS-421-PRECISION-OFFSET" });
     await expect(offsetRow.getByText("已复核入账", { exact: true })).toBeVisible();
     const amount = label === "手机"
       ? offsetRow.getByText(/−¥25\.50.*−¥25\.5001/u)
-      : offsetRow.getByText("¥-25.5001", { exact: true });
+      : offsetRow.getByText("-¥25.5001", { exact: true });
     await expect(amount).toBeVisible();
     if (label === "手机") {
       await offsetRow.scrollIntoViewIfNeeded();

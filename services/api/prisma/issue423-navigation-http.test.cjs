@@ -37,7 +37,10 @@ const users = {
   comprehensive: "i423-comprehensive",
   chairman: "i423-chairman",
   superAdmin: "i423-super-admin",
-  financeDirector: "i423-finance-director"
+  financeDirector: "i423-finance-director",
+  budgetStaff: "i423-budget-staff",
+  materialStaff: "i423-material-staff",
+  materialDirector: "i423-material-director"
 };
 const actorByName = Object.fromEntries(
   Object.entries(users).map(([name, id]) => [id, name])
@@ -50,7 +53,10 @@ const phones = {
   comprehensive: "13900423005",
   chairman: "13900423006",
   superAdmin: "13900423007",
-  financeDirector: "13900423008"
+  financeDirector: "13900423008",
+  budgetStaff: "13900423009",
+  materialStaff: "13900423010",
+  materialDirector: "13900423011"
 };
 const tokens = new Map();
 const roleScopes = new Map();
@@ -126,7 +132,10 @@ test.before(async () => {
       "comprehensive_director",
       "chairman",
       "super_admin",
-      "finance_director"
+      "finance_director",
+      "budget_staff",
+      "material_staff",
+      "material_director"
     ].map((key) => ({ key, name: key })),
     skipDuplicates: true
   });
@@ -139,7 +148,8 @@ test.before(async () => {
           "comprehensive_director",
           "chairman",
           "super_admin",
-          "finance_director"
+          "finance_director",
+          "material_director"
         ]
       }
     }
@@ -154,11 +164,16 @@ test.before(async () => {
       { userId: users.comprehensive, positionId: positionId("comprehensive_director"), projectId: null },
       { userId: users.chairman, positionId: positionId("chairman"), projectId: null },
       { userId: users.superAdmin, positionId: positionId("super_admin"), projectId: null },
-      { userId: users.financeDirector, positionId: positionId("finance_director"), projectId: null }
+      { userId: users.financeDirector, positionId: positionId("finance_director"), projectId: null },
+      { userId: users.materialDirector, positionId: positionId("material_director"), projectId: null }
     ]
   });
-  await owner.projectMember.create({
-    data: { projectId: ids.project, userId: users.employee, positionKey: "employee" }
+  await owner.projectMember.createMany({
+    data: [
+      { projectId: ids.project, userId: users.employee, positionKey: "employee" },
+      { projectId: ids.project, userId: users.budgetStaff, positionKey: "budget_staff" },
+      { projectId: ids.project, userId: users.materialStaff, positionKey: "material_staff" }
+    ]
   });
 
   await owner.contract.create({
@@ -243,31 +258,116 @@ test.after(async () => {
 test("each position sees the fixed entries derived from backend capabilities", () => {
   const expectations = {
     employee: {
-      present: ["home", "contract_workbench", "ledger_contract", "spot_procurement_workbench"],
-      absent: ["archives", "audit_logs", "employee_management", "fund_account", "project_workbench", "wage_assumption"]
+      present: ["home", "spot_procurement_workbench"],
+      absent: [
+        "contract_workbench",
+        "ledger_contract",
+        "ledger_settlement",
+        "ledger_payment",
+        "payment_workbench",
+        "finance_reports",
+        "archives",
+        "audit_logs",
+        "employee_management",
+        "fund_account",
+        "project_workbench",
+        "wage_assumption"
+      ]
     },
     contract: {
-      present: ["contract_workbench", "historical_contract_takeover", "archives", "correction_center"],
-      absent: ["audit_logs", "employee_management", "fund_account", "wage_assumption", "project_workbench"]
+      present: [
+        "contract_workbench",
+        "historical_contract_takeover",
+        "ledger_settlement",
+        "payment_workbench",
+        "archives",
+        "correction_center"
+      ],
+      absent: [
+        "ledger_payment",
+        "finance_reports",
+        "audit_logs",
+        "employee_management",
+        "fund_account",
+        "wage_assumption",
+        "project_workbench"
+      ]
+    },
+    budgetStaff: {
+      present: ["contract_workbench", "ledger_contract", "ledger_settlement"],
+      absent: ["ledger_payment", "payment_workbench", "finance_reports", "archives", "audit_logs"]
+    },
+    materialStaff: {
+      present: ["contract_workbench", "ledger_contract", "payment_workbench"],
+      absent: ["ledger_settlement", "ledger_payment", "finance_reports", "archives", "audit_logs"]
+    },
+    materialDirector: {
+      present: ["contract_workbench", "ledger_contract", "ledger_settlement", "payment_workbench"],
+      absent: ["ledger_payment", "finance_reports", "audit_logs"]
     },
     finance: {
-      present: ["fund_account", "fund_handling_workbench", "project_workbench"],
+      present: [
+        "fund_account",
+        "fund_handling_workbench",
+        "project_workbench",
+        "ledger_settlement",
+        "ledger_payment",
+        "payment_workbench",
+        "finance_reports"
+      ],
       absent: ["audit_logs", "employee_management", "wage_assumption", "payable_settlement_workbench"]
     },
     comprehensive: {
-      present: ["fund_account", "fund_handling_workbench", "company_transfer_ledger", "employee_management"],
+      present: [
+        "archives",
+        "fund_account",
+        "fund_handling_workbench",
+        "company_transfer_ledger",
+        "employee_management",
+        "ledger_settlement",
+        "ledger_payment",
+        "payment_workbench",
+        "finance_reports"
+      ],
       absent: ["audit_logs", "contract_template_library", "fund_execution_cases"]
     },
     chairman: {
-      present: ["audit_logs", "archives", "employee_management", "company_entity"],
+      present: [
+        "audit_logs",
+        "archives",
+        "employee_management",
+        "company_entity",
+        "ledger_settlement",
+        "ledger_payment",
+        "payment_workbench",
+        "finance_reports"
+      ],
       absent: []
     },
     superAdmin: {
       present: ["audit_logs", "employee_management"],
-      absent: ["wage_assumption", "payable_settlement_workbench", "fund_handling_workbench", "company_entity"]
+      absent: [
+        "ledger_contract",
+        "ledger_settlement",
+        "ledger_payment",
+        "payment_workbench",
+        "finance_reports",
+        "wage_assumption",
+        "payable_settlement_workbench",
+        "fund_handling_workbench",
+        "company_entity"
+      ]
     },
     financeDirector: {
-      present: ["audit_logs", "fund_account", "employee_management"],
+      present: [
+        "audit_logs",
+        "fund_account",
+        "employee_management",
+        "ledger_settlement",
+        "ledger_payment",
+        "payment_workbench",
+        "finance_reports"
+      ],
       absent: ["wage_assumption", "payable_settlement_workbench"]
     }
   };
@@ -283,21 +383,47 @@ test("navigation visibility matches real backend guards (no over-privilege)", as
   assert.equal((await call("employee", "/contracts")).status, 200);
 
   const cases = [
-    { entry: "archives", path: "/archives", allow: "contract", deny: ["employee", "comprehensive"] },
-    { entry: "audit_logs", path: "/audit-logs", allow: "chairman", deny: ["contract", "finance", "dual"] },
-    { entry: "employee_management", path: "/organization/directory", allow: "chairman", deny: ["finance", "employee"] },
-    { entry: "fund_account", path: "/fund-accounts", allow: "finance", deny: ["contract", "employee"] },
+    { entry: "archives", path: "/archives", allow: ["contract", "comprehensive", "chairman"], deny: ["employee", "superAdmin"] },
+    { entry: "audit_logs", path: "/audit-logs", allow: ["chairman", "financeDirector", "superAdmin"], deny: ["contract", "finance", "dual", "comprehensive"] },
+    { entry: "employee_management", path: "/organization/directory", allow: ["chairman", "comprehensive", "superAdmin"], deny: ["finance", "employee"] },
+    { entry: "fund_account", path: "/fund-accounts", allow: ["finance", "comprehensive", "chairman"], deny: ["contract", "employee", "superAdmin"] },
     {
       entry: "project_workbench",
       path: `/projects/${ids.project}/operating-funds-overview`,
-      allow: "finance",
+      allow: ["finance", "comprehensive", "chairman"],
       deny: ["contract", "employee"]
+    },
+    {
+      entry: "ledger_settlement",
+      path: "/contract-relationship-ledger?section=settlements",
+      allow: ["contract", "budgetStaff", "materialDirector", "finance", "comprehensive", "chairman", "financeDirector"],
+      deny: ["employee", "materialStaff", "superAdmin"]
+    },
+    {
+      entry: "ledger_payment",
+      path: "/contract-relationship-ledger?section=payments",
+      allow: ["finance", "comprehensive", "chairman", "financeDirector"],
+      deny: ["contract", "budgetStaff", "materialDirector", "materialStaff", "employee", "superAdmin"]
+    },
+    {
+      entry: "payment_workbench",
+      path: "/payments/workbench-unified",
+      allow: ["contract", "materialStaff", "materialDirector", "finance", "comprehensive", "chairman", "financeDirector"],
+      deny: ["employee", "budgetStaff", "superAdmin"]
+    },
+    {
+      entry: "finance_reports",
+      path: "/finance-reports/projects-overview",
+      allow: ["finance", "comprehensive", "chairman", "financeDirector"],
+      deny: ["contract", "budgetStaff", "materialDirector", "materialStaff", "employee", "superAdmin"]
     }
   ];
   for (const item of cases) {
-    const allowed = await call(item.allow, item.path);
-    assert.equal(allowed.status, 200, `${item.path} should allow ${item.allow}`);
-    assert.ok(entryKeys(item.allow).has(item.entry), `${item.allow} should see ${item.entry}`);
+    for (const actor of item.allow) {
+      const allowed = await call(actor, item.path);
+      assert.equal(allowed.status, 200, `${item.path} should allow ${actor}`);
+      assert.ok(entryKeys(actor).has(item.entry), `${actor} should see ${item.entry}`);
+    }
     for (const actor of item.deny) {
       const denied = await call(actor, item.path);
       assert.equal(denied.status, 403, `${item.path} must deny ${actor}`);

@@ -5,7 +5,7 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { canPerform } from "@jiangkong/shared-domain";
+import { canPerform, chinaDateOnly } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -1329,7 +1329,7 @@ export class FundFlowService {
           CASE
             WHEN lpc."paymentExecutionId" IS NOT NULL
               AND f."entryKind" = 'original'
-              AND lpc."correctedPaidAt" IS DISTINCT FROM lpc."originalPaidAt"
+              AND lpc."correctedPaidAt" IS DISTINCT FROM ((f."occurredAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai')::date
               THEN lpc."correctedOccurredAt"
             ELSE f."occurredAt"
           END AS "occurredAt",
@@ -3031,7 +3031,7 @@ export class FundFlowService {
       const correction = execId ? latestCorrectionByExecutionId.get(execId) : undefined;
       const effectiveOccurredAt =
         correction &&
-        correction.correctedPaidAt.getTime() !== correction.originalPaidAt.getTime()
+        chinaDateOnly(correction.correctedPaidAt) !== chinaDateOnly(fact.occurredAt)
           ? correction.correctedPaidAt
           : fact.occurredAt;
       for (const impact of fact.impacts) {

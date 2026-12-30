@@ -186,12 +186,11 @@ export const CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS = [
 /**
  * 可读取他人未提交草稿的岗位。
  *
- * 未提交草稿仅对当前经办人（合同根 owner）、合同部主管与 Super Admin 开放。
+ * 未提交草稿仅对当前经办人（合同根 owner）与合同部主管（督办）开放，严禁包含 `super_admin`。
  * 当前经办人在调用侧以 owner 身份单独判断，因此这里只列出全局角色。
  */
 export const CONTRACT_DRAFT_PRIVATE_READ_ROLES: ReadonlySet<RoleKey> = new Set([
-  "contract_director",
-  "super_admin"
+  "contract_director"
 ]);
 
 /**

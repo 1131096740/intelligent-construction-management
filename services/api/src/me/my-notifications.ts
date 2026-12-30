@@ -236,7 +236,14 @@ async function resolveResultBusinesses(
     paymentIds.length
       ? safeFindMany(anyPrisma.paymentRequest, {
           where: { id: { in: paymentIds } },
-          select: { id: true, code: true, projectId: true, contractId: true, paymentMatter: true }
+          select: {
+            id: true,
+            code: true,
+            projectId: true,
+            contractId: true,
+            paymentPlanId: true,
+            paymentMatter: true
+          }
         })
       : Promise.resolve([]),
     fundPlanIds.length
@@ -437,6 +444,27 @@ async function resolveResultBusinesses(
     if (typeof sp.id === "string") spotById.set(sp.id, sp);
   }
 
+  const fundPlanById = new Map<string, Record<string, unknown>>();
+  for (const plan of fundPlans) {
+    if (typeof plan.id === "string") fundPlanById.set(plan.id, plan);
+  }
+  const missingPaymentPlanIds = [
+    ...new Set(
+      payments
+        .map((row) => row.paymentPlanId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0 && !fundPlanById.has(id))
+    )
+  ];
+  const extraPaymentPlans = missingPaymentPlanIds.length
+    ? await safeFindMany(anyPrisma.paymentPlan, {
+        where: { id: { in: missingPaymentPlanIds } },
+        select: { id: true, createdByUserId: true, submittedByUserId: true }
+      })
+    : [];
+  for (const plan of extraPaymentPlans) {
+    if (typeof plan.id === "string") fundPlanById.set(plan.id, plan);
+  }
+
   const versionToContractId = new Map<string, string>();
   for (const row of allContractVersions) {
     if (typeof row.id === "string" && typeof row.contractId === "string") {
@@ -538,6 +566,8 @@ async function resolveResultBusinesses(
     const id = String(payment.id);
     const code = cleanOptionalText(payment.code as string) ?? id;
     const contract = typeof payment.contractId === "string" ? contractById.get(payment.contractId) : undefined;
+    const linkedPlan =
+      typeof payment.paymentPlanId === "string" ? fundPlanById.get(payment.paymentPlanId) : undefined;
     const projectId = cleanOptionalText(payment.projectId as string);
     const label = cleanOptionalText(contract?.name as string) ?? cleanOptionalText(payment.paymentMatter as string) ?? code;
     result.set(`payment_request:${id}`, {
@@ -547,7 +577,7 @@ async function resolveResultBusinesses(
       projectId,
       projectName: resolveProjectName(projectId),
       targetPath: `/付款管理/${encodeURIComponent(code)}`,
-      ownerUserIds: []
+      ownerUserIds: owners(linkedPlan?.createdByUserId, linkedPlan?.submittedByUserId)
     });
   }
 
@@ -1102,9 +1132,15 @@ export async function buildMyNotifications(
   for (const item of pending) {
     if (!item.overdue) continue;
     if (coveredPendingIds.has(item.id)) continue;
+    const stayed = cleanOptionalText(item.stayedText);
+    const stayedSummary = stayed
+      ? /^(已停留|登记于)/u.test(stayed)
+        ? stayed
+        : `已停留 ${stayed}`
+      : "已超期未处理";
     const parts = [
       cleanOptionalText(item.currentNode),
-      cleanOptionalText(item.stayedText) ? `已停留 ${item.stayedText.trim()}` : "已超期未处理"
+      stayedSummary
     ].filter((part): part is string => Boolean(part));
     pushUnique({
       id: `overdue:${item.id}`,

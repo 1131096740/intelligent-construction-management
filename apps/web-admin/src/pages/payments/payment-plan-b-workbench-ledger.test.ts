@@ -661,6 +661,7 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
         sort: string;
       };
       subtotalCards: { value: Array<{ key: string; count: number }> };
+      sourceModeOptions: { value: ReadonlyArray<{ label: string; value: string }> };
       unclassifiedCount: { value: number };
       displayedRows: { value: Array<{ id: string; relationship: string; detailPath?: string | null }> };
       inProgressTotalDisplay: { value: number };
@@ -671,6 +672,7 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
       readonlySummaryVisible: { value: boolean };
       toggleCategoryCard: (key: "inside" | "outside" | "non_contract") => void;
       toggleUnclassifiedFilter: () => void;
+      loadLedger: () => Promise<void>;
       exportFilteredLedger: () => Promise<void>;
     }>(FullPaymentLedgerPanel, { canExportLedger: true });
 
@@ -707,7 +709,7 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
     expect(pm.vm.readonlySummaryVisible.value).toBe(true);
     pm.scope.stop();
 
-    // Synced export sends all active filters including sourceMode, companyEntityId, asOf
+    // Synced export sends appliedFilters snapshot (not unsubmitted keyword edits)
     vm.filters.projectId = "proj-1";
     vm.filters.sourceMode = "proxy_execution";
     vm.filters.companyEntityId = "comp-1";
@@ -715,6 +717,8 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
     vm.filters.dateFrom = "2026-12-01";
     vm.filters.dateTo = "2026-12-31";
     vm.filters.keyword = "钢筋";
+    await vm.loadLedger();
+    vm.filters.keyword = "未点查询的新关键词";
     await vm.exportFilteredLedger();
     expect(runtime.exportContractRelationshipLedger).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -730,7 +734,7 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
       })
     );
 
-    // Self-operated project hides outside card (2 cards) and clears outside filter
+    // Self-operated project hides outside card (2 cards), hides affiliate_payment sourceMode, clears outside & sourceMode=affiliate_payment, and reloads ledger
     runtime.fetchProjectOperatingProfile.mockResolvedValueOnce({
       projectId: "proj-2",
       contractingMode: "self_operated_general_contract",
@@ -738,14 +742,61 @@ describe("Plan B Phase 2: Payment Workbench vs Formal Contract Payment Ledger & 
       generalContractorCompany: { name: "我方总包" },
       participatingCompanies: []
     });
+    const ledgerCallsBeforeSwitch = runtime.fetchContractRelationshipLedger.mock.calls.length;
     vm.filters.relationship = "outside";
+    vm.filters.sourceMode = "affiliate_payment";
     vm.filters.projectId = "proj-2";
     await flush();
     expect(vm.isSelectedProjectSelfOperated.value).toBe(true);
     expect(vm.subtotalCards.value.map((c) => c.key)).toEqual(["inside", "non_contract"]);
+    expect(vm.sourceModeOptions.value.map((opt) => opt.value)).not.toContain("affiliate_payment");
     expect(vm.filters.relationship).toBe("");
+    expect(vm.filters.sourceMode).toBe("");
+    expect(runtime.fetchContractRelationshipLedger.mock.calls.length).toBeGreaterThan(ledgerCallsBeforeSwitch);
+    expect(runtime.fetchContractRelationshipLedger).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ sourceMode: "affiliate_payment" })
+    );
 
     scope.stop();
+  });
+
+  it("aligns PaymentWorkbenchListPage export capability with backend SENSITIVE_LEDGER_READ_ROLE_KEYS (including general_manager & project_manager) and prevents stale race overrides", async () => {
+    for (const sensitiveRole of ["general_manager", "deputy_general_manager", "project_manager", "comprehensive_staff"] as const) {
+      setupAuth([sensitiveRole], sensitiveRole === "project_manager" ? [] : [sensitiveRole]);
+      const { scope, vm } = runSetup<{ canExportLedger: { value: boolean } }>(PaymentWorkbenchListPage);
+      expect(vm.canExportLedger.value, `${sensitiveRole} 应开放付款工作台导出`).toBe(true);
+      scope.stop();
+    }
+
+    // Stale async response on FullPaymentLedgerPanel must not overwrite newer response
+    setupAuth(["finance_director"], ["finance_director"]);
+    let resolveFirst!: (val: unknown) => void;
+    let resolveSecond!: (val: unknown) => void;
+    runtime.fetchContractRelationshipLedger
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    const { scope: ledgerScope, vm: ledgerVm } = runSetup<{
+      displayedRows: { value: Array<{ id: string }> };
+      loadLedger: () => Promise<void>;
+    }>(FullPaymentLedgerPanel, { canExportLedger: true });
+    const firstPromise = ledgerVm.loadLedger();
+    const secondPromise = ledgerVm.loadLedger();
+    resolveSecond({
+      readAt: "2026-12-30T00:00:00.000Z",
+      rows: [{ id: "newer-row", relationship: "inside" }],
+      totals: [],
+      notice: ""
+    });
+    await secondPromise;
+    resolveFirst({
+      readAt: "2026-12-30T00:00:00.000Z",
+      rows: [{ id: "stale-row", relationship: "inside" }],
+      totals: [],
+      notice: ""
+    });
+    await firstPromise;
+    expect(ledgerVm.displayedRows.value.map((r) => r.id)).toEqual(["newer-row"]);
+    ledgerScope.stop();
   });
 
   it("renders scope light tips with role-gated cross-links on FundsWorkbenchPage and FundFlowPage", async () => {

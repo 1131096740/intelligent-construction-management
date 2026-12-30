@@ -6,6 +6,26 @@ test("本人可在设置页直接手写并提交透明 PNG 签名", async ({ pag
     contentType: "application/json",
     body: JSON.stringify([])
   }));
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
+    json: {
+      generatedAt: new Date().toISOString(),
+      visibleProjectCount: 0,
+      queues: { pending: [], blocked: [], started: [], drafts: [] },
+      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
+    }
+  }));
+  await page.route((url) => url.pathname === "/api/me/notifications", (route) => route.fulfill({
+    json: { unreadCount: 0, items: [] }
+  }));
+  await page.route("**/api/auth/sessions", (route) => route.fulfill({
+    json: { sessions: [], availableActions: [] }
+  }));
+  await page.route("**/api/approval-rule-assignments*", (route) => route.fulfill({
+    json: { projectId: null, projects: [], roles: [] }
+  }));
+  await page.route("**/api/account-security/options", (route) => route.fulfill({
+    json: { smsAvailable: false, hasRecoveryCode: false }
+  }));
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
@@ -47,7 +67,9 @@ test("本人可在设置页直接手写并提交透明 PNG 签名", async ({ pag
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/系统配置");
-  await expect(page.getByText("个人签名", { exact: true })).toBeVisible();
+  const signatureTab = page.getByRole("tab", { name: "个人签名", exact: true });
+  await expect(signatureTab).toBeVisible();
+  await signatureTab.click();
   await page.getByRole("button", { name: "全屏手写签名", exact: true }).click();
   await page.getByRole("button", { name: "开始签名", exact: true }).click();
 
@@ -65,5 +87,5 @@ test("本人可在设置页直接手写并提交透明 PNG 签名", async ({ pag
   await expect(page.getByRole("button", { name: "保存手写签名" })).toBeEnabled();
   await page.getByRole("button", { name: "保存手写签名" }).click();
   await expect.poll(() => saved).toBe(1);
-  await expect(page.getByText("手写签名已保存，将用于之后的审批。", { exact: true })).toBeVisible();
+  await expect(page.locator("#main-content").getByText("手写签名已保存，将用于之后的审批。", { exact: true })).toBeVisible();
 });

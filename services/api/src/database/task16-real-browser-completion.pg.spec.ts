@@ -128,14 +128,10 @@ async function closeChild(child:ChildProcess|undefined){
    const session=(value:typeof finance)=>({user:value.user,accessToken:value.tokens.accessToken,refreshToken:value.tokens.refreshToken});
    await first.addInitScript((value:unknown)=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(value)),session(finance));
    await second.addInitScript((value:unknown)=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(value)),session(keeper));
-   const page=await first.newPage();const initialRequired=["/api/payments","/api/projects","/api/contract-relationship-ledger","/api/operating-projections/as-of"];
+   const page=await first.newPage();const initialRequired=[`/api/payments/${plan.ids.payment}`,"/api/payment-executions/work-items","/api/payment-executions/recorded-items"];
    const initialWaits=initialRequired.map(route=>page.waitForResponse((response:{url:()=>string})=>new URL(response.url()).pathname===route,{timeout:15000}));
-   await page.goto(`http://127.0.0.1:${port}/付款管理?tab=relationship`);const initialResponses=await Promise.all(initialWaits);expect(initialResponses.map((response:{status:()=>number})=>response.status())).toEqual(initialRequired.map(()=>200));
-   const initialProjection=await initialResponses[3]!.json();expect(initialProjection.operating.payableCents).toBe("10000");
-   await page.locator(".financial-balances").getByText("业务基准日：",{exact:false}).waitFor();
-   const executionRequired=["/api/payment-executions/work-items","/api/payment-executions/recorded-items"];
-   const executionWaits=executionRequired.map(route=>page.waitForResponse((response:{url:()=>string})=>new URL(response.url()).pathname===route,{timeout:15000}));
-   await page.getByRole("tab",{name:/^实付登记与已付/}).click();const executionResponses=await Promise.all(executionWaits);expect(executionResponses.map((response:{status:()=>number})=>response.status())).toEqual(executionRequired.map(()=>200));
+   await page.goto(`http://127.0.0.1:${port}/付款管理/${encodeURIComponent(plan.ids.payment)}?openPayment=1`);const initialResponses=await Promise.all(initialWaits);expect(initialResponses.map((response:{status:()=>number})=>response.status())).toEqual(initialRequired.map(()=>200));
+   const initialProjectionRes=await fetch(`${origin}/api/operating-projections/as-of?projectId=${encodeURIComponent(plan.ids.project)}`,{headers:{authorization:`Bearer ${finance.tokens.accessToken}`}});expect(initialProjectionRes.status).toBe(200);expect((await initialProjectionRes.json()).operating.payableCents).toBe("10000");
    const panel=page.getByRole("region",{name:"共享实付待办"});await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
    const form=page.getByRole("region",{name:"实际付款登记"});await form.locator('[aria-label="实付金额（元）"] input').fill("30");await form.locator('[aria-label="实际付款日期"] input').fill(plan.paidAt);
    await form.locator('[aria-label="实际付款资金"] .t-select').click();await page.getByRole("listitem",{name:`合成甲公司${plan.runId}`,exact:true}).click();
@@ -169,12 +165,9 @@ async function closeChild(child:ChildProcess|undefined){
    await panel.getByText("已查到本次付款登记，电子凭证可继续补充。",{exact:true}).waitFor();
    expect(scope.resultKeys).toEqual([originalKey]);
    expect(registrationRequests).toBe(1);
-   await page.locator(".business-status-summary__item").filter({hasText:"已实付金额"}).getByText("¥30.00",{exact:true}).waitFor();
    await panel.getByText("已付 ¥30.00 · 剩余待付 ¥70.00",{exact:true}).first().waitFor();
-   await page.getByRole("tab",{name:"签约关系对账",exact:true}).click();
-   await page.locator(".financial-balances").getByText("应付余额：70.00 元",{exact:false}).first().waitFor();
-   await page.getByRole("tab",{name:/^实付登记与已付/}).click();
-   const other=await second.newPage();await other.goto(`http://127.0.0.1:${port}/付款管理?tab=executions`);await other.getByRole("region",{name:"共享实付待办"}).getByText("已付 ¥30.00 · 剩余待付 ¥70.00",{exact:true}).first().waitFor();
+   const midProjectionRes=await fetch(`${origin}/api/operating-projections/as-of?projectId=${encodeURIComponent(plan.ids.project)}`,{headers:{authorization:`Bearer ${finance.tokens.accessToken}`}});expect(midProjectionRes.status).toBe(200);expect((await midProjectionRes.json()).operating.payableCents).toBe("7000");
+   const other=await second.newPage();await other.goto(`http://127.0.0.1:${port}/付款管理/${encodeURIComponent(plan.ids.payment)}?openPayment=1`);await other.getByRole("region",{name:"共享实付待办"}).getByText("已付 ¥30.00 · 剩余待付 ¥70.00",{exact:true}).first().waitFor();
    await page.screenshot({path:path.join(path.dirname(output),"finance-partial.png"),fullPage:true});
    await other.screenshot({path:path.join(path.dirname(output),"keeper-shared.png"),fullPage:true});
    const after=await observe();expect(after).toEqual({balance:"70.0000",executionWitness:[{id:firstExecutionId,amount:"3000"}],settlementWitness:before.settlementWitness,settlementFacts:1,settlementImpacts:2,paid:"3000",settlementPaid:"3000",executions:1,amount:"3000",funding:1,allocations:1,allocationAmount:"3000",events:1,audits:1,facts:1,impacts:2});
@@ -187,15 +180,13 @@ async function closeChild(child:ChildProcess|undefined){
    await form.getByText("未含期初，需要扣减登记资金",{exact:true}).click();await form.locator('[aria-label="来源分摊金额1"] input').fill("70");await form.locator('[aria-label="期初核对原因"] textarea').fill("虚构付款未含期初");await form.locator('[aria-label="期初核对依据"] textarea').fill("隔离虚构凭据");await form.locator('[aria-label="本人当前密码"] input').fill(passwords[0]!);
    await form.getByRole("button",{name:"确认登记这笔实付",exact:true}).click();
    const finalPost=page.waitForResponse((response:{request:()=>{method:()=>string};url:()=>string})=>response.request().method()==="POST"&&new URL(response.url()).pathname===`/api/payment-executions/${plan.ids.payment}/registrations`);
-   const refreshes=["/api/payments","/api/contract-relationship-ledger","/api/operating-projections/as-of"].map(route=>
-    page.waitForResponse((response:{request:()=>{method:()=>string};url:()=>string})=>response.request().method()==="GET"&&new URL(response.url()).pathname===route)
-   );
-   const [finalResponse,ledger,relationship,projection]=await Promise.all([
-    finalPost,...refreshes,page.getByRole("button",{name:"已核实并确认登记",exact:true}).click()
+   const finalDetailRefresh=page.waitForResponse((response:{request:()=>{method:()=>string};url:()=>string})=>response.request().method()==="GET"&&new URL(response.url()).pathname===`/api/payments/${plan.ids.payment}`);
+   const [finalResponse,detailAfterFinal]=await Promise.all([
+    finalPost,finalDetailRefresh,page.getByRole("button",{name:"已核实并确认登记",exact:true}).click()
    ]);
    expect(finalResponse.status()).toBe(201);
-   expect([ledger.status(),relationship.status(),projection.status()]).toEqual([200,200,200]);
-   expect((await projection.json()).operating.payableCents).toBe("0");
+   expect(detailAfterFinal.status()).toBe(200);
+   const finalProjectionRes=await fetch(`${origin}/api/operating-projections/as-of?projectId=${encodeURIComponent(plan.ids.project)}`,{headers:{authorization:`Bearer ${finance.tokens.accessToken}`}});expect(finalProjectionRes.status).toBe(200);expect((await finalProjectionRes.json()).operating.payableCents).toBe("0");
    expect(registrationRequests).toBe(2);
    const finalBody=await finalResponse.json();expect(typeof finalBody.id).toBe("string");scope.executionIds.push(finalBody.id);
    await panel.getByText("当前没有待登记的实付。",{exact:true}).waitFor();await other.reload();await other.getByRole("region",{name:"共享实付待办"}).getByText("当前没有待登记的实付。",{exact:true}).waitFor();

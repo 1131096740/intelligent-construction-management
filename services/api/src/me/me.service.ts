@@ -102,6 +102,7 @@ import { Prisma, type ContractVersion } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import {
   CONTRACT_RELATIONSHIP_LABELS,
+  PROJECT_OVERVIEW_READ_ROLE_KEYS,
   canPerform,
   downstreamContractRelationship,
   isApprovalOverdue,
@@ -909,7 +910,6 @@ function queueMeta(items: WorkItem[], maxReturned?: number) {
 function supportsDraftAggregation(prisma: PrismaService) {
   const delegates = prisma as unknown as Record<string, unknown>;
   return [
-    "settlementDraft",
     "spotProcurement",
     "spotProcurementPayment",
     "contractBusinessTemplate",
@@ -1458,7 +1458,18 @@ export class MeService {
             userId,
             projectNameById,
             evaluatedAt,
-            spotPilot: this.spotPilot
+            spotPilot: this.spotPilot,
+            projectOverviewProjectSet: new Set(
+              scopes
+                .filter((scope) =>
+                  scope.roleKeys.some(
+                    (role) =>
+                      role !== "super_admin" &&
+                      (PROJECT_OVERVIEW_READ_ROLE_KEYS as readonly string[]).includes(role)
+                  )
+                )
+                .map((scope) => scope.projectId)
+            )
           }),
         () => this.handledApprovalWorkItems(scopes, userId)
       ],
@@ -2427,7 +2438,7 @@ export class MeService {
       return { items: items.slice(0, 30), total: items.length };
     }
 
-    const [contracts, settlementDrafts, takeovers, procurements, payments] = await Promise.all([
+    const [contracts, takeovers, procurements, payments] = await Promise.all([
       contractProjectIds.length
         ? this.prisma.contract.findMany({
             where: {
@@ -2437,13 +2448,6 @@ export class MeService {
               voidedAt: null
             },
             select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
-          })
-        : Promise.resolve([]),
-      visibleProjectIds.length
-        ? this.prisma.settlementDraft.findMany({
-            where: { projectId: { in: visibleProjectIds }, ownerUserId: userId, status: "draft" },
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-            select: { id: true, projectId: true, periodLabel: true, code: true, createdAt: true, updatedAt: true }
           })
         : Promise.resolve([]),
       contractProjectIds.length
@@ -2486,8 +2490,7 @@ export class MeService {
         : Promise.resolve([])
     ]);
 
-    // 上述 findMany 均无 take 截断，数组长度即为精确总数，无需再发 5 次等价 COUNT(*)。
-    const settlementTotal = settlementDrafts.length;
+    // 上述 findMany 均无 take 截断，数组长度即为精确总数，无需再发等价 COUNT(*)。
     const takeoverTotal = takeovers.length;
     const procurementTotal = procurements.length;
     const paymentTotal = payments.length;
@@ -2561,35 +2564,10 @@ export class MeService {
           nextAction: direct?.invalid ? "请核对合同资料" : "继续填写合同",
           targetPath: direct?.invalid
             ? `/合同管理/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(version.id)}`
-            : direct ? `/合同工作台/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(version.id)}` : `/contracts/${encodeURIComponent(contract.id)}/workbench`,
+            : `/合同工作台/${encodeURIComponent(contract.id)}?versionId=${encodeURIComponent(version.id)}`,
           tone: direct?.invalid ? "warning" as const : "default" as const,
           updatedAt: version.updatedAt
         }];
-      }),
-      ...settlementDrafts.map((draft) => {
-        const draftKeyword = (draft.code || draft.periodLabel || "").trim();
-        const targetPath = draftKeyword
-          ? `/结算工作台?view=all&projectId=${encodeURIComponent(draft.projectId)}&keyword=${encodeURIComponent(draftKeyword)}`
-          : `/结算工作台?view=all&projectId=${encodeURIComponent(draft.projectId)}`;
-        return {
-          id: `settlement-draft:${draft.id}`,
-          type: "draft" as const,
-          title: `${draft.periodLabel} 结算草稿`,
-          summary: `${draft.periodLabel} 结算草稿`,
-          submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
-          projectName: projectNameById.get(draft.projectId) ?? draft.projectId,
-          projectId: draft.projectId,
-          businessCode: draft.code,
-          businessType: "settlement",
-          businessId: draft.id,
-          amountText: "—",
-          currentNode: "结算草稿",
-          stayedText: this.stayedText(draft.updatedAt),
-          nextAction: "继续填写结算",
-          targetPath,
-          tone: "default" as const,
-          updatedAt: draft.updatedAt
-        };
       }),
       ...takeovers.map((takeover) => {
         const contract = takeoverContractById.get(takeover.contractId);
@@ -2684,7 +2662,7 @@ export class MeService {
       draft.applicantName = draft.applicantName ?? selfName ?? undefined;
     }
 
-    const total = contractTotal + settlementTotal + takeoverTotal +
+    const total = contractTotal + takeoverTotal +
       procurementTotal + paymentTotal + expenseClaimDrafts.total +
       generalProcurementDrafts.total + templateDrafts.total + userFormDrafts.total;
     const sorted = businessDrafts

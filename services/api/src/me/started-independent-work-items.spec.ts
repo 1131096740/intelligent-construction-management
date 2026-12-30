@@ -176,5 +176,18 @@ describe("startedAdditionalIndependentWorkItems (P1-4 contract_seal progressInst
     expect(byType.get("contract_bank_verification")?.targetPath).toBe("/项目经营?projectId=proj-1&tab=relationship-ledger&ledgerSection=payments");
     expect(byType.get("contract_proxy_execution")?.targetPath).toBe("/项目经营?projectId=proj-1&tab=relationship-ledger&ledgerSection=payments");
     expect(byType.get("upward_receipt_match")?.targetPath).toBe("/项目经营?projectId=proj-1&tab=relationship-ledger&ledgerSection=receipts");
+
+    // P1-6: non-overview role (e.g. contract_staff, empty projectOverviewProjectSet) never receives 403 /项目经营 links
+    const nonOverviewItems = await startedAdditionalIndependentWorkItems({
+      prisma: prisma as never,
+      userId: "u-owner",
+      projectNameById: new Map([["proj-1", "示范项目"]]),
+      evaluatedAt: now,
+      projectOverviewProjectSet: new Set()
+    });
+    const nonOverviewByType = new Map(nonOverviewItems.map((item) => [item.businessType, item]));
+    expect(nonOverviewByType.get("contract_bank_verification")?.targetPath).toBe("/付款工作台?projectId=proj-1");
+    expect(nonOverviewByType.get("contract_proxy_execution")?.targetPath).toBe("/付款工作台?projectId=proj-1");
+    expect(nonOverviewByType.get("upward_receipt_match")?.targetPath).toBe("/合同工作台?projectId=proj-1");
   });
 });

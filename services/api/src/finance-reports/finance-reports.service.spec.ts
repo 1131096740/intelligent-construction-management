@@ -1265,6 +1265,19 @@ describe("FinanceReportsService", () => {
       );
 
       const all = await service.getProjectsOverviewReport("u-fd", {}, fixedNow);
+      // B11: includes both effective and legacy confirmed owner contracts & supplements
+      expect((tx.projectOwnerContract as Record<string, jest.Mock>).findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: { in: ["effective", "confirmed"] } })
+        })
+      );
+      expect(
+        (tx.projectOwnerContractSupplement as Record<string, jest.Mock>).findMany
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: { in: ["effective", "confirmed"] } })
+        })
+      );
       // Includes p-ext, p-self, and p-inactive-pos (excludes p-inactive-zero)
       expect(all.summary.projectCount).toBe(3);
       expect(all.summary.incompleteProjectCount).toBe(1);

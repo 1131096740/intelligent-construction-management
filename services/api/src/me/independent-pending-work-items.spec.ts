@@ -1157,4 +1157,49 @@ describe("independentPendingWorkItems", () => {
       "/项目经营?projectId=p-1&tab=affiliate-business&subTab=settlement&recordId=asf-no-overview-upward"
     );
   });
+
+  it("P1-6: avoids 403 /项目经营 targetPaths for contract_staff across affiliate contract/payment, upward contract, and owner contract/supplement started items", async () => {
+    const prisma = {
+      projectAffiliateContractFact: {
+        findMany: jest.fn(async () => [
+          { id: "acf-1", projectId: "p-1", externalContractReference: "BW-01", affiliateNameSnapshot: "施企", counterpartyName: "乙", amountCents: 1000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectAffiliatePaymentFact: {
+        findMany: jest.fn(async () => [
+          { id: "apf-1", projectId: "p-1", entryKind: "original", basisType: "document", affiliateNameSnapshot: "施企", counterpartyName: "乙", externalPaymentReference: "FK-01", amountCents: 1000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectAffiliateCompanyContract: {
+        findMany: jest.fn(async () => [
+          { id: "acc-1", projectId: "p-1", contractReference: "DS-01", contractName: "对上合同", affiliateNameSnapshot: "施企", companyEntityNameSnapshot: "我方", amountCents: 1000n, recordedByUserId: "u-staff", status: "pending_confirm", createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectOwnerContract: {
+        findMany: jest.fn(async () => [
+          { id: "oc-1", projectId: "p-1", contractCode: "YZ-01", contractName: "业主主合同", ownerName: "业主", generalContractorNameSnapshot: null, affiliateNameSnapshot: "施企", amountCents: 1000n, recordedByUserId: "u-staff", status: "pending_confirm", voidedAt: null, createdAt: T1, updatedAt: T1 }
+        ])
+      },
+      projectOwnerContractSupplement: {
+        findMany: jest.fn(async () => [
+          { id: "ocs-1", projectId: "p-1", supplementCode: "YZ-SUP-01", supplementName: "业主补协", amountDeltaCents: 500n, recordedByUserId: "u-staff", status: "pending_confirm", voidedAt: null, createdAt: T1, updatedAt: T1 }
+        ])
+      }
+    };
+
+    const staffItems = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-staff",
+      scopes: [{ projectId: "p-1", roleKeys: ["contract_staff"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "started"
+    });
+    expect(staffItems.find((i) => i.businessId === "acf-1")?.targetPath).toBe("/合同工作台/已签补录?type=outside&projectId=p-1");
+    expect(staffItems.find((i) => i.businessId === "apf-1")?.targetPath).toBe("/付款工作台?projectId=p-1");
+    expect(staffItems.find((i) => i.businessId === "acc-1")?.targetPath).toBe("/合同工作台/已签补录?type=upward&projectId=p-1");
+    expect(staffItems.find((i) => i.businessId === "oc-1")?.targetPath).toBe("/合同工作台/已签补录?type=owner&projectId=p-1");
+    expect(staffItems.find((i) => i.businessId === "ocs-1")?.targetPath).toBe("/合同工作台/已签补录?type=owner&projectId=p-1");
+  });
 });

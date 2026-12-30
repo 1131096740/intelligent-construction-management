@@ -51,7 +51,7 @@ export class ContractRelationshipLedgerController {
     },
     @Req() request?: AbortableHttpRequest
   ) {
-    const result = await this.ledger.list(user.id, query);
+    const result = await this.ledger.list(user.id, query, { requireExportRole: true });
     const isContracts = (query.section ?? "contracts") === "contracts";
     const isSettlements = (query.section ?? "contracts") === "settlements";
     const isPayments = (query.section ?? "contracts") === "payments";
@@ -152,9 +152,11 @@ export class ContractRelationshipLedgerController {
                 (row.amountCents === null
                   ? "无固定总价"
                   : formatMoneyCentsAsYuan(BigInt(row.amountCents))),
-              documentAmount: row.documentAmountCents
-                ? formatMoneyCentsAsYuan(BigInt(row.documentAmountCents))
-                : "",
+              documentAmount:
+                row.documentAmountYuan ??
+                (row.documentAmountCents
+                  ? formatMoneyCentsAsYuan(BigInt(row.documentAmountCents))
+                  : ""),
               occurredDate: row.occurredAt ? chinaDateOnly(row.occurredAt) : "",
               asOf: result.asOf,
               payer: row.actualPayer ?? "不适用",

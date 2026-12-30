@@ -924,13 +924,12 @@ describe("MeService", () => {
     expect(blockedCall?.[0].where.takeoverStatus.in).not.toContain("needs_supplement");
   });
 
-  it("aggregates every owned draft domain and reports an exact truncated total", async () => {
+  it("aggregates every owned draft domain and reports an exact truncated total without querying retired settlementDraft", async () => {
     const updatedAt = new Date("2026-07-20T08:00:00.000Z");
-    const settlementDrafts = Array.from({ length: 35 }, (_value, index) => ({
-      id: `settlement-draft-${index}`,
+    const spotProcurementDrafts = Array.from({ length: 36 }, (_value, index) => ({
+      id: `spot-${index}`,
       projectId: "project-1",
-      code: `JS-DRAFT-${index}`,
-      periodLabel: "2026-07",
+      code: `LXCG-DRAFT-${index}`,
       updatedAt: index === 0
         ? new Date("2026-01-01T00:00:00.000Z")
         : new Date(updatedAt.getTime() + index)
@@ -953,8 +952,8 @@ describe("MeService", () => {
         count: jest.fn().mockResolvedValue(1)
       },
       settlementDraft: {
-        findMany: jest.fn().mockResolvedValue(settlementDrafts),
-        count: jest.fn().mockResolvedValue(35)
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0)
       },
       contractTakeover: {
         findMany: jest.fn().mockResolvedValue([{
@@ -967,10 +966,8 @@ describe("MeService", () => {
         count: jest.fn().mockResolvedValue(1)
       },
       spotProcurement: {
-        findMany: jest.fn().mockResolvedValue([{
-          id: "spot-1", projectId: "project-1", code: "LXCG-DRAFT-1", updatedAt
-        }]),
-        count: jest.fn().mockResolvedValue(1)
+        findMany: jest.fn().mockResolvedValue(spotProcurementDrafts),
+        count: jest.fn().mockResolvedValue(36)
       },
       spotProcurementPayment: {
         findMany: jest.fn().mockResolvedValue([{
@@ -1001,7 +998,7 @@ describe("MeService", () => {
         contractProjectIds: string[],
         visibleProjectIds: string[],
         projectNames: ReadonlyMap<string, string>
-      ): Promise<{ items: Array<{ id: string; businessType?: string; agingStatus?: string }>; total: number }>;
+      ): Promise<{ items: Array<{ id: string; businessType?: string; agingStatus?: string; targetPath?: string }>; total: number }>;
     };
 
     // Keep recent versus stale fixtures stable as the real calendar advances.
@@ -1020,28 +1017,32 @@ describe("MeService", () => {
     expect(result.items.filter((item) => item.agingStatus === "current")).toHaveLength(30);
     expect(result.items.filter((item) => item.agingStatus === "stale")).toHaveLength(1);
     expect(result.items).toContainEqual(expect.objectContaining({
-      id: "settlement-draft:settlement-draft-0",
-      agingStatus: "stale",
-      targetPath: "/结算工作台?view=all&projectId=project-1&keyword=JS-DRAFT-0"
+      id: "spot-procurement-draft:spot-0",
+      agingStatus: "stale"
     }));
-    expect(result.items.some((item) => item.id.startsWith("settlement-draft:"))).toBe(true);
     expect(prisma.contract.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ source: { not: "historical_takeover" } })
     }));
-    expect(prisma.settlementDraft.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      select: { id: true, projectId: true, periodLabel: true, code: true, createdAt: true, updatedAt: true }
-    }));
+    expect(prisma.settlementDraft.findMany).not.toHaveBeenCalled();
     expect(prisma.settlementDraft.count).not.toHaveBeenCalled();
     expect(prisma.contractBusinessTemplateVersion.count).not.toHaveBeenCalled();
   });
 
-  it("links legacy settlement drafts to /结算工作台?view=all&projectId=... without deprecated draftId and omits empty keyword", async () => {
+  it("omits retired settlementDraft dead links and routes ordinary contract drafts to /合同工作台/:id?versionId=...", async () => {
     const updatedAt = new Date("2026-07-20T08:00:00.000Z");
     const emptyFindMany = jest.fn().mockResolvedValue([]);
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValue([]),
-      contract: { findMany: emptyFindMany },
-      contractVersion: { findMany: emptyFindMany },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-ord-1", projectId: "proj-1", code: null, temporaryCode: "HT-TMP-1", name: "普通合同草稿" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-ord-1", contractId: "c-ord-1", amountCents: 100n, updatedAt }
+        ])
+      },
       settlementDraft: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -1049,20 +1050,6 @@ describe("MeService", () => {
             projectId: "proj-1",
             code: "JS-2026-001",
             periodLabel: "2026年7月",
-            updatedAt
-          },
-          {
-            id: "draft-period-only",
-            projectId: "proj-1",
-            code: "",
-            periodLabel: "2026年8月",
-            updatedAt
-          },
-          {
-            id: "draft-no-keyword",
-            projectId: "proj-1",
-            code: "   ",
-            periodLabel: "",
             updatedAt
           }
         ])
@@ -1095,23 +1082,13 @@ describe("MeService", () => {
       new Map([["proj-1", "测试项目"]])
     );
 
+    expect(prisma.settlementDraft.findMany).not.toHaveBeenCalled();
     expect(result.items.map((item) => ({ id: item.id, targetPath: item.targetPath }))).toEqual([
       {
-        id: "settlement-draft:draft-with-code",
-        targetPath: "/结算工作台?view=all&projectId=proj-1&keyword=JS-2026-001"
-      },
-      {
-        id: "settlement-draft:draft-period-only",
-        targetPath: `/结算工作台?view=all&projectId=proj-1&keyword=${encodeURIComponent("2026年8月")}`
-      },
-      {
-        id: "settlement-draft:draft-no-keyword",
-        targetPath: "/结算工作台?view=all&projectId=proj-1"
+        id: "contract-draft:cv-ord-1",
+        targetPath: "/合同工作台/c-ord-1?versionId=cv-ord-1"
       }
     ]);
-    for (const item of result.items) {
-      expect(item.targetPath).not.toContain("draftId=");
-    }
   });
 
   it("includes user-owned ExpenseClaim and GeneralProcurement drafts in myDraftWorkItems even with no visible projects", async () => {

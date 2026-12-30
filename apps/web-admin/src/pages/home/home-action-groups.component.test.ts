@@ -5,7 +5,6 @@ import type { WorkItemsReadModel } from "../../api/core-flow-read.api";
 import HomeHandlingFocusStrip from "./HomeHandlingFocusStrip.vue";
 import {
   buildHomeActionGroupChips,
-  toHomeActionGroups,
   toHomeWorkItemRows,
   toWorkItemQueues
 } from "./home.config";
@@ -72,7 +71,7 @@ describe("HomeHandlingFocusStrip SSR rendering & supplement action-group project
     tone: "warning" as const
   };
 
-  it("projects mixed supplement group as home-filter mode (never /历史合同接管) and builds quick filter chips", () => {
+  it("builds supplement quick filter chips without misdirecting to /历史合同接管", () => {
     const workItems: WorkItemsReadModel = {
       generatedAt: "2026-12-29T08:00:00.000Z",
       visibleProjectCount: 2,
@@ -90,48 +89,14 @@ describe("HomeHandlingFocusStrip SSR rendering & supplement action-group project
       ]
     };
 
-    const groups = toHomeActionGroups(workItems);
-    expect(groups[0]).toMatchObject({
-      key: "supplement",
-      actionMode: "filter",
-      targetPath: "",
-      signedUploadCount: 1
-    });
-    expect(groups[0]?.items[0]?.businessTypeLabel).toBe("合同待传双签件");
-
     const pendingRows = toHomeWorkItemRows(toWorkItemQueues(workItems)).filter(
       (row) => row.queueId === "pending"
     );
+    expect(pendingRows[0]?.businessTypeLabel).toBe("合同待传双签件");
     expect(buildHomeActionGroupChips(workItems, pendingRows)).toEqual([
       { key: "", label: "全部", count: 2 },
       { key: "supplement", label: "待补资料", count: 2 }
     ]);
-  });
-
-  it("resolves single contract upload supplement group directly to contract detail path", () => {
-    const workItems: WorkItemsReadModel = {
-      generatedAt: "2026-12-29T08:00:00.000Z",
-      visibleProjectCount: 1,
-      queues: { pending: [contractUploadItem], blocked: [], started: [], drafts: [] },
-      approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [] },
-      groups: [
-        {
-          key: "supplement",
-          title: "待补资料",
-          description: "缺资料、缺上传或待补录的事项。",
-          count: 1,
-          targetPath: "/历史合同接管",
-          items: [contractUploadItem]
-        }
-      ]
-    };
-
-    expect(toHomeActionGroups(workItems)[0]).toMatchObject({
-      key: "supplement",
-      actionMode: "route",
-      targetPath: "/合同管理/CHYB-2026-其-004",
-      signedUploadCount: 1
-    });
   });
 
   it("renders HomeHandlingFocusStrip with direct upload CTA and signed-upload filter chip", async () => {
