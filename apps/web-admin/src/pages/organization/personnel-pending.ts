@@ -4,9 +4,9 @@ export type PendingRosterChange = ProjectRosterChange & { commandKey: string; pr
 type PendingKind = "personnel" | "roster";
 type SessionStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 function storageKey(actorId: string, kind: PendingKind) { return `jiangkong-pending-${kind}:${actorId}`; }
-function roleTarget(row: NonNullable<PersonnelCommand["additions"]>[number] | NonNullable<PersonnelCommand["removals"]>[number]) {
+function roleTarget<T extends NonNullable<PersonnelCommand["additions"]>[number] | NonNullable<PersonnelCommand["removals"]>[number]>(row: T) {
   return { operation: row.operation, userId: row.userId, scope: row.scope, roleKey: row.roleKey,
-    ...(row.scope === "project" ? { projectId: row.projectId } : {}) };
+    ...(row.scope === "project" ? { projectId: row.projectId } : {}) } as T;
 }
 export function savePendingPersonnel(actorId: string, input: PersonnelCommand, storage: SessionStore = sessionStorage) {
   const command: PersonnelCommand = { commandKey: input.commandKey, userId: input.userId, action: input.action, reason: input.reason,

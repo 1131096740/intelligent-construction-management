@@ -36,7 +36,6 @@ const CONTRACT_FULL_NON_ADMIN_ROLES = new Set<RoleKey>([
   "engineering_department_member",
   "engineering_director",
   "engineering_foreman",
-  "engineering_tech",
   "finance_director",
   "finance_staff",
   "finance_accountant",

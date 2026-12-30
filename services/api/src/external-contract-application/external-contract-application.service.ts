@@ -29,8 +29,11 @@ import {
   loadActiveRoleHolderUserIds
 } from "../approval/independent-rejection-notification.service";
 import {
+  isFrozenDelegateAssignmentLive,
+  loadFrozenDelegateAssignmentVerification,
   resolveApprovalReviewIdentity,
   type ApprovalReviewIdentity,
+  type FrozenApprovalAssignment,
   type FrozenApprovalNode
 } from "../approval/approval-review-identity";
 import {
@@ -436,21 +439,17 @@ export class ExternalContractApplicationService {
       throw new NotFoundException("新签表外或对上合同申请不存在");
     }
     const visibility = this.resolveVisibilityService();
+    let hasProjectVisibility = true;
     if (visibility) {
       const visibleIds = await visibility.visibleProjectIds(actorUserId);
-      if (!visibleIds.includes(app.projectId)) {
-        throw new ForbiddenException("当前账号无权查看该合同申请");
-      }
+      hasProjectVisibility = visibleIds.includes(app.projectId);
     }
     const actorScopes = await loadActorRoleScopes(this.prisma, actorUserId, app.projectId);
     if (!visibility) {
-      const hasProjectAccess =
+      hasProjectVisibility =
         actorScopes.globalRoleKeys.some((role) =>
           (GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS as readonly RoleKey[]).includes(role)
         ) || actorScopes.projectRoleKeys.length > 0;
-      if (!hasProjectAccess) {
-        throw new ForbiddenException("当前账号无权查看该合同申请");
-      }
     }
     const actorRoles = resolveEffectiveRoleKeys(
       actorScopes.globalRoleKeys,
@@ -468,14 +467,188 @@ export class ExternalContractApplicationService {
     }
     const isFullRead = hasFullContractReadRole(actorRoles) || app.applicantUserId === actorUserId;
     const isSummaryOnly = !isFullRead && hasSummaryContractReadRole(actorRoles);
-    if (!isFullRead && !isSummaryOnly) {
+    const isDraftOrUnboundAbandoned =
+      app.status === "draft" ||
+      app.status === "returned_for_revision" ||
+      (app.status === "abandoned" && !app.submittedAt && !app.approvalInstanceId);
+    const externalFileReadRoleSet = new Set<RoleKey>([
+      "contract_staff",
+      "contract_director",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "project_manager",
+      "material_director",
+      "engineering_director",
+      "budget_director"
+    ]);
+    const isSuperAdmin =
+      actorScopes.globalRoleKeys.includes("super_admin") ||
+      actorScopes.projectRoleKeys.includes("super_admin");
+    let preloadedApprovalInstance: Awaited<ReturnType<typeof this.prisma.approvalInstance.findUnique>> | null = null;
+    let preloadedApprovalLogs: Awaited<ReturnType<typeof this.prisma.approvalActionLog.findMany>> | null = null;
+    let isExternalApprovalParticipantOrDelegated = false;
+
+    const evaluateExternalApprovalParticipation = async (
+      instance: NonNullable<typeof preloadedApprovalInstance>,
+      logs: NonNullable<typeof preloadedApprovalLogs>
+    ): Promise<boolean> => {
+      if (isDraftOrUnboundAbandoned || isSuperAdmin) return false;
+      if (instance.applicantUserId === actorUserId) return true;
+      const reviewActions = new Set([
+        "approve",
+        "reject",
+        "reject_previous",
+        "return_to_previous",
+        "return_to_applicant",
+        "transfer",
+        "delegate"
+      ]);
+      if (
+        logs.some(
+          (log) =>
+            (log.actorUserId === actorUserId || log.representedUserId === actorUserId) &&
+            reviewActions.has(log.action)
+        )
+      ) {
+        return true;
+      }
+      if (!["in_progress", "approval_pending"].includes(instance.status)) return false;
+      const nodes = Array.isArray(instance.frozenNodes)
+        ? (instance.frozenNodes as unknown as FrozenApprovalNode[])
+        : [];
+      if (!nodes.length) return false;
+      const parallel = isParallelApprovalRound(nodes);
+      const startIndex = parallel ? 0 : Math.max(0, instance.currentNodeIndex);
+      const now = new Date();
+      const verification = await loadFrozenDelegateAssignmentVerification(this.prisma, nodes, {
+        resourceType: "external_contract_application",
+        resourceId: app.id
+      });
+      const delegationClient = (this.prisma as unknown as {
+        approvalDelegation?: {
+          findMany?: (args: Record<string, unknown>) => Promise<Array<{
+            fromUserId: string;
+            enabled?: boolean;
+            startsAt?: Date;
+            endsAt?: Date;
+            actionKey?: string | null;
+            resourceType?: string | null;
+            resourceId?: string | null;
+          }>>;
+        };
+      }).approvalDelegation;
+      const rawDelegations = typeof delegationClient?.findMany === "function"
+        ? await delegationClient.findMany({
+            where: {
+              toUserId: actorUserId,
+              enabled: true,
+              startsAt: { lte: now },
+              endsAt: { gt: now },
+              actionKey: null,
+              resourceType: null,
+              resourceId: null
+            },
+            select: {
+              fromUserId: true,
+              enabled: true,
+              startsAt: true,
+              endsAt: true,
+              actionKey: true,
+              resourceType: true,
+              resourceId: true
+            }
+          })
+        : [];
+      const activeDelegators: Array<{
+        userId: string;
+        roleKeys: RoleKey[];
+        roleScopes: { globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] };
+      }> = [];
+      for (const delegation of rawDelegations) {
+        if (delegation.enabled === false) continue;
+        if (delegation.actionKey != null || delegation.resourceType != null || delegation.resourceId != null) continue;
+        const principal = typeof this.prisma.user?.findUnique === "function"
+          ? await this.prisma.user.findUnique({ where: { id: delegation.fromUserId }, select: { isActive: true } })
+          : { isActive: true };
+        if (principal && principal.isActive === false) continue;
+        const principalScopes = await loadActorRoleScopes(this.prisma, delegation.fromUserId, app.projectId);
+        if (
+          principalScopes.globalRoleKeys.includes("super_admin") ||
+          principalScopes.projectRoleKeys.includes("super_admin")
+        ) {
+          continue;
+        }
+        activeDelegators.push({
+          userId: delegation.fromUserId,
+          roleKeys: resolveEffectiveRoleKeys(principalScopes.globalRoleKeys, principalScopes.projectRoleKeys),
+          roleScopes: principalScopes
+        });
+      }
+      for (let idx = startIndex; idx < nodes.length; idx += 1) {
+        const node = nodes[idx];
+        if (!node || node.skipped === true || isApprovalDutyComplete(node as unknown as Record<string, unknown>)) {
+          continue;
+        }
+        const directOrDelegated = resolveApprovalReviewIdentity({
+          node,
+          actorUserId,
+          actorRoleKeys: actorRoles,
+          actorRoleScopes: actorScopes,
+          activeDelegators,
+          now,
+          delegateAssignmentVerification: verification
+        });
+        if (directOrDelegated) return true;
+        const assignments = Array.isArray(node.assignments)
+          ? (node.assignments as FrozenApprovalAssignment[])
+          : [];
+        if (
+          assignments.some(
+            (a) => a.toUserId === actorUserId && isFrozenDelegateAssignmentLive(a, now, verification)
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if ((!hasProjectVisibility || !isFullRead) && !isDraftOrUnboundAbandoned && app.approvalInstanceId) {
+      [preloadedApprovalInstance, preloadedApprovalLogs] = await Promise.all([
+        this.prisma.approvalInstance.findUnique({ where: { id: app.approvalInstanceId } }),
+        this.prisma.approvalActionLog.findMany({
+          where: { approvalInstanceId: app.approvalInstanceId },
+          orderBy: { createdAt: "asc" }
+        })
+      ]);
+      if (preloadedApprovalInstance && preloadedApprovalLogs) {
+        isExternalApprovalParticipantOrDelegated = await evaluateExternalApprovalParticipation(
+          preloadedApprovalInstance,
+          preloadedApprovalLogs
+        );
+      }
+    }
+
+    if (!hasProjectVisibility && !isExternalApprovalParticipantOrDelegated) {
       throw new ForbiddenException("当前账号无权查看该合同申请");
     }
-    if (isSummaryOnly && app.status !== "effective") {
+
+    const effectiveFullRead = isFullRead || isExternalApprovalParticipantOrDelegated;
+    const effectiveSummaryOnly = !effectiveFullRead && isSummaryOnly;
+    if (!effectiveFullRead && !effectiveSummaryOnly) {
+      throw new ForbiddenException("当前账号无权查看该合同申请");
+    }
+    if (effectiveSummaryOnly && app.status !== "effective") {
       throw new ForbiddenException("当前岗位仅可查看已归档生效的合同摘要");
     }
 
-    const fileIds = isSummaryOnly ? [] : app.files.map((f) => f.fileId);
+    const fileIds = effectiveSummaryOnly ? [] : app.files.map((f) => f.fileId);
     const [project, fileObjects, approvalInstance, approvalLogs, ownerRisk] = await Promise.all([
       this.prisma.project.findUnique({
         where: { id: app.projectId },
@@ -487,18 +660,20 @@ export class ExternalContractApplicationService {
             select: { id: true, originalName: true, mimeType: true, sizeBytes: true, createdAt: true }
           })
         : [],
-      !isSummaryOnly && app.approvalInstanceId
-        ? this.prisma.approvalInstance.findUnique({
+      !effectiveSummaryOnly && app.approvalInstanceId
+        ? preloadedApprovalInstance ??
+          this.prisma.approvalInstance.findUnique({
             where: { id: app.approvalInstanceId }
           })
         : null,
-      !isSummaryOnly && app.approvalInstanceId
-        ? this.prisma.approvalActionLog.findMany({
+      !effectiveSummaryOnly && app.approvalInstanceId
+        ? preloadedApprovalLogs ??
+          this.prisma.approvalActionLog.findMany({
             where: { approvalInstanceId: app.approvalInstanceId },
             orderBy: { createdAt: "asc" }
           })
         : [],
-      isSummaryOnly
+      effectiveSummaryOnly
         ? null
         : app.applicationType === "outside"
           ? loadContractOwnerRisk(this.prisma, app.projectId, {
@@ -510,6 +685,17 @@ export class ExternalContractApplicationService {
             })
           : loadContractOwnerRisk(this.prisma, app.projectId)
     ]);
+    if (
+      !isExternalApprovalParticipantOrDelegated &&
+      !effectiveSummaryOnly &&
+      !isDraftOrUnboundAbandoned &&
+      approvalInstance
+    ) {
+      isExternalApprovalParticipantOrDelegated = await evaluateExternalApprovalParticipation(
+        approvalInstance,
+        approvalLogs
+      );
+    }
 
     const userIds = new Set<string>([app.applicantUserId]);
     if (app.sealConfirmedByUserId) userIds.add(app.sealConfirmedByUserId);
@@ -635,7 +821,7 @@ export class ExternalContractApplicationService {
       ? pendingDuties.some((duty) => duty.requiresOwnerRiskConfirmation)
       : Boolean(hasOwnerContractRiskWarning && isLastApprovalNode);
 
-    if (isSummaryOnly) {
+    if (effectiveSummaryOnly) {
       return {
         id: app.id,
         applicationCode: app.applicationCode,
@@ -718,6 +904,13 @@ export class ExternalContractApplicationService {
 
     const effectiveOwnerRisk = ownerRisk!;
 
+    const canDownloadExternalFiles = isDraftOrUnboundAbandoned
+      ? app.applicantUserId === actorUserId
+      : app.applicantUserId === actorUserId ||
+        (!isSuperAdmin && actorRoles.some((role) => externalFileReadRoleSet.has(role))) ||
+        (!isSuperAdmin && canReview) ||
+        isExternalApprovalParticipantOrDelegated;
+
     return {
       id: app.id,
       applicationCode: app.applicationCode,
@@ -792,7 +985,8 @@ export class ExternalContractApplicationService {
           originalName: fileById.get(f.fileId)?.originalName ?? "合同草稿文档",
           mimeType: fileById.get(f.fileId)?.mimeType ?? "",
           sizeBytes: fileById.get(f.fileId)?.sizeBytes ?? 0,
-          createdAt: f.createdAt.toISOString()
+          createdAt: f.createdAt.toISOString(),
+          canDownload: canDownloadExternalFiles
         })),
       signedFiles: app.files
         .filter((f) => f.fileRole === "signed_archive")
@@ -803,7 +997,8 @@ export class ExternalContractApplicationService {
           originalName: fileById.get(f.fileId)?.originalName ?? "双方签章扫描件",
           mimeType: fileById.get(f.fileId)?.mimeType ?? "",
           sizeBytes: fileById.get(f.fileId)?.sizeBytes ?? 0,
-          createdAt: f.createdAt.toISOString()
+          createdAt: f.createdAt.toISOString(),
+          canDownload: canDownloadExternalFiles
         })),
       approval: approvalInstance
         ? {

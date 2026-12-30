@@ -349,7 +349,6 @@ describe("permission policy table", () => {
       "material_director",
       "engineering_foreman",
       "engineering_director",
-      "engineering_tech",
       "contract_director",
       "budget_director",
       "project_manager",
@@ -963,7 +962,7 @@ describe("role-specific gates", () => {
 describe("effective role resolution", () => {
   it("merges allowed global and project roles without duplicates", () => {
     const result = resolveEffectiveRoleKeys(
-      ["finance_staff", "engineering_tech"],
+      ["finance_staff", "engineering_foreman"],
       ["contract_staff", "employee"]
     );
     expect(result).toEqual(
@@ -986,11 +985,11 @@ describe("effective role resolution", () => {
   });
 
   it("grants access only when a project role supplies the needed position", () => {
-    const globalOnly = resolveEffectiveRoleKeys(["engineering_tech"], []);
+    const globalOnly = resolveEffectiveRoleKeys(["engineering_foreman"], []);
     expect(canPerform("contract.archive.confirm", globalOnly)).toBe(false);
 
     const withProjectRole = resolveEffectiveRoleKeys(
-      ["engineering_tech"],
+      ["engineering_foreman"],
       ["contract_director"]
     );
     expect(canPerform("contract.archive.confirm", withProjectRole)).toBe(true);

@@ -655,14 +655,22 @@ export async function resolvePendingHandlersForInstances(
     if (rawCandidateIdsByEntry[entryIdx]!.includes(prioritizeUserId)) return null;
     for (let idx = entry.instance.currentNodeIndex + 1; idx < entry.allNodes.length; idx += 1) {
       const node = entry.allNodes[idx]!;
-      if (isApprovalDutyComplete(node as Record<string, unknown>)) continue;
+      if (
+        (node as Record<string, unknown>).skipped === true ||
+        isApprovalDutyComplete(node as Record<string, unknown>)
+      ) {
+        continue;
+      }
       if (
         userMatchesFutureNode(node, entry.instance.projectId, entry.instance.businessType, prioritizeUserId) &&
         !isApplicantBlockedFromSelfReviewOnNode(entry, node, idx, prioritizeUserId)
       ) {
+        const nonSkippedAhead = entry.allNodes
+          .slice(entry.instance.currentNodeIndex, idx)
+          .filter((item) => (item as Record<string, unknown>)?.skipped !== true).length;
         return {
           index: idx,
-          nodesAheadCount: idx - entry.instance.currentNodeIndex,
+          nodesAheadCount: Math.max(1, nonSkippedAhead),
           nodeName: formatApprovalNodeName(node)
         };
       }

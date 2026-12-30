@@ -1,6 +1,10 @@
-import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsIn, IsInt, IsOptional, IsString, Length, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsIn, IsInt, IsNotIn, IsOptional, IsString, Length, Matches, MaxLength, Min, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
-import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import { RETIRED_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  REMOVABLE_ROLE_KEYS,
+  RETIRED_ROLE_ADDITION_ERROR
+} from "../organization-management-policy";
 
 export class EmployeeRegistrationDto {
   @IsString({ message: "请填写真实姓名" })
@@ -40,7 +44,8 @@ export class ResubmitEmployeeRegistrationDto {
 }
 
 export class EmployeeRoleDto {
-  @IsIn(ROLE_KEYS, { message: "请选择有效岗位" })
+  @IsNotIn(RETIRED_ROLE_KEYS, { message: RETIRED_ROLE_ADDITION_ERROR })
+  @IsIn(REMOVABLE_ROLE_KEYS, { message: "请选择有效岗位" })
   roleKey!: RoleKey;
   @IsOptional()
   @IsIn(["global", "project"], { message: "请选择公司或项目岗位范围" })

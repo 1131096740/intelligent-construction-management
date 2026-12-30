@@ -55,7 +55,10 @@ export function canReturnToPreviousApprovalNode(
     Array.isArray(nodes) &&
     Number.isInteger(currentNodeIndex) &&
     currentNodeIndex > 0 &&
-    currentNodeIndex < nodes.length
+    currentNodeIndex < nodes.length &&
+    nodes
+      .slice(0, currentNodeIndex)
+      .some((node) => !(node && typeof node === "object" && (node as Record<string, unknown>).skipped === true))
   );
 }
 

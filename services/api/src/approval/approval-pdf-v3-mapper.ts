@@ -51,7 +51,7 @@ export interface ApprovalV3RenderSource {
   businessCode: string;
   applicantName: string;
   summary: Array<{ label: string; value: string }>;
-  nodes: Array<{ name: string; mode: string; roleKeys: string[] }>;
+  nodes: Array<{ name: string; mode: string; roleKeys: string[]; skipped?: boolean }>;
   logs: Array<{
     approvedRoleKey: string | null;
     name: string;
@@ -88,13 +88,16 @@ function stripIncompleteSuffix(title: string): string {
 
 function buildApprovals(input: ApprovalV3RenderSource): ApprovalPdfSignatureRow[] {
   type Slot = { duty: string; log: ApprovalV3RenderSource["logs"][number] | undefined };
+  const activeNodes = Array.isArray(input.nodes)
+    ? input.nodes.filter((node) => node?.skipped !== true)
+    : [];
   const slots: Slot[] = input.incompleteContract
-    ? input.nodes.map((node) => ({
+    ? activeNodes.map((node) => ({
         duty: node.name,
         log: input.logs.find((log) => node.roleKeys.some((role) => role === log.approvedRoleKey))
       }))
     : input.incompleteRound
-      ? input.nodes.flatMap<Slot>((node) => {
+      ? activeNodes.flatMap<Slot>((node) => {
           const signed = input.logs.filter((log) =>
             node.roleKeys.some((role) => role === log.approvedRoleKey)
           );

@@ -1,4 +1,4 @@
-import { ROLE_KEYS } from "@jiangkong/shared-domain";
+import { RETIRED_ROLE_KEYS, ROLE_KEYS } from "@jiangkong/shared-domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyOrganizationRoleAddition,
@@ -304,7 +304,43 @@ describe("organization API client", () => {
         roleKey: ""
       } as never)
     ).toThrow("岗位键不正确");
+    for (const retiredRole of RETIRED_ROLE_KEYS) {
+      expect(() =>
+        previewOrganizationRoleAddition({
+          operation: "add",
+          userId: "user-1",
+          scope: "project",
+          projectId: "project-1",
+          roleKey: retiredRole
+        } as never)
+      ).toThrow("岗位键不正确");
+    }
     expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  it("still permits previewing and removing historical retired role assignments", async () => {
+    mockApiFetch.mockReturnValue(jsonResponse({ snapshotHash: "sha256:abc", canApply: true }));
+    const retiredRole = RETIRED_ROLE_KEYS[0];
+
+    await previewOrganizationRoleRemoval({
+      operation: "remove",
+      userId: "user-1",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: retiredRole
+    });
+
+    expect(mockApiFetch).toHaveBeenCalledWith("/organization/role-changes/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        operation: "remove",
+        userId: "user-1",
+        scope: "project",
+        projectId: "project-1",
+        roleKey: retiredRole
+      })
+    });
   });
 
   it("creates a department with only the allowed fields and preserves the password", async () => {

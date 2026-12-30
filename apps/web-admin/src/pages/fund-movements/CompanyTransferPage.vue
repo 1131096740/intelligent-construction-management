@@ -348,6 +348,7 @@ function toggleFilePreview(
 }
 
 const canReadTransferFile = computed(() =>
+  Boolean(data.value?.canReadEvidence) ||
   hasNavigationEntryAccess(
     "company_transfer_ledger",
     auth.user?.roleKeys,
@@ -355,14 +356,32 @@ const canReadTransferFile = computed(() =>
   )
 );
 
+function canReadTransferRowFile(row?: TransferRow | null): boolean {
+  if (canReadTransferFile.value) return true;
+  if (!row) return false;
+  return Boolean(
+    row.canApprove ||
+    (row.approvalDuties?.length ?? 0) > 0 ||
+    row.canWithdraw ||
+    row.canEditDraft ||
+    row.canResubmit ||
+    row.canExecute ||
+    row.canExecuteRegistered ||
+    (isTransferDetail.value &&
+      (Boolean(row.evidenceFileId) ||
+        (row.registeredExecutions ?? []).some((exec) => Boolean(exec.voucherFileId))))
+  );
+}
+
 function buildTransferFileGalleryItems(
   fileId: string,
   fallbackName: string,
   roleLabel: string,
-  onDownload: () => Promise<void>
+  onDownload: () => Promise<void>,
+  row?: TransferRow | null
 ): InlineFileGalleryItem[] {
   const state = filePreviewStates[fileId];
-  const canDownload = canReadTransferFile.value;
+  const canDownload = canReadTransferRowFile(row);
   return [
     {
       id: `transfer-file-${fileId}`,
@@ -2192,7 +2211,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                 </t-button>
               </div>
               <JgInlineFileGallery
-                :items="buildTransferFileGalleryItems(r.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(r))"
+                :items="buildTransferFileGalleryItems(r.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(r), r)"
                 preview-reason="公司互转申请依据在线预览"
                 download-reason="公司互转申请依据核对"
               />
@@ -2297,7 +2316,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                 class="transfer-file-gallery"
               >
                 <JgInlineFileGallery
-                  :items="buildTransferFileGalleryItems(exec.voucherFileId, `银行回单-${exec.paidOn}`, '银行回单', () => downloadRegisteredVoucher(exec.voucherFileId))"
+                  :items="buildTransferFileGalleryItems(exec.voucherFileId, `银行回单-${exec.paidOn}`, '银行回单', () => downloadRegisteredVoucher(exec.voucherFileId), r)"
                   preview-reason="公司互转银行回单在线预览"
                   download-reason="公司互转银行回单核对"
                 />
@@ -2531,7 +2550,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             </t-button>
           </div>
           <JgInlineFileGallery
-            :items="buildTransferFileGalleryItems(r.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(r))"
+            :items="buildTransferFileGalleryItems(r.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(r), r)"
             preview-reason="公司互转申请依据在线预览"
             download-reason="公司互转申请依据核对"
           />
@@ -2639,7 +2658,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                 </t-button>
               </div>
               <JgInlineFileGallery
-                :items="buildTransferFileGalleryItems(exec.voucherFileId, `银行回单-${exec.paidOn}`, '银行回单', () => downloadRegisteredVoucher(exec.voucherFileId))"
+                :items="buildTransferFileGalleryItems(exec.voucherFileId, `银行回单-${exec.paidOn}`, '银行回单', () => downloadRegisteredVoucher(exec.voucherFileId), r)"
                 preview-reason="公司互转银行回单在线预览"
                 download-reason="公司互转银行回单核对"
               />
@@ -2829,7 +2848,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   </t-button>
                 </div>
                 <JgInlineFileGallery
-                  :items="buildTransferFileGalleryItems(selected.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(selected!))"
+                  :items="buildTransferFileGalleryItems(selected.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(selected!), selected!)"
                   preview-reason="公司互转申请依据在线预览"
                   download-reason="公司互转申请依据核对"
                 />

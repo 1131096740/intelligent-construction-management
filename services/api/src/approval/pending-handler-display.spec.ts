@@ -19,10 +19,10 @@ describe("pending-handler-display", () => {
       expect(approvalRoleLabel("general_manager")).toBe("总经理");
       expect(approvalRoleLabel("finance_director")).toBe("财务主管");
       expect(approvalRoleLabel("engineering_foreman")).toBe("施工员");
-      expect(approvalRoleLabel("engineering_tech")).toBe("技术负责人");
+      expect(approvalRoleLabel("engineering_tech")).toBe("技术负责人（已停用）");
       expect(approvalPdfRoleLabel("engineering_foreman")).toBe("施工员");
-      expect(approvalPdfRoleLabel("engineering_tech")).toBe("技术负责人");
-      expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).toBe("技术总工");
+      expect(approvalPdfRoleLabel("engineering_tech")).toBe("技术负责人（已停用）");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).toBe("项目技术总工");
       expect(APPROVAL_PDF_ROLE_LABELS.engineering_department_director).toBe("工程技术部主管");
       expect(APPROVAL_PDF_ROLE_LABELS.engineering_department_member).toBe("工程技术部成员");
       expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).not.toBe(

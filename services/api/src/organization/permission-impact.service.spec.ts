@@ -129,6 +129,8 @@ async function preview(
       | "budget_director"
       | "material_director"
       | "comprehensive_director"
+      | "engineering_director"
+      | "engineering_tech"
       | "chairman";
   }
 ) {
@@ -1433,6 +1435,290 @@ describe("PermissionImpactService snapshot hash", () => {
         reasonCode: "no_executable_current_approver"
       })
     );
+  });
+
+  it("新版 V2 串行合同移除唯一项目技术总工时仍阻断，存在同项目其他启用在岗人时放行，错误范围或 super_admin 兼岗不得顶替", async () => {
+    const buildV2Fixture = () => {
+      const fixture = baseFixture();
+      fixture.userPositions = [];
+      fixture.positions.push(
+        { id: "position-chief-engineer", key: "engineering_director" },
+        { id: "position-contract-director", key: "contract_director" }
+      );
+      fixture.projectMembers = [
+        {
+          id: "member-target-chief",
+          userId: "target",
+          projectId: "project-1",
+          positionKey: "engineering_director"
+        }
+      ];
+      fixture.contracts.push({ id: "contract-v2-1", projectId: "project-1" });
+      fixture.contractVersions.push({ id: "version-v2-1", contractId: "contract-v2-1" });
+      fixture.instances.push({
+        id: "approval-contract-v2-1",
+        businessType: "contract_version",
+        businessId: "version-v2-1",
+        applicantUserId: "applicant",
+        currentNodeIndex: 1,
+        frozenNodes: [
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "项目经理",
+            mode: "any",
+            roleKeys: ["project_manager"],
+            approvedRoleKeys: ["project_manager"],
+            candidateUserIds: ["approver"],
+            candidateUserIdsByRole: { project_manager: ["approver"] },
+            roleScopesByRole: { project_manager: "project" }
+          },
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "项目技术总工",
+            mode: "any",
+            roleKeys: ["engineering_director"],
+            approvedRoleKeys: [],
+            candidateUserIds: ["target"],
+            candidateUserIdsByRole: { engineering_director: ["target"] },
+            roleScopesByRole: { engineering_director: "project" }
+          },
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "合同部主管",
+            mode: "any",
+            roleKeys: ["contract_director"],
+            approvedRoleKeys: [],
+            candidateUserIds: ["approver"],
+            candidateUserIdsByRole: { contract_director: ["approver"] },
+            roleScopesByRole: { contract_director: "global" }
+          }
+        ]
+      });
+      return fixture;
+    };
+
+    // 1. 移除唯一在岗项目技术总工 -> 必须阻断
+    const soleRemoval = await preview(buildV2Fixture(), {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(soleRemoval.result).toMatchObject({
+      canApply: false,
+      summary: { affectedInstances: 1, blockingInstances: 1 }
+    });
+    expect(soleRemoval.result.impacts[0]).toMatchObject({
+      approvalInstanceId: "approval-contract-v2-1",
+      blocking: true,
+      reasonCode: "no_executable_current_approver"
+    });
+
+    // 2. 项目另有后补配的启用项目技术总工（不在冻结 candidateUserIds 内） -> V2 动态认人放行
+    const withProjectBackup = buildV2Fixture();
+    withProjectBackup.projectMembers.push({
+      id: "member-backup-chief",
+      userId: "approver",
+      projectId: "project-1",
+      positionKey: "engineering_director"
+    });
+    const backupAllowed = await preview(withProjectBackup, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(backupAllowed.result).toMatchObject({
+      canApply: true,
+      summary: { affectedInstances: 1, blockingInstances: 0 }
+    });
+
+    // 3. 全局错误范围的 engineering_director 不得顶替项目节点 -> 仍阻断
+    const withGlobalWrongScope = buildV2Fixture();
+    withGlobalWrongScope.userPositions.push({
+      id: "global-wrong-chief",
+      userId: "approver",
+      positionId: "position-chief-engineer",
+      projectId: null
+    });
+    const wrongScopeResult = await preview(withGlobalWrongScope, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(wrongScopeResult.result.canApply).toBe(false);
+    expect(wrongScopeResult.result.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver"
+    });
+
+    // 4. 持有全局 super_admin 的兼岗人员不得顶替 V2 业务节点 -> 仍阻断
+    const withSuperAdminBackup = buildV2Fixture();
+    withSuperAdminBackup.userPositions.push({
+      id: "backup-super-admin",
+      userId: "approver",
+      positionId: "position-admin",
+      projectId: null
+    });
+    withSuperAdminBackup.projectMembers.push({
+      id: "member-super-admin-chief",
+      userId: "approver",
+      projectId: "project-1",
+      positionKey: "engineering_director"
+    });
+    const superAdminBlocked = await preview(withSuperAdminBackup, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(superAdminBlocked.result.canApply).toBe(false);
+    expect(superAdminBlocked.result.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver"
+    });
+
+    // 5. 若该节点已被标为 skipped: true，则撤岗不再被该已跳过节点阻断
+    const withSkippedNode = buildV2Fixture();
+    withSkippedNode.instances[0].currentNodeIndex = 0;
+    (withSkippedNode.instances[0].frozenNodes as Array<Record<string, unknown>>)[0].approvedRoleKeys = [];
+    (withSkippedNode.instances[0].frozenNodes as Array<Record<string, unknown>>)[1].skipped = true;
+    const skippedAllowed = await preview(withSkippedNode, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(skippedAllowed.result).toMatchObject({
+      canApply: true,
+      summary: { affectedInstances: 0, blockingInstances: 0 },
+      impacts: []
+    });
+  });
+
+  it("老 V1 cutover 合同撤销冻结候选人时，后补配的非冻结人员不能顶替，仍严格阻断", async () => {
+    const fixture = baseFixture();
+    fixture.userPositions = [];
+    fixture.positions.push({ id: "position-chief-engineer", key: "engineering_director" });
+    fixture.projectMembers = [
+      { id: "member-target-chief", userId: "target", projectId: "project-1", positionKey: "engineering_director" },
+      { id: "member-post-submit-chief", userId: "approver", projectId: "project-1", positionKey: "engineering_director" }
+    ];
+    fixture.contracts.push({ id: "contract-v1-cutover", projectId: "project-1" });
+    fixture.contractVersions.push({ id: "version-v1-cutover", contractId: "contract-v1-cutover" });
+    fixture.instances.push({
+      id: "approval-v1-cutover",
+      businessType: "contract_version",
+      businessId: "version-v1-cutover",
+      applicantUserId: "applicant",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          legacyContractCutover: true,
+          name: "所属项目总工",
+          mode: "any",
+          roleKeys: ["engineering_director"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["target"],
+          candidateUserIdsByRole: { engineering_director: ["target"] },
+          roleScopesByRole: { engineering_director: "project" }
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          legacyContractCutover: true,
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["other-admin"],
+          candidateUserIdsByRole: { chairman: ["other-admin"], general_manager: [] },
+          roleScopesByRole: { chairman: "global", general_manager: "global" }
+        }
+      ]
+    });
+
+    const { result } = await preview(fixture, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(result).toMatchObject({
+      canApply: false,
+      summary: { affectedInstances: 1, blockingInstances: 1 }
+    });
+    expect(result.impacts[0]).toMatchObject({
+      approvalInstanceId: "approval-v1-cutover",
+      blocking: true,
+      reasonCode: "no_executable_current_approver"
+    });
+  });
+
+  it("历史遗留已停用岗位 engineering_tech 允许撤销预览并解析唯一记录（无论 Position 字典行是否存在）", async () => {
+    const projectOnly = baseFixture();
+    projectOnly.projectMembers.push({
+      id: "member-legacy-tech",
+      userId: "target",
+      projectId: "project-1",
+      positionKey: "engineering_tech"
+    });
+    const prismaProjectOnly = createPrisma(projectOnly);
+    const serviceProjectOnly = new PermissionImpactService(prismaProjectOnly as never);
+    const projectEval = await serviceProjectOnly.evaluateRoleRemoval(
+      prismaProjectOnly as never,
+      {
+        operation: "remove",
+        userId: "target",
+        scope: "project",
+        projectId: "project-1",
+        roleKey: "engineering_tech"
+      },
+      EVALUATED_AT
+    );
+    expect(projectEval.preview).toMatchObject({ canApply: true, blockingIssues: [], impacts: [] });
+    expect(projectEval.targetAssignment).toEqual({
+      id: "member-legacy-tech",
+      source: "project_member"
+    });
+
+    const globalLegacy = baseFixture();
+    globalLegacy.positions.push({ id: "position-legacy-tech", key: "engineering_tech" });
+    globalLegacy.userPositions.push({
+      id: "global-legacy-tech",
+      userId: "target",
+      positionId: "position-legacy-tech",
+      projectId: null
+    });
+    const prismaGlobal = createPrisma(globalLegacy);
+    const serviceGlobal = new PermissionImpactService(prismaGlobal as never);
+    const globalEval = await serviceGlobal.evaluateRoleRemoval(
+      prismaGlobal as never,
+      {
+        operation: "remove",
+        userId: "target",
+        scope: "global",
+        roleKey: "engineering_tech"
+      },
+      EVALUATED_AT
+    );
+    expect(globalEval.preview).toMatchObject({ canApply: true, blockingIssues: [], impacts: [] });
+    expect(globalEval.targetAssignment).toEqual({
+      id: "global-legacy-tech",
+      source: "user_position"
+    });
   });
 
   it("P1-G: covers all 9 newly whitelisted approval types plus company-level expense claims without blocking unrelated project removals", async () => {

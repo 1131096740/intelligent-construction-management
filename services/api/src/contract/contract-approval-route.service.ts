@@ -30,6 +30,7 @@ interface RouteNodeDefinition {
   name: string;
   roleKeys: RoleKey[];
   source: "global" | "project" | "unique_project";
+  skipIfUnconfigured?: boolean;
 }
 
 interface CandidateRow {
@@ -54,10 +55,15 @@ const PROJECT = (name: string, roleKey: RoleKey): RouteNodeDefinition => ({
   source: "project"
 });
 
-const UNIQUE_PROJECT = (name: string, roleKey: RoleKey): RouteNodeDefinition => ({
+const UNIQUE_PROJECT = (
+  name: string,
+  roleKey: RoleKey,
+  options?: { skipIfUnconfigured?: boolean }
+): RouteNodeDefinition => ({
   name,
   roleKeys: [roleKey],
-  source: "unique_project"
+  source: "unique_project",
+  ...(options?.skipIfUnconfigured ? { skipIfUnconfigured: true } : {})
 });
 
 const OR_GLOBAL = (name: string, ...roleKeys: RoleKey[]): RouteNodeDefinition => ({
@@ -85,7 +91,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
   ],
   labor_subcontract: [
     PROJECT("项目经理", "project_manager"),
-    UNIQUE_PROJECT("所属技术总工", "engineering_director"),
+    UNIQUE_PROJECT("项目技术总工", "engineering_director", { skipIfUnconfigured: true }),
     GLOBAL("合同部主管", "contract_director"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
@@ -93,7 +99,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
   ],
   professional_subcontract: [
     PROJECT("项目经理", "project_manager"),
-    UNIQUE_PROJECT("所属技术总工", "engineering_director"),
+    UNIQUE_PROJECT("项目技术总工", "engineering_director", { skipIfUnconfigured: true }),
     GLOBAL("合同部主管", "contract_director"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
@@ -295,16 +301,23 @@ export class ContractApprovalRouteService {
     `);
 
     const route = NEW_CONTRACT_ROUTE[contractTypeKey as NewContractTypeKey];
-    return route.map((definition) => {
+    return route.flatMap((definition) => {
       const sourceRows = definition.source === "global" ? globalCandidates : projectCandidates;
-      if (definition.source === "unique_project" && !relaxCandidateConfig) {
+      if (definition.source === "unique_project") {
         const allActiveCandidates = stableUnique(
           sourceRows
             .filter((row) => row.roleKey === definition.roleKeys[0])
             .map((row) => row.userId)
         );
-        if (allActiveCandidates.length !== 1) {
-          throw new BadRequestException("所属项目的技术总工配置缺失或冲突");
+        if (definition.skipIfUnconfigured && allActiveCandidates.length === 0) {
+          return [];
+        }
+        if (!relaxCandidateConfig && allActiveCandidates.length !== 1) {
+          throw new BadRequestException(
+            definition.skipIfUnconfigured
+              ? "所属项目的项目技术总工配置冲突"
+              : "所属项目的项目技术总工配置缺失或冲突"
+          );
         }
       }
 
@@ -330,7 +343,7 @@ export class ContractApprovalRouteService {
         throw new BadRequestException(`${definition.name}没有可审批本合同的人员，请先完善岗位配置`);
       }
 
-      return {
+      return [{
         ...(versionedMode ? { protocolVersion: 1, executionMode: versionedMode, approvedRoleKeys: [] } : {}),
         name: definition.name,
         mode: "any" as const,
@@ -338,7 +351,7 @@ export class ContractApprovalRouteService {
         candidateUserIds,
         candidateUserIdsByRole,
         roleScopesByRole: frozenRoleScopes(definition)
-      };
+      }];
     });
   }
 }

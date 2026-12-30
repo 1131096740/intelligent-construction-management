@@ -1,6 +1,7 @@
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { isRetiredRoleKey } from "@jiangkong/shared-domain";
 import { createHash } from "node:crypto";
 import { Prisma, type EmployeeRegistration } from "@prisma/client";
 import type { AuthRateLimitBucket } from "../auth/auth-rate-limit.service";
@@ -12,7 +13,7 @@ import { getCurrentRequestContext } from "../common/request-id";
 import { PrismaService } from "../database/prisma.service";
 import { ApplicationLoginDto, EmployeeRegistrationDto, ReviewEmployeeRegistrationDto, type EmployeeRoleDto, type ResubmitEmployeeRegistrationDto } from "./dto/employee-registration.dto";
 import { canApproveEmployeeRoles, employeeManagerRoles, IMPORTANT_EMPLOYEE_ROLES } from "./employee-management-policy";
-import { resolveRoleAssignmentScope } from "./organization-management-policy";
+import { RETIRED_ROLE_ADDITION_ERROR, resolveRoleAssignmentScope } from "./organization-management-policy";
 import { assertEngineeringDirectorAvailable } from "./organization-role-assignment-policy";
 import { recordPersonnelFact, startUnverifiedEmployment } from "./personnel-fact";
 import { SmsVerificationService } from "../auth/sms-verification.service";
@@ -423,6 +424,9 @@ export class EmployeeOnboardingService {
   private async validateAssignment(tx: Prisma.TransactionClient, departmentId: string | undefined, roles: EmployeeRoleDto[]) {
     if (!departmentId || !await tx.department.findFirst({ where: { id: departmentId, isActive: true } })) {
       throw new BadRequestException("请选择启用的部门");
+    }
+    if (roles.some((role) => isRetiredRoleKey(role.roleKey))) {
+      throw new BadRequestException(RETIRED_ROLE_ADDITION_ERROR);
     }
     if (!roles.length || roles.some((role) => role.roleKey === "super_admin")) {
       throw new BadRequestException("请选择业务岗位，系统管理员不通过入职申请开通");

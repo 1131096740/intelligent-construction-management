@@ -1883,6 +1883,66 @@ export class OutboundLoanWriteOffService {
     );
     const isDraftOrAbandoned = status === "draft" || status === "abandoned";
 
+    let canDownloadEvidenceFile = false;
+    if (row.evidenceFile) {
+      if (isDraftOrAbandoned) {
+        canDownloadEvidenceFile = row.requestedByUserId === actorId;
+      } else if (row.requestedByUserId === actorId || isGlobalLedgerReader || approvalDuties.length > 0) {
+        canDownloadEvidenceFile = true;
+      } else {
+        if (row.projectId && (await this.managedProjectIds(tx, actorId)).includes(row.projectId)) {
+          canDownloadEvidenceFile = true;
+        }
+        if (!canDownloadEvidenceFile && round) {
+          if (typeof tx.approvalActionLog?.findFirst === "function") {
+            const participated = await tx.approvalActionLog.findFirst({
+              where: {
+                approvalInstanceId: round.id,
+                OR: [{ actorUserId: actorId }, { representedUserId: actorId }],
+                action: {
+                  in: [
+                    "approve",
+                    "reject",
+                    "reject_previous",
+                    "return_to_previous",
+                    "return_to_applicant",
+                    "transfer",
+                    "delegate"
+                  ]
+                }
+              },
+              select: { id: true }
+            });
+            if (participated) canDownloadEvidenceFile = true;
+          }
+          if (
+            !canDownloadEvidenceFile &&
+            ["in_progress", "approval_pending"].includes(round.status) &&
+            Array.isArray(round.frozenNodes)
+          ) {
+            const nodes = round.frozenNodes as FrozenApprovalNode[];
+            const startIdx = isParallelApprovalRound(nodes) ? 0 : Math.max(0, round.currentNodeIndex);
+            for (let idx = startIdx; idx < nodes.length; idx += 1) {
+              const node = nodes[idx];
+              if (!node || node.skipped === true) continue;
+              const match = await resolveOutboundLoanWriteOffReviewIdentity(
+                tx,
+                actorId,
+                row.projectId,
+                round.id,
+                idx,
+                { ...node, approvedRoleKeys: [] }
+              );
+              if (match) {
+                canDownloadEvidenceFile = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
     return {
       id: row.id,
       code: row.code,
@@ -1911,7 +1971,7 @@ export class OutboundLoanWriteOffService {
       reason: row.reason,
       note: row.note,
       evidenceFileId: row.evidenceFileId,
-      evidenceFile: row.evidenceFile,
+      evidenceFile: row.evidenceFile ? { ...row.evidenceFile, canDownload: canDownloadEvidenceFile } : null,
       approvalInstanceId: isDraftOrAbandoned ? null : row.approvalInstanceId,
       operatingFactId: row.operatingFactId,
       operatingImpactEntryId: row.operatingImpactEntryId,

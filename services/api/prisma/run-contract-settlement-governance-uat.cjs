@@ -30,7 +30,6 @@ const users = {
   materialStaff: { id: "seed-user-material-staff", phone: "13800001009" },
   engineeringDirector: { id: "seed-user-engineering-director", phone: "13800001010" },
   engineeringForeman: { id: "seed-user-engineering-foreman", phone: "13800001011" },
-  engineeringTech: { id: "seed-user-engineering-tech", phone: "13800001012" },
   comprehensiveDirector: { id: "seed-user-comprehensive-director", phone: "13800001013" },
   financeStaff: { id: coreFlowSeedData.users.cashier.id, phone: coreFlowSeedData.users.cashier.phone },
   employee: { id: "seed-user-employee", phone: "13800001014" }
@@ -194,7 +193,7 @@ async function prepareSignatures(tokens) {
   for (const role of [
     "contractStaff", "chairman", "generalManager", "projectManager", "contractDirector", "financeDirector",
     "materialDirector", "materialStaff", "engineeringDirector", "engineeringForeman",
-    "engineeringTech", "comprehensiveDirector"
+    "comprehensiveDirector"
   ]) {
     const signature = await uploadCanvasSignature(
       tokens[role],

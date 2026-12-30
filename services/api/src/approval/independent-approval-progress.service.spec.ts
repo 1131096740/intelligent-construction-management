@@ -480,7 +480,7 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
     subject.nodes = [{ name: '综合部主管', roleKeys: ['comprehensive_director'], scope: 'global', status: '处理中' }];
     db.position.findMany.mockResolvedValue([
       { id: 'p1', key: 'comprehensive_director' },
-      { id: 'p2', key: 'engineering_tech' },
+      { id: 'p2', key: 'engineering_foreman' },
       { id: 'p3', key: 'super_admin' },
       { id: 'p4', key: 'finance_director' }
     ]);
@@ -716,7 +716,7 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
       { id: 'pos-comp-staff', key: 'comprehensive_staff' },
       { id: 'pos-contract-dir', key: 'contract_director' },
       { id: 'pos-pm', key: 'project_manager' },
-      { id: 'pos-eng-tech', key: 'engineering_tech' },
+      { id: 'pos-eng-tech', key: 'engineering_foreman' },
       { id: 'pos-mat-dir', key: 'material_director' },
       { id: 'pos-budget-dir', key: 'budget_director' },
       { id: 'pos-sa', key: 'super_admin' }

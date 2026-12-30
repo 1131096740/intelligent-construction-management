@@ -581,4 +581,85 @@ describe("ApprovalProgressPanel unified 2-in-1 contract signing flowchart", () =
     expect(docNode2.props.approvalInstanceId).toBe("inst-plan-99");
     second.app.unmount();
   });
+
+  it("renders 已跳过 nodes calmly without 待配置/暂无有效人员 and formats node_skipped/已跳过 records as 已跳过 with default theme", async () => {
+    const skippedFlow = makeBaseFlow({
+      currentNodeIndex: 2,
+      currentNodeName: "合同部主管审批",
+      totalNodeCount: 3,
+      nodes: [
+        {
+          name: "项目经理",
+          mode: "单签",
+          status: "已通过",
+          participants: [{ id: "u-pm", name: "张经理" }],
+          pending: [],
+          signatures: [{ id: "u-pm", name: "张经理", role: "project_manager", signedAt: "2026-12-30T01:30:00Z" }],
+          legacyRoster: false
+        },
+        {
+          name: "项目技术总工",
+          mode: "单签",
+          status: "已跳过",
+          participants: [],
+          pending: [],
+          legacyRoster: false
+        },
+        {
+          name: "合同部主管",
+          mode: "单签",
+          status: "处理中",
+          participants: [{ id: "u-cd", name: "陈全航" }],
+          pending: [{ id: "u-cd", name: "陈全航" }],
+          legacyRoster: false
+        }
+      ],
+      history: [
+        { id: "h-1", action: "submit", actor: { id: "u-init", name: "合同员" }, comment: "", createdAt: "2026-12-30T01:00:00Z" },
+        { id: "h-2", action: "approve", actor: { id: "u-pm", name: "张经理" }, comment: "同意", createdAt: "2026-12-30T01:30:00Z" },
+        {
+          id: "h-3",
+          action: "node_skipped",
+          actor: { id: "u-pm", name: "张经理" },
+          comment: "该项目暂未配置启用中的项目技术总工，已自动跳过本环节",
+          createdAt: "2026-12-30T01:30:01Z"
+        },
+        {
+          id: "h-4",
+          action: "已跳过",
+          actor: { id: "u-pm", name: "张经理" },
+          comment: "历史中文跳过动作兼容",
+          createdAt: "2026-12-30T01:30:02Z"
+        }
+      ]
+    });
+    const Panel = compileApprovalProgressPanel({
+      fetchRelatedApprovals: vi.fn().mockResolvedValue({ items: [skippedFlow], nextCursor: null }),
+      fetchApprovalProgress: vi.fn(),
+      remindApprovalBySms: vi.fn()
+    });
+    const { root, app } = mountPanel(Panel, {
+      businessType: "contract_version",
+      businessId: "ver-skip-1"
+    });
+    await flush();
+
+    const skippedLi = findNodes(root, (n) => n.tag === "li" && n.props["data-status"] === "已跳过");
+    expect(skippedLi).toHaveLength(1);
+    const skippedText = collectText(skippedLi[0]);
+    expect(skippedText).toContain("项目技术总工");
+    expect(skippedText).toContain("已跳过");
+    expect(skippedText).toContain("未配置，已自动跳过");
+    expect(skippedText).not.toContain("暂无有效人员");
+    expect(skippedText).not.toContain("待配置");
+
+    const recordTags = findNodes(root, (n) => n.tag === "TTag" && String(n.props.class ?? "").includes("approval-progress__record-action"));
+    const skippedTags = recordTags.filter((tag) => collectText(tag).includes("已跳过"));
+    expect(skippedTags).toHaveLength(2);
+    for (const tag of skippedTags) {
+      expect(tag.props.theme).toBe("default");
+    }
+    expect(collectText(root)).not.toContain("自动通过");
+    app.unmount();
+  });
 });

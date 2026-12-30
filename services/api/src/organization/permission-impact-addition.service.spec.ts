@@ -48,8 +48,10 @@ function fixture(): Fixture {
       { id: "position-finance", key: "finance_director" },
       { id: "position-finance-staff", key: "finance_staff" },
       { id: "position-contract-staff", key: "contract_staff" },
+      { id: "position-contract-director", key: "contract_director" },
       { id: "position-engineering-member", key: "engineering_department_member" },
       { id: "position-engineering-director", key: "engineering_department_director" },
+      { id: "position-chief-engineer", key: "engineering_director" },
       { id: "position-chairman", key: "chairman" }
     ],
     userPositions: [],
@@ -135,10 +137,12 @@ async function evaluate(
       | "project_manager"
       | "budget_director"
       | "contract_staff"
+      | "contract_director"
       | "finance_director"
       | "finance_staff"
       | "engineering_department_member"
       | "engineering_department_director"
+      | "engineering_director"
       | "chairman";
   },
   ready = true
@@ -1182,5 +1186,373 @@ describe("PermissionImpactService role addition", () => {
         canReview: false
       }
     });
+  });
+
+  it("新版 V2 串行合同卡在空岗项目技术总工时，给该项目补配 engineering_director 不再死锁且准确算出前后可办状态", async () => {
+    const buildV2SerialContract = (applicantUserId: string) => {
+      const data = fixture();
+      addContractVersion(data, {
+        id: "contract-v2-empty-chief-engineer",
+        applicantUserId,
+        currentNodeIndex: 1,
+        frozenNodes: [
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "项目经理",
+            mode: "any",
+            roleKeys: ["project_manager"],
+            approvedRoleKeys: ["project_manager"],
+            candidateUserIds: ["pm-1"],
+            candidateUserIdsByRole: { project_manager: ["pm-1"] },
+            roleScopesByRole: { project_manager: "project" }
+          },
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "项目技术总工",
+            mode: "any",
+            roleKeys: ["engineering_director"],
+            approvedRoleKeys: [],
+            candidateUserIds: [],
+            candidateUserIdsByRole: { engineering_director: [] },
+            roleScopesByRole: { engineering_director: "project" }
+          },
+          {
+            protocolVersion: 1,
+            executionMode: "serial",
+            name: "合同部主管",
+            mode: "any",
+            roleKeys: ["contract_director"],
+            approvedRoleKeys: [],
+            candidateUserIds: ["cd-1"],
+            candidateUserIdsByRole: { contract_director: ["cd-1"] },
+            roleScopesByRole: { contract_director: "global" }
+          }
+        ]
+      });
+      return data;
+    };
+
+    const unblocked = await evaluate(buildV2SerialContract("applicant"), {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(unblocked.result.preview).toMatchObject({
+      canApply: true,
+      blockingIssues: [],
+      summary: { affectedNodes: 1, blockingNodes: 0 }
+    });
+    expect(unblocked.result.preview.impacts[0]).toMatchObject({
+      approvalInstanceId: "contract-v2-empty-chief-engineer",
+      businessType: "contract_version",
+      nodeIndex: 1,
+      nodeName: "项目技术总工",
+      blocking: false,
+      reasonCode: null,
+      targetBefore: {
+        channel: null,
+        roleKey: null,
+        canReview: false,
+        requiresSelfReviewConfirmation: false
+      },
+      targetAfter: {
+        channel: "direct",
+        roleKey: "engineering_director",
+        canReview: true,
+        requiresSelfReviewConfirmation: false
+      }
+    });
+    expect(unblocked.result.preview.impacts[0].roleCoverage).toEqual([
+      expect.objectContaining({
+        roleKey: "engineering_director",
+        targetStillDirectAfter: true,
+        directApproverUserIdsAfter: ["target"],
+        requiresSelfReviewConfirmation: false,
+        executable: true
+      })
+    ]);
+
+    // V2 合同本人发起补配项目技术总工：允许自审并标记 requiresSelfReviewConfirmation
+    const selfApplicant = await evaluate(buildV2SerialContract("target"), {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(selfApplicant.result.preview).toMatchObject({
+      canApply: true,
+      summary: { affectedNodes: 1, blockingNodes: 0 }
+    });
+    expect(selfApplicant.result.preview.impacts[0]).toMatchObject({
+      blocking: false,
+      reasonCode: null,
+      targetBefore: { channel: null, roleKey: null, canReview: false, requiresSelfReviewConfirmation: false },
+      targetAfter: {
+        channel: "direct",
+        roleKey: "engineering_director",
+        canReview: true,
+        requiresSelfReviewConfirmation: true
+      }
+    });
+    expect(selfApplicant.result.preview.impacts[0].roleCoverage[0]).toMatchObject({
+      directApproverUserIdsAfter: ["target"],
+      requiresSelfReviewConfirmation: true,
+      executable: true
+    });
+
+    // 若目标人已持有全局 super_admin，则即使在项目上新增 engineering_director 也不得获得 V2 合同审批资格
+    const superAdminTarget = buildV2SerialContract("applicant");
+    superAdminTarget.userPositions.push({
+      id: "target-super-admin",
+      userId: "target",
+      positionId: "position-admin",
+      projectId: null
+    });
+    const superAdminBlocked = await evaluate(superAdminTarget, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(superAdminBlocked.result.preview.canApply).toBe(false);
+    expect(superAdminBlocked.result.preview.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver",
+      targetAfter: { channel: null, roleKey: null, canReview: false }
+    });
+
+    // 缺失 roleScopesByRole 时 fail closed
+    const missingScope = buildV2SerialContract("applicant");
+    delete (missingScope.instances[0].frozenNodes as Array<Record<string, unknown>>)[1].roleScopesByRole;
+    const missingScopeBlocked = await evaluate(missingScope, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(missingScopeBlocked.result.preview.canApply).toBe(false);
+    expect(missingScopeBlocked.result.preview.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver",
+      targetAfter: { channel: null, roleKey: null, canReview: false }
+    });
+  });
+
+  it("新版 V2 并联合同跳过已审节点与 skipped=true 节点，老 V1 与 cutover 合同仍严守冻结候选人不放宽", async () => {
+    const parallelV2 = fixture();
+    addContractVersion(parallelV2, {
+      id: "contract-v2-parallel",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          name: "项目经理",
+          mode: "any",
+          roleKeys: ["project_manager"],
+          approvedRoleKeys: ["project_manager"],
+          candidateUserIds: ["pm-1"],
+          candidateUserIdsByRole: { project_manager: ["pm-1"] },
+          roleScopesByRole: { project_manager: "project" }
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          name: "项目技术总工",
+          mode: "any",
+          roleKeys: ["engineering_director"],
+          approvedRoleKeys: [],
+          candidateUserIds: [],
+          candidateUserIdsByRole: { engineering_director: [] },
+          roleScopesByRole: { engineering_director: "project" }
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          name: "合同部主管",
+          mode: "any",
+          roleKeys: ["contract_director"],
+          approvedRoleKeys: ["contract_director"],
+          candidateUserIds: ["cd-1"],
+          candidateUserIdsByRole: { contract_director: ["cd-1"] },
+          roleScopesByRole: { contract_director: "global" }
+        }
+      ]
+    });
+    const parallelResult = await evaluate(parallelV2, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(parallelResult.result.preview).toMatchObject({
+      canApply: true,
+      summary: { affectedNodes: 1, blockingNodes: 0 }
+    });
+    expect(parallelResult.result.preview.impacts[0]).toMatchObject({
+      nodeIndex: 1,
+      blocking: false,
+      targetBefore: { canReview: false },
+      targetAfter: { channel: "direct", roleKey: "engineering_director", canReview: true }
+    });
+
+    // skipped: true 的空岗节点不再作为待办阻断节点
+    const skippedV2 = fixture();
+    addContractVersion(skippedV2, {
+      id: "contract-v2-skipped-engineer",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          protocolVersion: 1,
+          executionMode: "serial",
+          name: "项目经理",
+          mode: "any",
+          roleKeys: ["project_manager"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["pm-1"],
+          candidateUserIdsByRole: { project_manager: ["pm-1"] },
+          roleScopesByRole: { project_manager: "project" }
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "serial",
+          name: "项目技术总工",
+          mode: "any",
+          roleKeys: ["engineering_director"],
+          approvedRoleKeys: [],
+          skipped: true,
+          candidateUserIds: [],
+          candidateUserIdsByRole: { engineering_director: [] },
+          roleScopesByRole: { engineering_director: "project" }
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "serial",
+          name: "合同部主管",
+          mode: "any",
+          roleKeys: ["contract_director"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["cd-1"],
+          candidateUserIdsByRole: { contract_director: ["cd-1"] },
+          roleScopesByRole: { contract_director: "global" }
+        }
+      ]
+    });
+    const skippedResult = await evaluate(skippedV2, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(skippedResult.result.preview).toMatchObject({
+      canApply: true,
+      summary: { affectedNodes: 0, blockingNodes: 0 },
+      impacts: []
+    });
+
+    // 老 V1 未版本化合同：空 candidateUserIds 仍严格 fail closed，不放宽
+    const legacyV1 = fixture();
+    addContractVersion(legacyV1, {
+      id: "contract-v1-frozen-empty",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          name: "所属项目总工",
+          mode: "any",
+          roleKeys: ["engineering_director"],
+          candidateUserIds: [],
+          candidateUserIdsByRole: { engineering_director: [] },
+          roleScopesByRole: { engineering_director: "project" }
+        }
+      ]
+    });
+    const legacyV1Result = await evaluate(legacyV1, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(legacyV1Result.result.preview.canApply).toBe(false);
+    expect(legacyV1Result.result.preview.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver",
+      targetAfter: { channel: null, roleKey: null, canReview: false }
+    });
+
+    // 老 V1 切换并联（isLegacyContractParallelRound）：仍严格按冻结候选人认人
+    const legacyCutover = fixture();
+    addContractVersion(legacyCutover, {
+      id: "contract-v1-cutover",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          legacyContractCutover: true,
+          name: "所属项目总工",
+          mode: "any",
+          roleKeys: ["engineering_director"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["other-frozen-engineer"],
+          candidateUserIdsByRole: { engineering_director: ["other-frozen-engineer"] },
+          roleScopesByRole: { engineering_director: "project" }
+        },
+        {
+          protocolVersion: 1,
+          executionMode: "parallel",
+          legacyContractCutover: true,
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          approvedRoleKeys: [],
+          candidateUserIds: ["chair-1"],
+          candidateUserIdsByRole: { chairman: ["chair-1"], general_manager: [] },
+          roleScopesByRole: { chairman: "global", general_manager: "global" }
+        }
+      ]
+    });
+    const legacyCutoverResult = await evaluate(legacyCutover, {
+      operation: "add",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "engineering_director"
+    });
+    expect(legacyCutoverResult.result.preview.canApply).toBe(false);
+    expect(legacyCutoverResult.result.preview.impacts[0]).toMatchObject({
+      blocking: true,
+      reasonCode: "no_executable_current_approver",
+      targetAfter: { channel: null, roleKey: null, canReview: false }
+    });
+  });
+
+  it("明确拦截已停用退役岗位 engineering_tech 的新增预览", async () => {
+    const client = prisma(fixture());
+    const organization = {
+      evaluatePermissionIntegrity: jest.fn().mockResolvedValue(integrity(true))
+    };
+    const service = new PermissionImpactService(client as never, organization as never);
+    await expect(
+      service.previewRoleAddition(
+        {
+          operation: "add",
+          userId: "target",
+          scope: "project",
+          projectId: "project-1",
+          roleKey: "engineering_tech" as never
+        },
+        EVALUATED_AT
+      )
+    ).rejects.toThrow("该岗位已停用移除，不能新增配置");
   });
 });

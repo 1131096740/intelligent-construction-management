@@ -5611,6 +5611,71 @@ export class OutboundLoanService {
             .toFixed(4)
         : "0.0000";
 
+    let canDownloadEvidenceFile = false;
+    if (row.evidenceFile) {
+      if (row.status === "draft" || row.status === "abandoned") {
+        canDownloadEvidenceFile = row.createdByUserId === actorId;
+      } else if (row.createdByUserId === actorId || isGlobalLedgerReader) {
+        canDownloadEvidenceFile = true;
+      } else if (row.entryMode === "approval") {
+        if (approvalDuties.length > 0) {
+          canDownloadEvidenceFile = true;
+        } else if (row.projectId && (await this.managedProjectIds(tx, actorId)).includes(row.projectId)) {
+          canDownloadEvidenceFile = true;
+        } else if (row.approvalInstance) {
+          if (row.approvalInstance.applicantUserId === actorId) {
+            canDownloadEvidenceFile = true;
+          } else if (typeof tx.approvalActionLog?.findFirst === "function") {
+            const participated = await tx.approvalActionLog.findFirst({
+              where: {
+                approvalInstanceId: row.approvalInstance.id,
+                OR: [{ actorUserId: actorId }, { representedUserId: actorId }],
+                action: {
+                  in: [
+                    "approve",
+                    "reject",
+                    "reject_previous",
+                    "return_to_previous",
+                    "return_to_applicant",
+                    "transfer",
+                    "delegate"
+                  ]
+                }
+              },
+              select: { id: true }
+            });
+            if (participated) canDownloadEvidenceFile = true;
+          }
+          if (
+            !canDownloadEvidenceFile &&
+            ["in_progress", "approval_pending"].includes(row.approvalInstance.status) &&
+            Array.isArray(row.approvalInstance.frozenNodes)
+          ) {
+            const nodes = row.approvalInstance.frozenNodes as unknown as FrozenApprovalNode[];
+            const startIdx = isParallelApprovalRound(nodes)
+              ? 0
+              : Math.max(0, row.approvalInstance.currentNodeIndex);
+            for (let idx = startIdx; idx < nodes.length; idx += 1) {
+              const node = nodes[idx];
+              if (!node || node.skipped === true) continue;
+              const match = await resolveOutboundLoanReviewIdentity(
+                tx,
+                actorId,
+                row.projectId,
+                row.approvalInstance.id,
+                idx,
+                { ...node, approvedRoleKeys: [] }
+              );
+              if (match) {
+                canDownloadEvidenceFile = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
     return {
       id: row.id,
       code: row.code,
@@ -5636,7 +5701,7 @@ export class OutboundLoanService {
       reason: row.reason,
       interestNote: row.interestNote,
       note: row.note,
-      evidenceFile: row.evidenceFile,
+      evidenceFile: row.evidenceFile ? { ...row.evidenceFile, canDownload: canDownloadEvidenceFile } : null,
       approvalInstanceId: row.approvalInstanceId,
       approvedAt: row.approvedAt,
       rejectedAt: row.rejectedAt,

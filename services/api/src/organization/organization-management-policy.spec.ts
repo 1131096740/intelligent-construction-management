@@ -33,4 +33,11 @@ describe("organization management policy", () => {
     expect(requiresDepartmentBoundary(["contract_director"])).toBe(true);
     expect(requiresDepartmentBoundary(["chairman"])).toBe(false);
   });
+
+  it("已停用岗位 engineering_tech 允许董事长和综合部主管撤销清理，禁止普通主管与技术管理员操作", () => {
+    expect(canManageRole(["chairman"], "engineering_tech")).toBe(true);
+    expect(canManageRole(["comprehensive_director"], "engineering_tech")).toBe(true);
+    expect(canManageRole(["finance_director"], "engineering_tech")).toBe(false);
+    expect(canManageRole(["super_admin"], "engineering_tech")).toBe(false);
+  });
 });

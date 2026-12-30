@@ -3,7 +3,11 @@ import {
   isRegisteredPaymentExecutionNotificationEvent,
   isSpotParallelPurchaseNotificationEvent
 } from "../approval/parallel-approval-protocol";
-import { ROLE_LABELS, type ApprovalTimelineItemReadModel } from "@jiangkong/shared-domain";
+import {
+  RETIRED_ROLE_LABELS,
+  ROLE_LABELS,
+  type ApprovalTimelineItemReadModel
+} from "@jiangkong/shared-domain";
 
 interface ApprovalTimelinePrisma {
   approvalInstance?: {
@@ -48,7 +52,8 @@ const ACTION_LABELS: Record<string, string> = {
   withdraw: "撤回",
   remind: "催办",
   transfer: "转交",
-  delegate: "委托"
+  delegate: "委托",
+  node_skipped: "已跳过"
 };
 
 export async function approvalTimelineForBusiness(
@@ -113,9 +118,13 @@ function roleLabel(roleKey: string | null): string | null {
     return null;
   }
 
-  return Object.hasOwn(ROLE_LABELS, roleKey)
-    ? ROLE_LABELS[roleKey as keyof typeof ROLE_LABELS]
-    : "审批角色未读取";
+  if (Object.hasOwn(ROLE_LABELS, roleKey)) {
+    return ROLE_LABELS[roleKey as keyof typeof ROLE_LABELS];
+  }
+  if (Object.hasOwn(RETIRED_ROLE_LABELS, roleKey)) {
+    return RETIRED_ROLE_LABELS[roleKey as keyof typeof RETIRED_ROLE_LABELS];
+  }
+  return "审批角色未读取";
 }
 
 function metadataString(metadata: unknown, key: string): string | null {

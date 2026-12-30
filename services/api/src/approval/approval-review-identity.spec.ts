@@ -121,6 +121,37 @@ describe("resolveApprovalReviewIdentity", () => {
   });
 
   it.each([
+    "所属项目总工",
+    "所属技术总工",
+    "项目技术总工",
+    "所属项目技术总工"
+  ])("accepts legacy and current project chief engineer frozen node name %s with project scope", (nodeName) => {
+    const node = {
+      name: nodeName,
+      roleKeys: ["engineering_director"],
+      candidateUserIdsByRole: { engineering_director: ["eng-1"] }
+    };
+    expect(resolveApprovalReviewIdentity({
+      node,
+      actorUserId: "eng-1",
+      actorRoleKeys: ["engineering_director"],
+      actorRoleScopes: { globalRoleKeys: [], projectRoleKeys: ["engineering_director"] },
+      legacyContractRoute: true
+    })).toEqual({
+      approvedRoleKey: "engineering_director",
+      representedUserId: "eng-1",
+      viaAssignment: false
+    });
+    expect(resolveApprovalReviewIdentity({
+      node: { ...node, skipped: true },
+      actorUserId: "eng-1",
+      actorRoleKeys: ["engineering_director"],
+      actorRoleScopes: { globalRoleKeys: [], projectRoleKeys: ["engineering_director"] },
+      legacyContractRoute: true
+    })).toBeNull();
+  });
+
+  it.each([
     [
       "global contract director",
       "contract_director",

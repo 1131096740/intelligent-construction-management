@@ -83,4 +83,79 @@ describe("project-roster PII protection (P1-12)", () => {
     expect(byId.get("emp-1")).toBe("13800001001");
     expect(byId.get("chairman-1")).toBe("13900009999");
   });
+
+  it("经 roleLabel 展示项目技术总工与历史退役岗位技术负责人（已停用），且未知非法岗位保留「未识别项目岗位」兜底", async () => {
+    const prisma = {
+      userPosition: {
+        findMany: jest.fn(({ where }) => {
+          if (where.userId === "chairman-1" && where.projectId === null) {
+            return Promise.resolve([{ userId: "chairman-1", positionId: "pos-chair", projectId: null }]);
+          }
+          if (where.projectId === null && where.userId?.in) {
+            return Promise.resolve([
+              { userId: "chairman-1", positionId: "pos-chair", projectId: null },
+              { userId: "legacy-1", positionId: "pos-retired", projectId: null }
+            ]);
+          }
+          if (where.projectId?.in) {
+            return Promise.resolve([
+              { userId: "legacy-1", projectId: "proj-1", positionId: "pos-chief" },
+              { userId: "legacy-1", projectId: "proj-1", positionId: "pos-retired" }
+            ]);
+          }
+          return Promise.resolve([]);
+        })
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-chair", key: "chairman", name: "董事长" },
+          { id: "pos-chief", key: "engineering_director", name: "项目总工" },
+          { id: "pos-retired", key: "engineering_tech", name: "技术负责人" }
+        ])
+      },
+      projectMember: {
+        findMany: jest.fn(({ where }) => {
+          const all = [
+            { projectId: "proj-1", userId: "chief-1", positionKey: "engineering_director" },
+            { projectId: "proj-1", userId: "legacy-1", positionKey: "engineering_tech" },
+            { projectId: "proj-1", userId: "unknown-1", positionKey: "invented_unknown_role" }
+          ];
+          if (where.userId) {
+            return Promise.resolve(all.filter((row) => row.userId === where.userId));
+          }
+          return Promise.resolve(all);
+        })
+      },
+      projectRosterMember: {
+        groupBy: jest.fn().mockResolvedValue([{ projectId: "proj-1" }]),
+        findMany: jest.fn().mockResolvedValue([
+          { projectId: "proj-1", userId: "chief-1" },
+          { projectId: "proj-1", userId: "legacy-1" },
+          { projectId: "proj-1", userId: "unknown-1" }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "proj-1", code: "JG-001", name: "一号项目" }])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "chief-1", name: "王总工", phone: "13800002001" },
+          { id: "legacy-1", name: "旧岗员工", phone: "13800002002" },
+          { id: "unknown-1", name: "异常岗位员工", phone: "13800002003" }
+        ])
+      }
+    };
+
+    const rows = await listRoster({ prisma: prisma as never }, "chairman-1");
+    const byId = new Map(rows.map((row) => [row.userId, row]));
+
+    expect(byId.get("chief-1")?.projectPositionNames).toEqual(["项目技术总工"]);
+    expect(byId.get("legacy-1")).toMatchObject({
+      projectPositionNames: ["技术负责人（已停用）"],
+      globalPositionNames: ["技术负责人（已停用）"],
+      legacyPositionKeys: ["engineering_director", "engineering_tech"],
+      legacyPositionNames: ["技术负责人（已停用）", "项目技术总工"]
+    });
+    expect(byId.get("unknown-1")?.projectPositionNames).toEqual(["未识别项目岗位"]);
+  });
 });

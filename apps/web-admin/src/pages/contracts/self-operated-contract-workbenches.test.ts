@@ -305,7 +305,7 @@ describe("self-operated guards across contract workbenches, cash return, home co
       participatingCompanies: []
     });
 
-    for (const nonAffiliateRole of ["budget_staff", "comprehensive_staff", "material_staff", "engineering_tech"] as const) {
+    for (const nonAffiliateRole of ["budget_staff", "comprehensive_staff", "material_staff"] as const) {
       useAuthStore().user = {
         id: `u-${nonAffiliateRole}`,
         name: nonAffiliateRole,
@@ -361,8 +361,8 @@ describe("self-operated guards across contract workbenches, cash return, home co
     }
   });
 
-  it("FullContractLedgerPanel detects self_operated project for budget_staff, comprehensive_staff, and non-overview roles (all 20 business roles)", async () => {
-    for (const role of ["budget_staff", "comprehensive_staff", "material_staff", "engineering_director", "engineering_tech"] as const) {
+  it("FullContractLedgerPanel detects self_operated project for budget_staff, comprehensive_staff, and non-overview roles (all business roles)", async () => {
+    for (const role of ["budget_staff", "comprehensive_staff", "material_staff", "engineering_director"] as const) {
       useAuthStore().user = {
         id: `u-self-${role}`,
         name: role,

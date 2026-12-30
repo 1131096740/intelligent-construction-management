@@ -177,8 +177,7 @@ export function resolveRolePersona(
     combined.has("engineering_department_director") ||
     combined.has("engineering_department_member") ||
     combined.has("engineering_director") ||
-    combined.has("engineering_foreman") ||
-    combined.has("engineering_tech")
+    combined.has("engineering_foreman")
   ) {
     return "project_site";
   }

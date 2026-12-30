@@ -1,6 +1,6 @@
-import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { IsIn, IsOptional, IsString, Matches, ValidateIf } from "class-validator";
 import { IsMaxUnicodeTextLength } from "../../validation/static-field-validation";
+import { REMOVABLE_ROLE_KEYS, type RemovableRoleKey } from "../organization-management-policy";
 
 export class ApplyRoleRemovalDto {
   @IsIn(["remove"], { message: "只支持撤销岗位" })
@@ -21,8 +21,8 @@ export class ApplyRoleRemovalDto {
   @IsMaxUnicodeTextLength({ max: 128, message: "项目标识不能超过 128 个字符" })
   projectId?: string | null;
 
-  @IsIn(ROLE_KEYS, { message: "岗位键不正确" })
-  roleKey!: RoleKey;
+  @IsIn(REMOVABLE_ROLE_KEYS, { message: "岗位键不正确" })
+  roleKey!: RemovableRoleKey;
 
   @IsString({ message: "快照标识必须是文字" })
   @Matches(/^sha256:[0-9a-f]{64}$/u, { message: "快照标识格式不正确" })

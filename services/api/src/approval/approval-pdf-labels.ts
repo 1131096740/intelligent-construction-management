@@ -1,4 +1,4 @@
-import { ROLE_LABELS } from "@jiangkong/shared-domain";
+import { RETIRED_ROLE_LABELS, ROLE_LABELS } from "@jiangkong/shared-domain";
 
 /**
  * 审批单 PDF 统一中文词典与英文泄露防护。
@@ -9,6 +9,7 @@ import { ROLE_LABELS } from "@jiangkong/shared-domain";
  */
 
 export const APPROVAL_PDF_ROLE_LABELS: Record<string, string> = {
+  ...RETIRED_ROLE_LABELS,
   ...ROLE_LABELS,
   managing_director: "董事长/总经理"
 };
@@ -25,7 +26,7 @@ export const APPROVAL_PDF_ACTION_LABELS: Record<string, string> = {
   transfer: "转交",
   delegate: "委托",
   remind: "催办",
-  node_skipped: "自动跳过",
+  node_skipped: "已跳过",
   payer_changed_reapproval: "变更付款主体重审"
 };
 
