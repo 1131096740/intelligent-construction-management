@@ -86,7 +86,10 @@ import {
   SETTLEMENT_PAYMENT_CONTRACT_TYPES,
   supportsRemainderWithdrawal
 } from "./payment-request-common";
-import { loadTakeoverRootDraftDataForContract } from "../contract/contract-subject-guard";
+import {
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 
 type SubmissionDependencies = Pick<
   PaymentRequestDependencies,
@@ -1028,6 +1031,38 @@ async function finishPaymentSubmission(
   return { ...payment, businessEntrySnapshot };
 }
 
+async function assertSettlementEffectiveOrRejectUpwardContract(
+  deps: Pick<SubmissionDependencies, "assertSettlementEffective">,
+  tx: Prisma.TransactionClient,
+  settlement: {
+    status: string;
+    contractId?: string | null;
+    contractVersionId?: string | null;
+  }
+): Promise<void> {
+  try {
+    deps.assertSettlementEffective(settlement.status as SettlementStatus);
+  } catch (error) {
+    const contractVersion =
+      typeof settlement.contractVersionId === "string" &&
+      settlement.contractVersionId.length > 0 &&
+      typeof tx.contractVersion?.findUnique === "function"
+        ? await tx.contractVersion.findUnique({
+            where: { id: settlement.contractVersionId },
+            select: { signingSubjectType: true, draftData: true }
+          })
+        : null;
+    const takeoverRootDraftData =
+      typeof settlement.contractId === "string" && settlement.contractId.length > 0
+        ? await loadTakeoverRootDraftDataForContract(tx, settlement.contractId)
+        : undefined;
+    if (isUpwardContractVersion(contractVersion, takeoverRootDraftData)) {
+      throw new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款");
+    }
+    throw error;
+  }
+}
+
 async function submitPaymentRequest(
   deps: SubmissionDependencies,
   tx: Prisma.TransactionClient,
@@ -1076,7 +1111,7 @@ async function submitPaymentRequest(
     throw new NotFoundException("未找到结算记录，请刷新结算台账后重试");
   }
 
-  deps.assertSettlementEffective(settlement.status as SettlementStatus);
+  await assertSettlementEffectiveOrRejectUpwardContract(deps, tx, settlement);
   await lockContractPaymentCapacityRows(tx, settlement.contractId);
   settlement = await tx.settlement.findUnique({
     where: { id: settlement.id }
@@ -1084,7 +1119,7 @@ async function submitPaymentRequest(
   if (!settlement) {
     throw new NotFoundException("未找到结算记录，请刷新结算台账后重试");
   }
-  deps.assertSettlementEffective(settlement.status as SettlementStatus);
+  await assertSettlementEffectiveOrRejectUpwardContract(deps, tx, settlement);
   const settlementContract = await tx.contract.findUnique({
     where: { id: settlement.contractId },
     select: { contractTypeKey: true }
@@ -1096,6 +1131,10 @@ async function submitPaymentRequest(
     where: { id: settlement.contractVersionId },
     select: { signingSubjectType: true, settlementMode: true, draftData: true }
   });
+  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, settlement.contractId);
+  if (isUpwardContractVersion(settlementContractVersion, takeoverRootDraftData)) {
+    throw new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款");
+  }
   if (
     !isSettlementRequiredContract(
       settlementContract.contractTypeKey,
@@ -1108,7 +1147,6 @@ async function submitPaymentRequest(
   if (settlementContractVersion?.settlementMode === "direct_payment") {
     throw new BadRequestException("直接付款合同应按合同约定直接发起付款，不能从结算发起");
   }
-  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, settlement.contractId);
   const paymentSubjectType = paymentSubjectForSigningSubject(
     normalizedInput.paymentSubjectType,
     settlementContractVersion?.signingSubjectType,
