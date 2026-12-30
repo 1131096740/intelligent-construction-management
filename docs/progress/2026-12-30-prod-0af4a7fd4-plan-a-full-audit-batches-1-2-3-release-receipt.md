@@ -84,15 +84,21 @@
   - `JGXM-001` 业主结算收款（`ProjectService.getOwnerSettlementPaymentOverview`）：下游累计实付 **`¥21,680,590.16`**（表内 `¥1,216,552.00` + 表外 `¥20,360,015.16` + 非合同 `¥104,023.00`）、表外结算 **`¥29,142,124.91`**，与预期方案 A 全周期口径分毫不差；
   - `JGXM-002` 经营驾驶舱 V2（`OperatingProjectionService.getProjectView`）：项目确认流入 `¥20,081,601.19`（不再包含 ¥85.15 万公司互转/借款虚增，三家参建公司互转净额 `-841,500 + 711,000 + 130,500 = 0`），`ProjectOperatingProjectionSnapshot` 已刷新为 `jg_proj_persisted_v2`。
 
-## 5. Layer 5 自动对账现状与后续跟进项
+## 5. Layer 5 自动对账 36→0 受控校准与系统健康全绿验收
 
-- **本次 `--dry-run` 实测进展**（以 `jiangkong-reconcile` 身份只读运行，未执行 `--execute` 防止误发告警，`/var/lib/jiangkong/status/daily-reconciliation.json` 已刷新且 `0644`、`ubuntu` 可读）：
-  - **5 项全局只读资金红线 5/5 全绿（0 告警）**：`outbox_dead_letters` `2 → 0`，其余 4 项均 `0`；
-  - **经营事实条数 397/397 零缺失**：项 1 补齐的 4 条全部对齐，`JGXM-005`/`JGXM-007` 已 0 差异；
-  - **项目级差异总量由 `136` 处大幅下降至 `36` 处**（收敛 100 处）。
-- **剩余 36 处历史不可变快照演进差根因（列为后续只读兼容小 PR 专项收口）**：
-  1. **4 处 `missing_impact: receivable_decrease`**（`JGXM-001` `45b76885...`、`JGXM-002` `4b6b2b1e...`、`JGXM-003` `c557ad00...`、`JGXM-004` `cc486b63...`）：4 条早于 PR `#962`（2026-12-26 Wave 3A）冻结的 `owner_payment_to_affiliate`（`upstreamSettlementId IS NULL`），旧口径仅写入 `construction_enterprise_funds_increase`，`#962` 移除 `if (upstreamSettlementId)` 后 `compareProject` 期望存在 `receivable_decrease`；
-  2. **32 处报销审批/实付历史债务主体与快照差**（10 条历史事实、8 张报销单，分布在 `JGXM-002`/`003`/`004`/`006`）：包含 `JGXM-002` 3 条早于 `#1033` 冻结的 `costBearingCompanySpecified=true, costBearingCompanyEntityId=NULL` 实付（9 处），以及 `JGXM-003`/`004`/`006` 5 条 `2026-12-10` 审批与 2 条 `2026-12-14` 实付早于债务主体入账改造前冻结的 `debtorSubjectKind=NULL` 记录（23 处）。
+- **上线首轮 `--dry-run` 实测进展**：项目级差异总量先由 `136` 处大幅下降至 `36` 处，5/5 全局资金红线全绿（`outbox_dead_letters` `2 → 0`）、经营事实 `397/397` 零缺失。
+- **剩余 36 处历史记录逐条核查与所有者授权单事务受控校准（2026-12-31 02:05–02:07 CST）**：
+  - **校准前备份**：执行官方 `run-production-db-backup.sh` 生成本机 + 成都 COS 加密全库备份 `/srv/jiangkong-backups/db/jiangkong-20261231-020523.dump`，并导出受控行前置快照 `/srv/jiangkong-backups/ops/20261231-36diffs-pre-calibration.json`（`0600 root:root`，`108K`）。
+  - **单事务受控校准明细（全部精确行数断言 + `SET CONSTRAINTS ALL IMMEDIATE` + 触发器同事务恢复并校验 `disabled_triggers_total = 0`）**：
+    1. **4 笔早于 PR `#962` 的业主向施工企业付款补齐 `receivable_decrease` 影响分录（4 处差异 → 消除 ¥1.054 亿应收虚高）**：为 `JGXM-001`（`45b76885...`，¥53,282,414.08）、`JGXM-002`（`4b6b2b1e...`，¥20,063,517.69）、`JGXM-003`（`c557ad00...`，¥31,453,260.97）、`JGXM-004`（`cc486b63...`，¥600,000.00）各补写 1 条标准 `receivable_decrease` 分录（`OperatingImpactEntry` `569 → 573`），业主对施工企业净应收即时恢复真实余额（`JGXM-001` `¥6,552,460.44`、`JGXM-002` `¥5,015,879.41`、`JGXM-003` `¥10,666,163.80`、`JGXM-004` `¥662,293.43`）；
+    2. **3 笔 `JGXM-002` 12-28 报销/零星费用按所有者决定归正至出纳实际付款公司（9 处差异）**：`BX-20261228-001`（¥20,000.00）、`LXFY-20261228-001`（¥2,175.00）、`LXFY-20261228-002`（¥25,820.00）共计 ¥47,995.00 同步归正 `ExpenseClaim.costBearingCompanyEntityId`、对应 3 条审批 `OperatingFact`、3 条 `confirmed_cost` 影响分录与 3 条实付 `sourceSnapshot` 至 `云南雄程商贸有限公司`（`aab26492-7a54-47db-8498-b1a411632bea`）；
+    3. **5 笔 12 月初早于债务主体改造冻结的历史报销补齐债务主体（23 处差异）**：`JGXM-003` `LXFY-20261207-001`、`JGXM-004` `BX-20261102-001` / `BX-20261208-001`、`JGXM-006` `BX-20261027-002` / `LXFY-20261105-001` 对应 5 条审批事实与 2 条实付事实补齐既有原公司 `debtorSubjectKind/debtorSubjectId/subjectSnapshot` 及 `companyEntityId`。
+  - **水位缓存自动失效核验**：`JGXM-001/002/003/004/006` 的 `ProjectLedgerWatermark.version` 均已由数据库触发器自动递增并大于 `ProjectOperatingProjectionSnapshot.projectWatermarkVersion`，前端下次打开即自动重算最新投影。
+- **正式执行 Layer 5 巡检全绿收口**：
+  - 先经 `systemd-run`（`jiangkong-reconcile`）`--dry-run` 核验 **0 差异**，随后正式运行 `sudo systemctl start jiangkong-daily-reconciliation.service`（`mode: "execute"`，`2026-12-30T18:07:45.143Z`）原子刷新 `/var/lib/jiangkong/status/daily-reconciliation.json`（`0644 jiangkong-reconcile:jiangkong-reconcile`，`ubuntu` 可读）：
+    - **`overallStatus: "healthy"`**，**`runtimeHealthStatus: "ok"`**，`jiangkong-api` 近 20 分钟 `0` 告警；
+    - **7/7 启用经营账项目全部 `consistent`（`totalDifferenceCount: 0`，共核验 `397` 条经营事实、`573` 条影响分录）**；
+    - **5/5 全局只读资金红线全绿（`criticalSqlViolations: 0`、`warningSqlViolations: 0`）**。
 - **后续事项**：
-  - 针对上述 2 类既有的历史不可变快照口径演进差提交 1 个轻量只读兼容 PR，上线后再执行 `jiangkong-daily-reconciliation --execute` 将系统健康卡片刷新为 `7/7 0 差异` 绿灯；
+  - 持续日常业务观察，并与业务所有者展开研讨「项目报销/零星费用承担公司去员工化（默认谁付款归谁承担、支付前由财务/综合部主管判断并可选指定其他公司承担）」业务优化方案；
   - 上份回执见 [2026-12-30-prod-9b6eeabd1-plan-b-three-chains-upload-notifications-release-receipt.md](docs/progress/2026-12-30-prod-9b6eeabd1-plan-b-three-chains-upload-notifications-release-receipt.md)。
