@@ -102,7 +102,7 @@ describe("本人草稿队列读取真实直接签署输入（公开HTTP，模拟
     await server.store.prisma.contract.update({ where: { id: "c-other-owner" }, data: { ownerUserId: "director" } });
     const rows = await drafts();
     for (const id of ["legacy-v1", "generated-v2"]) {
-      expect(rows.find(row => row.id === `contract-draft:${id}`)).toMatchObject({ businessCode: "不应显示HT", amountText: "¥9,999.99", targetPath: `/contracts/c-${id}/workbench` });
+      expect(rows.find(row => row.id === `contract-draft:${id}`)).toMatchObject({ businessCode: "不应显示HT", amountText: "¥9,999.99", targetPath: `/合同工作台/c-${id}?versionId=${id}` });
     }
     expect(rows.some(row => row.businessId === "c-other-owner")).toBe(false);
     expect((await fetch(`${await server.app.getUrl()}/me/work-items`)).status).toBe(401);

@@ -367,6 +367,7 @@ export class ContractWorkbenchUnifiedService {
 
     const inProgressByCategory = emptyCategoryCounts();
     let inProgressTotal = 0;
+    let inProgressUnclassifiedCount = 0;
     for (const row of allRows) {
       if (row.bucket !== "in_progress") continue;
       inProgressTotal += 1;
@@ -377,13 +378,16 @@ export class ContractWorkbenchUnifiedService {
         row.relationship === "owner"
       ) {
         inProgressByCategory[row.relationship] += 1;
+      } else {
+        inProgressUnclassifiedCount += 1;
       }
     }
 
     return {
       ...effectiveCrossCount,
       inProgressTotal,
-      inProgressByCategory
+      inProgressByCategory,
+      inProgressUnclassifiedCount
     };
   }
 
@@ -681,7 +685,7 @@ export class ContractWorkbenchUnifiedService {
         ? this.prisma.upwardContractAmountRevision.findMany({
             where: {
               projectId: { in: nonSelfOperatedProjectIds },
-              status: "pending_confirm"
+              status: { not: "confirmed" }
             },
             orderBy: { createdAt: "desc" }
           })
@@ -986,7 +990,9 @@ export class ContractWorkbenchUnifiedService {
     const projectIdsNeedingContractDirector = new Set<string>();
     for (const f of pendingAffiliateFacts) projectIdsNeedingContractDirector.add(f.projectId);
     for (const u of pendingUpwardContracts) projectIdsNeedingContractDirector.add(u.projectId);
-    for (const r of pendingUpwardRevisions) projectIdsNeedingContractDirector.add(r.projectId);
+    for (const r of pendingUpwardRevisions) {
+      if (r.status === "pending_confirm") projectIdsNeedingContractDirector.add(r.projectId);
+    }
     for (const o of ownerContracts) if (o.status === "pending_confirm") projectIdsNeedingContractDirector.add(o.projectId);
     for (const s of ownerSupplements) if (s.status === "pending_confirm") projectIdsNeedingContractDirector.add(s.projectId);
     for (const sc of signedChanges) {
@@ -1369,15 +1375,6 @@ export class ContractWorkbenchUnifiedService {
       if (!hasFullContractReadRole(projectRoleKeys) && app.applicantUserId !== actorUserId) {
         continue;
       }
-      if (
-        !canReadDraftRecord({
-          status: app.status,
-          actorUserId,
-          ownerUserIds: [app.applicantUserId]
-        })
-      ) {
-        continue;
-      }
 
       const latestApprovalStatus = app.approvalInstanceId
         ? (externalDraftApprovalStatusById.get(app.approvalInstanceId) ?? null)
@@ -1392,6 +1389,20 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
+      // 草稿与退回待修改隐私边界：仅申请人本人或合同部主管（不含 super_admin）可见。
+      if (bucket === "my_drafts" || bucket === "returned_for_revision") {
+        if (
+          !canReadDraftRecord({
+            status: bucket,
+            draftStatuses: ["my_drafts", "returned_for_revision"],
+            actorUserId,
+            ownerUserIds: [app.applicantUserId],
+            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+          })
+        ) {
+          continue;
+        }
+      }
       const relationship: ContractRelationship =
         app.applicationType === "upward" ? "upward" : "outside";
       const amount =
@@ -1674,7 +1685,7 @@ export class ContractWorkbenchUnifiedService {
       });
     }
 
-    // ===== 源 ④B：UpwardContractAmountRevision（对上合同金额修订待确认）=====
+    // ===== 源 ④B：UpwardContractAmountRevision（对上合同金额修订，含 Wave 3 草稿/退回/终态）=====
     for (const rev of pendingUpwardRevisions) {
       const project = projectById.get(rev.projectId);
       const projectRoleKeys = roleKeysByProject.get(rev.projectId) ?? [];
@@ -1686,12 +1697,47 @@ export class ContractWorkbenchUnifiedService {
         continue;
       }
 
+      const bucket = classification.bucket;
+      const stage = classification.stage;
+      // 草稿与退回待修改隐私边界：仅登记人本人或合同部主管（不含 super_admin）可见。
+      if (bucket === "my_drafts" || bucket === "returned_for_revision") {
+        if (
+          !canReadDraftRecord({
+            status: bucket,
+            draftStatuses: ["my_drafts", "returned_for_revision"],
+            actorUserId,
+            ownerUserIds: [rev.recordedByUserId],
+            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+          })
+        ) {
+          continue;
+        }
+      }
+
       const parent = upwardParentById.get(rev.contractId);
       const amount = formatCentsToAmount(rev.amountCents);
       const holders = roleHolders.get(`cd:${rev.projectId}`) ?? [];
       const isDirector = projectRoleKeys.includes("contract_director");
+      const isOwner = rev.recordedByUserId === actorUserId;
       const canReadAffiliateDetail = projectRoleKeys.some((r) => AFFILIATE_SIGNED_RECORD_READ_ROLES.has(r));
       const ownerName = userNameById.get(rev.recordedByUserId) ?? "未记录";
+
+      let currentHandlerLabel = "";
+      let isMyTurn = false;
+      let primaryActionLabel = canReadAffiliateDetail ? "查看详情" : "查看摘要";
+      if (bucket === "in_progress") {
+        currentHandlerLabel = formatHandlerNames(holders, "待合同部主管确认");
+        isMyTurn = isDirector;
+        primaryActionLabel = isDirector && canReadAffiliateDetail ? "去复核确认" : primaryActionLabel;
+      } else if (bucket === "my_drafts") {
+        currentHandlerLabel = ownerName !== "未记录" ? `${ownerName}（草稿待提交）` : "草稿待提交";
+        isMyTurn = isOwner;
+        primaryActionLabel = isOwner && canReadAffiliateDetail ? "继续编辑" : primaryActionLabel;
+      } else if (bucket === "returned_for_revision") {
+        currentHandlerLabel = ownerName !== "未记录" ? `${ownerName}（待修改重提）` : "待修改重提";
+        isMyTurn = isOwner;
+        primaryActionLabel = isOwner && canReadAffiliateDetail ? "修改并重新提交" : primaryActionLabel;
+      }
 
       pushUnique({
         rowKey: `upward_amount_revision:${rev.id}`,
@@ -1715,12 +1761,12 @@ export class ContractWorkbenchUnifiedService {
         amountDisplay: amount.amountDisplay,
         sortAmountUnits: amount.sortAmountUnits,
         status: classification.effectiveStatus,
-        statusLabel: contractWorkbenchStatusLabel(classification.effectiveStatus),
-        bucket: classification.bucket,
-        stage: classification.stage,
-        stageLabel: contractWorkbenchStageLabel(classification.stage),
-        currentHandlerLabel: formatHandlerNames(holders, "待合同部主管确认"),
-        isMyTurn: isDirector,
+        statusLabel: contractWorkbenchStatusLabel(classification.effectiveStatus, { bucket }),
+        bucket,
+        stage,
+        stageLabel: contractWorkbenchStageLabel(stage),
+        currentHandlerLabel,
+        isMyTurn,
         returnReason: null,
         ownerUserId: rev.recordedByUserId,
         ownerName,
@@ -1729,15 +1775,10 @@ export class ContractWorkbenchUnifiedService {
         targetPath: canReadAffiliateDetail
           ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(rev.projectId)}`
           : "",
-        primaryActionLabel:
-          isDirector && canReadAffiliateDetail
-            ? "去复核确认"
-            : canReadAffiliateDetail
-              ? "查看详情"
-              : "查看摘要",
+        primaryActionLabel,
         canDeleteDraft: false,
         draftRevision: null,
-        endedAt: null,
+        endedAt: bucket === "ended" ? rev.createdAt.toISOString() : null,
         retentionProtected: false,
         canToggleRetention: false,
         canInitiatePayment: false
@@ -1749,15 +1790,6 @@ export class ContractWorkbenchUnifiedService {
       const project = projectById.get(oc.projectId);
       const projectRoleKeys = roleKeysByProject.get(oc.projectId) ?? [];
       if (!hasFullContractReadRole(projectRoleKeys) && oc.recordedByUserId !== actorUserId) {
-        continue;
-      }
-      if (
-        !canReadDraftRecord({
-          status: oc.status,
-          actorUserId,
-          ownerUserIds: [oc.recordedByUserId]
-        })
-      ) {
         continue;
       }
 
@@ -1772,6 +1804,20 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
+      // 草稿与退回待修改隐私边界：仅登记人本人或合同部主管（不含 super_admin）可见。
+      if (bucket === "my_drafts" || bucket === "returned_for_revision") {
+        if (
+          !canReadDraftRecord({
+            status: bucket,
+            draftStatuses: ["my_drafts", "returned_for_revision"],
+            actorUserId,
+            ownerUserIds: [oc.recordedByUserId],
+            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+          })
+        ) {
+          continue;
+        }
+      }
       const amount =
         oc.amountCents !== null
           ? formatCentsToAmount(oc.amountCents)
@@ -1854,15 +1900,6 @@ export class ContractWorkbenchUnifiedService {
       if (!hasFullContractReadRole(projectRoleKeys) && sup.recordedByUserId !== actorUserId) {
         continue;
       }
-      if (
-        !canReadDraftRecord({
-          status: sup.status,
-          actorUserId,
-          ownerUserIds: [sup.recordedByUserId]
-        })
-      ) {
-        continue;
-      }
 
       const classification = classifyOwnerContractForWorkbench({
         status: sup.status,
@@ -1875,6 +1912,20 @@ export class ContractWorkbenchUnifiedService {
 
       const bucket = classification.bucket;
       const stage = classification.stage;
+      // 草稿与退回待修改隐私边界：仅登记人本人或合同部主管（不含 super_admin）可见。
+      if (bucket === "my_drafts" || bucket === "returned_for_revision") {
+        if (
+          !canReadDraftRecord({
+            status: bucket,
+            draftStatuses: ["my_drafts", "returned_for_revision"],
+            actorUserId,
+            ownerUserIds: [sup.recordedByUserId],
+            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+          })
+        ) {
+          continue;
+        }
+      }
       const signedDeltaCents =
         sup.changeDirection === "decrease"
           ? -sup.amountDeltaCents
@@ -1961,15 +2012,6 @@ export class ContractWorkbenchUnifiedService {
     // ===== 源 ⑥：ContractSignedChange（已签补充协议）=====
     for (const sc of signedChanges) {
       if (!visibleContractIds.has(sc.contractId)) continue;
-      if (
-        !canReadDraftRecord({
-          status: sc.status,
-          actorUserId,
-          ownerUserIds: [sc.submittedByUserId]
-        })
-      ) {
-        continue;
-      }
       const contract = contractById.get(sc.contractId);
       if (!contract || contract.voidedAt) continue;
 
@@ -1980,6 +2022,22 @@ export class ContractWorkbenchUnifiedService {
 
       const project = projectById.get(contract.projectId);
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
+      const bucket = classification.bucket;
+      const stage = classification.stage;
+      // 草稿与退回待修改隐私边界：仅提交人本人或合同部主管（不含 super_admin）可见。
+      if (bucket === "my_drafts" || bucket === "returned_for_revision") {
+        if (
+          !canReadDraftRecord({
+            status: bucket,
+            draftStatuses: ["my_drafts", "returned_for_revision"],
+            actorUserId,
+            ownerUserIds: [sc.submittedByUserId],
+            allowOverride: canReadContractDraftAsDirector(projectRoleKeys)
+          })
+        ) {
+          continue;
+        }
+      }
       const baseVersion =
         versionById.get(sc.baseVersionId) ?? (versionsByContractId.get(contract.id) ?? [])[0];
       const rootTakeoverDraft = takeoverRootDraftByContractId.get(contract.id);
@@ -1999,8 +2057,6 @@ export class ContractWorkbenchUnifiedService {
       const isDirector = projectRoleKeys.includes("contract_director");
       const holders = roleHolders.get(`cd:${contract.projectId}`) ?? [];
 
-      const bucket = classification.bucket;
-      const stage = classification.stage;
       let currentHandlerLabel = "";
       let isMyTurn = false;
       let primaryActionLabel = "查看详情";

@@ -38,7 +38,6 @@ import {
   type BusinessEntryFrozenSnapshot
 } from "@jiangkong/shared-domain";
 import { ApprovalDelegationService } from "../approval/approval-delegation.service";
-import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { timingSafeDigestEqual } from "../auth/token-digest";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { resolveContractOriginators } from "./contract-originators";
@@ -1368,12 +1367,7 @@ export class ContractService {
         if (locked.ownerUserId !== actorUserId) {
           if (input.action === "delete_pristine_draft") {
             if (!(await this.hasGlobalContractDraftCleanupRole(tx, actorUserId))) {
-              throw new ForbiddenException("只有当前合同经办人、合同部主管或系统管理员可以删除纯净草稿");
-            }
-            proxyCleanup = true;
-          } else if (input.action === "abandon_application") {
-            if (!(await isActiveSuperAdmin(tx, actorUserId))) {
-              throw new ForbiddenException("只有当前合同经办人可以删除草稿或放弃申请");
+              throw new ForbiddenException("只有当前合同经办人或合同部主管可以删除纯净草稿");
             }
             proxyCleanup = true;
           } else {
@@ -1638,9 +1632,7 @@ export class ContractService {
     const positions = await client.position.findMany({
       where: { id: { in: assignments.map((assignment) => assignment.positionId) } }
     });
-    return positions.some((position) =>
-      ["contract_director", "super_admin"].includes(position.key)
-    );
+    return positions.some((position) => position.key === "contract_director");
   }
 
   private prepareChangeDraftSource(input: {

@@ -564,4 +564,119 @@ describe("GET /me/notifications real notification aggregation (PR 7)", () => {
     await service.getMyNotifications("user-cache-1");
     expect(prisma.approvalInstance.findMany).toHaveBeenCalledTimes(3);
   });
+
+  it("P1-7: notifies fund-plan initiator when child payment_request is executed and prevents duplicate '已停留' overdue prefixes", async () => {
+    const prisma = makeEmptyPrisma({
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "audit-plan-pay-exec",
+            action: "payment.execution.record",
+            businessType: "payment_request",
+            businessId: "pr-plan-child-1",
+            actorUserId: "cashier-1",
+            createdAt: new Date("2026-12-30T04:20:00.000Z")
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-plan-child-1",
+            code: "FK-PLAN-01",
+            projectId: "proj-1",
+            contractId: null,
+            paymentPlanId: "plan-owner-1",
+            paymentMatter: "资金计划材料款"
+          }
+        ])
+      },
+      paymentPlan: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "plan-owner-1",
+            createdByUserId: "user-plan-creator",
+            submittedByUserId: "user-plan-creator"
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "cashier-1", name: "张出纳" }])
+      }
+    });
+
+    const response = await buildMyNotifications({
+      prisma: prisma as never,
+      userId: "user-plan-creator",
+      evaluatedAt: now,
+      visibleProjectIds: ["proj-1"],
+      projectNameById: new Map([["proj-1", "东区项目"]]),
+      pending: [
+        {
+          id: "overdue-already-prefixed",
+          type: "approval",
+          title: "超期付款审批",
+          projectId: "proj-1",
+          projectName: "东区项目",
+          businessCode: "FK-01",
+          amountText: "¥1,000.00",
+          tone: "warning",
+          currentNode: "财务主管审批",
+          stayedText: "已停留 3 天",
+          nextAction: "请审批",
+          targetPath: "/付款管理/FK-01",
+          overdue: true
+        },
+        {
+          id: "overdue-recorded-prefix",
+          type: "approval",
+          title: "履约复核待办",
+          projectId: "proj-1",
+          projectName: "东区项目",
+          businessCode: "FH-01",
+          amountText: "¥2,000.00",
+          tone: "warning",
+          currentNode: "合同主管复核",
+          stayedText: "登记于 2026-12-20",
+          nextAction: "请复核",
+          targetPath: "/合同工作台/专项核对",
+          overdue: true
+        },
+        {
+          id: "overdue-plain-duration",
+          type: "approval",
+          title: "无前缀超期待办",
+          projectId: "proj-1",
+          projectName: "东区项目",
+          businessCode: "HT-01",
+          amountText: "¥3,000.00",
+          tone: "warning",
+          currentNode: "总经理审批",
+          stayedText: "2 天",
+          nextAction: "请审批",
+          targetPath: "/合同管理/HT-01",
+          overdue: true
+        }
+      ],
+      noticeItems: []
+    });
+
+    const planExecNotice = response.items.find((i) => i.id === "result-audit:audit-plan-pay-exec");
+    expect(planExecNotice).toMatchObject({
+      category: "result",
+      businessType: "payment_request",
+      businessCode: "FK-PLAN-01",
+      targetPath: "/付款管理/FK-PLAN-01",
+      summary: "张出纳：财务已登记实际付款"
+    });
+    expect(response.items.find((i) => i.id === "overdue:overdue-already-prefixed")?.summary).toBe(
+      "财务主管审批 · 已停留 3 天"
+    );
+    expect(response.items.find((i) => i.id === "overdue:overdue-recorded-prefix")?.summary).toBe(
+      "合同主管复核 · 登记于 2026-12-20"
+    );
+    expect(response.items.find((i) => i.id === "overdue:overdue-plain-duration")?.summary).toBe(
+      "总经理审批 · 已停留 2 天"
+    );
+  });
 });

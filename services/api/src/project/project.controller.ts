@@ -22,7 +22,12 @@ import {
 } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import {
+  ACTION_REQUIRED_ROLES,
+  CONTRACT_LEDGER_READ_ROLE_KEYS,
+  CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS,
+  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS
+} from "@jiangkong/shared-domain";
 import {
   LEDGER_READ_POSITION_KEYS,
   PROJECT_OVERVIEW_READ_POSITION_KEYS
@@ -262,7 +267,7 @@ export class ProjectController {
     ...new Set([
       ...PROJECT_OVERVIEW_READ_POSITION_KEYS,
       ...OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
-      "contract_staff" as const
+      ...CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS
     ])
   )
   getOperatingProfile(
@@ -273,7 +278,12 @@ export class ProjectController {
   }
 
   @Get(":projectId/participating-company-options")
-  @RequireProjectRole("project.master_data.manage")
+  @RequireScopedPositions(
+    ...new Set([
+      ...ACTION_REQUIRED_ROLES["fund_flow.read"],
+      ...CONTRACT_LEDGER_READ_ROLE_KEYS
+    ])
+  )
   participatingCompanyOptions(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser

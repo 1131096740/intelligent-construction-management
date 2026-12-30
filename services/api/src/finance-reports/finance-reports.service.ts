@@ -2467,7 +2467,7 @@ export class FinanceReportsService {
               ? tx.projectOwnerContract.findMany({
                   where: {
                     projectId: { in: projectIds },
-                    status: "effective",
+                    status: { in: ["effective", "confirmed"] },
                     voidedAt: null
                   },
                   select: {
@@ -2483,7 +2483,7 @@ export class FinanceReportsService {
               ? tx.projectOwnerContractSupplement.findMany({
                   where: {
                     projectId: { in: projectIds },
-                    status: "effective",
+                    status: { in: ["effective", "confirmed"] },
                     voidedAt: null
                   },
                   select: {

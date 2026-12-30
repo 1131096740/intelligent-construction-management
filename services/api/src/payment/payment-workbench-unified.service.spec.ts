@@ -323,27 +323,29 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
         createdAt: T3
       }
     ]);
-    prisma.paymentExecutionCorrection.findMany.mockImplementation(async (args: { where: { status: string } }) =>
-      args.where.status === "pending_confirm"
-        ? [
-            {
-              id: "corr-1",
-              paymentExecutionId: "exec-1",
-              paymentRequestId: "pr-partial",
-              projectId: "proj-1",
-              status: "pending_confirm",
-              correctionReason: "更正实付日期与金额",
-              originalAmountCents: 400_000_00n,
-              correctedAmountCents: 420_000_00n,
-              amountDeltaCents: 20_000_00n,
-              originalPaidAt: new Date("2026-12-20T00:00:00.000Z"),
-              correctedPaidAt: new Date("2026-12-18T00:00:00.000Z"),
-              requestedByUserId: "u-fin",
-              createdAt: T3,
-              updatedAt: T3
-            }
-          ]
-        : []
+    prisma.paymentExecutionCorrection.findMany.mockImplementation(
+      async (args: { where: { status: string | { not?: string } } }) =>
+        args.where.status === "pending_confirm" ||
+        (typeof args.where.status === "object" && args.where.status?.not === "confirmed")
+          ? [
+              {
+                id: "corr-1",
+                paymentExecutionId: "exec-1",
+                paymentRequestId: "pr-partial",
+                projectId: "proj-1",
+                status: "pending_confirm",
+                correctionReason: "更正实付日期与金额",
+                originalAmountCents: 400_000_00n,
+                correctedAmountCents: 420_000_00n,
+                amountDeltaCents: 20_000_00n,
+                originalPaidAt: new Date("2026-12-20T00:00:00.000Z"),
+                correctedPaidAt: new Date("2026-12-18T00:00:00.000Z"),
+                requestedByUserId: "u-fin",
+                createdAt: T3,
+                updatedAt: T3
+              }
+            ]
+          : []
     );
 
     const inProgress = await service.listUnified("u-fin", { view: "in_progress" });
@@ -775,5 +777,139 @@ describe("PaymentWorkbenchUnifiedService (方案 B 第 2 期)", () => {
       primaryActionLabel: "修改重提",
       returnReason: "收款账号与合同不一致"
     });
+  });
+
+  it("P1-3 + P1-10: scopes exported my_drafts to exportableProjectIds and surfaces Wave 3 proxy/correction draft, returned, ended rows with strict draft privacy", async () => {
+    const dualHarness = makeHarness({
+      visibleProjectIds: ["proj-A", "proj-B"],
+      rolesByProject: new Map<string, RoleKey[]>([
+        ["proj-A", ["finance_director"]],
+        ["proj-B", ["contract_staff"]]
+      ])
+    });
+    dualHarness.prisma.project.findMany.mockResolvedValue([
+      { id: "proj-A", name: "可导出项目A", contractingMode: "affiliated" },
+      { id: "proj-B", name: "无导出权项目B", contractingMode: "affiliated" }
+    ]);
+    dualHarness.prisma.userFormDraft.findMany.mockResolvedValue([
+      {
+        id: "draft-A",
+        ownerUserId: "u-dual",
+        formKey: "payment_request",
+        title: "项目A草稿",
+        amountText: "1000",
+        projectId: "proj-A",
+        payload: { counterpartyName: "收款A" },
+        createdAt: T1,
+        updatedAt: T2
+      },
+      {
+        id: "draft-B",
+        ownerUserId: "u-dual",
+        formKey: "payment_request",
+        title: "项目B无权导出草稿",
+        amountText: "2000",
+        projectId: "proj-B",
+        payload: { counterpartyName: "收款B" },
+        createdAt: T1,
+        updatedAt: T3
+      }
+    ]);
+    const exported = await dualHarness.service.exportUnified("u-dual", { view: "my_drafts" });
+    expect(exported.exportedRows).toBe(1);
+
+    // Wave 3 ContractProxyExecution & PaymentExecutionCorrection statuses
+    const wave3Harness = makeHarness({
+      visibleProjectIds: ["proj-1"],
+      rolesByProject: new Map<string, RoleKey[]>([["proj-1", ["finance_director"]]])
+    });
+    wave3Harness.prisma.contractProxyExecution.findMany.mockResolvedValue([
+      {
+        id: "proxy-draft-mine",
+        projectId: "proj-1",
+        paymentRequestId: null,
+        entryKind: "payment",
+        amountCents: 10_000n,
+        bankReference: "PX-D1",
+        reason: "本人代付草稿",
+        status: "draft",
+        recordedByUserId: "u-fin",
+        frozenSource: { contractRelationship: "inside", reference: "HT-1", counterparty: "乙", debtor: { name: "甲" }, actualPayer: { name: "丙" } },
+        createdAt: T1
+      },
+      {
+        id: "proxy-ret-other",
+        projectId: "proj-1",
+        paymentRequestId: null,
+        entryKind: "payment",
+        amountCents: 20_000n,
+        bankReference: "PX-R1",
+        reason: "他人退回代付",
+        status: "returned",
+        recordedByUserId: "u-other",
+        frozenSource: { contractRelationship: "inside", reference: "HT-1", counterparty: "乙", debtor: { name: "甲" }, actualPayer: { name: "丙" } },
+        createdAt: T2
+      },
+      {
+        id: "proxy-cancelled",
+        projectId: "proj-1",
+        paymentRequestId: null,
+        entryKind: "payment",
+        amountCents: 30_000n,
+        bankReference: "PX-C1",
+        reason: "已取消代付",
+        status: "cancelled",
+        recordedByUserId: "u-other",
+        frozenSource: { contractRelationship: "inside", reference: "HT-1", counterparty: "乙", debtor: { name: "甲" }, actualPayer: { name: "丙" } },
+        createdAt: T3
+      }
+    ]);
+    wave3Harness.prisma.paymentExecutionCorrection.findMany.mockResolvedValue([
+      {
+        id: "corr-draft-other",
+        paymentExecutionId: "exec-1",
+        paymentRequestId: "pr-1",
+        projectId: "proj-1",
+        status: "draft",
+        correctionReason: "他人更正草稿",
+        originalAmountCents: 10_000n,
+        correctedAmountCents: 12_000n,
+        amountDeltaCents: 2_000n,
+        originalPaidAt: T1,
+        correctedPaidAt: T1,
+        requestedByUserId: "u-other",
+        createdAt: T1,
+        updatedAt: T1
+      },
+      {
+        id: "corr-rejected",
+        paymentExecutionId: "exec-1",
+        paymentRequestId: "pr-1",
+        projectId: "proj-1",
+        status: "rejected",
+        correctionReason: "已驳回更正",
+        rejectionReason: "凭证不符",
+        originalAmountCents: 10_000n,
+        correctedAmountCents: 15_000n,
+        amountDeltaCents: 5_000n,
+        originalPaidAt: T1,
+        correctedPaidAt: T1,
+        requestedByUserId: "u-other",
+        createdAt: T2,
+        updatedAt: T2
+      }
+    ]);
+
+    const finDrafts = await wave3Harness.service.listUnified("u-fin", { view: "my_drafts" });
+    expect(finDrafts.items.map((r) => r.entityId)).toEqual(["proxy-draft-mine"]);
+
+    // u-fin cannot see u-other's returned proxy execution
+    const finReturned = await wave3Harness.service.listUnified("u-fin", { view: "returned_for_revision" });
+    expect(finReturned.items).toHaveLength(0);
+
+    // Ended includes cancelled proxy + rejected correction with rejectionReason
+    const finEnded = await wave3Harness.service.listUnified("u-fin", { view: "ended" });
+    expect(finEnded.items.map((r) => r.entityId).sort()).toEqual(["corr-rejected", "proxy-cancelled"]);
+    expect(finEnded.items.find((r) => r.entityId === "corr-rejected")?.returnReason).toBe("凭证不符");
   });
 });

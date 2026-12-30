@@ -213,6 +213,48 @@ describe("payment-workbench-fsm (方案 B 第 2 期单一状态机真相源)", (
       includeInWorkbench: false,
       bucket: null
     });
+    // Wave 3 statuses on ContractProxyExecution & PaymentExecutionCorrection
+    expect(classifyPendingConfirmPaymentForWorkbench({ status: "draft" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "my_drafts",
+      stage: "draft"
+    });
+    expect(classifyPendingConfirmPaymentForWorkbench({ status: "returned" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "returned_for_revision",
+      stage: "returned"
+    });
+    expect(classifyPendingConfirmPaymentForWorkbench({ status: "rejected" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended"
+    });
+    expect(classifyPendingConfirmPaymentForWorkbench({ status: "abandoned" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended"
+    });
+    expect(classifyPendingConfirmPaymentForWorkbench({ status: "cancelled" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended",
+      statusLabel: "已取消"
+    });
+
+    // Zero-approved payment request must not deadlock in in_progress
+    expect(
+      classifyPaymentRequestForWorkbench({
+        status: "approved_pending_payment",
+        requestedAmountCents: 10_000n,
+        approvedAmountCents: 0n,
+        paidAmountCents: 0n
+      })
+    ).toMatchObject({
+      includeInWorkbench: false,
+      bucket: null,
+      closureKind: "paid_full",
+      remainingAmountCents: 0n
+    });
 
     expect(matchesPaymentWorkbenchStageFilter("paused", "in_progress", "partially_paid", 40_000n)).toBe(true);
     expect(matchesPaymentWorkbenchStageFilter("paused", "in_progress", "approved_pending_payment", 0n)).toBe(true);

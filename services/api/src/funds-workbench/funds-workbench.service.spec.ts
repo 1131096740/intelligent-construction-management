@@ -3120,4 +3120,104 @@ describe("FundsWorkbenchService", () => {
     expect(byId.get("spot-pending-1")?.canSetPaymentPriority).toBe(false);
     expect(byId.get("pay-comp-1")?.canSetPaymentPriority).toBe(false);
   });
+
+  it("P1-2: aligns ExpenseClaim SQL fast-path remaining=0 when requested<=0 under moneyComplete=false", async () => {
+    const capturedSqls: string[] = [];
+    const now = new Date("2026-12-30T00:00:00.000Z");
+    const tx = {
+      $queryRaw: jest.fn(async (sqlObj: { strings?: readonly string[]; sql?: string }) => {
+        const text = Array.isArray(sqlObj?.strings) ? sqlObj.strings.join("?") : String(sqlObj?.sql ?? "");
+        capturedSqls.push(text);
+        if (text.includes('AS "all"')) {
+          return [{
+            all: 2n, pending_action: 0n, in_progress: 0n, pending_funds: 0n, partial_payment: 0n,
+            pending_refund: 0n, pending_evidence: 0n, completed: 1n,
+            contract_payment: 0n, spot_procurement_payment: 0n,
+            expense_reimbursement: 1n, incidental_expense: 0n, loan_disbursement: 1n
+          }];
+        }
+        return [];
+      }),
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", code: "XM-01", name: "项目一" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bx-offset-void",
+            code: "BX-OFFSET-01",
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "company_bank",
+            status: "offset_completed",
+            projectId: "p-1",
+            reason: "冲销结清余款作废",
+            companyEntityNameSnapshot: "甲公司",
+            paymentSubjectNameSnapshot: "甲公司",
+            payeeNameSnapshot: "张三",
+            requestedAmountCents: 10000n,
+            companyPayableAmountCents: 0n,
+            fundedAmountCents: 0n,
+            voidedRemainingAmountCents: 5000n,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "loan-full-void",
+            code: "ZZ-VOID-01",
+            claimType: "loan",
+            loanFundingChannel: "company_bank",
+            paymentSubject: "company_bank",
+            status: "approved_pending_disbursement",
+            projectId: "p-1",
+            reason: "整单作废借款",
+            companyEntityNameSnapshot: "甲公司",
+            paymentSubjectNameSnapshot: "甲公司",
+            payeeNameSnapshot: "李四",
+            requestedAmountCents: 8000n,
+            companyPayableAmountCents: 0n,
+            fundedAmountCents: 0n,
+            voidedRemainingAmountCents: 8000n,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      }
+    };
+    const localMe = {
+      getFundsPendingBusinessIdsInTransaction: jest.fn().mockResolvedValue({
+        contractPaymentIds: [],
+        spotPaymentIds: []
+      })
+    };
+    const localProjection = {
+      readFundsCompatibilitySnapshot: jest.fn(async (_uid, _input, readAdditional) => ({
+        integrity: { moneyComplete: false },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(tx, ["p-1"], { readAt: now })
+      }))
+    };
+    const localService = new FundsWorkbenchService(localMe as never, localProjection as never);
+
+    const completedRes = await localService.list("u-fd", { view: "completed" });
+    expect(completedRes.items.map((row) => row.id)).toEqual(["bx-offset-void"]);
+    expect(completedRes.items[0]?.remainingAmountCents).toBe("0");
+
+    const pendingRes = await localService.list("u-fd", { view: "pending_funds" });
+    expect(pendingRes.items).toHaveLength(0);
+
+    const countSql = capturedSqls.find((sql) => sql.includes('FROM "ExpenseClaim" AS claim'));
+    expect(countSql).toBeDefined();
+    expect(countSql).toContain(
+      `WHEN (CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" - COALESCE(claim."voidedRemainingAmountCents", 0) ELSE claim."companyPayableAmountCents" END) <= 0`
+    );
+    expect(countSql).toContain("THEN 0::bigint");
+  });
 });

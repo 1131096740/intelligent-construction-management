@@ -768,9 +768,13 @@ export class SettlementWorkbenchUnifiedService {
     const canOpenLegacyDetail = (row: { id: string; projectId: string }): boolean =>
       hasSensitiveLedgerReadRole("settlement", rolesFor(row.projectId)) ||
       allowedLegacyDetailIds.has(row.id);
-    const visibleLegacy = candidateLegacy.filter(
-      (row) => hasLedgerRead(row.projectId) || allowedLegacyDetailIds.has(row.id)
-    );
+    const visibleLegacy = candidateLegacy.filter((row) => {
+      const cls = classifyLegacySettlementForWorkbench({ status: row.status });
+      if (cls.bucket === "my_drafts" || cls.bucket === "returned_for_revision") {
+        return row.preparedByUserId === actorUserId || canSuperviseDrafts(row.projectId);
+      }
+      return hasLedgerRead(row.projectId) || allowedLegacyDetailIds.has(row.id);
+    });
 
     // Batch-load referenced contracts, contract versions, outside contract facts, upward contracts, users, approvals, and role holders.
     const downstreamContractIds = [

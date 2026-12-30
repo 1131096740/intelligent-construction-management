@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { allowedFundFlowProjectIds, FundFlowService } from "./fund-flow.service";
 
 type MockFact = {
@@ -278,7 +279,7 @@ function makeSqlAndJsParityHarness(
       const correction = execId ? latestCorrectionByExecId.get(execId) : undefined;
       const effectiveOccurredAt =
         correction &&
-        correction.correctedPaidAt.getTime() !== correction.originalPaidAt.getTime()
+        chinaDateOnly(correction.correctedPaidAt) !== chinaDateOnly(fact.occurredAt)
           ? correction.correctedPaidAt
           : fact.occurredAt;
       const srcSnap = (fact.sourceSnapshot && typeof fact.sourceSnapshot === "object" ? fact.sourceSnapshot : {}) as Record<string, unknown>;
@@ -2837,5 +2838,70 @@ describe("Wave 3B: 资金流水明细账 4 项 P0 口径与导出修复", () => 
     expect(transferSql).toEqual(transferJs);
     expect(transferSql.rows.map((r) => r.factId)).toEqual(["f-remit"]);
     expect(transferSql.rows[0]?.targetPath).toBe("/项目经营?projectId=p1&tab=affiliate-business");
+  });
+
+  it("B6 P1-1: preserves 1st date correction when 2nd correction changes only amount (SQL and JS parity)", async () => {
+    const facts = [
+      {
+        id: "f-pay-b6",
+        projectId: "p1",
+        sourceType: "payment_execution",
+        sourceBusinessId: "exec-b6",
+        paymentExecutionId: "exec-b6",
+        sourceBusinessCode: "FK-B6-01",
+        factKind: "payment",
+        entryKind: "original",
+        occurredAt: new Date("2026-11-01T06:00:00.000Z"),
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: { actualPayer: { id: "co1", name: "甲公司" }, payee: { id: "cp1", name: "供应商" } },
+        impacts: [
+          {
+            id: "i-pay-b6",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 100_000n,
+            direction: "decrease" as const,
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "合同实付"
+          }
+        ]
+      }
+    ];
+    const harness = makeSqlAndJsParityHarness(facts, [{ id: "exec-b6", paymentRequestId: "req-b6" }], {
+      paymentCorrections: [
+        {
+          id: "corr-b6-1",
+          paymentExecutionId: "exec-b6",
+          status: "confirmed",
+          originalPaidAt: new Date("2026-11-01T00:00:00.000Z"),
+          correctedPaidAt: new Date("2026-11-05T00:00:00.000Z"),
+          correctedAmountCents: 100_000n,
+          confirmedAt: new Date("2026-11-06T01:00:00.000Z"),
+          createdAt: new Date("2026-11-06T00:00:00.000Z")
+        },
+        {
+          id: "corr-b6-2",
+          paymentExecutionId: "exec-b6",
+          status: "confirmed",
+          originalPaidAt: new Date("2026-11-05T00:00:00.000Z"),
+          correctedPaidAt: new Date("2026-11-05T00:00:00.000Z"),
+          correctedAmountCents: 85_000n,
+          confirmedAt: new Date("2026-11-07T01:00:00.000Z"),
+          createdAt: new Date("2026-11-07T00:00:00.000Z")
+        }
+      ]
+    });
+
+    const sqlRes = await harness.sqlService.list(null, "u-1", {});
+    const jsRes = await harness.jsService.list(null, "u-1", {});
+    expect(sqlRes).toEqual(jsRes);
+    expect(sqlRes.rows[0]).toMatchObject({
+      factId: "f-pay-b6",
+      occurredAt: "2026-11-05T00:00:00.000Z",
+      amountCents: "85000"
+    });
+    const joinedSql = harness.executedSqls.join("\n");
+    expect(joinedSql).toContain('((f."occurredAt" AT TIME ZONE \'UTC\') AT TIME ZONE \'Asia/Shanghai\')::date');
+    expect(joinedSql).not.toContain('IS DISTINCT FROM lpc."originalPaidAt"');
   });
 });

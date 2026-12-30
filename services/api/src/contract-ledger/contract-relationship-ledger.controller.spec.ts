@@ -82,11 +82,15 @@ describe("ContractRelationshipLedgerController full-scope contract ledger export
       { set: (h) => Object.assign(headers, h) }
     );
 
-    expect(ledger.list).toHaveBeenCalledWith("u-contract-staff", {
-      section: "contracts",
-      sourceMode: "approved_new_contract",
-      keyword: "钢筋"
-    });
+    expect(ledger.list).toHaveBeenCalledWith(
+      "u-contract-staff",
+      {
+        section: "contracts",
+        sourceMode: "approved_new_contract",
+        keyword: "钢筋"
+      },
+      { requireExportRole: true }
+    );
     expect(audit.record).toHaveBeenCalledWith(
       prisma,
       expect.objectContaining({

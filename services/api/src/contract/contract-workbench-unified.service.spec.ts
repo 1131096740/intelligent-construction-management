@@ -180,12 +180,19 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       },
       upwardContractAmountRevision: {
         findMany: jest.fn(
-          ({ where }: { where?: { projectId?: { in?: string[] }; status?: string } }) =>
+          ({
+            where
+          }: {
+            where?: { projectId?: { in?: string[] }; status?: string | { not?: string } };
+          }) =>
             Promise.resolve(
               upwardRevisions.filter(
                 (r) =>
                   (!where?.projectId?.in || where.projectId.in.includes(String(r.projectId))) &&
-                  (!where?.status || r.status === where.status)
+                  (!where?.status ||
+                    (typeof where.status === "string"
+                      ? r.status === where.status
+                      : !where.status.not || r.status !== where.status.not))
               )
             )
         )
@@ -956,7 +963,8 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       effectiveByCategory: { inside: 1, outside: 1, upward: 1, owner: 1 },
       unclassifiedCount: 1,
       inProgressTotal: 10,
-      inProgressByCategory: { inside: 3, outside: 3, upward: 2, owner: 2 }
+      inProgressByCategory: { inside: 3, outside: 3, upward: 2, owner: 2 },
+      inProgressUnclassifiedCount: 0
     });
     expect(inProgress.effectiveCrossCount).toEqual({
       effectiveTotal: 5,
@@ -1348,7 +1356,12 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       view: "my_drafts",
       sort: "amount:desc"
     });
-    expect(dirDrafts.items.map((r) => r.entityId)).toEqual(["v-own", "v-other"]);
+    expect(dirDrafts.items.map((r) => r.entityId)).toEqual([
+      "ow-other-draft",
+      "ext-other-draft",
+      "v-own",
+      "v-other"
+    ]);
     expect(dirDrafts.items.find((r) => r.entityId === "v-other")).toMatchObject({
       targetPath: "/合同管理/c-other-draft?versionId=v-other",
       primaryActionLabel: "查看详情",
@@ -1370,5 +1383,192 @@ describe("ContractWorkbenchUnifiedService (方案 B 第 1 期)", () => {
       primaryActionLabel: "查看详情",
       canDeleteDraft: true
     });
+  });
+
+  it("P1-3 + P1-9 + P1-10: restricts returned items across sources ②/⑤A/⑤B/⑥/④B, preserves Wave 3 upwardRevision & cancelled signedChange, and balances inProgressUnclassifiedCount", async () => {
+    const t1 = new Date("2026-12-01T02:00:00.000Z");
+    const fixture = {
+      projects: [{ id: "p-aff", name: "联营项目", contractingMode: "affiliated" }],
+      contracts: [
+        {
+          id: "c-uncls",
+          projectId: "p-aff",
+          code: "HT-UNCLS",
+          temporaryCode: null,
+          name: "待分类合同",
+          counterparty: "乙方",
+          ownerUserId: "u-staff",
+          contractTypeKey: "subcontract",
+          source: "new",
+          voidedAt: null,
+          createdAt: t1,
+          updatedAt: t1
+        }
+      ],
+      versions: [
+        {
+          id: "v-uncls-1",
+          contractId: "c-uncls",
+          versionNo: 1,
+          changeType: "original",
+          status: "in_approval",
+          signingSubjectType: "unknown_legacy",
+          amountCents: 10000n,
+          amountLimitType: "fixed",
+          numericProtocolVersion: 1,
+          draftRevision: 1,
+          firstSubmittedAt: t1,
+          createdAt: t1,
+          updatedAt: t1
+        }
+      ],
+      externalApps: [
+        {
+          id: "ext-ret-other",
+          projectId: "p-aff",
+          applicationCode: "BW-RET-1",
+          applicationType: "outside",
+          contractName: "他人退回表外申请",
+          affiliateNameSnapshot: "施工企业",
+          counterpartyName: "供应商",
+          amountNature: "fixed",
+          amountCents: 5000n,
+          status: "returned_for_revision",
+          applicantUserId: "u-other",
+          approvalInstanceId: null,
+          createdAt: t1,
+          updatedAt: t1
+        }
+      ],
+      ownerContracts: [
+        {
+          id: "ow-ret-other",
+          projectId: "p-aff",
+          contractCode: "YZ-RET-1",
+          contractName: "他人退回业主合同",
+          ownerName: "业主",
+          affiliateNameSnapshot: "施工企业",
+          amountCents: 8000n,
+          status: "returned",
+          recordedByUserId: "u-other",
+          voidedAt: null,
+          withdrawnAt: null,
+          createdAt: t1,
+          updatedAt: t1
+        }
+      ],
+      ownerSupplements: [
+        {
+          id: "ows-ret-other",
+          projectId: "p-aff",
+          ownerContractId: "ow-ret-other",
+          supplementCode: "YZ-SUP-RET",
+          supplementName: "他人退回业主补协",
+          changeDirection: "increase",
+          amountDeltaCents: 2000n,
+          status: "withdrawn",
+          recordedByUserId: "u-other",
+          voidedAt: null,
+          withdrawnAt: t1,
+          createdAt: t1,
+          updatedAt: t1
+        }
+      ],
+      upwardRevisions: [
+        {
+          id: "uprev-draft-other",
+          projectId: "p-aff",
+          contractId: "up-parent-1",
+          amountCents: 12000n,
+          reason: "对上修订草稿",
+          status: "draft",
+          recordedByUserId: "u-other",
+          createdAt: t1
+        },
+        {
+          id: "uprev-ret-other",
+          projectId: "p-aff",
+          contractId: "up-parent-1",
+          amountCents: 13000n,
+          reason: "对上修订退回",
+          status: "returned",
+          recordedByUserId: "u-other",
+          createdAt: t1
+        },
+        {
+          id: "uprev-cancelled",
+          projectId: "p-aff",
+          contractId: "up-parent-1",
+          amountCents: 14000n,
+          reason: "对上修订已取消",
+          status: "cancelled",
+          recordedByUserId: "u-other",
+          createdAt: t1
+        }
+      ],
+      signedChanges: [
+        {
+          id: "sc-cancelled",
+          contractId: "c-uncls",
+          baseVersionId: "v-uncls-1",
+          sequenceNo: 1,
+          amountDeltaYuan: "500.0000",
+          status: "cancelled",
+          submittedByUserId: "u-other",
+          reviewReason: "已取消",
+          reviewedAt: t1,
+          createdAt: t1
+        }
+      ]
+    };
+
+    // Ordinary non-owner (engineering_foreman) MUST NOT see any of u-other's draft/returned rows across ②/⑤A/⑤B/④B
+    const foremanHarness = buildHarness({
+      ...fixture,
+      actorRolesByProject: new Map([["p-aff", ["engineering_foreman"]]])
+    });
+    const foremanReturned = await foremanHarness.service.listUnified("u-foreman", {
+      view: "returned_for_revision"
+    });
+    expect(foremanReturned.items).toHaveLength(0);
+    const foremanDrafts = await foremanHarness.service.listUnified("u-foreman", {
+      view: "my_drafts"
+    });
+    expect(foremanDrafts.items).toHaveLength(0);
+    // Ended items (cancelled signedChange + cancelled upwardRevision) ARE visible in ended!
+    const foremanEnded = await foremanHarness.service.listUnified("u-foreman", { view: "ended" });
+    expect(foremanEnded.items.map((r) => r.entityId).sort()).toEqual([
+      "sc-cancelled",
+      "uprev-cancelled"
+    ]);
+
+    // contract_director CAN supervise u-other's drafts & returned rows across all sources
+    const dirHarness = buildHarness({
+      ...fixture,
+      actorRolesByProject: new Map([["p-aff", ["contract_director"]]])
+    });
+    const dirReturned = await dirHarness.service.listUnified("u-dir", {
+      view: "returned_for_revision"
+    });
+    expect(dirReturned.items.map((r) => r.entityId).sort()).toEqual([
+      "ext-ret-other",
+      "ow-ret-other",
+      "ows-ret-other",
+      "uprev-ret-other"
+    ]);
+    const dirDrafts = await dirHarness.service.listUnified("u-dir", { view: "my_drafts" });
+    expect(dirDrafts.items.map((r) => r.entityId)).toEqual(["uprev-draft-other"]);
+
+    // P1-9: getLedgerCrossCounts includes inProgressUnclassifiedCount conserving inProgressTotal
+    const cross = await dirHarness.service.getLedgerCrossCounts("u-dir", "p-aff");
+    expect(cross.inProgressTotal).toBe(1);
+    expect(cross.inProgressUnclassifiedCount).toBe(1);
+    expect(
+      cross.inProgressByCategory.inside +
+        cross.inProgressByCategory.outside +
+        cross.inProgressByCategory.upward +
+        cross.inProgressByCategory.owner +
+        (cross.inProgressUnclassifiedCount ?? 0)
+    ).toBe(cross.inProgressTotal);
   });
 });

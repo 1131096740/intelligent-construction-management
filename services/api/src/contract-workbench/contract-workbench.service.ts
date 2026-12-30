@@ -2328,9 +2328,7 @@ export class ContractWorkbenchService {
     const positions = await client.position.findMany({
       where: { id: { in: userPositions.map((row) => row.positionId) } }
     });
-    return positions.some((position) =>
-      ["contract_director", "super_admin"].includes(position.key)
-    );
+    return positions.some((position) => position.key === "contract_director");
   }
 
   private async assertGlobalContractDirector(

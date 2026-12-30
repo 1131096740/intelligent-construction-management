@@ -331,6 +331,24 @@ describe("ProjectOperatingProfileService", () => {
     });
   });
 
+  it("allows fund_flow.read / project_manager roles to read participating company options for their visible project while denying unrelated users", async () => {
+    const prisma = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "pm-1", isActive: true }) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "project_manager" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: "company-1", name: "项目公司一", unifiedSocialCreditCode: null }]) }
+    };
+    const service = new ProjectOperatingProfileService(prisma as never);
+    await expect(service.listParticipatingCompanyOptions("project-1", "pm-1"))
+      .resolves.toEqual([{ id: "company-1", name: "项目公司一", unifiedSocialCreditCode: null }]);
+
+    prisma.projectMember.findMany.mockResolvedValue([]);
+    await expect(service.listParticipatingCompanyOptions("project-1", "pm-1"))
+      .rejects.toThrow("缺少查看该项目参与公司选项的岗位权限");
+  });
+
   it("lists current construction-enterprise versions as business labels instead of opaque ids", async () => {
     const prisma = {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },

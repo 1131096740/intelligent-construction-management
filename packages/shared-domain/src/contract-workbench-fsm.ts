@@ -121,6 +121,7 @@ export const CONTRACT_WORKBENCH_STATUS_LABELS: Readonly<Record<string, string>> 
   superseded: "已被新版本替代",
   voided: "已作废",
   abandoned: "已放弃",
+  cancelled: "已取消",
   deleting: "删除处理中"
 });
 
@@ -246,8 +247,8 @@ export function classifyContractVersionForWorkbench(
 
   if (input.isHistoricalTakeover && input.takeoverStatus) {
     const tk = input.takeoverStatus;
-    if (tk === "confirmed" && rawStatus === "effective") {
-      return { ...EXCLUDED_RESULT, effectiveStatus: "effective" };
+    if (tk === "confirmed" && (rawStatus === "effective" || rawStatus === "superseded")) {
+      return { ...EXCLUDED_RESULT, effectiveStatus: rawStatus };
     }
     if (tk === "voided" || tk === "abandoned" || rawStatus === "abandoned") {
       return {
@@ -459,6 +460,34 @@ export function classifyPendingConfirmRecordForWorkbench(input: {
       effectiveStatus: "pending_confirm"
     };
   }
+  if (input.status === "draft") {
+    return {
+      includeInWorkbench: true,
+      bucket: "my_drafts",
+      stage: "draft",
+      effectiveStatus: "draft"
+    };
+  }
+  if (input.status === "returned" || input.status === "withdrawn") {
+    return {
+      includeInWorkbench: true,
+      bucket: "returned_for_revision",
+      stage: "returned",
+      effectiveStatus: input.status
+    };
+  }
+  if (
+    input.status === "rejected" ||
+    input.status === "abandoned" ||
+    input.status === "cancelled"
+  ) {
+    return {
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended",
+      effectiveStatus: input.status
+    };
+  }
   return { ...EXCLUDED_RESULT, effectiveStatus: input.status };
 }
 
@@ -531,14 +560,6 @@ export function classifyContractSignedChangeForWorkbench(input: {
       effectiveStatus: "pending_review"
     };
   }
-  if (status === "returned") {
-    return {
-      includeInWorkbench: true,
-      bucket: "returned_for_revision",
-      stage: "returned",
-      effectiveStatus: "returned"
-    };
-  }
   if (status === "draft") {
     return {
       includeInWorkbench: true,
@@ -547,7 +568,7 @@ export function classifyContractSignedChangeForWorkbench(input: {
       effectiveStatus: "draft"
     };
   }
-  if (status === "rejected" || status === "abandoned") {
+  if (status === "rejected" || status === "abandoned" || status === "cancelled") {
     return {
       includeInWorkbench: true,
       bucket: "ended",
@@ -652,4 +673,5 @@ export interface ContractWorkbenchUnifiedResponse {
 export interface ContractLedgerCrossCountsResponse extends ContractLedgerEffectiveCrossCount {
   inProgressTotal: number;
   inProgressByCategory: ContractLedgerCategoryCounts;
+  inProgressUnclassifiedCount?: number;
 }

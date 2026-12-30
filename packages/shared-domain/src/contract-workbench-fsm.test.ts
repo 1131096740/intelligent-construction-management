@@ -214,10 +214,50 @@ describe("contract-workbench-fsm", () => {
     expect(classifyContractSignedChangeForWorkbench({ status: "approved" })).toMatchObject({
       includeInWorkbench: false
     });
+    expect(classifyContractSignedChangeForWorkbench({ status: "cancelled" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended",
+      effectiveStatus: "cancelled"
+    });
+    expect(classifyContractSignedChangeForWorkbench({ status: "returned" })).toMatchObject({
+      includeInWorkbench: false,
+      bucket: null
+    });
+    // Wave 3 statuses on pending_confirm records (e.g. UpwardContractAmountRevision)
+    expect(classifyPendingConfirmRecordForWorkbench({ status: "draft" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "my_drafts",
+      stage: "draft"
+    });
+    expect(classifyPendingConfirmRecordForWorkbench({ status: "returned" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "returned_for_revision",
+      stage: "returned"
+    });
+    expect(classifyPendingConfirmRecordForWorkbench({ status: "cancelled" })).toMatchObject({
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended"
+    });
+    // Confirmed historical takeover superseded by v2 must exit workbench per 1A
+    expect(
+      classifyContractVersionForWorkbench({
+        versionStatus: "superseded",
+        isHistoricalTakeover: true,
+        takeoverStatus: "confirmed"
+      })
+    ).toMatchObject({
+      includeInWorkbench: false,
+      bucket: null,
+      stage: null,
+      effectiveStatus: "superseded"
+    });
   });
 
   it("provides complete Chinese labels (B15) and exact stage filter matching", () => {
     expect(contractWorkbenchStatusLabel("abandoned")).toBe("已放弃");
+    expect(contractWorkbenchStatusLabel("cancelled")).toBe("已取消");
     expect(contractWorkbenchStatusLabel("sealed_pending_archive")).toBe("待归档确认");
     expect(contractWorkbenchStatusLabel("approval_rejected")).toBe("审批已驳回");
     expect(

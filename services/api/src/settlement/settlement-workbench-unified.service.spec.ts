@@ -872,4 +872,87 @@ describe("SettlementWorkbenchUnifiedService (Plan B Phase 3)", () => {
       returnReason: "超过合同暂定上限"
     });
   });
+
+  it("P1-3: restricts legacy Settlement draft/returned/withdrawn strictly to preparer or contract_director", async () => {
+    const legacyPrivateRows = [
+      {
+        id: "leg-draft-priv",
+        projectId: "p-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        code: "JS-LEG-DRAFT",
+        periodLabel: "2026-11",
+        status: "draft",
+        amountCents: 100_000n,
+        payableAmountCents: 100_000n,
+        isFinal: false,
+        preparedByUserId: "u-owner",
+        createdAt: makeDate("2026-12-10T08:00:00.000Z"),
+        updatedAt: makeDate("2026-12-12T08:00:00.000Z")
+      },
+      {
+        id: "leg-ret-priv",
+        projectId: "p-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        code: "JS-LEG-RET",
+        periodLabel: "2026-11",
+        status: "returned",
+        amountCents: 200_000n,
+        payableAmountCents: 200_000n,
+        isFinal: false,
+        preparedByUserId: "u-owner",
+        createdAt: makeDate("2026-12-10T08:00:00.000Z"),
+        updatedAt: makeDate("2026-12-12T08:00:00.000Z")
+      },
+      {
+        id: "leg-wd-priv",
+        projectId: "p-1",
+        contractId: "c-1",
+        contractVersionId: "cv-1",
+        code: "JS-LEG-WD",
+        periodLabel: "2026-11",
+        status: "withdrawn",
+        amountCents: 300_000n,
+        payableAmountCents: 300_000n,
+        isFinal: false,
+        preparedByUserId: "u-owner",
+        createdAt: makeDate("2026-12-10T08:00:00.000Z"),
+        updatedAt: makeDate("2026-12-12T08:00:00.000Z")
+      }
+    ];
+
+    // Non-owner settlement ledger roles (budget_staff, finance_director, other contract_staff) MUST see 0 rows
+    for (const [actorId, role] of [
+      ["u-budget", "budget_staff"],
+      ["u-finance", "finance_director"],
+      ["u-other-staff", "contract_staff"]
+    ] as const) {
+      const h = createHarness({
+        visibleProjectIds: ["p-1"],
+        rolesByProject: new Map([["p-1", [role]]]),
+        legacySettlements: legacyPrivateRows
+      });
+      const res = await h.service.listUnified(actorId, { view: "returned_for_revision" });
+      expect(res.items).toHaveLength(0);
+    }
+
+    // Preparer (u-owner) CAN see all 3
+    const ownerHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_staff"]]]),
+      legacySettlements: legacyPrivateRows
+    });
+    const ownerRes = await ownerHarness.service.listUnified("u-owner", { view: "returned_for_revision" });
+    expect(ownerRes.items).toHaveLength(3);
+
+    // contract_director CAN supervise all 3
+    const dirHarness = createHarness({
+      visibleProjectIds: ["p-1"],
+      rolesByProject: new Map([["p-1", ["contract_director"]]]),
+      legacySettlements: legacyPrivateRows
+    });
+    const dirRes = await dirHarness.service.listUnified("u-dir", { view: "returned_for_revision" });
+    expect(dirRes.items).toHaveLength(3);
+  });
 });

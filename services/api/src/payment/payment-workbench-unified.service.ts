@@ -614,11 +614,11 @@ export class PaymentWorkbenchUnifiedService {
   private async loadUnifiedRows(
     actorUserId: string,
     scopedProjectIds: string[],
-    visibleProjectIds: string[],
+    _visibleProjectIds: string[],
     roleKeysByProject: Map<string, RoleKey[]>,
     requestedProjectId?: string
   ): Promise<InternalPaymentWorkbenchRow[]> {
-    const visibleProjectSet = new Set(visibleProjectIds);
+    const scopedProjectSet = new Set(scopedProjectIds);
     const [projects, userFormDrafts] = await Promise.all([
       scopedProjectIds.length
         ? this.prisma.project.findMany({
@@ -675,7 +675,7 @@ export class PaymentWorkbenchUnifiedService {
         ? this.prisma.contractProxyExecution.findMany({
             where: {
               projectId: { in: scopedProjectIds },
-              status: "pending_confirm"
+              status: { not: "confirmed" }
             },
             orderBy: { createdAt: "desc" }
           })
@@ -685,7 +685,7 @@ export class PaymentWorkbenchUnifiedService {
         ? this.prisma.paymentExecutionCorrection.findMany({
             where: {
               projectId: { in: scopedProjectIds },
-              status: "pending_confirm"
+              status: { not: "confirmed" }
             },
             orderBy: { updatedAt: "desc" }
           })
@@ -1074,6 +1074,7 @@ export class PaymentWorkbenchUnifiedService {
       });
     }
     for (const proxy of pendingProxyExecutions) {
+      if (proxy.status !== "pending_confirm") continue;
       roleHolderLookups.push({
         key: `proxy:${proxy.id}`,
         roleKeys: ["finance_director"] as const,
@@ -1082,6 +1083,7 @@ export class PaymentWorkbenchUnifiedService {
       });
     }
     for (const corr of pendingCorrections) {
+      if (corr.status !== "pending_confirm") continue;
       roleHolderLookups.push({
         key: `corr:${corr.id}`,
         roleKeys: ["finance_director"] as const,
@@ -1470,10 +1472,10 @@ export class PaymentWorkbenchUnifiedService {
       });
     }
 
-    // ========== 2. UserFormDraft（我的付款暂存草稿，严格仅本人可见） ==========
+    // ========== 2. UserFormDraft（我的付款暂存草稿，严格仅本人可见且受当前作用域/导出权限隔离） ==========
     const actorName = userNameById.get(actorUserId) ?? "我";
     for (const draft of userFormDrafts) {
-      if (draft.projectId && !visibleProjectSet.has(draft.projectId)) continue;
+      if (draft.projectId && !scopedProjectSet.has(draft.projectId)) continue;
       const payload = asRecord(draft.payload);
       const amountCents = parseDraftAmountCents(payload, draft.amountText ?? null);
       const subjectType = asNonEmptyString(payload.paymentSubjectType);
@@ -1644,19 +1646,26 @@ export class PaymentWorkbenchUnifiedService {
       });
     }
 
-    // ========== 4. ContractProxyExecution (status="pending_confirm") ==========
+    // ========== 4. ContractProxyExecution（含 Wave 3 草稿/退回/终态与待确认） ==========
     for (const proxy of pendingProxyExecutions) {
       const classified = classifyPendingConfirmPaymentForWorkbench({ status: proxy.status });
       if (!classified.includeInWorkbench || !classified.bucket || !classified.stage) continue;
 
       const roles = roleKeysByProject.get(proxy.projectId) ?? [];
-      const canConfirm = roles.includes("finance_director");
-      const canSee =
-        hasSensitiveLedgerReadRole("payment_request", roles) ||
-        proxy.recordedByUserId === actorUserId ||
-        canConfirm;
-      if (!canSee) continue;
+      const isOwner = proxy.recordedByUserId === actorUserId;
+      // 草稿/退回待修改严格仅登记人本人可见
+      if (classified.bucket === "my_drafts" || classified.bucket === "returned_for_revision") {
+        if (!isOwner) continue;
+      } else {
+        const canConfirm = roles.includes("finance_director");
+        const canSee =
+          hasSensitiveLedgerReadRole("payment_request", roles) ||
+          isOwner ||
+          canConfirm;
+        if (!canSee) continue;
+      }
 
+      const canConfirm = classified.bucket === "in_progress" && roles.includes("finance_director");
       const frozen = asRecord(proxy.frozenSource);
       const debtor = asRecord(frozen.debtor);
       const actualPayer = asRecord(frozen.actualPayer);
@@ -1669,12 +1678,38 @@ export class PaymentWorkbenchUnifiedService {
       const payerName = asNonEmptyString(actualPayer.name) ?? "实际代付方";
       const projectInfo = projectById.get(proxy.projectId);
       const holders = roleHolders.get(`proxy:${proxy.id}`) ?? [];
+      const ownerName = userNameById.get(proxy.recordedByUserId) ?? "登记人";
       const canOpenProjectOverview = roles.some((role) => PROJECT_OVERVIEW_ROLES.has(role));
       const targetPath = proxy.paymentRequestId
         ? `/付款管理/${encodeURIComponent(proxy.paymentRequestId)}`
         : canOpenProjectOverview
           ? `/项目经营?projectId=${encodeURIComponent(proxy.projectId)}&tab=affiliate-business`
           : "/付款工作台";
+
+      let currentHandlerLabel = "";
+      let currentHandlerNames: string[] | undefined;
+      let currentHandlerMode: "single" | "any" | "all" | undefined;
+      let currentHandlerSubtitle: string | null | undefined;
+      let isMyTurn = false;
+      let primaryActionLabel = "查看详情";
+      let statusLabel = classified.statusLabel;
+      if (classified.bucket === "in_progress") {
+        statusLabel = "待财务主管确认代付";
+        currentHandlerLabel = formatHandlerNames(holders, "待财务主管确认");
+        currentHandlerNames = holders;
+        currentHandlerMode = holders.length > 1 ? "any" : "single";
+        currentHandlerSubtitle = "待财务主管确认";
+        isMyTurn = canConfirm;
+        primaryActionLabel = canConfirm ? "去确认代付" : "查看详情";
+      } else if (classified.bucket === "my_drafts") {
+        currentHandlerLabel = `${ownerName}（草稿待提交）`;
+        isMyTurn = isOwner;
+        primaryActionLabel = "继续编辑";
+      } else if (classified.bucket === "returned_for_revision") {
+        currentHandlerLabel = `${ownerName}（待修改重提）`;
+        isMyTurn = isOwner;
+        primaryActionLabel = "修改并重提";
+      }
 
       rows.push({
         rowKey: `contract_proxy_execution:${proxy.id}`,
@@ -1683,7 +1718,7 @@ export class PaymentWorkbenchUnifiedService {
         paymentRequestId: proxy.paymentRequestId ?? null,
         draftId: null,
         code: reference,
-        title: proxy.reason?.trim() || `${payerName} 代 ${debtorName} 付款待确认`,
+        title: proxy.reason?.trim() || `${payerName} 代 ${debtorName} 付款`,
         relationship,
         relationshipLabel: paymentWorkbenchRelationshipLabel(relationship),
         sourceMode: "proxy_execution",
@@ -1700,53 +1735,63 @@ export class PaymentWorkbenchUnifiedService {
         approvedAmountCents: moneyCentsToApi(proxy.amountCents),
         payableAmountCents: moneyCentsToApi(proxy.amountCents),
         paidAmountCents: "0",
-        remainingAmountCents: moneyCentsToApi(proxy.amountCents),
+        remainingAmountCents: classified.bucket === "ended" ? "0" : moneyCentsToApi(proxy.amountCents),
         voidedRemainingAmountCents: null,
         isRemainingVoided: false,
         amountDisplay: formatPaymentCentsDisplay(proxy.amountCents),
-        paymentProgressSummary: `跨主体代付待确认 ${formatPaymentCentsDisplay(proxy.amountCents)}`,
+        paymentProgressSummary:
+          classified.bucket === "in_progress"
+            ? `跨主体代付待确认 ${formatPaymentCentsDisplay(proxy.amountCents)}`
+            : `跨主体代付 ${formatPaymentCentsDisplay(proxy.amountCents)}`,
         status: classified.effectiveStatus,
-        statusLabel: "待财务主管确认代付",
+        statusLabel,
         bucket: classified.bucket,
         stage: classified.stage,
         stageLabel: paymentWorkbenchStageLabel(classified.stage),
-        closureKind: null,
+        closureKind: classified.bucket === "ended" ? "terminal_status" : null,
         capacitySuspended: false,
-        currentHandlerLabel: formatHandlerNames(holders, "待财务主管确认"),
-        currentHandlerNames: holders,
-        currentHandlerMode: holders.length > 1 ? "any" : "single",
-        currentHandlerSubtitle: "待财务主管确认",
-        isMyTurn: canConfirm,
+        currentHandlerLabel,
+        ...(currentHandlerNames ? { currentHandlerNames } : {}),
+        ...(currentHandlerMode ? { currentHandlerMode } : {}),
+        ...(currentHandlerSubtitle !== undefined ? { currentHandlerSubtitle } : {}),
+        isMyTurn,
         returnReason: null,
         paymentPlanId: null,
         paymentPlanCode: null,
         paymentPlanTitle: null,
         paymentSubjectType: null,
         ownerUserId: proxy.recordedByUserId,
-        ownerName: userNameById.get(proxy.recordedByUserId) ?? "登记人",
+        ownerName,
         createdAt: proxy.createdAt.toISOString(),
         updatedAt: proxy.createdAt.toISOString(),
         targetPath,
-        primaryActionLabel: canConfirm ? "去确认代付" : "查看详情",
+        primaryActionLabel,
         canDeleteDraft: false,
         canAbandonReturned: false,
         sortAmountCents: proxy.amountCents
       });
     }
 
-    // ========== 5. PaymentExecutionCorrection (status="pending_confirm") ==========
+    // ========== 5. PaymentExecutionCorrection（含 Wave 3 草稿/退回/终态与待复核） ==========
     for (const corr of pendingCorrections) {
       const classified = classifyPendingConfirmPaymentForWorkbench({ status: corr.status });
       if (!classified.includeInWorkbench || !classified.bucket || !classified.stage) continue;
 
       const roles = roleKeysByProject.get(corr.projectId) ?? [];
-      const canConfirm = roles.includes("finance_director");
-      const canSee =
-        hasSensitiveLedgerReadRole("payment_request", roles) ||
-        corr.requestedByUserId === actorUserId ||
-        canConfirm;
-      if (!canSee) continue;
+      const isOwner = corr.requestedByUserId === actorUserId;
+      // 草稿/退回待修改严格仅申请人本人可见
+      if (classified.bucket === "my_drafts" || classified.bucket === "returned_for_revision") {
+        if (!isOwner) continue;
+      } else {
+        const canConfirm = roles.includes("finance_director");
+        const canSee =
+          hasSensitiveLedgerReadRole("payment_request", roles) ||
+          isOwner ||
+          canConfirm;
+        if (!canSee) continue;
+      }
 
+      const canConfirm = classified.bucket === "in_progress" && roles.includes("finance_director");
       const parentPayment = paymentById.get(corr.paymentRequestId);
       const contract = parentPayment?.contractId ? contractById.get(parentPayment.contractId) : undefined;
       const version = parentPayment?.contractVersionId
@@ -1763,6 +1808,7 @@ export class PaymentWorkbenchUnifiedService {
           : "inside";
       const projectInfo = projectById.get(corr.projectId);
       const holders = roleHolders.get(`corr:${corr.id}`) ?? [];
+      const ownerName = userNameById.get(corr.requestedByUserId) ?? "经办人";
       const dateChanged =
         chinaDateOnly(corr.originalPaidAt) !== chinaDateOnly(corr.correctedPaidAt);
       const summaryParts = [
@@ -1774,6 +1820,31 @@ export class PaymentWorkbenchUnifiedService {
         );
       }
 
+      let currentHandlerLabel = "";
+      let currentHandlerNames: string[] | undefined;
+      let currentHandlerMode: "single" | "any" | "all" | undefined;
+      let currentHandlerSubtitle: string | null | undefined;
+      let isMyTurn = false;
+      let primaryActionLabel = "查看更正";
+      let statusLabel = classified.statusLabel;
+      if (classified.bucket === "in_progress") {
+        statusLabel = "待财务主管复核更正";
+        currentHandlerLabel = formatHandlerNames(holders, "待财务主管复核");
+        currentHandlerNames = holders;
+        currentHandlerMode = holders.length > 1 ? "any" : "single";
+        currentHandlerSubtitle = "待财务主管复核";
+        isMyTurn = canConfirm;
+        primaryActionLabel = canConfirm ? "去复核更正" : "查看更正";
+      } else if (classified.bucket === "my_drafts") {
+        currentHandlerLabel = `${ownerName}（草稿待提交）`;
+        isMyTurn = isOwner;
+        primaryActionLabel = "继续编辑";
+      } else if (classified.bucket === "returned_for_revision") {
+        currentHandlerLabel = `${ownerName}（待修改重提）`;
+        isMyTurn = isOwner;
+        primaryActionLabel = "修改并重提";
+      }
+
       rows.push({
         rowKey: `payment_execution_correction:${corr.id}`,
         recordKind: "payment_execution_correction",
@@ -1781,7 +1852,7 @@ export class PaymentWorkbenchUnifiedService {
         paymentRequestId: corr.paymentRequestId,
         draftId: null,
         code: parentPayment?.code ? `${parentPayment.code} · 实付更正` : "实付更正",
-        title: corr.correctionReason?.trim() || "实付金额/日期更正待复核",
+        title: corr.correctionReason?.trim() || "实付金额/日期更正",
         relationship,
         relationshipLabel: paymentWorkbenchRelationshipLabel(relationship),
         sourceMode: "execution_correction",
@@ -1809,28 +1880,28 @@ export class PaymentWorkbenchUnifiedService {
         amountDisplay: formatPaymentCentsDisplay(corr.correctedAmountCents),
         paymentProgressSummary: summaryParts.join(" · "),
         status: classified.effectiveStatus,
-        statusLabel: "待财务主管复核更正",
+        statusLabel,
         bucket: classified.bucket,
         stage: classified.stage,
         stageLabel: paymentWorkbenchStageLabel(classified.stage),
-        closureKind: null,
+        closureKind: classified.bucket === "ended" ? "terminal_status" : null,
         capacitySuspended: false,
-        currentHandlerLabel: formatHandlerNames(holders, "待财务主管复核"),
-        currentHandlerNames: holders,
-        currentHandlerMode: holders.length > 1 ? "any" : "single",
-        currentHandlerSubtitle: "待财务主管复核",
-        isMyTurn: canConfirm,
-        returnReason: null,
+        currentHandlerLabel,
+        ...(currentHandlerNames ? { currentHandlerNames } : {}),
+        ...(currentHandlerMode ? { currentHandlerMode } : {}),
+        ...(currentHandlerSubtitle !== undefined ? { currentHandlerSubtitle } : {}),
+        isMyTurn,
+        returnReason: corr.rejectionReason?.trim() || corr.reviewNote?.trim() || null,
         paymentPlanId: parentPayment?.paymentPlanId ?? null,
         paymentPlanCode: null,
         paymentPlanTitle: null,
         paymentSubjectType: parentPayment?.paymentSubjectType ?? "our_company",
         ownerUserId: corr.requestedByUserId,
-        ownerName: userNameById.get(corr.requestedByUserId) ?? "经办人",
+        ownerName,
         createdAt: corr.createdAt.toISOString(),
         updatedAt: corr.updatedAt.toISOString(),
         targetPath: `/付款管理/${encodeURIComponent(corr.paymentRequestId)}?tab=execution&correctionId=${encodeURIComponent(corr.id)}`,
-        primaryActionLabel: canConfirm ? "去复核更正" : "查看更正",
+        primaryActionLabel,
         canDeleteDraft: false,
         canAbandonReturned: false,
         sortAmountCents: corr.correctedAmountCents

@@ -7812,7 +7812,7 @@ name: "签批人甲",
     );
   });
 
-  it("allows a global super admin to proxy-delete a pristine draft", async () => {
+  it("blocks a global super admin from proxy-deleting or abandoning another user's contract draft", async () => {
     const tx = abandonDraftTx({
       userPosition: {
         findMany: jest.fn().mockResolvedValue([{ positionId: "position-admin" }])
@@ -7832,16 +7832,16 @@ name: "签批人甲",
     );
 
     await expect(service.abandonDraft("contract-version-1", "admin-1", {
-        expectedRevision: 3,
-        action: "delete_pristine_draft"
-      })).resolves.toMatchObject({
-        status: "abandoned",
-        lifecycleKind: "pristine_draft",
-        abandonedAt: expect.any(Date),
-        abandonedByUserId: "admin-1",
-        reason: null
-      });
-    expect(auth.confirmPassword).not.toHaveBeenCalled();
+      expectedRevision: 3,
+      action: "delete_pristine_draft"
+    })).rejects.toThrow("只有当前合同经办人或合同部主管可以删除纯净草稿");
+
+    await expect(service.abandonDraft("contract-version-1", "admin-1", {
+      expectedRevision: 3,
+      action: "abandon_application",
+      reason: "管理员不得代放弃业务草稿"
+    })).rejects.toThrow("只有当前合同经办人可以删除草稿或放弃申请");
+    expect(tx.contractVersion.updateMany).not.toHaveBeenCalled();
   });
 
   it("returns the existing deleting fact for a repeated pristine-delete request", async () => {

@@ -133,6 +133,7 @@ export const PAYMENT_WORKBENCH_STATUS_LABELS: Readonly<Record<string, string>> =
   completed: "已完成",
   capacity_suspended: "结算调减暂停中",
   pending_confirm: "待主管复核确认",
+  returned: "已退回待修改",
   returned_for_revision: "退回待修改",
   withdrawn_for_revision: "撤回待修改",
   approval_rejected: "审批已驳回",
@@ -140,6 +141,7 @@ export const PAYMENT_WORKBENCH_STATUS_LABELS: Readonly<Record<string, string>> =
   withdrawn: "已撤回",
   voided: "已作废",
   abandoned: "已放弃",
+  cancelled: "已取消",
   voided_full_unpaid: "已整单作废（未付）",
   remainder_withdrawn_full: "余款已整单撤回（未付）",
   short_closed_void: "已按实结清（余款已作废）",
@@ -429,7 +431,6 @@ export function classifyPaymentRequestForWorkbench(
   const isFullyPaid =
     (status === "paid" && remainingAmountCents === 0n) ||
     ((status === "approved_pending_payment" || status === "partially_paid") &&
-      payableAmountCents > 0n &&
       remainingAmountCents === 0n);
 
   if (isFullyPaid) {
@@ -543,6 +544,37 @@ export function classifyPendingConfirmPaymentForWorkbench(input: {
       stage: "pending_confirm",
       effectiveStatus: "pending_confirm",
       statusLabel: paymentWorkbenchStatusLabel("pending_confirm")
+    };
+  }
+  if (input.status === "draft") {
+    return {
+      includeInWorkbench: true,
+      bucket: "my_drafts",
+      stage: "draft",
+      effectiveStatus: "draft",
+      statusLabel: paymentWorkbenchStatusLabel("draft")
+    };
+  }
+  if (input.status === "returned" || input.status === "withdrawn") {
+    return {
+      includeInWorkbench: true,
+      bucket: "returned_for_revision",
+      stage: "returned",
+      effectiveStatus: input.status,
+      statusLabel: paymentWorkbenchStatusLabel(input.status)
+    };
+  }
+  if (
+    input.status === "rejected" ||
+    input.status === "abandoned" ||
+    input.status === "cancelled"
+  ) {
+    return {
+      includeInWorkbench: true,
+      bucket: "ended",
+      stage: "ended",
+      effectiveStatus: input.status,
+      statusLabel: paymentWorkbenchStatusLabel(input.status)
     };
   }
   return {
