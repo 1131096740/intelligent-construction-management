@@ -108,7 +108,7 @@ export function toSettlementSelectOptions(
 export function contractOptionLabel(contract: ContractBusinessOptionReadModel): string {
   const modeSuffix =
     contract.canApplyContractDirectPayment === true ||
-    isDirectPaymentContract(contract.contractTypeKey)
+    isDirectPaymentContract(contract.contractTypeKey, contract.settlementMode)
       ? "[免结算直付]"
       : "[需结算]";
   const base = `${contract.contractNo} · ${contract.contractName} · ${contract.counterparty} ${modeSuffix}`;

@@ -252,6 +252,34 @@
         title="已结束申请的只读历史"
         message="此申请保留审批、文件和审计历史；不能修改、提交、重新生成文件或重新办理。"
       />
+      <t-alert
+        v-if="visibleDirectPaymentCostReminder"
+        theme="warning"
+        title="直接付款合同已实付，尚未完全确认项目成本"
+        data-testid="contract-direct-payment-cost-reminder"
+      >
+        <div>
+          <div>{{ visibleDirectPaymentCostReminder.message }}</div>
+          <div>
+            已实付 {{ formatCentsDisplay(visibleDirectPaymentCostReminder.paidCents) }} ·
+            已确认成本 {{ formatCentsDisplay(visibleDirectPaymentCostReminder.confirmedWorkCompletionCents) }} ·
+            未确认成本 {{ formatCentsDisplay(visibleDirectPaymentCostReminder.unconfirmedPaidCents) }}
+          </div>
+        </div>
+        <template
+          v-if="visibleDirectPaymentCostReminder.canRegisterWorkCompletion"
+          #operation
+        >
+          <t-button
+            size="small"
+            variant="outline"
+            data-testid="contract-go-work-completion-btn"
+            @click="scrollToWorkCompletionSection"
+          >
+            前往履约登记与确认
+          </t-button>
+        </template>
+      </t-alert>
       <ApprovalRejectionBanner
         business-type="contract_version"
         :business-id="contractDetail.contractVersionId"
@@ -299,34 +327,49 @@
             <h2>合同变更与完工</h2>
           </header>
           <div
-            v-if="canDraftSupplement"
+            v-if="canDraftSupplement || contractDetail.typeCorrectionContext"
             class="jg-responsive-actions"
             role="group"
             aria-label="合同变更与补充协议"
           >
-            <t-button
-              variant="outline"
-              :loading="supplementBusy"
-              @click="openSupplementWorkbench"
-            >
-              起草变更或补充协议（在线送审）
-            </t-button>
-            <SignedContractChanges
+            <template v-if="canDraftSupplement">
+              <t-button
+                variant="outline"
+                :loading="supplementBusy"
+                @click="openSupplementWorkbench"
+              >
+                起草变更或补充协议（在线送审）
+              </t-button>
+              <SignedContractChanges
+                :version-id="contractDetail.contractVersionId"
+                :disabled="detailLoading"
+                :open-requested="route.query.signedChange === '1'"
+                @reviewed="onContractSubcomponentReviewed('contract_signed_change', $event.changeId, $event.decision)"
+              />
+              <EffectiveContractTaxFacts
+                :version-id="contractDetail.contractVersionId"
+                @reviewed="onContractSubcomponentReviewed('contract_tax_fact_revision', $event.revisionId, $event.decision)"
+              />
+            </template>
+            <EffectiveContractTypeCorrection
+              :contract-id="contractDetail.contractId || contractDetail.id"
               :version-id="contractDetail.contractVersionId"
+              :context="contractDetail.typeCorrectionContext"
               :disabled="detailLoading"
-              :open-requested="route.query.signedChange === '1'"
-              @reviewed="onContractSubcomponentReviewed('contract_signed_change', $event.changeId, $event.decision)"
-            />
-            <EffectiveContractTaxFacts
-              :version-id="contractDetail.contractVersionId"
-              @reviewed="onContractSubcomponentReviewed('contract_tax_fact_revision', $event.revisionId, $event.decision)"
+              @corrected="reloadContractDetail()"
             />
           </div>
-          <ContractWorkCompletionSection
-            :key="contractDetail.contractVersionId"
-            :version-id="contractDetail.contractVersionId"
-            @reviewed="onContractSubcomponentReviewed('contract_work_completion', $event.entryId, $event.decision)"
-          />
+          <div
+            id="contract-work-completion-anchor"
+            ref="workCompletionAnchorRef"
+            tabindex="-1"
+          >
+            <ContractWorkCompletionSection
+              :key="contractDetail.contractVersionId"
+              :version-id="contractDetail.contractVersionId"
+              @reviewed="onContractSubcomponentReviewed('contract_work_completion', $event.entryId, $event.decision)"
+            />
+          </div>
         </section>
       </section>
 
@@ -987,6 +1030,7 @@ import ContractDetailOverviewSection, {
 } from "./components/ContractDetailOverviewSection.vue";
 import ContractDetailVersionsTab from "./components/ContractDetailVersionsTab.vue";
 import EffectiveContractTaxFacts from "./EffectiveContractTaxFacts.vue";
+import EffectiveContractTypeCorrection from "./EffectiveContractTypeCorrection.vue";
 import SignedContractChanges from "./SignedContractChanges.vue";
 import ContractWorkCompletionSection from "./ContractWorkCompletionSection.vue";
 import ContractSignedArchiveSection from "./ContractSignedArchiveSection.vue";
@@ -1074,7 +1118,7 @@ import {
   FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY
 } from "../../components/file-upload-policy.config";
 import { discardUnlinkedPrivateFileWithCapability } from "../../lib/unlinked-file-cleanup";
-import { centsTextToYuanText, formatYuanDisplay } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import {
   buildContractDetailHeader,
   buildContractFundTimeline,
@@ -1415,6 +1459,7 @@ const confirmedOwnerContractRiskSnapshot = shallowRef<ContractApprovalOwnerRiskS
 const contractReviewInlineError = ref("");
 const contractReviewInlineErrorCode = ref<string | null>(null);
 const inlineApprovalSectionRef = ref<HTMLElement | null>(null);
+const workCompletionAnchorRef = ref<HTMLElement | null>(null);
 const inlineApprovalPanelRef = ref<{
   reset: () => void;
   completeDecision: (outcome?: InlineApprovalDecisionOutcome) => void;
@@ -1886,6 +1931,8 @@ usePageTitle(
 const contractProject = computed(() => contractBaseInfoView.value.find(item => item.label === "项目")?.value);
 const contractTypeBadges = computed(() =>
   resolveContractDetailTypeBadges({
+    contractTypeKey: contractDetail.value?.contractTypeKey,
+    settlementMode: contractDetail.value?.settlementMode,
     simpleForm: contractDetail.value?.simpleForm,
     baseInfo: contractBaseInfoView.value,
     meta: contractDetailMetaView.value
@@ -1908,9 +1955,24 @@ const contractSummary = computed(() => {
   if (!contractDetail.value?.simpleForm) return null;
   const summary = simpleContractSummary(
     contractDetail.value.simpleForm,
-    contractBaseInfoView.value
+    contractBaseInfoView.value,
+    {
+      contractTypeKey: contractDetail.value.contractTypeKey,
+      settlementMode: contractDetail.value.settlementMode
+    }
   );
   return { ...summary, terms: [...summary.terms, ...billTotals.value] };
+});
+const visibleDirectPaymentCostReminder = computed(() => {
+  const reminder = contractDetail.value?.directPaymentCostReminder;
+  if (!reminder) return null;
+  const raw = String(reminder.unconfirmedPaidCents ?? "").trim();
+  if (!raw || raw === "0") return null;
+  try {
+    return BigInt(raw) > 0n ? reminder : null;
+  } catch {
+    return null;
+  }
 });
 const contractDetailVersionStatus = computed(() => {
   const versionLabel = contractDetailMetaView.value.find(item => item.label === "当前版本")?.value;
@@ -3197,6 +3259,23 @@ async function scrollToContractApprovalPanel() {
   }
   if (panel && typeof panel.focus === "function") {
     panel.focus({ preventScroll: true });
+  }
+}
+
+async function scrollToWorkCompletionSection() {
+  activeTab.value = "overview";
+  await nextTick();
+  if (typeof document === "undefined") return;
+  const refEl = workCompletionAnchorRef.value;
+  const target =
+    refEl && typeof refEl.scrollIntoView === "function"
+      ? refEl
+      : document.getElementById("contract-work-completion-anchor");
+  if (target && typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (target && typeof target.focus === "function") {
+    target.focus({ preventScroll: true });
   }
 }
 

@@ -64,9 +64,26 @@ describe("contract business options configuration", () => {
       affiliateContractFactId: "aff-fact-direct-1"
     };
 
+    const directBySettlementMode: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractNo: "HT-014",
+      contractName: "历史直付口径协议",
+      contractTypeKey: "other",
+      settlementMode: "direct_payment"
+    };
+    const settlementRequiredExplicit: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractNo: "HT-015",
+      contractName: "明确需结算协议",
+      contractTypeKey: "other",
+      settlementMode: "settlement_required"
+    };
+
     expect(contractOptionLabel(otherSettlement)).toBe("HT-010 · 绿化维护其他合同 · 供应商 [需结算]");
     expect(contractOptionLabel(directByType)).toBe("HT-011 · 法务顾问协议 · 供应商 [免结算直付]");
     expect(contractOptionLabel(directByCapability)).toBe("HT-012 · 存量直付协议 · 供应商 [免结算直付]");
+    expect(contractOptionLabel(directBySettlementMode)).toBe("HT-014 · 历史直付口径协议 · 供应商 [免结算直付]");
+    expect(contractOptionLabel(settlementRequiredExplicit)).toBe("HT-015 · 明确需结算协议 · 供应商 [需结算]");
     expect(contractOptionLabel(affiliateDirect)).toBe(
       "[表外 · 施工企业签约] BW-013 · 表外咨询服务协议 · 咨询机构 [免结算直付]"
     );

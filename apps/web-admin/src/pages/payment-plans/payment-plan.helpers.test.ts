@@ -20,6 +20,7 @@ import {
   evaluateEditableLineCapacity,
   formatPaymentPlanChildStatusLabel,
   isPaymentPlanDetailItemOverMax,
+  paymentPlanContractTypeLabel,
   paymentPlanPeriodLabel,
   paymentPlanSourceLabel,
   paymentPlanSourceOptionsForSubject,
@@ -853,5 +854,12 @@ describe("payment-plan.helpers", () => {
     );
     expect(advLine.maxPayableCents).toBe("300000");
     expect(evaluateEditableLineCapacity(advLine).blocking).toBe(false);
+  });
+
+  it("forwards settlementMode when formatting paymentPlanContractTypeLabel for legacy other + direct_payment contracts", () => {
+    expect(paymentPlanContractTypeLabel("other", "direct_payment")).toBe("直接付款合同");
+    expect(paymentPlanContractTypeLabel("other", "settlement_required")).toBe("其他合同");
+    expect(paymentPlanContractTypeLabel("general_direct_payment", "direct_payment")).toBe("直接付款合同");
+    expect(paymentPlanContractTypeLabel("material_purchase", "settlement_required")).toBe("材料采购合同");
   });
 });

@@ -1018,7 +1018,7 @@ const contractPaymentRoute = computed<
   if (!contract) return "unselected";
   if (
     contract.canApplyContractDirectPayment === true ||
-    isDirectPaymentContract(contract.contractTypeKey)
+    isDirectPaymentContract(contract.contractTypeKey, contract.settlementMode)
   ) return "generic_direct";
   return settlementContractTypeKeys.has(contract.contractTypeKey ?? "")
     ? "settlement_required"
@@ -1037,10 +1037,11 @@ const selectedContractTypeBadges = computed(() => {
     };
   }
   return resolveContractTypeDisplayBadges(contract.contractTypeKey, {
+    settlementMode: contract.settlementMode ?? null,
     relationship: isAffiliateContractFact.value ? "outside" : "inside",
     canApplyContractDirectPayment:
       contract.canApplyContractDirectPayment === true ||
-      isDirectPaymentContract(contract.contractTypeKey)
+      isDirectPaymentContract(contract.contractTypeKey, contract.settlementMode)
   });
 });
 const selectedContractAmountText = computed(() => {

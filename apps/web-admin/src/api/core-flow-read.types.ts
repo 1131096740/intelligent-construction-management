@@ -1,7 +1,8 @@
 import type {
   BusinessEntrySceneDefinition,
   ContractApprovalWithdrawalContextReadModel,
-  ProjectContractingMode
+  ProjectContractingMode,
+  ProjectDirectPaymentUnconfirmedCostSummaryReadModel
 } from "@jiangkong/shared-domain";
 import type { ContractDetailResponse as ContractDetailReadModel } from "./contract-detail.api";
 import type {
@@ -866,6 +867,7 @@ export interface ProjectOperatingOverviewReadModel {
   ownerBalance?: { settlementYuan: string; receivedYuan: string; outstandingYuan: string; advanceYuan: string } | null;
   constructionEnterprisePaid?: ProjectConstructionEnterprisePaidSummaryReadModel;
   contractDrilldown?: ProjectContractDrilldownRowReadModel[];
+  directPaymentUnconfirmedCostSummary?: ProjectDirectPaymentUnconfirmedCostSummaryReadModel;
   project: ProjectOptionReadModel;
   cash: {
     actualReceiptsCents: string | null;

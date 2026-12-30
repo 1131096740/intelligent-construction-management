@@ -98,9 +98,11 @@ function mountDialog(options: {
   description?: string;
   facts?: SensitiveActionFact[];
   confirmText?: string;
-  confirmTheme?: "primary" | "danger";
+  confirmTheme?: "primary" | "warning" | "danger";
   requireReason?: boolean;
   requirePassword?: boolean;
+  reasonMinLength?: number;
+  reasonMaxLength?: number;
   loading?: boolean;
   error?: string;
   errorCode?: string | null;
@@ -131,6 +133,8 @@ function mountDialog(options: {
           ...(options.confirmTheme ? { confirmTheme: options.confirmTheme } : {}),
           requireReason: options.requireReason ?? false,
           requirePassword: options.requirePassword ?? false,
+          ...(options.reasonMinLength !== undefined ? { reasonMinLength: options.reasonMinLength } : {}),
+          ...(options.reasonMaxLength !== undefined ? { reasonMaxLength: options.reasonMaxLength } : {}),
           loading: loading.value,
           error: error.value,
           errorCode: errorCode.value,
@@ -207,6 +211,45 @@ describe("SensitiveActionDialog component upgrades (PR-P0-2)", () => {
       (node) => node.tag === "t-button-stub" && nodeText(node).includes("确认提交")
     );
     expect(primaryConfirmBtn?.props.theme).toBe("primary");
+
+    const warningMounted = mountDialog({ confirmTheme: "warning" });
+    const warningConfirmBtn = allNodes(warningMounted.root).find(
+      (node) => node.tag === "t-button-stub" && nodeText(node).includes("确认提交")
+    );
+    expect(warningConfirmBtn?.props.theme).toBe("warning");
+  });
+
+  it("enforces optional reasonMinLength and reasonMaxLength bounds", async () => {
+    const { root, onConfirm } = mountDialog({
+      requireReason: true,
+      reasonMinLength: 2,
+      reasonMaxLength: 5
+    });
+
+    const textarea = allNodes(root).find((node) => node.tag === "t-textarea-stub")!;
+    const confirmBtn = allNodes(root).find(
+      (node) => node.tag === "t-button-stub" && nodeText(node).includes("确认提交")
+    )!;
+
+    (textarea.props["onUpdate:modelValue"] as (v: string) => void)("一");
+    await nextTick();
+    (confirmBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(nodeText(root)).toContain("操作原因至少需要 2 个字");
+
+    (textarea.props["onUpdate:modelValue"] as (v: string) => void)("一二三四五六");
+    await nextTick();
+    (confirmBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(nodeText(root)).toContain("操作原因不能超过 5 个字");
+
+    (textarea.props["onUpdate:modelValue"] as (v: string) => void)("一二三");
+    await nextTick();
+    (confirmBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onConfirm).toHaveBeenCalledWith({ reason: "一二三", password: "" });
   });
 
   it("renders structured facts verification card and emphasizes highlighted rows", () => {

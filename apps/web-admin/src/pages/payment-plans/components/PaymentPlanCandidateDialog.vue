@@ -107,7 +107,7 @@ const filteredOurCandidates = computed(() => {
       item.name,
       item.payeeName,
       item.contractTypeKey,
-      paymentPlanContractTypeLabel(item.contractTypeKey)
+      paymentPlanContractTypeLabel(item.contractTypeKey, item.settlementMode)
     ].join(" ").toLowerCase();
     return text.includes(kw);
   });
@@ -126,7 +126,7 @@ const filteredAffiliateCandidates = computed(() => {
       item.name,
       item.payeeName,
       item.contractTypeKey,
-      paymentPlanContractTypeLabel(item.contractTypeKey)
+      paymentPlanContractTypeLabel(item.contractTypeKey, item.settlementMode)
     ].join(" ").toLowerCase();
     return text.includes(kw);
   });

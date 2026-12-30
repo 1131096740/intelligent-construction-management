@@ -72,10 +72,12 @@ import {
   ContractWorkbenchUnifiedQueryDto
 } from "./dto/contract-workbench-unified.dto";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
+import { ContractTypeCorrectionService } from "./contract-type-correction.service";
 import { ContractSignedChangeService } from "./contract-signed-change.service";
 import { ContractService } from "./contract.service";
 import { AssignContractApprovalDto } from "./dto/assign-contract-approval.dto";
 import { ConfirmContractArchiveDto } from "./dto/confirm-contract-archive.dto";
+import { CorrectContractTypeDto } from "./dto/correct-contract-type.dto";
 import { CreateContractDraftDto } from "./dto/create-contract.dto";
 import { GenerateContractPdfArchiveDto } from "./dto/generate-contract-pdf-archive.dto";
 import { ReviewContractApprovalDto } from "./dto/review-contract-approval.dto";
@@ -130,7 +132,8 @@ export class ContractController {
     @Optional() private readonly workCompletion?: ContractWorkCompletionService,
     @Optional() private readonly workCompletionApproval?: ContractWorkCompletionApprovalService,
     @Optional() private readonly workCompletionNotifications?: ContractWorkCompletionNotificationService,
-    @Optional() private readonly unifiedWorkbench?: ContractWorkbenchUnifiedService
+    @Optional() private readonly unifiedWorkbench?: ContractWorkbenchUnifiedService,
+    @Optional() private readonly typeCorrection?: ContractTypeCorrectionService
   ) {}
 
   @Get(":contractVersionId/duty-sms")
@@ -261,6 +264,19 @@ export class ContractController {
   ) {
     if (!this.effectiveTax) throw new InternalServerErrorException("合同税务服务尚未就绪");
     return this.effectiveTax.review(versionId, revisionId, user.id, body);
+  }
+
+  @Post(":contractVersionId/type-correction")
+  @ServiceScopedAuth("服务层严格校验在任全局合同部主管（禁止 super_admin）与密码二次确认后，仅允许零业务已生效 v1 表内合同在 other 与 general_direct_payment 间受控纠偏")
+  correctEffectiveContractType(
+    @Param("contractVersionId") versionId: string,
+    @Body() body: CorrectContractTypeDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    if (!this.typeCorrection) {
+      throw new InternalServerErrorException("合同类型纠偏服务尚未就绪");
+    }
+    return this.typeCorrection.correctType(versionId, user.id, body);
   }
 
   @Get(":contractVersionId/signed-changes")
