@@ -338,3 +338,102 @@ afterAll(() => {
   if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
   else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
 });
+
+describe("独立 worker 未配置（worker.client === undefined）与已办结单据防 Outbox 死信回归", () => {
+  it("非受控模式未配置 worker.client 时 queue() 幂等跳过且绝不写 AuditLog(action='queued') 制造 Outbox 死信", async () => {
+    const { db, rows, sms, resolve } = fixture();
+    const unconfiguredWorker = { client: undefined };
+    const service = new FundBalanceReviewNotificationService(
+      { ...db, $transaction: <T>(run: (tx: typeof db) => Promise<T>) => run(db) } as never,
+      sms as never,
+      unconfiguredWorker as never
+    );
+
+    expect((service as unknown as { canStartPolling: () => boolean }).canStartPolling()).toBe(false);
+    await service.queue(db as never, "registration", "round", "applicant", false);
+    await service.queue(db as never, "registration", "round", "applicant", false);
+    expect(rows.size).toBe(0);
+    expect(resolve).not.toHaveBeenCalled();
+
+    await expect(service.status("registration", "finance")).resolves.toEqual({ notice: null });
+    await expect(
+      service.retry("registration", "finance", "attempt-1", "round")
+    ).rejects.toThrow("当前待办或短信记录已变化");
+    await service.afterCommit();
+    await expect(
+      (service as unknown as { collectDigestCandidates: () => Promise<readonly unknown[]> }).collectDigestCandidates()
+    ).resolves.toEqual([]);
+    expect(sms.sendDutyIntent).not.toHaveBeenCalled();
+  });
+
+  it("受控模式未配置 worker.client 时保留同事务锁与触发器所需 AuditLog，并同事务关闭 DutyNotificationOutbox 杜绝死信", async () => {
+    const { db, rows, sms } = fixture();
+    const executeRaw = jest.fn().mockResolvedValue(1);
+    const controlledTx = { ...db, $executeRaw: executeRaw };
+    const unconfiguredWorker = { client: undefined };
+    const service = new FundBalanceReviewNotificationService(
+      { ...controlledTx, $transaction: <T>(run: (tx: typeof controlledTx) => Promise<T>) => run(controlledTx) } as never,
+      sms as never,
+      unconfiguredWorker as never
+    );
+
+    // 缺少同事务收件人锁仍必须严格拒绝，且既不写 AuditLog 也不碰 Outbox
+    const fresh = jest.mocked(resolveFreshCorrectionRecipient);
+    fresh.mockRejectedValueOnce(new Error("资金更正通知缺少同事务收件人锁"));
+    await expect(
+      service.queue(controlledTx as never, "registration", "round", "applicant", true)
+    ).rejects.toThrow("资金更正通知缺少同事务收件人锁");
+    expect(rows.size).toBe(0);
+    expect(executeRaw).not.toHaveBeenCalled();
+
+    // 持有同事务收件人锁时写入 AuditLog(action='queued') 满足 PG16 触发器，并立刻关闭对应 Outbox 行
+    await service.queue(controlledTx as never, "registration", "round", "applicant", true);
+    expect([...rows.values()]).toEqual([
+      expect.objectContaining({ action: "queued", metadata: { roundId: "round", recipientId: "finance" } })
+    ]);
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const sqlArg = executeRaw.mock.calls[0]?.[0] as { strings?: readonly string[]; values?: readonly unknown[] };
+    const sqlText = Array.isArray(sqlArg?.strings) ? sqlArg.strings.join(" ") : "";
+    expect(sqlText).toContain('UPDATE public."DutyNotificationOutbox"');
+    expect(sqlText).toContain("skipped_worker_unconfigured");
+    expect(sqlText).toContain('"status" = \'dispatched\'');
+    const intentId = [...rows.values()][0].id as string;
+    expect(sqlArg?.values).toContain(`AuditLog:fund_balance_review_duty_notification:${intentId}`);
+    expect(sms.sendDutyIntent).not.toHaveBeenCalled();
+  });
+
+  it("已配置 worker.client 但短信通道暂降级（sms.available() === false）时 queue() 仍正常入队，不影响既有行为", async () => {
+    const { db, rows, worker } = fixture();
+    const degradedSms = { available: () => false, sendDutyIntent: jest.fn() };
+    const service = new FundBalanceReviewNotificationService(
+      { ...db, $transaction: <T>(run: (tx: typeof db) => Promise<T>) => run(db) } as never,
+      degradedSms as never,
+      worker as never
+    );
+
+    expect((service as unknown as { canStartPolling: () => boolean }).canStartPolling()).toBe(false);
+    await service.queue(db as never, "registration", "round", "applicant", false);
+    expect([...rows.values()]).toEqual([
+      expect.objectContaining({ action: "queued", metadata: { roundId: "round", recipientId: "finance" } })
+    ]);
+    expect(degradedSms.sendDutyIntent).not.toHaveBeenCalled();
+  });
+
+  it("余额更正单在入队前或派发前已被确认/退回时绝不重复入队或无意义补发短信", async () => {
+    const { service, db, rows, sms, resolve } = fixture();
+    // 1. 入队前已确认/退回 -> 零写入
+    resolve.mockRejectedValueOnce(new ForbiddenException("该资金复核职责已结束或不匹配"));
+    await service.queue(db as never, "registration", "round", "applicant", false);
+    expect(rows.size).toBe(0);
+
+    // 2. 入队后、Outbox 批派发前已被确认/退回 -> 直接 cancelled 关单，绝不发短信
+    await service.queue(db as never, "registration", "round", "applicant", false);
+    const queuedIntentId = [...rows.values()][0].id as string;
+    resolve.mockRejectedValue(new ForbiddenException("该资金复核职责已结束或不匹配"));
+    await (service as unknown as {
+      dispatchOutboxBatch: (kind: string, intentIds: readonly string[]) => Promise<unknown>;
+    }).dispatchOutboxBatch("fund_balance_review_duty_notification", [queuedIntentId]);
+    expect(sms.sendDutyIntent).not.toHaveBeenCalled();
+    expect([...rows.values()].map(item => item.action)).toEqual(["queued", "cancelled"]);
+  });
+});

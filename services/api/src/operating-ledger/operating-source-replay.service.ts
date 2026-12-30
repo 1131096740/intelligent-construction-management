@@ -9,6 +9,10 @@ import {
   type OperatingSourceComparisonState
 } from "./operating-ledger.service";
 import {
+  operatingNumericSnapshot,
+  sameOperatingMoney
+} from "./operating-money-protocol";
+import {
   mapOperatingSourceSnapshot,
   OperatingSourceAdapterRegistry,
   type OperatingSourceLocator,
@@ -369,6 +373,7 @@ function compareFactFields(
   differences: OperatingConsistencyDifference[]
 ) {
   const expected = expectedState.input;
+  const legacyCompat = normalizeLegacyComparisonState(expectedState, actual);
   const fields: Array<[string, unknown, unknown]> = [
     ["sourceBusinessCode", expected.sourceBusinessCode, actual.sourceBusinessCode],
     ["sourceVersion", expected.sourceVersion, actual.sourceVersion],
@@ -411,7 +416,11 @@ function compareFactFields(
       actual.adjustsFactId
     ],
     ["status", "confirmed", actual.status],
-    ["sourceSnapshot", expected.sourceSnapshot, actual.sourceSnapshot],
+    [
+      "sourceSnapshot",
+      legacyCompat.expectedSourceSnapshot,
+      legacyCompat.actualSourceSnapshot
+    ],
     ["basisSnapshot", expected.basisSnapshot ?? null, actual.basisSnapshot],
     [
       "operatingLedgerEffectiveDateSnapshot",
@@ -421,6 +430,12 @@ function compareFactFields(
     ["subjectSnapshot", expectedState.subjectSnapshot, actual.subjectSnapshot]
   ];
   for (const [field, expectedValue, actualValue] of fields) {
+    if (
+      field === "amountCents" &&
+      legacyCompat.overSettlementPreWave3AAmountEquivalent
+    ) {
+      continue;
+    }
     if (sameValue(expectedValue, actualValue)) continue;
     const fieldLabel = businessFieldLabel(field);
     differences.push(
@@ -447,6 +462,461 @@ function compareFactFields(
       )
     );
   }
+}
+
+const SIMPLE_OPENING_PAID_ID_PREFIX = "simple-opening-paid:";
+const PRE_WAVE_3A_SIMPLE_OPENING_PAID_MODES = new Set([
+  "settlement_payable_offset",
+  "generic_historical_cost",
+  "upward_receivable_offset"
+]);
+const NON_NEGATIVE_INTEGER_TEXT_RE = /^(?:0|[1-9]\d*)$/u;
+
+const SUBJECT_ADJACENT_NULLABLE_SNAPSHOT_KEYS = new Set([
+  "companyEntityId",
+  "companyEntityIdSnapshot",
+  "companyEntityVersionId",
+  "companyEntityNameSnapshot",
+  "counterpartyVersionId",
+  "costBearingCompanyEntityId"
+]);
+
+const LEGACY_ABSENT_NULL_SNAPSHOT_KEYS_BY_SOURCE_TYPE: Readonly<
+  Record<string, readonly string[]>
+> = Object.freeze({
+  contract_version: [
+    "supersedesVersionId",
+    "priorAmount",
+    "sourceAmountStatus",
+    "companyEntityIdSnapshot",
+    "companyEntityVersionId",
+    "companyEntityNameSnapshot",
+    "counterpartyVersionId"
+  ],
+  contract_takeover_historical_payment: [
+    "takeoverBatchId",
+    "paymentTermsVersionId",
+    "historicalInitialSettlementId",
+    "companyEntityIdSnapshot",
+    "companyEntityVersionId"
+  ],
+  expense_claim_payment_execution: [
+    "applicantPhoneSnapshot",
+    "payeeNameSnapshot",
+    "note"
+  ],
+  expense_claim_approval: [
+    "incidentalExpenseCategory",
+    "actualPurchaseBatchId",
+    "applicantPhoneSnapshot",
+    "payeeNameSnapshot",
+    "companyEntityId",
+    "costBearingCompanyEntityId"
+  ],
+  project_upstream_fund_fact: [
+    "affiliateSettlementFactId",
+    "invoiceRecordId",
+    "periodLabel",
+    "deductionCategory"
+  ],
+  spot_procurement_payment_approval: ["merchantName"]
+});
+
+interface LegacyComparisonCompatibility {
+  overSettlementPreWave3AAmountEquivalent: boolean;
+  expectedSourceSnapshot: unknown;
+  actualSourceSnapshot: unknown;
+}
+
+/**
+ * Read-only compatibility normalization strictly for `compareProject`:
+ * reconciles immutable append-only historical `OperatingFact` snapshots whose format
+ * evolved across releases ONLY when equivalence is mathematically provable from the
+ * frozen row itself. Never relaxes real money/subject/impact mismatches or missing facts.
+ */
+function normalizeLegacyComparisonState(
+  expectedState: ExpectedOperatingFact,
+  actual: StoredOperatingFact
+): LegacyComparisonCompatibility {
+  const expected = expectedState.input;
+  if (
+    expectedState.entryKind !== "original" ||
+    actual.entryKind !== "original" ||
+    !isPlainJsonObject(expected.sourceSnapshot) ||
+    !isPlainJsonObject(actual.sourceSnapshot)
+  ) {
+    return {
+      overSettlementPreWave3AAmountEquivalent: false,
+      expectedSourceSnapshot: expected.sourceSnapshot,
+      actualSourceSnapshot: actual.sourceSnapshot
+    };
+  }
+
+  const expectedSnap: Record<string, unknown> = { ...expected.sourceSnapshot };
+  const actualSnap: Record<string, unknown> = { ...actual.sourceSnapshot };
+  let overSettlementPreWave3AAmountEquivalent = false;
+
+  if (
+    expected.sourceType === "contract_takeover_historical_payment" &&
+    expected.sourceBusinessId.startsWith(SIMPLE_OPENING_PAID_ID_PREFIX)
+  ) {
+    overSettlementPreWave3AAmountEquivalent =
+      normalizePreWave3ASimpleOpeningPaidSnapshot(
+        expected,
+        actual,
+        expectedSnap,
+        actualSnap
+      );
+  } else if (expected.sourceType === "expense_claim_payment_execution") {
+    normalizePreWave3BExpenseClaimPaymentSnapshot(
+      expected,
+      actual,
+      expectedSnap,
+      actualSnap
+    );
+  } else if (expected.sourceType === "contract_version") {
+    normalizeLegacyContractVersionSnapshot(
+      expected,
+      actual,
+      expectedSnap,
+      actualSnap
+    );
+  }
+
+  normalizeWhitelistedAbsentNullSnapshotKeys(
+    expected,
+    actual,
+    expectedSnap,
+    actualSnap
+  );
+
+  return {
+    overSettlementPreWave3AAmountEquivalent,
+    expectedSourceSnapshot: expectedSnap,
+    actualSourceSnapshot: actualSnap
+  };
+}
+
+function normalizePreWave3ASimpleOpeningPaidSnapshot(
+  expected: AppendOperatingFactInput,
+  actual: StoredOperatingFact,
+  expectedSnap: Record<string, unknown>,
+  actualSnap: Record<string, unknown>
+): boolean {
+  if (
+    (actual.numericProtocolVersion ?? 1) !== 1 ||
+    (expected.numericProtocolVersion ?? 1) !== 1
+  ) {
+    return false;
+  }
+  const mode = actualSnap.simpleOpeningPaidMode;
+  if (
+    typeof mode !== "string" ||
+    mode !== expectedSnap.simpleOpeningPaidMode ||
+    !PRE_WAVE_3A_SIMPLE_OPENING_PAID_MODES.has(mode)
+  ) {
+    return false;
+  }
+  // Only Pre-Wave-3A frozen snapshots (which omitted both derived split keys) qualify.
+  if (hasOwn(actualSnap, "normalPaidCents") || hasOwn(actualSnap, "advancePaidCents")) {
+    return false;
+  }
+
+  const actualSnapAmount = parseNonNegativeBigInt(actualSnap.amountCents);
+  const actualSnapTotal = parseNonNegativeBigInt(actualSnap.totalHistoricalPaidCents);
+  const actualSnapAdvance = parseNonNegativeBigInt(
+    actualSnap.historicalAdvancePaidCents
+  );
+  const expectedSnapAmount = parseNonNegativeBigInt(expectedSnap.amountCents);
+  const expectedSnapNormal = parseNonNegativeBigInt(expectedSnap.normalPaidCents);
+  const expectedSnapAdvance = parseNonNegativeBigInt(expectedSnap.advancePaidCents);
+  const expectedSnapTotal = parseNonNegativeBigInt(expectedSnap.totalHistoricalPaidCents);
+  const expectedSnapHistAdvance = parseNonNegativeBigInt(
+    expectedSnap.historicalAdvancePaidCents
+  );
+  if (
+    actualSnapAmount === null ||
+    actualSnapTotal === null ||
+    actualSnapAdvance === null ||
+    expectedSnapAmount === null ||
+    expectedSnapNormal === null ||
+    expectedSnapAdvance === null ||
+    expectedSnapTotal === null ||
+    expectedSnapHistAdvance === null
+  ) {
+    return false;
+  }
+  if (actualSnapTotal < actualSnapAdvance) {
+    return false;
+  }
+  const derivedNormal = actualSnapTotal - actualSnapAdvance;
+  if (
+    derivedNormal + actualSnapAdvance !== actualSnapTotal ||
+    actualSnapTotal !== expectedSnapTotal ||
+    actualSnapAdvance !== expectedSnapAdvance ||
+    actualSnapAdvance !== expectedSnapHistAdvance ||
+    derivedNormal !== expectedSnapNormal ||
+    actual.amountCents === null ||
+    expected.amountCents === null ||
+    actual.amountCents !== actualSnapAmount ||
+    expected.amountCents !== expectedSnapAmount
+  ) {
+    return false;
+  }
+
+  if (mode === "settlement_payable_offset") {
+    if (
+      derivedNormal <= 0n ||
+      actualSnapAmount !== derivedNormal ||
+      expectedSnapAmount !== actualSnapTotal
+    ) {
+      return false;
+    }
+    if (actualSnapAdvance === 0n) {
+      if (actual.amountCents !== expected.amountCents) {
+        return false;
+      }
+      actualSnap.normalPaidCents = derivedNormal.toString();
+      actualSnap.advancePaidCents = "0";
+      return false;
+    }
+
+    // Pre-Wave-3A over-settlement contracts stored `amountCents = normalPaidCents` while
+    // freezing `totalHistoricalPaidCents = normalPaid + advancePaid` in the same snapshot,
+    // and `#1031` read-side projection already reconciles via `totalHistoricalPaidCents`.
+    const impactsMatchNormalPayableDecrease =
+      actual.impacts.length > 0 &&
+      actual.impacts.length === expected.impacts.length &&
+      actual.impacts.every(
+        (impact) =>
+          impact.impactKind === "payable_decrease" &&
+          impact.direction === "decrease" &&
+          impact.amountCents === derivedNormal
+      ) &&
+      expected.impacts.every(
+        (impact) =>
+          impact.impactKind === "payable_decrease" &&
+          impact.direction === "decrease" &&
+          impact.amountCents === derivedNormal
+      );
+    if (
+      actualSnapTotal !== expected.amountCents ||
+      !impactsMatchNormalPayableDecrease
+    ) {
+      return false;
+    }
+
+    actualSnap.amountCents = actualSnapTotal.toString();
+    actualSnap.normalPaidCents = derivedNormal.toString();
+    actualSnap.advancePaidCents = actualSnapAdvance.toString();
+    return true;
+  }
+
+  if (mode === "generic_historical_cost") {
+    if (
+      actualSnapAmount !== actualSnapTotal ||
+      expectedSnapAmount !== actualSnapTotal ||
+      actual.amountCents !== expected.amountCents
+    ) {
+      return false;
+    }
+    actualSnap.normalPaidCents = derivedNormal.toString();
+    actualSnap.advancePaidCents = actualSnapAdvance.toString();
+    return false;
+  }
+
+  // upward_receivable_offset
+  if (
+    actualSnapAmount !== derivedNormal ||
+    expectedSnapAmount !== derivedNormal ||
+    actual.amountCents !== expected.amountCents
+  ) {
+    return false;
+  }
+  actualSnap.normalPaidCents = derivedNormal.toString();
+  actualSnap.advancePaidCents = actualSnapAdvance.toString();
+  return false;
+}
+
+function normalizePreWave3BExpenseClaimPaymentSnapshot(
+  expected: AppendOperatingFactInput,
+  actual: StoredOperatingFact,
+  expectedSnap: Record<string, unknown>,
+  actualSnap: Record<string, unknown>
+): void {
+  const expectedDebtorKind = expected.subjects.debtor?.kind ?? null;
+  const expectedDebtorId = expected.subjects.debtor?.id ?? null;
+  if (
+    actual.debtorSubjectKind !== expectedDebtorKind ||
+    actual.debtorSubjectId !== expectedDebtorId
+  ) {
+    return;
+  }
+
+  if (
+    !hasOwn(actualSnap, "costBearingCompanyEntityId") &&
+    hasOwn(expectedSnap, "costBearingCompanyEntityId")
+  ) {
+    const expectedCostBearer = expectedSnap.costBearingCompanyEntityId;
+    const consistentNull = expectedCostBearer === null && actual.debtorSubjectId === null;
+    const consistentCompany =
+      typeof expectedCostBearer === "string" &&
+      expectedCostBearer.trim().length > 0 &&
+      actual.debtorSubjectId === expectedCostBearer.trim();
+    if (consistentNull || consistentCompany) {
+      actualSnap.costBearingCompanyEntityId = expectedCostBearer;
+    }
+  }
+
+  if (
+    !hasOwn(actualSnap, "companyEntityId") &&
+    hasOwn(expectedSnap, "companyEntityId")
+  ) {
+    const expectedCompany = expectedSnap.companyEntityId;
+    const consistentNull = expectedCompany === null;
+    const explicitlyProjectBorne =
+      expectedSnap.costBearingCompanyEntityId === null &&
+      actual.debtorSubjectId === null;
+    const consistentDebtorCompany =
+      typeof expectedCompany === "string" &&
+      expectedCompany.trim().length > 0 &&
+      actual.debtorSubjectId === expectedCompany.trim();
+    const fundingDeterminesDebtor =
+      isPlainJsonObject(actualSnap.registeredFunding) &&
+      isPlainJsonObject(expectedSnap.registeredFunding) &&
+      actualSnap.registeredFunding.originalDebtorCompanyId ===
+        expectedSnap.registeredFunding.originalDebtorCompanyId &&
+      ((actualSnap.registeredFunding.originalDebtorCompanyId === null &&
+        actual.debtorSubjectId === null) ||
+        (typeof actualSnap.registeredFunding.originalDebtorCompanyId === "string" &&
+          actualSnap.registeredFunding.originalDebtorCompanyId.trim().length > 0 &&
+          actual.debtorSubjectId ===
+            actualSnap.registeredFunding.originalDebtorCompanyId.trim()));
+    if (
+      consistentNull ||
+      explicitlyProjectBorne ||
+      consistentDebtorCompany ||
+      fundingDeterminesDebtor
+    ) {
+      actualSnap.companyEntityId = expectedCompany;
+    }
+  }
+}
+
+function normalizeLegacyContractVersionSnapshot(
+  expected: AppendOperatingFactInput,
+  actual: StoredOperatingFact,
+  expectedSnap: Record<string, unknown>,
+  actualSnap: Record<string, unknown>
+): void {
+  const actualProtocol = actual.numericProtocolVersion ?? 1;
+  const expectedProtocol = expected.numericProtocolVersion ?? 1;
+  if (actualProtocol !== expectedProtocol) {
+    return;
+  }
+
+  if (expectedProtocol === 1) {
+    if (
+      !hasOwn(actualSnap, "numericProtocolVersion") &&
+      expectedSnap.numericProtocolVersion === 1
+    ) {
+      actualSnap.numericProtocolVersion = 1;
+    } else if (
+      !hasOwn(expectedSnap, "numericProtocolVersion") &&
+      actualSnap.numericProtocolVersion === 1
+    ) {
+      expectedSnap.numericProtocolVersion = 1;
+    }
+    return;
+  }
+
+  if (
+    expectedProtocol === 2 &&
+    expected.numericProtocolVersion === 2 &&
+    actual.amountCents === null &&
+    expected.amountCents === null &&
+    sameOperatingMoney(actual, expected)
+  ) {
+    if (
+      !hasOwn(actualSnap, "numericProtocolVersion") &&
+      expectedSnap.numericProtocolVersion === 2
+    ) {
+      actualSnap.numericProtocolVersion = 2;
+    }
+    if (!hasOwn(actualSnap, "numericFacts") && hasOwn(expectedSnap, "numericFacts")) {
+      const derivedNumericFacts = operatingNumericSnapshot({
+        numericProtocolVersion: 2,
+        amountCents: null,
+        amountYuan: expected.amountYuan
+      });
+      if (sameValue(expectedSnap.numericFacts, derivedNumericFacts)) {
+        actualSnap.numericFacts = expectedSnap.numericFacts;
+      }
+    }
+  }
+}
+
+function normalizeWhitelistedAbsentNullSnapshotKeys(
+  expected: AppendOperatingFactInput,
+  actual: StoredOperatingFact,
+  expectedSnap: Record<string, unknown>,
+  actualSnap: Record<string, unknown>
+): void {
+  const allowlist = LEGACY_ABSENT_NULL_SNAPSHOT_KEYS_BY_SOURCE_TYPE[expected.sourceType];
+  if (!allowlist?.length) return;
+  const allSubjectsMatch = subjectsStrictlyMatch(expected, actual);
+
+  for (const key of allowlist) {
+    if (hasOwn(actualSnap, key) || !hasOwn(expectedSnap, key) || expectedSnap[key] !== null) {
+      continue;
+    }
+    if (SUBJECT_ADJACENT_NULLABLE_SNAPSHOT_KEYS.has(key) && !allSubjectsMatch) {
+      continue;
+    }
+    if (
+      key === "takeoverBatchId" &&
+      (actual.historicalTakeoverBatchId !== null ||
+        (expected.historicalTakeoverBatchId ?? null) !== null)
+    ) {
+      continue;
+    }
+    if (
+      key === "priorAmount" &&
+      hasOwn(actualSnap, "supersedesVersionId") &&
+      actualSnap.supersedesVersionId !== null
+    ) {
+      continue;
+    }
+    actualSnap[key] = null;
+  }
+}
+
+function subjectsStrictlyMatch(
+  expected: AppendOperatingFactInput,
+  actual: StoredOperatingFact
+): boolean {
+  const expectedSubjects = subjectColumns(expected);
+  for (const [field, expectedValue] of Object.entries(expectedSubjects)) {
+    if (!sameValue(expectedValue, actual[field as keyof StoredOperatingFact])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
+}
+
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function parseNonNegativeBigInt(value: unknown): bigint | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!NON_NEGATIVE_INTEGER_TEXT_RE.test(trimmed)) return null;
+  return BigInt(trimmed);
 }
 
 function compareImpacts(

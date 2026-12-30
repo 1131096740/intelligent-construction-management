@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
-import type { Prisma, AuditLog } from "@prisma/client";
+import { Prisma, type AuditLog } from "@prisma/client";
 import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
@@ -32,8 +32,12 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
     return ["finance"];
   }
 
+  private hasDispatchWorker(): boolean {
+    return Boolean(this.worker.client);
+  }
+
   protected override canStartPolling(): boolean {
-    return this.sms.available() && Boolean(this.worker.client);
+    return this.sms.available() && this.hasDispatchWorker();
   }
 
   protected runPollingTick(): Promise<void> {
@@ -82,6 +86,11 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
   }
 
   async queue(tx: Prisma.TransactionClient, registrationId: string, roundId: string, actorUserId: string, freshControlledRound = false) {
+    // Without an independent worker role (`FUND_BALANCE_NOTICE_WORKER_DATABASE_URL`),
+    // `onModuleInit()` never registers this kind with `DutyNotificationOutboxDispatcher`.
+    // In non-controlled mode, skip writing `action='queued'` so `jg_duty_outbox_audit_log_sync`
+    // never inserts an unconsumable `pending` dead letter into `DutyNotificationOutbox`.
+    if (!this.hasDispatchWorker() && !freshControlledRound) return;
     const positions = await tx.position.findMany({where: {key: "finance_director"}, select: {id: true}});
     const assignments = await tx.userPosition.findMany({
       where: {projectId: null, positionId: {in: positions.map(position => position.id)}}, select: {userId: true}
@@ -90,17 +99,40 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
     for (const recipientId of new Set(assignments.map(assignment => assignment.userId))) {
       if (await this.currentDuty(tx, registrationId, roundId, recipientId, freshControlledRound)) eligible.push(recipientId);
     }
-    if (eligible.length) await tx.auditLog.createMany({skipDuplicates: true, data: eligible.map(recipientId => ({
-      id: auditDutyNoticeId(kind, roundId, recipientId), actorUserId, action: "queued", businessType: kind,
+    if (!eligible.length) return;
+    const intentIds = eligible.map(recipientId => auditDutyNoticeId(kind, roundId, recipientId));
+    await tx.auditLog.createMany({skipDuplicates: true, data: eligible.map((recipientId, index) => ({
+      id: intentIds[index], actorUserId, action: "queued", businessType: kind,
       businessId: registrationId, metadata: {recipientId, roundId}
     }))});
+    // In `controlled` mode, PG16 deferred trigger `FundBalanceCorrection_round_complete`
+    // requires the same-transaction `AuditLog(action='queued')` intent rows to commit.
+    // When no independent worker client is configured, immediately close the trigger-inserted
+    // `DutyNotificationOutbox` rows in the same transaction so they cannot become dead letters.
+    if (!this.hasDispatchWorker() && typeof tx.$executeRaw === "function") {
+      const dedupeKeys = intentIds.map((intentId) => `AuditLog:${kind}:${intentId}`);
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE public."DutyNotificationOutbox"
+        SET "status" = 'dispatched',
+            "dispatchedAt" = COALESCE("dispatchedAt", CURRENT_TIMESTAMP),
+            "lockedAt" = NULL,
+            "lastError" = 'skipped_worker_unconfigured',
+            "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "dedupeKey" IN (${Prisma.join(dedupeKeys)})
+          AND "status" <> 'dispatched'
+      `);
+    }
   }
 
   async status(registrationId: string, actorId: string) {
+    if (!this.hasDispatchWorker()) return { notice: null };
     return { notice: await auditDutyNoticeStatus(this.noticeAccess(), registrationId, actorId) };
   }
 
   async retry(registrationId: string, actorId: string, attemptId: string, expectedRoundId: string) {
+    if (!this.hasDispatchWorker()) {
+      throw new ConflictException("当前待办或短信记录已变化，请刷新");
+    }
     const result = await retryFailedAuditDutyNotice(this.noticeAccess({ attemptId, expectedRoundId, actorId }), registrationId, actorId, attemptId);
     if (!result.enqueued) return result.status;
     await this.afterCommit();
