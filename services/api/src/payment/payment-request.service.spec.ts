@@ -5850,7 +5850,8 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         create: jest.fn()
       },
       approvalDelegation: {
-        create: jest.fn()
+        create: jest.fn().mockResolvedValue({ id: "delegation-1" }),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 })
       },
       auditLog: {
         create: jest.fn()
@@ -5878,6 +5879,26 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         resourceId: "payment-1"
       }
     });
+    expect(tx.approvalInstance.update).toHaveBeenCalledWith({
+      where: { id: "approval-instance-1" },
+      data: {
+        frozenNodes: [
+          expect.objectContaining({
+            assignments: [
+              expect.objectContaining({
+                kind: "delegate",
+                fromUserId: "general-manager-1",
+                fromRoleKey: "general_manager",
+                toUserId: "agent-user-1",
+                delegationId: "delegation-1",
+                startsAt: expect.any(String),
+                endsAt: expect.any(String)
+              })
+            ]
+          })
+        ]
+      }
+    });
     expect(tx.approvalActionLog.create).toHaveBeenCalledWith({
       data: {
         approvalInstanceId: "approval-instance-1",
@@ -5889,7 +5910,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
           kind: "delegate",
           fromUserId: "general-manager-1",
           toUserId: "agent-user-1",
-          fromRoleKey: "general_manager"
+          fromRoleKey: "general_manager",
+          delegationId: "delegation-1",
+          startsAt: expect.any(String),
+          endsAt: expect.any(String)
         }
       }
     });
@@ -5901,6 +5925,123 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         businessId: "payment-1"
       })
     });
+  });
+
+  it("P0-3: blocks payment reviewApproval when frozen delegate assignment is expired or revoked in ApprovalDelegation", async () => {
+    const paymentUpdatedAt = new Date("2026-12-30T01:00:00.000Z");
+    const instanceUpdatedAt = new Date("2026-12-30T01:00:00.000Z");
+
+    const buildTx = (assignment: Record<string, unknown>, dbDelegations: unknown[]) => {
+      const tx = {
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "payment-1",
+            code: "FK-2026-099",
+            projectId: "project-1",
+            status: "approval_pending",
+            requestedAmountCents: 10000n,
+            updatedAt: paymentUpdatedAt
+          })
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "approval-instance-1",
+            businessType: "payment_request",
+            businessId: "payment-1",
+            flowType: "payment.approve",
+            status: "in_progress",
+            applicantUserId: "applicant-1",
+            currentNodeIndex: 0,
+            updatedAt: instanceUpdatedAt,
+            frozenNodes: [
+              {
+                name: "董事长/总经理",
+                mode: "any",
+                roleKeys: ["chairman", "general_manager"],
+                approvedRoleKeys: [],
+                candidateUserIdsByRole: { general_manager: ["gm-1"] },
+                assignments: [assignment]
+              }
+            ]
+          })
+        },
+        approvalDelegation: {
+          findMany: jest.fn().mockResolvedValue(dbDelegations)
+        },
+        user: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        ...approvalRoleTables("employee")
+      };
+      attachApprovalSignatureFixture(tx);
+      return tx;
+    };
+
+    const reviewInput = {
+      decision: "approve" as const,
+      expectedPaymentUpdatedAt: paymentUpdatedAt.toISOString(),
+      expectedApprovalInstanceId: "approval-instance-1",
+      expectedNodeIndex: 0,
+      expectedApprovalUpdatedAt: instanceUpdatedAt.toISOString()
+    };
+
+    // 1. Expired endsAt on frozenNodes.assignments
+    const expiredTx = buildTx(
+      {
+        kind: "delegate",
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "agent-user-1",
+        delegationId: "del-exp-1",
+        startsAt: new Date(Date.now() - 86_400_000 * 2).toISOString(),
+        endsAt: new Date(Date.now() - 60_000).toISOString()
+      },
+      [{
+        id: "del-exp-1",
+        fromUserId: "gm-1",
+        toUserId: "agent-user-1",
+        enabled: true,
+        startsAt: new Date(Date.now() - 86_400_000 * 2),
+        endsAt: new Date(Date.now() - 60_000),
+        resourceType: "payment_request",
+        resourceId: "payment-1"
+      }]
+    );
+    const expiredService = new PaymentRequestService(new PaymentAmountService(), {
+      $transaction: jest.fn(async (cb) => cb(expiredTx))
+    } as never);
+    await expect(
+      expiredService.reviewApproval("FK-2026-099", "agent-user-1", reviewInput)
+    ).rejects.toThrow("当前账号不能处理");
+
+    // 2. Revoked (enabled: false) in ApprovalDelegation even while endsAt is future
+    const revokedTx = buildTx(
+      {
+        kind: "delegate",
+        fromUserId: "gm-1",
+        fromRoleKey: "general_manager",
+        toUserId: "agent-user-1",
+        delegationId: "del-rev-1",
+        startsAt: new Date(Date.now() - 60_000).toISOString(),
+        endsAt: new Date(Date.now() + 86_400_000).toISOString()
+      },
+      [{
+        id: "del-rev-1",
+        fromUserId: "gm-1",
+        toUserId: "agent-user-1",
+        enabled: false,
+        startsAt: new Date(Date.now() - 60_000),
+        endsAt: new Date(Date.now() + 86_400_000),
+        resourceType: "payment_request",
+        resourceId: "payment-1"
+      }]
+    );
+    const revokedService = new PaymentRequestService(new PaymentAmountService(), {
+      $transaction: jest.fn(async (cb) => cb(revokedTx))
+    } as never);
+    await expect(
+      revokedService.reviewApproval("FK-2026-099", "agent-user-1", reviewInput)
+    ).rejects.toThrow("当前账号不能处理");
   });
 
   it("rejects payment approval assignment when the target user is invalid", async () => {

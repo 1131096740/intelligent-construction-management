@@ -241,7 +241,8 @@ export class ProjectConstructionPaymentCorrectionService {
         const pair = await this.readPendingPair(
           tx,
           sourceType,
-          existingReversal[0]?.adjustsFactId ?? originalFactId
+          existingReversal[0]?.adjustsFactId ?? originalFactId,
+          projectId
         );
         if (!pair) {
           throw new ConflictException("施工企业付款更正幂等键已用于不同动作");
@@ -1289,15 +1290,19 @@ export class ProjectConstructionPaymentCorrectionService {
       ).catch(() => null);
       if (effective) targetFactId = effective.id;
     }
-    const whereReversal = {
-      entryKind: "reversal" as const,
+    const whereBase = {
+      ...(projectId ? { projectId } : {}),
+      ...(sourceType !== "downstream_payment" ? { factType: sourceType } : {}),
       adjustsFactId: targetFactId,
       status: "pending_confirm" as const
     };
+    const whereReversal = {
+      ...whereBase,
+      entryKind: "reversal" as const
+    };
     const whereCorrection = {
-      entryKind: "correction" as const,
-      adjustsFactId: targetFactId,
-      status: "pending_confirm" as const
+      ...whereBase,
+      entryKind: "correction" as const
     };
     const [reversal, replacement] =
       sourceType === "downstream_payment"
@@ -1321,7 +1326,7 @@ export class ProjectConstructionPaymentCorrectionService {
               select: { id: true }
             })
           ]);
-    if (!reversal || !replacement) return null;
+    if (!reversal || !replacement || reversal.id === replacement.id) return null;
     return {
       sourceType,
       originalFactId: targetFactId,

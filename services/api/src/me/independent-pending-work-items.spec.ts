@@ -1202,4 +1202,137 @@ describe("independentPendingWorkItems", () => {
     expect(staffItems.find((i) => i.businessId === "oc-1")?.targetPath).toBe("/合同工作台/已签补录?type=owner&projectId=p-1");
     expect(staffItems.find((i) => i.businessId === "ocs-1")?.targetPath).toBe("/合同工作台/已签补录?type=owner&projectId=p-1");
   });
+
+  it("P0-4: routes paired construction payment correction pending items to paired correction drawer entry instead of single-row confirmation views", async () => {
+    const prisma = {
+      projectUpstreamFundFact: {
+        findMany: jest.fn(async () => [
+          {
+            id: "uff-remit-corr",
+            projectId: "p-1",
+            factType: "affiliate_remittance_to_company",
+            entryKind: "correction",
+            adjustsFactId: "uff-remit-orig",
+            basisType: "written",
+            affiliateNameSnapshot: "施企A",
+            counterpartyName: "我方公司",
+            amountCents: 30000n,
+            recordedByUserId: "u-comp",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "uff-remit-rev",
+            projectId: "p-1",
+            factType: "affiliate_remittance_to_company",
+            entryKind: "reversal",
+            adjustsFactId: "uff-remit-orig",
+            basisType: "written",
+            affiliateNameSnapshot: "施企A",
+            counterpartyName: "我方公司",
+            amountCents: 20000n,
+            recordedByUserId: "u-comp",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "uff-ded-corr",
+            projectId: "p-1",
+            factType: "affiliate_deduction",
+            entryKind: "correction",
+            adjustsFactId: "uff-ded-orig",
+            basisType: "written",
+            affiliateNameSnapshot: "施企A",
+            counterpartyName: "施企A",
+            amountCents: 8000n,
+            recordedByUserId: "u-comp",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "uff-orig-single",
+            projectId: "p-1",
+            factType: "affiliate_deduction",
+            entryKind: "original",
+            adjustsFactId: null,
+            basisType: "written",
+            affiliateNameSnapshot: "施企A",
+            counterpartyName: "施企A",
+            amountCents: 5000n,
+            recordedByUserId: "u-comp",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          }
+        ])
+      },
+      projectAffiliatePaymentFact: {
+        findMany: jest.fn(async () => [
+          {
+            id: "apf-down-corr",
+            projectId: "p-1",
+            entryKind: "correction",
+            adjustsFactId: "apf-down-orig",
+            basisType: "written",
+            affiliateNameSnapshot: "施企A",
+            counterpartyName: "供应商B",
+            externalPaymentReference: null,
+            amountCents: 50000n,
+            recordedByUserId: "u-comp",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          },
+          {
+            id: "apf-down-rev",
+            projectId: "p-1",
+            entryKind: "reversal",
+            adjustsFactId: "apf-down-orig",
+            basisType: "written",
+            affiliateNameSnapshot: "施企A",
+            counterpartyName: "供应商B",
+            externalPaymentReference: null,
+            amountCents: 40000n,
+            recordedByUserId: "u-comp",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          }
+        ])
+      }
+    };
+
+    const items = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-fd",
+      scopes: [{ projectId: "p-1", roleKeys: ["finance_director"] }],
+      globalRoleKeys: ["finance_director"],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+
+    // Reversal rows are never surfaced as standalone pending items
+    expect(items.some((i) => i.businessId === "uff-remit-rev" || i.businessId === "apf-down-rev")).toBe(false);
+
+    // Paired remittance correction -> paired paid drawer
+    expect(items.find((i) => i.businessId === "uff-remit-corr")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=overview&correctionDrawer=paid&correctionSource=affiliate_remittance_to_company&originalFactId=uff-remit-orig&recordId=uff-remit-corr"
+    );
+    // Paired deduction correction -> paired deduction drawer
+    expect(items.find((i) => i.businessId === "uff-ded-corr")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=overview&correctionDrawer=deduction&correctionSource=affiliate_deduction&originalFactId=uff-ded-orig&recordId=uff-ded-corr"
+    );
+    // Paired downstream payment correction -> paired paid drawer (NOT tab=affiliate-business single confirmation)
+    expect(items.find((i) => i.businessId === "apf-down-corr")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=overview&correctionDrawer=paid&correctionSource=downstream_payment&originalFactId=apf-down-orig&recordId=apf-down-corr"
+    );
+    // Normal original fact -> unchanged single-row operations tab
+    expect(items.find((i) => i.businessId === "uff-orig-single")?.targetPath).toBe(
+      "/项目经营?projectId=p-1&tab=operations&recordId=uff-orig-single"
+    );
+  });
 });

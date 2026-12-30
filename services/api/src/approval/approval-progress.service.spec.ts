@@ -3457,4 +3457,129 @@ describe('Pre-Production Hardening Track 2 regressions (P0-2, P1-6, P1-7, P1-10b
 
     expect(files.canViewApprovalFlow).not.toHaveBeenCalled();
   });
+
+  it('P0-3: strips revoked and expired delegate assignments so ex-delegates immediately lose pending status and flow access', async () => {
+    const past = new Date(Date.now() - 60_000);
+    const future = new Date(Date.now() + 86_400_000);
+    const { service, db, instance } = fixture();
+    instance.businessType = 'payment_request';
+    instance.businessId = 'pay-p03-1';
+    instance.flowType = 'payment.approve';
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    instance.frozenNodes = [
+      {
+        name: '董事长/总经理',
+        mode: 'any',
+        roleKeys: ['general_manager'],
+        approvedRoleKeys: [],
+        candidateUserIdsByRole: { general_manager: ['gm-1'] },
+        assignments: [
+          {
+            kind: 'delegate',
+            fromUserId: 'gm-1',
+            fromRoleKey: 'general_manager',
+            toUserId: 'revoked-delegate',
+            delegationId: 'del-rev-p03',
+            startsAt: past.toISOString(),
+            endsAt: future.toISOString()
+          },
+          {
+            kind: 'delegate',
+            fromUserId: 'gm-1',
+            fromRoleKey: 'general_manager',
+            toUserId: 'expired-delegate',
+            delegationId: 'del-exp-p03',
+            startsAt: new Date(Date.now() - 86_400_000 * 2).toISOString(),
+            endsAt: past.toISOString()
+          },
+          {
+            kind: 'delegate',
+            fromUserId: 'gm-1',
+            fromRoleKey: 'general_manager',
+            toUserId: 'active-delegate',
+            delegationId: 'del-active-p03',
+            startsAt: past.toISOString(),
+            endsAt: future.toISOString()
+          }
+        ]
+      }
+    ] as unknown as FrozenApprovalNode[];
+
+    db.user.findMany.mockResolvedValue([
+      { id: 'owner', name: '申请人', isActive: true, phone: '13800000001' },
+      { id: 'gm-1', name: '总经理', isActive: true, phone: '13800000002' },
+      { id: 'revoked-delegate', name: '被撤销受托人', isActive: true, phone: '13800000003' },
+      { id: 'expired-delegate', name: '已过期受托人', isActive: true, phone: '13800000004' },
+      { id: 'active-delegate', name: '有效受托人', isActive: true, phone: '13800000005' }
+    ]);
+    db.position.findMany.mockResolvedValue([{ id: 'p-gm', key: 'general_manager' }]);
+    db.userPosition.findMany.mockResolvedValue([{ userId: 'gm-1', positionId: 'p-gm', projectId: null }]);
+    db.approvalDelegation.findMany.mockImplementation(async (args?: { where?: { enabled?: boolean } }) => {
+      if (args?.where?.enabled === true) return [];
+      return [
+        {
+          id: 'del-rev-p03',
+          fromUserId: 'gm-1',
+          toUserId: 'revoked-delegate',
+          enabled: false,
+          startsAt: past,
+          endsAt: future,
+          resourceType: 'payment_request',
+          resourceId: 'pay-p03-1'
+        },
+        {
+          id: 'del-exp-p03',
+          fromUserId: 'gm-1',
+          toUserId: 'expired-delegate',
+          enabled: true,
+          startsAt: new Date(Date.now() - 86_400_000 * 2),
+          endsAt: past,
+          resourceType: 'payment_request',
+          resourceId: 'pay-p03-1'
+        },
+        {
+          id: 'del-active-p03',
+          fromUserId: 'gm-1',
+          toUserId: 'active-delegate',
+          enabled: true,
+          startsAt: past,
+          endsAt: future,
+          resourceType: 'payment_request',
+          resourceId: 'pay-p03-1'
+        }
+      ];
+    });
+    Object.assign(db, {
+      paymentRequest: {
+        findUnique: jest.fn(async () => ({
+          id: 'pay-p03-1',
+          projectId: 'project',
+          contractId: null,
+          contractVersionId: null,
+          settlementId: null,
+          affiliateContractFactId: null,
+          sourceType: 'contract_advance',
+          paymentSubjectType: 'our_company',
+          code: 'FK-P03-01',
+          status: 'approval_pending',
+          paymentMatter: '测试委托验活',
+          amountCalculationExplanation: null,
+          requestedAmountCents: 10000n,
+          createdAt: past
+        }))
+      }
+    });
+
+    const ownerView = await service.detail('flow', 'owner');
+    expect(ownerView.nodes[0].participants.map(u => u.id)).toEqual(['gm-1', 'active-delegate']);
+    expect(ownerView.nodes[0].participants.map(u => u.id)).not.toContain('revoked-delegate');
+    expect(ownerView.nodes[0].participants.map(u => u.id)).not.toContain('expired-delegate');
+    expect(ownerView.remindableRecipients.map(u => u.id)).toEqual(['gm-1', 'active-delegate']);
+
+    await expect(service.detail('flow', 'revoked-delegate')).rejects.toThrow('无权查看');
+    await expect(service.detail('flow', 'expired-delegate')).rejects.toThrow('无权查看');
+    const activeView = await service.detail('flow', 'active-delegate');
+    expect(activeView.myQueueStage).toBe('pending_me');
+  });
 });

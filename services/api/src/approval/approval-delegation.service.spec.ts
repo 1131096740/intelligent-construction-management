@@ -601,4 +601,130 @@ describe("ApprovalDelegationService", () => {
       })
     );
   });
+
+  it("P0-3: revoke atomically cleans matching delegationId and legacy delegate assignments from active ApprovalInstance frozenNodes", async () => {
+    const activeInstance = {
+      id: "inst-pay-1",
+      status: "in_progress",
+      frozenNodes: [
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          assignments: [
+            {
+              kind: "delegate",
+              fromUserId: "gm-1",
+              fromRoleKey: "general_manager",
+              toUserId: "agent-1",
+              delegationId: "del-pay-1",
+              startsAt: "2026-12-01T00:00:00.000Z",
+              endsAt: "2027-01-01T00:00:00.000Z"
+            },
+            {
+              kind: "delegate",
+              fromUserId: "gm-1",
+              fromRoleKey: "chairman",
+              toUserId: "agent-1"
+            },
+            {
+              kind: "transfer",
+              fromUserId: "chair-1",
+              fromRoleKey: "chairman",
+              toUserId: "agent-2"
+            },
+            {
+              kind: "delegate",
+              fromUserId: "gm-1",
+              fromRoleKey: "general_manager",
+              toUserId: "agent-other",
+              delegationId: "del-other"
+            }
+          ]
+        }
+      ]
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([activeInstance]),
+        findUnique: jest.fn().mockResolvedValue(activeInstance),
+        update: jest.fn().mockResolvedValue({ id: "inst-pay-1" })
+      },
+      approvalDelegation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "del-pay-1",
+          fromUserId: "gm-1",
+          toUserId: "agent-1",
+          enabled: true,
+          actionKey: "payment.approve",
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        }),
+        update: jest.fn().mockResolvedValue({ id: "del-pay-1", enabled: false })
+      }
+    };
+    const prisma = {
+      approvalDelegation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "del-pay-1",
+          fromUserId: "gm-1",
+          toUserId: "agent-1",
+          enabled: true,
+          actionKey: "payment.approve",
+          resourceType: "payment_request",
+          resourceId: "pay-1"
+        })
+      },
+      $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
+    };
+    const service = new ApprovalDelegationService(prisma as never, audit as never);
+
+    const updated = await service.revoke("del-pay-1", "gm-1", "收回委托");
+    expect(updated).toEqual({ id: "del-pay-1", enabled: false });
+    expect(tx.approvalInstance.findMany).toHaveBeenCalledWith({
+      where: {
+        status: { in: ["in_progress", "approval_pending"] },
+        businessType: "payment_request",
+        businessId: "pay-1"
+      },
+      orderBy: { id: "asc" },
+      select: { id: true, status: true, frozenNodes: true }
+    });
+    expect(tx.approvalInstance.update).toHaveBeenCalledWith({
+      where: { id: "inst-pay-1" },
+      data: {
+        frozenNodes: [
+          expect.objectContaining({
+            assignments: [
+              {
+                kind: "transfer",
+                fromUserId: "chair-1",
+                fromRoleKey: "chairman",
+                toUserId: "agent-2"
+              },
+              {
+                kind: "delegate",
+                fromUserId: "gm-1",
+                fromRoleKey: "general_manager",
+                toUserId: "agent-other",
+                delegationId: "del-other"
+              }
+            ]
+          })
+        ]
+      }
+    });
+    expect(audit.record).toHaveBeenCalledWith(tx, {
+      actorUserId: "gm-1",
+      action: "approval.delegation.revoke",
+      businessType: "approval_delegation",
+      businessId: "del-pay-1",
+      metadata: {
+        toUserId: "agent-1",
+        reason: "收回委托",
+        cleanedApprovalInstanceIds: ["inst-pay-1"]
+      }
+    });
+  });
 });

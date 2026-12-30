@@ -6,6 +6,29 @@ export interface FrozenApprovalAssignment {
   fromUserId?: unknown;
   fromRoleKey?: unknown;
   toUserId?: unknown;
+  delegationId?: unknown;
+  startsAt?: unknown;
+  endsAt?: unknown;
+  ordinaryPaymentDelegation?: unknown;
+}
+
+export interface FrozenDelegateAssignmentRecord {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  enabled: boolean;
+  startsAt: Date;
+  endsAt: Date;
+  actionKey?: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
+}
+
+export interface FrozenDelegateAssignmentVerification {
+  records: readonly FrozenDelegateAssignmentRecord[];
+  resourceType?: string;
+  resourceId?: string;
+  verified: boolean;
 }
 
 export interface FrozenApprovalNode {
@@ -46,6 +69,262 @@ export function isGovernedFrozenApprovalNode(node: unknown): node is FrozenAppro
   );
 }
 
+function parseAssignmentIsoTimestamp(value: unknown): number | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function normalizeRecordDate(value: unknown): Date | null {
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value : null;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = new Date(value);
+    return Number.isFinite(parsed.getTime()) ? parsed : null;
+  }
+  return null;
+}
+
+export function isFrozenDelegateAssignmentLive(
+  assignment: FrozenApprovalAssignment,
+  now: Date = new Date(),
+  verification?: FrozenDelegateAssignmentVerification
+): boolean {
+  if (assignment.kind !== "delegate") return true;
+  const nowMs = now.getTime();
+  let startsAtMs: number | null = null;
+  let endsAtMs: number | null = null;
+
+  if (assignment.startsAt !== undefined) {
+    startsAtMs = parseAssignmentIsoTimestamp(assignment.startsAt);
+    if (startsAtMs === null || nowMs < startsAtMs) return false;
+  }
+  if (assignment.endsAt !== undefined) {
+    endsAtMs = parseAssignmentIsoTimestamp(assignment.endsAt);
+    if (endsAtMs === null || nowMs >= endsAtMs) return false;
+  }
+  if (startsAtMs !== null && endsAtMs !== null && startsAtMs >= endsAtMs) {
+    return false;
+  }
+
+  // Ordinary parallel payment delegations do not write ApprovalDelegation rows;
+  // their time window is enforced above and principal role liveness in ordinary-payment-parallel.ts.
+  if (assignment.ordinaryPaymentDelegation === true) {
+    return true;
+  }
+
+  const hasDelegationId =
+    assignment.delegationId !== undefined && assignment.delegationId !== null;
+  if (hasDelegationId) {
+    if (
+      typeof assignment.delegationId !== "string" ||
+      !assignment.delegationId.trim()
+    ) {
+      return false;
+    }
+    if (!verification?.verified) {
+      return true;
+    }
+    const record = verification.records.find(
+      (item) => item.id === assignment.delegationId
+    );
+    if (!record || record.enabled !== true) return false;
+    if (
+      typeof assignment.fromUserId === "string" &&
+      record.fromUserId !== assignment.fromUserId
+    ) {
+      return false;
+    }
+    if (
+      typeof assignment.toUserId === "string" &&
+      record.toUserId !== assignment.toUserId
+    ) {
+      return false;
+    }
+    if (record.startsAt.getTime() > nowMs || record.endsAt.getTime() <= nowMs) {
+      return false;
+    }
+    if (
+      verification.resourceType &&
+      record.resourceType &&
+      (record.resourceType !== verification.resourceType ||
+        (verification.resourceId && record.resourceId !== verification.resourceId))
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  // Legacy delegate snapshot without delegationId:
+  // If matching ApprovalDelegation rows exist in DB, at least one must still be active;
+  // if none exist (ancient pre-table snapshot or minimal unit-test stub), keep backward compatibility.
+  if (!verification?.verified) {
+    return true;
+  }
+  if (
+    typeof assignment.fromUserId !== "string" ||
+    typeof assignment.toUserId !== "string"
+  ) {
+    return false;
+  }
+  const matching = verification.records.filter((record) => {
+    if (
+      record.fromUserId !== assignment.fromUserId ||
+      record.toUserId !== assignment.toUserId
+    ) {
+      return false;
+    }
+    if (!verification.resourceType) return true;
+    const isGlobal =
+      (record.actionKey === null || record.actionKey === undefined) &&
+      (record.resourceType === null || record.resourceType === undefined) &&
+      (record.resourceId === null || record.resourceId === undefined);
+    if (isGlobal) return true;
+    return (
+      record.resourceType === verification.resourceType &&
+      (!verification.resourceId || record.resourceId === verification.resourceId)
+    );
+  });
+  if (!matching.length) {
+    return true;
+  }
+  return matching.some(
+    (record) =>
+      record.enabled === true &&
+      record.startsAt.getTime() <= nowMs &&
+      record.endsAt.getTime() > nowMs
+  );
+}
+
+export async function loadFrozenDelegateAssignmentVerification(
+  client: unknown,
+  nodesOrNode: unknown,
+  scope?: { resourceType?: string; resourceId?: string }
+): Promise<FrozenDelegateAssignmentVerification> {
+  const nodes: FrozenApprovalNode[] = Array.isArray(nodesOrNode)
+    ? nodesOrNode.filter(
+        (item): item is FrozenApprovalNode =>
+          Boolean(item && typeof item === "object" && !Array.isArray(item))
+      )
+    : nodesOrNode && typeof nodesOrNode === "object" && !Array.isArray(nodesOrNode)
+      ? [nodesOrNode as FrozenApprovalNode]
+      : [];
+
+  const delegationIds = new Set<string>();
+  const legacyPairMap = new Map<string, { fromUserId: string; toUserId: string }>();
+  for (const node of nodes) {
+    if (!Array.isArray(node.assignments)) continue;
+    for (const raw of node.assignments) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const assignment = raw as FrozenApprovalAssignment;
+      if (assignment.kind !== "delegate" || assignment.ordinaryPaymentDelegation === true) {
+        continue;
+      }
+      if (typeof assignment.delegationId === "string" && assignment.delegationId.trim()) {
+        delegationIds.add(assignment.delegationId.trim());
+      } else if (
+        typeof assignment.fromUserId === "string" &&
+        assignment.fromUserId &&
+        typeof assignment.toUserId === "string" &&
+        assignment.toUserId
+      ) {
+        legacyPairMap.set(`${assignment.fromUserId}\u0000${assignment.toUserId}`, {
+          fromUserId: assignment.fromUserId,
+          toUserId: assignment.toUserId
+        });
+      }
+    }
+  }
+
+  if (delegationIds.size === 0 && legacyPairMap.size === 0) {
+    return { records: [], ...scope, verified: true };
+  }
+
+  const delegationClient = (
+    client as {
+      approvalDelegation?: {
+        findMany?: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+      };
+    } | null | undefined
+  )?.approvalDelegation;
+  if (typeof delegationClient?.findMany !== "function") {
+    return { records: [], ...scope, verified: false };
+  }
+
+  const orClauses: Array<Record<string, unknown>> = [];
+  if (delegationIds.size > 0) {
+    orClauses.push({ id: { in: [...delegationIds] } });
+  }
+  for (const pair of legacyPairMap.values()) {
+    if (scope?.resourceType && scope?.resourceId) {
+      orClauses.push({
+        fromUserId: pair.fromUserId,
+        toUserId: pair.toUserId,
+        resourceType: scope.resourceType,
+        resourceId: scope.resourceId
+      });
+      orClauses.push({
+        fromUserId: pair.fromUserId,
+        toUserId: pair.toUserId,
+        actionKey: null,
+        resourceType: null,
+        resourceId: null
+      });
+    } else {
+      orClauses.push({
+        fromUserId: pair.fromUserId,
+        toUserId: pair.toUserId
+      });
+    }
+  }
+
+  const rawRows = await delegationClient.findMany({
+    where: { OR: orClauses },
+    select: {
+      id: true,
+      fromUserId: true,
+      toUserId: true,
+      enabled: true,
+      startsAt: true,
+      endsAt: true,
+      actionKey: true,
+      resourceType: true,
+      resourceId: true
+    }
+  });
+
+  const records: FrozenDelegateAssignmentRecord[] = [];
+  for (const row of Array.isArray(rawRows) ? rawRows : []) {
+    if (!row || typeof row !== "object") continue;
+    const startsAt = normalizeRecordDate(row.startsAt);
+    const endsAt = normalizeRecordDate(row.endsAt);
+    if (
+      typeof row.id !== "string" ||
+      typeof row.fromUserId !== "string" ||
+      typeof row.toUserId !== "string" ||
+      typeof row.enabled !== "boolean" ||
+      !startsAt ||
+      !endsAt
+    ) {
+      continue;
+    }
+    records.push({
+      id: row.id,
+      fromUserId: row.fromUserId,
+      toUserId: row.toUserId,
+      enabled: row.enabled,
+      startsAt,
+      endsAt,
+      actionKey: typeof row.actionKey === "string" ? row.actionKey : null,
+      resourceType: typeof row.resourceType === "string" ? row.resourceType : null,
+      resourceId: typeof row.resourceId === "string" ? row.resourceId : null
+    });
+  }
+
+  return { records, ...scope, verified: true };
+}
+
 export function resolveApprovalReviewIdentity(input: {
   node: FrozenApprovalNode;
   actorUserId: string;
@@ -53,6 +332,8 @@ export function resolveApprovalReviewIdentity(input: {
   actorRoleScopes?: ApprovalActorRoleScopes;
   activeDelegators?: readonly ActiveApprovalDelegatorIdentity[];
   legacyContractRoute?: boolean;
+  now?: Date;
+  delegateAssignmentVerification?: FrozenDelegateAssignmentVerification;
 }): ApprovalReviewIdentity | null {
   const pendingRoles = pendingRoleKeys(input.node);
   if (!pendingRoles.length) return null;
@@ -75,6 +356,7 @@ export function resolveApprovalReviewIdentity(input: {
     return { approvedRoleKey: directRole, representedUserId: input.actorUserId, viaAssignment: false };
   }
 
+  const now = input.now ?? new Date();
   const assignments = Array.isArray(input.node.assignments)
     ? (input.node.assignments as FrozenApprovalAssignment[])
     : [];
@@ -83,6 +365,15 @@ export function resolveApprovalReviewIdentity(input: {
     if (typeof assignment.fromRoleKey !== "string") continue;
     const role = assignment.fromRoleKey as RoleKey;
     if (!pendingRoles.includes(role)) continue;
+    if (
+      !isFrozenDelegateAssignmentLive(
+        assignment,
+        now,
+        input.delegateAssignmentVerification
+      )
+    ) {
+      continue;
+    }
     if (isGovernedFrozenApprovalNode(input.node)) {
       if (
         typeof assignment.fromUserId !== "string" ||

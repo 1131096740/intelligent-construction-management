@@ -28,6 +28,7 @@ import {
 } from "../../approval/active-approval-delegations";
 import {
   isGovernedFrozenApprovalNode,
+  loadFrozenDelegateAssignmentVerification,
   resolveApprovalReviewIdentity,
   type FrozenApprovalNode
 } from "../../approval/approval-review-identity";
@@ -588,9 +589,19 @@ export class PermissionGuard implements CanActivate {
       ? await loadOrdinaryPaymentDelegationPrincipals(this.prisma, instance.frozenNodes, userId, projectId,
         id => this.loadRoleScopes(id, projectId), { dutyIndex: expectedIndex as number })
       : undefined;
+    const delegateAssignmentVerification = !ordinaryParallelPayment && node
+      ? await loadFrozenDelegateAssignmentVerification(this.prisma, node, {
+          resourceType: target.businessType,
+          resourceId: target.businessId
+        })
+      : undefined;
     return ordinaryParallelPayment
       ? Boolean(resolveOrdinaryPaymentDuty(instance.frozenNodes, expectedIndex as number, { ...identity, delegationPrincipals }))
-      : Boolean(resolveApprovalReviewIdentity({ node: node!, ...identity }));
+      : Boolean(resolveApprovalReviewIdentity({
+          node: node!,
+          ...identity,
+          delegateAssignmentVerification
+        }));
   }
 
   private async resolvePaymentApprovalTarget(paymentId: string) {

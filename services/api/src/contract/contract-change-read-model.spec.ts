@@ -236,4 +236,48 @@ describe("contractChangeVersionsReadModel", () => {
       "合同版本归档替代谱系异常"
     );
   });
+
+  it("P0-11: projects abandoned change versions cleanly even when the base version is effective or later superseded", () => {
+    const abandonedV2 = {
+      ...supplement,
+      id: "internal-version-v2-abandoned",
+      changeType: "change",
+      status: "abandoned",
+      supersedesVersionId: null
+    };
+
+    const withEffectiveBase = contractChangeVersionsReadModel([abandonedV2, original]);
+    expect(withEffectiveBase).toHaveLength(2);
+    expect(withEffectiveBase[0]).toMatchObject({
+      versionNo: 2,
+      status: "abandoned",
+      changeType: "change",
+      archiveEffect: null
+    });
+
+    const effectiveV3 = {
+      ...supplement,
+      id: "internal-version-v3-effective",
+      versionNo: 3,
+      changeType: "change",
+      status: "effective",
+      baseVersionId: original.id,
+      supersedesVersionId: original.id
+    };
+    const withSupersededBase = contractChangeVersionsReadModel([
+      effectiveV3,
+      abandonedV2,
+      { ...original, status: "superseded" }
+    ]);
+    expect(withSupersededBase).toHaveLength(3);
+    expect(withSupersededBase[0].archiveEffect).toMatchObject({
+      status: "completed",
+      replacesVersionNo: 1
+    });
+    expect(withSupersededBase[1]).toMatchObject({
+      versionNo: 2,
+      status: "abandoned",
+      archiveEffect: null
+    });
+  });
 });

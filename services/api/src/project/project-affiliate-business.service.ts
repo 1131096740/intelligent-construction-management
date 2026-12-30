@@ -679,12 +679,18 @@ export class ProjectAffiliateBusinessService {
         roleKeys,
         { actorUserId, recordedByUserId: fact.recordedByUserId }
       );
+      const allowSingleConfirm =
+        factActions.includes("confirm") &&
+        !(
+          businessType === "payment" &&
+          (fact as { entryKind?: string }).entryKind !== "original"
+        );
       return {
         projectId,
         factId,
         businessType,
         availableActions: [
-          ...(factActions.includes("confirm") ? ["confirm_affiliate_fact"] : []),
+          ...(allowSingleConfirm ? ["confirm_affiliate_fact"] : []),
           ...(factActions.includes("void") ? ["void_affiliate_contract_fact"] : []),
           ...(factActions.includes("supplement_evidence")
             ? ["supplement_affiliate_evidence"]
@@ -1510,6 +1516,16 @@ export class ProjectAffiliateBusinessService {
         const fact = await preDelegate.findFirst({ where: { id: factId, projectId } });
         if (fact === null) throw new NotFoundException("待确认施工企业外部事实不存在");
         if (fact) {
+          const preEntryKind = (fact as unknown as { entryKind?: unknown }).entryKind;
+          if (
+            businessType === "payment" &&
+            typeof preEntryKind === "string" &&
+            preEntryKind !== "original"
+          ) {
+            throw new ConflictException(
+              "该记录属于施工企业付款更正/冲正成对单据，禁止单笔确认，请在项目经营页通过成对更正确认入口一并确认"
+            );
+          }
           if (typeof fact.status === "string" && fact.status !== "pending_confirm") {
             throw new BadRequestException("当前施工企业外部事实状态不可确认");
           }
@@ -1561,6 +1577,14 @@ export class ProjectAffiliateBusinessService {
       await lockFactForConfirmation(tx, businessType, projectId, factId);
       const fact = await delegate.findFirst({ where: { id: factId, projectId } });
       if (!fact) throw new NotFoundException("待确认施工企业外部事实不存在");
+      if (
+        businessType === "payment" &&
+        (fact as unknown as { entryKind?: string }).entryKind !== "original"
+      ) {
+        throw new ConflictException(
+          "该记录属于施工企业付款更正/冲正成对单据，禁止单笔确认，请在项目经营页通过成对更正确认入口一并确认"
+        );
+      }
       if (fact.status !== "pending_confirm") {
         throw new BadRequestException("当前施工企业外部事实状态不可确认");
       }
@@ -2934,7 +2958,9 @@ function toPaymentReadModel(
         ? actions
         : actions.filter(
             (action) =>
-              action !== "record_correction" && action !== "record_reversal"
+              action !== "confirm" &&
+              action !== "record_correction" &&
+              action !== "record_reversal"
           )
   };
 }

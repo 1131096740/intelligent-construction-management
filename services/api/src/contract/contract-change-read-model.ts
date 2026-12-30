@@ -92,17 +92,25 @@ export function contractChangeVersionsReadModel(
     }
     const archiveCompleted = version.status === "effective" || version.status === "superseded";
     const archivePending = version.status === "pending_archive_confirm";
+    const terminalUnarchived = [
+      "abandoned",
+      "voided",
+      "approval_rejected",
+      "rejected",
+      "withdrawn"
+    ].includes(version.status);
     if (directBase) {
       // completed 表示替代关系已落地；directBase 必须永久保持 superseded，
       // 否则历史结算等既有引用将失去稳定的版本谱系。
+      // 已放弃/已驳回/已撤回/已作废的未归档变更版本不应在原版本后续被新版替代或作废后阻塞详情读取。
       if (
         (archiveCompleted && (
           directBase.status !== "superseded" ||
           version.supersedesVersionId !== directBase.id
         )) ||
         (!archiveCompleted && (
-          directBase.status !== "effective" ||
-          version.supersedesVersionId !== null
+          version.supersedesVersionId !== null ||
+          (!terminalUnarchived && directBase.status !== "effective")
         ))
       ) {
         throw new Error("合同版本归档替代谱系异常，不能展示版本历史");

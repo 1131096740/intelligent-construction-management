@@ -48,6 +48,7 @@ import {
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import {
+  loadFrozenDelegateAssignmentVerification,
   resolveApprovalReviewIdentity,
   assertActiveApprovalRecipient,
   type ApprovalActorRoleScopes
@@ -55,7 +56,7 @@ import {
 import { clearApprovalRoundSignatureSnapshots, snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { isLegacyContractParallelRound, readLegacyContractSignature } from "./contract-approval-cutover";
 import { approvalEvidenceMetadata, finalApprovalEvidence } from "../approval/approval-evidence";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
 import { contractRoundSubmissionSnapshot } from "./contract-parallel-duty-access";
 import { lockApprovalReviewRow } from "../approval/approval-review-lock";
 import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
@@ -128,6 +129,9 @@ interface ContractApprovalAssignment {
   fromUserId: string;
   fromRoleKey: RoleKey;
   toUserId: string;
+  delegationId?: string;
+  startsAt?: string;
+  endsAt?: string;
 }
 
 interface ContractApprovalNode {
@@ -3161,6 +3165,11 @@ export class ContractService {
       if (legacyParallel && actorRoles.roleScopes.globalRoleKeys.includes("super_admin")) {
         throw new ForbiddenException("当前账号无权处理该合同审批节点");
       }
+      const delegateAssignmentVerification = await loadFrozenDelegateAssignmentVerification(
+        tx,
+        expectedInstance.frozenNodes,
+        { resourceType: "contract_version", resourceId: version.id }
+      );
       let activeDelegatorsCache:
         | Array<{ userId: string; roleKeys: RoleKey[]; roleScopes: typeof actorRoles.roleScopes }>
         | undefined;
@@ -3170,7 +3179,8 @@ export class ContractService {
           actorUserId,
           actorRoleKeys,
           actorRoleScopes: actorRoles.roleScopes,
-          legacyContractRoute: true
+          legacyContractRoute: true,
+          delegateAssignmentVerification
         });
         if (!resolved && !legacyParallel) {
           if (!activeDelegatorsCache) {
@@ -3194,7 +3204,8 @@ export class ContractService {
             actorRoleKeys,
             actorRoleScopes: actorRoles.roleScopes,
             activeDelegators: activeDelegatorsCache,
-            legacyContractRoute: true
+            legacyContractRoute: true,
+            delegateAssignmentVerification
           });
         }
         return resolved;
@@ -4477,6 +4488,9 @@ export class ContractService {
       if (isParallelApprovalRound(instance.frozenNodes)) {
         throw new ConflictException("并联合同审批需按当前职责办理，暂不支持旧转审入口");
       }
+      if (version.numericProtocolVersion === 2 || isSerialApprovalRound(instance.frozenNodes)) {
+        throw new ConflictException("新版合同审批需按当前职责办理，暂不支持旧转审或旧委托入口");
+      }
       const currentNode = nodes[instance.currentNodeIndex];
 
       if (!currentNode) {
@@ -4502,17 +4516,70 @@ export class ContractService {
       const fromRoleKey = identity.approvedRoleKey;
       await assertActiveApprovalRecipient(tx, input.toUserId);
 
+      let delegationMeta: { delegationId?: string; startsAt: string; endsAt: string } | undefined;
+      if (kind === "delegate") {
+        const replacedDelegationIds = (currentNode.assignments ?? [])
+          .filter(
+            (existing) =>
+              existing.kind === "delegate" &&
+              existing.fromUserId === identity.representedUserId &&
+              existing.fromRoleKey === fromRoleKey &&
+              typeof existing.delegationId === "string" &&
+              existing.delegationId.length > 0
+          )
+          .map((existing) => existing.delegationId as string);
+        if (
+          replacedDelegationIds.length > 0 &&
+          typeof tx.approvalDelegation?.updateMany === "function"
+        ) {
+          await tx.approvalDelegation.updateMany({
+            where: { id: { in: replacedDelegationIds }, enabled: true },
+            data: { enabled: false }
+          });
+        }
+        const startsAt = new Date();
+        const endsAt = new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+        const createdDelegation = await tx.approvalDelegation.create({
+          data: {
+            fromUserId: identity.representedUserId,
+            toUserId: input.toUserId,
+            startsAt,
+            endsAt,
+            actionKey: "contract.approve",
+            resourceType: "contract_version",
+            resourceId: version.id
+          }
+        });
+        const delegationId =
+          createdDelegation &&
+          typeof (createdDelegation as { id?: unknown }).id === "string"
+            ? (createdDelegation as { id: string }).id
+            : undefined;
+        delegationMeta = {
+          ...(delegationId ? { delegationId } : {}),
+          startsAt: startsAt.toISOString(),
+          endsAt: endsAt.toISOString()
+        };
+      }
+
+      const assignment: ContractApprovalAssignment = {
+        kind,
+        fromUserId: identity.representedUserId,
+        fromRoleKey,
+        toUserId: input.toUserId,
+        ...delegationMeta
+      };
       const nextNodes = [...nodes];
       const nextAssignments = [
         ...(currentNode.assignments ?? []).filter(
-          (assignment) =>
+          (existing) =>
             !(
-              assignment.kind === kind &&
-              assignment.fromUserId === identity.representedUserId &&
-              assignment.fromRoleKey === fromRoleKey
+              existing.kind === kind &&
+              existing.fromUserId === identity.representedUserId &&
+              existing.fromRoleKey === fromRoleKey
             )
         ),
-        { kind, fromUserId: identity.representedUserId, fromRoleKey, toUserId: input.toUserId }
+        assignment
       ];
       nextNodes[instance.currentNodeIndex] = { ...currentNode, assignments: nextAssignments };
 
@@ -4528,29 +4595,9 @@ export class ContractService {
           actorUserId,
           approvedRoleKey: fromRoleKey,
           representedUserId: identity.representedUserId,
-          metadata: {
-            kind,
-            fromUserId: identity.representedUserId,
-            toUserId: input.toUserId,
-            fromRoleKey
-          }
+          metadata: assignment as unknown as Prisma.InputJsonValue
         }
       });
-
-      if (kind === "delegate") {
-        const startsAt = new Date();
-        await tx.approvalDelegation.create({
-          data: {
-            fromUserId: identity.representedUserId,
-            toUserId: input.toUserId,
-            startsAt,
-            endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000),
-            actionKey: "contract.approve",
-            resourceType: "contract_version",
-            resourceId: version.id
-          }
-        });
-      }
 
       await this.audit.record(tx, {
         actorUserId,
@@ -4560,7 +4607,8 @@ export class ContractService {
         metadata: {
           nodeName: currentNode.name,
           fromRoleKey,
-          toUserId: input.toUserId
+          toUserId: input.toUserId,
+          ...(delegationMeta ? delegationMeta : {})
         }
       });
 

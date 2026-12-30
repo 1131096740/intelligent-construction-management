@@ -2574,6 +2574,14 @@ async function loadProjects() {
     syncSelectedProjectName();
     if (selectedProjectId.value) {
       await loadOverview();
+      if (!isSelfOperatedProject.value) {
+        const requestedDrawer = readSingleRouteQuery(route.query, "correctionDrawer");
+        if (requestedDrawer === "paid") {
+          constructionPaidVisible.value = true;
+        } else if (requestedDrawer === "deduction") {
+          constructionDeductionVisible.value = true;
+        }
+      }
     } else {
       message.value = requestedProject ? "指定项目已停用或无权查看，请重新选择项目" : "暂无可用项目";
     }
@@ -3460,6 +3468,7 @@ async function uploadProjectUpstreamFundEvidenceWithCapability(projectId: string
 
 function canConfirmUpstreamFundFact(fact: ProjectUpstreamFundFactReadModel) {
   if (fact.status !== "pending_confirm") return false;
+  if (fact.entryKind !== "original" && fact.entryKind !== "reclassification") return false;
   if (isAccountantReadonly.value) return false;
   const roles = auth.user?.roleKeys ?? [];
   if (
