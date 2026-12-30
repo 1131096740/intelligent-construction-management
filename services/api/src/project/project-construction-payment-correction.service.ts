@@ -1410,9 +1410,12 @@ export class ProjectConstructionPaymentCorrectionService {
   ) {
     const contractLedgerId =
       optionalText(input.contractLedgerId) ?? original.contractLedgerId;
-    const contract = await tx.projectAffiliateContractFact.findFirst({
+      const contract = await tx.projectAffiliateContractFact.findFirst({
       where: { id: contractLedgerId, projectId, status: "confirmed" },
       select: {
+        id: true,
+        ledgerId: true,
+        externalContractReference: true,
         counterpartyName: true,
         affiliateAssignmentId: true,
         affiliateBusinessPartyVersionId: true,
@@ -1431,13 +1434,25 @@ export class ProjectConstructionPaymentCorrectionService {
       input.settlementLedgerId === undefined
         ? original.settlementLedgerId
         : optionalText(input.settlementLedgerId) ?? null;
+    let settlement: {
+      id?: string;
+      ledgerId?: string;
+      periodLabel?: string;
+      contractLedgerId: string;
+      counterpartyName: string;
+      affiliateAssignmentId: string;
+      affiliateBusinessPartyVersionId: string;
+    } | null = null;
     if (original.paymentKind === "normal") {
       if (!settlementLedgerId) {
         throw new BadRequestException("正常施工企业付款更正后仍必须关联已确认结算");
       }
-      const settlement = await tx.projectAffiliateSettlementFact.findFirst({
+      settlement = await tx.projectAffiliateSettlementFact.findFirst({
         where: { ledgerId: settlementLedgerId, projectId, status: "confirmed" },
         select: {
+          id: true,
+          ledgerId: true,
+          periodLabel: true,
           contractLedgerId: true,
           counterpartyName: true,
           affiliateAssignmentId: true,
@@ -1458,44 +1473,108 @@ export class ProjectConstructionPaymentCorrectionService {
     } else if (settlementLedgerId) {
       throw new BadRequestException("预付款或直接付款更正不得伪装成结算付款");
     }
+    const nextAmountCents = positiveMoney(input.amountCents, original.amountCents);
     const paymentRequestId =
       input.paymentRequestId === undefined
         ? original.paymentRequestId
         : optionalText(input.paymentRequestId) ?? null;
     if (paymentRequestId) {
+      await lockAffiliatePaymentRequest(tx, projectId, paymentRequestId);
       const request = await tx.paymentRequest.findFirst({
         where: { projectId, id: paymentRequestId },
         select: {
+          id: true,
           status: true,
           paymentSubjectType: true,
           sourceType: true,
+          contractId: true,
+          contractVersionId: true,
+          settlementId: true,
+          affiliateContractFactId: true,
+          affiliateContractLedgerId: true,
+          affiliateSettlementFactId: true,
+          approvedAmountCents: true,
+          requestedAmountCents: true,
           remainingWithdrawnCents: true
         }
       });
-      const expectedSourceType =
+      const allowedSourceTypes =
         original.paymentKind === "normal"
-          ? "settlement"
+          ? ["settlement", "signed_settlement", "affiliate_settlement_fact"]
           : original.paymentKind === "advance"
-            ? "contract_advance"
-            : "contract_due";
-      const keepsPaidAdvanceRequest =
+            ? ["contract_advance"]
+            : ["contract_due", "affiliate_direct_payment"];
+      const samePaymentRequest = paymentRequestId === original.paymentRequestId;
+      const keepsPaidSameRequest =
         request?.status === "paid" &&
-        original.paymentKind === "advance" &&
-        paymentRequestId === original.paymentRequestId &&
-        contractLedgerId === original.contractLedgerId;
+        samePaymentRequest &&
+        contractLedgerId === original.contractLedgerId &&
+        settlementLedgerId === original.settlementLedgerId;
       const switchesToWithdrawnRequest =
-        request?.remainingWithdrawnCents != null &&
-        paymentRequestId !== original.paymentRequestId;
+        request?.remainingWithdrawnCents != null && !samePaymentRequest;
       if (
         !request ||
         switchesToWithdrawnRequest ||
-        (!["approved_pending_payment", "partially_paid"].includes(request.status) && !keepsPaidAdvanceRequest) ||
+        (!["approved_pending_payment", "partially_paid"].includes(request.status) &&
+          !keepsPaidSameRequest) ||
         request.paymentSubjectType !== "affiliate" ||
-        request.sourceType !== expectedSourceType
+        !allowedSourceTypes.includes(request.sourceType)
       ) {
         throw new BadRequestException(
           "更正后的付款申请必须已审批且付款主体、来源与施工企业付款类型一致"
         );
+      }
+      await assertDownstreamCorrectionPaymentRequestMatchesDebt(tx, {
+        projectId,
+        paymentRequest: request,
+        contract: {
+          ledgerId: contract.ledgerId ?? contractLedgerId,
+          externalContractReference: contract.externalContractReference ?? null,
+          affiliateAssignmentId: contract.affiliateAssignmentId,
+          affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId
+        },
+        settlement: settlement
+          ? {
+              ledgerId: settlement.ledgerId ?? settlementLedgerId!,
+              periodLabel: settlement.periodLabel ?? null
+            }
+          : null,
+        counterpartyName
+      });
+      if (typeof tx.projectAffiliatePaymentFact?.findMany === "function") {
+        const existingFacts = await tx.projectAffiliatePaymentFact.findMany({
+          where: {
+            projectId,
+            paymentRequestId,
+            status: { in: ["pending_confirm", "confirmed"] }
+          },
+          select: { amountCents: true, effectDirection: true }
+        });
+        const currentNet = existingFacts.reduce(
+          (sum, fact) =>
+            sum +
+            (fact.effectDirection === "decrease"
+              ? -BigInt(fact.amountCents)
+              : BigInt(fact.amountCents)),
+          0n
+        );
+        const netDelta = samePaymentRequest
+          ? nextAmountCents - BigInt(original.amountCents)
+          : nextAmountCents;
+        const nextNet = currentNet + netDelta;
+        const approvedAmount =
+          request.approvedAmountCents ?? request.requestedAmountCents;
+        if (approvedAmount != null) {
+          const effectiveApproved =
+            BigInt(approvedAmount) - BigInt(request.remainingWithdrawnCents ?? 0n);
+          if (nextNet < 0n || nextNet > effectiveApproved) {
+            throw new BadRequestException(
+              request.remainingWithdrawnCents != null
+                ? "原付款申请已撤回未付余款，更正后的施工企业付款不得超过可核销上限"
+                : "更正后的施工企业付款超过已审批付款申请剩余金额"
+            );
+          }
+        }
       }
     }
     const evidence = await this.resolveEvidence(
@@ -1515,7 +1594,7 @@ export class ProjectConstructionPaymentCorrectionService {
         original.paidAt,
         "更正后的付款日期格式不正确"
       ),
-      amountCents: positiveMoney(input.amountCents, original.amountCents),
+      amountCents: nextAmountCents,
       paymentKind: original.paymentKind,
       affiliateAssignmentId: contract.affiliateAssignmentId,
       affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
@@ -1844,5 +1923,148 @@ export class ProjectConstructionPaymentCorrectionService {
       evidenceFileId: file.id,
       fileContentSha256Snapshot: file.contentSha256
     };
+  }
+}
+
+async function lockAffiliatePaymentRequest(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  paymentRequestId: string
+) {
+  if (typeof tx.$queryRaw !== "function") return;
+  await tx.$queryRaw(Prisma.sql`
+    SELECT "id"
+    FROM "PaymentRequest"
+    WHERE "projectId" = ${projectId}
+      AND "id" = ${paymentRequestId}
+    FOR UPDATE
+  `);
+}
+
+async function assertDownstreamCorrectionPaymentRequestMatchesDebt(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectId: string;
+    paymentRequest: {
+      sourceType: string;
+      contractId: string | null;
+      contractVersionId: string | null;
+      settlementId: string | null;
+      affiliateContractLedgerId?: string | null;
+      affiliateSettlementFactId?: string | null;
+    };
+    contract: {
+      ledgerId: string;
+      externalContractReference: string | null;
+      affiliateAssignmentId: string;
+      affiliateBusinessPartyVersionId: string;
+    };
+    settlement: {
+      ledgerId: string;
+      periodLabel: string | null;
+    } | null;
+    counterpartyName: string;
+  }
+) {
+  const { paymentRequest } = input;
+  if (paymentRequest.affiliateContractLedgerId) {
+    if (paymentRequest.affiliateContractLedgerId !== input.contract.ledgerId) {
+      throw new BadRequestException("更正后的付款申请与当前施工企业合同不一致");
+    }
+    if (paymentRequest.sourceType === "affiliate_direct_payment") {
+      if (input.settlement) {
+        throw new BadRequestException("表外直接付款申请不得关联施工企业结算");
+      }
+      return;
+    }
+    if (paymentRequest.affiliateSettlementFactId && input.settlement) {
+      const reqSettlement = await tx.projectAffiliateSettlementFact.findUnique({
+        where: { id: paymentRequest.affiliateSettlementFactId },
+        select: { ledgerId: true }
+      });
+      if (!reqSettlement || reqSettlement.ledgerId !== input.settlement.ledgerId) {
+        throw new BadRequestException("更正后的付款申请关联的表外结算与本次结算不一致");
+      }
+    }
+    return;
+  }
+
+  if (!paymentRequest.contractVersionId || !paymentRequest.contractId) {
+    throw new BadRequestException("施工企业付款申请缺少关联合同信息");
+  }
+  const version = await tx.contractVersion.findUnique({
+    where: { id: paymentRequest.contractVersionId },
+    select: {
+      id: true,
+      contractId: true,
+      signingSubjectType: true,
+      affiliateBusinessPartyVersionId: true
+    }
+  });
+  const linkedContract = version
+    ? await tx.contract.findUnique({
+        where: { id: version.contractId },
+        select: { projectId: true, counterparty: true, code: true }
+      })
+    : null;
+  if (
+    !version ||
+    !linkedContract ||
+    version.contractId !== paymentRequest.contractId ||
+    linkedContract.projectId !== input.projectId ||
+    linkedContract.counterparty !== input.counterpartyName ||
+    version.signingSubjectType !== "affiliate" ||
+    version.affiliateBusinessPartyVersionId !== input.contract.affiliateBusinessPartyVersionId
+  ) {
+    throw new BadRequestException(
+      "更正后的付款申请必须与当前合同、结算、相对方和施工企业主体一致"
+    );
+  }
+  if (
+    input.contract.externalContractReference &&
+    linkedContract.code !== input.contract.externalContractReference
+  ) {
+    throw new BadRequestException("更正后的付款申请必须与外部合同台账一致");
+  }
+  if (["contract_advance", "contract_due"].includes(paymentRequest.sourceType)) {
+    if (paymentRequest.settlementId || input.settlement) {
+      throw new BadRequestException("合同预付款或直接付款申请不得关联施工企业结算");
+    }
+    return;
+  }
+  if (paymentRequest.sourceType === "signed_settlement") {
+    if (!input.settlement) {
+      throw new BadRequestException("施工企业正常付款申请必须关联有效施工企业结算");
+    }
+    return;
+  }
+  const requestSettlement = paymentRequest.settlementId
+    ? await tx.settlement.findUnique({
+        where: { id: paymentRequest.settlementId },
+        select: {
+          id: true,
+          projectId: true,
+          contractVersionId: true,
+          status: true,
+          periodLabel: true
+        }
+      })
+    : null;
+  if (
+    paymentRequest.sourceType !== "settlement" ||
+    !paymentRequest.settlementId ||
+    !requestSettlement ||
+    requestSettlement.projectId !== input.projectId ||
+    requestSettlement.contractVersionId !== version.id ||
+    !["effective", "partially_paid", "paid"].includes(requestSettlement.status) ||
+    !input.settlement
+  ) {
+    throw new BadRequestException("施工企业正常付款申请必须关联有效施工企业结算");
+  }
+  if (
+    input.settlement.periodLabel &&
+    requestSettlement.periodLabel !== input.settlement.periodLabel
+  ) {
+    throw new BadRequestException("更正后的付款申请必须与外部结算台账一致");
   }
 }

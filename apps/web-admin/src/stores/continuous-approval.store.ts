@@ -773,7 +773,16 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
       this.countdownPaused = false;
       this.countdownPauseReason = "";
       if (this.phase === "countdown") {
-        this.phase = "reviewing";
+        const current = this.currentEntry;
+        const currentCompleted = Boolean(
+          current && (current.status === "completed" || current.status === "skipped_external")
+        );
+        if (currentCompleted && current) {
+          this.viewingEntryId = current.id;
+          this.phase = "viewing_completed";
+        } else {
+          this.phase = "reviewing";
+        }
         this.statusMessage = reason;
       }
     },
@@ -1179,6 +1188,9 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         checkUnsaved: true,
         confirmLeave: options.confirmLeave
       });
+      if (myGeneration !== runtime.generation || !this.active || this.batchId !== capturedBatchId) {
+        return false;
+      }
       if (!moved) {
         this.phase = "deferred_summary";
         this.persistSession();
@@ -1447,7 +1459,9 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
         }
 
         if (
-          this.phase === "deferred_summary" &&
+          (this.phase === "deferred_summary" ||
+            this.phase === "reviewing" ||
+            this.phase === "viewing_completed") &&
           this.pendingEntries.length === 0 &&
           this.deferredEntries.length === 0
         ) {

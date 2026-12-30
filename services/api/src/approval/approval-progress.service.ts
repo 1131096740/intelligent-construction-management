@@ -93,6 +93,12 @@ import {
   isEligibleWithdrawalActor,
   resolveApprovalWithdrawHint
 } from "./approval-withdrawal-dispatcher.service";
+import {
+  hasApprovalProgressSearchFilters,
+  matchesApprovalProgressSearchFilters,
+  normalizeApprovalProgressSearchFilters,
+  type ApprovalProgressSearchFilters
+} from "./approval-progress-list-filters";
 
 export type ApprovalQueueStage =
   | "pending_me"
@@ -103,7 +109,7 @@ export type ApprovalQueueStage =
 export type ApprovalProgressListView = "participant" | "viewable" | "all_active" | "ended";
 export type ApprovalProgressStageFilter = ApprovalQueueStage | "viewer_only";
 export type ApprovalProgressEndedOutcome = "approved" | "rejected_or_withdrawn" | "all";
-export interface ApprovalProgressListOptions {
+export interface ApprovalProgressListOptions extends ApprovalProgressSearchFilters {
   stage?: ApprovalProgressStageFilter;
   outcome?: ApprovalProgressEndedOutcome;
 }
@@ -141,6 +147,14 @@ const LABELS: Record<string, string> = {
   registered_principal_return: "垫资本金归还审批",
   outbound_loan: "对外出借审批",
   outbound_loan_write_off: "坏账核销审批"
+};
+const INDEPENDENT_DOC_TYPE_ALIASES: Readonly<Record<string, string>> = {
+  spot_procurement_receipt: "receipt_review",
+  no_invoice_confirmation: "no_invoice",
+  invoice_exception_confirmation: "invoice_exception",
+  contract_takeover_correction: "takeover_correction",
+  contract_tax_fact_revision: "tax_fact_review",
+  contract_takeover_batch: "takeover_batch_review"
 };
 const PROGRESS_CURSOR_PREFIX = "progress-cursor:";
 const NEW_APPROVAL_FINANCE_VIEW_ROLES = new Set<RoleKey>([
@@ -455,18 +469,23 @@ export class ApprovalProgressService {
     businessType = resolved.businessType;
     businessId = resolved.businessId;
     const viewable = view === "viewable";
-    const statusScope = view === "all_active" ? "active" : view === "ended" ? "ended" : undefined;
+    const statusScope: "active" | "ended" | undefined =
+      view === "all_active" ? "active" : view === "ended" ? "ended" : undefined;
     const outcome = view === "ended" ? (options?.outcome ?? "all") : undefined;
     const stage = view === "all_active" ? options?.stage : undefined;
-    const independentMergeExtra =
-      view === "all_active" || view === "ended"
+    const searchFilters = normalizeApprovalProgressSearchFilters(options);
+    const hasSearchFilters = hasApprovalProgressSearchFilters(searchFilters);
+    const independentMergeExtra = {
+      ...(view === "all_active" || view === "ended"
         ? {
             allowViewer: true,
             statusScope,
             ...(outcome ? { outcome } : {}),
             ...(stage ? { stage } : {})
           }
-        : {};
+        : {}),
+      ...(hasSearchFilters ? { filters: searchFilters } : {})
+    };
     if (this.independent && cursor?.startsWith("independent-cursor:")) {
       return this.independent.list(actorId, cursor, businessType, businessId, 30, viewable);
     }
@@ -474,11 +493,21 @@ export class ApprovalProgressService {
     const legacyInstanceCursor = cursor && !parsedCursor ? cursor : undefined;
     const PAGE_SIZE = 30;
 
-    if (businessType && this.independent?.supports(businessType)) {
+    const resolvedIndependentKind =
+      businessType && this.independent
+        ? this.independent.supports(businessType)
+          ? businessType
+          : INDEPENDENT_DOC_TYPE_ALIASES[businessType] &&
+              this.independent.supports(INDEPENDENT_DOC_TYPE_ALIASES[businessType])
+            ? INDEPENDENT_DOC_TYPE_ALIASES[businessType]
+            : null
+        : null;
+
+    if (resolvedIndependentKind && this.independent) {
       if (typeof this.independent.listForMerge === "function") {
         const ind = await this.independent.listForMerge(actorId, {
           after: parsedCursor,
-          kind: businessType,
+          kind: resolvedIndependentKind,
           businessId,
           limit: PAGE_SIZE,
           viewableOnly: viewable,
@@ -499,7 +528,7 @@ export class ApprovalProgressService {
           nextCursor
         };
       }
-      return this.independent.list(actorId, cursor, businessType, businessId, PAGE_SIZE, viewable);
+      return this.independent.list(actorId, cursor, resolvedIndependentKind, businessId, PAGE_SIZE, viewable);
     }
 
     if (businessType || !this.independent) {
@@ -544,6 +573,9 @@ export class ApprovalProgressService {
                   if (item.status === "in_progress") return false;
                   if (outcome === "approved" && item.status !== "approved") return false;
                   if (outcome === "rejected_or_withdrawn" && !["rejected", "cancelled"].includes(item.status)) return false;
+                }
+                if (hasSearchFilters && !matchesApprovalProgressSearchFilters(item, searchFilters)) {
+                  return false;
                 }
                 return !parsedCursor || isStrictlyAfterKeyset(item, parsedCursor);
               }),
@@ -602,6 +634,9 @@ export class ApprovalProgressService {
     const allowViewer = view === "viewable" || view === "all_active" || view === "ended";
     const outcome = view === "ended" ? (options?.outcome ?? "all") : undefined;
     const stage = view === "all_active" ? options?.stage : undefined;
+    const searchFilters = normalizeApprovalProgressSearchFilters(options);
+    const hasSearchFilters = hasApprovalProgressSearchFilters(searchFilters);
+    const scanLimit = hasSearchFilters ? 1000 : 200;
     const items: Awaited<ReturnType<ApprovalProgressService["detail"]>>[] = [];
     let batchAfter = after;
     let batchLegacyCursor = legacyCursor;
@@ -686,13 +721,16 @@ export class ApprovalProgressService {
               continue;
             }
           }
+          if (hasSearchFilters && !matchesApprovalProgressSearchFilters(item, searchFilters)) {
+            continue;
+          }
           if (!after || isStrictlyAfterKeyset(item, after)) {
             items.push(item);
           }
         }
         catch (error) { if (!(error instanceof NotFoundException)) throw error; }
         if (items.length >= targetCount) return { items, hasMore: true, scanWatermark: null as ProgressKeyset | null };
-        if (++scanned >= 200) return { items, hasMore: true, scanWatermark: lastScanned };
+        if (++scanned >= scanLimit) return { items, hasMore: true, scanWatermark: lastScanned };
       }
       if (rows.length < 100) return { items, hasMore: false, scanWatermark: null as ProgressKeyset | null };
     }

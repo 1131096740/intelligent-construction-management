@@ -129,6 +129,12 @@ export async function fetchRelatedApprovals(
     view?: ApprovalProgressListView;
     stage?: ApprovalProgressStageFilter;
     outcome?: ApprovalProgressEndedOutcome;
+    keyword?: string;
+    docType?: string;
+    projectId?: string;
+    applicant?: string;
+    dateFrom?: string;
+    dateTo?: string;
   } = {},
   signal?: AbortSignal
 ) {

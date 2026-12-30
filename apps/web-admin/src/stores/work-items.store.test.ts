@@ -144,4 +144,45 @@ describe("useWorkItemsStore", () => {
     expect(store.noticeDataUpdatedAt).toBe(0);
     expect(store.noticeDataSeq).toBe(0);
   });
+
+  it("prevents an older slow concurrent force:true refresh from overwriting a newer snapshot", async () => {
+    let resolveFirst!: (value: WorkItemsReadModel) => void;
+    let resolveSecond!: (value: WorkItemsReadModel) => void;
+    const loader = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<WorkItemsReadModel>((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<WorkItemsReadModel>((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    const store = useWorkItemsStore();
+    const firstPromise = store.load("u1", loader, { force: true });
+    const secondPromise = store.load("u1", loader, { force: true });
+    expect(loader).toHaveBeenCalledTimes(2);
+
+    // Newer request finishes first
+    resolveSecond(sampleWorkItems(99));
+    await secondPromise;
+    expect(store.fullData?.visibleProjectCount).toBe(99);
+    const newerSeq = store.fullDataSeq;
+
+    // Older slow request finishes later -> MUST NOT overwrite newer snapshot or cache
+    resolveFirst(sampleWorkItems(1));
+    await firstPromise;
+    expect(store.fullData?.visibleProjectCount).toBe(99);
+    expect(store.fullDataSeq).toBe(newerSeq);
+
+    // Subsequent cache hit must still serve the newer snapshot (99)
+    const cached = await store.load("u1", loader);
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(cached.visibleProjectCount).toBe(99);
+  });
 });

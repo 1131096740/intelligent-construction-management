@@ -25,22 +25,75 @@ const ROLE_KEY_SET = new Set<string>(ROLE_KEYS);
 const LEADER_ROLE_KEYS = new Set<RoleKey>(["chairman", "general_manager", "deputy_general_manager"]);
 const LEGACY_BUSINESS_TYPES = [
   "contract_version",
+  "contract_work_completion",
   "settlement",
   "payment_request",
   "project_fund_plan",
   "general_procurement",
-  "expense_claim"
+  "expense_claim",
+  "temporary_contract_advance",
+  "temporary_contract_advance_expense_conversion",
+  "external_contract_application",
+  "outbound_loan",
+  "outbound_loan_write_off",
+  "company_transfer",
+  "fund_account_balance_registration",
+  "registered_principal_return"
 ] as const;
 const SPOT_BUSINESS_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const SUPPORTED_BUSINESS_TYPES = [...LEGACY_BUSINESS_TYPES, ...SPOT_BUSINESS_TYPES] as const;
 type SupportedBusinessType = (typeof SUPPORTED_BUSINESS_TYPES)[number];
+const COMPANY_SCOPED_OPTIONAL_PROJECT_BUSINESS_TYPES = new Set<SupportedBusinessType>([
+  "general_procurement",
+  "expense_claim",
+  "outbound_loan",
+  "outbound_loan_write_off",
+  "company_transfer",
+  "fund_account_balance_registration",
+  "registered_principal_return"
+]);
+const INDIRECT_APPROVAL_BUSINESS_TYPES = new Set<string>([
+  "contract_version",
+  "contract_work_completion",
+  "external_contract_application",
+  "settlement",
+  "payment_request",
+  "project_fund_plan"
+]);
 const APPROVAL_ROLE_SETS_BY_BUSINESS_TYPE = {
   general_procurement: new Set<RoleKey>(["comprehensive_director", "project_manager", "chairman"]),
   expense_claim: new Set(ACTION_REQUIRED_ROLES["expense_claim.approve"]),
   contract_version: new Set(ACTION_REQUIRED_ROLES["contract.approve"]),
+  contract_work_completion: new Set<RoleKey>(["project_manager", "contract_director", "finance_director"]),
   settlement: new Set(ACTION_REQUIRED_ROLES["settlement.approve"]),
   payment_request: new Set(ACTION_REQUIRED_ROLES["payment.approve"]),
   project_fund_plan: new Set(ACTION_REQUIRED_ROLES["payment_plan.approve"]),
+  temporary_contract_advance: new Set(ACTION_REQUIRED_ROLES["temporary_contract_advance.approve"]),
+  temporary_contract_advance_expense_conversion: new Set<RoleKey>(["finance_director", "chairman", "general_manager"]),
+  external_contract_application: new Set(ACTION_REQUIRED_ROLES["contract.approve"]),
+  outbound_loan: new Set<RoleKey>([
+    "project_manager",
+    "comprehensive_director",
+    "finance_director",
+    "general_manager",
+    "chairman"
+  ]),
+  outbound_loan_write_off: new Set<RoleKey>([
+    "project_manager",
+    "comprehensive_director",
+    "finance_director",
+    "general_manager",
+    "chairman"
+  ]),
+  company_transfer: new Set<RoleKey>([
+    "comprehensive_director",
+    "project_manager",
+    "finance_director",
+    "chairman",
+    "general_manager"
+  ]),
+  fund_account_balance_registration: new Set(ACTION_REQUIRED_ROLES["fund_account.balance.review"]),
+  registered_principal_return: new Set(ACTION_REQUIRED_ROLES["fund_account.principal_return.review"]),
   spot_procurement_version: new Set(ACTION_REQUIRED_ROLES["spot_procurement.approve"]),
   spot_procurement_payment: new Set(ACTION_REQUIRED_ROLES["spot_procurement.payment.approve"])
 } satisfies Record<SupportedBusinessType, ReadonlySet<RoleKey>>;
@@ -63,7 +116,21 @@ type PermissionImpactClient = Pick<
   | "spotProcurementPayment"
   | "generalProcurement"
   | "expenseClaim"
->;
+> &
+  Partial<
+    Pick<
+      Prisma.TransactionClient,
+      | "contractWorkCompletion"
+      | "temporaryContractAdvance"
+      | "temporaryContractAdvanceExpenseConversion"
+      | "externalContractApplication"
+      | "outboundLoan"
+      | "outboundLoanWriteOff"
+      | "companyTransfer"
+      | "fundAccountBalanceRegistration"
+      | "registeredPrincipalReturnApplication"
+    >
+  >;
 
 export type RoleRemovalBlockingIssueCode =
   | "target_user_missing"
@@ -173,6 +240,7 @@ interface ParsedNode {
 
 interface MappedApprovalInstance extends ApprovalInstanceRow {
   projectId: string | null;
+  businessScope: "project" | "company" | "missing";
   parsedNode: ParsedNode | null;
 }
 
@@ -950,16 +1018,137 @@ export class PermissionImpactService {
   ): Promise<MappedApprovalInstance[]> {
     const ids = (businessType: SupportedBusinessType) =>
       instances.filter((row) => row.businessType === businessType).map((row) => row.businessId);
+    const findOptional = async <T>(
+      delegate: { findMany?: (...args: never[]) => unknown } | undefined,
+      args: Record<string, unknown>
+    ): Promise<T[]> =>
+      typeof delegate?.findMany === "function"
+        ? ((await (delegate.findMany as (query: Record<string, unknown>) => Promise<T[]>)(args)) ?? [])
+        : [];
+
     const contractVersionIds = ids("contract_version");
+    const workCompletionIds = ids("contract_work_completion");
     const spotVersionIds = ids("spot_procurement_version");
     const spotPaymentIds = ids("spot_procurement_payment");
-    const [procurements, projectExpenseClaims] = await Promise.all([
-      ids("general_procurement").length ? client.generalProcurement.findMany({ where: { id: { in: ids("general_procurement") } }, select: { id: true, projectId: true } }) : [],
-      ids("expense_claim").length ? client.expenseClaim.findMany({ where: { id: { in: ids("expense_claim") }, projectId: { not: null } }, select: { id: true, projectId: true } }) : []
+    const generalProcurementIds = ids("general_procurement");
+    const expenseClaimIds = ids("expense_claim");
+    const paymentPlanIds = ids("project_fund_plan");
+    const tempAdvanceIds = ids("temporary_contract_advance");
+    const tempConversionIds = ids("temporary_contract_advance_expense_conversion");
+    const externalContractIds = ids("external_contract_application");
+    const outboundLoanIds = ids("outbound_loan");
+    const outboundLoanWriteOffIds = ids("outbound_loan_write_off");
+    const companyTransferIds = ids("company_transfer");
+    const fundBalanceIds = ids("fund_account_balance_registration");
+    const principalReturnIds = ids("registered_principal_return");
+
+    const [
+      procurements,
+      expenseClaims,
+      workCompletions,
+      tempConversions,
+      externalContracts,
+      outboundLoans,
+      outboundLoanWriteOffs,
+      companyTransfers,
+      fundBalanceRegistrations,
+      principalReturns
+    ] = await Promise.all([
+      generalProcurementIds.length
+        ? client.generalProcurement.findMany({
+            where: { id: { in: generalProcurementIds } },
+            select: { id: true, projectId: true }
+          })
+        : Promise.resolve([] as Array<{ id: string; projectId: string | null }>),
+      expenseClaimIds.length
+        ? client.expenseClaim.findMany({
+            where: { id: { in: expenseClaimIds } },
+            select: { id: true, projectId: true }
+          })
+        : Promise.resolve([] as Array<{ id: string; projectId: string | null }>),
+      workCompletionIds.length
+        ? findOptional<{ id: string; contractVersionId: string }>(client.contractWorkCompletion, {
+            where: { id: { in: workCompletionIds } },
+            select: { id: true, contractVersionId: true }
+          })
+        : Promise.resolve([] as Array<{ id: string; contractVersionId: string }>),
+      tempConversionIds.length
+        ? findOptional<{ id: string; temporaryAdvanceId: string }>(
+            client.temporaryContractAdvanceExpenseConversion,
+            {
+              where: { id: { in: tempConversionIds } },
+              select: { id: true, temporaryAdvanceId: true }
+            }
+          )
+        : Promise.resolve([] as Array<{ id: string; temporaryAdvanceId: string }>),
+      externalContractIds.length
+        ? findOptional<{ id: string; projectId: string }>(client.externalContractApplication, {
+            where: { id: { in: externalContractIds } },
+            select: { id: true, projectId: true }
+          })
+        : Promise.resolve([] as Array<{ id: string; projectId: string }>),
+      outboundLoanIds.length
+        ? findOptional<{ id: string; projectId: string | null }>(client.outboundLoan, {
+            where: { id: { in: outboundLoanIds } },
+            select: { id: true, projectId: true }
+          })
+        : Promise.resolve([] as Array<{ id: string; projectId: string | null }>),
+      outboundLoanWriteOffIds.length
+        ? findOptional<{ id: string; projectId: string | null }>(client.outboundLoanWriteOff, {
+            where: { id: { in: outboundLoanWriteOffIds } },
+            select: { id: true, projectId: true }
+          })
+        : Promise.resolve([] as Array<{ id: string; projectId: string | null }>),
+      companyTransferIds.length
+        ? findOptional<{ id: string; sourceProjectId: string | null; destinationProjectId: string | null }>(
+            client.companyTransfer,
+            {
+              where: { id: { in: companyTransferIds } },
+              select: { id: true, sourceProjectId: true, destinationProjectId: true }
+            }
+          )
+        : Promise.resolve([] as Array<{ id: string; sourceProjectId: string | null; destinationProjectId: string | null }>),
+      fundBalanceIds.length
+        ? findOptional<{ id: string }>(client.fundAccountBalanceRegistration, {
+            where: { id: { in: fundBalanceIds } },
+            select: { id: true }
+          })
+        : Promise.resolve([] as Array<{ id: string }>),
+      principalReturnIds.length
+        ? findOptional<{ id: string; projectId: string | null }>(
+            client.registeredPrincipalReturnApplication,
+            {
+              where: { id: { in: principalReturnIds } },
+              select: { id: true, projectId: true }
+            }
+          )
+        : Promise.resolve([] as Array<{ id: string; projectId: string | null }>)
     ]);
-    const [contractVersions, settlements, payments, spotVersions, spotPayments] = (await Promise.all([
+
+    const allContractVersionIds = [
+      ...new Set([
+        ...contractVersionIds,
+        ...workCompletions.map((row) => row.contractVersionId)
+      ])
+    ];
+    const allTempAdvanceIds = [
+      ...new Set([
+        ...tempAdvanceIds,
+        ...tempConversions.map((row) => row.temporaryAdvanceId)
+      ])
+    ];
+
+    const [
+      contractVersions,
+      settlements,
+      payments,
+      spotVersions,
+      spotPayments,
+      paymentPlans,
+      tempAdvances
+    ] = (await Promise.all([
       client.contractVersion.findMany({
-        where: { id: { in: contractVersionIds } },
+        where: { id: { in: allContractVersionIds } },
         select: { id: true, contractId: true }
       }),
       client.settlement.findMany({
@@ -981,14 +1170,29 @@ export class PermissionImpactService {
             where: { id: { in: spotPaymentIds } },
             select: { id: true, projectId: true }
           })
+        : Promise.resolve([]),
+      paymentPlanIds.length
+        ? findOptional<{ id: string; projectId: string }>(client.paymentPlan, {
+            where: { id: { in: paymentPlanIds } },
+            select: { id: true, projectId: true }
+          })
+        : Promise.resolve([]),
+      allTempAdvanceIds.length
+        ? findOptional<{ id: string; projectId: string }>(client.temporaryContractAdvance, {
+            where: { id: { in: allTempAdvanceIds } },
+            select: { id: true, projectId: true }
+          })
         : Promise.resolve([])
     ])) as [
       Array<{ id: string; contractId: string }>,
       Array<{ id: string; projectId: string }>,
       Array<{ id: string; projectId: string }>,
       Array<{ id: string; procurementId: string }>,
+      Array<{ id: string; projectId: string }>,
+      Array<{ id: string; projectId: string }>,
       Array<{ id: string; projectId: string }>
     ];
+
     const [contracts, spotProcurements] = (await Promise.all([
       client.contract.findMany({
         where: { id: { in: contractVersions.map((row) => row.contractId) } },
@@ -1004,44 +1208,90 @@ export class PermissionImpactService {
       Array<{ id: string; projectId: string }>,
       Array<{ id: string; projectId: string }>
     ];
+
     const contractById = new Map(contracts.map((row) => [row.id, row.projectId]));
+    const contractVersionProjectById = new Map<string, string>();
+    for (const row of contractVersions) {
+      const projectId = contractById.get(row.contractId);
+      if (projectId) contractVersionProjectById.set(row.id, projectId);
+    }
     const projectBySpotProcurementId = new Map(
       spotProcurements.map((row) => [row.id, row.projectId])
     );
+    const projectByTempAdvanceId = new Map(
+      tempAdvances.map((row) => [row.id, row.projectId])
+    );
+
     const projectByBusinessKey = new Map<string, string>();
+    const companyScopedBusinessKeys = new Set<string>();
+    const recordBusinessScope = (
+      businessType: SupportedBusinessType,
+      businessId: string,
+      projectId: string | null | undefined
+    ) => {
+      const key = `${businessType}:${businessId}`;
+      if (projectId) {
+        projectByBusinessKey.set(key, projectId);
+      } else if (COMPANY_SCOPED_OPTIONAL_PROJECT_BUSINESS_TYPES.has(businessType)) {
+        companyScopedBusinessKeys.add(key);
+      }
+    };
+
     for (const row of contractVersions) {
-      const projectId = contractById.get(row.contractId);
-      if (projectId) projectByBusinessKey.set(`contract_version:${row.id}`, projectId);
+      const projectId = contractVersionProjectById.get(row.id);
+      if (projectId) recordBusinessScope("contract_version", row.id, projectId);
     }
-    const paymentPlanIds = ids("project_fund_plan");
-    const paymentPlans =
-      paymentPlanIds.length && typeof (client as { paymentPlan?: { findMany?: unknown } }).paymentPlan?.findMany === "function"
-        ? await client.paymentPlan.findMany({
-            where: { id: { in: paymentPlanIds } },
-            select: { id: true, projectId: true }
-          })
-        : [];
+    for (const row of workCompletions) {
+      const projectId = contractVersionProjectById.get(row.contractVersionId);
+      if (projectId) recordBusinessScope("contract_work_completion", row.id, projectId);
+    }
     for (const [businessType, rows] of [
       ["general_procurement", procurements],
-      ["expense_claim", projectExpenseClaims],
+      ["expense_claim", expenseClaims],
       ["settlement", settlements],
       ["payment_request", payments],
       ["project_fund_plan", paymentPlans],
+      ["temporary_contract_advance", tempAdvances],
+      ["external_contract_application", externalContracts],
+      ["outbound_loan", outboundLoans],
+      ["outbound_loan_write_off", outboundLoanWriteOffs],
+      ["registered_principal_return", principalReturns],
       ["spot_procurement_payment", spotPayments]
     ] as const) {
-      for (const row of rows) if (row.projectId) projectByBusinessKey.set(`${businessType}:${row.id}`, row.projectId);
+      for (const row of rows) {
+        recordBusinessScope(businessType, row.id, row.projectId);
+      }
+    }
+    for (const row of tempConversions) {
+      const projectId = projectByTempAdvanceId.get(row.temporaryAdvanceId);
+      if (projectId) recordBusinessScope("temporary_contract_advance_expense_conversion", row.id, projectId);
+    }
+    for (const row of companyTransfers) {
+      recordBusinessScope("company_transfer", row.id, row.sourceProjectId ?? row.destinationProjectId ?? null);
+    }
+    for (const row of fundBalanceRegistrations) {
+      recordBusinessScope("fund_account_balance_registration", row.id, null);
     }
     for (const row of spotVersions) {
       const projectId = projectBySpotProcurementId.get(row.procurementId);
-      if (projectId) projectByBusinessKey.set(`spot_procurement_version:${row.id}`, projectId);
+      if (projectId) recordBusinessScope("spot_procurement_version", row.id, projectId);
     }
 
-    const projectExpenseClaimIds = new Set(projectExpenseClaims.map((row) => row.id));
-    return instances.filter((instance) => instance.businessType !== "expense_claim" || projectExpenseClaimIds.has(instance.businessId)).map((instance) => ({
-      ...instance,
-      projectId: projectByBusinessKey.get(`${instance.businessType}:${instance.businessId}`) ?? null,
-      parsedNode: parseCurrentNode(instance)
-    }));
+    return instances.map((instance) => {
+      const key = `${instance.businessType}:${instance.businessId}`;
+      const projectId = projectByBusinessKey.get(key) ?? null;
+      const businessScope: MappedApprovalInstance["businessScope"] = projectId
+        ? "project"
+        : companyScopedBusinessKeys.has(key)
+          ? "company"
+          : "missing";
+      return {
+        ...instance,
+        projectId,
+        businessScope,
+        parsedNode: parseCurrentNode(instance)
+      };
+    });
   }
 }
 
@@ -1252,8 +1502,14 @@ function directUsersForRole(facts: DirectFacts, projectId: string | null, roleKe
 function approvalActorScopes(facts: DirectFacts, projectId: string | null, userId: string) {
   return {
     globalRoleKeys: ROLE_KEYS.filter((role) => facts.usersByGlobalRole.get(role)?.has(userId)),
-    projectRoleKeys: ROLE_KEYS.filter((role) => facts.usersByProjectAndRole.get(`${projectId}\u0000${role}`)?.has(userId))
+    projectRoleKeys: projectId
+      ? ROLE_KEYS.filter((role) => facts.usersByProjectAndRole.get(`${projectId}\u0000${role}`)?.has(userId))
+      : []
   };
+}
+
+function hasValidBusinessScope(instance: MappedApprovalInstance) {
+  return instance.businessScope === "company" || (instance.businessScope === "project" && Boolean(instance.projectId));
 }
 
 function usesProcurementFrozenCandidates(businessType: string) {
@@ -1295,7 +1551,7 @@ function buildImpact(
   delegations: DelegationRow[],
   enforceActionGuardEligibility = false
 ) {
-  if (!instance.parsedNode || !instance.projectId) {
+  if (!instance.parsedNode || !hasValidBusinessScope(instance)) {
     return {
       approvalInstanceId: instance.id,
       businessType: instance.businessType,
@@ -1432,10 +1688,7 @@ function collectCandidateNodeIndexes(instance: MappedApprovalInstance): number[]
   ) {
     return null;
   }
-  if (
-    usesProcurementFrozenCandidates(instance.businessType) &&
-    isParallelApprovalRound(instance.frozenNodes)
-  ) {
+  if (isParallelApprovalRound(instance.frozenNodes)) {
     const activeIndexes = activeApprovalNodeIndexes(
       instance.frozenNodes,
       instance.currentNodeIndex
@@ -1461,8 +1714,8 @@ function collectRelevantAdditionNodes(
   for (const instance of instances) {
     if (
       change.scope === "project" &&
-      instance.projectId &&
-      instance.projectId !== change.projectId
+      (instance.businessScope === "company" ||
+        (instance.projectId && instance.projectId !== change.projectId))
     ) {
       continue;
     }
@@ -1498,8 +1751,8 @@ function collectRelevantRemovalNodes(
   for (const instance of instances) {
     if (
       change.scope === "project" &&
-      instance.projectId &&
-      instance.projectId !== change.projectId
+      (instance.businessScope === "company" ||
+        (instance.projectId && instance.projectId !== change.projectId))
     ) {
       continue;
     }
@@ -1537,11 +1790,7 @@ function spotApprovalRoleSetForBusinessType(businessType: string): ReadonlySet<R
 }
 
 function supportsIndirectApproval(businessType: string) {
-  return (
-    !usesProcurementFrozenCandidates(businessType) &&
-    businessType !== "spot_procurement_version" &&
-    businessType !== "spot_procurement_payment"
-  );
+  return INDIRECT_APPROVAL_BUSINESS_TYPES.has(businessType);
 }
 
 function isApprovalActionGuardEligible(
@@ -1551,7 +1800,7 @@ function isApprovalActionGuardEligible(
   directFacts: DirectFacts,
   delegations: DelegationRow[]
 ): boolean {
-  if (!instance.projectId || !users.some((user) => user.id === userId && user.isActive)) {
+  if (!hasValidBusinessScope(instance) || !users.some((user) => user.id === userId && user.isActive)) {
     return false;
   }
   const allowedRoles = approvalRoleSetForBusinessType(instance.businessType);
@@ -1587,7 +1836,7 @@ function resolveUserOnNode(
     requiresSelfReviewConfirmation: false
   };
   const node = instance.parsedNode;
-  if (!node || !instance.projectId || !users.some((user) => user.id === userId && user.isActive)) {
+  if (!node || !hasValidBusinessScope(instance) || !users.some((user) => user.id === userId && user.isActive)) {
     return none;
   }
   const directRoleByUser = new Map<string, RoleKey>();
@@ -1692,21 +1941,37 @@ function excludingRoleAssignments(
     contract: client.contract,
     settlement: client.settlement,
     paymentRequest: client.paymentRequest,
+    paymentPlan: client.paymentPlan,
     spotProcurementVersion: client.spotProcurementVersion,
     spotProcurement: client.spotProcurement,
     spotProcurementPayment: client.spotProcurementPayment,
     generalProcurement: client.generalProcurement,
-    expenseClaim: client.expenseClaim
+    expenseClaim: client.expenseClaim,
+    contractWorkCompletion: client.contractWorkCompletion,
+    temporaryContractAdvance: client.temporaryContractAdvance,
+    temporaryContractAdvanceExpenseConversion: client.temporaryContractAdvanceExpenseConversion,
+    externalContractApplication: client.externalContractApplication,
+    outboundLoan: client.outboundLoan,
+    outboundLoanWriteOff: client.outboundLoanWriteOff,
+    companyTransfer: client.companyTransfer,
+    fundAccountBalanceRegistration: client.fundAccountBalanceRegistration,
+    registeredPrincipalReturnApplication: client.registeredPrincipalReturnApplication
   } as unknown as PermissionImpactClient;
 }
 
 function cachedPermissionImpactClient(client: PermissionImpactClient): PermissionImpactClient {
-  const cachedDelegate = (delegate: { findMany: (...args: never[]) => unknown }) => {
-    let result: unknown;
+  const cachedDelegate = <T extends { findMany: (...args: never[]) => unknown } | undefined>(
+    delegate: T
+  ) => {
+    if (!delegate || typeof delegate.findMany !== "function") return undefined;
+    const cache = new Map<string, unknown>();
     return {
       findMany: (...args: never[]) => {
-        result ??= delegate.findMany(...args);
-        return result;
+        const key = JSON.stringify(stableValue(args));
+        if (!cache.has(key)) {
+          cache.set(key, delegate.findMany(...args));
+        }
+        return cache.get(key);
       }
     };
   };
@@ -1722,11 +1987,25 @@ function cachedPermissionImpactClient(client: PermissionImpactClient): Permissio
     contract: cachedDelegate(client.contract),
     settlement: cachedDelegate(client.settlement),
     paymentRequest: cachedDelegate(client.paymentRequest),
+    paymentPlan: cachedDelegate(client.paymentPlan),
     spotProcurementVersion: cachedDelegate(client.spotProcurementVersion),
     spotProcurement: cachedDelegate(client.spotProcurement),
     spotProcurementPayment: cachedDelegate(client.spotProcurementPayment),
     generalProcurement: cachedDelegate(client.generalProcurement),
-    expenseClaim: cachedDelegate(client.expenseClaim)
+    expenseClaim: cachedDelegate(client.expenseClaim),
+    contractWorkCompletion: cachedDelegate(client.contractWorkCompletion),
+    temporaryContractAdvance: cachedDelegate(client.temporaryContractAdvance),
+    temporaryContractAdvanceExpenseConversion: cachedDelegate(
+      client.temporaryContractAdvanceExpenseConversion
+    ),
+    externalContractApplication: cachedDelegate(client.externalContractApplication),
+    outboundLoan: cachedDelegate(client.outboundLoan),
+    outboundLoanWriteOff: cachedDelegate(client.outboundLoanWriteOff),
+    companyTransfer: cachedDelegate(client.companyTransfer),
+    fundAccountBalanceRegistration: cachedDelegate(client.fundAccountBalanceRegistration),
+    registeredPrincipalReturnApplication: cachedDelegate(
+      client.registeredPrincipalReturnApplication
+    )
   } as unknown as PermissionImpactClient;
 }
 
